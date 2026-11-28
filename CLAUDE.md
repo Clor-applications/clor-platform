@@ -16,38 +16,41 @@ Always read `DESIGN.md` before making any visual or UI decision. Fonts, colours,
 spacing, corners, motion and every component are defined there; the live kit page
 is linked at its top. Ask the user before departing from it.
 
-**The Motion kit (owner, 24 Nov 2026).** The owner supplied the Motion
-design-system skill and said to forget the existing components and transitions.
-`DESIGN.md` was rewritten to it for **every surface: clor.in, Admin center, Ops,
-Console, People, Payroll, Attendance and Books** (agree Books PRs with its
-developer). It replaces the calm register (19 Nov), the per-app colours (15 Nov),
-Figtree, clor.in's pale-blue look and `DESIGN.legacy.md`. The code still follows the
-old system and moves through the migration PRs listed at the end of `DESIGN.md`. In
-short:
+**Editorial minimalism (owner, 29 Nov 2026).** The owner did not like the look of
+clor.in, Admin center, People and Payroll. A Swiss print direction was adopted from
+boards and stopped the same day (local branch `claude/swiss-print-parked`, not for
+merge). The owner then tried a minimalist look on the running People app and said to
+adopt it. `DESIGN.md` was rewritten for **every surface: clor.in, Admin center, Ops,
+Console, People, Payroll, Attendance and Books** (agree Books PRs with its developer).
+It replaces the Motion kit (24 Nov), ink primary (25 Nov), the blue primary, the
+per-app hue families, TASA Orbiter and Inter. The code moves through the migration PRs
+listed at the end of `DESIGN.md`. In short:
 
-- **Ink primary (owner, 25 Nov 2026).** The primary button is ink `#18181B`; violet
-  `#7C3AED` marks only what is chosen (tab, chip, switch, current place) and never
-  fills a button. Secondary buttons, fields and floating layers have light edges,
-  never a dark outline.
-- **Palette only.** No colour outside the palette in `DESIGN.md`. The same ink
-  button and selection violet in every app; each app's identity is a pale hue family on its top
-  bar and app header (People pink, Payroll lilac, Attendance and clor.in sand, Ops
-  mint, Admin stone, Console slate, Books rose). Work areas stay white. The logo
-  orange is artwork only. Ink, success and warning are stand-ins until the full
-  palette is pulled.
-- **TASA Orbiter** for everything, **Geist Mono** for identifiers only; six sizes
-  (11/13/15/30/34/40), two text weights (400, 700), 600 on control labels only.
-- **Three radii:** 8px controls and cards, 12px dialogs and menus, full for tags,
-  chips and avatars. Documents stay square. The page is flat; only floating
-  layers (soft shadow over a hairline) and buttons (1px) cast a shadow.
-- **4px grid**, 36px buttons and fields (48 on phones), 48px table rows under a
-  banded head.
-- **Motion:** press 0.14s snap, reveal 0.4s clip-path, fades 0.15s; figures never
-  animate; reduced motion stops everything.
-- **Money is tabular,** right aligned, ₹ first; never mono.
-- Kept product rules: count line instead of tiles on lists, status tags only on
-  exception rows, one primary action per screen, tick and cross approvals, no
-  card-in-card, light only.
+- **Palette:** page `#FBFBFA`, white surfaces, hairline `#EAEAEA`, ink `#111111`,
+  secondary `#37352F`, muted `#6F6E69`. One muted primary per app for the button and what is chosen
+  (Admin slate, People terracotta, Payroll pine, Attendance umber, Ops teal); no
+  gradients, no coloured section or card grounds. The logo orange is artwork only.
+- **Colour lives in tags only:** five pale tones (red, yellow, green, blue, grey),
+  always with a word. Links are ink and underlined.
+- **Type:** Newsreader (serif, 400) for the page title, clor.in headings and a key
+  figure; Geist (400/500/600) for everything else; Geist Mono for identifiers and
+  keystroke keys. Sentence case; uppercase only on tags and rail group headings.
+- **Shape:** 6px controls, 12px cards and floating layers, pills for tags and
+  avatars only. Documents stay square. Flat page; a very soft shadow on floating
+  layers only.
+- **Controls:** primary button ink (hover `#333333`), secondary white with a light
+  edge, 36px (48 on phones). Current place and chosen chip sit on `#EFEEEA`.
+- **Layout:** held content width (1080px, 1120 without a rail), 48px above the title,
+  count line under it, white cards with 28px padding, 56px table rows on hairlines.
+- **Motion:** press scale .98, fades 0.15s; scroll entry on clor.in only; figures
+  never animate; reduced motion stops everything.
+- **clor.in has its own rules** (section "clor.in" in `DESIGN.md`): Geist 600 headings,
+  pill buttons, glass nav, photo cards, soft ambient glow and GSAP scroll motion. Real
+  photos and facts only. Home is `website/src/pages/Landing.jsx`.
+- **Money is tabular Geist,** right aligned, ₹ first; never mono.
+- Kept product rules: count line, one primary action per screen, status tags only on
+  exception rows (lists of people keep Active), tick and cross approvals, no
+  card-in-card, light only. Navigation icons stay in full colour; no emoji in copy.
 - **Printed documents** (`InvoicePreview.jsx`, `ExpenseVoucher.jsx`, the invoice
   template renderer) stay black on white.
 
