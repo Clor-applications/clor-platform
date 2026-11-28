@@ -532,7 +532,7 @@ screen in review. Where a law and a rule seem to disagree, the rule wins. Laws m
 ## Accessibility
 
 - Text 4.5:1; controls, borders that identify a control, and focus 3:1 (WCAG 2.2 AA).
-- Focus always visible: 2px ink outline, 2px offset.
+- Focus always visible: 2px solid outline in the app's primary, 2px offset.
 - Every control works by keyboard alone; every icon-only button has a label.
 - Touch targets 48px on phones.
 - State is never colour alone: tags carry words, calendar cells carry letters.
@@ -549,7 +549,7 @@ screen in review. Where a law and a rule seem to disagree, the rule wins. Laws m
 - Don't: put a shadow on anything that does not float.
 - Don't: use the serif below 28px, in a control, in a table or for a section head.
 - Don't: use 700, uppercase outside tags and rail group headings, or mono for money or prose.
-- Don't: use emoji as icons or in copy.
+- Don't: use emoji in copy, or grey out the navigation icons.
 - Don't: put a card inside a card.
 - Don't: ship a component without hover, focus-visible and disabled states.
 - Don't: greet by time of day, or show raw codes (APP_NOT_SUBSCRIBED) or ISO dates.
@@ -578,8 +578,8 @@ same PR:
 4. **Admin center Home**, **People Home**, **Payroll Overview and Pay runs** to their boards (cards with serif
    figures and definition rows; action rows with tags).
 5. Remaining pages per app: Admin center, People, Payroll, Attendance, Ops, Console.
-6. **Icons:** replace the Fluent Emoji set and Lucide with one bold line set (Phosphor Bold); until then emoji
-   icons are shown in greyscale.
+6. **Icons:** navigation keeps the colour icon set (Fluent Emoji flat) in full colour; the owner found them dull in
+   grey (29 Nov 2026). Inside pages, one line set at 16px. Still open: pages mix two line sets; settle on one.
 7. Books, after agreeing with its developer.
 8. Delete the old layers (`picks.css`, `legibility.css`, `rnd.css` colours, `darwin.css`) once every app has moved.
 
@@ -603,7 +603,9 @@ same PR:
 | 29 Nov 2026 | Newsreader titles, Geist interface, Geist Mono identifiers; 400/500/600 | Part of the approved look |
 | 29 Nov 2026 | Tags in five pale tones replace the mint/sand/white tags; links are ink | Part of the approved look |
 | 29 Nov 2026 | Field edge `#8F8E88`, darker than the trial's | 3:1 so a field can be found; the trial's edge was 1.7:1 |
-| 29 Nov 2026 | Avatars one neutral look; emoji icons greyscale until an icon PR | Colour is for tags only; the style allows no emoji |
+| 29 Nov 2026 | Avatars one neutral look | Colour is for tags, the app primary and navigation icons |
+| 29 Nov 2026 | Navigation icons back in full colour | Owner: "current icons are very dull" after they were greyed for a few hours |
+| 29 Nov 2026 | Shared components read the font token; focus ring solid in the app primary; current place uses the darker primary step | Audit found Figtree on half the text, a 28% focus ring and 4.4:1 current-place text |
 | 29 Nov 2026 | No scroll or ambient motion in the apps; entry motion on clor.in only | Dense work screens; figures never animate |
 | 29 Nov 2026 | clor.in gets its own rules: Geist 600 headings, pill buttons, glass nav, photo cards, ambient glow, GSAP scroll motion | Owner tried the landing-page look live, asked for light and a centred hero, then said to make it real |
 | 29 Nov 2026 | clor.in headings in Geist, not the trial's Outfit or the serif | One sans across site and apps; the serif stays an app title face |

@@ -50,7 +50,7 @@ listed at the end of `DESIGN.md`. In short:
 - **Money is tabular Geist,** right aligned, ₹ first; never mono.
 - Kept product rules: count line, one primary action per screen, status tags only on
   exception rows (lists of people keep Active), tick and cross approvals, no
-  card-in-card, light only. No emoji.
+  card-in-card, light only. Navigation icons stay in full colour; no emoji in copy.
 - **Printed documents** (`InvoicePreview.jsx`, `ExpenseVoucher.jsx`, the invoice
   template renderer) stay black on white.
 

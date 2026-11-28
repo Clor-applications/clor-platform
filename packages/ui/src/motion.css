@@ -334,8 +334,8 @@
 /* You are here: the current place is violet and bold (a link is blue). */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ui-tabbar-item[aria-current='page'], .ui-split-mod[data-current], .ui-split-mod[aria-current]:not([aria-current='false']), .ui-split-item[aria-current='page']),
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ui-split-mod[data-current] span, .ui-split-item[aria-current='page'] > span) {
-  color: rgb(var(--act)) !important;
-  font-weight: 700;
+  color: rgb(var(--act-hover)) !important;   /* the darker step: 4.5:1 on the selected fill */
+  font-weight: 600;
 }
 
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] :is(.ui-split-mod[data-current], .ui-split-mod[aria-pressed='true'], .ui-split-item[aria-current='page'], .ui-tabbar-item[aria-current='page']),
@@ -424,7 +424,6 @@
   background-color: rgb(var(--tint)) !important;
 }
 
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-emoji { filter: grayscale(1) contrast(1.1); }
 
 /* Heads sit on white over a hairline, whatever an app stylesheet gave them. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) #main-content table:not(.ui-print-area table) > thead { background-color: transparent !important; }
@@ -457,3 +456,6 @@
 /* Admin center Home: figures are ink, a meter fills with the app's primary. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .dashboard-stat-value { color: rgb(var(--fg)) !important; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) .ws-meter-bar > span { background-color: rgb(var(--act)) !important; }
+
+/* Keyboard focus: a solid ring in the app's primary, 2px off the control. A 28% ring could not be seen. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :focus-visible { outline: 2px solid rgb(var(--ring)) !important; outline-offset: 2px; }

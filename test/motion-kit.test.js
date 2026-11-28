@@ -96,6 +96,11 @@ describe('Design system layer', () => {
     expect(css).toMatch(/\.wsg-pair > :only-child \{ grid-column: 1 \/ -1; \}/);
   });
 
+  it('shows keyboard focus as a solid ring and leaves navigation icons in colour', () => {
+    expect(css).toMatch(/:focus-visible \{ outline: 2px solid rgb\(var\(--ring\)\) !important; outline-offset: 2px; \}/);
+    expect(css).not.toMatch(/grayscale/);
+  });
+
   it('keeps documents square', () => {
     expect(css).toMatch(/\.ui-print-area \* \{ border-radius: 0 !important; \}/);
   });
