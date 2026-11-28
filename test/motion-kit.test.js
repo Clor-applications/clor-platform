@@ -101,6 +101,13 @@ describe('Design system layer', () => {
     expect(css).not.toMatch(/grayscale/);
   });
 
+  it('holds the audit lines: 16px heads, 32px small buttons, grey area chips, 24px words that act', () => {
+    expect(css).toMatch(/\.ui-btn-sm \{ min-height: 2rem;/);
+    expect(css).toMatch(/\.wsg-band-title, \.ui-sec-head, \.people-work-count\) \{\s*font-family: var\(--font-sans\) !important;\s*font-size: 1rem !important;/);
+    expect(css).toMatch(/:is\(\.wsg-act-area, \.ui-subject\) \{ background-color: rgb\(241 240 237\) !important;/);
+    expect(css).toMatch(/:is\(button\) \{ min-height: 1\.5rem;/);
+  });
+
   it('keeps documents square', () => {
     expect(css).toMatch(/\.ui-print-area \* \{ border-radius: 0 !important; \}/);
   });

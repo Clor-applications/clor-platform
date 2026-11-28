@@ -257,7 +257,7 @@
   transition: var(--mo-press), background-color var(--mo-fade), border-color var(--mo-fade), color var(--mo-fade);
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-btn:active:not(:disabled) { transform: scale(0.98); }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-btn-sm { min-height: 1.75rem; padding: 0 0.625rem; font-size: 0.75rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-btn-sm { min-height: 2rem; padding: 0 0.75rem; font-size: 0.8125rem; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-btn:disabled { opacity: 0.45; }
 
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ui-btn-primary, .ui-btn-brand) {
@@ -459,3 +459,43 @@
 
 /* Keyboard focus: a solid ring in the app's primary, 2px off the control. A 28% ring could not be seen. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :focus-visible { outline: 2px solid rgb(var(--ring)) !important; outline-offset: 2px; }
+
+/* ---------------------------------------------------------------- audit of 29 Nov 2026 */
+
+/* Type: seven sizes. Section and card heads are 16px sans 600; the rail's words 11px; a compact figure 28px. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.pc-section-title, .people-row-title, .people-home-section-title, .wsg-act-title, .wsg-card-title, .wsg-band-title, .ui-sec-head, .people-work-count) {
+  font-family: var(--font-sans) !important;
+  font-size: 1rem !important;
+  line-height: 1.5rem !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-split-mod :is(span, .ui-split-mod-count) { font-size: 0.6875rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.wsg-figure, .people-team-value) { font-size: 1.75rem !important; line-height: 2rem !important; font-weight: 600 !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-ring-middle b { font-size: 1rem; }
+/* Weights: 400, 500, 600. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.module-group-toggle, .ui-app-switch-name, .ui-split-panel-foot-title, .dashboard-stat-label, .ui-caption, th) { font-weight: 600 !important; }
+
+/* Colour: Admin center's own neutrals become the system's; area and subject chips are grey tags, not five hues. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']), :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) .ws { --ws-ink: 17 17 17; --ws-muted: 111 110 105; --ws-line: 234 234 234; --ws-stone: 247 246 243; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) :is(.wsg-act-sub, .wsg-label, .ui-figledger-label span, .wsg-card dt, .wsg-lede .ws-pill) { color: rgb(55 53 47) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-caption { color: rgb(var(--fg-subtle)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-split-panel-foot-sub { color: rgb(var(--fg-subtle)) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.wsg-act-area, .ui-subject) { background-color: rgb(241 240 237) !important; border-color: transparent !important; color: rgb(85 83 78) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.wsg-act-area, .ui-subject) svg { stroke: rgb(85 83 78) !important; color: rgb(85 83 78) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ws-pill--warn, :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .people-glance-state { color: rgb(122 82 0) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-decide-btn.is-no { color: rgb(159 47 45) !important; }
+
+/* Corners: 6 on controls, 12 on cards, 4 on a chart bar. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ui-global-search, .ui-split-mod, .ui-split-item, .ui-search-field .ui-input, .wsg-card-ico, .people-work-count) { border-radius: 0.375rem !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.dashboard-stat, .people-home-queue) { border-radius: 0.75rem !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .pc-bar > span { border-radius: 0.25rem; }
+
+/* Controls: 36 standard, 32 small. A word that acts is at least 24px tall so it can be hit. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-topbar .ui-icon-btn { width: 2.25rem; height: 2.25rem; min-height: 2.25rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-topbar-logo { min-height: 2.25rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ws-btn--small { min-height: 2rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ui-th-sort, .ui-link, .ws-link, .people-more, .ui-count-line-link, .wsg-fold):is(button) { min-height: 1.5rem; display: inline-flex; align-items: center; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ws-btn, .ui-decide-btn, .people-decide, .ui-page-btn) { border-radius: 0.375rem !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .dashboard-panel { border-radius: 0.75rem !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(td.people-heat-cell, .people-heat td) { font-weight: 600 !important; }

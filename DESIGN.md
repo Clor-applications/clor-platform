@@ -259,6 +259,7 @@ IDs, release tags, API keys. All three self-hosted.
 | hero | Geist 600 on clor.in (see clor.in) | The marketing site's hero and section statements |
 | title | Newsreader 400, 44 / 48, −0.03em | The one title of an app page; a key figure in a card; a product name on clor.in at 28px |
 | section | Geist 600, 16 / 24 | Section heads in apps, card titles, dialog titles |
+| figure-sm | Geist 600, 28 / 32, tabular | A figure in a row of figures on a Home page, where the 44px serif is too large |
 | lead | Geist 400, 15 / 24 | The count line, one lead paragraph, a row title (500) |
 | body | Geist 400, 14 / 21 | Table cells, fields, buttons (500), menus, tabs, rail |
 | small | Geist 400, 13 / 19.5 | Sub-lines, captions, definition rows, pagination |
@@ -344,7 +345,7 @@ overflow, truncation and maximum content (₹99,99,99,999.00; a 60-character nam
   than two levels.
 
 ### Actions
-- **Button:** 36px (48 on phones; 28px small inside table rows and toolbars), 6px corners, padding 16, body
+- **Button:** 36px (48 on phones; 32px small inside table rows and toolbars), 6px corners, padding 16, body
   500, a 16px icon plus a word (icon-only buttons are 36×36 with `aria-label`). Primary ink, no shadow, hover `#333333`. Secondary white with a 1px edge, hover band. Ghost borderless,
   hover band. Danger red word on white with the same light edge, hover fills red, always confirms first.
   Press scales to .98. Disabled 45% opacity with the reason in `title` or help. Loading: a spinner replaces

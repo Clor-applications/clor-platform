@@ -1306,7 +1306,7 @@ function ShellScreens() {
               <Menu size={18} aria-hidden="true" />
             </button>
           ) : null}
-          <button type="button" className="ui-topbar-logo flex items-center gap-2" onClick={() => openApp(mine[0]?.id)}>
+          <button type="button" className="ui-topbar-logo flex items-center gap-2" aria-label="CLOR home" onClick={() => openApp(mine[0]?.id)}>
             {phone ? <ClorMark size={24} /> : <ClorLogo size={13} />}
           </button>
 
