@@ -122,7 +122,7 @@ export const productIcon = (id) => ICON[id === 'people' ? 'people_app' : id] || 
 
 /* Where a breadcrumb's section name leads: each module's own first page. */
 /* The names are the rail's own (apps/admin/manifest.jsx modules), so a crumb never names a section the menu does not have. */
-const SECTION_HOME = { Home: 'home', Apps: 'apps', 'Users & access': 'members', Plan: 'billing', Security: 'securityHome', Settings: 'account' };
+const SECTION_HOME = { Home: 'home', 'Users & access': 'members', Companies: 'companies', Apps: 'apps', Billing: 'billing', Security: 'security', Settings: 'account' };
 const openWorkspace = (screen) => requestOpenScreen(screen);
 
 /**

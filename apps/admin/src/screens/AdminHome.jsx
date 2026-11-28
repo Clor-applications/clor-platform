@@ -334,7 +334,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   /* Needs your attention: only what is true and actionable, the most urgent first. */
   const attention = [
     planBad ? { key: 'plan', tag: 'Plan', action: 'Open plan', icon: ICON.alert, tone: 'danger', title: 'Your plan needs attention', sub: planSentence(plan.status), go: go('account') } : null,
-    seesPlan && bills?.overdue ? { key: 'overdue', tag: 'Overdue', action: 'Pay now', icon: ICON.plan, tone: 'danger', title: `${plural(bills.overdue, 'CLOR invoice')} overdue`, sub: <><N>{rupees(bills.due)}</N> to pay in all. Open Billing & seats to pay.</>, go: go('billing') } : null,
+    seesPlan && bills?.overdue ? { key: 'overdue', tag: 'Overdue', action: 'Pay now', icon: ICON.plan, tone: 'danger', title: `${plural(bills.overdue, 'CLOR invoice')} overdue`, sub: <><N>{rupees(bills.due)}</N> to pay in all. Open Plan & seats to pay.</>, go: go('billing') } : null,
     renewalLine ? { key: 'renewal', tag: 'Plan', action: 'Choose plan', icon: ICON.plan, ...renewalLine, go: go('account') } : null,
     ...seatLines,
     ...endingLines,
@@ -673,7 +673,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
                   figure={security.withTotp}
                   of={security.active || null}
                   note={privilegedNo2fa ? `${plural(privilegedNo2fa, 'administrator')} without one` : security.active ? 'Every administrator uses one' : 'No active members'}
-                  foot={[{ label: 'Open security', go: go('securityHome') }]}
+                  foot={[{ label: 'Open security', go: go('security') }]}
                 >
                   {security.active ? (
                     <PartsRing

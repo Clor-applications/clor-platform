@@ -7,7 +7,6 @@ import {
   ChartBar,
   CircleHelp,
   CircleX,
-  Database,
   Download,
   FileText,
   Headset,
@@ -29,7 +28,6 @@ import {
   UserPlus,
   UserRound,
   Users,
-  UsersRound,
   Workflow,
 } from '@ui/components/ui/navEmoji';
 import { PageIconContext } from './src/screens/pageIcon.js';
@@ -58,9 +56,6 @@ const AccountActivity = screen('AccountActivity');
 const Companies = screen('Companies');
 const NotificationSettings = screen('NotificationSettings');
 const Automations = screen('Automations');
-const AccessHome = screen('AccessHome');
-const SecurityHome = screen('SecurityHome');
-const DataHome = screen('DataHome');
 const AuditTrail = screen('AuditTrail');
 const AccountOverview = screen('AccountOverview');
 const BillingPreview = screen('BillingPreview');
@@ -76,8 +71,9 @@ const Usage = screen('Usage');
 /* Lucide, one family (redesign §7): rail and panel icons; the shell sets their size. */
 const RAIL = {
   home: LayoutGrid,
-  apps: Boxes,
   access: Users,
+  companies: Building2,
+  apps: Boxes,
   plan: Receipt,
   security: ShieldCheck,
   settings: Settings,
@@ -101,7 +97,6 @@ const NAV = {
   invitations: UserPlus,
   permissions: UserCheck,
   supportAccess: Headset,
-  accessHome: UsersRound,
   billing: Receipt,
   invoices: FileText,
   usage: ChartBar,
@@ -109,9 +104,7 @@ const NAV = {
   sessions: MonitorSmartphone,
   auditLog: ScrollText,
   credentials: Lock,
-  securityHome: ShieldCheck,
   settings: Settings,
-  data: Database,
   export: Download,
   close: CircleX,
 };
@@ -146,7 +139,7 @@ export const adminApp = {
   home: 'home',
   flush: true,
   /** The phone tab bar: what an administrator opens most. */
-  mobileTabs: ['home', 'companies', 'members', 'securityHome'],
+  mobileTabs: ['home', 'companies', 'members', 'security'],
 
   /* W-R3: a rail tap opens the module's own landing page; the content follows the sidebar, never the Overview left behind. */
   railOpensHome: true,
@@ -178,23 +171,25 @@ export const adminApp = {
     { label: 'Export data', screen: 'export', keywords: ['export', 'backup', 'download data'] },
     { label: 'Ask CLOR support', screen: 'support', keywords: ['support', 'ticket', 'help', 'contact'] },
   ],
+  /*
+   * Seven modules (owner, 29 Nov 2026; docs/admin-center/structure-proposal-2026-11-29.md, step 1). Each fact has
+   * one home page: Companies has its own module, the company's record history sits with the audit log under
+   * Security, and the three pages that only linked elsewhere (Access overview, Security overview, Data) are gone.
+   */
   modules: [
-    { key: 'home', label: 'Home', icon: RAIL.home, groups: [
-      { label: null, items: ['home', 'audit', 'inbox', 'support'] },
-      { label: 'Companies', items: ['companies', 'branches', 'company'] },
-    ] },
-    { key: 'apps', label: 'Apps', icon: RAIL.apps, items: ['apps', 'integrations', 'automations', 'notifications'] },
+    { key: 'home', label: 'Home', icon: RAIL.home, items: ['home', 'inbox', 'support'] },
     /* "Users", not "People" (owner, 17 Nov 2026): People is the name of an app, and the two read as one thing. */
     { key: 'access', label: 'Users & access', short: 'Users', icon: RAIL.access, groups: [
       { label: null, items: ['members', 'roles', 'outsideAccess'] },
       /* Permissions is the same grid as Roles and is opened from a role, so it has no line of its own here (17 Nov 2026). */
-      { label: 'More', items: ['users', 'invitations', 'supportAccess', 'accessHome'] },
+      { label: 'More', items: ['users', 'invitations', 'supportAccess'] },
     ] },
-    { key: 'plan', label: 'Plan', icon: RAIL.plan, items: ['billing', 'usage', 'invoices'] },
-    { key: 'security', label: 'Security', icon: RAIL.security, /* The overview first: a tap on Security opens the summary, not single sign-on (17 Nov 2026). */
-      items: ['securityHome', 'security', 'sso', 'accountActivity', 'credentials'] },
+    { key: 'companies', label: 'Companies', icon: RAIL.companies, items: ['companies', 'branches', 'company'] },
+    { key: 'apps', label: 'Apps', icon: RAIL.apps, items: ['apps', 'integrations', 'automations', 'notifications'] },
+    { key: 'plan', label: 'Billing', icon: RAIL.plan, items: ['billing', 'usage', 'invoices'] },
+    { key: 'security', label: 'Security', icon: RAIL.security, items: ['security', 'sso', 'credentials', 'accountActivity', 'audit'] },
     { key: 'settings', label: 'Settings', icon: RAIL.settings, groups: [
-      { label: null, items: ['account', 'dataHome', 'export'] },
+      { label: null, items: ['account', 'export'] },
       /* Closing a company is not an ordinary destination beside an export: it sits apart, under its own heading. */
       { label: 'Danger zone', items: ['close'] },
     ] },
@@ -203,11 +198,11 @@ export const adminApp = {
   nav: [
     { key: 'home', label: 'Home', icon: NAV.home },
     /* The company's audit trail: what happened in every app, record by record. */
-    { key: 'audit', label: 'Activity', icon: NAV.activity, permission: 'SETTINGS::Audit trail::VIEW' },
+    { key: 'audit', label: 'Company activity', short: 'Activity', icon: NAV.activity, permission: 'SETTINGS::Audit trail::VIEW' },
     /* Workspace plan P1: what waits on this person in every app; the server shows each only what they may decide (routes/workspaceWaiting.ts). */
     { key: 'inbox', label: 'Inbox', icon: NAV.inbox },
     /* Everyone may ask CLOR for help; what each sees is the server's (their own tickets, or the account's). */
-    { key: 'support', label: 'Help and support', icon: NAV.support },
+    { key: 'support', label: 'Support', icon: NAV.support },
     { key: 'companies', label: 'Companies', icon: NAV.companies, permission: 'SETTINGS::Company Profile::VIEW' },
     { key: 'branches', label: 'Branches', icon: NAV.branches, permission: 'MASTERS::Company/Branch setup::VIEW' },
     { key: 'company', label: 'Company profile', icon: NAV.company, permission: 'SETTINGS::Company Profile::VIEW' },
@@ -231,8 +226,7 @@ export const adminApp = {
     { key: 'permissions', label: 'Permissions', icon: NAV.permissions, permission: 'SETTINGS::Roles::VIEW' },
     /* CLOR staff asking to look, and the ones let in: approved here, never on the console (docs/workspace/SUPPORT_GRANTS.md). */
     { key: 'supportAccess', label: 'Support access', icon: NAV.supportAccess, permission: 'SETTINGS::Users::VIEW' },
-    { key: 'accessHome', label: 'Access overview', short: 'Access', icon: NAV.accessHome, permission: 'SETTINGS::Users::VIEW' },
-    { key: 'billing', label: 'Billing & seats', icon: NAV.billing, permission: 'SETTINGS::Company Profile::VIEW' },
+    { key: 'billing', label: 'Plan & seats', icon: NAV.billing, permission: 'SETTINGS::Company Profile::VIEW' },
     /* Is the account using what it pays for: seats per app, people not signing in, each company (src/screens/Usage.jsx). */
     { key: 'usage', label: 'Usage', icon: NAV.usage, permission: 'SETTINGS::Company Profile::VIEW', keywords: ['seats in use', 'unused seats', 'idle', 'not signing in', 'inactive users'] },
     /* CLOR's tax invoices to this account (routes/billing.ts GET /billing/invoices). */
@@ -242,11 +236,9 @@ export const adminApp = {
     { key: 'security', label: 'Sign-in rules', icon: NAV.sessions, permission: 'SETTINGS::Users::VIEW', keywords: ['sessions', 'devices', 'password', 'password policy', 'lockout', 'two-factor', '2fa', 'authenticator', 'otp', 'allowed domains', 'sign-in activity', 'login'] },
     /* W-7.2: the account's own audit — members, roles, plan, security; the server shows it to the account's owners and administrators. */
     { key: 'accountActivity', label: 'Audit log', icon: NAV.auditLog, permission: 'SETTINGS::Audit trail::VIEW' },
-    { key: 'credentials', label: 'Credentials', icon: NAV.credentials, permission: 'SETTINGS::Credentials::VIEW' },
-    { key: 'securityHome', label: 'Security overview', short: 'Security', icon: NAV.securityHome, permission: 'SETTINGS::Users::VIEW' },
+    { key: 'credentials', label: 'Keys & tokens', icon: NAV.credentials, permission: 'SETTINGS::Credentials::VIEW', keywords: ['credentials', 'api key', 'token'] },
     /* The account itself: its name, its companies and people, and the plan it is on. */
     { key: 'account', label: 'Account settings', icon: NAV.settings, permission: 'SETTINGS::Company Profile::VIEW' },
-    { key: 'dataHome', label: 'Data', icon: NAV.data, permission: 'SETTINGS::Company Profile::VIEW' },
     { key: 'export', label: 'Data export', icon: NAV.export, permission: 'SETTINGS::Company data::EXPORT' },
     { key: 'close', label: 'Close company', icon: NAV.close, permission: 'SETTINGS::Company Profile::VIEW' },
   ],
@@ -254,9 +246,10 @@ export const adminApp = {
   screens: {
     home: AdminHome,
     companies: Companies,
-    accessHome: AccessHome,
-    securityHome: SecurityHome,
-    dataHome: DataHome,
+    /* Old addresses of the three removed pages land on the page that holds their content. */
+    accessHome: Members,
+    securityHome: SecuritySettings,
+    dataHome: DataBackup,
     company: CompanyProfile,
     branches: SettingsBranches,
     notifications: NotificationSettings,

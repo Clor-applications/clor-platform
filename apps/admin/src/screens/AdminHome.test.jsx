@@ -37,7 +37,7 @@ const CATALOG = [
   { id: 'projects', name: 'Projects', icon: Briefcase, blurb: 'Later.', available: false },
 ];
 const tenant = { id: 'c1', name: 'Neev Steels', subscriptions: ['accounting', 'payroll'], billing: { restricted: true, ownedApps: ['accounting', 'payroll'] } };
-const NAV = ['home', 'companies', 'members', 'invitations', 'account', 'billing', 'accountActivity', 'securityHome', 'roles'].map((key) => ({ key, label: key }));
+const NAV = ['home', 'companies', 'members', 'invitations', 'account', 'billing', 'accountActivity', 'security', 'roles'].map((key) => ({ key, label: key }));
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());

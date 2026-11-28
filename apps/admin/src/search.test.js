@@ -93,9 +93,9 @@ describe('Workspace search', () => {
     for (const w of ['two-factor', 'api key', 'invite', 'accountant', 'invoice']) expect(words).toContain(w);
   });
 
-  it('opens Security on its overview and keeps Permissions out of the menu', () => {
+  it('opens Security on Sign-in rules and keeps Permissions out of the menu', () => {
     const security = manifest.modules.find((m) => m.key === 'security');
-    expect(security.items[0]).toBe('securityHome');
+    expect(security.items[0]).toBe('security');
     const listed = manifest.modules.flatMap((m) => m.items || m.groups.flatMap((g) => g.items));
     expect(listed).not.toContain('permissions');
     expect(manifest.nav.find((n) => n.key === 'security').label).toBe('Sign-in rules');

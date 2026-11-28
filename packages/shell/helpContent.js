@@ -166,7 +166,7 @@ const OVERVIEWS = [
         ],
       },
     ],
-    open: { app: 'admin', screen: 'securityHome', label: 'Open Security' },
+    open: { app: 'admin', screen: 'security', label: 'Open Sign-in rules' },
   },
   {
     key: 'plan',
@@ -201,7 +201,7 @@ const OVERVIEWS = [
         ],
       },
     ],
-    open: { app: 'admin', screen: 'dataHome', label: 'Open Data' },
+    open: { app: 'admin', screen: 'export', label: 'Open Data export' },
   },
   {
     key: 'accounting',

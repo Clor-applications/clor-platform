@@ -216,7 +216,7 @@ export const GUIDES = [
       {
         heading: 'Raise a ticket',
         steps: [
-          'Go to Admin center › Overview › Help and support.',
+          'Go to Admin center › Home › Support.',
           'Choose New ticket.',
           'Under What is it?, choose the closest kind, such as Something is not working.',
           'Under Which app, choose the app it is about.',
@@ -236,7 +236,7 @@ export const GUIDES = [
         ],
       },
     ],
-    open: { app: 'admin', screen: 'support', label: 'Open Help and support' },
+    open: { app: 'admin', screen: 'support', label: 'Open Support' },
   },
   {
     key: 'billing-trial',
