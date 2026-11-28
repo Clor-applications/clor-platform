@@ -1,16 +1,17 @@
 /*
- * The Motion kit (DESIGN.md, owner 24 Nov 2026), switched on app by app.
+ * Editorial minimalism (DESIGN.md, owner 29 Nov 2026), switched on app by app.
  *
- * DESIGN.md "Migration" step 6 moves the apps one at a time. This file is that switch: every rule is scoped to an
- * operational app. Shared controls and palettes use this scope while other surfaces finish migrating.
+ * DESIGN.md "Migration" step 1: palette, fonts, radii and the shared controls for the apps that have moved. Every
+ * rule is scoped to an operational app. Books and Projects keep the earlier blue action until their developer
+ * agrees. The file keeps its name from the Motion kit it replaced.
  *
  * Loaded last (main.jsx). Selectors start with `:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)`: four never-matching ids, so
  * these rules beat rnd.css (one id), picks.css (two) and legibility.css and people.css (three) on specificity rather than on load order alone.
- *
- * Primary actions and focus share the Clor blue. Product icons and status colors retain their own palettes.
  */
 
-@import '@fontsource-variable/inter';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/newsreader';
+@import '@fontsource-variable/geist-mono';
 @import '@fontsource-variable/jetbrains-mono';
 
 /* ---------------------------------------------------------------- tokens */
@@ -20,10 +21,10 @@
   --app-deep: 248 236 240;      /* #F8ECF0 */
   --app-deepest: 240 224 232;   /* #F0E0E8 */
 
-  --edge: 203 213 225;
-  --band: 241 245 249;
+  --edge: 217 216 212;
+  --band: 247 246 243;
   --act-2: 69 125 177;
-  --hover: 241 245 249;
+  --hover: 247 246 243;
   --heading-hover: var(--hover);
   --list-head-hover: var(--hover);
   --info: 37 99 235;
@@ -33,30 +34,30 @@
   /* Ink (stand-ins until Motion's full palette is pulled, DESIGN.md step 0) */
   --fg: 24 24 27;               /* #18181B */
   --fg-heading: 24 24 27;
-  --fg-muted: 82 82 91;         /* #52525B, 7.7:1 */
-  --fg-subtle: 82 82 91;
-  --nav-fg: 24 24 27; --nav-fg-muted: 82 82 91; --nav-fg-subtle: 82 82 91;
+  --fg-muted: 55 53 47;
+  --fg-subtle: 111 110 105;
+  --nav-fg: 24 24 27; --nav-fg-muted: 55 53 47; --nav-fg-subtle: 111 110 105;
 
   /* Lines */
-  --border: 226 229 236;        /* slate deepest #E2E5EC: hairlines */
-  --panel-border: 226 229 236;
-  --rail-border: 226 229 236;
-  --kpi-line: 226 229 236;
-  --border-field: 226 229 236;
-  --border-input: 141 146 160;  /* a field's edge #8D92A0, 3.1:1 */
+  --border: 234 234 234;        /* slate deepest #E2E5EC: hairlines */
+  --panel-border: 234 234 234;
+  --rail-border: 234 234 234;
+  --kpi-line: 234 234 234;
+  --border-field: 234 234 234;
+  --border-input: 143 142 136;  /* #8F8E88, 3.3:1 */  /* a field's edge #8D92A0, 3.1:1 */
   --border-strong: 24 24 27;    /* the rule over a total row is ink */
 
   /* Shape and depth: 8px controls and cards, 12px floating layers; the page is flat, floating layers are not */
-  --radius-btn: 0.5rem; --radius-input: 0.5rem; --radius-sm: 0.5rem; --radius: 0.5rem; --radius-kpi: 0.5rem;
-  --radius-lg: 0.75rem; --radius-xl: 0.75rem;
+  --radius-btn: 0.375rem; --radius-input: 0.375rem; --radius-sm: 0.5rem; --radius: 0.5rem; --radius-kpi: 0.5rem;
+  --radius-lg: 0.75rem; --radius-xl: 0.75rem; --radius-kpi: 0.75rem;
   --shadow-card: none; --shadow-lift: none;
-  --shadow-pop: 0 12px 32px rgb(24 24 27 / 0.12), 0 2px 6px rgb(24 24 27 / 0.06);
-  --shadow-btn: 0 1px 1px rgb(24 24 27 / 0.05);
+  --shadow-pop: 0 8px 24px rgb(17 17 17 / 0.05);
+  --shadow-btn: none;
 
   /* Type */
-  --font-sans: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
-  --font-brand: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
-  --font-ident: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  --font-sans: 'Geist Variable', Geist, 'Helvetica Neue', ui-sans-serif, system-ui, sans-serif;
+  --font-brand: 'Newsreader Variable', Newsreader, Georgia, serif;
+  --font-ident: 'Geist Mono Variable', 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 
   /* Motion */
   --mo-press: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1);
@@ -120,6 +121,31 @@
   --app-deepest: 224 240 232;   /* #E0F0E8 */
 }
 
+/* Ink action, warm off-white page, white surfaces, no per-app colour. Overrides the blocks above for the five apps. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) {
+  --act: 17 17 17;
+  --act-hover: 51 51 51;
+  --brand-pressed: 0 0 0;
+  --brand-subtle: 247 246 243;
+  --brand-border: 217 216 212;
+  --tint: 239 238 234;
+  --link: 17 17 17;
+  --link-hover: 111 110 105;
+  --ring: 17 17 17;
+  --app-deep: 255 255 255;
+  --app-deepest: 234 234 234;
+  --app-bg: 251 251 250;
+  --surface: 255 255 255;
+  --fg: 17 17 17;
+  --fg-heading: 17 17 17;
+  --nav-fg: 17 17 17;
+  --pos: 52 101 56;
+  --neg: 159 47 45;
+  --neg-hover: 125 36 34;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) body { background-color: rgb(var(--app-bg)); line-height: 1.6; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ui-link, .ws-link, .ops-link, .people-more) { text-decoration: underline; text-underline-offset: 3px; }
+
 /* ---------------------------------------------------------------- type */
 
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) body { font-family: var(--font-sans); color: rgb(var(--fg)); }
@@ -128,23 +154,24 @@
 /* Page title 30/36.65 700; section 15/23 700. legibility.css pins titles with !important, so these answer in kind. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) #main-content :is(h1, h1[class], .ui-t-page, .ui-page-heading h1) {
   font-family: var(--font-brand);
-  font-size: 1.875rem !important;
-  line-height: 2.290625rem !important;
-  font-weight: 700 !important;
-  letter-spacing: -0.01em !important;
+  font-size: 2.75rem !important;
+  line-height: 1.1 !important;
+  font-weight: 400 !important;
+  letter-spacing: -0.03em !important;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ui-h2, .ws-h2, .ui-t-sec, .people-block-title, .people-glance-title),
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ui-record-section, .ui-form-part) > header:first-child .ui-t-sec,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) #main-content :is(section > .flex .ui-t-sec, section > h2.ui-t-sec) {
   font-family: var(--font-brand);
-  font-size: 0.9375rem !important;
-  line-height: 1.453125rem !important;
-  font-weight: 700 !important;
+  font-family: var(--font-sans) !important;
+  font-size: 1rem !important;
+  line-height: 1.5rem !important;
+  font-weight: 600 !important;
   letter-spacing: 0;
 }
 
 /* Two weights only. */
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.font-semibold, .font-bold, b, strong, th) { font-weight: 700; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.font-semibold, .font-bold, b, strong) { font-weight: 600; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .font-medium { font-weight: 400; }
 
 /* ---------------------------------------------------------------- shape and depth */
@@ -215,13 +242,13 @@
   padding: 0 1rem;
   padding-inline-start: var(--workspace-icon-start-padding, 1rem);
   padding-inline-end: var(--workspace-icon-end-padding, 1rem);
-  font-size: 0.8125rem;
-  line-height: 1.21875rem;
-  font-weight: 600;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
   border-radius: var(--radius-btn);
   transition: var(--mo-press), background-color var(--mo-fade), border-color var(--mo-fade), color var(--mo-fade);
 }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-btn:active:not(:disabled) { transform: scale(0.97); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-btn:active:not(:disabled) { transform: scale(0.98); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-btn-sm { min-height: 1.75rem; padding: 0 0.625rem; font-size: 0.75rem; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-btn:disabled { opacity: 0.45; }
 
@@ -229,7 +256,7 @@
   background-color: rgb(var(--btn)) !important;
   border: 1px solid rgb(var(--btn)) !important;
   color: rgb(255 255 255) !important;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 1px 2px rgb(24 24 27 / 0.3);
+  box-shadow: none;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ui-btn-primary, .ui-btn-brand):hover:not(:disabled) {
   background-color: rgb(var(--btn-hover)) !important;
@@ -261,12 +288,12 @@
 
 /* Admin center draws its controls with its own classes (apps/admin/src/screens/workspace.css). Same rules. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) .ws-btn { font-weight: 600; transition: var(--mo-press), background-color var(--mo-fade), border-color var(--mo-fade), color var(--mo-fade); }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) .ws-btn:active:not(:disabled) { transform: scale(0.97); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) .ws-btn:active:not(:disabled) { transform: scale(0.98); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) .ws-btn--primary {
   background: rgb(var(--btn));
   border-color: rgb(var(--btn));
   color: rgb(255 255 255);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 1px 2px rgb(24 24 27 / 0.3);
+  box-shadow: none;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) .ws-btn--primary:hover:not(:disabled) { background: rgb(var(--btn-hover)); border-color: rgb(var(--btn-hover)); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) :is(.ws-btn--quiet, .ws-btn--danger-quiet) {
@@ -283,7 +310,8 @@
 /* Fields: 36px, mid grey edge, ink-2 on hover, violet edge and indigo ring on focus. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ui-input, .ui-select):not(textarea) { min-height: 2.25rem; height: 2.25rem; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ui-input, .ui-select) {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
+  background-color: rgb(255 255 255);
   border-color: rgb(var(--border-input));
   transition: border-color var(--mo-reveal);
 }
@@ -320,18 +348,18 @@
 
 /* Head 32px, 11px 700 on the band over a hairline; rows 48px, 13px. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-table thead th {
-  height: 2rem;
-  font-size: 0.6875rem;
-  line-height: 1.03125rem;
-  font-weight: 700;
-  color: rgb(var(--fg-muted));
-  background-color: rgb(var(--band));
+  height: 2.5rem;
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+  font-weight: 500;
+  color: rgb(var(--fg-subtle));
+  background-color: transparent;
   border-bottom: 1px solid rgb(var(--border));
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-table tbody td {
-  height: 3rem;
-  font-size: 0.8125rem;
-  line-height: 1.21875rem;
+  height: 3.5rem;
+  font-size: 0.875rem;
+  line-height: 1.3125rem;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-table tbody tr { transition: background-color var(--mo-fade); }
 
@@ -357,22 +385,20 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-pill {
   height: 1.5rem;
   padding: 0 0.5rem;
+  padding: 0 0.625rem;
   font-size: 0.6875rem;
-  font-weight: 700;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
   border-radius: 999px;
-  border: 1px solid rgb(var(--border));
-  background-color: rgb(var(--surface));
-  color: rgb(var(--fg));
+  border: 1px solid transparent;
+  background-color: rgb(241 240 237);
+  color: rgb(85 83 78);
 }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-pill-pos { background-color: rgb(236 246 240) !important; border-color: rgb(224 240 232) !important; color: rgb(var(--fg)) !important; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] :is(.ui-pill-pos, .ui-pill-status[data-tone='paid']) {
-  background-color: color-mix(in srgb, rgb(var(--pos)) 9%, rgb(var(--surface))) !important;
-  border-color: color-mix(in srgb, rgb(var(--pos)) 19%, rgb(var(--surface))) !important;
-  color: rgb(var(--pos)) !important;
-}
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-pill-warn { background-color: rgb(246 240 228) !important; border-color: rgb(240 232 216) !important; color: rgb(var(--fg)) !important; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-pill-neg { background-color: rgb(var(--surface)) !important; border-color: rgb(var(--neg)) !important; color: rgb(var(--neg)) !important; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ui-pill-neutral, .ui-pill-info) { background-color: rgb(var(--surface)) !important; border-color: rgb(var(--border)) !important; color: rgb(var(--fg)) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-pill-pos { background-color: rgb(237 243 236) !important; border-color: transparent !important; color: rgb(52 101 56) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-pill-warn { background-color: rgb(251 243 219) !important; border-color: transparent !important; color: rgb(122 82 0) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-pill-neg { background-color: rgb(253 235 236) !important; border-color: transparent !important; color: rgb(159 47 45) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ui-pill-neutral, .ui-pill-info) { background-color: rgb(225 243 254) !important; border-color: transparent !important; color: rgb(31 108 159) !important; }
 
 /* ---------------------------------------------------------------- motion */
 
@@ -389,3 +415,22 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops'], [data-app='accounting'], [data-app='projects']) .ui-register-grid tbody tr.is-selected > td {
   background-color: rgb(var(--tint)) !important;
 }
+
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-emoji { filter: grayscale(1) contrast(1.1); }
+
+/* Heads sit on white over a hairline, whatever an app stylesheet gave them. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) #main-content table:not(.ui-print-area table) > thead { background-color: transparent !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) #main-content table > thead > tr > th { background-color: transparent !important; color: rgb(var(--fg-subtle)); font-weight: 500; }
+
+/* Avatars: one neutral look for everyone. Colour is for tags. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-avatar-initials {
+  background-color: rgb(var(--band)) !important;
+  color: rgb(var(--fg)) !important;
+  box-shadow: inset 0 0 0 1px rgb(var(--border));
+  font-weight: 600;
+}
+
+/* People Home draws its blocks in apps/people/src/people-workspace.css with their own tints. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content :is(.people-home-personal, .people-home-celebrations) { background-color: rgb(var(--surface)) !important; border: 1px solid rgb(var(--border)) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content :is(.people-decide, .people-work-count) { background-color: rgb(var(--band)) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content :is(.people-home-queue, .people-home-away, .people-home-events, .people-team-overview, .people-daily-brief, .people-work-item) { border-color: rgb(var(--border)) !important; }

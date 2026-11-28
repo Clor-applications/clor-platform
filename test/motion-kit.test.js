@@ -1,5 +1,5 @@
 /*
- * The Motion kit is switched on per surface (DESIGN.md "Migration" step 6).
+ * The design system layer (motion.css keeps its Motion-kit file name) is switched on per surface (DESIGN.md "Migration" step 6).
  * Ops uses the portal attribute because it owns a separate shell.
  */
 import { readFileSync } from 'node:fs';
@@ -31,7 +31,7 @@ function selectors(source) {
   return out;
 }
 
-describe('Motion kit layer', () => {
+describe('Design system layer', () => {
   it('loads after every other stylesheet', () => {
     const imports = [...main.matchAll(/import '\.\/packages\/ui\/src\/([a-z]+\.css)'/g)].map((m) => m[1]);
     expect(imports.at(-1)).toBe('motion.css');
@@ -52,22 +52,35 @@ describe('Motion kit layer', () => {
     expect(seen).toEqual(new Set(MOVED));
   });
 
-  it('carries the kit: blue actions, pale selection, flat surfaces and interface fonts', () => {
-    expect(css).toMatch(/--act: 21 81 150;/);
-    expect(css).toContain('--btn: var(--act);');
-    expect(css).toContain('--tint: 239 246 255;');
-    expect(css).toMatch(/--radius: 0\.5rem;/);
+  it('carries editorial minimalism: ink action, warm page, hairlines, soft corners, serif titles', () => {
+    expect(css).toMatch(/--act: 17 17 17;/);
+    expect(css).toMatch(/--app-bg: 251 251 250;/);
+    expect(css).toMatch(/--app-deep: 255 255 255;/);
+    expect(css).toMatch(/--border: 234 234 234;/);
+    expect(css).toMatch(/--radius-btn: 0\.375rem;/);
     expect(css).toMatch(/--radius-lg: 0\.75rem;/);
     expect(css).toMatch(/--shadow-card: none;/);
-    expect(css).toMatch(/@import '@fontsource-variable\/inter';/);
-    expect(css).toMatch(/@import '@fontsource-variable\/jetbrains-mono';/);
-    expect(css).toMatch(/--app-deep: 248 236 240;/);
+    expect(css).toMatch(/--shadow-btn: none;/);
+    expect(css).toMatch(/@import '@fontsource-variable\/geist';/);
+    expect(css).toMatch(/@import '@fontsource-variable\/newsreader';/);
+    expect(css).toMatch(/@import '@fontsource-variable\/geist-mono';/);
+    expect(css).toMatch(/--font-brand: 'Newsreader Variable'/);
+    expect(css).not.toMatch(/gradient/);
   });
 
-  it('uses the action color on primary buttons and a light edge on secondary buttons', () => {
+  it('keeps Books and Projects on the earlier action colour until their developer agrees', () => {
+    expect(css).toMatch(/\[data-app='accounting'\], \[data-app='projects'\]\) \{\s*--act: 21 81 150;/);
+  });
+
+  it('fills the primary button with the action colour and gives the secondary a light edge', () => {
     const rule = (sel) => css.slice(css.indexOf(sel)).match(/\{[^}]*\}/)[0];
     expect(rule(":is(.ui-btn-primary, .ui-btn-brand) {")).toMatch(/background-color: rgb\(var\(--btn\)\)/);
+    expect(rule(":is(.ui-btn-primary, .ui-btn-brand) {")).toMatch(/box-shadow: none/);
     expect(rule('.ui-btn-secondary {')).toMatch(/border: 1px solid rgb\(var\(--edge\)\)/);
+  });
+
+  it('gives a field an edge that can be found (3:1 on white)', () => {
+    expect(css).toMatch(/--border-input: 143 142 136;/);
   });
 
   it('keeps documents square', () => {

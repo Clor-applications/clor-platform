@@ -1,173 +1,178 @@
 ---
 # gstack: design-md-format=spec
 name: CLOR
-description: The Motion kit, ink primary. White work areas on one pale hue per app, soft corners, an ink button for the one action that matters, violet for what is chosen, motion that snaps and reveals.
+description: Editorial minimalism. Warm off-white page, white surfaces, hairlines, serif titles over a plain sans, a near-black button for the one action that matters, pale tags for state.
 colors:
-  ground: "#FFFFFF"
-  ink: "#18181B"          # stand-in: replace from Motion's full 37-colour palette
-  ink-2: "#52525B"        # stand-in: replace from Motion's full 37-colour palette
-  action: "#18181B"        # primary button fill (ink primary, 25 Nov 2026)
-  action-hover: "#3F3F46"
-  primary: "#7C3AED"       # selection and current state, never a button fill
-  edge: "#D5D8E0"          # secondary button and chip edge
-  edge-field: "#8D92A0"    # field edge, 3.1:1 on white
-  band: "#F7F7F9"          # table head band, row hover
-  link: "#2563EB"
-  danger: "#DC2626"
-  focus: "#6366F1"
-  red-soft: "#F87171"
-  violet-soft: "#A78BFA"
-  pink-deep: "#F8ECF0"
-  pink-deepest: "#F0E0E8"
-  lilac-deep: "#EFEDF3"
-  lilac-deepest: "#E6E3EC"
-  slate-deep: "#EEEFF3"
-  slate-deepest: "#E2E5EC"
-  rose-deep: "#F3EDED"
-  rose-deepest: "#ECE3E4"
-  stone-deep: "#F0F0EE"
-  stone-deepest: "#E8E8E6"
-  sand-deep: "#F6F0E4"
-  sand-deepest: "#F0E8D8"
-  mint-deep: "#ECF6F0"
-  mint-deepest: "#E0F0E8"
-  logo: "#FF5400"         # artwork only, never UI
+  ground: "#FBFBFA"        # the page behind everything
+  surface: "#FFFFFF"       # top bar, cards, tables, fields, dialogs
+  band: "#F7F6F3"          # row hover, keystroke keys, "soon" cards, disabled ground
+  selected: "#EFEEEA"      # current place, chosen chip, selected row
+  ink: "#111111"
+  ink-2: "#37352F"         # secondary text, 12.0:1 on white
+  ink-3: "#6F6E69"         # muted text, 5.1:1 on white, 4.9:1 on the ground
+  action: "#111111"        # primary button fill
+  action-hover: "#333333"
+  hairline: "#EAEAEA"      # every divider and card edge
+  edge: "#D9D8D4"          # secondary button and chip edge
+  edge-field: "#8F8E88"    # field edge, 3.3:1 on white
+  danger: "#9F2F2D"        # error text and edge, 7.0:1 on white
+  focus: "#111111"
+  tag-red: "#FDEBEC"
+  tag-red-ink: "#9F2F2D"
+  tag-yellow: "#FBF3DB"
+  tag-yellow-ink: "#7A5200"
+  tag-green: "#EDF3EC"
+  tag-green-ink: "#346538"
+  tag-blue: "#E1F3FE"
+  tag-blue-ink: "#1F6C9F"
+  tag-grey: "#F1F0ED"
+  tag-grey-ink: "#55534E"
+  logo: "#FF5400"          # artwork only, never UI
 typography:
-  display:
-    fontFamily: TASA Orbiter
-    fontWeight: 700
-    fontSize: 40px
-    lineHeight: 44px
-  heading:
-    fontFamily: TASA Orbiter
-    fontWeight: 700
-    fontSize: 34px
-    lineHeight: 44px
+  hero:
+    fontFamily: Newsreader
+    fontWeight: 400
+    fontSize: "clamp(2.5rem, 5.6vw, 4.5rem)"
+    lineHeight: 1.08
+    letterSpacing: "-0.03em"
   title:
-    fontFamily: TASA Orbiter
-    fontWeight: 700
-    fontSize: 30px
-    lineHeight: 36.65px
+    fontFamily: Newsreader
+    fontWeight: 400
+    fontSize: 44px
+    lineHeight: 48px
+    letterSpacing: "-0.03em"
+  section:
+    fontFamily: Geist
+    fontWeight: 600
+    fontSize: 16px
+    lineHeight: 24px
   body:
-    fontFamily: TASA Orbiter
+    fontFamily: Geist
+    fontWeight: 400
+    fontSize: 14px
+    lineHeight: 21px
+  lead:
+    fontFamily: Geist
     fontWeight: 400
     fontSize: 15px
-    lineHeight: 23.25px
+    lineHeight: 24px
   small:
-    fontFamily: TASA Orbiter
+    fontFamily: Geist
     fontWeight: 400
     fontSize: 13px
     lineHeight: 19.5px
   label:
-    fontFamily: TASA Orbiter
-    fontWeight: 700
+    fontFamily: Geist
+    fontWeight: 500
+    fontSize: 12px
+    lineHeight: 18px
+  tag:
+    fontFamily: Geist
+    fontWeight: 500
     fontSize: 11px
-    lineHeight: 16.5px
+    letterSpacing: "0.05em"
+    textTransform: uppercase
   mono:
     fontFamily: Geist Mono
     fontWeight: 400
     fontSize: 13px
 rounded:
   none: 0                 # printed and on-screen documents only
-  control: 8px            # buttons, fields, selects, cards, figures
-  layer: 12px             # dialogs, drawers, menus, popovers
-  full: 9999px            # tags, chips, avatars, radio dot, switch, clock button
+  key: 4px                # keystroke keys
+  control: 6px            # buttons, fields, selects, chips with an edge, the current-place fill
+  card: 12px              # cards, tables in a card, dialogs, drawers, menus, popovers
+  full: 9999px            # tags, avatars, radio dot, switch, clock button
 spacing:
   s1: 1px
   s2: 4px
-  s3: 6px
-  s4: 8px
-  s5: 10px
-  s6: 12px
-  s7: 16px
-  s8: 18px
-  s9: 24px
-  s10: 28px
-  s11: 30px
-  s12: 32px
-  s13: 48px
-  s14: 71px
-  s15: 77px
-  s16: 96px
-  s17: 107px
-  s18: 144px
+  s3: 8px
+  s4: 12px
+  s5: 16px
+  s6: 20px
+  s7: 24px
+  s8: 28px
+  s9: 32px
+  s10: 40px
+  s11: 48px
+  s12: 56px
+  s13: 96px
+  s14: 128px
 motion:
   press: "transform 0.14s cubic-bezier(0.16, 1, 0.3, 1)"
-  settle: "border-color 0.4s cubic-bezier(0.25, 0, 0, 1)"
   fade: "opacity 0.15s"
   tint: "color 0.15s, background 0.15s"
-  reveal: "clip-path 0.4s cubic-bezier(0.25, 0, 0, 1)"
-  banner: "0.7s cubic-bezier(0.65, 0, 0.35, 1) both sale-banner-in"
+  reveal: "clip-path 0.2s cubic-bezier(0.25, 0, 0, 1)"
+  enter: "opacity 0.6s cubic-bezier(0.16, 1, 0.3, 1), transform 0.6s cubic-bezier(0.16, 1, 0.3, 1)"   # clor.in only
 components:
   button-primary:
     backgroundColor: "{colors.action}"
-    textColor: "{colors.ground}"
+    textColor: "{colors.surface}"
     hoverBackground: "{colors.action-hover}"
     rounded: "{rounded.control}"
     height: 36px
     heightPhone: 48px
   button-secondary:
-    backgroundColor: "{colors.ground}"
+    backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     borderColor: "{colors.edge}"
     rounded: "{rounded.control}"
     height: 36px
   button-ghost:
     backgroundColor: transparent
-    hoverBackground: "{colors.slate-deep}"
+    hoverBackground: "{colors.band}"
     rounded: "{rounded.control}"
     height: 36px
   button-danger:
-    backgroundColor: "{colors.ground}"
+    backgroundColor: "{colors.surface}"
     textColor: "{colors.danger}"
     borderColor: "{colors.edge}"
     rounded: "{rounded.control}"
     height: 36px
   input:
-    backgroundColor: "{colors.ground}"
+    backgroundColor: "{colors.surface}"
     borderColor: "{colors.edge-field}"
-    focusBorder: "{colors.primary}"
+    focusBorder: "{colors.ink}"
     rounded: "{rounded.control}"
     height: 36px
   table-head:
-    height: 32px
-    backgroundColor: "{colors.band}"
-    borderColor: "{colors.slate-deepest}"
+    height: 40px
+    backgroundColor: transparent
+    borderColor: "{colors.hairline}"
   table-row:
-    height: 48px
-    borderColor: "{colors.slate-deepest}"
+    height: 56px
+    borderColor: "{colors.hairline}"
   status-tag:
     rounded: "{rounded.full}"
-    height: 24px
+    height: 22px
+  card:
+    backgroundColor: "{colors.surface}"
+    borderColor: "{colors.hairline}"
+    rounded: "{rounded.card}"
+    padding: 28px
   dialog:
     width: 440px
-    backgroundColor: "{colors.ground}"
-    borderColor: "{colors.slate-deepest}"
-    rounded: "{rounded.layer}"
+    backgroundColor: "{colors.surface}"
+    borderColor: "{colors.hairline}"
+    rounded: "{rounded.card}"
   drawer:
     width: 480px
-    borderColor: "{colors.slate-deepest}"
+    borderColor: "{colors.hairline}"
 ---
 
 # CLOR
 
-Live kit: https://claude.ai/artifact/4HBqVKjSN3X3irhatkpEKe (every component below, with its states, on one page).
+Approved preview: https://claude.ai/artifact/9LhdMTXkrJipiMakrbutJg, the four boards titled "Minimalist"
+(clor.in home, Admin center Home, People Employees, Payroll pay runs). Where this file is silent, those boards decide.
 
-Adopted on 24 Nov 2026 by the owner: "forget all already available components and transitions, use best fit
-from this skill". The source is the Motion design-system skill (tokens extracted from motion.dev). It replaces the
-calm register of 19 Nov 2026 (still readable in git history before this commit) for **every surface: clor.in,
-Admin center, Ops, Console, People, Payroll, Attendance and Books**. `DESIGN.legacy.md`, `picks.css`,
-`legibility.css`, `rnd.css` and `website/src/styles/darwin.css` are now history; where they disagree with this
-file, this file wins and the code moves (see Migration).
+**Editorial minimalism (owner, 29 Nov 2026).** The owner did not like the look of clor.in, Admin center, People and
+Payroll. A Swiss industrial print direction was adopted from boards and stopped the same day once it was seen on
+the running app (kept on the local branch `claude/swiss-print-parked`, not for merge). The owner then saw the
+minimalist boards, tried the look on the running People app and said "Yes, adopt it". This file replaces the
+Motion kit (24 Nov), ink primary (25 Nov), the blue primary that had reached the code, the per-app hue families,
+TASA Orbiter and Inter, on **every surface: clor.in, Admin center, Ops, Console, People, Payroll, Attendance and
+Books**. The code moves through the PRs under Migration.
 
-**Ink primary (owner, 25 Nov 2026).** After a benchmark of the kit against the public design systems of admin, HR
-and payroll products (https://claude.ai/artifact/5HLqLxjN8BSYA6qNS3w6N1) the owner chose "D, ink primary": the
-primary button is ink, violet marks what is chosen, corners are soft, edges are light, and floating layers carry a
-soft shadow. Palette families, type, sizes, grid, motion and every product rule are unchanged. The live kit page
-above still shows the square version until it is redrawn.
-
-**Books:** included at the owner's request. Books belongs to another developer, so agree with them before a
-Books PR lands.
+**Books:** belongs to another developer. Agree with them before a Books PR lands.
 
 ## Overview
 
@@ -175,132 +180,135 @@ Books PR lands.
 to growing and medium companies, alongside Keka, greytHR and Zoho. Dense data used all day at a desk; employees also
 use self-service on phones.
 
-**Character:** precise and quiet. White work areas, soft corners, light hairlines, one pale hue per app, an ink
-button for the action that matters and a violet that marks only what is chosen. Motion is quick and physical: buttons press,
-menus and drawers reveal with a clip-path wipe.
+**Character:** a well-set document. A warm off-white page, white sheets on it, hairlines, generous margins. Titles
+are a quiet serif; everything you work with is a plain sans. Colour is scarce: a near-black button for the one
+action that matters, and pale tags that say a state in a word.
 
 **Memorable thing:** obviously accurate. Trust is the product.
 
 **Key characteristics:**
-- Work areas are white. Each app's identity is a pale tint on its top bar and app header, never on lists or forms.
-- Soft corners: 8px on controls, 12px on floating layers, pills for tags and chips. Documents stay square.
-- The page is flat. Only floating layers cast a shadow, over a hairline.
-- Two text weights, 400 and 700; control labels are 600.
-- Money is the loudest thing on a money page: tabular, right aligned, bold total over an ink rule.
-- Totals are a count line, not tiles. Only exceptions carry a status tag.
+- The page is `#FBFBFA`; the top bar, cards, tables and fields are white. No per-app colour: the app's name in the
+  top bar is its identity.
+- Serif (Newsreader) for the page title, the clor.in headings and a key figure. Sans (Geist) for everything else.
+- Hairlines `#EAEAEA` do the dividing. The page is flat; only floating layers cast a very soft shadow.
+- Soft corners: 6px on controls, 12px on cards and floating layers, pills for tags. Documents stay square.
+- Wide margins and a held content width: space is what makes a dense table calm.
+- Money is the loudest thing on a money page: tabular, right aligned, the total in 600.
 
 ## Colors
 
-**Rule from the skill:** no colour outside the palette above. The logo orange `#FF5400` is artwork, not a UI colour.
+No colour outside the palette above. No gradients, no neon, no coloured section grounds. The logo orange `#FF5400`
+is artwork, not a UI colour.
 
-**Surfaces: one hue family per app.** Each family has a deep tint (top bar, app header, the app's section bands
-on clor.in) and a deepest tint (that app's hairlines, pressed states, avatar ground).
-
-| App | Family | Deep | Deepest |
+| Token | Value | Contrast on white | Jobs |
 |---|---|---|---|
-| People | pink | `#F8ECF0` | `#F0E0E8` |
-| Payroll | lilac | `#EFEDF3` | `#E6E3EC` |
-| Console, shared chrome | slate | `#EEEFF3` | `#E2E5EC` |
-| Books | rose | `#F3EDED` | `#ECE3E4` |
-| Admin center | stone | `#F0F0EE` | `#E8E8E6` |
-| Attendance, clor.in | sand | `#F6F0E4` | `#F0E8D8` |
-| Ops | mint | `#ECF6F0` | `#E0F0E8` |
+| ground | `#FBFBFA` | — | The page |
+| surface | `#FFFFFF` | — | Top bar, cards, tables, fields, dialogs, menus |
+| band | `#F7F6F3` | — | Row and menu hover, keystroke keys, disabled ground, "soon" cards |
+| selected | `#EFEEEA` | — | Current place in the rail or top bar, chosen chip, selected row |
+| ink | `#111111` | 18.9:1 | Text, primary button, tab underline, checked box, switch on, focus ring |
+| ink-2 | `#37352F` | 12.0:1 | Secondary text, table cells that are not the row's name |
+| ink-3 | `#6F6E69` | 5.1:1 | Muted text: captions, column heads, help, counts |
+| hairline | `#EAEAEA` | — | Dividers, card and table edges |
+| edge | `#D9D8D4` | — | Secondary button and chip edge |
+| edge-field | `#8F8E88` | 3.3:1 | Field edge, so a field is found without its label |
+| danger | `#9F2F2D` | 7.0:1 | Error text and field edge, danger button word, an amount that must be paid |
 
-Code: the shell sets `data-app` on `<html>`; one stylesheet maps `--app-deep` and `--app-deepest` from it.
+**Tags are the only colour.** Pale ground, darker word of the same hue, always a word:
 
-**Accents and their only jobs** (contrast measured on white):
+| Tone | Ground / word | Means |
+|---|---|---|
+| red | `#FDEBEC` / `#9F2F2D` | Needs attention: overdue, urgent, failed, missing, suspended |
+| yellow | `#FBF3DB` / `#7A5200` | Waiting: pending, on notice, draft awaiting someone |
+| green | `#EDF3EC` / `#346538` | Done or in good standing: active, paid, posted, approved |
+| blue | `#E1F3FE` / `#1F6C9F` | In progress or informational: in review, calculated, scheduled |
+| grey | `#F1F0ED` / `#55534E` | Neutral: soon, archived, cancelled, a category |
 
-| Token | Value | Contrast | Jobs |
-|---|---|---|---|
-| action | `#18181B` | 17.7:1 | Primary button fill (hover `#3F3F46`). Nothing else |
-| primary | `#7C3AED` | 5.70:1 (4.5+ on every tint) | Selected tab underline, chosen chip, switch on, checked box, current step, current place, the one series a chart is about. Never a button fill |
-| link | `#2563EB` | 5.17:1 | Links and info notices. On white only (4.45–4.55 on tints) |
-| danger | `#DC2626` | 4.83:1 | Error text and borders, danger button, problem tag. Text on white only |
-| focus | `#6366F1` | 4.47:1 | 2px focus ring (needs 3:1). Never text |
-| red-soft, violet-soft | `#F87171`, `#A78BFA` | 2.7:1 | Chart fills, and links on the ink toast. Never text on a light ground |
+The pale grounds are for tags, a count badge and a small icon ground. Never for a card, a section, a row or a
+button. A chart may use the four word colours as series colours.
 
-Primary actions use blue `#155196`, with `#103E75` on hover and `#EFF6FF` for selected surfaces. Each app keeps its own top-bar tint. People uses Inter for interface text and JetBrains Mono for identifiers.
-
-**Neutral edges (added 25 Nov 2026):** `edge #D5D8E0` on secondary buttons and chips, `edge-field #8D92A0` on fields
-(3.1:1, so the field is found without its label), `band #F7F7F9` under table heads and on row hover.
-
-**Status (shared by every app):** always a word, never colour alone.
-- Done: mint-deep ground, mint-deepest border, ink word.
-- Waiting: sand-deep ground, sand-deepest border, ink word.
-- Problem: white ground, danger border and word.
-
-**Open gap:** the skill as pasted shows 20 of 37 colours and has no ink, success or warning colour. `ink` and
-`ink-2` above are stand-ins. Replace them, and add success and warning inks if Motion has them, from the full
-palette before the token PR lands.
+**Links** are ink with an underline (offset 3px); hover turns them ink-3. No blue links.
 
 **Light only.** No dark theme.
 
 ## Typography
 
-**TASA Orbiter** for everything. **Geist Mono** for identifiers only: GSTIN, PAN, IFSC, UAN, account, employee,
-invoice and voucher numbers, HSN, device IDs, release tags, API keys. Never for money, never for prose.
+**Newsreader** (serif, 400) for titles. **Geist** (400, 500, 600) for the interface. **Geist Mono** for identifiers
+and keystroke keys only: GSTIN, PAN, IFSC, UAN, account, employee, invoice, voucher and pay run numbers, HSN, device
+IDs, release tags, API keys. All three self-hosted.
 
-Six sizes; any other size is a bug.
-
-| Token | Size / line | Use |
+| Token | Face, size / line | Use |
 |---|---|---|
-| display (text-2xl) | 40 / 44, 700 | clor.in hero only |
-| heading (text-xl) | 34 / 44, 700 | clor.in section heads; app section heads on overview pages |
-| title (text-lg) | 30 / 36.65, 700 | Page title in every app; a key figure |
-| body (text-base) | 15 / 23.25, 400 | Prose, dialog titles (700), field values on phones |
-| small (text-sm) | 13 / 19.5, 400 | Table cells, buttons (700), fields, menus, count line |
-| label (text-xs) | 11 / 16.5, 700 | Field labels, column heads, tags, help and error text (400) |
+| hero | Newsreader 400, clamp(40px, 5.6vw, 72px) / 1.08, −0.03em | clor.in hero and its section statements (sections up to 56px) |
+| title | Newsreader 400, 44 / 48, −0.03em | The one title of an app page; a key figure in a card; a product name on clor.in at 28px |
+| section | Geist 600, 16 / 24 | Section heads in apps, card titles, dialog titles |
+| lead | Geist 400, 15 / 24 | The count line, one lead paragraph, a row title (500) |
+| body | Geist 400, 14 / 21 | Table cells, fields, buttons (500), menus, tabs, rail |
+| small | Geist 400, 13 / 19.5 | Sub-lines, captions, definition rows, pagination |
+| label | Geist 500, 12 / 18 | Field labels, column heads, help and error text (400) |
+| tag | Geist 500, 11px, +0.05em, uppercase | Tags and rail group headings. Nothing else is uppercase |
+| mono | Geist Mono 400, 13px (12 under a name) | Identifiers, keystroke keys |
 
-- Two text weights per page: 400 and 700. Button, chip and tab labels are 600; nothing else is.
-- Labels are sentence case. No uppercase.
-- Money: tabular figures, right aligned, ₹ first, two decimals, true minus, Indian grouping (₹1,12,000.00). Zero
-  in a table is `—`; a balance shows `₹0.00`. Compact form (₹38.4L) only in a count line or a figure.
-- Dates in words: `9 Dec 2026`. Never ISO in the interface.
-- Body and code are never centred.
+- Three weights: 400, 500 for emphasis and control words, 600 for section heads and totals. No 700 or heavier.
+- Sentence case everywhere except tags and rail group headings.
+- A serif title may set its second clause in italic ink-3 on clor.in ("…*for growing Indian companies.*"). Never
+  in the apps.
+- Money: Geist, tabular figures, right aligned, ₹ first, Indian grouping (₹11,02,340). Never mono. A single key
+  figure in a card may be the serif title face. Two decimals on documents and ledgers. Zero in a table is `—`.
+- Dates in words: `30 Nov 2026`. Never ISO in the interface.
+- Body is never centred.
 
 ## Layout
 
-- **Spacing:** 4px grid. Everyday gaps: 4, 8, 12, 16, 24, 32, 48, 96. Off-grid steps on the scale (1, 6, 10, 18,
-  28, 30) for hairlines and optical nudges only. No value off the scale.
-- **Shell:** 48px top bar on the app's deep tint: logo, app name, the app's places as tabs (People: Home · People ·
-  Time · Pay · Grow · Company), search (`/`), alerts, account. No side rail. Below 860px the places move to a 48px
-  bottom tab bar with safe-area padding.
-- **Page header:** title (30/36.65) on the left, the **count line** under it ("142 people · 3 joining Monday · 2 need
-  documents"; zero clauses dropped; action clauses are links), one primary button at top right, secondaries to its
-  left. Page gutter 24px desktop, 16px phone.
-- **Lists:** full width on white under a banded head. No card around a list. Filter chips with counts above. Pages of
-  25, 50 or 100.
-- **Figures:** Home and overview pages only, at most four, never at zero, hairline box, no coloured bars.
-- **Forms:** two columns up to 720px, one on phones. Sections are a 15/23.25 700 heading over a 1px ink rule.
-- **Phone (375):** controls and rows 48px. Tables with more than three columns become two-line entries.
+- **Spacing:** 4px grid. Everyday gaps: 4, 8, 12, 16, 24, 32, 40, 48, 56. Section gaps on clor.in: 96 and 128.
+- **Content width:** app pages hold their content to 1080px (1120px for a page without a rail), centred in the
+  work area with a 24px gutter (16 on phones) and 48px above the title. clor.in holds prose to 880px and grids to
+  1120px.
+- **Top bar:** 56px, white, one hairline under it: CLOR wordmark, the app's name in ink-3, search (a band-coloured
+  field with a `⌘K` key), company, Help, account avatar.
+- **Navigation:** an app with more than six places keeps a left rail on the ground, one hairline on its right:
+  places as plain words, the open place on a `selected` fill with 6px corners and 500 weight; under them the open
+  place's pages in groups headed by a tag-style label. An app with six places or fewer (Payroll) puts them in the
+  top bar the same way, and the open place's pages as a quiet row of links above the title. Below 860px the rail
+  becomes a 56px bottom tab bar.
+- **Page header:** the title (44/48 serif), the **count line** under it in `lead` ("38 working now · 2 on leave
+  today · 1 joining"; the first clause 600; zero clauses dropped; action clauses are links), one primary button at
+  the right with secondaries to its left. A caption line (company, role, period) may sit above the title in small
+  ink-3.
+- **Lists:** a table sits in a white card (12px corners, hairline) or, on a page with one list and no rail, straight
+  on the ground under hairlines. Tabs above it; search and filters between the tabs and the table. Pages of 25, 50
+  or 100.
+- **Cards:** white, hairline, 12px corners, 28px padding (32 on overview hero cards), 16px between cards. Grids are
+  asymmetric where the content is (a wide hero card beside a narrow summary), equal where the items are equal. No
+  card inside a card.
+- **Forms:** two columns up to 720px, one on phones. Sections are a `section` heading over a hairline.
+- **Phone (375):** controls and rows 48px; tables with more than three columns scroll in their own box or become
+  two-line entries; rail and toolbars stack.
 
 ## Elevation & Depth
 
-The page is flat: cards, figures and lists have a hairline and no shadow. Menus, popovers, dialogs and drawers
-float with a **slate-deepest hairline and one soft shadow** (`0 12px 32px rgb(24 24 27 / .12), 0 2px 6px rgb(24 24 27
-/ .06)`). Buttons carry a 1px shadow (`0 1px 1px rgb(24 24 27 / .05)`); the primary adds an inset top highlight. The
-dialog scrim is ink at 32%. A document (payslip, invoice, offer) is the one in-page object that earns a box: 1px ink.
+The page is flat: cards, tables and figures have a hairline and no shadow. Menus, popovers, dialogs and drawers
+float with a hairline and one very soft shadow (`0 8px 24px rgb(17 17 17 / .05)`). Buttons cast none. The dialog
+scrim is ink at 24%. A document (payslip, invoice, offer) is the one in-page object with a 1px ink box.
 
 ## Shapes
 
-Three radii. **8px** on buttons, fields, selects, cards and figures. **12px** on dialogs, drawers, menus and
-popovers. **Full** on tags, chips, avatars, the switch, the radio dot and the 160px attendance clock-in button. A
-nested corner is the outer radius minus the gap. **Documents stay square**: payslip, invoice, offer and anything in
-a print area.
+**6px** on buttons, fields, selects, edged chips and the current-place fill. **12px** on cards, dialogs, drawers,
+menus and popovers. **Full** on tags, avatars, the switch, the radio dot and the attendance clock-in button. **4px**
+on keystroke keys. Never a pill on a button or a card. **Documents stay square.**
 
 ## Motion
 
 | Token | Value | Used for |
 |---|---|---|
-| press | `transform 0.14s cubic-bezier(0.16, 1, 0.3, 1)` | Button and card press (scale .97), tab underline grow, switch thumb, dialog rise (8px) |
-| settle | `border-color 0.4s cubic-bezier(0.25, 0, 0, 1)` | Field and button border on hover and focus |
-| fade | `opacity 0.15s` | Scrim, tooltip, dialog opacity |
-| tint | `color 0.15s, background 0.15s` | Hover fills, row hover, chip and link colour |
-| reveal | `clip-path 0.4s cubic-bezier(0.25, 0, 0, 1)` | Menu, listbox and popover open (wipe down), drawer (wipe from right), toast (wipe up) |
-| banner | `0.7s cubic-bezier(0.65, 0, 0.35, 1) both sale-banner-in` | clor.in announcement bar, once per visit (opens from the centre) |
+| press | `transform 0.14s cubic-bezier(0.16, 1, 0.3, 1)` | Button press (scale .98), switch thumb |
+| fade | `opacity 0.15s` | Scrim, tooltip, dialog |
+| tint | `color 0.15s, background 0.15s` | Hover fills, row hover, link colour |
+| reveal | `clip-path 0.2s cubic-bezier(0.25, 0, 0, 1)` | Menu and popover open, drawer |
+| enter | opacity and 12px rise over 0.6s | clor.in blocks as they scroll into view, once, by `IntersectionObserver`; grid items 80ms apart |
 
-- Figures never animate. A total that counts up looks unsettled.
-- No ambient or looping animation; spinners and skeleton pulse are the only loops.
+- In the apps nothing animates on scroll and figures never animate.
+- The only loops are the spinner and the skeleton pulse.
 - Everything stops under `prefers-reduced-motion`.
 
 ## Components
@@ -309,22 +317,21 @@ Every component defines default, hover, focus-visible, active, disabled, loading
 overflow, truncation and maximum content (₹99,99,99,999.00; a 60-character name).
 
 ### Shell and navigation
-- **App bar and places:** as Layout. Open place 700 ink with a 2px primary underline; `nav aria-label="Places"`,
+- **App bar and places:** as Layout. Open place 500 ink on the `selected` fill; `nav aria-label="Places"`,
   `aria-current="page"`.
-- **Tabs:** text-sm; open tab 700 ink with a 2px primary underline that scales in (press). Arrow keys, Home, End,
+- **Tabs:** body size; open tab 500 ink with a 2px ink underline, the others ink-3. A count follows the word in mono; a count that needs action sits in a red tag. Arrow keys, Home, End,
   roving tabindex; `tablist / tab / tabpanel`. Overflow scrolls sideways inside the strip.
 - **Command palette:** ⌘K; dialog with a 48px search and a listbox; recent items first; `combobox` + `listbox`.
 - **Back link and breadcrumb:** back link one level up from a record; breadcrumb only in settings trees deeper
   than two levels.
 
 ### Actions
-- **Button:** 36px (48 on phones; 28px small inside table rows and toolbars), 8px corners, padding 16, text-sm
-  600, a Lucide 16px icon plus a word (icon-only buttons are 36×36 with `aria-label`). Primary ink with an inset
-  top highlight, hover `#3F3F46`. Secondary white with a 1px edge and a 1px shadow, hover band. Ghost borderless,
-  hover slate-deep. Danger red word on white with the same light edge, hover fills red, always confirms first.
-  Press scales to .97. Disabled 45% opacity with the reason in `title` or help. Loading: a spinner replaces
+- **Button:** 36px (48 on phones; 28px small inside table rows and toolbars), 6px corners, padding 16, body
+  500, a 16px icon plus a word (icon-only buttons are 36×36 with `aria-label`). Primary ink, no shadow, hover `#333333`. Secondary white with a 1px edge, hover band. Ghost borderless,
+  hover band. Danger red word on white with the same light edge, hover fills red, always confirms first.
+  Press scales to .98. Disabled 45% opacity with the reason in `title` or help. Loading: a spinner replaces
   the icon, width held, `aria-busy`. Done: a tick and the past-tense word ("Saved") for about 1.5s, announced,
-  then back to default. Expanded (a button that opens a menu, popover or section): slate-deep ground and the
+  then back to default. Expanded (a button that opens a menu, popover or section): band ground and the
   chevron turned up (press) while open, `aria-expanded="true"`. Cooldown (Resend code, Send reminder, Resend
   invite): disabled, the wait said once in the label ("Resend in 30s"), no ticking count (figures never animate);
   when the wait ends the label returns ("Resend code"), announced. Errors show on the field and in the error
@@ -332,45 +339,45 @@ overflow, truncation and maximum content (₹99,99,99,999.00; a 60-character nam
   primary per screen. Buttons name verb and object ("Approve leave").
 - **Approve / reject:** tick and cross 32×32 buttons (every app, Books included). Tick hover fills ink; cross
   hover turns danger. Approve acts at once with an Undo toast; reject opens a reason drawer.
-- **Menu:** hairline and soft shadow, 12px corners, reveal; items 32px text-sm; danger item last after a hairline. Arrow keys, Enter, Esc
+- **Menu:** hairline and soft shadow, 12px corners, reveal; items 32px body; danger item last after a hairline. Arrow keys, Enter, Esc
   returns focus, type-ahead; `menu / menuitem`, trigger `aria-haspopup aria-expanded`.
-- **Link:** link blue, underline offset 3px. Links go somewhere; buttons do something.
+- **Link:** ink, underlined, offset 3px; hover ink-3. Links go somewhere; buttons do something.
 
 ### Inputs
-- **Text field:** 36px, 8px corners, 1px edge-field border, hover ink-2, focus primary border plus focus ring; label text-xs 700 above;
-  help or error text-xs below. Error: danger border and a message that says what is wrong and how to fix it ("A PAN
-  has 10 characters. This one has 8."). Disabled: stone-deep ground, hairline border. Every free-text field suggests
+- **Text field:** 36px, 6px corners, white, 1px edge-field border, hover ink-2, focus ink border plus focus ring; label (12/500) above;
+  help or error (12/400) below. Error: danger border and a message that says what is wrong and how to fix it ("A PAN
+  has 10 characters. This one has 8."). Disabled: band ground, hairline border. Every free-text field suggests
   matching existing values. `aria-invalid`, `aria-describedby`.
-- **Money:** ₹ prefix block on stone-deep, right aligned tabular, Indian grouping on blur.
+- **Money:** ₹ prefix block on band, right aligned tabular, Indian grouping on blur.
 - **Identifier:** Geist Mono, uppercase as typed, length counter (GSTIN 15, PAN 10, IFSC 11, UAN 12).
 - **Phone:** +91 prefix block, `inputmode="tel"`. **Password:** show/hide ghost button, caps-lock warning.
 - **Textarea:** 80px minimum, grows; count shown near the limit.
 - **Select:** five or more options get a search box; opens with reveal; empty search offers "Add …" when allowed.
   `combobox` + `listbox`.
-- **Checkbox and radio:** 16px; checked fills primary; mixed state on select-all.
+- **Checkbox and radio:** 16px; checked fills ink; mixed state on select-all.
 - **Switch:** 32×18 pill track, thumb slides (press); only where the change takes effect at once. In a form with
   Save, use a checkbox. `role="switch" aria-checked`.
 - **Date, range, week:** typed or picked, shown in words; range presets first (This month, Last month, This
   quarter, This financial year); holidays marked in the calendar.
-- **File drop:** dashed ink-2 border; hover primary border on lilac-deep; lists file, size, remove.
+- **File drop:** dashed ink-2 border; hover ink border on band; lists file, size, remove.
 - **One-time code:** six 40×48 Geist Mono cells, paste fills all, auto-advance, `autocomplete="one-time-code"`.
 
 ### Data display
-- **Table:** head 32px text-xs 700 ink-2 on the band over a hairline; rows 48px with an app-deepest hairline;
-  hover band (tint); money right aligned; total row 700 over an ink rule. Checkbox column for selection; rows open
+- **Table:** head 40px label (12/500) ink-3 on white over a hairline; rows 56px on hairlines; a name is 500 with
+  its ID in mono under it; other cells ink-2; hover band (tint); money right aligned, net or total 600; total row over an ink rule. Checkbox column for selection; rows open
   on Enter; sortable heads are buttons with `aria-sort`. Row actions on hover, a trailing ⋯ menu on touch.
-- **Status tag:** 24px, pill, 6px round dot, text-xs 700. Only on exception rows (waiting, failed, missing,
+- **Status tag:** 22px, pill, the `tag` type, tones as under Colors, no dot. Only on exception rows (waiting, failed, missing,
   overdue); exceptions sort first. Lists of people keep "Active". Filters and exports offer every status.
-- **Filter chips:** 32px, pill, word plus a mono count; chosen chip has primary border and word; `aria-pressed`.
+- **Filter chips:** 32px, 6px corners, 1px edge, word plus a mono count; chosen chip on the `selected` fill with an ink edge; `aria-pressed`.
 - **Column filter:** popover under a head: values with counts, date range, amount range.
 - **Bulk bar:** ink bar at the list top when rows are picked: "4 picked · Approve 4 · Export · Clear".
 - **Pagination:** "1–25 of 142" plus Previous (ghost) and Next (secondary).
-- **Figure:** label text-xs over a 30/36.65 700 tabular value, hairline box.
-- **Meter:** 8px bar on slate-deepest, primary fill, danger past the limit, with the amount in words.
-- **Avatar:** 32px (48 on a profile header), round, initials on a deepest tint hashed from the person's ID.
+- **Figure:** small ink-3 label over a 44/48 serif tabular value, in a card, with definition rows (small, hairline over each) under it.
+- **Meter:** 8px rounded bar on hairline, ink fill, danger past the limit, with the amount in words.
+- **Avatar:** 32px (48 on a profile header), round, initials (11/600) on band with a hairline. One look for everyone; no colour per person.
 - **Timeline:** 8px round ink dots on a hairline; who, what and when in words.
-- **Chart:** bars and lines only. Ink axis, slate-deepest grid, text-xs ink-2 labels. The page's series is
-  primary; others violet-soft or red-soft with direct labels. A data-table toggle under every chart. No pies, 3D
+- **Chart:** bars and lines only. Ink axis, hairline grid, label-size ink-3 labels. The page's series is
+  ink; others the blue and green tag words with direct labels. A data-table toggle under every chart. No pies, 3D
   or gradients.
   Draw them with `LineChart` and `BarChart` from `packages/ui/src/components/charts/kit` (24 Nov 2026).
 
@@ -380,16 +387,16 @@ overflow, truncation and maximum content (₹99,99,99,999.00; a 60-character nam
   fades. Focus trapped, Esc closes, focus returns. `role="dialog" aria-modal="true"`.
 - **Drawer:** 480px (full width on phones), left hairline and soft shadow, wipes in from the right (reveal); sticky footer
   actions; closing with changes asks to discard.
-- **Popover:** like the menu. **Tooltip:** ink ground, white text-xs, on hover and focus; never the only copy of
+- **Popover:** like the menu. **Tooltip:** ink ground, white label type, on hover and focus; never the only copy of
   anything. **Toast:** ink bar bottom centre, wipes up (reveal), says what happened ("Leave approved"), Undo for 6s,
   `role="status"`.
 
 ### Feedback
-- **Notice:** 2px left rule plus a tint: info (link blue on slate-deep), warning (ink on sand-deep), problem (danger
-  on rose-deep, `role="alert"`). Merge several into one list rather than stacking.
+- **Notice:** a white card with a tag in front of the text: info (blue tag), warning (yellow tag), problem (red tag and
+  danger text, `role="alert"`). No left rule, no tinted ground. Merge several into one list rather than stacking.
 - **Empty state:** dashed hairline block, one line saying what appears here, one button to add the first. Filtered
   empty: "No one matches 'Fin'. Clear filters." Illustrations only on Home and first-run pages.
-- **Loading:** skeleton rows at 48px with a 1.4s pulse. Never an empty message while data loads.
+- **Loading:** skeleton rows at 56px with a 1.4s pulse. Never an empty message while data loads.
 - **Error:** problem notice with Retry; keep the last good data on screen.
 - **Error summary:** on submit, a problem notice listing each error as a link to its field; focus moves to it.
 - **Progress:** meter plus "Imported 120 of 400 rows" and Cancel, for imports and pay runs.
@@ -397,7 +404,7 @@ overflow, truncation and maximum content (₹99,99,99,999.00; a 60-character nam
 ### Documents and flows
 - **Document sheet:** payslip, invoice, offer letter, settlement. 1px ink box, header over an ink rule, mono
   identifiers, tabular money, bold total. Prints black on white, A4, 16mm margins, "page x of y" footer.
-- **Stepper:** steps as 2px rules across the top: done ink, current primary and 700, later hairline. A done step
+- **Stepper:** steps as 2px rules across the top: done ink, current ink and 600, later hairline. A done step
   links back. `ol` with `aria-current="step"`.
 
 ## Components per app
@@ -405,20 +412,20 @@ overflow, truncation and maximum content (₹99,99,99,999.00; a 60-character nam
 The full list with specimens is on the live kit page. In short:
 
 - **clor.in:** announcement bar, site nav with products mega panel, hero, product window, logo strip, feature row,
-  steps, plan card (recommended plan gets the ink button; the others get secondary), monthly/yearly toggle, comparison table, quote,
+  steps, bento product grid, plan card (recommended plan gets the ink button; the others get secondary), monthly/yearly toggle, comparison table, quote,
   FAQ accordion (reveal), demo form, closing band, footer.
 - **Admin center:** at-a-glance card, top actions list, setup checklist, app tile, seat meter row, member row,
   invite form, permission matrix, location access table, plan change summary, invoice list and sheet, audit trail,
   security switches, device row, support access grant.
 - **Ops:** customer header, switch board (reason required), reason drawer, approval queue (two-person rule), ticket
-  thread with internal notes on sand-deep, saved reply picker, health row, pricing editor, trial row, deal board,
+  thread with internal notes on band, saved reply picker, health row, pricing editor, trial row, deal board,
   alert feed, staff roles.
 - **Console:** code sign-in, authenticator enrol, guard re-ask before risky actions, release row (promote / roll
   back with reason), pull row, confirm-with-reason dialog, member row, audit table. Console is a separate bundle: it
   takes the same tokens file, not the app components.
 - **People:** Home act-in-place card with Undo, Home pay-run status (the last three runs: month, state as a word,
   total in ₹, links to the run; hidden to people without payroll access), overview attendance trend (a monthly
-  attendance-rate bar chart, current month in primary, data-table toggle), Home headcount by department, Home
+  attendance-rate bar chart, current month in ink, data-table toggle), Home headcount by department, Home
   celebrations (birthdays and work anniversaries in the next 30 days, three rows, people who opted out left out),
   directory row, profile header, field group with edit drawer, add employee wizard, import wizard, org chart node,
   approvals inbox, audience picker, goal row, review form, candidate board, interview slot picker, offer sheet,
@@ -435,7 +442,7 @@ The full list with specimens is on the live kit page. In short:
 
 ## Reference products (People)
 
-Take **structure, flow and features** only; never colours, fonts, grounds or card styles. Where a reference
+Take **structure, flow and features** only; never colours, fonts or grounds. Where a reference
 disagrees with this file, this file wins.
 
 | People area | Study first |
@@ -460,17 +467,17 @@ screen in review. Where a law and a rule seem to disagree, the rule wins. Laws m
 
 | Law | How CLOR carries it out |
 |---|---|
-| Aesthetic-usability effect | Precision is the look: flat, white, light edges, aligned figures. Not a licence to decorate. |
-| Law of proximity | 4px grid; a label sits 4px from its field, 24px between groups; form sections are a heading over an ink rule. |
-| Von Restorff effect | The ink button marks the one action that matters; violet marks what is chosen; status tags only on exception rows. If two things stand out, neither does. |
+| Aesthetic-usability effect | Precision is the look: a flat page, white sheets, hairlines, aligned figures. Not a licence to decorate. |
+| Law of proximity | 4px grid; a label sits 4px from its field, 24px between groups; form sections are a heading over a hairline. |
+| Von Restorff effect | The ink button marks the one action that matters; a quiet grey fill marks what is chosen; tags are the only colour. If two things stand out, neither does. |
 | Zeigarnik effect | **new.** Unfinished work is shown where it was left: a draft employee, a pay run halfway through, an import stopped. Home and the list show one "Continue …" row with the step it stopped at ("Pay run for Nov · step 3 of 5 · Continue"). Never nag with badges. |
 | Tesler's law | **new.** The system takes the complexity the user would otherwise carry: tax splits, state codes from a GSTIN, pro-rata, holidays, PF and ESI ceilings are worked out, not typed. Show the working on request, never ask for it. |
-| Law of Prägnanz | Six sizes, two text weights, three radii, a flat page: each screen reads as a few simple blocks. |
+| Law of Prägnanz | One serif, one sans, three weights, two radii, a flat page: each screen reads as a few simple blocks. |
 | Serial position effect | **new.** In menus, tabs and lists of actions, the most used item goes first and the danger or exit item last. Home is always the first place; the account menu ends with Sign out. |
 | Progressive disclosure | **new.** Forms show what most people fill; rarely used fields sit under one "More details" toggle or in a drawer. Settings deeper than two levels get a breadcrumb. Never hide a required field. |
 | Law of common region | A boundary means "these belong together": the 1px ink box only on documents and floating layers; no card inside a card, no box around a list. |
 | Goal-gradient effect | **new.** Every multi-step job shows how far along it is: stepper for flows, "4 of 7 done" on setup checklists, "Imported 120 of 400 rows" on progress. Done steps are counted from the start, never reset. |
-| Law of similarity | Same thing, same look everywhere: one ink primary, one selection violet, three status looks, one button set in every app. |
+| Law of similarity | Same thing, same look everywhere: one ink primary, one selection fill, five tag tones, one button set in every app. |
 | Recognition over recall | Every text field suggests existing values; ⌘K shows recent items first; dates in words; pickers over typed codes. |
 | Pareto principle | The count line and exceptions-first sorting put the 20% that needs attention at the top. |
 | Occam's razor | When two layouts work, pick the one with fewer parts. Remove before adding. |
@@ -484,27 +491,27 @@ screen in review. Where a law and a rule seem to disagree, the rule wins. Laws m
 ## Accessibility
 
 - Text 4.5:1; controls, borders that identify a control, and focus 3:1 (WCAG 2.2 AA).
-- Focus always visible: 2px focus-colour outline, 2px offset.
+- Focus always visible: 2px ink outline, 2px offset.
 - Every control works by keyboard alone; every icon-only button has a label.
 - Touch targets 48px on phones.
 - State is never colour alone: tags carry words, calendar cells carry letters.
 
 ## Do's and Don'ts
 
-- Do: one 30px title and one primary action per screen.
+- Do: one serif title and one primary action per screen.
 - Do: write totals as a count line and drop the zero clauses.
 - Do: right-align every amount in tabular figures with ₹ in front.
-- Do: show a status tag only when something needs attention.
+- Do: give the page room: held content width, 48px above the title, 28px inside a card.
 - Do: name each page exactly as the menu names it.
-- Don't: use a colour outside the palette, or a size, gap or timing off the scale.
-- Don't: use a radius other than 8, 12 or full, or round a document.
-- Don't: put a shadow on anything that does not float, or a dark border on a button, field or floating layer.
-- Don't: fill a button with violet, or use 600 outside a control label.
-- Don't: tint a list, form or document ground; tints belong to the top bar, app header and Home cards.
-- Don't: put figure tiles above a list, or show a tile at 0.
-- Don't: put a card inside a card, or a box around a list.
+- Don't: use a colour outside the palette, a gradient, or a coloured ground on a section, card or row.
+- Don't: use a radius other than 4, 6, 12 or full, a pill on a button or card, or round a document.
+- Don't: put a shadow on anything that does not float.
+- Don't: use the serif below 28px, in a control, in a table or for a section head.
+- Don't: use 700, uppercase outside tags and rail group headings, or mono for money or prose.
+- Don't: use emoji as icons or in copy.
+- Don't: put a card inside a card.
 - Don't: ship a component without hover, focus-visible and disabled states.
-- Don't: greet by time of day, use uppercase labels, or show raw codes (APP_NOT_SUBSCRIBED) or ISO dates.
+- Don't: greet by time of day, or show raw codes (APP_NOT_SUBSCRIBED) or ISO dates.
 
 ## Definition of Done (per component)
 
@@ -519,48 +526,41 @@ screen in review. Where a law and a rule seem to disagree, the rule wins. Laws m
 
 ## Migration
 
-The code still follows the calm register. Move it in this order, one PR each, checked in the browser, updating the
-tests that pin the old values (`test/design-rules.test.js`, `test/ui-rules.test.js`,
-`test/quiet-emphasis.test.js`, `test/people-colours.test.js`, `test/palette.test.js`) in the same PR:
+Move the code in this order, one PR each, checked in the browser, updating the tests that pin old values
+(`test/motion-kit.test.js`, `test/design-rules.test.js`, `test/ui-rules.test.js`, `test/palette.test.js`) in the
+same PR:
 
-0. Close the palette gap: real ink, success and warning colours from Motion's full palette.
-1. Tokens: one tokens file (colours, hue families by `data-app`, type, spacing, motion) used by the apps, Console
-   and clor.in; self-host TASA Orbiter and Geist Mono; delete `picks.css`, `legibility.css` and the old per-app
-   colours in `rnd.css`.
-2. Shape and depth: the three radii everywhere; shadow only on floating layers and buttons.
-3. Controls: buttons and fields at 36px, chips and tabs at 32px, with the new states and motion.
-4. Table and page header: 48px rows, 32px head on the band, 30px title and count line.
-5. Overlays and feedback: dialog, drawer, menu, toast and notices with reveal and press motion.
-6. Per app, in order: Admin center, People, Payroll, Attendance, Ops, Console, clor.in, then Books (after agreeing
-   with its developer).
-7. Phone: 48px controls and rows, bottom tab bar, two-line table rows.
+1. **Tokens and shared controls** in `packages/ui/src/motion.css` for People, Admin center, Payroll, Attendance
+   and Ops: palette, fonts, radii, buttons, fields, tabs, tags, table, avatars.
+2. **Shell:** white 56px top bar with the `⌘K` key, the word rail with the `selected` fill, held content width.
+3. **clor.in:** `website/src/styles` and the Home page to the approved board, then the inner pages.
+4. **Admin center Home**, **People Home**, **Payroll Overview and Pay runs** to their boards (cards with serif
+   figures and definition rows; action rows with tags).
+5. Remaining pages per app: Admin center, People, Payroll, Attendance, Ops, Console.
+6. **Icons:** replace the Fluent Emoji set and Lucide with one bold line set (Phosphor Bold); until then emoji
+   icons are shown in greyscale.
+7. Books, after agreeing with its developer.
+8. Delete the old layers (`picks.css`, `legibility.css`, `rnd.css` colours, `darwin.css`) once every app has moved.
 
-**Progress.** The owner asked for People first (24 Nov 2026), ahead of the shared steps. `packages/ui/src/motion.css`
-carries the kit for the apps that have moved and nothing else (`test/motion-kit.test.js` keeps it scoped):
+**Progress.**
 
-| App | Moved | What changed |
+| Step | Done | Notes |
 |---|---|---|
-| People | 24 Nov 2026; ink primary 25 Nov 2026 | Tokens (ink action, selection violet, hairlines, pink top bar, TASA Orbiter, Geist Mono), 8/12/full radii, flat page with a soft shadow on menus and dialogs, 36px buttons and fields, 48px rows under a banded head, 30px title, mint/sand/white pill tags, links blue, current place violet, press and reveal motion |
-| Admin center | 25 Nov 2026 | Same tokens and rules as People with the stone top bar, with the shared blue primary action |
-| Payroll | 25 Nov 2026 | Shared Motion tokens and controls, lilac top bar, blue selection and aligned page gutters |
-| Attendance | 25 Nov 2026 | Shared Motion tokens and controls, sand top bar in standalone Attendance, blue selection and aligned page gutters |
-| Ops | 25 Nov 2026 | Shared Motion tokens and controls scoped to the Ops portal, with mint chrome and the Staff banner |
-
-To move the next app, add its `data-app` value to the scope in `motion.css` and to `MOVED` in the test, give it its
-hue family, and check it in the browser. Steps 0 to 5 then become deleting the old layers once every app has moved.
+| 1 Tokens and shared controls | 29 Nov 2026 | People, Admin center, Payroll, Attendance, Ops. Books and Projects keep the blue action |
 
 ## Decisions Log
 
 | Date | Decision | Rationale |
 |---|---|---|
-| 19 Nov 2026 | The calm register (Figtree, per-app colours, 8/12px radii) | Replaced a 67-round file that contradicted itself |
-| 24 Nov 2026 | People reference products recorded; structure and features only | Owner's research |
-| 24 Nov 2026 | **The Motion kit replaces the calm register on every surface, Books and clor.in included** | Owner supplied the Motion design-system skill and said to forget the existing components and transitions and use the best fit from the skill |
-| 24 Nov 2026 | One violet primary in every app; app identity moves to a pale hue family | The skill has only three accents that pass AA as text; seven surface families map cleanly onto the apps |
-| 24 Nov 2026 | Square corners, no shadows, 1px ink border on floating layers | The skill detected no radius and no elevation |
-| 24 Nov 2026 | Logo orange kept as artwork only | The brand mark stays; it is not a UI colour |
-| 24 Nov 2026 | Ink, success and warning are stand-ins until Motion's full palette is pulled | The pasted skill showed 20 of 37 colours |
-| 24 Nov 2026 | Kept from earlier: count line, exceptions-only tags, one primary per screen, tick/cross approvals, white work areas, light only, six People places | Product rules, not visual style; nothing in the skill contradicts them |
-| 25 Nov 2026 | Twenty design laws mapped to rules; seven new rules (Zeigarnik, Tesler, serial position, progressive disclosure, goal-gradient, Parkinson, peak-end) | Owner asked to check the platform against the laws and add the missing ones |
-| 25 Nov 2026 | Button gains done, expanded and cooldown states; People Home gets pay-run status and an attendance trend (headcount by department and celebrations were already there) | Owner asked to check an HRM dashboard and a sixteen-state button reference against the platform; error, hold, drag and progress-fill states were left out on purpose; payroll trend belongs in Payroll |
-| 25 Nov 2026 | **Ink primary (option D): ink primary button, violet for selection only, 8/12/full radii, light edges, soft shadow on floating layers, 36px buttons and fields, 600 control labels, banded table head** | Owner was not satisfied with the buttons; a benchmark of 14 admin, HR and payroll design systems found no dark-outlined secondary button and no square HR product; owner picked D over the softened violet option |
+| 19 Nov 2026 | The calm register | Replaced a 67-round file that contradicted itself |
+| 24 Nov 2026 | The Motion kit on every surface | Owner supplied the Motion design-system skill |
+| 25 Nov 2026 | Ink primary, 8/12/full radii, soft shadows | Owner was not satisfied with the buttons |
+| 29 Nov 2026 | Swiss industrial print adopted from boards, stopped the same day | Owner stopped it after seeing it on the running app |
+| 29 Nov 2026 | **Editorial minimalism replaces the Motion kit on every surface** | Owner approved after seeing it on the running People app |
+| 29 Nov 2026 | Page ground `#FBFBFA`, white surfaces; per-app hue families removed | Part of the approved look; the pure-white rule of 15 Nov is amended, light only stays |
+| 29 Nov 2026 | Newsreader titles, Geist interface, Geist Mono identifiers; 400/500/600 | Part of the approved look |
+| 29 Nov 2026 | Tags in five pale tones replace the mint/sand/white tags; links are ink | Part of the approved look |
+| 29 Nov 2026 | Field edge `#8F8E88`, darker than the trial's | 3:1 so a field can be found; the trial's edge was 1.7:1 |
+| 29 Nov 2026 | Avatars one neutral look; emoji icons greyscale until an icon PR | Colour is for tags only; the style allows no emoji |
+| 29 Nov 2026 | No scroll or ambient motion in the apps; entry motion on clor.in only | Dense work screens; figures never animate |
+| 29 Nov 2026 | Kept from earlier: count line, one primary per screen, tags only on exception rows (lists of people keep Active), tick/cross approvals, no card-in-card, light only, money tabular and never mono, printed documents black on white, the twenty design laws | Product rules, not visual style |
