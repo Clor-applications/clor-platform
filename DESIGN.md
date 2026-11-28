@@ -187,8 +187,8 @@ action that matters, and pale tags that say a state in a word.
 **Memorable thing:** obviously accurate. Trust is the product.
 
 **Key characteristics:**
-- The page is `#FBFBFA`; the top bar, cards, tables and fields are white. No per-app colour: the app's name in the
-  top bar is its identity.
+- The page is `#FBFBFA`; the top bar, cards, tables and fields are white. Each app has one primary colour for its
+  button and for what is chosen; grounds never take it.
 - Serif (Newsreader) for an app's page title and a key figure. Sans (Geist) for everything else.
 - Hairlines `#EAEAEA` do the dividing. The page is flat; only floating layers cast a very soft shadow.
 - Soft corners: 6px on controls, 12px on cards and floating layers, pills for tags. Documents stay square.
@@ -206,7 +206,7 @@ is artwork, not a UI colour.
 | surface | `#FFFFFF` | — | Top bar, cards, tables, fields, dialogs, menus |
 | band | `#F7F6F3` | — | Row and menu hover, keystroke keys, disabled ground, "soon" cards |
 | selected | `#EFEEEA` | — | Current place in the rail or top bar, chosen chip, selected row |
-| ink | `#111111` | 18.9:1 | Text, primary button, tab underline, checked box, switch on, focus ring |
+| ink | `#111111` | 18.9:1 | Text. The primary where an app has none of its own (see below) |
 | ink-2 | `#37352F` | 12.0:1 | Secondary text, table cells that are not the row's name |
 | ink-3 | `#6F6E69` | 5.1:1 | Muted text: captions, column heads, help, counts |
 | hairline | `#EAEAEA` | — | Dividers, card and table edges |
@@ -226,6 +226,23 @@ is artwork, not a UI colour.
 
 The pale grounds are for tags, a count badge and a small icon ground. Never for a card, a section, a row or a
 button. A chart may use the four word colours as series colours.
+
+**One primary per app (owner, 29 Nov 2026).** Each app has its own muted primary. It fills the primary button and
+marks the open tab, the current place, a checked box, a meter's fill and the focus ring. Nothing else takes it:
+grounds, cards, text and links stay neutral, and tags keep their five tones.
+
+| App | Primary | Hover | Selected fill | White text |
+|---|---|---|---|---|
+| Admin center | slate `#334155` | `#1E293B` | `#EEF0F4` | 10.3:1 |
+| People | terracotta `#B4532A` | `#96421E` | `#FAF0EA` | 5.0:1 |
+| Payroll | pine `#2F6B4F` | `#24563E` | `#EAF3EE` | 6.3:1 |
+| Attendance | umber `#8A5A00` | `#704800` | `#F9F2E2` | 5.9:1 |
+| Ops | teal `#1F6F78` | `#165860` | `#E6F2F3` | 5.8:1 |
+| Console, clor.in, sign-in pages | ink `#111111` | `#333333` | `#EFEEEA` | 18.9:1 |
+
+Books keeps its own action colour until its developer agrees. No purple, violet or neon; a new app takes a muted hue
+at 4.5:1 or better with white that is not already used. Code: `--act`, `--act-hover`, `--tint` per `data-app` in
+`packages/ui/src/motion.css`.
 
 **Links** are ink with an underline (offset 3px); hover turns them ink-3. No blue links.
 
@@ -276,6 +293,9 @@ IDs, release tags, API keys. All three self-hosted.
 - **Lists:** a table sits in a white card (12px corners, hairline) or, on a page with one list and no rail, straight
   on the ground under hairlines. Tabs above it; search and filters between the tabs and the table. Pages of 25, 50
   or 100.
+- **Level rows, no holes (owner, 29 Nov 2026):** cards in one row share one height (`align-items: stretch`). A card
+  alone in a row spans the row. A short side column beside a long one is sticky, so it follows the scroll instead
+  of leaving an empty column. A page with only a few lines is held to the content width, not stretched.
 - **Cards:** white, hairline, 12px corners, 28px padding (32 on overview hero cards), 16px between cards. Grids are
   asymmetric where the content is (a wide hero card beside a narrow summary), equal where the items are equal. No
   card inside a card.
@@ -587,4 +607,6 @@ same PR:
 | 29 Nov 2026 | No scroll or ambient motion in the apps; entry motion on clor.in only | Dense work screens; figures never animate |
 | 29 Nov 2026 | clor.in gets its own rules: Geist 600 headings, pill buttons, glass nav, photo cards, ambient glow, GSAP scroll motion | Owner tried the landing-page look live, asked for light and a centred hero, then said to make it real |
 | 29 Nov 2026 | clor.in headings in Geist, not the trial's Outfit or the serif | One sans across site and apps; the serif stays an app title face |
+| 29 Nov 2026 | One muted primary per app (slate, terracotta, pine, umber, teal); grounds stay neutral | Owner: "primary colours use different for each"; reverses the same day's no-per-app-colour rule for the primary only |
+| 29 Nov 2026 | Dashboard rows level, lone cards span, short side column sticky | Owner: check dashboards for empty places and align cards |
 | 29 Nov 2026 | Kept from earlier: count line, one primary per screen, tags only on exception rows (lists of people keep Active), tick/cross approvals, no card-in-card, light only, money tabular and never mono, printed documents black on white, the twenty design laws | Product rules, not visual style |

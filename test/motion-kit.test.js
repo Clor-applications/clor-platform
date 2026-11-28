@@ -83,6 +83,19 @@ describe('Design system layer', () => {
     expect(css).toMatch(/--border-input: 143 142 136;/);
   });
 
+  it('gives each app its own primary', () => {
+    const primaries = { admin: '51 65 85', people: '180 83 42', payroll: '47 107 79', attendance: '138 90 0' };
+    for (const [app, rgb] of Object.entries(primaries)) expect(css).toContain(`[data-app='${app}'] { --act: ${rgb};`);
+    expect(css).toContain("[data-portal='ops'] { --act: 31 111 120;");
+    expect(new Set([...Object.values(primaries), '31 111 120']).size).toBe(5);
+  });
+
+  it('keeps dashboard rows level and fills a lone card across its row', () => {
+    expect(css).toMatch(/\.people-home-work \{ align-items: stretch; \}/);
+    expect(css).toMatch(/\.dashboard-board \{ align-items: stretch; \}/);
+    expect(css).toMatch(/\.wsg-pair > :only-child \{ grid-column: 1 \/ -1; \}/);
+  });
+
   it('keeps documents square', () => {
     expect(css).toMatch(/\.ui-print-area \* \{ border-radius: 0 !important; \}/);
   });

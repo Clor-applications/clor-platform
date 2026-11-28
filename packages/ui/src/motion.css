@@ -146,6 +146,14 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) body { background-color: rgb(var(--app-bg)); line-height: 1.6; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ui-link, .ws-link, .ops-link, .people-more) { text-decoration: underline; text-underline-offset: 3px; }
 
+/* Each app has its own primary: the button, the open tab, the current place, the checked box and the focus ring.
+   Muted, one per app, white text at 4.5:1 or better. Everything else stays neutral. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] { --act: 51 65 85; --act-hover: 30 41 59; --brand-pressed: 15 23 42; --tint: 238 240 244; --ring: 51 65 85; }        /* slate #334155 */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] { --act: 180 83 42; --act-hover: 150 66 30; --brand-pressed: 122 52 22; --tint: 250 240 234; --ring: 180 83 42; }     /* terracotta #B4532A */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='payroll'] { --act: 47 107 79; --act-hover: 36 86 62; --brand-pressed: 26 66 47; --tint: 234 243 238; --ring: 47 107 79; }      /* pine #2F6B4F */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='attendance'] { --act: 138 90 0; --act-hover: 112 72 0; --brand-pressed: 88 56 0; --tint: 249 242 226; --ring: 138 90 0; }       /* umber #8A5A00 */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] { --act: 31 111 120; --act-hover: 22 88 96; --brand-pressed: 14 66 73; --tint: 230 242 243; --ring: 31 111 120; }      /* teal #1F6F78 */
+
 /* ---------------------------------------------------------------- type */
 
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) body { font-family: var(--font-sans); color: rgb(var(--fg)); }
@@ -434,3 +442,18 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content :is(.people-home-personal, .people-home-celebrations) { background-color: rgb(var(--surface)) !important; border: 1px solid rgb(var(--border)) !important; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content :is(.people-decide, .people-work-count) { background-color: rgb(var(--band)) !important; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content :is(.people-home-queue, .people-home-away, .people-home-events, .people-team-overview, .people-daily-brief, .people-work-item) { border-color: rgb(var(--border)) !important; }
+
+/* ---------------------------------------------------------------- dashboards */
+
+/* Cards in one row share one height, a lone card fills its row, and a short side column follows the scroll
+   instead of leaving a hole beside a long one. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .people-home-work { align-items: stretch; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .people-home-rail { position: sticky; top: 1rem; align-self: start; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='payroll']) .dashboard-board { align-items: stretch; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .dashboard-board > .dashboard-panel:first-child { max-height: 36rem; overflow-y: auto; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsg-pair > :only-child { grid-column: 1 / -1; }
+/* A page of a few lines is held to the reading width, not stretched across the screen. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='payroll'] .payroll-overview { max-width: 70rem; margin-inline: auto; }
+/* Admin center Home: figures are ink, a meter fills with the app's primary. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .dashboard-stat-value { color: rgb(var(--fg)) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) .ws-meter-bar > span { background-color: rgb(var(--act)) !important; }

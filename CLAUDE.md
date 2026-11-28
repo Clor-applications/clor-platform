@@ -27,8 +27,9 @@ per-app hue families, TASA Orbiter and Inter. The code moves through the migrati
 listed at the end of `DESIGN.md`. In short:
 
 - **Palette:** page `#FBFBFA`, white surfaces, hairline `#EAEAEA`, ink `#111111`,
-  secondary `#37352F`, muted `#6F6E69`. No per-app colour, no gradients, no coloured
-  section or card grounds. The logo orange is artwork only.
+  secondary `#37352F`, muted `#6F6E69`. One muted primary per app for the button and what is chosen
+  (Admin slate, People terracotta, Payroll pine, Attendance umber, Ops teal); no
+  gradients, no coloured section or card grounds. The logo orange is artwork only.
 - **Colour lives in tags only:** five pale tones (red, yellow, green, blue, grey),
   always with a word. Links are ink and underlined.
 - **Type:** Newsreader (serif, 400) for the page title, clor.in headings and a key

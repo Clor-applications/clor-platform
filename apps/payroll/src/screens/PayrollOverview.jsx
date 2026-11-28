@@ -112,7 +112,7 @@ export default function PayrollOverview({ onOpen, openScreen = onOpen }) {
 
   if (error) {
     return (
-      <div className="space-y-3">
+      <div className="payroll-overview space-y-3">
         <PageHeader entity="payroll" title="Overview" description="Where this month is, and what is in the way." />
         <div className="pb-8 space-y-4">
         <LoadFailed message={error} onRetry={load} />
@@ -137,7 +137,7 @@ export default function PayrollOverview({ onOpen, openScreen = onOpen }) {
   else if (canStart) primary = { label: 'Run payroll', open: () => openScreen?.('runs', { startPeriod: currentPeriod.id }) };
 
   return (
-    <div className="space-y-3">
+    <div className="payroll-overview space-y-3">
       <PageHeader
         entity="payroll"
         title="Overview"
