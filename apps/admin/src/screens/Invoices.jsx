@@ -71,7 +71,7 @@ export default function Invoices({ params }) {
     <div className="ws">
       <div className="ws-inner">
         <PageHead
-          crumbs={['Plan', 'Invoices']} scope="account"
+          crumbs={['Billing', 'Invoices']} scope="account"
           title="Invoices"
           description="Tax invoices from CLOR Applications Private Limited. Claim the GST on them as input tax credit."
           actions={

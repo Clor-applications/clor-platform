@@ -364,9 +364,9 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
     <div className="ws">
       <div className="ws-inner">
         <PageHead
-          crumbs={['Home', 'Activity']}
+          crumbs={['Security', 'Company activity']}
           icon={PAGE_ICON}
-          title={menuLabel || 'Activity'}
+          title={menuLabel || 'Company activity'}
         />
 
         <div className="ws-filters ws-filters--one-row" role="search">

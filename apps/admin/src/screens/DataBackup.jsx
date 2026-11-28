@@ -185,7 +185,7 @@ export default function DataBackup({ currentCompany }) {
             </Panel>
             <Panel title="Restoring">
               <p className="ws-card-blurb">
-                Restoring from an export is not available yet. If you need records put back, ask CLOR support under Help and support.
+                Restoring from an export is not available yet. If you need records put back, ask CLOR support under Home, then Support.
               </p>
             </Panel>
           </aside>

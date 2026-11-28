@@ -105,7 +105,7 @@ export default function CompanyProfile() {
     <div className="ws">
       <div className="ws-inner">
         <PageHead
-          crumbs={['Home', 'Company profile']}
+          crumbs={['Companies', 'Company profile']}
           icon={PAGE_ICON}
           title="Company profile"
           description={`${form?.name ? `${form.name}: who` : 'Who'} the company is, on its letters, tax forms and invoices.`}

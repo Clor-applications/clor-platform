@@ -90,7 +90,7 @@ export default function Companies({ tenant, addCompany, switchCompany, companies
     <div className="ws">
       <div className="ws-inner">
         <PageHead
-          crumbs={['Home', 'Companies']} scope="account"
+          crumbs={['Companies', 'All companies']} scope="account"
           icon={PAGE_ICON}
           /* Search and the count sit on the title's row: a row of their own under it left the page top half empty (owner, 17 Nov 2026). */
           tools={

@@ -93,9 +93,9 @@ export default function Support() {
     <div className="ws">
       <div className="ws-inner">
         <PageHead
-          crumbs={['Home', 'Help and support']}
+          crumbs={['Home', 'Support']}
           icon={PAGE_ICON}
-          title="Help and support"
+          title="Support"
           actions={
             <button type="button" className="ws-btn ws-btn--primary" onClick={() => setAsking(true)}>
               <Plus size={16} aria-hidden="true" /> New ticket
@@ -353,7 +353,7 @@ function TicketView({ id, onBack }) {
                 <ArrowLeft size={16} aria-hidden="true" />
               </button>
               <nav className="ws-crumbs" aria-label="Breadcrumb">
-                <button type="button" className="ws-crumb-link" onClick={onBack}>Help and support</button>
+                <button type="button" className="ws-crumb-link" onClick={onBack}>Support</button>
                 <ChevronRight size={14} aria-hidden="true" />
                 <span aria-current="page">{t?.code || 'Ticket'}</span>
               </nav>

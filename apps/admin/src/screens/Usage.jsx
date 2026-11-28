@@ -75,7 +75,7 @@ export default function Usage({ tenant, catalog = [], navItems = [], openScreen 
     <div className="ws">
       <div className="ws-inner">
         <PageHead
-          crumbs={['Plan', 'Usage']}
+          crumbs={['Billing', 'Usage']}
           scope="account"
           title="Usage"
           description="What the plan gives you, and how much of it is used."

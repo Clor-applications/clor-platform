@@ -468,7 +468,7 @@ export default function AccountOverview({ currentCompany, onOpenCompany = null }
                   <div>
                     <dt>Where it is kept, for how long</dt>
                     <dd>
-                      <button type="button" className="ws-link" onClick={() => requestOpenScreen('dataHome')}>Data</button>
+                      <button type="button" className="ws-link" onClick={() => requestOpenScreen('export')}>Data</button>
                     </dd>
                   </div>
                 </dl>

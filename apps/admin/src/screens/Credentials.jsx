@@ -252,8 +252,8 @@ export default function Credentials() {
     <div className="ws">
       <div className="ws-inner">
         <PageHead
-          crumbs={['Security', 'Credentials']}
-          title="Credentials"
+          crumbs={['Security', 'Keys & tokens']}
+          title="Keys & tokens"
           description="Every key and token this company has given to another system: API keys, connectors, readers and directory sync, and whether each works right now."
           actions={
             <button type="button" className="ws-btn ws-btn--primary" disabled={!data?.mayCreateApiKey} title={data?.createBlockedReason || ''} onClick={() => setCreating(true)}>
