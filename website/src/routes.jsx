@@ -2,6 +2,7 @@ import React from 'react';
 import { PRODUCTS, SITE } from './site.js';
 import { PRODUCT_CONTENT } from './content.js';
 import Home from './pages/Home.jsx';
+import Landing from './pages/Landing.jsx';
 import Demo from './pages/Demo.jsx';
 import Product, { Products } from './pages/Product.jsx';
 import { About, Businesses, Contact, Firms, Integrations, Legal, NotFound, Resources, Security, ServiceStatus, Team } from './pages/Pages.jsx';
@@ -11,7 +12,7 @@ import fontUrl from './fonts/switzer-variable.woff2?url';
 
 /** Every page: its address, title, description and component. The sitemap is made from this list. */
 export const ROUTES = [
-  { path: '/', title: 'CLOR: accounting, HR and payroll for Indian companies', description: 'GST invoicing and accounts, employee records, attendance from biometric readers, and payroll with PF, ESI and TDS, for Indian companies. Use one CLOR product or several.', page: () => <Home /> },
+  { path: '/', title: 'CLOR: accounting, HR and payroll for Indian companies', description: 'GST invoicing and accounts, employee records, attendance from biometric readers, and payroll with PF, ESI and TDS, for Indian companies. Use one CLOR product or several.', ownNav: true, page: () => <Landing /> },
   { path: '/products', title: 'Products', description: 'CLOR Books, Payroll, People and Attendance, with Projects and Timesheet on the way. Buy only the ones you need.', page: () => <Products /> },
   ...PRODUCTS.map((p) => ({
     path: `/products/${p.slug}`,
@@ -39,9 +40,12 @@ export const ROUTES = [
   { path: '/legal/cookies', title: 'Cookies and browser storage', description: 'The cookies and browser storage CLOR uses to keep you signed in and remember your choices, and how to clear them.', page: () => <Legal doc="cookies" /> },
 ];
 
+/* The home page as it was before 29 Nov 2026, kept out of the sitemap for comparison until the owner retires it. */
+export const CLASSIC = { path: '/classic', title: 'CLOR home, earlier version', description: 'The earlier home page.', page: () => <Home />, noindex: true };
+
 export const NOT_FOUND = { path: '/404', title: 'Page not found', description: 'This page isn’t here.', page: () => <NotFound />, noindex: true };
 
-export const routeFor = (path) => ROUTES.find((r) => r.path === path) || NOT_FOUND;
+export const routeFor = (path) => (path === CLASSIC.path ? CLASSIC : ROUTES.find((r) => r.path === path) || NOT_FOUND);
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 

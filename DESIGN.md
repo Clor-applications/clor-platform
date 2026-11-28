@@ -189,7 +189,7 @@ action that matters, and pale tags that say a state in a word.
 **Key characteristics:**
 - The page is `#FBFBFA`; the top bar, cards, tables and fields are white. No per-app colour: the app's name in the
   top bar is its identity.
-- Serif (Newsreader) for the page title, the clor.in headings and a key figure. Sans (Geist) for everything else.
+- Serif (Newsreader) for an app's page title and a key figure. Sans (Geist) for everything else.
 - Hairlines `#EAEAEA` do the dividing. The page is flat; only floating layers cast a very soft shadow.
 - Soft corners: 6px on controls, 12px on cards and floating layers, pills for tags. Documents stay square.
 - Wide margins and a held content width: space is what makes a dense table calm.
@@ -239,7 +239,7 @@ IDs, release tags, API keys. All three self-hosted.
 
 | Token | Face, size / line | Use |
 |---|---|---|
-| hero | Newsreader 400, clamp(40px, 5.6vw, 72px) / 1.08, −0.03em | clor.in hero and its section statements (sections up to 56px) |
+| hero | Geist 600 on clor.in (see clor.in) | The marketing site's hero and section statements |
 | title | Newsreader 400, 44 / 48, −0.03em | The one title of an app page; a key figure in a card; a product name on clor.in at 28px |
 | section | Geist 600, 16 / 24 | Section heads in apps, card titles, dialog titles |
 | lead | Geist 400, 15 / 24 | The count line, one lead paragraph, a row title (500) |
@@ -251,8 +251,6 @@ IDs, release tags, API keys. All three self-hosted.
 
 - Three weights: 400, 500 for emphasis and control words, 600 for section heads and totals. No 700 or heavier.
 - Sentence case everywhere except tags and rail group headings.
-- A serif title may set its second clause in italic ink-3 on clor.in ("…*for growing Indian companies.*"). Never
-  in the apps.
 - Money: Geist, tabular figures, right aligned, ₹ first, Indian grouping (₹11,02,340). Never mono. A single key
   figure in a card may be the serif title face. Two decimals on documents and ledgers. Zero in a table is `—`.
 - Dates in words: `30 Nov 2026`. Never ISO in the interface.
@@ -407,12 +405,35 @@ overflow, truncation and maximum content (₹99,99,99,999.00; a 60-character nam
 - **Stepper:** steps as 2px rules across the top: done ink, current ink and 600, later hairline. A done step
   links back. `ol` with `aria-current="step"`.
 
+## clor.in
+
+The marketing site sells; the apps work. clor.in keeps the palette, the off-white ground, the ink button and Geist,
+and is allowed what the apps are not (owner, 29 Nov 2026, after seeing the home page running):
+
+- **Headings are Geist 600**, not the serif: hero `clamp(3rem, 5vw, 5.5rem)` / 1.02, −0.035em, centred, held to
+  two lines on a desktop and three on a phone by a wide container (72rem), never by shrinking the column.
+- **Pill buttons** (52px, 64px in the closing block) and a **floating glass nav** pill; on a phone the nav opens
+  into a panel of links.
+- **Photographs** fill cards with a dark shade under white text; they zoom 5% on hover. Only real CLOR photos and
+  screens. No stock pictures, no invented customers, logos, quotes or figures.
+- **Ambient light:** two very soft warm glows drifting behind the page (fixed layer, opacity under 0.15).
+- **Scroll motion (GSAP):** a pinned statement beside scrolling cards, a paragraph that comes up word by word,
+  pictures that grow in. Loaded after first paint; the page reads the same without it and all of it stops under
+  `prefers-reduced-motion`.
+- **Page order:** nav, hero (headline, one line of copy, two buttons, wide photo), a marquee of the rules and
+  readers CLOR speaks, the problem, the product bento (4×2, no empty cell), the hand-offs, the proof slices,
+  questions with every answer shown, the closing call, the site footer.
+- No meta-labels ("Section 01"), no badges or figures in the hero, no more than two buttons side by side.
+- The home page is `website/src/pages/Landing.jsx` with `styles/landing.css`. The inner pages still wear the old
+  site styles and move to these rules next. The earlier home page stays at `/classic` (not in the sitemap) until
+  the owner retires it.
+
 ## Components per app
 
 The full list with specimens is on the live kit page. In short:
 
-- **clor.in:** announcement bar, site nav with products mega panel, hero, product window, logo strip, feature row,
-  steps, bento product grid, plan card (recommended plan gets the ink button; the others get secondary), monthly/yearly toggle, comparison table, quote,
+- **clor.in:** see the clor.in section for the home page; inner pages: site nav with products mega panel, product window, feature row,
+  steps, plan card (recommended plan gets the ink button; the others get secondary), monthly/yearly toggle, comparison table, quote,
   FAQ accordion (reveal), demo form, closing band, footer.
 - **Admin center:** at-a-glance card, top actions list, setup checklist, app tile, seat meter row, member row,
   invite form, permission matrix, location access table, plan change summary, invoice list and sheet, audit trail,
@@ -533,7 +554,7 @@ same PR:
 1. **Tokens and shared controls** in `packages/ui/src/motion.css` for People, Admin center, Payroll, Attendance
    and Ops: palette, fonts, radii, buttons, fields, tabs, tags, table, avatars.
 2. **Shell:** white 56px top bar with the `⌘K` key, the word rail with the `selected` fill, held content width.
-3. **clor.in:** `website/src/styles` and the Home page to the approved board, then the inner pages.
+3. **clor.in:** the home page (done), then the inner pages to the clor.in rules.
 4. **Admin center Home**, **People Home**, **Payroll Overview and Pay runs** to their boards (cards with serif
    figures and definition rows; action rows with tags).
 5. Remaining pages per app: Admin center, People, Payroll, Attendance, Ops, Console.
@@ -547,6 +568,7 @@ same PR:
 | Step | Done | Notes |
 |---|---|---|
 | 1 Tokens and shared controls | 29 Nov 2026 | People, Admin center, Payroll, Attendance, Ops. Books and Projects keep the blue action |
+| 3 clor.in | home 29 Nov 2026 | `Landing.jsx`; inner pages, site nav and footer still old |
 
 ## Decisions Log
 
@@ -563,4 +585,6 @@ same PR:
 | 29 Nov 2026 | Field edge `#8F8E88`, darker than the trial's | 3:1 so a field can be found; the trial's edge was 1.7:1 |
 | 29 Nov 2026 | Avatars one neutral look; emoji icons greyscale until an icon PR | Colour is for tags only; the style allows no emoji |
 | 29 Nov 2026 | No scroll or ambient motion in the apps; entry motion on clor.in only | Dense work screens; figures never animate |
+| 29 Nov 2026 | clor.in gets its own rules: Geist 600 headings, pill buttons, glass nav, photo cards, ambient glow, GSAP scroll motion | Owner tried the landing-page look live, asked for light and a centred hero, then said to make it real |
+| 29 Nov 2026 | clor.in headings in Geist, not the trial's Outfit or the serif | One sans across site and apps; the serif stays an app title face |
 | 29 Nov 2026 | Kept from earlier: count line, one primary per screen, tags only on exception rows (lists of people keep Active), tick/cross approvals, no card-in-card, light only, money tabular and never mono, printed documents black on white, the twenty design laws | Product rules, not visual style |

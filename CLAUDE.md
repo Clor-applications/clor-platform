@@ -43,6 +43,9 @@ listed at the end of `DESIGN.md`. In short:
   count line under it, white cards with 28px padding, 56px table rows on hairlines.
 - **Motion:** press scale .98, fades 0.15s; scroll entry on clor.in only; figures
   never animate; reduced motion stops everything.
+- **clor.in has its own rules** (section "clor.in" in `DESIGN.md`): Geist 600 headings,
+  pill buttons, glass nav, photo cards, soft ambient glow and GSAP scroll motion. Real
+  photos and facts only. Home is `website/src/pages/Landing.jsx`.
 - **Money is tabular Geist,** right aligned, ₹ first; never mono.
 - Kept product rules: count line, one primary action per screen, status tags only on
   exception rows (lists of people keep Active), tick and cross approvals, no
