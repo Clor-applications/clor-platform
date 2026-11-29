@@ -30,7 +30,7 @@ const ROLES = [
 ];
 const ROLE_LABEL = Object.fromEntries(ROLES.map(([k, l]) => [k, l]));
 const STATUS = {
-  PENDING: ['Waiting', 'ws-pill ws-pill--warn'],
+  PENDING: ['Invited', 'ws-pill ws-pill--warn'],
   ACCEPTED: ['Joined', 'ws-pill ws-pill--ok'],
   REVOKED: ['Withdrawn', 'ws-pill ws-pill--neutral'],
   EXPIRED: ['Expired', 'ws-pill ws-pill--neutral'],

@@ -26,6 +26,7 @@ export const acceptInvitationSignedIn = (token) => apiFetch('/invitations/accept
 
 /* W-4: the account's people. */
 export const memberDirectory = () => apiFetch('/account/members/directory', opts);
+export const accountPeople = () => apiFetch('/account/people', opts);
 export const memberAccess = (userId) => apiFetch(`/account/members/${encodeURIComponent(userId)}/access`, opts);
 export const suspendMember = (userId) => apiFetch(`/account/members/${encodeURIComponent(userId)}/suspend`, { method: 'POST', body: {}, ...opts });
 export const reinstateMember = (userId) => apiFetch(`/account/members/${encodeURIComponent(userId)}/reinstate`, { method: 'POST', body: {}, ...opts });

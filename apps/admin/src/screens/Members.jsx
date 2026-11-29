@@ -6,7 +6,7 @@ import { requestOpenScreen } from '@platform/context';
 
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { lastSignedInLine } from '@ui/picks/round60';
-import { memberAccess, memberDirectory, reinstateMember, removeMemberFromCompany, setAccountRole, signOutMember, suspendMember } from '@platform/admin/account';
+import { accountPeople, memberAccess, reinstateMember, removeMemberFromCompany, setAccountRole, signOutMember, suspendMember } from '@platform/admin/account';
 import { AppMark, AppTag, Avatar, Empty, FilterSelect, LoadError, Loading, PageHead, StatusPill, WsDrawer } from './wsKit';
 import { CountLine } from '@ui/components/ui/CountLine';
 import './workspace.css';
@@ -36,8 +36,9 @@ const EMPTY_ICON = emoji('busts-in-silhouette');
 
 const ROLE_LABEL = { OWNER: 'Owner', ADMIN: 'Administrator', BILLING_ADMIN: 'Billing admin', MEMBER: 'Member' };
 const APP_LABEL = { accounting: 'Books', payroll: 'Payroll', people: 'People', attendance: 'Attendance' };
-const STATUS = { ACTIVE: { tone: 'ok', label: 'Active' }, SUSPENDED: { tone: 'danger', label: 'Suspended' }, INVITED: { tone: 'warn', label: 'Invited' } };
+const STATUS = { ACTIVE: { tone: 'ok', label: 'Active' }, SUSPENDED: { tone: 'danger', label: 'Suspended' }, LEFT: { tone: 'neutral', label: 'Left' } };
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Never');
+const companiesIn = (person, companyId) => companyId ? person.companies.filter((c) => c.orgId === companyId) : person.companies;
 
 /** The directory rows that pass the filters. */
 /** W-7.1: who holds power here — an account owner or administrator, or an administrator of a company. */
@@ -47,13 +48,13 @@ export function filterMembers(members, { q = '', status = '', companyId = '', ap
   const needle = q.trim().toLowerCase();
   return members.filter((m) => {
     if (risk === 'privileged' && !isPrivileged(m)) return false;
-    if (risk === 'no2fa' && !(isPrivileged(m) && !m.authenticator && m.status === 'ACTIVE')) return false;
-    if (needle && !`${m.name || ''} ${m.email || ''}`.toLowerCase().includes(needle)) return false;
+    if (risk === 'no2fa' && !(isPrivileged(m) && m.authenticator === false && m.status === 'ACTIVE')) return false;
+    if (needle && ![m.name, m.email, m.code].join(' ').toLowerCase().includes(needle)) return false;
     if (status && m.status !== status) return false;
     /* Anybody without an authenticator, not only administrators: the company's rule asks it of admins, but an owner wants to see everyone. */
-    if (auth === 'none' && m.authenticator) return false;
-    if (auth === 'on' && !m.authenticator) return false;
-    if (role && m.accountRole !== role) return false;
+    if (auth === 'none' && m.authenticator !== false) return false;
+    if (auth === 'on' && m.authenticator !== true) return false;
+    if (role && (role === 'outside' ? m.home !== 'outside' : m.accountRole !== role)) return false;
     if (companyId && !m.companies.some((c) => c.orgId === companyId)) return false;
     if (app && !m.companies.some((c) => (companyId ? c.orgId === companyId : true) && c.apps.includes(app))) return false;
     return true;
@@ -62,12 +63,8 @@ export function filterMembers(members, { q = '', status = '', companyId = '', ap
 
 /* What a link may ask this page to show: Home's "Review members" opens the admins without an authenticator, search opens one person. */
 const RISKS = ['privileged', 'no2fa'];
-const STATUSES = ['ACTIVE', 'SUSPENDED'];
-
 export default function Members({ params, tenant, openScreen, switchCompany, navItems = [] }) {
-  /* The account's list is for its owners and administrators. Somebody who administers one company (and may open its
-     users) is taken to that list, not shown a refusal (docs/admin-center/people-merge-plan-2026-11-30.md, phase 0). */
-  const hasCompanyList = navItems.some((n) => n.key === 'users');
+  const canOpenCompanyUsers = !navItems.length || navItems.some((n) => n.key === 'users');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   /* A list that did not load says so and offers a retry: an empty list here invited re-inviting people who are already in. */
@@ -76,7 +73,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
   const [busy, setBusy] = useState('');
   const [filters, setFilters] = useState(() => ({
     q: typeof params?.q === 'string' ? params.q : '',
-    status: STATUSES.includes(params?.status) ? params.status : '',
+    status: Object.hasOwn(STATUS, params?.status) ? params.status : '',
     companyId: '',
     app: '',
     role: '',
@@ -85,50 +82,61 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
   }));
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
-  const hasFilters = Object.values(filters).some(Boolean);
   const clearFilters = () => setFilters({ q: '', status: '', companyId: '', app: '', role: '', risk: '', auth: '' });
   const [openId, setOpenId] = useState('');
   const [detail, setDetail] = useState(null);
+  const detailRequest = useRef(0);
   const [detailCompany, setDetailCompany] = useState('');
   const [notice, setNotice] = useState('');
+  const accountReach = data?.reach === 'account';
+  const visibleFilters = useMemo(() => (
+    accountReach ? filters : { q: filters.q, status: filters.status, app: filters.app }
+  ), [filters, accountReach]);
+  const hasFilters = Object.values(visibleFilters).some(Boolean);
+  const selected = data?.people.find((person) => person.userId === openId);
+  const accountDetail = accountReach && selected?.home === 'own' && Boolean(selected.accountRole);
 
   const load = useCallback(() => {
-    memberDirectory()
+    accountPeople()
       .then((d) => {
+        if (!['account', 'company'].includes(d?.reach) || !Array.isArray(d.people)) throw new Error('The members list is unavailable.');
         setData(d);
         setLoadError('');
       })
       .catch((e) => {
-        if (e?.status === 403 && hasCompanyList) requestOpenScreen('users');
-        else setLoadError(errorWords(e, 'load the members'));
+        setLoadError(errorWords(e, 'load the members'));
       });
-  }, [hasCompanyList]);
+  }, []);
   useEffect(load, [load]);
 
-  /* Opening a person loads their access; closing forgets it. */
-  const openMember = (userId) => {
-    setOpenId(userId);
+  /* Only account members in account reach have the richer account drawer. */
+  const openMember = (person) => {
+    const requestId = ++detailRequest.current;
+    setOpenId(person.userId);
     setDetail(null);
     setDetailCompany('');
     setError('');
     setNotice('');
-    memberAccess(userId)
-      .then(setDetail)
-      .catch((e) => setDetail({ error: errorWords(e, 'load this person’s access') }));
+    if (accountReach && person.home === 'own' && person.accountRole) {
+      memberAccess(person.userId)
+        .then((access) => { if (detailRequest.current === requestId) setDetail(access); })
+        .catch((e) => { if (detailRequest.current === requestId) setDetail({ error: errorWords(e, 'load this person’s access') }); });
+    }
   };
 
   /* A link to one person (search, or another page) opens their access once the list is in. */
   const wanted = typeof params?.member === 'string' ? params.member : '';
   const openedFromLink = useRef(false);
   useEffect(() => {
-    if (!wanted || openedFromLink.current || !data?.members?.some((m) => m.userId === wanted)) return;
+    const person = data?.people.find((m) => m.userId === wanted);
+    if (!person || openedFromLink.current) return;
     openedFromLink.current = true;
-    openMember(wanted);
+    openMember(person);
     // Once, when the list arrives: openMember is made anew each render and must not re-run this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted, data]);
 
-  const rows = useMemo(() => (data ? filterMembers(data.members, filters) : []), [data, filters]);
+  const rows = useMemo(() => (data ? filterMembers(data.people, visibleFilters) : []), [data, visibleFilters]);
   const { pageCount, safePage, pageRows } = usePaged(rows, perPage, page);
   useResetPage(setPage, [filters, perPage]);
   const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }));
@@ -139,12 +147,15 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
     setError('');
     setNotice('');
     setBusy(key);
+    const requestId = detailRequest.current;
     try {
       await fn();
       setNotice(done);
       notify.success(done);
       load();
-      if (openId) memberAccess(openId).then(setDetail).catch(() => {});
+      if (accountDetail) memberAccess(openId).then((access) => {
+        if (detailRequest.current === requestId) setDetail(access);
+      }).catch(() => {});
     } catch (e) {
       setError(errorWords(e, 'make the change'));
     } finally {
@@ -155,16 +166,18 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
   const companyCount = data?.companies?.length || 0;
   const exportCsv = () => {
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = [['Name', 'Email', 'Account role', 'Status', 'Companies', 'Apps', 'Roles'].map(q).join(',')];
+    const lines = [['Name', 'Email', 'Employee code', 'Access', 'Status', 'Companies', 'Apps', 'Roles'].map(q).join(',')];
     for (const m of rows) {
+      const companies = companiesIn(m, accountReach ? filters.companyId : '');
       lines.push([
         m.name || '',
         m.email || '',
-        ROLE_LABEL[m.accountRole] || m.accountRole,
-        STATUS[m.status]?.label || m.status,
-        m.companies.map((c) => c.name).join('; '),
-        [...new Set(m.companies.flatMap((c) => c.apps))].map((x) => APP_LABEL[x] || x).join('; '),
-        [...new Set(m.companies.flatMap((c) => c.roles || []))].join('; '),
+        m.code,
+        m.home === 'outside' ? 'Outside' : accountReach ? ROLE_LABEL[m.accountRole] : '',
+        STATUS[m.status]?.label,
+        companies.map((c) => c.name).join('; '),
+        [...new Set(companies.flatMap((c) => c.apps))].map((x) => APP_LABEL[x] || x).join('; '),
+        [...new Set(companies.flatMap((c) => c.roles.map((role) => role.name)))].join('; '),
       ].map(q).join(','));
     }
     const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
@@ -174,39 +187,44 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  const shown = detail && !detail.error ? detail.companies.find((c) => c.orgId === detailCompany) || detail.companies[0] || null : null;
+  const person = accountDetail ? detail : selected;
+  const shown = person && !person.error ? person.companies.find((c) => c.orgId === detailCompany) || person.companies[0] || null : null;
+  const selectedStatus = STATUS[selected?.status];
 
   return (
     <div className="ws">
       <div className="ws-inner">
         <PageHead
           crumbs={['Users & access', 'Members']}
-          scope="account"
+          scope={accountReach ? 'account' : undefined}
+          hiddenTabs={accountReach ? undefined : ['invitations']}
           title="Members"
-          description="Everyone who can sign in to this account: staff, your accountant and devices."
+          description={data ? (accountReach ? 'People and their access across this account.' : 'People and their access in this company.') : undefined}
           actions={
             <>
               <button type="button" className="ws-btn ws-btn--quiet" onClick={exportCsv} disabled={!rows.length}>
                 Export
               </button>
-              <button type="button" className="ws-btn ws-btn--primary" onClick={() => requestOpenScreen('invitations')}>
+              {accountReach ? <button type="button" className="ws-btn ws-btn--primary" onClick={() => requestOpenScreen('invitations')}>
                 <Plus size={16} aria-hidden="true" /> Invite people
-              </button>
+              </button> : null}
             </>
           }
         />
 
-        {data?.members?.length ? (
+        {data?.people.length ? (
           (() => {
-            const privileged = data.members.filter(isPrivileged);
-            const exposed = privileged.filter((m) => !m.authenticator && m.status === 'ACTIVE');
-            const suspended = data.members.filter((m) => m.status === 'SUSPENDED').length;
+            const privileged = data.people.filter(isPrivileged);
+            const exposed = privileged.filter((m) => m.authenticator === false && m.status === 'ACTIVE');
+            const suspended = data.people.filter((m) => m.status === 'SUSPENDED').length;
             const toggle = (risk) => setFilters((f) => ({ ...f, risk: f.risk === risk ? '' : risk }));
             return (
               <CountLine label="Member figures" items={[
-                { key: 'members', label: data.members.length === 1 ? 'member' : 'members', value: data.members.length },
-                { key: 'privileged', label: 'can administer', value: privileged.length, onClick: () => toggle('privileged'), active: filters.risk === 'privileged' },
-                { key: 'no2fa', label: exposed.length === 1 ? 'admin without an authenticator' : 'admins without an authenticator', value: exposed.length, tone: 'warn', onClick: () => toggle('no2fa'), active: filters.risk === 'no2fa' },
+                { key: 'members', label: data.people.length === 1 ? 'member' : 'members', value: data.people.length },
+                ...(accountReach ? [
+                  { key: 'privileged', label: 'can administer', value: privileged.length, onClick: () => toggle('privileged'), active: filters.risk === 'privileged' },
+                  { key: 'no2fa', label: exposed.length === 1 ? 'admin without an authenticator' : 'admins without an authenticator', value: exposed.length, tone: 'warn', onClick: () => toggle('no2fa'), active: filters.risk === 'no2fa' },
+                ] : []),
                 { key: 'suspended', label: 'suspended', value: suspended },
               ]} />
             );
@@ -215,44 +233,43 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
 
         <div className="ws-filters" role="search">
           <label className="ws-search">
-            <span className="sr-only">Search by name or email</span>
+            <span className="sr-only">Search by name, email or employee code</span>
             <Search size={16} aria-hidden="true" />
-            <input className="ui-input" value={filters.q} onChange={set('q')} placeholder="Search by name or email" />
+            <input className="ui-input" value={filters.q} onChange={set('q')} placeholder="Search by name, email or employee code" />
           </label>
           {/* Menus, not native selects: a native list opened as a tall sheet in the middle of the page. */}
-          <FilterSelect label="Company" value={filters.companyId} onChange={pick('companyId')} options={[['', 'All'], ...(data?.companies || []).map((c) => [c.orgId, c.name])]} />
+          {accountReach ? <FilterSelect label="Company" value={filters.companyId} onChange={pick('companyId')} options={[['', 'All'], ...data.companies.map((c) => [c.orgId, c.name])]} /> : null}
           <FilterSelect label="App" value={filters.app} onChange={pick('app')} options={[['', 'All'], ...Object.entries(APP_LABEL)]} />
-          <FilterSelect label="Access" ariaLabel="Account role" value={filters.role} onChange={pick('role')} options={[['', 'All'], ...Object.entries(ROLE_LABEL)]} />
-          <FilterSelect label="Status" value={filters.status} onChange={pick('status')} width="11rem" options={[['', 'All'], ['ACTIVE', 'Active'], ['SUSPENDED', 'Suspended']]} />
-          <FilterSelect label="Authenticator" value={filters.auth} onChange={pick('auth')} options={[['', 'All'], ['none', 'No authenticator'], ['on', 'Has authenticator']]} />
+          {accountReach ? <FilterSelect label="Access" value={filters.role} onChange={pick('role')} options={[['', 'All'], ...Object.entries(ROLE_LABEL), ['outside', 'Outside']]} /> : null}
+          <FilterSelect label="Status" value={filters.status} onChange={pick('status')} width="11rem" options={[['', 'All'], ...Object.entries(STATUS).map(([key, status]) => [key, status.label])]} />
+          {accountReach ? <FilterSelect label="Authenticator" value={filters.auth} onChange={pick('auth')} options={[['', 'All'], ['none', 'No authenticator'], ['on', 'Has authenticator']]} /> : null}
           {hasFilters ? <button type="button" className="ws-link" onClick={clearFilters}>Clear filters</button> : null}
         </div>
 
-        {data && hasFilters ? <p role="status" className="ui-caption">{rows.length.toLocaleString('en-IN')} of {data.members.length.toLocaleString('en-IN')} members match</p> : null}
+        {data && hasFilters ? <p role="status" className="ui-caption">{rows.length.toLocaleString('en-IN')} of {data.people.length.toLocaleString('en-IN')} members match</p> : null}
 
         {/* An action's result shows where it was taken: inside the panel while one is open, here otherwise. */}
         {!openId && notice ? <p role="status" className="text-sm">{notice}</p> : null}
         {!openId && error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
 
-        {loadError && data === null ? (
-          <LoadError onRetry={() => { setLoadError(''); load(); }}>{loadError}</LoadError>
-        ) : data === null ? (
+        {loadError ? <LoadError onRetry={() => { setLoadError(''); load(); }}>{loadError}</LoadError> : null}
+        {data === null && !loadError ? (
           <Loading shape="rows" rows={3} label="Loading members…" />
-        ) : rows.length === 0 ? (
-          <Empty icon={EMPTY_ICON} compact action={data.members.length ? null : { label: 'Invite people', onClick: () => requestOpenScreen('invitations') }}>
-            {data.members.length ? 'Nobody matches these filters.' : 'Nobody is in the account yet.'}
+        ) : !data ? null : rows.length === 0 ? (
+          <Empty icon={EMPTY_ICON} compact action={!data.people.length && accountReach ? { label: 'Invite people', onClick: () => requestOpenScreen('invitations') } : null}>
+            {data.people.length ? 'Nobody matches these filters.' : accountReach ? 'Nobody is in the account yet.' : 'Nobody is in this company yet.'}
           </Empty>
         ) : (
           <div>
             <div className="ws-table-wrap">
               <table className="ws-table ws-members">
-                <caption className="sr-only">Members of this account</caption>
+                <caption className="sr-only">{accountReach ? 'Members of this account' : 'Members of this company'}</caption>
                 <thead>
                   <tr>
                     <th>Person</th>
                     <th>Access</th>
                     <th>Roles</th>
-                    <th>Sign-in</th>
+                    {accountReach ? <th>Sign-in</th> : null}
                     <th>Status</th>
                     <th><span className="sr-only">Open</span></th>
                   </tr>
@@ -260,29 +277,31 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
                 <tbody>
                   {pageRows.map((m) => {
                     const roles = [];
-                    for (const c of m.companies) {
+                    for (const c of companiesIn(m, accountReach ? filters.companyId : '')) {
                       for (const r of c.roles || []) {
-                        const name = typeof r === 'string' ? r : r?.name;
+                        const name = r.name;
                         if (name && !roles.some((x) => x.name === name)) roles.push({ name, app: c.apps.length === 1 ? c.apps[0] : null });
                       }
                     }
-                    const st = STATUS[m.status] || { tone: 'neutral', label: m.status };
+                    const st = STATUS[m.status];
                     return (
-                      <tr key={m.userId} data-selected={openId === m.userId || undefined} onClick={() => openMember(m.userId)} style={{ cursor: 'pointer' }}>
+                      <tr key={m.userId} data-selected={openId === m.userId || undefined} onClick={() => openMember(m)} style={{ cursor: 'pointer' }}>
                         <td>
                           <span className="flex items-center gap-3" style={{ minWidth: 0 }}>
                             <Avatar name={m.name || m.email} size="lg" ink={m.accountRole === 'OWNER'} />
-                            <button type="button" className="ws-member-name" onClick={(e) => { e.stopPropagation(); openMember(m.userId); }}>
+                            <button type="button" className="ws-member-name" onClick={(e) => { e.stopPropagation(); openMember(m); }}>
                               <span className="ws-cell-main">{m.name || m.email}</span>
-                              <span className="ws-cell-sub">{m.email}</span>
+                              {m.code ? <span className="ws-cell-sub ui-mono">{m.code}</span> : m.name ? <span className="ws-cell-sub">{m.email}</span> : null}
                             </button>
                           </span>
                         </td>
                         <td>
-                          <span className="ws-cell-main" style={{ fontWeight: 500 }}>{ROLE_LABEL[m.accountRole] || m.accountRole}</span>
-                          <span className="ws-cell-sub">
+                          {m.home === 'outside' ? <StatusPill tone="neutral">Outside</StatusPill> : (
+                            <span className="ws-cell-main">{accountReach ? ROLE_LABEL[m.accountRole] || '—' : m.companies.some((c) => c.isAdmin) ? 'Company admin' : '—'}</span>
+                          )}
+                          {accountReach ? <span className="ws-cell-sub">
                             {!m.companies.length ? 'In no company' : companyCount && m.companies.length >= companyCount ? (companyCount === 1 ? 'The company' : `All ${companyCount} companies`) : `${m.companies.length} of ${companyCount || m.companies.length} companies`}
-                          </span>
+                          </span> : null}
                         </td>
                         <td style={{ whiteSpace: 'normal' }}>
                           {m.accountRole === 'OWNER' && !roles.length ? (
@@ -298,12 +317,13 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
                           )}
                         </td>
                         {/* Who signs in with an authenticator and when they last did: it was only inside each person's panel. */}
-                        <td>
-                          <span className="ws-cell-main">{m.authenticator ? 'Authenticator on' : 'No authenticator'}</span>
-                          {/* Round 60 lastsignin A: Today, 3 days ago, Never, to spot seats nobody uses. */}
-                          <span className="ws-cell-sub">{lastSignedInLine(m.lastSignInAt)}</span>
-                        </td>
-                        <td><StatusPill tone={st.tone}>{st.label}</StatusPill></td>
+                        {accountReach ? <td>
+                          {m.authenticator == null ? '—' : <>
+                            <span className="ws-cell-main">{m.authenticator ? 'Authenticator on' : 'No authenticator'}</span>
+                            <span className="ws-cell-sub">{lastSignedInLine(m.lastSignInAt)}</span>
+                          </>}
+                        </td> : null}
+                        <td>{st ? <StatusPill tone={st.tone}>{st.label}</StatusPill> : '—'}</td>
                         <td className="num"><ArrowUpRight size={16} aria-hidden="true" className="ws-chev" /></td>
                       </tr>
                     );
@@ -319,16 +339,16 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
         )}
       </div>
 
-      <WsDrawer open={Boolean(openId)} onClose={() => { setOpenId(''); setDetail(null); setNotice(''); setError(''); }} title={detail?.name || detail?.email || 'Member'} description={detail?.email || ''}>
-        {!detail ? (
+      <WsDrawer open={Boolean(selected)} onClose={() => { detailRequest.current++; setOpenId(''); setDetail(null); setNotice(''); setError(''); }} title={selected?.name || selected?.email || 'Member'} description={selected?.email || ''}>
+        {!person ? (
           <Loading shape="card" label="Loading this person’s access…" />
-        ) : detail.error ? (
-          <LoadError onRetry={() => openMember(openId)}>{detail.error}</LoadError>
+        ) : person.error ? (
+          <LoadError onRetry={() => openMember(selected)}>{person.error}</LoadError>
         ) : (
           <div className="ws-member-panel">
             {/* Account role and company side by side, each as wide as its words (owner, 19 Nov 2026). */}
-            <div className="ws-member-fields">
-            <div className="grid gap-2">
+            {accountDetail || person.companies.length > 1 ? <div className="ws-member-fields">
+            {accountDetail ? <div className="grid gap-2">
               <label htmlFor="ws-member-role" className="ws-kicker">Account role</label>
               <select
                 id="ws-member-role"
@@ -354,20 +374,20 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
                   <option key={k} value={k}>{l}</option>
                 ))}
               </select>
-            </div>
+            </div> : null}
 
-            {detail.companies.length > 1 ? (
+            {person.companies.length > 1 ? (
               <div className="grid gap-2">
                 <label htmlFor="ws-member-company" className="ws-kicker">Company</label>
                 <SelectField id="ws-member-company" className="ui-select" value={shown?.orgId || ''} onChange={(e) => setDetailCompany(e.target.value)}>
-                  {detail.companies.map((c) => (
+                  {person.companies.map((c) => (
                     <option key={c.orgId} value={c.orgId}>{c.name}</option>
                   ))}
                 </SelectField>
               </div>
             ) : null}
-            </div>
-            {detail.companies.length === 0 ? <p className="ui-caption">Not in any company of this account.</p> : null}
+            </div> : null}
+            {person.companies.length === 0 ? <p className="ui-caption">Not in any company of this account.</p> : null}
             {shown ? (
               <section className="ws-member-company" aria-label={shown.name}>
                 <div className="flex items-center gap-2">
@@ -391,11 +411,11 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
                 <p className="ws-kicker">Roles</p>
                 <ul className="ws-member-roles">
                   {shown.roles.map((r) => (
-                    <li key={r.name}>
+                    <li key={r.id ? `${r.id}:${r.branchId || ''}` : r.name}>
                       <span>{shown.apps.length === 1 ? <AppTag app={shown.apps[0]}>{r.name}</AppTag> : <span className="ws-tag ws-tag--workspace">{r.name}</span>}</span>
-                      <span className="ui-caption">
+                      {accountDetail ? <span className="ui-caption">
                         {r.via === 'direct' ? `given${r.grantedBy ? ` by ${r.grantedBy}` : ''}${r.grantedAt ? ` on ${day(r.grantedAt)}` : ''}` : 'through a role profile'}
-                      </span>
+                      </span> : null}
                     </li>
                   ))}
                   {shown.roles.length === 0 ? <li className="ui-caption">No role here.</li> : null}
@@ -422,13 +442,13 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
                   Roles are changed in the company they belong to. This page showed them and stopped: the
                   administrator then went looking for the same person again under Company users.
                 */}
-                {tenant?.id && shown.orgId === tenant.id && openScreen ? (
+                {tenant?.id && shown.orgId === tenant.id && openScreen && canOpenCompanyUsers ? (
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" className="ws-btn ws-btn--small" onClick={() => openScreen('users', { user: detail.userId })}>
+                    <button type="button" className="ws-btn ws-btn--small" onClick={() => openScreen('users', { user: person.userId })}>
                       Change role here
                     </button>
-                    {detail.status !== 'SUSPENDED' ? (
-                      <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => openScreen('users', { user: detail.userId, do: 'leave' })}>
+                    {selected.home === 'own' && selected.status === 'ACTIVE' ? (
+                      <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => openScreen('users', { user: person.userId, do: 'leave' })}>
                         Mark as left
                       </button>
                     ) : null}
@@ -439,7 +459,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
                     {switchCompany ? <button type="button" className="ws-row-link" onClick={() => switchCompany(shown.orgId)}>Switch to {shown.name}</button> : null}
                   </p>
                 ) : null}
-                {shown.sensitive.length ? (
+                {shown.sensitive?.length ? (
                   <p className="ws-member-sensitive">
                     <ShieldAlert size={16} aria-hidden="true" className="shrink-0" /> Can reach sensitive data: {shown.sensitive.length} permission{shown.sensitive.length === 1 ? '' : 's'} on payroll, people, salary, bank or documents.
                   </p>
@@ -448,7 +468,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
             ) : null}
 
             {/* What only this person holds or started: read before they are marked as left, suspended or removed. */}
-            <section className="ws-member-handover" aria-label="Before they leave">
+            {accountDetail ? <section className="ws-member-handover" aria-label="Before they leave">
               <p className="ws-kicker">Before they leave</p>
               {detail.handover?.length ? (
                 <ul>
@@ -469,35 +489,37 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
               ) : (
                 <p className="ui-caption">Nothing to hand over: nothing here depends on this person alone.</p>
               )}
-            </section>
+            </section> : null}
 
             <dl className="ws-member-facts">
               <div>
                 <dt>Status</dt>
-                <dd>{detail.status === 'SUSPENDED' ? <span className="ws-state" data-tone="danger">Suspended in this account</span> : <span className="ws-state" data-tone="ok">Active</span>}</dd>
+                <dd>{selectedStatus ? <StatusPill tone={selectedStatus.tone}>{selectedStatus.label}</StatusPill> : '—'}</dd>
               </div>
-              <div>
+              {selected.home === 'outside' ? <div><dt>Access</dt><dd><StatusPill tone="neutral">Outside</StatusPill></dd></div> : null}
+              {selected.left?.lastWorkingDay ? <div><dt>Last working day</dt><dd>{day(selected.left.lastWorkingDay)}</dd></div> : null}
+              {accountDetail ? <div>
                 <dt>Sign-in</dt>
                 <dd>
                   <span className="ws-state" data-tone={detail.authenticator ? 'ok' : 'warn'}>Authenticator {detail.authenticator ? 'on' : 'off'}</span>
                   <span className="ws-cell-sub">Last signed in {detail.lastSignInAt ? day(detail.lastSignInAt) : 'never'}</span>
                 </dd>
-              </div>
+              </div> : null}
               <div>
                 <dt>Branches</dt>
-                <dd>{shown?.branches?.length ? shown.branches.join(', ') : '—'}</dd>
+                <dd>{shown?.branches?.length ? shown.branches.map((branch) => typeof branch === 'string' ? branch : branch.name).join(', ') : '—'}</dd>
               </div>
-              <div>
+              {accountDetail ? <div>
                 <dt>Member since</dt>
                 <dd>{day(detail.memberSince)}</dd>
-              </div>
+              </div> : null}
             </dl>
 
             {/* The result of an action taken here, inside the panel: under the drawer's scrim the page's own line could not be seen. */}
             {notice ? <p role="status" className="ws-member-result text-sm">{notice}</p> : null}
             {error ? <p role="alert" className="ws-member-result text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
 
-            <div className="ws-member-actions">
+            {accountDetail ? <div className="ws-member-actions">
               <button
                 type="button"
                 className="ws-row-link"
@@ -542,7 +564,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
                   {busy === 'remove' ? 'Removing…' : `Remove from ${shown.name}`}
                 </button>
               ) : null}
-            </div>
+            </div> : null}
           </div>
         )}
       </WsDrawer>

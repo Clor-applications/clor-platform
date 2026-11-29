@@ -73,6 +73,7 @@ describe('Workspace → Invitations', () => {
     });
     render(<Invitations tenant={tenant} companies={companies} />);
     await screen.findByText('open@x.in');
+    expect(screen.getByText('Invited')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Resend/ })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: /Withdraw/ }));
     await waitFor(() => expect(api.revokeInvitation).toHaveBeenCalledWith('a'));
