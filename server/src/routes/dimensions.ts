@@ -31,8 +31,17 @@ const reportRead = requirePermission('REPORTS', PermissionAction.VIEW, 'Centre A
 const entryRead = requireAnyPermission(
   ['SALES', PermissionAction.CREATE, 'Invoices'], ['SALES', PermissionAction.EDIT, 'Invoices'],
   ['SALES', PermissionAction.CREATE, 'Credit Notes'], ['PURCHASE', PermissionAction.CREATE, 'Bills'],
+  ['SALES', PermissionAction.EDIT, 'Credit Notes'],
+  ['SALES', PermissionAction.CREATE, 'Receipts'], ['SALES', PermissionAction.EDIT, 'Receipts'],
+  ['SALES', PermissionAction.CREATE, 'Estimates'], ['SALES', PermissionAction.EDIT, 'Estimates'],
+  ['SALES', PermissionAction.CREATE, 'Sales Orders'], ['SALES', PermissionAction.EDIT, 'Sales Orders'],
+  ['SALES', PermissionAction.CREATE, 'Delivery Challans'], ['SALES', PermissionAction.EDIT, 'Delivery Challans'],
   ['PURCHASE', PermissionAction.EDIT, 'Bills'], ['PURCHASE', PermissionAction.CREATE, 'Debit Notes'],
+  ['PURCHASE', PermissionAction.EDIT, 'Debit Notes'],
+  ['PURCHASE', PermissionAction.CREATE, 'Payments'], ['PURCHASE', PermissionAction.EDIT, 'Payments'],
+  ['PURCHASE', PermissionAction.CREATE, 'Purchase Orders'], ['PURCHASE', PermissionAction.EDIT, 'Purchase Orders'],
   ['EXPENSES', PermissionAction.CREATE, 'Expenses'], ['ACCOUNTING', PermissionAction.CREATE, 'Ledger'],
+  ['EXPENSES', PermissionAction.EDIT, 'Expenses'],
   ['CASHBANK', PermissionAction.CREATE, 'Cash & Bank'], ['CASHBANK', PermissionAction.CREATE, 'Bank Transactions'],
   ['MASTERS', PermissionAction.VIEW, 'Cost Centers'],
 );
