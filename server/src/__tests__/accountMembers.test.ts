@@ -125,6 +125,67 @@ describe('the account’s people', () => {
     expect((await request(app).delete(`/api/account/members/${p.userId}/companies/${o.orgId}`).set(at(o)).expect(404)).body.code).toBe('NOT_IN_COMPANY');
   });
 
+  it('uses the same removal rules and writes both audit records from the company route', async () => {
+    const o = await owner('company-remove');
+    const p = await person(o, 'clerk', 'Accountant');
+    const path = (userId: string) => `/api/orgs/${o.orgId}/users/${userId}`;
+    expect((await request(app).delete(path(o.userId)).set(at(o)).expect(409)).body.code).toBe('SELF');
+    await request(app).delete(path(p.userId)).set(at(o)).expect(200, { ok: true });
+    const [account, company] = await outsideTenant('test removal records', () => Promise.all([
+      platformPrisma.accountAuditEvent.findMany({ where: { accountId: o.accountId, targetId: p.userId, action: 'MEMBER_REMOVED_FROM_COMPANY', result: 'OK' } }),
+      platformPrisma.auditLog.findMany({ where: { accountId: o.accountId, orgId: o.orgId, entityId: p.userId, action: 'REMOVE' } }),
+    ]));
+    expect(account).toHaveLength(1);
+    expect(company).toHaveLength(1);
+    expect(account[0]).toMatchObject({ actorUserId: o.userId });
+    expect(company[0]).toMatchObject({ createdByUserId: o.userId });
+  });
+
+  it('requires company authority to remove a company administrator and protects the last one', async () => {
+    const o = await owner('last-admin');
+    const admin = await person(o, 'account-admin');
+    await request(app).put(`/api/account/members/${admin.userId}/role`).set(at(o)).send({ role: 'ADMIN' }).expect(200);
+    const peer = await person(o, 'company-admin', 'Owner');
+    const path = `/api/account/members/${peer.userId}/companies/${o.orgId}`;
+    const ownerPath = `/api/account/members/${o.userId}/companies/${o.orgId}`;
+    expect((await request(app).delete(ownerPath).set(at(admin)).expect(403)).body.code).toBe('ACCOUNT_OWNER_ONLY');
+    const companyOwnerPath = `/api/orgs/${o.orgId}/users/${o.userId}`;
+    expect((await request(app).delete(companyOwnerPath).set(at(peer)).expect(403)).body.code).toBe('ACCOUNT_OWNER_ONLY');
+    expect((await request(app).delete(path).set(at(admin)).expect(403)).body.code).toBe('admin_only');
+    await outsideTenant('test last company administrator', () => platformPrisma.userRoleAssignment.deleteMany({ where: { accountId: o.accountId, orgId: o.orgId, userId: o.userId } }));
+    expect((await request(app).delete(path).set(at(o)).expect(409)).body.code).toBe('LAST_COMPANY_ADMIN');
+  });
+
+  it('creates a password sign-in without email and reports the username in Members', async () => {
+    const o = await owner('staff');
+    const username = `staff-${rnd()}`;
+    const created = await request(app).post('/api/users').set(at(o)).send({
+      username: username.toUpperCase(), fullName: 'Warehouse staff', password: PASSWORD,
+      orgIds: [o.orgId],
+    }).expect(201);
+    const id = created.body.user.id;
+    expect(created.body.user).toMatchObject({ email: null, username });
+    const login = (await request(app).post('/api/auth/login').send({ emailOrUsername: username.toUpperCase(), password: PASSWORD }).expect(200)).body;
+    expect(login.user).toMatchObject({ id, email: null, username });
+    const people = (await request(app).get('/api/account/people').set(at(o)).expect(200)).body.people;
+    expect(people.find((p: any) => p.userId === id)).toMatchObject({ email: null, username, status: 'ACTIVE' });
+    await request(app).post('/api/auth/login').send({ emailOrUsername: `staff:${username}`, password: PASSWORD }).expect(401);
+
+    const another = await owner('same-username');
+    await request(app).post('/api/users').set(at(another)).send({ username, fullName: 'Another person', password: PASSWORD }).expect(409);
+
+    await outsideTenant('test email-only policy', () => platformPrisma.authPolicy.upsert({
+      where: { orgId: o.orgId },
+      update: { requireVerifiedEmail: true },
+      create: { accountId: o.accountId, orgId: o.orgId, updatedByUserId: o.userId, requireVerifiedEmail: true },
+    }));
+    const blocked = await request(app).post('/api/auth/login').send({ emailOrUsername: username, password: PASSWORD }).expect(403);
+    expect(blocked.body.code).toBe('EMAIL_NOT_CONFIRMED');
+    expect(blocked.body.resendChallenge).toBeUndefined();
+    const cannotCreate = await request(app).post('/api/users').set(at(o)).send({ username: `another-${rnd()}`, fullName: 'Second person', password: PASSWORD }).expect(400);
+    expect(cannotCreate.body.code).toBe('STAFF_EMAIL_REQUIRED');
+  });
+
   it('shows another account nothing and lets it change nothing', async () => {
     const x = await owner('x');
     const y = await owner('y');

@@ -17,7 +17,8 @@ import {
   requireAccountRole,
   setAccountRole,
 } from '../services/accountMembership.js';
-import { appsOfPermissions, memberAccess, memberDirectory, removeFromCompany, setMemberStatus, signOutMember } from '../services/accountMembers.js';
+import { appsOfPermissions, memberAccess, memberDirectory, setMemberStatus, signOutMember } from '../services/accountMembers.js';
+import { removeCompanyUser } from '../services/removeCompanyUser.js';
 import { peopleList } from '../services/accountPeople.js';
 import { authorize } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
@@ -375,7 +376,8 @@ accountRouter.post('/account/members/:userId/reinstate', requireAccountRole(...A
 
 accountRouter.delete('/account/members/:userId/companies/:orgId', requireAccountRole(...ACCOUNT_ADMINS), async (req, res) => {
   try {
-    res.json(await removeFromCompany(req, String(req.params.userId), String(req.params.orgId)));
+    await removeCompanyUser(req, String(req.params.userId), String(req.params.orgId), 'account');
+    res.json({ removed: true });
   } catch (e) {
     memberError(res, e);
   }

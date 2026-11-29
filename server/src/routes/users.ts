@@ -37,9 +37,11 @@ import {
 } from '../services/roleGuards.js';
 import { outsideTenant, runInTenant } from '../utils/tenantScope.js';
 import { OutsideAccessError, checkOutsideTerms, grantOutsideAccess, refusalOf } from '../services/outsideAccess.js';
-import { ensureAccountMembership } from '../services/accountMembership.js';
+import { AccountMembershipError, ensureAccountMembership } from '../services/accountMembership.js';
+import { removeCompanyUser } from '../services/removeCompanyUser.js';
 import { QuotaBusyError, lockQuota } from '../services/quotaLock.js';
 import { otherCompany } from '../utils/companyWords.js';
+import { publicLogin, staffLoginKey, staffUsernamePattern } from '../utils/staffLogin.js';
 
 export const usersRouter = Router();
 usersRouter.use(requireAuth, requireTenantContext);
@@ -138,7 +140,7 @@ usersRouter.get('/orgs/:orgId/users', requirePermission('SETTINGS', PermissionAc
   const users = memberships.map((m) => ({
     id: m.user.id,
     code: m.user.code || null,
-    email: m.user.email,
+    ...publicLogin(m.user.email),
     fullName: m.user.fullName,
     mobile: m.user.phone,
     // legacy compatibility for older UI code
@@ -879,8 +881,8 @@ usersRouter.post('/orgs/:orgId/users/:userId/password', requirePermission('SETTI
 });
 
 const createUserSchema = z.object({
-  email: z.string().email(),
-  username: z.string().max(80).optional().nullable(),
+  email: z.string().trim().email().optional(),
+  username: z.string().trim().max(80).optional().nullable(),
   fullName: z.string().min(1).max(120),
   mobile: z.string().max(30).optional().nullable(),
   password: z.string().min(8).max(200),
@@ -889,6 +891,8 @@ const createUserSchema = z.object({
   branchIdsByOrg: z.record(z.string(), z.array(z.string())).default({}),
   /** GAP-006: for a person from another account, what the company lets them use and until when. */
   outsideAccess: z.object({ apps: z.array(z.string()).nullable().optional(), expiresAt: z.string().nullable().optional() }).optional(),
+}).refine((body) => Boolean(body.email || (body.username && staffUsernamePattern.test(body.username.toLowerCase()))), {
+  path: ['username'], message: 'Enter an email or a username of 3 to 40 letters, digits, dots, underscores or hyphens.',
 });
 
 usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE, 'Users'), async (req, res) => {
@@ -896,7 +900,31 @@ usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE
   const createdByUserId = req.auth!.userId;
 
   const body = createUserSchema.parse(req.body);
-  const email = body.email.toLowerCase();
+  const staffUsername = !body.email && body.username ? body.username.toLowerCase() : null;
+  const username = staffUsername || body.username || null;
+  const email = body.email?.toLowerCase() ?? staffLoginKey(staffUsername!);
+  const orgIds = body.orgIds.length ? Array.from(new Set(body.orgIds)) : [req.tenant!.orgId];
+  if (staffUsername && (orgIds.length !== 1 || orgIds[0] !== req.tenant!.orgId)) return otherCompany(res);
+
+  // C-8: body-supplied org/branch ids must belong to the caller's account —
+  // otherwise this is an unvalidated cross-account foreign key.
+  const ownedOrgs = await platformPrisma.org.findMany({ where: { accountId, id: { in: orgIds } }, select: { id: true } });
+  const ownedOrgIds = new Set(ownedOrgs.map((o) => o.id));
+  for (const orgId of orgIds) {
+    if (!ownedOrgIds.has(orgId)) {
+      return res.status(400).json({ error: 'One of the companies is not in this account.' });
+    }
+    const requestedBranches = Array.from(new Set(body.branchIdsByOrg[orgId] || []));
+    if (requestedBranches.length) {
+      const ownedBranches = await platformPrisma.branch.findMany({
+        where: { accountId, orgId, id: { in: requestedBranches } },
+        select: { id: true },
+      });
+      if (ownedBranches.length !== requestedBranches.length) {
+        return res.status(400).json({ error: 'One of the branches is not in that company.' });
+      }
+    }
+  }
 
   /*
    * The plan's seat allowance. Checked before anything is written, and before
@@ -934,7 +962,7 @@ usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE
    * come from elsewhere. Confirming that an address is registered is a small
    * leak, and returning the name attached to it is a larger one.
    */
-  const existing = await platformPrisma.user.findFirst({
+  const existing = staffUsername ? null : await platformPrisma.user.findFirst({
     where: { email },
     select: { id: true, email: true, fullName: true, accountId: true, isActive: true, emailVerifiedAt: true },
   });
@@ -989,14 +1017,6 @@ usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE
     };
   }
 
-  if (!invited && body.username) {
-    const usernameTaken = await platformPrisma.user.findFirst({
-      where: { username: body.username.trim() },
-      select: { id: true },
-    });
-    if (usernameTaken) return res.status(409).json({ error: 'That username is already taken. Choose another.' });
-  }
-
   /*
    * #4: each company the person is added to must allow their address's
    * domain. Only this account's companies are read (review S5: another
@@ -1004,10 +1024,14 @@ usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE
    * another account let in by an engagement, is not held to it (S2, S3).
    */
   {
-    const asked = body.orgIds.length ? body.orgIds : [req.tenant!.orgId];
-    const ours = await platformPrisma.org.findMany({ where: { accountId, id: { in: asked } }, select: { id: true } });
-    const domainRefused = await domainRefusalForPerson(invited?.id, accountId, ours.map((o) => o.id), email);
-    if (domainRefused) return res.status(400).json({ error: domainRefused, code: 'EMAIL_DOMAIN_NOT_ALLOWED' });
+    const domainRefused = await domainRefusalForPerson(invited?.id, accountId, orgIds, email);
+    if (staffUsername) {
+      const policy = await getAuthPolicy(accountId, req.tenant!.orgId);
+      if (domainRefused || policy.requireVerifiedEmail) return res.status(400).json({
+        error: 'This company requires an email address for sign-in. Invite this person by email instead.',
+        code: 'STAFF_EMAIL_REQUIRED',
+      });
+    } else if (domainRefused) return res.status(400).json({ error: domainRefused, code: 'EMAIL_DOMAIN_NOT_ALLOWED' });
   }
 
   /* A new login meets the adding company's password rules (SX-13). */
@@ -1021,29 +1045,50 @@ usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE
    * somebody else's existing identity would be an account takeover dressed as
    * an invitation.
    */
-  const user =
-    invited ??
-    (await platformPrisma.user.create({
-      data: {
-        accountId,
-        email,
-        username: body.username ? body.username.trim() : null,
-        fullName: body.fullName,
-        phone: body.mobile?.trim() || null,
-        passwordHash: await bcrypt.hash(body.password, Number(process.env.BCRYPT_ROUNDS || 12)),
-      },
-      select: { id: true, email: true, fullName: true, accountId: true },
+  const user = invited ?? await outsideTenant('user creation: global username', () =>
+    platformPrisma.$transaction(async (tx) => {
+      if (username) {
+        /* Both variants share one lock so the old username field and staff logins cannot collide. */
+        const loginKey = staffLoginKey(username);
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${loginKey}, 0))::text`;
+        const taken = await tx.user.findFirst({
+          where: { OR: [{ username: staffUsername ? { equals: username, mode: 'insensitive' } : username }, { email: loginKey }] },
+          select: { id: true },
+        });
+        if (taken) return null;
+      }
+      const created = await tx.user.create({
+        data: {
+          accountId,
+          email,
+          username,
+          fullName: body.fullName,
+          phone: body.mobile?.trim() || null,
+          passwordHash: await bcrypt.hash(body.password, Number(process.env.BCRYPT_ROUNDS || 12)),
+        },
+        select: { id: true, email: true, fullName: true, accountId: true },
+      });
+      if (staffUsername) {
+        const orgId = req.tenant!.orgId;
+        const membership = { accountId, orgId, userId: created.id };
+        await tx.accountMembership.create({
+          data: { accountId, userId: created.id, role: 'MEMBER', addedByUserId: createdByUserId },
+        });
+        await tx.userOrgMembership.create({ data: membership });
+        const requested = body.branchIdsByOrg[orgId];
+        const branchIds = requested?.length ? [...new Set(requested)] : [req.tenant!.branchId];
+        await tx.userBranchMembership.createMany({ data: branchIds.map((branchId) => ({ ...membership, branchId })) });
+      }
+      return created;
     }));
+  if (!user) return res.status(409).json({ error: 'That username is already taken. Choose another.' });
   /* The login now exists and counts: the next request may check. */
   await releaseQuota();
   /* A new login belongs to this account (W-1.1); an invited person from elsewhere keeps their own account. */
-  if (!invited) await ensureAccountMembership(accountId, user.id, 'MEMBER', createdByUserId);
+  if (!invited && !staffUsername) await ensureAccountMembership(accountId, user.id, 'MEMBER', createdByUserId);
   // A new person is numbered in the company that added them; someone who
   // already has an ID (e.g. a CA invited from another account) keeps it.
   await assignUserCode(user.id, req.tenant!.orgId);
-
-  // memberships
-  const orgIds = body.orgIds.length ? Array.from(new Set(body.orgIds)) : [req.tenant!.orgId];
 
   /* GAP-006: the terms for an outside person are checked before anything is written. */
   const outside = invited && invited.accountId !== accountId;
@@ -1056,27 +1101,7 @@ usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE
     }
   }
 
-  // C-8: body-supplied org/branch ids must belong to the caller's account —
-  // otherwise this is an unvalidated cross-account foreign key.
-  const ownedOrgs = await platformPrisma.org.findMany({ where: { accountId, id: { in: orgIds } }, select: { id: true } });
-  const ownedOrgIds = new Set(ownedOrgs.map((o) => o.id));
-  for (const orgId of orgIds) {
-    if (!ownedOrgIds.has(orgId)) {
-      return res.status(400).json({ error: 'One of the companies is not in this account.' });
-    }
-    const requestedBranches = Array.from(new Set(body.branchIdsByOrg[orgId] || []));
-    if (requestedBranches.length) {
-      const ownedBranches = await platformPrisma.branch.findMany({
-        where: { accountId, orgId, id: { in: requestedBranches } },
-        select: { id: true },
-      });
-      if (ownedBranches.length !== requestedBranches.length) {
-        return res.status(400).json({ error: 'One of the branches is not in that company.' });
-      }
-    }
-  }
-
-  for (const orgId of orgIds) {
+  for (const orgId of staffUsername ? [] : orgIds) {
     await platformPrisma.userOrgMembership.upsert({
       where: { accountId_orgId_userId: { accountId, orgId, userId: user.id } },
       update: {},
@@ -1115,10 +1140,14 @@ usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE
       entity: 'User',
       entityId: user.id,
       action: 'CREATE',
-      message: `User created: ${user.email}`,
+      message: `User created: ${staffUsername || user.email}`,
       createdByUserId,
     },
   });
+
+  if (staffUsername) {
+    return res.status(201).json({ user: { ...user, ...publicLogin(user.email) } });
+  }
 
   const [inviter, org] = await Promise.all([
     platformPrisma.user.findUnique({ where: { id: createdByUserId }, select: { fullName: true } }),
@@ -1146,46 +1175,15 @@ usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE
 });
 
 usersRouter.delete('/orgs/:orgId/users/:userId', requirePermission('SETTINGS', PermissionAction.DELETE, 'Users'), async (req, res) => {
-  const accountId = req.tenant!.accountId;
   const orgId = String(req.params.orgId);
-  const userId = String(req.params.userId);
-  const createdByUserId = req.auth!.userId;
-
   if (orgId !== req.tenant!.orgId) return otherCompany(res);
-
-  if (!req.isAdmin && (await userIsAdmin(accountId, orgId, userId))) return res.status(403).json(ADMIN_ONLY_ERROR);
-  if (await wouldRemoveLastAdmin(accountId, orgId, userId)) return res.status(409).json(LAST_ADMIN_ERROR);
-
-  // Remove user from this org (do not delete the global user record)
-  await platformPrisma.userRoleAssignment.deleteMany({ where: { accountId, orgId, userId } });
-  // Profiles too: a profile left behind is a set of roles waiting to come back
-  // the moment anybody re-adds this person.
-  await platformPrisma.userRoleProfile.deleteMany({ where: { accountId, orgId, userId } });
-  await platformPrisma.userWarehouseRoleAssignment.deleteMany({ where: { accountId, orgId, userId } });
-  await platformPrisma.userWarehouseAccess.deleteMany({ where: { accountId, orgId, userId } });
-  await platformPrisma.userBranchMembership.deleteMany({ where: { accountId, orgId, userId } });
-  await platformPrisma.userOrgMembership.deleteMany({ where: { accountId, orgId, userId } });
-
-  /* Written by name here; the general recorder (auditMutations) leaves it. */
-
-  if (req.res) req.res.locals.audited = true;
-
-  await platformPrisma.auditLog.create({
-    data: {
-      accountId,
-      orgId: req.tenant!.orgId,
-      branchId: req.tenant!.branchId,
-      entity: 'User',
-      entityId: userId,
-      action: 'REMOVE',
-      message: `User removed from org: ${userId}`,
-      createdByUserId,
-    },
-  });
-  /* Batch 5: what they made keeps working; it is flagged for someone to check. */
-  await flagCreatorRemoved({ accountId, userId, orgIds: [orgId] }, 'The person who made it was removed from this company', actorFrom(req));
-
-  res.json({ ok: true });
+  try {
+    await removeCompanyUser(req, String(req.params.userId), orgId, 'company');
+    res.json({ ok: true });
+  } catch (err) {
+    if (err instanceof AccountMembershipError) return res.status(err.status).json({ error: err.message, code: err.code });
+    throw err;
+  }
 });
 
 const assignBranchesSchema = z.object({

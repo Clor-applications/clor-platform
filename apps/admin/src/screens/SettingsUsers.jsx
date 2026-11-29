@@ -77,11 +77,11 @@ export function filterUsers(users, { q = '', status = '' }, roleName = () => '')
     if (status === 'active' && u.isActive === false) return false;
     if (status === 'inactive' && u.isActive !== false) return false;
     if (!needle) return true;
-    return [nameOf(u), u.email, u.code, roleName(u.roleId)].some((s) => String(s || '').toLowerCase().includes(needle));
+    return [nameOf(u), u.email, u.username, u.code, roleName(u.roleId)].some((s) => String(s || '').toLowerCase().includes(needle));
   });
 }
 
-const EMPTY_FORM = { fullName: '', email: '', mobile: '', password: '', roleId: '', isActive: true };
+const EMPTY_FORM = { fullName: '', email: '', username: '', mobile: '', password: '', roleId: '', isActive: true };
 const EMPTY_ACCESS = { branches: [], warehouseIds: [], warehouseRoles: [] };
 
 const LEFT_REASON = { RESIGNED: 'Resigned', TERMINATED: 'Employment ended', ROLE_CHANGED: 'Moved to a role without access', CONTRACT_ENDED: 'Contract ended', RETIRED: 'Retired', OTHER: 'Other' };
@@ -94,7 +94,7 @@ const leftLine = (left) => [LEFT_REASON[left?.reason] || 'Left', left?.lastWorki
 const statusPill = (u) =>
   u.left ? <span className="ws-pill ws-pill--neutral">Left</span> : u.isActive !== false ? <span className="ws-pill ws-pill--ok">Active</span> : <span className="ws-pill ws-pill--neutral">Inactive</span>;
 
-export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, removeUser = deleteUser } = {}) {
+export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, onCancel, allowStaffLogin = false, createOnOpen = false, removeUser = deleteUser } = {}) {
   const { isEnabled } = useFeatures();
   const branchesEnabled = isEnabled('branches');
   const [loadedUsers, setUsers] = useState([]);
@@ -109,9 +109,11 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, remov
   const [rowBusy, setRowBusy] = useState('');
 
   /* The drawer: { kind: 'create' | 'view' | 'edit' | 'companies' | 'branches' | 'access' | 'password', user } */
-  const [panel, setPanel] = useState(null);
+  const [panel, setPanel] = useState(() => createOnOpen ? { kind: 'create', user: null } : null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [staffLogin, setStaffLogin] = useState(createOnOpen && allowStaffLogin);
+  const [createdUserId, setCreatedUserId] = useState('');
   const [createBranchIds, setCreateBranchIds] = useState([]);
   const [editForm, setEditForm] = useState({ fullName: '', email: '', mobile: '', roleId: '', isActive: true });
   /* The edit form as it opened, so closing asks only when something was changed. */
@@ -198,8 +200,10 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, remov
     setPassword('');
   };
 
-  const openCreate = () => {
+  const openCreate = (mode) => {
     const first = defaultBranch();
+    setStaffLogin(mode === 'username');
+    setCreatedUserId('');
     setForm(EMPTY_FORM);
     setCreateBranchIds(first ? [normalizeId(first)] : []);
     open('create');
@@ -318,22 +322,28 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, remov
   const submitCreate = (e) => {
     e.preventDefault();
     act(async () => {
-      const picked = uniqueIds(createBranchIds);
-      const res = await createUser({
-        email: form.email,
-        username: null,
-        fullName: form.fullName,
-        mobile: form.mobile,
-        password: form.password,
-        /* The new login joins this company, and its branch when one is open. */
-        orgIds: [orgId],
-        branchIdsByOrg: { [orgId]: picked.length ? picked : activeBranchId ? [activeBranchId] : [] },
-      });
-      if (form.roleId) await assignUserRole(orgId, res.user.id, form.roleId, null);
+      let id = createdUserId;
+      if (!id) {
+        const picked = uniqueIds(createBranchIds);
+        const res = await createUser({
+          ...(staffLogin ? { username: form.username.trim() } : { email: form.email }),
+          fullName: form.fullName,
+          mobile: form.mobile,
+          password: form.password,
+          /* The new login joins this company, and its branch when one is open. */
+          orgIds: [orgId],
+          branchIdsByOrg: { [orgId]: picked.length ? picked : activeBranchId ? [activeBranchId] : [] },
+        });
+        id = res.user.id;
+        setCreatedUserId(id);
+      }
+      if (form.roleId) await assignUserRole(orgId, id, form.roleId, null);
       /* Added now, to sign in later: the login exists but stays switched off. */
-      if (form.isActive === false) await updateUser(orgId, res.user.id, { isActive: false });
+      if (form.isActive === false) await updateUser(orgId, id, { isActive: false });
       close();
-      notify.success(`Added ${form.fullName.trim() || form.email}.`);
+      notify.success(staffLogin
+        ? `Added ${form.fullName.trim()}. They sign in as ${form.username.trim().toLowerCase()}.`
+        : `Added ${form.fullName.trim() || form.email}.`);
       await refresh();
     }, 'add the user');
   };
@@ -353,7 +363,10 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, remov
     const id = panel?.user?.id;
     if (!id) return;
     act(async () => {
-      await updateUser(orgId, id, { fullName: editForm.fullName, email: editForm.email, mobile: editForm.mobile, isActive: Boolean(editForm.isActive) });
+      await updateUser(orgId, id, {
+        fullName: editForm.fullName, mobile: editForm.mobile, isActive: Boolean(editForm.isActive),
+        ...(editForm.email || panel.user.email ? { email: editForm.email } : {}),
+      });
       await setUserPrimaryRole(orgId, id, editForm.roleId || null);
       close();
       notify.success(`Saved the changes to ${editForm.fullName.trim() || editForm.email}.`);
@@ -512,9 +525,18 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, remov
       <RoleSelect id="ws-user-edit-role" roles={assignableRoles} value={editForm.roleId} onChange={(roleId) => setEditForm((p) => ({ ...p, roleId }))} />
     </div>
   );
+  const cancel = async () => {
+    if (!(await askDiscard(panelDirty))) return;
+    if (panel?.kind === 'create' && createdUserId) {
+      close();
+      await refresh();
+      return;
+    }
+    (onCancel || close)();
+  };
   const footer = (formId, label) => (
     <>
-      <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={async () => { if (await askDiscard(panelDirty)) close(); }}>Cancel</button>
+      <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={cancel}>Cancel</button>
       <Button plain className="ws-btn ws-btn--primary" loading={busy} disabled={panelLoading} type="submit" form={formId}>{label}</Button>
     </>
   );
@@ -523,28 +545,47 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, remov
   if (panel?.kind === 'create') {
     drawer = {
       title: 'Add user',
-      description: 'They sign in with this email and the temporary password.',
-      actions: footer('ws-user-create', 'Add user'),
+      description: staffLogin ? 'Give the person their username and temporary password.' : 'They sign in with this email and the temporary password.',
+      actions: footer('ws-user-create', allowStaffLogin ? 'Create sign-in' : 'Add user'),
       body: (
         <form id="ws-user-create" onSubmit={submitCreate} className="grid gap-4 sm:grid-cols-2">
           {errorNote ? <div className="sm:col-span-2">{errorNote}</div> : null}
-          <label className="grid gap-1 sm:col-span-2">
-            <span className="text-sm font-semibold">Name <span className="ui-required" aria-hidden="true">*</span></span>
-            <input className="ui-input w-full" value={form.fullName} onChange={(e) => setForm((f) => ({ ...f, fullName: e.target.value }))} required autoComplete="name" />
-          </label>
-          <label className="grid gap-1 sm:col-span-2">
-            <span className="text-sm font-semibold">Email <span className="ui-required" aria-hidden="true">*</span></span>
-            <input type="email" className="ui-input w-full" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} required autoComplete="off" spellCheck={false} />
-          </label>
-          <div className="grid gap-1">
-            <label className="text-sm font-semibold" htmlFor="add-user-mobile">Mobile</label>
-            <PhoneInput id="add-user-mobile" className="ui-input w-full" value={form.mobile} onChange={(v) => setForm((f) => ({ ...f, mobile: v }))} />
-          </div>
-          <label className="grid gap-1">
-            <span className="text-sm font-semibold">Temporary password <span className="ui-required" aria-hidden="true">*</span></span>
-            <input type="password" minLength={8} className="ui-input w-full" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} required autoComplete="new-password" />
-            <span className="ui-caption">At least 8 characters.</span>
-          </label>
+          {createdUserId ? <p className="ws-notice sm:col-span-2" role="status">The sign-in has been created. Save again to finish setting up access.</p> : null}
+          <fieldset className="grid gap-4 sm:col-span-2 sm:grid-cols-2" disabled={Boolean(createdUserId) || busy}>
+            <label className="grid gap-1 sm:col-span-2">
+              <span className="text-sm font-semibold">Name <span className="ui-required" aria-hidden="true">*</span></span>
+              <input className="ui-input w-full" value={form.fullName} onChange={(e) => setForm((f) => ({ ...f, fullName: e.target.value }))} required autoComplete="name" />
+            </label>
+            {allowStaffLogin ? (
+              <label className="grid gap-1 sm:col-span-2">
+                <span className="text-sm font-semibold">Sign in with</span>
+                <select className="ui-select w-full" value={staffLogin ? 'username' : 'email'} onChange={(e) => setStaffLogin(e.target.value === 'username')}>
+                  <option value="username">Username</option>
+                  <option value="email">Email address</option>
+                </select>
+              </label>
+            ) : null}
+            {staffLogin ? (
+              <label className="grid gap-1 sm:col-span-2">
+                <span className="text-sm font-semibold">Username <span className="ui-required" aria-hidden="true">*</span></span>
+                <input className="ui-input w-full" value={form.username} onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))} minLength={3} maxLength={40} pattern={String.raw`[A-Za-z0-9][A-Za-z0-9._\-]{2,39}`} title="Use 3 to 40 letters, digits, dots, underscores or hyphens" required autoComplete="off" spellCheck={false} autoCapitalize="none" />
+              </label>
+            ) : (
+              <label className="grid gap-1 sm:col-span-2">
+                <span className="text-sm font-semibold">Email <span className="ui-required" aria-hidden="true">*</span></span>
+                <input type="email" className="ui-input w-full" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} required autoComplete="off" spellCheck={false} />
+              </label>
+            )}
+            <div className="grid gap-1">
+              <label className="text-sm font-semibold" htmlFor="add-user-mobile">Mobile</label>
+              <PhoneInput id="add-user-mobile" className="ui-input w-full" value={form.mobile} onChange={(v) => setForm((f) => ({ ...f, mobile: v }))} />
+            </div>
+            <label className="grid gap-1">
+              <span className="text-sm font-semibold">Temporary password <span className="ui-required" aria-hidden="true">*</span></span>
+              <input type="password" minLength={8} className="ui-input w-full" value={form.password} onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} required autoComplete="new-password" />
+              <span className="ui-caption">At least 8 characters.</span>
+            </label>
+          </fieldset>
           <div className="grid gap-1 sm:col-span-2">
             <label className="text-sm font-semibold" htmlFor="ws-user-role">Role</label>
             <RoleSelect id="ws-user-role" roles={assignableRoles} value={form.roleId} onChange={(roleId) => setForm((f) => ({ ...f, roleId }))} />
@@ -620,7 +661,7 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, remov
           </label>
           <label className="grid gap-1 sm:col-span-2">
             <span className="text-sm font-semibold">Email <span className="ui-required" aria-hidden="true">*</span></span>
-            <input type="email" className="ui-input w-full" value={editForm.email} onChange={(e) => setEditForm((p) => ({ ...p, email: e.target.value }))} required spellCheck={false} />
+            <input type="email" className="ui-input w-full" value={editForm.email} onChange={(e) => setEditForm((p) => ({ ...p, email: e.target.value }))} required={Boolean(u.email || !u.username)} spellCheck={false} />
           </label>
           <div className="grid gap-1 sm:col-span-2">
             <label className="text-sm font-semibold" htmlFor="edit-user-mobile">Mobile</label>
@@ -737,10 +778,10 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, remov
               {p == null ? 'Checking what is waiting on them…' : waiting ? `Waiting on them: ${p.approvals} approvals, ${p.deskRequests} HR requests, ${p.exceptions} attendance exceptions.` : 'Nothing is waiting on them.'}
             </span>
           </label>
-          <label className="flex items-start gap-2">
+          {(u.email || !u.username) ? <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-1" checked={leave.releaseEmail} onChange={(e) => setLeave((l) => ({ ...l, releaseEmail: e.target.checked }))} />
             <span className="text-sm">Free their email address for the next person <span className="ui-caption">(for a shared address like accounts@)</span></span>
-          </label>
+          </label> : null}
         </form>
       ),
     };
@@ -765,6 +806,7 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, remov
   return {
     users, roleName, branchesEnabled, loading, usersFailed, loadData, errorNote, panel, panelDirty,
     busy: busy || Boolean(rowBusy), rowBusy, drawer, catalogOrg, roleLoadError, open, close, openCreate,
+    hasCreatedUser: panel?.kind === 'create' && Boolean(createdUserId),
     openRole, openEdit, openCompanies, openBranches, openAccess, openLeave, bringBack, remove,
   };
 }
@@ -886,7 +928,7 @@ export function SettingsUsers({ orgId, params }) {
                       </button>
                     </td>
                     <td className="ui-mono" style={{ fontSize: '0.8125rem' }}>{row.code || '—'}</td>
-                    <td>{row.email}</td>
+                    <td>{row.email || '—'}</td>
                     <td>{roleName(row.roleId) ? <span className="ws-tag ws-tag--workspace">{roleName(row.roleId)}</span> : <span className="ws-state" data-tone="warn">No role</span>}</td>
                     <td>{statusPill(row)}</td>
                     <td className="num">

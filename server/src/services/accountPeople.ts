@@ -1,3 +1,4 @@
+import { publicLogin } from '../utils/staffLogin.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant, runInTenant } from '../utils/tenantScope.js';
 import { resolveAccess } from './access.js';
@@ -131,7 +132,7 @@ export async function peopleList({ accountId, wide, orgId }: PeopleReach) {
       people.push({
         userId,
         name: u.fullName || null,
-        email: u.email,
+        ...publicLogin(u.email),
         code: u.code || null,
         mobile: u.phone || null,
         home: own ? 'own' : 'outside',

@@ -1,3 +1,4 @@
+import { staffUsernameOf } from '../utils/staffLogin.js';
 import { assertPublicHost, isBlockedHost } from './outbound.js';
 import { isArchived } from './companyArchive.js';
 import { isSampleOrg } from './sampleIdentity.js';
@@ -286,18 +287,19 @@ export async function sendTemplate(opts: SendOptions) {
   /* Explore's sample company sends nothing: its people and customers are made up (services/sampleIdentity.ts). */
   const sample = Boolean(opts.orgId) && (await isSampleOrg(opts.orgId));
   /* An archived company sends nothing (services/companyArchive.ts): kept as SUPPRESSED so it can be seen. Closure notices still go. */
-  if (opts.orgId && (sample || (!String(template.key).startsWith('closure') && (await isArchived(opts.orgId))))) {
+  const staffLogin = staffUsernameOf(opts.to);
+  if (staffLogin || (opts.orgId && (sample || (!String(template.key).startsWith('closure') && (await isArchived(opts.orgId)))))) {
     return platformPrisma.emailOutbox.create({
       data: {
         accountId: opts.accountId ?? null,
-        orgId: opts.orgId,
+        orgId: opts.orgId ?? null,
         templateKey: template.key,
-        toEmail: opts.to,
+        toEmail: staffLogin ? '' : opts.to,
         toName: opts.toName ?? null,
         subject,
         bodyText,
         status: 'SUPPRESSED',
-        lastError: sample ? 'Sample company: nothing is sent' : 'Company archived',
+        lastError: staffLogin ? 'This person signs in with a username' : sample ? 'Sample company: nothing is sent' : 'Company archived',
         relatedType: opts.relatedType ?? null,
         relatedId: opts.relatedId ?? null,
       },

@@ -1,3 +1,4 @@
+import { staffUsernameOf } from '../utils/staffLogin.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { peoplePrisma } from '../utils/peoplePrisma.js';
 import { runInTenant } from '../utils/tenantScope.js';
@@ -111,6 +112,7 @@ export async function markLeft(args: {
     throw new LeaverError(403, 'This person signs in with their own account. Remove their access to this company instead.', 'foreign_identity');
   }
   if (user.leftAt) throw new LeaverError(409, 'Already marked as left.', 'ALREADY_LEFT');
+  const releaseEmail = args.releaseEmail && !staffUsernameOf(user.email);
 
   let handoverTo: string | null = null;
   if (args.handoverUserId) {
@@ -130,7 +132,7 @@ export async function markLeft(args: {
       leftNote: args.note ? String(args.note).slice(0, 1000) : null,
       lastWorkingDay: args.lastWorkingDay,
       leftByUserId: actorUserId,
-      ...(args.releaseEmail ? { releasedEmail: user.email, email: placeholderEmail(userId), emailVerifiedAt: null } : {}),
+      ...(releaseEmail ? { releasedEmail: user.email, email: placeholderEmail(userId), emailVerifiedAt: null } : {}),
     },
   });
   await revokeAllSessions(userId, 'left');
@@ -152,7 +154,7 @@ export async function markLeft(args: {
       handover.companies += 1;
     }
   }
-  return { handover, releasedEmail: args.releaseEmail ? user.email : null };
+  return { handover, releasedEmail: releaseEmail ? user.email : null };
 }
 
 export async function reactivate(args: { accountId: string; actorUserId: string; userId: string }) {
