@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { buildApp } from '../app.js';
 import { prisma } from '../utils/prisma.js';
+import { postEntry } from '../services/ledger.js';
 
 const app = buildApp().listen(0);
 afterAll(() => new Promise<void>(resolve => app.close(() => resolve())));
@@ -52,6 +53,20 @@ describe('Books centres on the platform database boundary', () => {
     const journalList = await request(app).get(`/api/orgs/${orgId}/ledger/entries?docType=MANUAL`).set(headers).expect(200);
     const hydrated = journalList.body.entries.find((row: any) => row.id === manual.body.entry.id);
     expect(hydrated.lines.find((line: any) => line.ledgerAccountId === income.id).dimensions).toEqual([{ kind: 'PROFIT_CENTRE', mode: 'percentage', allocations: [{ dimensionId: profit.id, percentage: 100 }] }]);
+    const expense = chart.body.accounts.find((row: any) => row.accountType === 'EXPENSE');
+    const preferences = await prisma.dimensionSetting.create({ data: { accountId: entry.accountId, orgId, kind: 'COST_CENTRE', enabled: true, mandatory: true } });
+    try {
+      for (const sourceDocType of ['PAYROLL_RUN', 'PAYROLL_PAYMENT']) {
+        const rollback = new Error('Rollback the isolated Payroll contract probe');
+        await expect(prisma.$transaction(async tx => {
+          const posted = await postEntry({ accountId: entry.accountId, orgId, branchId: setup.body.branch.id, userId: signup.body.user.id, date: '2026-11-29', journalCode: 'JV', sourceDocType,
+            lines: [{ ledgerAccountId: expense.id, debit: 20 }, { ledgerAccountId: asset.id, credit: 20 }],
+          }, tx);
+          expect(await tx.journalLineAllocation.count({ where: { journalLine: { entryId: posted.id } } })).toBe(0);
+          throw rollback;
+        })).rejects.toBe(rollback);
+      }
+    } finally { await prisma.dimensionSetting.delete({ where: { id: preferences.id } }); }
     const outsider = await request(app).post('/api/auth/signup').send({ email: `other-books-${stamp}@example.com`, password: 'Passw0rd!23', name: 'Other company' }).expect(200);
     const otherSetup = await request(app).post('/api/auth/setup-company').set('Authorization', `Bearer ${outsider.body.token}`).send({ companyName: `Other Books ${stamp}`, state: 'Karnataka' }).expect(200);
     const otherOrg = otherSetup.body.company.orgId;

@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../utils/prisma.js';
 import { dimensionSettingsFor } from './dimensionSettings.js';
+import { PAYROLL_SOURCES } from './integrity/crossStore.js';
 import type { DbClient } from '../utils/dbClient.js';
 import { assertPeriodUnlocked, periodLockModuleForSource } from './periodLock.js';
 import { resolveDimensionAllocations, DimensionAllocationError, type DimensionAllocationInput } from './dimensionAllocation.js';
@@ -456,7 +457,9 @@ export async function postEntry(req: PostingRequest, tx?: DbClient) {
       const account = await tx.ledgerAccount.findUnique({ where: { id: ledgerAccountId }, select: { accountType: true } });
       const eligible = account?.accountType === 'INCOME' || account?.accountType === 'EXPENSE';
       const chosenGroups = [...(l.dimensions ?? [])];
-      if (eligible) {
+      // Payroll owns its allocation policy; Books preferences cannot add defaults
+      // to, or refuse, a posting submitted through that application's contract.
+      if (eligible && !PAYROLL_SOURCES.has(String(req.sourceDocType || ''))) {
         for (const setting of dimensionSettings) {
           if (setting.kind !== (account.accountType === 'INCOME' ? 'PROFIT_CENTRE' : 'COST_CENTRE')) continue;
           if (chosenGroups.some((group) => group.kind === setting.kind)) continue;
