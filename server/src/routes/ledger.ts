@@ -9,7 +9,7 @@ import {
   balanceSheet,
   ensureLedgerSetup,
   fiscalYearFor,
-  postEntry,
+  postManualEntry,
   profitAndLoss,
   reverseEntry,
   trialBalance,
@@ -34,6 +34,7 @@ const manualEntrySchema = z.object({
   date: z.string().min(1),
   journalCode: z.string().min(1).default('JV'),
   narration: z.string().max(500).optional().nullable(),
+  replacesEntryId: z.string().min(1).optional(),
   lines: z
     .array(
       z.object({
@@ -350,7 +351,10 @@ ledgerRouter.get('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permis
   });
 });
 
-ledgerRouter.post('/orgs/:orgId/ledger/entries', requirePermission(MODULE, PermissionAction.CREATE, SUB), async (req, res) => {
+ledgerRouter.post('/orgs/:orgId/ledger/entries', requirePermission(MODULE, PermissionAction.CREATE, SUB), (req, res, next) => {
+  if (req.body?.replacesEntryId) return requirePermission(MODULE, PermissionAction.EDIT, SUB)(req, res, next);
+  next();
+}, async (req, res) => {
   if (!requireOrgMatch(req, res)) return;
   const body = manualEntrySchema.parse(req.body);
   const { accountId, orgId, branchId } = req.tenant!;
@@ -373,7 +377,7 @@ ledgerRouter.post('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permi
     try {
       const outcome = await evaluateApproval({ accountId, orgId, branchId, userId, docType: 'JOURNAL', docId: pending.id, amount });
       if (outcome.required) return res.status(202).json({ approvalRequired: true, docId: pending.id, number: JSON.parse(pending.dataJson).entryNo, ruleName: outcome.ruleName });
-      const entry = await postEntry({ accountId, orgId, branchId, userId, ...body, entryNo: JSON.parse(pending.dataJson).entryNo, sourceDocType: 'JOURNAL', sourceDocId: pending.id, lines: body.lines as any });
+      const entry = await postManualEntry({ accountId, orgId, branchId, userId, ...body, entryNo: JSON.parse(pending.dataJson).entryNo, sourceDocType: 'MANUAL', sourceDocId: pending.id, lines: body.lines as any });
       await prisma.pendingApprovalDoc.update({ where: { id: pending.id }, data: { status: 'POSTED' } });
       return res.status(201).json({ entry });
     } catch (error) {
@@ -381,7 +385,7 @@ ledgerRouter.post('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permi
       throw error;
     }
   }
-  const entry = await postEntry({
+  const entry = await postManualEntry({
     accountId: req.tenant!.accountId,
     orgId: req.tenant!.orgId,
     branchId: req.tenant!.branchId,
@@ -390,6 +394,7 @@ ledgerRouter.post('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permi
     journalCode: body.journalCode,
     narration: body.narration ?? null,
     sourceDocType: 'MANUAL',
+    replacesEntryId: body.replacesEntryId,
     lines: body.lines as any,
   });
   res.status(201).json({ entry });

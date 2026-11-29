@@ -131,9 +131,27 @@ it('reserves a journal number at submission, retains it on approval, and cancels
     expect(pending.document.lines[0].accountName).toBe(setup.body.accounts[0].name);
     expect(pending.requestedByName).toBe('Gov owner');
     await request(app).post(`/api/orgs/${org.orgId}/approvals/${pending.id}/decide`).set(auth(ctxFor(approver.token, org))).send({ approve, comment: approve ? 'Checked' : 'Incorrect entry' }).expect(200);
-    const posted = await prisma.journalEntry.findMany({ where: { orgId: org.orgId, sourceDocType: 'JOURNAL', sourceDocId: submitted.body.docId } });
+    const posted = await prisma.journalEntry.findMany({ where: { orgId: org.orgId, sourceDocType: 'MANUAL', sourceDocId: submitted.body.docId } });
     expect(posted).toHaveLength(approve ? 1 : 0);
-    if (approve) expect(posted[0].entryNo).toBe(submitted.body.number);
+    if (approve) {
+      expect(posted[0].entryNo).toBe(submitted.body.number);
+      const listed = await request(app).get(`/api/orgs/${org.orgId}/ledger/entries?docType=MANUAL`).set(auth(org)).expect(200);
+      expect(listed.body.entries.some((entry: any) => entry.id === posted[0].id)).toBe(true);
+      const invalid = await request(app).post(`/api/orgs/${org.orgId}/ledger/entries`).set(auth(org)).send({ ...body, replacesEntryId: posted[0].id, lines: body.lines.map(line => ({ ...line, dimensions: [{ kind: 'COST_CENTRE', mode: 'percentage', allocations: [{ dimensionId: 'missing-centre', percentage: 100 }] }] })) }).expect(202);
+      const invalidInbox = await request(app).get(`/api/orgs/${org.orgId}/approvals?scope=requested`).set(auth(org)).expect(200);
+      const invalidRequest = invalidInbox.body.requests.find((row: any) => row.docId === invalid.body.docId);
+      await request(app).post(`/api/orgs/${org.orgId}/approvals/${invalidRequest.id}/decide`).set(auth(ctxFor(approver.token, org))).send({ approve: true, comment: 'Check posting rollback' }).expect(400);
+      expect((await prisma.journalEntry.findUnique({ where: { id: posted[0].id } }))?.status).toBe('POSTED');
+      await request(app).post(`/api/orgs/${org.orgId}/approvals/${invalidRequest.id}/decide`).set(auth(ctxFor(approver.token, org))).send({ approve: false, comment: 'Invalid allocation' }).expect(200);
+      const amendment = await request(app).post(`/api/orgs/${org.orgId}/ledger/entries`).set(auth(org)).send({ ...body, replacesEntryId: posted[0].id, lines: body.lines.map(line => ({ ...line, debit: line.debit ? 300 : 0, credit: line.credit ? 300 : 0 })) }).expect(202);
+      expect((await prisma.journalEntry.findUnique({ where: { id: posted[0].id } }))?.status).toBe('POSTED');
+      const reviews = await request(app).get(`/api/orgs/${org.orgId}/approvals?scope=requested`).set(auth(org)).expect(200);
+      const review = reviews.body.requests.find((row: any) => row.docId === amendment.body.docId);
+      await request(app).post(`/api/orgs/${org.orgId}/approvals/${review.id}/decide`).set(auth(ctxFor(approver.token, org))).send({ approve: true, comment: 'Amendment checked' }).expect(200);
+      expect((await prisma.journalEntry.findUnique({ where: { id: posted[0].id } }))?.status).toBe('REVERSED');
+      const replacement = await prisma.journalEntry.findFirstOrThrow({ where: { orgId: org.orgId, sourceDocType: 'MANUAL', sourceDocId: amendment.body.docId } });
+      expect(replacement.entryNo).toBe(amendment.body.number);
+    }
     const document = await prisma.pendingApprovalDoc.findUnique({ where: { id: submitted.body.docId } });
     expect(document?.status).toBe(approve ? 'POSTED' : 'CANCELLED');
   }

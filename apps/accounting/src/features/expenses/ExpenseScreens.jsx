@@ -33,7 +33,7 @@ import VendorPicker from '../../components/pickers/VendorPicker';
 import DocNumberField from '@ui/components/DocNumberField';
 import BranchField from '@ui/components/BranchField';
 import LedgerField from '../../components/pickers/LedgerField';
-import { postJournalToLedger, reverseJournalOnLedger } from '@ui/utils/journalSync';
+import { postJournalToLedger } from '@ui/utils/journalSync';
 import DocHeaderStrip from '@ui/components/ui/DocHeaderStrip';
 import PopupSelect from '../../components/pickers/PopupSelect';
 import { normalizeId, ChartAccountForm } from '../../appShared';
@@ -1771,18 +1771,18 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
        */
       let editPatch = {};
       if (String(initialData?.backendEntryId || '').trim()) {
-        const { reversed } = await reverseJournalOnLedger(initialData);
-        if (!reversed) return;
         editPatch = await postJournalToLedger({
           chartRows: accounts,
-          entry: { date: formData.date, narration: formData.narration, lines: resolveLines, branchId: journalBranchId },
+          entry: { date: formData.date, narration: formData.narration, lines: resolveLines, branchId: journalBranchId, replacesEntryId: initialData.backendEntryId },
         });
+        if (editPatch.failed) return;
+        if (editPatch.pendingApprovalDocId) { onClose?.(); return; }
       }
 
       const updated = {
         ...initialData,
         ...editPatch,
-        number: jvNumber,
+        number: editPatch.number || jvNumber,
         branchId: journalBranchId,
         date: formData.date,
         narration: formData.narration,
@@ -1870,6 +1870,11 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
       chartRows: accounts,
       entry: { date: formData.date, narration: formData.narration, lines: resolveLines, branchId: journalBranchId },
     });
+    if (ledgerPatch.pendingApprovalDocId) {
+      setDb(previous => ({ ...previous, companies: bumpCompanyNextNumber({ db: previous, companyId: currentCompany.id, voucherKey: 'journalEntry', usedNumber: ledgerPatch.number, branchId: journalBranchId }) }));
+      onClose?.();
+      return;
+    }
 
     const newJv = {
       id: nextId,

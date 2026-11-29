@@ -16,7 +16,7 @@ vi.mock('../api/ledger', () => ({
   reverseJournalEntry: (...a) => reversed(...a),
 }));
 vi.mock('../api/purchaseDocs', () => ({ hasApiSession: () => signedIn }));
-vi.mock('../components/ui/notify', () => ({ notify: { error: (...a) => errors(...a), success: vi.fn() } }));
+vi.mock('../components/ui/notify', () => ({ notify: { error: (...a) => errors(...a), success: vi.fn(), info: vi.fn() } }));
 
 import { postJournalToLedger, reverseJournalOnLedger } from './journalSync';
 
@@ -42,6 +42,17 @@ beforeEach(() => {
 });
 
 describe('posting a manual journal to the ledger', () => {
+  it('returns the reserved number while an approval is pending', async () => {
+    posted.mockResolvedValue({ approvalRequired: true, docId: 'pending-jv', number: 'JE-4' });
+    const result = await postJournalToLedger({ chartRows: chart, entry });
+    expect(result).toEqual({ pendingApprovalDocId: 'pending-jv', number: 'JE-4', status: 'Pending Approval' });
+  });
+  it('requests an atomic amendment rather than reversing the original in the browser', async () => {
+    const result = await postJournalToLedger({ chartRows: chart, entry: { ...entry, replacesEntryId: 'original-jv' } });
+    expect(posted.mock.calls[0][0].replacesEntryId).toBe('original-jv');
+    expect(reversed).not.toHaveBeenCalled();
+    expect(result.backendEntryId).toBe('srv-jv-1');
+  });
   it('posts it, so the trial balance is the same on every machine', async () => {
     const patch = await postJournalToLedger({ chartRows: chart, entry: { ...entry, branchId: 'branch-1' } });
 

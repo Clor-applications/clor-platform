@@ -158,6 +158,7 @@ const mapLedgerAccount = (a, companyId) => {
   return {
     companyId,
     backendLedgerId: String(a.id),
+    serverLedgerAccountId: String(a.id),
     code: String(a.code || ''),
     name: String(a.name || ''),
     type,
@@ -410,13 +411,13 @@ const KINDS = [
 /** The lists by the names people know them by, for the warning on the report screens. */
 const LIST_WORDS = { bills: 'bills', expenses: 'expenses', estimates: 'estimates', purchaseOrders: 'purchase orders', salesOrders: 'sales orders', creditNotes: 'credit notes', debitNotes: 'debit notes' };
 
-export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
+export function useServerDocSync({ enabled, currentCompanyId, setDb, refreshKey = 0 }) {
   // One sync per session per company: hydration is a boot concern, not a poll.
   const syncedFor = useRef('');
 
   useEffect(() => {
-    const key = String(currentCompanyId || '');
-    if (!enabled || !key || !hasApiSession()) return;
+    const key = `${currentCompanyId || ''}:${refreshKey}`;
+    if (!enabled || !currentCompanyId || !hasApiSession()) return;
     if (syncedFor.current === key) return;
     syncedFor.current = key;
 
@@ -769,6 +770,17 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
           next.fyLocks = [...others, ...collected.fyLocks];
         }
 
+        if (collected.journalEntries) {
+          const accounts = (next.chartOfAccounts || []).filter(account => account.companyId === currentCompanyId);
+          collected.journalEntries = collected.journalEntries.map(entry => ({ ...entry, lines: entry.lines.map(line => {
+            const account = accounts.find(row => String(row.serverLedgerAccountId || row.backendLedgerId || '') === String(line.serverLedgerAccountId || ''))
+              || accounts.find(row => String(row.code || '') === String(line.accountCode || '') && line.accountCode);
+            return { ...line, ...(account ? { accountId: String(account.id) } : {}) };
+          }) }));
+          const statuses = new Map(collected.journalEntries.map(entry => [String(entry.backendEntryId), entry.status]));
+          next.journalEntries = (prev.journalEntries || []).map(entry => entry.companyId === currentCompanyId && statuses.has(String(entry.backendEntryId))
+            ? { ...entry, status: statuses.get(String(entry.backendEntryId)) } : entry);
+        }
         for (const [, collection, idKey] of [
           ...KINDS,
           ['invoice', 'invoices', 'backendInvoiceId'],
@@ -786,7 +798,7 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
         ]) {
           const incoming = collected[collection];
           if (!incoming || !incoming.length) continue;
-          const existing = Array.isArray(prev[collection]) ? prev[collection] : [];
+          const existing = Array.isArray(next[collection]) ? next[collection] : [];
           const knownIds = new Set(existing.map((x) => String(x?.[idKey] || '')).filter(Boolean));
           const knownNumbers = new Set(
             existing
@@ -811,5 +823,5 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
       // the work, rather than leaving the session permanently un-hydrated.
       if (!merged) syncedFor.current = '';
     };
-  }, [enabled, currentCompanyId, setDb]);
+  }, [enabled, currentCompanyId, setDb, refreshKey]);
 }

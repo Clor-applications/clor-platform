@@ -1,6 +1,6 @@
 import { postInvoice } from './invoices.js';
 import { companyUserNames } from '../services/companyDirectory.js';
-import { postEntry, type PostingRequest } from '../services/ledger.js';
+import { postManualEntry, type PostingRequest } from '../services/ledger.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
@@ -564,11 +564,13 @@ async function releaseApprovedDocument(opts: {
     const pending = await prisma.pendingApprovalDoc.findFirst({ where: { id: opts.docId, accountId: opts.accountId, orgId: opts.orgId, branchId: opts.branchId, docType: 'JOURNAL' } });
     if (!pending) throw new ApprovalError('Approval document not found', 404);
     if (pending.status === 'CANCELLED') throw new ApprovalError('This journal is cancelled', 409);
-    const existing = await prisma.journalEntry.findFirst({ where: { accountId: opts.accountId, orgId: opts.orgId, sourceDocType: 'JOURNAL', sourceDocId: pending.id } });
+    const existing = await prisma.journalEntry.findFirst({ where: { accountId: opts.accountId, orgId: opts.orgId, sourceDocType: 'MANUAL', sourceDocId: pending.id } });
     if (existing) return true;
-    const payload = JSON.parse(pending.dataJson) as PostingRequest;
-    await postEntry({ ...payload, accountId: opts.accountId, orgId: opts.orgId, branchId: opts.branchId, userId: opts.userId, sourceDocType: 'JOURNAL', sourceDocId: pending.id });
-    await prisma.pendingApprovalDoc.update({ where: { id: pending.id }, data: { status: 'POSTED' } });
+    const payload = JSON.parse(pending.dataJson) as PostingRequest & { replacesEntryId?: string };
+    await prisma.$transaction(async tx => {
+      await postManualEntry({ ...payload, accountId: opts.accountId, orgId: opts.orgId, branchId: opts.branchId, userId: opts.userId, sourceDocType: 'MANUAL', sourceDocId: pending.id }, tx);
+      await tx.pendingApprovalDoc.update({ where: { id: pending.id }, data: { status: 'POSTED' } });
+    });
     return true;
   }
   if (opts.docType === 'INVOICE') {

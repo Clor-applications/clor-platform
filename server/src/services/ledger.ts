@@ -572,6 +572,19 @@ export async function postEntry(req: PostingRequest, tx?: DbClient) {
   return tx ? write(tx) : prisma.$transaction((t) => write(t));
 }
 
+/** A posted manual amendment reverses and replaces the original in one transaction. */
+export async function postManualEntry(req: PostingRequest & { replacesEntryId?: string }, client?: DbClient) {
+  if (!req.replacesEntryId) return postEntry(req, client);
+  const write = async (tx: DbClient) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`ledger:${req.orgId}:${req.branchId}`}, 0))`;
+    const original = await tx.journalEntry.findFirst({ where: { id: req.replacesEntryId, accountId: req.accountId, orgId: req.orgId, branchId: req.branchId, sourceDocType: 'MANUAL', status: 'POSTED', reversesId: null } });
+    if (!original) throw new PostingError('The original journal is no longer available to amend', 409);
+    await reverseEntry({ accountId: req.accountId, orgId: req.orgId, branchId: req.branchId, userId: req.userId, entryId: original.id, date: req.date, narration: `Amendment of ${original.entryNo}` }, tx);
+    return postEntry(req, tx);
+  };
+  return client ? write(client) : prisma.$transaction(write);
+}
+
 /**
  * Reverse a posted entry with a contra entry. Posted rows are never mutated,
  * beyond linking the original to its reversal.

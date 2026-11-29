@@ -20,7 +20,7 @@ const partyOrLedgerName = (request) => request.docType === 'JOURNAL'
   ? request.document?.lines?.[0]?.accountName || request.document?.lines?.[0]?.name || '—'
   : request.document?.customerName || request.document?.vendorName || request.document?.partyName || '—';
 
-export const ApprovalsInbox = ({ currentCompany, view = 'approvals' }) => {
+export const ApprovalsInbox = ({ currentCompany, view = 'approvals', onChanged }) => {
   const [baseView, documentType = 'ALL'] = view.startsWith('approvalsRequests_')
     ? ['approvalsRequests', view.slice('approvalsRequests_'.length)]
     : view.startsWith('approvalsMine_')
@@ -72,6 +72,7 @@ export const ApprovalsInbox = ({ currentCompany, view = 'approvals' }) => {
     setBusy(true); setError('');
     try {
       const result = await decideApproval(selected.id, approve, comment.trim());
+      onChanged?.();
       setNotice(approve ? (result?.posted ? 'Approved and posted' : 'Approved') : 'Rejected');
       setSelected(null); await load();
     } catch (e) { setError(String(e?.message || e)); }

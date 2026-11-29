@@ -754,7 +754,8 @@ const AppShell = () => {
   }, [isAuthenticated, currentCompany?.id, currentCompany?.currency, currentCompany?.profile?.backendCompanyId, currentCompany?.profile?.companySettings]);
 
   // Fresh browser, existing books: pull server documents into the local db.
-  useServerDocSync({ enabled: isAuthenticated, currentCompanyId: currentCompany?.id, setDb });
+  const [documentRefreshKey, setDocumentRefreshKey] = useState(0);
+  useServerDocSync({ enabled: isAuthenticated, currentCompanyId: currentCompany?.id, setDb, refreshKey: documentRefreshKey });
   /* Customer and vendor codes are allotted by the server, so the working copy
      takes the server's codes whenever one of the two code features is on. */
   const partyCodesOrgId = String(platformOrgId() || '').trim();
@@ -3840,7 +3841,7 @@ const AppShell = () => {
       case 'approvalsRequests':
       case 'approvalsAll':
       case 'approvalsHistory':
-        return <ApprovalsInbox key={active} view={active} currentCompany={currentCompany} />;
+        return <ApprovalsInbox key={active} view={active} currentCompany={currentCompany} onChanged={() => setDocumentRefreshKey(value => value + 1)} />;
       case 'approvalSettings':
         return <ApprovalSettings />;
       case 'settingsPosAccounts':

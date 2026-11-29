@@ -17,13 +17,14 @@ import { notify } from '../components/ui/notify';
  * double entry would unbalance the ledger it was meant to correct.
  */
 export const postJournalToLedger = async ({ chartRows, entry }) => {
-  if (!hasApiSession()) return {};
+  if (!hasApiSession()) return entry.replacesEntryId ? { failed: true } : {};
 
   const byId = new Map((Array.isArray(chartRows) ? chartRows : []).map((c) => [String(c.id), c]));
   const lines = [];
   for (const l of entry.lines || []) {
-    const serverId = String(byId.get(String(l.accountId))?.serverLedgerAccountId || '').trim();
-    if (!serverId) return {};
+    const account = byId.get(String(l.accountId));
+    const serverId = String(account?.serverLedgerAccountId || account?.backendLedgerId || '').trim();
+    if (!serverId) return entry.replacesEntryId ? { failed: true } : {};
     lines.push({
       ledgerAccountId: serverId,
       debit: Number(l.debit) || 0,
@@ -43,16 +44,17 @@ export const postJournalToLedger = async ({ chartRows, entry }) => {
       narration: entry.narration || null,
       lines,
       branchId: entry.branchId,
+      ...(entry.replacesEntryId ? { replacesEntryId: entry.replacesEntryId } : {}),
     });
     if (posted?.approvalRequired) {
       notify.info('Entry submitted for approval.');
       return { pendingApprovalDocId: String(posted.docId), number: posted.number, status: 'Pending Approval' };
     }
     const id = posted?.entry?.id;
-    return id ? { backendEntryId: String(id) } : {};
+    return id ? { backendEntryId: String(id), ...(posted.entry.entryNo ? { number: posted.entry.entryNo } : {}) } : {};
   } catch (e) {
     notify.error(`Saved on this device only — the ledger refused it: ${String(e?.message || e)}`);
-    return {};
+    return entry.replacesEntryId ? { failed: true } : {};
   }
 };
 
