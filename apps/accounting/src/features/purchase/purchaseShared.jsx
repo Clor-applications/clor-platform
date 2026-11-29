@@ -21,7 +21,7 @@ import { returnQuarter } from '../tds/engine';
 import { useDocumentFormKeys } from '@ui/components/ui/useDocumentFormKeys';
 import { AmountInWordsBand, DocFormActions, DocFormFootnote } from '@ui/components/DocumentForm';
 import { Building2, Package, Plus, SlidersHorizontal, Trash2, Truck } from 'lucide-react';
-import PopupSelect from '@ui/components/pickers/PopupSelect';
+import PopupSelect from '../../components/pickers/PopupSelect';
 import BranchField from '@ui/components/BranchField';
 import VoucherSeriesSelect from '@ui/components/VoucherSeriesSelect';
 import WarehouseField from '@ui/components/WarehouseField';

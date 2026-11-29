@@ -41,6 +41,8 @@ const PopupSelect = ({
   ariaLabel = '',
   allowCustom = false,
   alwaysSearch = false,
+  inlineSearch = false,
+  compactOptions = false,
   customActionText = 'Use',
   onCustomAction,
   actionText = '',
@@ -94,7 +96,7 @@ const PopupSelect = ({
     });
   }, [normalizedQuery, options]);
 
-  const showSearch = alwaysSearch || (options || []).length >= searchThreshold();
+  const showSearch = !inlineSearch && (alwaysSearch || (options || []).length >= searchThreshold());
 
   const normalizedValue = String(value || '').trim();
   const displayLabel = useMemo(() => {
@@ -192,7 +194,7 @@ const PopupSelect = ({
     // rather than snapping back to the field just left.
     onTabOut: () => closePopup({ advance: true }),
     // Only where there is no search box to take the keystroke.
-    firstLetter: showSearch ? null : (i) => filtered[i]?.label,
+    firstLetter: showSearch || inlineSearch ? null : (i) => filtered[i]?.label,
   });
 
   const onKeyDown = (e) => {
@@ -232,7 +234,38 @@ const PopupSelect = ({
   return (
     <>
       {label ? <label className="ui-label">{label}</label> : null}
-      <button
+      {inlineSearch ? <input
+        ref={triggerRef}
+        type="text"
+        role="combobox"
+        aria-label={ariaLabel || (typeof label === 'string' ? label : undefined)}
+        aria-autocomplete="list"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={activeOptionId}
+        autoComplete="off"
+        disabled={controlDisabled}
+        className="ui-input w-full min-w-0"
+        placeholder={placeholder}
+        value={open ? query : displayLabel}
+        onFocus={() => { if (!open) openPopup(); }}
+        onClick={() => { if (!open) openPopup(); }}
+        onChange={(event) => { setQuery(event.target.value); setActiveIndex(0); setOpen(true); }}
+        onPaste={(event) => {
+          const pasted = normalizeText(event.clipboardData.getData('text'));
+          const exact = pasted && (options || []).find(option => [option.value, option.label, option.code, option.searchText].some(part => normalizeText(part) === pasted));
+          if (exact) { event.preventDefault(); applyValue(exact.value); }
+        }}
+        onKeyDown={(event) => {
+          if (open) onKeyDown(event);
+          else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); openPopup(); }
+        }}
+        onBlur={(event) => {
+          if (event.relatedTarget?.closest?.('[role="dialog"], [role="listbox"]')) return;
+          closePopup({ advance: true });
+        }}
+      /> : <button
         ref={triggerRef}
         type="button"
         onClick={openPopup}
@@ -273,7 +306,7 @@ const PopupSelect = ({
           <span className={`truncate ${displayLabel ? 'ui-fg' : 'ui-subtle'}`}>{displayLabel || placeholder}</span>
         </span>
         <ChevronDown size={16} className="ui-muted shrink-0" />
-      </button>
+      </button>}
 
       {open && (
         <Popover anchorRef={triggerRef} align={panelAlign} minWidth={panelMinWidth} onClose={() => closePopup()} onKeyDown={onKeyDown} autoFocus={showSearch}>
@@ -351,7 +384,7 @@ const PopupSelect = ({
                   data-active={i === activeIndex}
                   onMouseEnter={() => setActiveIndex(i)}
                   onClick={() => applyValue(o.value)}
-                  className={`w-full px-3 py-2 text-left text-sm ${i === activeIndex ? '' : 'ui-hover-sunken'}`}
+                  className={`w-full px-3 py-2 text-left ${compactOptions ? 'text-xs' : 'text-sm'} ${i === activeIndex ? '' : 'ui-hover-sunken'}`}
                   /* Filled, not a faint wash. The cursor row was `ui-sunken`
                      alone, which on a white panel is close enough to nothing
                      that pressing the down arrow looked like a dead key. */
@@ -361,7 +394,7 @@ const PopupSelect = ({
                      tint alone was what earlier read as a dead key, so the edge
                      carries the state instead. */
                   /* Outside Books the cursor row is the hover grey with an ink edge: the app colour has four jobs, and a list's cursor is not one of them. */
-                  style={i === activeIndex ? (inBooks() ? BOOKS_CURSOR : CURSOR) : undefined}
+                  style={i === activeIndex ? (inlineSearch ? { backgroundColor: 'rgb(var(--fg))', color: 'rgb(var(--surface))' } : inBooks() ? BOOKS_CURSOR : CURSOR) : undefined}
                 >
                   {String(o.code || '').trim() ? (
                     <div className="grid grid-cols-[72px_1fr] gap-2 items-center">

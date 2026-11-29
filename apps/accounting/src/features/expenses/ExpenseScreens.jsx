@@ -35,7 +35,7 @@ import BranchField from '@ui/components/BranchField';
 import LedgerField from '../../components/pickers/LedgerField';
 import { postJournalToLedger, reverseJournalOnLedger } from '@ui/utils/journalSync';
 import DocHeaderStrip from '@ui/components/ui/DocHeaderStrip';
-import PopupSelect from '@ui/components/pickers/PopupSelect';
+import PopupSelect from '../../components/pickers/PopupSelect';
 import { normalizeId, ChartAccountForm } from '../../appShared';
 
 const ExpenseVoucher = lazy(() => import('./ExpenseVoucher'));

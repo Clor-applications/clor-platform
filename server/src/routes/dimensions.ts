@@ -18,8 +18,7 @@ dimensionsRouter.use(requireAuth, requireTenantContext);
 const kinds = ['COST_CENTRE', 'PROFIT_CENTRE'] as const;
 const kindOf = (value: unknown) => kinds.find((kind) => kind === value);
 const permit = (action: typeof PermissionAction[keyof typeof PermissionAction]) => (req: any, res: any, next: any) => {
-  const resource = req.params.kind === 'PROFIT_CENTRE' ? 'Profit Centers' : 'Cost Centers';
-  return requirePermission('MASTERS', action, resource)(req, res, next);
+  return requirePermission('MASTERS', action, 'Cost Centers')(req, res, next);
 };
 const read = permit(PermissionAction.VIEW);
 const create = permit(PermissionAction.CREATE);
@@ -35,7 +34,7 @@ const entryRead = requireAnyPermission(
   ['PURCHASE', PermissionAction.EDIT, 'Bills'], ['PURCHASE', PermissionAction.CREATE, 'Debit Notes'],
   ['EXPENSES', PermissionAction.CREATE, 'Expenses'], ['ACCOUNTING', PermissionAction.CREATE, 'Ledger'],
   ['CASHBANK', PermissionAction.CREATE, 'Cash & Bank'], ['CASHBANK', PermissionAction.CREATE, 'Bank Transactions'],
-  ['MASTERS', PermissionAction.VIEW, 'Cost Centers'], ['MASTERS', PermissionAction.VIEW, 'Profit Centers'],
+  ['MASTERS', PermissionAction.VIEW, 'Cost Centers'],
 );
 
 const masterSchema = z.object({
@@ -63,8 +62,8 @@ function centreKinds(type: z.infer<typeof centreRecordSchema>['type']) {
   return type === 'BOTH' ? ['COST_CENTRE', 'PROFIT_CENTRE'] as const : [type];
 }
 
-function hasCentrePermission(req: any, type: z.infer<typeof centreRecordSchema>['type'], action: string) {
-  return centreKinds(type).every((kind) => req.permissions?.has(`MASTERS::${kind === 'COST_CENTRE' ? 'Cost Centers' : 'Profit Centers'}::${action}`));
+function hasCentrePermission(req: any, _type: z.infer<typeof centreRecordSchema>['type'], action: string) {
+  return req.permissions?.has(`MASTERS::Cost Centers::${action}`);
 }
 
 async function validateCentreBranches(s: NonNullable<ReturnType<typeof scope>>, branchIds: string[] | null) {
@@ -211,7 +210,7 @@ dimensionsRouter.post('/orgs/:orgId/dimensions/:kind/centre-records', create, as
   const s = scope(req, res); if (!s) return;
   const body = centreRecordSchema.parse(req.body);
   if (body.type !== 'BOTH' && body.type !== s.kind) return res.status(400).json({ error: 'Centre type does not match the selected route' });
-  if (!hasCentrePermission(req, body.type, 'CREATE')) return res.status(403).json({ error: 'Creation permission is required for each selected centre type' });
+  if (!hasCentrePermission(req, body.type, 'CREATE')) return res.status(403).json({ error: 'Centre creation permission is required' });
   const branchError = await validateCentreBranches(s, body.branchIds);
   if (branchError) return res.status(400).json({ error: branchError });
   if (body.groupId && !await prisma.centreGroup.findFirst({ where: { id: body.groupId, accountId: s.accountId, orgId: s.orgId } })) return res.status(400).json({ error: 'Choose a group in this company' });
@@ -248,7 +247,7 @@ dimensionsRouter.patch('/orgs/:orgId/dimensions/:kind/centre-records/:id', edit,
     : [current];
   const actualType = records.length === 2 ? 'BOTH' : current.kind as 'COST_CENTRE' | 'PROFIT_CENTRE';
   if (body.type !== actualType) return res.status(409).json({ error: 'Centre type cannot be changed after creation' });
-  if (!hasCentrePermission(req, actualType, 'EDIT')) return res.status(403).json({ error: 'Edit permission is required for each selected centre type' });
+  if (!hasCentrePermission(req, actualType, 'EDIT')) return res.status(403).json({ error: 'Centre edit permission is required' });
   const branchError = await validateCentreBranches(s, body.branchIds);
   if (branchError) return res.status(400).json({ error: branchError });
   if (body.groupId && !await prisma.centreGroup.findFirst({ where: { id: body.groupId, accountId: s.accountId, orgId: s.orgId } })) return res.status(400).json({ error: 'Choose a group in this company' });
@@ -278,7 +277,7 @@ dimensionsRouter.delete('/orgs/:orgId/dimensions/:kind/centre-records/:id', edit
     ? await prisma.accountingDimension.findMany({ where: { accountId: s.accountId, orgId: s.orgId, sharedKey: current.sharedKey } })
     : [current];
   const type = records.length === 2 ? 'BOTH' : current.kind as 'COST_CENTRE' | 'PROFIT_CENTRE';
-  if (!hasCentrePermission(req, type, 'EDIT')) return res.status(403).json({ error: 'Edit permission is required for each selected centre type' });
+  if (!hasCentrePermission(req, type, 'EDIT')) return res.status(403).json({ error: 'Centre edit permission is required' });
   const ids = records.map((record) => record.id);
   if (await prisma.accountingDimension.findFirst({ where: { accountId: s.accountId, orgId: s.orgId, parentId: { in: ids }, isActive: true }, select: { id: true } })) return res.status(409).json({ error: 'Deactivate child centres first' });
   if (await prisma.dimensionSetting.findFirst({ where: { accountId: s.accountId, orgId: s.orgId, defaultDimensionId: { in: ids } }, select: { id: true } })) return res.status(409).json({ error: 'Change the default centre before deactivating this one' });
@@ -297,7 +296,7 @@ dimensionsRouter.patch('/orgs/:orgId/dimensions/:kind/centre-records/:id/activat
     ? await prisma.accountingDimension.findMany({ where: { accountId: s.accountId, orgId: s.orgId, sharedKey: current.sharedKey } })
     : [current];
   const type = records.length === 2 ? 'BOTH' : current.kind as 'COST_CENTRE' | 'PROFIT_CENTRE';
-  if (!hasCentrePermission(req, type, 'EDIT')) return res.status(403).json({ error: 'Edit permission is required for each selected centre type' });
+  if (!hasCentrePermission(req, type, 'EDIT')) return res.status(403).json({ error: 'Centre edit permission is required' });
   await prisma.$transaction(async (tx) => {
     await tx.accountingDimension.updateMany({ where: { id: { in: records.map((record) => record.id) }, accountId: s.accountId, orgId: s.orgId }, data: { isActive: true } });
     await syncCentreReference(tx, { ...current, isActive: true });

@@ -19,6 +19,16 @@ describe('Books centres on the platform database boundary', () => {
     const profit = centre.body.centres.find((row: any) => row.kind === 'PROFIT_CENTRE');
     const reference = await prisma.orgMaster.findFirst({ where: { orgId, id: profit.sharedKey, kind: 'COST_CENTER' } });
     expect(reference?.name).toBe('Retail');
+    const role = await request(app).post(`/api/orgs/${orgId}/roles`).set(headers).send({ name: 'Centre editor', roleType: 'CUSTOM', permissions: [] }).expect(201);
+    await request(app).put(`/api/orgs/${orgId}/roles/${role.body.role.id}/permissions`).set(headers).send({ permissions: ['MASTERS::Cost Centers::VIEW', 'MASTERS::Cost Centers::CREATE'] }).expect(200);
+    const editorEmail = `centre-editor-${stamp}@example.com`;
+    const editor = await request(app).post('/api/users').set(headers).send({ email: editorEmail, fullName: 'Centre editor', password: 'Passw0rd!23', orgIds: [orgId], branchIdsByOrg: { [orgId]: [setup.body.branch.id] } }).expect(201);
+    await request(app).post(`/api/orgs/${orgId}/users/${editor.body.user.id}/roles`).set(headers).send({ roleId: role.body.role.id, branchId: null }).expect(201);
+    const login = await request(app).post('/api/auth/login').send({ email: editorEmail, password: 'Passw0rd!23' }).expect(200);
+    const editorHeaders = { ...headers, Authorization: `Bearer ${login.body.token}` };
+    await request(app).get(`/api/orgs/${orgId}/dimensions/PROFIT_CENTRE`).set(editorHeaders).expect(200);
+    await request(app).post(`/api/orgs/${orgId}/dimensions/COST_CENTRE/centre-records`).set(editorHeaders).send({ name: 'Common centre', type: 'BOTH', branchIds: null, groupId: group.body.group.id }).expect(201);
+    await request(app).put(`/api/orgs/${orgId}/dimensions/COST_CENTRE/settings`).set(editorHeaders).send({}).expect(403);
     const created = await request(app).post(`/api/orgs/${orgId}/invoices`).set(headers).send({ number: `INV-${stamp}`, date: '2026-11-29', customerName: 'Customer', status: 'Unpaid', subtotal: 100, total: 100, items: [], dimensions: [{ kind: 'PROFIT_CENTRE', mode: 'percentage', allocations: [{ dimensionId: profit.id, percentage: 100 }], source: 'HEADER' }] }).expect(201);
     const entries = await prisma.journalLineAllocation.findMany({ where: { orgId, dimensionId: profit.id } });
     expect(entries.reduce((sum, row) => sum + Number(row.amount), 0)).toBe(100);

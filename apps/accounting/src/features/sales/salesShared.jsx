@@ -1,4 +1,4 @@
-import PopupSelect from '@ui/components/pickers/PopupSelect';
+import PopupSelect from '../../components/pickers/PopupSelect';
 import { DocDate } from '@ui/components/docs';
 import { listDimensionOptions as listDimensions } from '../../api/dimensions';
 import CentrePicker from '../../components/pickers/CentrePicker';

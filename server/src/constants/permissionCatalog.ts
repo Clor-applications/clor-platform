@@ -141,7 +141,6 @@ export const PERMISSION_CATALOG: ModuleDef[] = [
       { key: 'Units of Measure', label: 'Units of Measure', actions: MASTER },
       { key: 'Salesmen', label: 'Salesmen', actions: MASTER },
       { key: 'Cost Centers', label: 'Cost & profit centres', actions: MASTER },
-      { key: 'Profit Centers', label: 'Profit centre allocations', actions: MASTER },
       { key: 'Centre Rules', label: 'Centre allocation rules', actions: [A.VIEW, A.CREATE, A.EDIT] },
       {
         key: 'Masters',

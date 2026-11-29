@@ -5,7 +5,7 @@ import DimensionSettings from './DimensionSettings';
 
 const TYPES = [
   { kind: 'COST_CENTRE', permission: 'Cost Centers' },
-  { kind: 'PROFIT_CENTRE', permission: 'Profit Centers' },
+  { kind: 'PROFIT_CENTRE', permission: 'Cost Centers' },
 ];
 
 export default function CostProfitCentres({ currentCompany, can = () => false }) {
