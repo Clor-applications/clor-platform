@@ -23,6 +23,7 @@ import { refuseUnknownLineItems } from '../services/lineItems.js';
 import { InsufficientStock, withStockCheck } from '../services/stockLedger.js';
 import { assertPeriodUnlocked, periodLockModuleForSource } from '../services/periodLock.js';
 import { ApprovalError, evaluateApproval, isPending } from '../services/approvals.js';
+import { toBaseDimensionGroups } from '../services/dimensionCurrency.js';
 
 /**
  * Bills, credit notes and debit notes.
@@ -127,6 +128,7 @@ const itemSchema = z.object({
   mfgDate: z.string().optional().nullable(),
   expiryDate: z.string().optional().nullable(),
   serials: z.array(z.string()).optional(),
+  dimensions: z.array(z.object({ kind: z.enum(['COST_CENTRE', 'PROFIT_CENTRE']), mode: z.enum(['percentage', 'amount']), allocations: z.array(z.object({ dimensionId: z.string().min(1), percentage: z.number().optional(), amount: z.number().optional() })).min(1), source: z.enum(['MANUAL', 'HEADER']).optional() })).max(2).optional(),
 });
 
 const docSchema = z.object({
@@ -155,6 +157,7 @@ const docSchema = z.object({
   /** Where the goods came in, or went back out. Dropped before, so every
       purchase landed in no warehouse at all. */
   warehouseId: z.string().optional().nullable(),
+  dimensions: z.array(z.object({ kind: z.enum(['COST_CENTRE', 'PROFIT_CENTRE']), mode: z.literal('percentage'), allocations: z.array(z.object({ dimensionId: z.string().min(1), percentage: z.number().positive().max(100) })).min(1), source: z.enum(['MANUAL', 'HEADER']).optional() })).max(2).optional(),
   items: z.array(itemSchema).default([]),
 });
 
@@ -194,6 +197,7 @@ const extrasOf = (body: any) => {
     if (v === undefined || v === null || v === '') continue;
     out[k] = v;
   }
+  if (Array.isArray(body?.dimensions) && body.dimensions.length) out.dimensions = body.dimensions;
   return Object.keys(out).length ? JSON.stringify(out) : null;
 };
 
@@ -205,6 +209,53 @@ const spreadExtras = (row: any) => {
     return {};
   }
 };
+
+const baseDocItems = (items: any[], rate: number) => (items || []).map((item) => {
+  const amount = num(item.taxableAmount ?? item.amount ?? (num(item.quantity) * num(item.rate)));
+  const baseAmount = toBase(amount, rate);
+  return { ...item, itemId: item.itemId == null ? null : String(item.itemId), taxableAmount: baseAmount, dimensions: toBaseDimensionGroups(item.dimensions, amount, baseAmount, rate) };
+});
+const storedItems = (row: any): any[] => {
+  try { const items = JSON.parse(String(row?.itemsJson || '[]')); return Array.isArray(items) ? items : []; }
+  catch { return []; }
+};
+
+const inheritedGroups = (groups: any[]) => (groups || []).flatMap((group) => {
+  if (!group || !Array.isArray(group.allocations) || !group.allocations.length) return [];
+  if (group.mode === 'percentage') return [{ ...group, source: 'INHERITED' }];
+  const total = group.allocations.reduce((sum: number, allocation: any) => sum + num(allocation.amount), 0);
+  if (total <= 0) return [];
+  let used = 0;
+  return [{ kind: group.kind, mode: 'percentage', source: 'INHERITED', allocations: group.allocations.map((allocation: any, index: number) => {
+    const percentage = index === group.allocations.length - 1 ? 100 - used : Math.round(num(allocation.amount) / total * 1_000_000) / 10_000;
+    used += percentage;
+    return { dimensionId: allocation.dimensionId, percentage };
+  }) }];
+});
+
+async function withReturnDimensions(kind: DocKind, accountId: string, orgId: string, body: any) {
+  if (!body.againstDocId || !['CREDIT_NOTE', 'DEBIT_NOTE'].includes(kind)) return body;
+  const source = kind === 'CREDIT_NOTE'
+    ? await prisma.invoice.findFirst({ where: { id: body.againstDocId, accountId, orgId } })
+    : await prisma.bill.findFirst({ where: { id: body.againstDocId, accountId, orgId } });
+  if (!source) return body;
+  const originals = storedItems(source);
+  const header = inheritedGroups((spreadExtras(source) as any).dimensions || []);
+  const used = new Set<number>();
+  const items = (body.items || []).map((item: any, index: number) => {
+    let sourceIndex = originals.findIndex((candidate, i) => !used.has(i) && item.itemId != null && String(candidate.itemId) === String(item.itemId));
+    if (sourceIndex < 0 && originals[index] && !used.has(index)) sourceIndex = index;
+    if (sourceIndex >= 0) used.add(sourceIndex);
+    const originalGroups = sourceIndex >= 0 ? originals[sourceIndex]?.dimensions : null;
+    const inherited = inheritedGroups(Array.isArray(originalGroups) && originalGroups.length ? originalGroups : header);
+    const selected = [...(body.dimensions || []), ...(item.dimensions || [])];
+    const selectedKinds = new Set(selected.map((group: any) => group.kind));
+    const groups = [...inherited.filter((group: any) => !selectedKinds.has(group.kind)), ...selected.filter((group: any, i: number) => !selected.slice(i + 1).some((later: any) => later.kind === group.kind))];
+    return groups.length ? { ...item, dimensions: groups } : item;
+  });
+  const selectedHeaderKinds = new Set((body.dimensions || []).map((group: any) => group.kind));
+  return { ...body, items, dimensions: [...header.filter((group: any) => !selectedHeaderKinds.has(group.kind)), ...(body.dimensions || [])] };
+}
 
 const normalize = (row: any) => ({
   ...row,
@@ -293,7 +344,7 @@ function register(kind: DocKind) {
       if (!(await featureOn(req, res))) return;
       const { accountId, orgId, branchId } = req.tenant!;
       const userId = req.auth!.userId;
-      const body = docSchema.parse(req.body);
+      const body = await withReturnDimensions(kind, accountId, orgId, docSchema.parse(req.body));
       const warehouseRefused = await warehouseRefusal(req, body.warehouseId);
       if (warehouseRefused) return res.status(warehouseRefused.status).json(warehouseRefused.body);
       if (await refuseUnknownLineItems(res, req.tenant!.accountId, req.tenant!.orgId, body.items)) return;
@@ -361,7 +412,7 @@ function register(kind: DocKind) {
             total: new Prisma.Decimal(num(body.total).toFixed(2)),
             status: body.status || 'Unpaid',
             itemsJson: JSON.stringify(body.items || []),
-            extrasJson: extrasOf(req.body),
+            extrasJson: extrasOf({ ...req.body, dimensions: body.dimensions }),
             currency: docCurrency,
             exchangeRate: new Prisma.Decimal(String(fxRate)),
             baseTotal: new Prisma.Decimal(toBase(num(body.total), fxRate).toFixed(2)),
@@ -424,6 +475,8 @@ function register(kind: DocKind) {
                snapshot, while the posting reads it here. Only the bill and
                expense builders act on it; the others ignore it. */
             tdsAmount: toBase(num((req.body as any)?.tdsAmount), fxRate),
+            dimensions: body.dimensions,
+            items: baseDocItems(body.items, fxRate),
           }),
         });
       } catch (e: any) {
@@ -461,7 +514,7 @@ function register(kind: DocKind) {
         return res.status(409).json({ error: 'This document is awaiting approval and cannot be edited' });
       }
 
-      const body = docSchema.parse(req.body);
+      const body = await withReturnDimensions(kind, accountId, orgId, docSchema.parse(req.body));
       if (await refuseUnknownLineItems(res, accountId, orgId, body.items)) return;
       /* The figures must agree with the lines before anything is kept or posted. */
       const totalsProblem = checkDocTotals({ ...body, otherCharges: req.body?.otherCharges, otherChargesTotal: req.body?.otherChargesTotal, invoiceDiscountApplied: req.body?.invoiceDiscountApplied });
@@ -506,7 +559,7 @@ function register(kind: DocKind) {
         throw e;
       }
 
-      const rawExtras = extrasOf(req.body);
+      const rawExtras = extrasOf({ ...req.body, dimensions: body.dimensions });
       const nextExtras = {
         ...spreadExtras(existing),
         ...(rawExtras ? JSON.parse(rawExtras) : {}),
@@ -584,6 +637,8 @@ function register(kind: DocKind) {
                   igstTotal: toBase(num(body.igstTotal), fxRate),
                   total: toBase(num(body.total), fxRate),
                   tdsAmount: toBase(num((req.body as any)?.tdsAmount), fxRate),
+                  dimensions: body.dimensions,
+                  items: baseDocItems(body.items, fxRate),
                 }),
               },
               tx as any
@@ -778,6 +833,8 @@ export async function postApprovedPurchaseDoc(opts: {
       cgstTotal: toBase(num(doc.cgstTotal), fxRate), sgstTotal: toBase(num(doc.sgstTotal), fxRate),
       igstTotal: toBase(num(doc.igstTotal), fxRate), total: toBase(num(doc.total), fxRate),
       tdsAmount: toBase(num(extras.tdsAmount), fxRate),
+      dimensions: extras.dimensions,
+      items: baseDocItems(storedItems(doc), fxRate),
     }),
     });
   }

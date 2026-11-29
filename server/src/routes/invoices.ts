@@ -37,12 +37,21 @@ const safeParseLines = (json: string | null | undefined): unknown[] => {
     return [];
   }
 };
+import { toBaseDimensionGroups } from '../services/dimensionCurrency.js';
 
 export const invoicesRouter = Router();
 invoicesRouter.use(requireAuth, requireTenantContext);
 
 const INVOICE_MODULE = 'SALES';
 const INVOICE_SUBMODULE = 'Invoices';
+
+const invoiceDimensionSchema = z.object({
+  kind: z.enum(['COST_CENTRE', 'PROFIT_CENTRE']),
+  mode: z.enum(['percentage', 'amount']),
+  allocations: z.array(z.object({ dimensionId: z.string().min(1), percentage: z.number().optional(), amount: z.number().optional() })).min(1),
+  source: z.enum(['MANUAL', 'HEADER']).optional(),
+  sourceLineKey: z.string().max(100).optional(),
+});
 
 const invoiceItemSchema = z.object({
   itemId: z
@@ -73,6 +82,7 @@ const invoiceItemSchema = z.object({
   discountPct: z.union([z.string(), z.number()]).optional().nullable(),
   discountAmount: z.union([z.string(), z.number()]).optional().nullable(),
   discountManual: z.boolean().optional(),
+  dimensions: z.array(invoiceDimensionSchema).max(2).optional(),
 });
 
 const invoiceUpsertSchema = z.object({
@@ -107,6 +117,7 @@ const invoiceUpsertSchema = z.object({
   // together so the server stops silently discarding them.
   salesmanId: z.union([z.string(), z.number()]).optional().nullable(),
   costCenterId: z.union([z.string(), z.number()]).optional().nullable(),
+  dimensions: z.array(invoiceDimensionSchema.refine((group) => group.mode === 'percentage', 'Use percentage allocations at invoice header')).max(2).optional(),
   invoiceDiscountType: z.string().optional().nullable(),
   invoiceDiscountValue: z.union([z.string(), z.number()]).optional().nullable(),
   invoiceDiscountApplied: z.number().optional().nullable(),
@@ -127,6 +138,7 @@ const invoiceUpsertSchema = z.object({
 const EXTRA_KEYS = [
   'salesmanId',
   'costCenterId',
+  'dimensions',
   'invoiceDiscountType',
   'invoiceDiscountValue',
   'invoiceDiscountApplied',
@@ -190,9 +202,10 @@ const inBooks = (status: unknown) => !['draft', 'cancelled', 'pending approval']
  * route) never reached them at all, and an invoice put back from Cancelled
  * kept its reversal and stayed out for good.
  */
-async function postInvoice(row: any, userId: string) {
+export async function postInvoice(row: any, userId: string) {
   await ensureLedgerSetup(row.accountId, row.orgId, userId);
   const fxRate = Number(row.exchangeRate) > 0 ? Number(row.exchangeRate) : 1;
+  const extras = JSON.parse(row.extrasJson || '{}');
   await postEntry({
     accountId: row.accountId,
     orgId: row.orgId,
@@ -213,6 +226,15 @@ async function postInvoice(row: any, userId: string) {
       total: toBase(Number(row.total ?? 0), fxRate),
       otherChargesTotal: toBase(otherChargesFromExtras(row.extrasJson), fxRate),
       reverseCharge: Boolean(row.reverseCharge),
+      warehouseId: row.warehouseId,
+      salespersonId: extras.salesmanId == null ? null : String(extras.salesmanId),
+      dimensions: extras.dimensions,
+      items: safeParseLines(row.itemsJson).map((raw) => {
+        const item = raw as any;
+        const amount = Number(item.taxableAmount ?? item.amount ?? Number(item.quantity || 0) * Number(item.rate || 0));
+        const baseAmount = toBase(amount, fxRate);
+        return { ...item, itemId: item.itemId == null ? null : String(item.itemId), taxableAmount: baseAmount, dimensions: toBaseDimensionGroups(item.dimensions, amount, baseAmount, fxRate) };
+      }),
     }),
   });
 }

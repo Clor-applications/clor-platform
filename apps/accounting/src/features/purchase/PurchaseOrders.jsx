@@ -1,4 +1,7 @@
-import React, { useMemo, useRef, useState } from 'react';
+import CentrePicker from '../../components/pickers/CentrePicker';
+import DimensionLineAllocation from '../../components/DimensionLineAllocation';
+import { listDimensionOptions as listDimensions } from '../../api/dimensions';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { selectedBranchId } from '@platform/context';
 import { bumpCompanyNextNumber, getDocSettings, nextFreeVoucherNumber } from '@ui/utils/docSettings';
 import { getVisibleCustomFields } from '@ui/utils/invoicePrefs';
@@ -514,6 +517,15 @@ export const PurchaseOrderForm = ({
   defaultWarehouseId = '',
   branches = [],
 }) => {
+  const [orderCentres, setOrderCentres] = useState({});
+  useEffect(() => {
+    if (!hasApiSession()) return;
+    let live = true;
+    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind)]))
+      .then((rows) => { if (live) setOrderCentres(Object.fromEntries(rows)); })
+      .catch((error) => notify.error(String(error?.message || error)));
+    return () => { live = false; };
+  }, [currentCompany.id]);
   const formRef = useRef(null);
   const isEditPo = Boolean(initialData?.id);
   const vendors = db.vendors.filter((v) => v.companyId === currentCompany.id);
@@ -544,6 +556,7 @@ export const PurchaseOrderForm = ({
         date: String(initialData.date || new Date().toISOString().split('T')[0]),
         vendorId: initialData.vendorId ? String(initialData.vendorId) : '',
         warehouseId: String(initialData.warehouseId || defaultWarehouseId || '').trim(),
+        dimensions: Array.isArray(initialData.dimensions) ? initialData.dimensions : [],
         items:
           Array.isArray(initialData.items) && initialData.items.length
             ? initialData.items.map((l) => ({
@@ -552,6 +565,7 @@ export const PurchaseOrderForm = ({
                 quantity: Number(l?.quantity ?? 1),
                 rate: Number(l?.rate ?? 0),
                 amount: Number(l?.amount ?? 0),
+                dimensions: Array.isArray(l?.dimensions) ? l.dimensions : [],
               }))
             : [{ itemId: '', description: '', quantity: 1, rate: 0, amount: 0 }],
         notes: initialData.notes || '',
@@ -562,6 +576,7 @@ export const PurchaseOrderForm = ({
       date: new Date().toISOString().split('T')[0],
       vendorId: '',
       warehouseId: String(defaultWarehouseId || '').trim(),
+      dimensions: [],
       items: [{ itemId: '', description: '', quantity: 1, rate: 0, amount: 0 }],
       notes: '',
     };
@@ -620,9 +635,21 @@ export const PurchaseOrderForm = ({
   const addItem = () => {
     setFormData((prev) => ({
       ...prev,
-      items: [...prev.items, { itemId: '', description: '', quantity: 1, rate: 0, amount: 0 }],
+      items: [...prev.items, { itemId: '', description: '', quantity: 1, rate: 0, amount: 0, dimensions: prev.dimensions || [] }],
     }));
   };
+
+  const setOrderCentre = (kind, id) => setFormData((previous) => {
+    const dimensions = (previous.dimensions || []).filter((group) => group.kind !== kind);
+    if (id) dimensions.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
+    return { ...previous, dimensions, items: previous.items.map((item) => {
+      const groups = (item.dimensions || []).filter((group) => group.kind !== kind);
+      const manual = (item.dimensions || []).find((group) => group.kind === kind && group.source === 'MANUAL');
+      if (manual) groups.push(manual);
+      else if (id) groups.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
+      return { ...item, dimensions: groups };
+    }) };
+  });
 
   const removeItem = (index) => {
     setFormData((prev) => ({
@@ -735,6 +762,7 @@ export const PurchaseOrderForm = ({
           status: 'Draft',
           notes: formData.notes || null,
           items: formData.items || [],
+          dimensions: formData.dimensions,
         });
         backendDocId = saved?.id || null;
         serverNumber = String(saved?.number || '');
@@ -756,6 +784,7 @@ export const PurchaseOrderForm = ({
                 vendorId: formData.vendorId,
                 vendorName: getVendorDisplayName(vendorObj),
                 warehouseId: String(formData.warehouseId || '').trim(),
+                dimensions: formData.dimensions,
                 items: formData.items.map((l) => ({
                   ...l,
                   itemId: String(l.itemId || ''),
@@ -793,6 +822,7 @@ export const PurchaseOrderForm = ({
         rate: Number(l.rate ?? 0),
         amount: Number(l.amount ?? 0),
       })),
+      dimensions: formData.dimensions,
       warehouseId: String(formData.warehouseId || '').trim(),
       subtotal,
       total: subtotal,
@@ -913,6 +943,7 @@ export const PurchaseOrderForm = ({
       </div>
 
       <div>
+        <div className="flex flex-wrap gap-3 mb-3">{['COST_CENTRE', 'PROFIT_CENTRE'].map((kind) => orderCentres[kind]?.settings?.enabled && orderCentres[kind]?.settings?.headerAllocation ? <div key={kind} className="min-w-48"><label className="ui-label block mb-1">{kind === 'COST_CENTRE' ? 'Cost Centre' : 'Profit Centre'}</label><CentrePicker centres={orderCentres[kind]?.centres || []} value={(formData.dimensions || []).find((group) => group.kind === kind)?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setOrderCentre(kind, id)} ariaLabel={kind === 'COST_CENTRE' ? 'Purchase order cost centre' : 'Purchase order profit centre'} placeholder="Use default / rule" emptyLabel="Use default / rule" /></div> : null)}</div>
         <div className="mb-2">
           <label className="ui-label">Line Items</label>
         </div>
@@ -952,6 +983,7 @@ export const PurchaseOrderForm = ({
                       onChange={(e) => updateItem(idx, 'description', e.target.value)}
                       className="ui-input w-full min-w-0 px-2 py-1"
                     />
+                    {['COST_CENTRE', 'PROFIT_CENTRE'].map((kind) => <DimensionLineAllocation key={kind} kind={kind} title={kind === 'COST_CENTRE' ? 'Cost' : 'Profit'} setting={orderCentres[kind]?.settings} centres={orderCentres[kind]?.centres || []} group={(item.dimensions || []).find((group) => group.kind === kind)} amount={Number(item.amount || 0)} onChange={(next) => setFormData((previous) => ({ ...previous, items: previous.items.map((row, i) => i === idx ? { ...row, dimensions: [...(row.dimensions || []).filter((group) => group.kind !== kind), ...(next ? [next] : [])] } : row) }))} />)}
                   </td>
                   <td className="px-3 py-2">
                     <input type="number" value={item.quantity} onChange={(e) => updateItem(idx, 'quantity', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1 text-right" min="1" />

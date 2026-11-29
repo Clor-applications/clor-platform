@@ -1,3 +1,7 @@
+import DocumentActivityAction from '../../components/DocumentActivityAction';
+import CentrePicker from '../../components/pickers/CentrePicker';
+import DimensionLineAllocation from '../../components/DimensionLineAllocation';
+import { listDimensionOptions as listDimensions } from '../../api/dimensions';
 import { useFieldErrors } from '@ui/components/ui/useFieldErrors';
 import { useFeatures } from '@ui/permissions/useFeatures';
 import { selectedBranchId } from '@platform/context';
@@ -48,6 +52,15 @@ import { DocDate, DocumentNumber, MoneyValue } from '@ui/components/docs';
 import { DebitNoteForm } from './purchaseShared';
 
 export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, warehouses = [], defaultWarehouseId = '', branches = [], onOpenBillSettings = null, screenTitle = '', onBack = null }) => {
+  const [dimensionData, setDimensionData] = useState({});
+  useEffect(() => {
+    if (!hasApiSession()) return;
+    let live = true;
+    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind)]))
+      .then((rows) => { if (live) setDimensionData(Object.fromEntries(rows)); })
+      .catch((error) => notify.error(`Could not load centre settings: ${String(error?.message || error)}`));
+    return () => { live = false; };
+  }, [currentCompany.id]);
   const [serverBillNumbers, setServerBillNumbers] = useState([]);
   useEffect(() => {
     if (initialData?.id || !hasApiSession()) return undefined;
@@ -148,6 +161,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       tdsDeducteeType: 'COMPANY',
       tdsRateTouched: false,
       tdsRate: '',
+      dimensions: [],
       items: [{ itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '' }],
     };
 
@@ -161,6 +175,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
           rate: Number(l?.rate ?? 0),
           gstRate: Number(l?.gstRate ?? 0),
           hsnSac: l?.hsnSac || '',
+          dimensions: Array.isArray(l?.dimensions) ? l.dimensions : [],
         }))
       : base.items;
 
@@ -184,6 +199,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       // Kept so a saved bill can close the order it came from.
       sourcePurchaseOrderId: initialData.sourcePurchaseOrderId ?? null,
       customFields: initialData.customFields || {},
+      dimensions: Array.isArray(initialData.dimensions) ? initialData.dimensions : [],
       items: copiedItems.length ? copiedItems : base.items,
     };
   });
@@ -281,9 +297,21 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
   const addItem = () => {
     setFormData((prev) => ({
       ...prev,
-      items: [...prev.items, { itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '' }],
+      items: [...prev.items, { itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', dimensions: prev.dimensions || [] }],
     }));
   };
+
+  const setHeaderCentre = (kind, id) => setFormData((previous) => {
+    const dimensions = (previous.dimensions || []).filter((group) => group.kind !== kind);
+    if (id) dimensions.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
+    return { ...previous, dimensions, items: previous.items.map((item) => {
+      const groups = (item.dimensions || []).filter((group) => group.kind !== kind);
+      const manual = (item.dimensions || []).find((group) => group.kind === kind && group.source === 'MANUAL');
+      if (manual) groups.push(manual);
+      else if (id) groups.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
+      return { ...item, dimensions: groups };
+    }) };
+  });
 
   const removeItem = (index) => {
     setFormData((prev) => ({
@@ -606,6 +634,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
           total: computed.total,
           status: initialData?.status && !/draft/i.test(initialData.status) ? initialData.status : 'Unpaid',
           items: computed.lines,
+          dimensions: formData.dimensions,
           /*
            * The deduction rides with the document. The server credits TDS
            * Payable and the vendor net of it — the specification's entry:
@@ -904,6 +933,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
               db={db}
               setDb={setDb}
               currentCompany={currentCompany}
+              showGstinInSuggestions={false}
               value={formData.vendorId}
               icon={Truck}
               onChange={(vendorId) =>
@@ -1050,8 +1080,9 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       </div>
 
       <div>
-        <div className="mb-2">
+        <div className="mb-2 flex flex-wrap items-center gap-3">
           <label className="ui-label">Line Items</label>
+          {dimensionData.COST_CENTRE?.settings?.enabled && dimensionData.COST_CENTRE.settings.headerAllocation && <div className="flex items-center gap-2"><label className="ui-label" htmlFor="bill-cost-centre">Cost Centre</label><div className="w-52"><CentrePicker id="bill-cost-centre" centres={dimensionData.COST_CENTRE.centres || []} value={(formData.dimensions || []).find((group) => group.kind === 'COST_CENTRE')?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setHeaderCentre('COST_CENTRE', id)} ariaLabel="Cost centre for all bill lines" placeholder="Use default / rule" emptyLabel="Use default / rule" /></div></div>}
         </div>
 
         {gstEnabled && !gstRegistrationActive ? (
@@ -1061,22 +1092,23 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
         ) : null}
 
         <div className="border rounded-lg overflow-hidden">
-          <table className="ui-table ui-grid-dense w-full ui-table-wide">
+          <table className="ui-table ui-grid-dense w-full table-fixed">
             <thead className="ui-sunken">
               <tr>
-                <th className="ui-th text-left w-[28%]">Item</th>
-                <th className="ui-th text-left w-[20%]">Description</th>
+                <th className="ui-th text-left w-[20%]">Item</th>
+                <th className="ui-th text-left w-[16%]">Description</th>
+                {dimensionData.COST_CENTRE?.settings?.enabled && dimensionData.COST_CENTRE.settings.lineAllocation && <th className="ui-th text-left w-[15%]">Cost Centre</th>}
                 <th className="ui-th ui-num w-[7%]">
                   Qty <span className="text-[rgb(var(--neg-ink))]">*</span>
                 </th>
-                <th className="ui-th text-left w-[6%]">Unit</th>
-                <th className="ui-th ui-num w-[11%]">
+                <th className="ui-th text-left w-[5%]">Unit</th>
+                <th className="ui-th ui-num w-[10%]">
                   Rate (₹) <span className="text-[rgb(var(--neg-ink))]">*</span>
                 </th>
-                <th className="ui-th ui-num w-[7%]">Disc %</th>
-                {gstEnabled ? <th className="ui-th ui-num w-[8%]">Tax %</th> : null}
-                <th className="ui-th ui-num w-[13%]">Amount (₹)</th>
-                <th className="px-3 py-2"></th>
+                <th className="ui-th ui-num w-[6%]">Disc %</th>
+                {gstEnabled ? <th className="ui-th ui-num w-[7%]">Tax %</th> : null}
+                <th className="ui-th ui-num w-[10%]">Amount (₹)</th>
+                <th className="px-2 py-2 w-[4%]"></th>
               </tr>
             </thead>
             <tbody>
@@ -1104,6 +1136,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
                           className="ui-input w-full px-2 py-1"
                         />
                       </td>
+                      {dimensionData.COST_CENTRE?.settings?.enabled && dimensionData.COST_CENTRE.settings.lineAllocation && <td className="px-2 py-1.5"><DimensionLineAllocation inline kind="COST_CENTRE" title="Cost Centre" setting={dimensionData.COST_CENTRE.settings} centres={dimensionData.COST_CENTRE.centres || []} group={(formData.items[idx]?.dimensions || []).find((group) => group.kind === 'COST_CENTRE')} amount={Number(item.taxableAmount || 0)} onChange={(next) => setFormData((previous) => ({ ...previous, items: previous.items.map((row, i) => i === idx ? { ...row, dimensions: [...(row.dimensions || []).filter((group) => group.kind !== 'COST_CENTRE'), ...(next ? [next] : [])] } : row) }))} /></td>}
                       <td className="px-3 py-2">
                         <input
                           type="number"
@@ -1158,7 +1191,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
                     </tr>
                     {tracked ? (
                       <tr className="border-t-0">
-                        <td colSpan={gstEnabled ? 9 : 8} className="px-3 pb-2 pt-0">
+                        <td colSpan={(gstEnabled ? 9 : 8) + (dimensionData.COST_CENTRE?.settings?.enabled && dimensionData.COST_CENTRE.settings.lineAllocation ? 1 : 0)} className="px-3 pb-2 pt-0">
                           <div className="flex flex-wrap items-center gap-2 text-xs">
                             <span className="ui-muted font-medium">Batch:</span>
                             <input
@@ -1823,6 +1856,7 @@ export const BillsList = ({
           total: Number(bill.total || 0),
           status: 'Unpaid',
           items: Array.isArray(bill.items) ? bill.items : [],
+          dimensions: Array.isArray(bill.dimensions) ? bill.dimensions : [],
           tdsAmount: Number(bill.tdsAmount || 0) > 0 ? Number(bill.tdsAmount) : undefined,
           tdsLedgerId: Number(bill.tdsAmount || 0) > 0 ? String(bill.tdsLedgerId || '') || undefined : undefined,
           tdsNatureCode: Number(bill.tdsAmount || 0) > 0 ? bill.tdsNatureCode : undefined,
@@ -2132,6 +2166,7 @@ export const BillsList = ({
 
             return (
               <div className="py-1 text-sm">
+                <DocumentActivityAction document={bill} documentType="bill" currentCompany={currentCompany} />
                 {derived === 'Draft' ? (
                   <button
                     type="button"

@@ -1,3 +1,6 @@
+import CentrePicker from '../../components/pickers/CentrePicker';
+import DimensionLineAllocation from '../../components/DimensionLineAllocation';
+import { listDimensionOptions as listDimensions } from '../../api/dimensions';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { branchLabel } from '@ui/utils/branchLabel';
 import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
@@ -225,6 +228,7 @@ export const EstimatesList = ({
         gstRate: Number(l?.gstRate ?? 0),
         hsnSac: l?.hsnSac || '',
         amount: Number(l?.amount ?? 0),
+        dimensions: Array.isArray(l?.dimensions) ? l.dimensions : [],
       }));
     }
 
@@ -245,6 +249,7 @@ export const EstimatesList = ({
       refNo: estimate?.number || '',
       refDate: estimate?.date || '',
       sourceEstimateId: estimate?.id ?? null,
+      dimensions: Array.isArray(estimate?.dimensions) ? estimate.dimensions : [],
       items: Array.isArray(estimate?.items)
         ? estimate.items.map((l) => ({
             itemId: l?.itemId !== undefined && l?.itemId !== null && l?.itemId !== '' ? String(l.itemId) : '',
@@ -254,6 +259,7 @@ export const EstimatesList = ({
             gstRate: Number(l?.gstRate ?? 0),
             hsnSac: l?.hsnSac || '',
             amount: Number(l?.amount ?? 0),
+            dimensions: Array.isArray(l?.dimensions) ? l.dimensions : [],
           }))
         : undefined,
     };
@@ -627,6 +633,15 @@ export const EstimatesList = ({
 };
 
 export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, onClose, screenTitle = '', screenSubtitle = '', onBack = null }) => {
+  const [estimateCentres, setEstimateCentres] = useState({});
+  useEffect(() => {
+    if (!hasDocsApiSession()) return;
+    let live = true;
+    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind)]))
+      .then((rows) => { if (live) setEstimateCentres(Object.fromEntries(rows)); })
+      .catch((error) => notify.error(String(error?.message || error)));
+    return () => { live = false; };
+  }, [currentCompany.id]);
   const formRef = useRef(null);
   const isEdit = Boolean(initialData && (initialData.id !== undefined && initialData.id !== null));
   const activeBranchId = String(selectedBranchId() || '').trim();
@@ -660,6 +675,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
             gstRate: Number.isFinite(gstRate) ? gstRate : 0,
             hsnSac: it.hsnSac || '',
             amount: Number.isFinite(amount) ? amount : 0,
+            dimensions: Array.isArray(it.dimensions) ? it.dimensions : [],
           };
         })
       : [{ itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0 }];
@@ -674,6 +690,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
       dueDate: initialData?.dueDate || defaultDueDate,
       customerId: initialData?.customerId !== undefined && initialData?.customerId !== null ? String(initialData.customerId) : '',
       salesmanId: initialData?.salesmanId ?? '',
+      dimensions: Array.isArray(initialData?.dimensions) ? initialData.dimensions : [],
       items: normalizedItems,
     };
   });
@@ -691,9 +708,21 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
   const addItem = () => {
     setFormData({
       ...formData,
-      items: [...formData.items, { itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0 }],
+      items: [...formData.items, { itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0, dimensions: formData.dimensions || [] }],
     });
   };
+
+  const setEstimateCentre = (kind, id) => setFormData((previous) => {
+    const dimensions = (previous.dimensions || []).filter((group) => group.kind !== kind);
+    if (id) dimensions.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
+    return { ...previous, dimensions, items: previous.items.map((item) => {
+      const groups = (item.dimensions || []).filter((group) => group.kind !== kind);
+      const manual = (item.dimensions || []).find((group) => group.kind === kind && group.source === 'MANUAL');
+      if (manual) groups.push(manual);
+      else if (id) groups.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
+      return { ...item, dimensions: groups };
+    }) };
+  });
 
   const updateItem = (index, field, value, pickedItem = null) => {
     const newItems = [...formData.items];
@@ -818,6 +847,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
       placeOfSupplyState: customerState,
       taxType: isIntra ? 'CGST_SGST' : 'IGST',
       items: computed.lines,
+      dimensions: formData.dimensions,
       subtotal: computed.subtotal,
       cgstTotal: computed.cgstTotal,
       sgstTotal: computed.sgstTotal,
@@ -1028,6 +1058,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
       </div>
 
       <div>
+        <div className="flex flex-wrap gap-3 mb-3">{['COST_CENTRE', 'PROFIT_CENTRE'].map((kind) => estimateCentres[kind]?.settings?.enabled && estimateCentres[kind]?.settings?.headerAllocation ? <div key={kind} className="min-w-48"><label className="ui-label block mb-1">{kind === 'COST_CENTRE' ? 'Cost Centre' : 'Profit Centre'}</label><CentrePicker centres={estimateCentres[kind]?.centres || []} value={(formData.dimensions || []).find((group) => group.kind === kind)?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setEstimateCentre(kind, id)} ariaLabel={kind === 'COST_CENTRE' ? 'Estimate cost centre' : 'Estimate profit centre'} placeholder="Use default / rule" emptyLabel="Use default / rule" /></div> : null)}</div>
         <div className="ui-sec-head">
           <h3>Line Items</h3>
         </div>
@@ -1073,6 +1104,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
                         onChange={(e) => updateItem(idx, 'description', e.target.value)}
                         className="ui-input w-full min-w-0 px-2 py-1"
                       />
+                      {['COST_CENTRE', 'PROFIT_CENTRE'].map((kind) => <DimensionLineAllocation key={kind} kind={kind} title={kind === 'COST_CENTRE' ? 'Cost' : 'Profit'} setting={estimateCentres[kind]?.settings} centres={estimateCentres[kind]?.centres || []} group={(item.dimensions || []).find((group) => group.kind === kind)} amount={Number(computed.lines[idx]?.taxableAmount || item.amount || 0)} onChange={(next) => setFormData((previous) => ({ ...previous, items: previous.items.map((row, i) => i === idx ? { ...row, dimensions: [...(row.dimensions || []).filter((group) => group.kind !== kind), ...(next ? [next] : [])] } : row) }))} />)}
                     </td>
                     <td className="px-3 py-2">
                       <input

@@ -1,4 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { listDimensionOptions as listDimensions } from '../../api/dimensions';
+import DimensionLineAllocation from '../../components/DimensionLineAllocation';
+import CentrePicker from '../../components/pickers/CentrePicker';
 import { createPortal } from 'react-dom';
 import FormSection from '@ui/components/ui/FormSection';
 import { Ban, Calculator, ClipboardList, Download, FileText, MoreVertical, Package, Pencil, Plus, Printer, Receipt, Settings2, Trash2, Truck } from 'lucide-react';
@@ -103,6 +106,15 @@ function SalesOrderRowActions({ order, progress, onEdit, onInvoice, onPrint, onD
 }
 
 export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvoice }) {
+  const [centreData, setCentreData] = useState({});
+  useEffect(() => {
+    if (!hasApiSession()) return;
+    let live = true;
+    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind)]))
+      .then((rows) => { if (live) setCentreData(Object.fromEntries(rows)); })
+      .catch((error) => notify.error(String(error?.message || error)));
+    return () => { live = false; };
+  }, [currentCompany.id]);
   const companyId = currentCompany.id;
   const orders = useMemo(
     () =>
@@ -127,6 +139,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
     salesmanId: '',
     notes: '',
     customFields: {},
+    dimensions: [],
     items: [emptyLine],
   });
 
@@ -142,18 +155,30 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
   const formRef = useRef(null);
   const savingRef = useRef(false);
 
-  const emptyForm = () => ({ date: new Date().toISOString().slice(0, 10), expectedDate: '', customerId: '', salesmanId: '', notes: '', customFields: {}, items: [{ ...emptyLine }] });
+  const emptyForm = () => ({ date: new Date().toISOString().slice(0, 10), expectedDate: '', customerId: '', salesmanId: '', notes: '', customFields: {}, dimensions: [], items: [{ ...emptyLine }] });
   const openNewOrder = () => { setEditingOrder(null); setForm(emptyForm()); setOpen(true); };
   const openEditOrder = (order) => {
     setEditingOrder(order);
     setForm({
       date: String(order.date || new Date().toISOString()).slice(0, 10), expectedDate: order.expectedDate || '', customerId: String(order.customerId || ''),
       salesmanId: order.salesmanId || '', notes: order.notes || '', customFields: { ...(order.customFields || {}) },
+      dimensions: Array.isArray(order.dimensions) ? order.dimensions : [],
       items: (order.items || []).length ? order.items.map((line) => ({ ...emptyLine, ...line })) : [{ ...emptyLine }],
     });
     setOpen(true);
   };
-  const addLine = () => setForm((p) => ({ ...p, items: [...p.items, emptyLine] }));
+  const addLine = () => setForm((p) => ({ ...p, items: [...p.items, { ...emptyLine, dimensions: p.dimensions || [] }] }));
+  const setHeaderCentre = (kind, id) => setForm((previous) => {
+    const dimensions = (previous.dimensions || []).filter((group) => group.kind !== kind);
+    if (id) dimensions.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
+    return { ...previous, dimensions, items: previous.items.map((item) => {
+      const groups = (item.dimensions || []).filter((group) => group.kind !== kind);
+      const manual = (item.dimensions || []).find((group) => group.kind === kind && group.source === 'MANUAL');
+      if (manual) groups.push(manual);
+      else if (id) groups.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
+      return { ...item, dimensions: groups };
+    }) };
+  });
   const duplicateLine = (idx) =>
     setForm((p) => {
       const items = [...p.items];
@@ -302,6 +327,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
           notes: form.notes || null,
           salesmanId: form.salesmanId || undefined,
           items: computed.lines.filter((l) => String(l.itemId || '').trim()),
+          dimensions: form.dimensions,
         };
         const saved = editingOrder?.backendDocId
           ? await updateDocApi('salesOrder', editingOrder.backendDocId, payload)
@@ -330,6 +356,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
       customerId: form.customerId,
       customerName: getCustomerDisplayName(customer),
       items: computed.lines.filter((l) => String(l.itemId || '').trim()),
+      dimensions: form.dimensions,
       subtotal: computed.subtotal,
       cgstTotal: computed.cgstTotal,
       sgstTotal: computed.sgstTotal,
@@ -581,6 +608,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
               </button>
             }
           >
+            <div className="flex flex-wrap gap-3 mb-3">{['COST_CENTRE', 'PROFIT_CENTRE'].map((kind) => centreData[kind]?.settings?.enabled && centreData[kind]?.settings?.headerAllocation ? <div key={kind} className="min-w-48"><label className="ui-label block mb-1">{kind === 'COST_CENTRE' ? 'Cost Centre' : 'Profit Centre'}</label><CentrePicker centres={centreData[kind]?.centres || []} value={(form.dimensions || []).find((group) => group.kind === kind)?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setHeaderCentre(kind, id)} ariaLabel={kind === 'COST_CENTRE' ? 'Sales order cost centre' : 'Sales order profit centre'} placeholder="Use default / rule" emptyLabel="Use default / rule" /></div> : null)}</div>
             <div className="border rounded-lg overflow-hidden">
               <table className="ui-table ui-grid-dense w-full ui-table-wide">
                 <thead className="ui-sunken">
@@ -613,6 +641,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
                           onChange={(e) => updateLine(idx, 'description', e.target.value)}
                           className="ui-input w-full min-w-0 px-2 py-1"
                         />
+                        {['COST_CENTRE', 'PROFIT_CENTRE'].map((kind) => <DimensionLineAllocation key={kind} kind={kind} title={kind === 'COST_CENTRE' ? 'Cost' : 'Profit'} setting={centreData[kind]?.settings} centres={centreData[kind]?.centres || []} group={(l.dimensions || []).find((group) => group.kind === kind)} amount={Number(computed.lines[idx]?.taxableAmount || 0)} onChange={(next) => setForm((previous) => ({ ...previous, items: previous.items.map((row, i) => i === idx ? { ...row, dimensions: [...(row.dimensions || []).filter((group) => group.kind !== kind), ...(next ? [next] : [])] } : row) }))} />)}
                       </td>
                       <td className="px-3 py-2">
                         <input type="number" min="1" value={l.quantity} onChange={(e) => updateLine(idx, 'quantity', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1 text-right" />

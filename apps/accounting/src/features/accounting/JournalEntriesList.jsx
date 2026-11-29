@@ -1,3 +1,4 @@
+import DocumentActivityAction from '../../components/DocumentActivityAction';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, BookOpen, ClipboardList, MoreVertical, Plus, Receipt, Undo2, Upload } from 'lucide-react';
 
@@ -354,6 +355,7 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
       </div>
       {actionRow ? <Popover anchorRef={actionAnchorRef} onClose={() => setActionRow(null)} minWidth={150} maxWidth={190} autoFocus={false}>
         <div role="menu" aria-label={`Actions for ${actionRow.number}`} className="p-1">
+          <DocumentActivityAction document={actionRow} documentType="journal" currentCompany={currentCompany} />
           {!actionRow.imported ? <button type="button" role="menuitem" className="report-menu-item w-full text-left" onClick={() => { const row = actionRow; setActionRow(null); onEditJournal?.(row); }}>Edit</button> : null}
           <button type="button" role="menuitem" className="report-menu-item w-full text-left text-[rgb(var(--neg))]" onClick={() => { const row = actionRow; setActionRow(null); deleteEntry(row); }}>{actionRow.backendEntryId ? 'Reverse' : 'Delete'}</button>
         </div>

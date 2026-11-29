@@ -31,6 +31,7 @@ export const postJournalToLedger = async ({ chartRows, entry }) => {
       // The server calls a line's note `description`; sent under any other
       // key zod strips it and the note is lost without a word.
       description: l.description || l.narration || undefined,
+      dimensions: l.dimensions,
     });
   }
   if (!lines.length) return {};
@@ -43,6 +44,10 @@ export const postJournalToLedger = async ({ chartRows, entry }) => {
       lines,
       branchId: entry.branchId,
     });
+    if (posted?.approvalRequired) {
+      notify.info('Entry submitted for approval.');
+      return { pendingApprovalDocId: String(posted.docId), number: posted.number, status: 'Pending Approval' };
+    }
     const id = posted?.entry?.id;
     return id ? { backendEntryId: String(id) } : {};
   } catch (e) {

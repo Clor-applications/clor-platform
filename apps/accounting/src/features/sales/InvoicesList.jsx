@@ -1,3 +1,4 @@
+import DocumentActivityAction from '../../components/DocumentActivityAction';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { branchLabel } from '@ui/utils/branchLabel';
 import { consumeSearchSeed } from '@ui/utils/searchSeed';
@@ -715,6 +716,7 @@ export const InvoicesList = ({
         gstRate: Number(l?.gstRate ?? 0),
         hsnSac: l?.hsnSac || '',
         amount: Number(l?.amount ?? 0),
+        dimensions: Array.isArray(l?.dimensions) ? l.dimensions : [],
       }));
     }
 
@@ -1359,6 +1361,7 @@ export const InvoicesList = ({
 
             return (
               <>
+                <DocumentActivityAction document={inv} documentType="invoice" currentCompany={currentCompany}/>
                 <button
                   type="button"
                   onClick={() => {

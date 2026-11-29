@@ -1,4 +1,6 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { listDimensionOptions as listDimensions } from '../../api/dimensions';
+import CentrePicker from '../../components/pickers/CentrePicker';
 import VoucherSeriesSelect from '@ui/components/VoucherSeriesSelect';
 import { BarChart3, Clock3, List, RotateCcw, Settings, ShoppingCart, SlidersHorizontal, X } from 'lucide-react';
 import { notify } from '@ui/components/ui/notify';
@@ -40,6 +42,16 @@ const TENDERS = [
 ];
 const tenderLabel = (key) => TENDERS.find((t) => t.key === String(key || '').toUpperCase())?.label || 'Cash';
 function PosBillingScreen({ db, setDb, currentCompany }) {
+  const [centreData, setCentreData] = useState({});
+  const [selectedCentres, setSelectedCentres] = useState({});
+  useEffect(() => {
+    if (!hasApiSession()) return;
+    let live = true;
+    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind)]))
+      .then((rows) => { if (live) { setCentreData(Object.fromEntries(rows)); setSelectedCentres({}); } })
+      .catch((error) => notify.error(String(error?.message || error)));
+    return () => { live = false; };
+  }, [currentCompany.id]);
   /* The POS series has no number field to hang its gear on — a sale takes its
      number the moment it is rung up — so the gear sits in the header and
      opens the same series panel every numbered form carries. */
@@ -302,6 +314,7 @@ function PosBillingScreen({ db, setDb, currentCompany }) {
           gstTotal: computed.gstTotal,
           total: computed.total,
           items: computed.lines,
+          dimensions: Object.entries(selectedCentres).filter(([, id]) => id).map(([kind, id]) => ({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' })),
         });
       } catch (err) {
         /* The cart and its checkout id both stay: pressing Charge again sends
@@ -634,6 +647,9 @@ function PosBillingScreen({ db, setDb, currentCompany }) {
                 className="ui-input w-full text-sm"
                 placeholder="Customer mobile (optional)"
               />
+              {['COST_CENTRE', 'PROFIT_CENTRE'].map((kind) => centreData[kind]?.settings?.enabled && centreData[kind]?.settings?.headerAllocation ? <div key={kind}><label className="ui-label block mb-1">{kind === 'COST_CENTRE' ? 'Cost Centre' : 'Profit Centre'}</label>
+                <CentrePicker centres={centreData[kind]?.centres || []} value={selectedCentres[kind] || ''} onChange={(id) => setSelectedCentres((previous) => ({ ...previous, [kind]: id }))} ariaLabel={kind === 'COST_CENTRE' ? 'POS cost centre' : 'POS profit centre'} placeholder="Use default / rule" emptyLabel="Use default / rule" />
+              </div> : null)}
               <div className="flex gap-2">
                 {TENDERS.map((t) => (
                   <button

@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { createRequire } from 'node:module';
 
 import { PrismaClient } from '@prisma/client';
 
@@ -210,9 +211,9 @@ async function grantToAppRole(database: string, schemas: string[]) {
 
 const push = (schema: string | null, env: Record<string, string>) =>
   execFileSync(
-    'npx',
+    process.execPath,
     [
-      'prisma',
+      createRequire(import.meta.url).resolve('prisma/build/index.js'),
       'db',
       'push',
       ...(schema ? ['--schema', schema] : []),
@@ -263,6 +264,8 @@ export default async function setup() {
   const asOwner = (url: string) => `${adminUrl(database)}?schema=${schemaOf(url)}`;
 
   push(null, { DATABASE_URL: asOwner(accounting) });
+  await applyPolicies(asOwner(accounting), 'prisma/migrations/20261129190100_books_dimensions_rls');
+  await applyPolicies(asOwner(accounting), 'prisma/migrations/20261129200100_books_pending_approval_rls');
   push('prisma/payroll/schema.prisma', { PAYROLL_DATABASE_URL: asOwner(payroll) });
   push('prisma/people/schema.prisma', { PEOPLE_DATABASE_URL: asOwner(people) });
   push('prisma/platform/schema.prisma', { PLATFORM_DATABASE_URL: asOwner(platform) });

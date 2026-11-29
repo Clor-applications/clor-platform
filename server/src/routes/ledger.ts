@@ -21,6 +21,8 @@ import { PAYROLL_SOURCES } from '../services/integrity/crossStore.js';
 import { getPeriodLockPolicy, normalisePeriodLockPolicy, PERIOD_LOCK_MODULES } from '../services/periodLock.js';
 import { isFeatureEnabled } from '../services/features.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
+import { allocateNumber, ensureDefaultSeries } from '../services/numbering.js';
+import { evaluateApproval, findMatchingRules } from '../services/approvals.js';
 
 export const ledgerRouter = Router();
 ledgerRouter.use(requireAuth, requireTenantContext);
@@ -42,6 +44,7 @@ const manualEntrySchema = z.object({
         partyType: z.enum(['CUSTOMER', 'VENDOR']).optional().nullable(),
         partyId: z.string().optional().nullable(),
         description: z.string().max(300).optional().nullable(),
+        dimensions: z.array(z.object({ kind: z.enum(['COST_CENTRE', 'PROFIT_CENTRE']), mode: z.enum(['percentage', 'amount']), allocations: z.array(z.object({ dimensionId: z.string().min(1), percentage: z.number().optional(), amount: z.number().optional() })).min(1) })).max(2).optional(),
       })
     )
     .min(2),
@@ -350,6 +353,34 @@ ledgerRouter.get('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permis
 ledgerRouter.post('/orgs/:orgId/ledger/entries', requirePermission(MODULE, PermissionAction.CREATE, SUB), async (req, res) => {
   if (!requireOrgMatch(req, res)) return;
   const body = manualEntrySchema.parse(req.body);
+  const { accountId, orgId, branchId } = req.tenant!;
+  const userId = req.auth!.userId;
+  const debit = body.lines.reduce((sum, line) => sum + Math.round(Number(line.debit || 0) * 100), 0);
+  const credit = body.lines.reduce((sum, line) => sum + Math.round(Number(line.credit || 0) * 100), 0);
+  if (debit <= 0 || debit !== credit || body.lines.some(line => Number(line.debit || 0) < 0 || Number(line.credit || 0) < 0 || (Number(line.debit || 0) > 0) === (Number(line.credit || 0) > 0))) {
+    return res.status(400).json({ error: 'Journal entry does not balance. Enter non-zero debit and credit lines.' });
+  }
+  const amount = debit / 100;
+  if (await isFeatureEnabled(accountId, orgId, 'approvals') && (await findMatchingRules({ accountId, orgId, branchId, docType: 'JOURNAL', amount })).length) {
+    const ids = body.lines.flatMap(line => line.ledgerAccountId ? [line.ledgerAccountId] : []);
+    const accounts = await prisma.ledgerAccount.count({ where: { accountId, orgId, id: { in: [...new Set(ids)] }, isActive: true, OR: [{ branchId: null }, { branchId }] } });
+    if (accounts !== new Set(ids).size) return res.status(400).json({ error: 'Choose active ledgers from this company and branch.' });
+    await ensureDefaultSeries({ accountId, orgId, branchId, docType: 'JOURNAL', userId });
+    const pending = await prisma.$transaction(async tx => {
+      const assigned = await allocateNumber(tx, { accountId, orgId, branchId, docType: 'JOURNAL', userId, date: body.date });
+      return tx.pendingApprovalDoc.create({ data: { accountId, orgId, branchId, docType: 'JOURNAL', dataJson: JSON.stringify({ ...body, entryNo: assigned.number }), createdByUserId: userId } });
+    });
+    try {
+      const outcome = await evaluateApproval({ accountId, orgId, branchId, userId, docType: 'JOURNAL', docId: pending.id, amount });
+      if (outcome.required) return res.status(202).json({ approvalRequired: true, docId: pending.id, number: JSON.parse(pending.dataJson).entryNo, ruleName: outcome.ruleName });
+      const entry = await postEntry({ accountId, orgId, branchId, userId, ...body, entryNo: JSON.parse(pending.dataJson).entryNo, sourceDocType: 'JOURNAL', sourceDocId: pending.id, lines: body.lines as any });
+      await prisma.pendingApprovalDoc.update({ where: { id: pending.id }, data: { status: 'POSTED' } });
+      return res.status(201).json({ entry });
+    } catch (error) {
+      await prisma.pendingApprovalDoc.update({ where: { id: pending.id }, data: { status: 'CANCELLED' } });
+      throw error;
+    }
+  }
   const entry = await postEntry({
     accountId: req.tenant!.accountId,
     orgId: req.tenant!.orgId,

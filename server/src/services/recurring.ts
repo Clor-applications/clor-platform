@@ -136,6 +136,7 @@ async function raisePeriod(schedule: Schedule, template: any, periodDate: string
           paidAmount: 0,
           status: 'Draft',
           itemsJson: JSON.stringify(items),
+          extrasJson: JSON.stringify({ dimensions: Array.isArray(template.dimensions) ? template.dimensions : [] }),
           createdByUserId: schedule.createdByUserId,
         },
         select: { id: true },

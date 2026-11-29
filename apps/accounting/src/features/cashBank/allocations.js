@@ -138,6 +138,7 @@ export const allocationJournalLines = (txn, rows) => {
       accountId: String(a.ledgerId),
       debit: out ? r2(Math.abs(Number(a.amount))) : 0,
       credit: out ? 0 : r2(Math.abs(Number(a.amount))),
+      ...(Array.isArray(a.dimensions) && a.dimensions.length ? { dimensions: a.dimensions } : {}),
     }));
   return [bankLeg, ...splitLegs];
 };

@@ -1,4 +1,8 @@
 import InventoryModule from './features/inventory/InventoryModule';
+import './books.css';
+import CostProfitCentres from './features/accounting/CostProfitCentres';
+import CostCentreReports from './features/accounting/CostCentreReports';
+import DimensionReport from './features/accounting/DimensionReport';
 import StockAdjustments from './features/inventory/StockAdjustments';
 import { notify, confirmDialog } from '@ui/components/ui/notify';
 import { useServerDocSync } from '@ui/hooks/useServerDocSync';
@@ -190,7 +194,6 @@ const SalesBySalesman = lazy(() => import('./features/reports/SalesBySalesman'))
 const FixedAssets = lazy(() => import('./features/accounting/FixedAssets'));
 const YearEndClose = lazy(() => import('./features/accounting/YearEndClose'));
 const PeriodLockSettings = lazy(() => import('./features/settings/PeriodLockSettings'));
-const CostCenters = lazy(() => import('./features/accounting/CostCenters'));
 const SharedInvoice = lazy(() => import('./features/sales/SharedInvoice'));
 const BankReconciliation = lazy(() => import('./features/cashBank/BankReconciliation'));
 const BankCashAccounts = lazy(() => import('./features/cashBank/BankCashAccounts'));
@@ -1163,6 +1166,18 @@ const AppShell = () => {
     });
     return scoped;
   }, [dbForAccess, branchesForUser, warehousesForUser, currentCompany?.id, displayedFinancialYear, financialYearCollections, financialYearForDate]);
+
+  const profitLossDbForUser = useMemo(() => {
+    const report = { ...dbForUser };
+    for (const collection of ['invoices', 'bills', 'expenses', 'creditNotes', 'debitNotes', 'journalEntries', 'stockAdjustments', 'stockTransfers']) {
+      report[collection] = (db[collection] || []).filter(row => {
+        if (Number(row.companyId) !== Number(currentCompany?.id)) return false;
+        if (!hasBranchRestriction) return true;
+        return allowedBranchIdSet.has(String(row.branchId || ''));
+      });
+    }
+    return report;
+  }, [db, dbForUser, currentCompany?.id, hasBranchRestriction, allowedBranchIdSet]);
 
   // Inventory has its own branch, warehouse and period filters. Give it the
   // full company movement history; the location selector limits movements to
@@ -3450,7 +3465,7 @@ const AppShell = () => {
       case 'trialBalance':
         return <TrialBalanceReport db={dbForUser} currentCompany={currentCompany} onOpenLedger={openLedger} />;
       case 'profitLoss':
-        return <ProfitLossReport db={dbForUser} currentCompany={currentCompany} onBack={() => setActive('reports')} onLoadSamples={() => {
+        return <ProfitLossReport db={profitLossDbForUser} currentCompany={currentCompany} branches={branchesForUser} onBack={() => setActive('reports')} onLoadSamples={() => {
           const result = addSampleScenario(db, currentCompany, new Date(), { branchId: activeBranchId, warehouseId: activeWarehouseId });
           if (!result.added) { notify.info('The sample entries are already loaded in this company book.'); return; }
           setDb(result.db);
@@ -3705,7 +3720,13 @@ const AppShell = () => {
       case 'periodLock':
         return <PeriodLockSettings db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
       case 'costCenters':
-        return <CostCenters db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
+        return <CostProfitCentres currentCompany={currentCompany} can={can} />;
+      case 'dimensionReport':
+        return <DimensionReport currentCompany={currentCompany} canExport={can('REPORTS::Centre Analysis::EXPORT')} />;
+      case 'centreSummary':
+        return <CostCentreReports mode="summary" db={dbForUser} currentCompany={currentCompany} canExport={can('REPORTS::Centre Analysis::EXPORT')} />;
+      case 'centrePnl':
+        return <CostCentreReports mode="pnl" db={dbForUser} currentCompany={currentCompany} canExport={can('REPORTS::Centre Analysis::EXPORT')} />;
       case 'priceLists':
         return <PriceLists db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
       case 'discountRules':
@@ -4460,7 +4481,7 @@ const AppShell = () => {
           */}
           {/* One bar rather than an onBack prop threaded into four components
               that do not otherwise need one. */}
-          {returnTo && returnTo.to === active ? (
+          {returnTo && returnTo.to === active && !(active === 'receipts' && receiptEditor.open) ? (
             <div className="mb-3">
               {/* Named after where it actually goes. It always said "Back to
                   Home" whatever screen sent you here, so the one control that

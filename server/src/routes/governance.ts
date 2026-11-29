@@ -1,3 +1,6 @@
+import { postInvoice } from './invoices.js';
+import { companyUserNames } from '../services/companyDirectory.js';
+import { postEntry, type PostingRequest } from '../services/ledger.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
@@ -24,8 +27,6 @@ import { PermissionAction } from '../constants/enums.js';
 import { permKey } from '../constants/permissionCatalog.js';
 import { ApprovalError, decide, notifyDecision, reopen } from '../services/approvals.js';
 import { isAppEntitled } from '../services/subscriptions.js';
-import { ensureLedgerSetup, invoicePostingLines, otherChargesFromExtras, postEntry } from '../services/ledger.js';
-import { toBase } from '../services/fx.js';
 import { entityExists } from '../services/integrity/crossStore.js';
 import { postApprovedPurchaseDoc } from './purchaseDocs.js';
 import { assertPeriodUnlocked, periodLockModuleForSource } from '../services/periodLock.js';
@@ -510,7 +511,7 @@ governanceRouter.get('/orgs/:orgId/approvals', async (req, res) => {
   const invoices = invoiceIds.length
     ? await prisma.invoice.findMany({
         where: { accountId, orgId, id: { in: invoiceIds } },
-        select: { id: true, number: true, customerName: true, date: true, status: true },
+        select: { id: true, number: true, customerName: true, date: true, status: true, itemsJson: true, extrasJson: true },
       })
     : [];
   const invoicesById = new Map(invoices.map((i) => [i.id, i]));
@@ -520,14 +521,25 @@ governanceRouter.get('/orgs/:orgId/approvals', async (req, res) => {
     if (!ids.length) continue;
     const rows: Array<{ id: string; number: string; partyName: string; date: string; status: string }> = await purchaseSideTable(kind).findMany({
       where: { accountId, orgId, id: { in: ids } },
-      select: { id: true, number: true, partyName: true, date: true, status: true },
+      select: { id: true, number: true, partyName: true, date: true, status: true, itemsJson: true },
     });
     for (const row of rows) otherDocuments.set(`${kind}:${row.id}`, row);
   }
 
+  const journals = await prisma.pendingApprovalDoc.findMany({ where: { accountId, orgId, branchId: { in: req.tenant!.allowedBranchIds }, id: { in: requests.filter(r => r.docType === 'JOURNAL').map(r => r.docId) } } });
+  for (const journal of journals) {
+    const payload = JSON.parse(journal.dataJson);
+    const accounts = await prisma.ledgerAccount.findMany({ where: { accountId, orgId, id: { in: (payload.lines || []).map((line: any) => line.ledgerAccountId).filter(Boolean) } }, select: { id: true, name: true } });
+    const names = new Map(accounts.map(row => [row.id, row.name]));
+    otherDocuments.set(`JOURNAL:${journal.id}`, { number: payload.entryNo, date: payload.date, narration: payload.narration, status: journal.status,
+      lines: (payload.lines || []).map((line: any) => ({ ...line, accountName: names.get(line.ledgerAccountId) || line.accountName })) });
+  }
+  const requesters = await companyUserNames({ accountId, orgId }, [...new Set(requests.map(r => r.requestedByUserId))]);
+  const requesterNames = new Map(requesters.map(user => [user.id, user.fullName]));
   res.json({
     requests: requests.map((r) => ({
       ...r,
+      requestedByName: requesterNames.get(r.requestedByUserId) || '—',
       amount: Number(r.amount),
       document: r.docType === 'INVOICE' ? invoicesById.get(r.docId) || null : otherDocuments.get(`${r.docType}:${r.docId}`) || null,
     })),
@@ -548,6 +560,17 @@ async function releaseApprovedDocument(opts: {
   docType: string;
   docId: string;
 }) {
+  if (opts.docType === 'JOURNAL') {
+    const pending = await prisma.pendingApprovalDoc.findFirst({ where: { id: opts.docId, accountId: opts.accountId, orgId: opts.orgId, branchId: opts.branchId, docType: 'JOURNAL' } });
+    if (!pending) throw new ApprovalError('Approval document not found', 404);
+    if (pending.status === 'CANCELLED') throw new ApprovalError('This journal is cancelled', 409);
+    const existing = await prisma.journalEntry.findFirst({ where: { accountId: opts.accountId, orgId: opts.orgId, sourceDocType: 'JOURNAL', sourceDocId: pending.id } });
+    if (existing) return true;
+    const payload = JSON.parse(pending.dataJson) as PostingRequest;
+    await postEntry({ ...payload, accountId: opts.accountId, orgId: opts.orgId, branchId: opts.branchId, userId: opts.userId, sourceDocType: 'JOURNAL', sourceDocId: pending.id });
+    await prisma.pendingApprovalDoc.update({ where: { id: pending.id }, data: { status: 'POSTED' } });
+    return true;
+  }
   if (opts.docType === 'INVOICE') {
     const existing = await prisma.journalEntry.findFirst({
       where: { accountId: opts.accountId, orgId: opts.orgId, sourceDocType: opts.docType, sourceDocId: opts.docId, status: 'POSTED', reversesId: null },
@@ -559,31 +582,7 @@ async function releaseApprovedDocument(opts: {
     if (!inv) throw new ApprovalError('Approval document not found', 404);
     if (inv.status !== 'Pending Approval') return Boolean(existing);
     if (!existing) {
-      await ensureLedgerSetup(opts.accountId, opts.orgId, opts.userId);
-      // Held invoices keep the rate typed on them; the ledger is in base currency.
-      const fxRate = Number(inv.exchangeRate) || 1;
-      await postEntry({
-        accountId: opts.accountId,
-        orgId: opts.orgId,
-        branchId: inv.branchId,
-        userId: opts.userId,
-        date: String(inv.date),
-        journalCode: 'SAL',
-        narration: `Invoice ${inv.number} (approved)` + (fxRate === 1 ? '' : ` (${inv.currency} at ${fxRate})`),
-        sourceDocType: 'INVOICE',
-        sourceDocId: inv.id,
-        lines: invoicePostingLines({
-          customerId: inv.customerId,
-          customerName: inv.customerName,
-          subtotal: toBase(Number(inv.subtotal), fxRate),
-          cgstTotal: toBase(Number(inv.cgstTotal), fxRate),
-          sgstTotal: toBase(Number(inv.sgstTotal), fxRate),
-          igstTotal: toBase(Number(inv.igstTotal), fxRate),
-          total: toBase(Number(inv.total), fxRate),
-          otherChargesTotal: toBase(otherChargesFromExtras(inv.extrasJson), fxRate),
-          reverseCharge: Boolean(inv.reverseCharge),
-        }),
-      });
+      await postInvoice(inv, opts.userId);
     }
     await prisma.invoice.update({ where: { id: inv.id }, data: { status: 'Unpaid' } });
     return true;
@@ -599,6 +598,10 @@ async function releaseApprovedDocument(opts: {
 async function approvalDocumentDate(accountId: string, orgId: string, docType: string, docId: string): Promise<string | undefined> {
   const where = { id: docId, accountId, orgId };
   if (docType === 'INVOICE') return (await prisma.invoice.findFirst({ where, select: { date: true } }))?.date;
+  if (docType === 'JOURNAL') {
+    const pending = await prisma.pendingApprovalDoc.findFirst({ where });
+    return pending ? JSON.parse(pending.dataJson).date : undefined;
+  }
   if (isPurchaseSide(docType)) return (await purchaseSideTable(docType).findFirst({ where, select: { date: true } }))?.date;
   return undefined;
 }
@@ -675,6 +678,9 @@ governanceRouter.post('/orgs/:orgId/approvals/:requestId/decide', async (req, re
 
     if (!body.approve && decided.docType === 'INVOICE') {
       await prisma.invoice.updateMany({ where: { id: decided.docId, accountId: req.tenant!.accountId, orgId: req.tenant!.orgId }, data: { status: 'Rejected' } });
+    }
+    if (!body.approve && decided.docType === 'JOURNAL') {
+      await prisma.pendingApprovalDoc.updateMany({ where: { id: decided.docId, accountId: req.tenant!.accountId, orgId: req.tenant!.orgId }, data: { status: 'CANCELLED' } });
     }
     if (!body.approve && isPurchaseSide(decided.docType)) {
       await purchaseSideTable(decided.docType).updateMany({ where: { id: decided.docId, accountId: req.tenant!.accountId, orgId: req.tenant!.orgId }, data: { status: 'Rejected' } });

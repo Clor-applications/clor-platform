@@ -1,8 +1,11 @@
 import { createHash } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../utils/prisma.js';
+import { dimensionSettingsFor } from './dimensionSettings.js';
 import type { DbClient } from '../utils/dbClient.js';
 import { assertPeriodUnlocked, periodLockModuleForSource } from './periodLock.js';
+import { resolveDimensionAllocations, DimensionAllocationError, type DimensionAllocationInput } from './dimensionAllocation.js';
+import { selectDimensionRule } from './dimensionRules.js';
 
 // ---------------------------------------------------------------------------
 // Double-entry posting.
@@ -46,6 +49,13 @@ export type ControlKind =
   | 'BANK_CHARGES';
 
 export type PostingLine = {
+  dimensions?: Array<{
+    kind: 'COST_CENTRE' | 'PROFIT_CENTRE';
+    mode: 'percentage' | 'amount';
+    allocations: DimensionAllocationInput[];
+    source?: 'MANUAL' | 'HEADER' | 'RULE' | 'INHERITED' | 'REVERSAL';
+    sourceLineKey?: string;
+  }>;
   controlKind?: ControlKind;
   ledgerAccountId?: string;
   debit?: number;
@@ -54,6 +64,8 @@ export type PostingLine = {
   partyId?: string | null;
   itemId?: string | null;
   warehouseId?: string | null;
+  salespersonId?: string | null;
+  itemCategoryId?: string | null;
   taxCode?: string | null;
   hsnSac?: string | null;
   description?: string | null;
@@ -72,6 +84,7 @@ export type PostingRequest = {
   sourceDocId?: string | null;
   /** On a contra posted by reverseEntry: the entry it reverses. */
   reversesId?: string | null;
+  pos?: boolean;
   lines: PostingLine[];
 };
 
@@ -321,14 +334,14 @@ function canonicalPayload(entry: {
   entryNo: string;
   date: string;
   branchId: string;
-  lines: Array<{ ledgerAccountId: string; debit: number; credit: number }>;
+  lines: Array<{ ledgerAccountId: string; debit: number; credit: number; allocations?: Array<{ kind: string; dimensionId: string; amount: number }> }>;
 }) {
   return JSON.stringify({
     entryNo: entry.entryNo,
     date: entry.date,
     branchId: entry.branchId,
     lines: entry.lines
-      .map((l) => `${l.ledgerAccountId}:${l.debit}:${l.credit}`)
+      .map((l) => `${l.ledgerAccountId}:${l.debit}:${l.credit}${l.allocations?.length ? ':' + l.allocations.map((a) => `${a.kind}:${a.dimensionId}:${a.amount}`).sort().join('|') : ''}`)
       .sort(),
   });
 }
@@ -422,7 +435,12 @@ export async function postEntry(req: PostingRequest, tx?: DbClient) {
       (await tx.journal.findFirst({ where: { orgId, branchId: null, code: req.journalCode } }));
     if (!journal) throw new PostingError(`Unknown journal ${req.journalCode}`, 500);
 
-    const resolved: Array<PostingLine & { ledgerAccountId: string }> = [];
+    const dimensionSettings = (await dimensionSettingsFor(tx, accountId, orgId)).filter(row => row.enabled);
+    const settingByKind = new Map(dimensionSettings.map((row) => [row.kind, row]));
+    const dimensionRules = dimensionSettings.some((row) => row.automaticRules)
+      ? await tx.dimensionRule.findMany({ where: { accountId, orgId, isActive: true } }) : [];
+
+    const resolved: Array<PostingLine & { ledgerAccountId: string; resolvedAllocations: Array<{ kind: string; dimensionId: string; amount: number; source: string; sourceLineKey: string | null }> }> = [];
     for (const l of req.lines) {
       let ledgerAccountId = l.ledgerAccountId;
       if (!ledgerAccountId) {
@@ -435,7 +453,51 @@ export async function postEntry(req: PostingRequest, tx?: DbClient) {
         });
         if (!owned) throw new PostingError('Ledger account does not belong to this org', 403);
       }
-      resolved.push({ ...l, ledgerAccountId });
+      const account = await tx.ledgerAccount.findUnique({ where: { id: ledgerAccountId }, select: { accountType: true } });
+      const eligible = account?.accountType === 'INCOME' || account?.accountType === 'EXPENSE';
+      const chosenGroups = [...(l.dimensions ?? [])];
+      if (eligible) {
+        for (const setting of dimensionSettings) {
+          if (setting.kind !== (account.accountType === 'INCOME' ? 'PROFIT_CENTRE' : 'COST_CENTRE')) continue;
+          if (chosenGroups.some((group) => group.kind === setting.kind)) continue;
+          const customerId = l.partyType === 'CUSTOMER' ? l.partyId : null;
+          const vendorId = l.partyType === 'VENDOR' ? l.partyId : null;
+          const match = setting.automaticRules ? selectDimensionRule(dimensionRules.filter((rule) => rule.kind === setting.kind), { date, branchId, warehouseId: l.warehouseId, customerId, vendorId, salespersonId: l.salespersonId, itemId: l.itemId, itemCategoryId: l.itemCategoryId, transactionType: req.sourceDocType, pos: req.pos === true || req.sourceDocType === 'POS' }) : null;
+          if (match) chosenGroups.push({ kind: setting.kind as 'COST_CENTRE' | 'PROFIT_CENTRE', mode: match.group.mode, allocations: match.group.allocations, source: 'RULE' });
+          else if (setting.defaultDimensionId && setting.headerAllocation) chosenGroups.push({ kind: setting.kind as 'COST_CENTRE' | 'PROFIT_CENTRE', mode: 'percentage', allocations: [{ dimensionId: setting.defaultDimensionId, percentage: 100 }], source: 'HEADER' });
+          else if (setting.mandatory) throw new PostingError(`${setting.kind} allocation is required for ${account.accountType.toLowerCase()} lines`);
+        }
+      }
+      const resolvedAllocations: Array<{ kind: string; dimensionId: string; amount: number; source: string; sourceLineKey: string | null }> = [];
+      if (!eligible && chosenGroups.length) throw new PostingError('Centre allocations apply only to income and expense ledgers');
+      const seenKinds = new Set<string>();
+      for (const group of chosenGroups) {
+        if (!['COST_CENTRE', 'PROFIT_CENTRE'].includes(group.kind) || seenKinds.has(group.kind)) throw new PostingError('Each dimension type may appear only once per journal line');
+        seenKinds.add(group.kind);
+        const reversal = group.source === 'REVERSAL';
+        const historical = reversal || group.source === 'INHERITED';
+        const setting = settingByKind.get(group.kind);
+        if (!historical && !setting?.enabled) throw new PostingError(`${group.kind} is not enabled for this company`);
+        if (!historical && !setting?.multipleAllocations && group.allocations.length > 1) throw new PostingError('Multiple allocations are not enabled');
+        if (!historical && group.source === 'HEADER' && !setting?.headerAllocation) throw new PostingError('Header allocations are not enabled');
+        if (!historical && (group.source === 'MANUAL' || !group.source) && !setting?.lineAllocation) throw new PostingError('Line allocations are not enabled');
+        let amounts;
+        try {
+          amounts = resolveDimensionAllocations(fromPaise(Math.max(toPaise(l.debit), toPaise(l.credit))), group.mode, group.allocations);
+        } catch (error) {
+          if (error instanceof DimensionAllocationError) throw new PostingError(error.message);
+          throw error;
+        }
+        const centres = await tx.accountingDimension.findMany({ where: { id: { in: amounts.map((a) => a.dimensionId) }, accountId, orgId, kind: group.kind } });
+        for (const allocation of amounts) {
+          const centre = centres.find((row) => row.id === allocation.dimensionId);
+          if (!centre || (!historical && !centre.isActive)) throw new PostingError('Choose an active centre in this company and dimension type');
+          const centreBranchIds = centre.branchIdsJson ? JSON.parse(centre.branchIdsJson) as string[] : centre.branchId ? [centre.branchId] : null;
+          if (!historical && centreBranchIds && !centreBranchIds.includes(branchId)) throw new PostingError('Centre is assigned to another branch');
+          resolvedAllocations.push({ kind: group.kind, dimensionId: centre.id, amount: allocation.amount, source: group.source ?? 'MANUAL', sourceLineKey: group.sourceLineKey ?? null });
+        }
+      }
+      resolved.push({ ...l, ledgerAccountId, resolvedAllocations });
     }
 
     const entryNo = req.entryNo ?? await nextEntryNo(tx, orgId, branchId, journal.code);
@@ -458,6 +520,7 @@ export async function postEntry(req: PostingRequest, tx?: DbClient) {
         ledgerAccountId: l.ledgerAccountId,
         debit: toPaise(l.debit),
         credit: toPaise(l.credit),
+        allocations: l.resolvedAllocations.map((a) => ({ kind: a.kind, dimensionId: a.dimensionId, amount: toPaise(a.amount) })),
       })),
     });
     const hash = createHash('sha256').update(`${prevHash ?? ''}${payload}`).digest('hex');
@@ -496,6 +559,7 @@ export async function postEntry(req: PostingRequest, tx?: DbClient) {
             taxCode: l.taxCode ?? null,
             hsnSac: l.hsnSac ?? null,
             description: l.description ?? null,
+            dimensionAllocations: { create: l.resolvedAllocations.map((a) => ({ accountId, orgId, dimensionId: a.dimensionId, amount: new Prisma.Decimal(a.amount.toFixed(2)), source: a.source, sourceLineKey: a.sourceLineKey })) },
           })),
         },
       },
@@ -543,7 +607,7 @@ export async function reverseEntry(opts: {
     await t.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`ledger:${opts.orgId}:${located.branchId ?? ''}`}, 0))`;
     await t.$queryRaw`SELECT "id" FROM "JournalEntry" WHERE "id" = ${opts.entryId} FOR UPDATE`;
 
-    const original = await t.journalEntry.findFirst({ where, include: { lines: true, journal: true } });
+    const original = await t.journalEntry.findFirst({ where, include: { lines: { include: { dimensionAllocations: { include: { dimension: true } } } }, journal: true } });
     if (!original) throw new PostingError('Journal entry not found', 404);
 
     /* Already reversed: the contra that did it, not a second one. Found by
@@ -578,6 +642,7 @@ export async function reverseEntry(opts: {
         itemId: l.itemId,
         warehouseId: l.warehouseId,
         description: `Reversal: ${l.description ?? ''}`.trim(),
+        dimensions: (['COST_CENTRE', 'PROFIT_CENTRE'] as const).flatMap((kind) => { const allocations = l.dimensionAllocations.filter((a) => a.dimension.kind === kind); return allocations.length ? [{ kind, mode: 'amount' as const, allocations: allocations.map((a) => ({ dimensionId: a.dimensionId, amount: Number(a.amount) })), source: 'REVERSAL' as const }] : []; }),
       })),
     }, t);
 
@@ -617,6 +682,10 @@ export function invoicePostingLines(invoice: {
   otherChargesTotal?: number | null;
   /** Reverse charge: the buyer pays the GST to the government, so none of it is the seller's output tax or receivable. */
   reverseCharge?: boolean | null;
+  warehouseId?: string | null;
+  salespersonId?: string | null;
+  dimensions?: PostingLine['dimensions'];
+  items?: Array<{ itemId?: string | null; description?: string | null; taxableAmount?: number | null; amount?: number | null; quantity?: number | null; rate?: number | null; dimensions?: PostingLine['dimensions'] }>;
 }): PostingLine[] {
   const subtotal = Number(invoice.subtotal ?? 0);
   const rcm = Boolean(invoice.reverseCharge);
@@ -643,8 +712,25 @@ export function invoicePostingLines(invoice: {
     },
   ];
 
-  if (subtotal) lines.push({ controlKind: 'SALES', credit: subtotal, description: 'Sales' });
-  if (charges) lines.push({ controlKind: 'SALES', credit: charges, description: 'Other charges (freight, packing and the like)' });
+  const items = invoice.items || [];
+  const lineAmounts = items.map((item) => Number(item.taxableAmount ?? item.amount ?? (Number(item.quantity || 0) * Number(item.rate || 0))));
+  const itemTotalPaise = lineAmounts.reduce((sum, amount) => sum + toPaise(amount), 0);
+  if (items.some((item) => item.dimensions?.length) && (lineAmounts.some((amount) => !Number.isFinite(amount) || amount < 0) || itemTotalPaise > toPaise(subtotal))) {
+    throw new PostingError('Invoice item allocations cannot be posted because item amounts exceed the invoice subtotal');
+  }
+  if (subtotal && items.length && lineAmounts.every((amount) => Number.isFinite(amount) && amount >= 0) && itemTotalPaise <= toPaise(subtotal)) {
+    items.forEach((item, index) => {
+      const credit = fromPaise(toPaise(lineAmounts[index]));
+      if (!credit) return;
+      lines.push({ controlKind: 'SALES', credit, itemId: item.itemId || null, warehouseId: invoice.warehouseId || null, salespersonId: invoice.salespersonId || null, partyType: 'CUSTOMER', partyId: invoice.customerId || null, description: item.description || 'Sales', dimensions: item.dimensions?.length ? item.dimensions : invoice.dimensions });
+    });
+    const remainder = fromPaise(toPaise(subtotal) - itemTotalPaise);
+    if (remainder) lines.push({ controlKind: 'SALES', credit: remainder, partyType: 'CUSTOMER', partyId: invoice.customerId || null, description: 'Other charges / invoice adjustment', dimensions: invoice.dimensions });
+  } else if (subtotal) {
+    // An inconsistent or legacy item subtotal must never invent per-item profit.
+    lines.push({ controlKind: 'SALES', credit: subtotal, partyType: 'CUSTOMER', partyId: invoice.customerId || null, description: 'Sales', dimensions: invoice.dimensions });
+  }
+  if (charges) lines.push({ controlKind: 'SALES', credit: charges, description: 'Other charges (freight, packing and the like)', dimensions: invoice.dimensions });
   if (cgst) lines.push({ controlKind: 'CGST_OUT', credit: cgst, taxCode: 'CGST', description: 'Output CGST' });
   if (sgst) lines.push({ controlKind: 'SGST_OUT', credit: sgst, taxCode: 'SGST', description: 'Output SGST' });
   if (igst) lines.push({ controlKind: 'IGST_OUT', credit: igst, taxCode: 'IGST', description: 'Output IGST' });
@@ -655,6 +741,37 @@ export function invoicePostingLines(invoice: {
   return lines;
 }
 
+type ClassifiedDocument = {
+  dimensions?: PostingLine['dimensions'];
+  partyId?: string | null;
+  warehouseId?: string | null;
+  items?: Array<{ itemId?: string | null; description?: string | null; taxableAmount?: number | null; amount?: number | null; quantity?: number | null; rate?: number | null; dimensions?: PostingLine['dimensions'] }>;
+};
+
+function classifiedSubtotalLines(controlKind: ControlKind, side: 'debit' | 'credit', subtotal: number, label: string, doc: ClassifiedDocument): PostingLine[] {
+  const partyType: 'CUSTOMER' | 'VENDOR' = controlKind === 'SALES' ? 'CUSTOMER' : 'VENDOR';
+  const party = { partyType, partyId: doc.partyId || null };
+  if (!subtotal) return [];
+  const items = doc.items || [];
+  const amounts = items.map((item) => Number(item.taxableAmount ?? item.amount ?? (Number(item.quantity || 0) * Number(item.rate || 0))));
+  const totalPaise = amounts.reduce((sum, amount) => sum + toPaise(amount), 0);
+  if (items.some((item) => item.dimensions?.length) && (amounts.some((amount) => !Number.isFinite(amount) || amount < 0) || totalPaise > toPaise(subtotal))) {
+    throw new PostingError('Item allocations cannot be posted because item amounts exceed the document subtotal');
+  }
+  if (!items.length || amounts.some((amount) => !Number.isFinite(amount) || amount < 0) || totalPaise > toPaise(subtotal)) {
+    return [{ controlKind, [side]: subtotal, ...party, warehouseId: doc.warehouseId || null, description: label, dimensions: doc.dimensions }];
+  }
+  const lines = items.flatMap((item, index): PostingLine[] => {
+    const amount = fromPaise(toPaise(amounts[index]));
+    if (!amount) return [];
+    const dimensions = (item.dimensions?.length ? item.dimensions : doc.dimensions)?.map((group) => ({ ...group, sourceLineKey: group.sourceLineKey ?? String(index) }));
+    return [{ controlKind, [side]: amount, ...party, itemId: item.itemId || null, warehouseId: doc.warehouseId || null, description: item.description || label, dimensions }];
+  });
+  const remainder = fromPaise(toPaise(subtotal) - totalPaise);
+  if (remainder) lines.push({ controlKind, [side]: remainder, ...party, warehouseId: doc.warehouseId || null, description: `${label} adjustment`, dimensions: doc.dimensions });
+  return lines;
+}
+
 /**
  * Posting lines for a purchase bill — the mirror of an invoice.
  *
@@ -662,7 +779,7 @@ export function invoicePostingLines(invoice: {
  * owes money and has acquired cost, where a sale earns revenue and creates a
  * receivable.
  */
-export function billPostingLines(bill: {
+export function billPostingLines(bill: ClassifiedDocument & {
   partyId?: string | null;
   partyName?: string | null;
   subtotal?: number | null;
@@ -684,7 +801,7 @@ export function billPostingLines(bill: {
   const tds = Math.min(Math.max(0, Number(bill.tdsAmount ?? 0)), total);
 
   const lines: PostingLine[] = [];
-  if (subtotal) lines.push({ controlKind: 'PURCHASES', debit: subtotal, description: 'Purchases' });
+  lines.push(...classifiedSubtotalLines('PURCHASES', 'debit', subtotal, 'Purchases', bill));
   if (cgst) lines.push({ controlKind: 'CGST_IN', debit: cgst, taxCode: 'CGST', description: 'Input CGST' });
   if (sgst) lines.push({ controlKind: 'SGST_IN', debit: sgst, taxCode: 'SGST', description: 'Input SGST' });
   if (igst) lines.push({ controlKind: 'IGST_IN', debit: igst, taxCode: 'IGST', description: 'Input IGST' });
@@ -719,7 +836,7 @@ export function billPostingLines(bill: {
  * an unpaid expense is owed to a party exactly like an unpaid bill, and
  * settlement flows through the same payments machinery.
  */
-export function expensePostingLines(expense: {
+export function expensePostingLines(expense: ClassifiedDocument & {
   partyId?: string | null;
   partyName?: string | null;
   subtotal?: number | null;
@@ -739,7 +856,7 @@ export function expensePostingLines(expense: {
   const tds = Math.min(Math.max(0, Number(expense.tdsAmount ?? 0)), total);
 
   const lines: PostingLine[] = [];
-  if (subtotal) lines.push({ controlKind: 'EXPENSES', debit: subtotal, description: 'Expense' });
+  lines.push(...classifiedSubtotalLines('EXPENSES', 'debit', subtotal, 'Expense', expense));
   if (cgst) lines.push({ controlKind: 'CGST_IN', debit: cgst, taxCode: 'CGST', description: 'Input CGST' });
   if (sgst) lines.push({ controlKind: 'SGST_IN', debit: sgst, taxCode: 'SGST', description: 'Input SGST' });
   if (igst) lines.push({ controlKind: 'IGST_IN', debit: igst, taxCode: 'IGST', description: 'Input IGST' });
@@ -771,7 +888,7 @@ export function expensePostingLines(expense: {
  * and the customer's balance is reduced. Posted as its own entry rather than by
  * editing the original, so both documents remain in the audit trail.
  */
-export function creditNotePostingLines(note: {
+export function creditNotePostingLines(note: ClassifiedDocument & {
   partyId?: string | null;
   partyName?: string | null;
   subtotal?: number | null;
@@ -789,7 +906,7 @@ export function creditNotePostingLines(note: {
   const rounding = Math.round((total - computed) * 100) / 100;
 
   const lines: PostingLine[] = [];
-  if (subtotal) lines.push({ controlKind: 'SALES', debit: subtotal, description: 'Sales return' });
+  lines.push(...classifiedSubtotalLines('SALES', 'debit', subtotal, 'Sales return', note));
   if (cgst) lines.push({ controlKind: 'CGST_OUT', debit: cgst, taxCode: 'CGST', description: 'Output CGST reversed' });
   if (sgst) lines.push({ controlKind: 'SGST_OUT', debit: sgst, taxCode: 'SGST', description: 'Output SGST reversed' });
   if (igst) lines.push({ controlKind: 'IGST_OUT', debit: igst, taxCode: 'IGST', description: 'Output IGST reversed' });
@@ -809,7 +926,7 @@ export function creditNotePostingLines(note: {
 }
 
 /** Posting lines for a debit note — a purchase return, the mirror of the above. */
-export function debitNotePostingLines(note: {
+export function debitNotePostingLines(note: ClassifiedDocument & {
   partyId?: string | null;
   partyName?: string | null;
   subtotal?: number | null;
@@ -836,7 +953,7 @@ export function debitNotePostingLines(note: {
     },
   ];
 
-  if (subtotal) lines.push({ controlKind: 'PURCHASES', credit: subtotal, description: 'Purchase return' });
+  lines.push(...classifiedSubtotalLines('PURCHASES', 'credit', subtotal, 'Purchase return', note));
   if (cgst) lines.push({ controlKind: 'CGST_IN', credit: cgst, taxCode: 'CGST', description: 'Input CGST reversed' });
   if (sgst) lines.push({ controlKind: 'SGST_IN', credit: sgst, taxCode: 'SGST', description: 'Input SGST reversed' });
   if (igst) lines.push({ controlKind: 'IGST_IN', credit: igst, taxCode: 'IGST', description: 'Input IGST reversed' });
@@ -1118,7 +1235,7 @@ export async function verifyHashChain(opts: { accountId: string; orgId: string; 
         branchId: true,
         prevHash: true,
         hash: true,
-        lines: { select: { ledgerAccountId: true, debit: true, credit: true } },
+        lines: { select: { ledgerAccountId: true, debit: true, credit: true, dimensionAllocations: { select: { dimensionId: true, amount: true, dimension: { select: { kind: true } } } } } },
       },
     });
     if (!page.length) break;
@@ -1139,6 +1256,7 @@ export async function verifyHashChain(opts: { accountId: string; orgId: string; 
           ledgerAccountId: l.ledgerAccountId,
           debit: Math.round(Number(l.debit) * 100),
           credit: Math.round(Number(l.credit) * 100),
+          allocations: l.dimensionAllocations.map(a => ({ kind: a.dimension.kind, dimensionId: a.dimensionId, amount: Math.round(Number(a.amount) * 100) })),
         })),
       });
       const expected = createHash('sha256').update(`${e.prevHash ?? ''}${payload}`).digest('hex');

@@ -57,6 +57,7 @@ const checkoutSchema = z.object({
   gstTotal: z.number().optional(),
   total: z.number(),
   items: z.array(lineSchema).min(1),
+  dimensions: z.array(z.object({ kind: z.enum(['COST_CENTRE', 'PROFIT_CENTRE']), mode: z.literal('percentage'), allocations: z.array(z.object({ dimensionId: z.string().min(1), percentage: z.number().positive().max(100) })).min(1), source: z.literal('HEADER').optional() })).max(2).optional(),
 });
 
 posCheckoutRouter.post(
@@ -91,6 +92,7 @@ posCheckoutRouter.post(
           gstTotal: body.gstTotal ?? 0,
           total: body.total,
           items: body.items,
+          dimensions: body.dimensions,
         },
         { accountId, orgId, branchId, userId: req.auth!.userId }
       );
