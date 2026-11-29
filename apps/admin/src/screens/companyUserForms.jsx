@@ -1,13 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import PhoneInput from '@ui/components/ui/PhoneInput';
-import { MoreHorizontal, Plus, Search } from '@ui/components/ui/lineIcons';
 import { emoji } from '@ui/components/ui/emoji';
 
-import { MoreButton } from '@ui/components/list/ListPageParts';
-import { exportFormatFromKey, exportMenuItem, runListExport } from '@ui/components/list/exportMenu';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import {
-  listUsers,
   listRoles,
   createUser,
   deleteUser,
@@ -21,22 +17,16 @@ import {
   setUserAccess,
   assignUserBranches,
   getUserBranches,
-  getUserCompanies,
-  setUserCompanies,
   getLeaving,
   markUserLeft,
   reactivateUser,
 } from '@platform/admin/admin';
-import Popover from '@ui/components/ui/Popover';
 import { useFeatures } from '@ui/permissions/useFeatures';
 import { failWords } from './failWords';
-import { PermissionButton } from '@ui/permissions/ActionGuard';
 import { selectedBranchId } from '@platform/context';
 import RoleSelect from './RoleSelect';
-import UserAccessPanel from './UserAccessPanel';
 import UserLocationAccessTable from './UserLocationAccessTable';
-import { Avatar, Empty, FilterSelect, LoadError, Loading, PageHead, WsDrawer, askDiscard } from './wsKit';
-import { CountLine } from '@ui/components/ui/CountLine';
+import { Empty, Loading, askDiscard } from './wsKit';
 import './workspace.css';
 import './ws-security.css';
 import './ws-access.css';
@@ -46,18 +36,8 @@ import { SelectField } from '@ui/components/ui/SelectField';
 
 /* The colour icons the empty lists show: each the one its menu item wears. */
 const EMPTY_ICON = emoji('bust-in-silhouette');
-const COMPANY_ICON = emoji('classical-building');
 const BRANCH_ICON = emoji('convenience-store');
 
-/**
- * Workspace → Access → Users (redesign W-R6).
- *
- * The logins of this company: who they are, the role each holds here, and
- * whether they may sign in. Every act opens in one side drawer — details,
- * edit, the companies a person works in, their branches, a new password —
- * so the list stays where it is. Every call and permission check is the one
- * the screen always used; the server decides and its refusal is shown as is.
- */
 const normalizeId = (v) => String(v ?? '').trim();
 const uniqueIds = (ids) => Array.from(new Set((Array.isArray(ids) ? ids : []).map(normalizeId).filter(Boolean)));
 
@@ -70,60 +50,33 @@ const branchLabel = (b) => {
 };
 const nameOf = (u) => u?.fullName || u?.name || u?.email || '';
 
-/** Users that match the search and the status filter. */
-export function filterUsers(users, { q = '', status = '' }, roleName = () => '') {
-  const needle = q.trim().toLowerCase();
-  return users.filter((u) => {
-    if (status === 'active' && u.isActive === false) return false;
-    if (status === 'inactive' && u.isActive !== false) return false;
-    if (!needle) return true;
-    return [nameOf(u), u.email, u.username, u.code, roleName(u.roleId)].some((s) => String(s || '').toLowerCase().includes(needle));
-  });
-}
-
 const EMPTY_FORM = { fullName: '', email: '', username: '', mobile: '', password: '', roleId: '', isActive: true };
 const EMPTY_ACCESS = { branches: [], warehouseIds: [], warehouseRoles: [] };
 
-const LEFT_REASON = { RESIGNED: 'Resigned', TERMINATED: 'Employment ended', ROLE_CHANGED: 'Moved to a role without access', CONTRACT_ENDED: 'Contract ended', RETIRED: 'Retired', OTHER: 'Other' };
-const shortDate = (iso) => {
-  const d = new Date(`${iso}T00:00:00`);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-};
-/** "Resigned · last day 31 Oct 2026". */
-const leftLine = (left) => [LEFT_REASON[left?.reason] || 'Left', left?.lastWorkingDay ? `last day ${shortDate(left.lastWorkingDay)}` : ''].filter(Boolean).join(' · ');
-const statusPill = (u) =>
-  u.left ? <span className="ws-pill ws-pill--neutral">Left</span> : u.isActive !== false ? <span className="ws-pill ws-pill--ok">Active</span> : <span className="ws-pill ws-pill--neutral">Inactive</span>;
-
-export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, onCancel, allowStaffLogin = false, createOnOpen = false, removeUser = deleteUser } = {}) {
+export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel, allowStaffLogin = false, createOnOpen = false, removeUser = deleteUser } = {}) {
   const { isEnabled } = useFeatures();
   const branchesEnabled = isEnabled('branches');
-  const [loadedUsers, setUsers] = useState([]);
-  const users = directory ?? loadedUsers;
   const [roles, setRoles] = useState([]);
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  /* The user list itself did not load: said with a retry, never as an empty company. */
-  const [usersFailed, setUsersFailed] = useState('');
   /* A remove or reactivate that is out, as `${userId}:remove` / `${userId}:reactivate`: nothing is sent twice. */
   const [rowBusy, setRowBusy] = useState('');
 
-  /* The drawer: { kind: 'create' | 'view' | 'edit' | 'companies' | 'branches' | 'access' | 'password', user } */
+  /* The active form and the person it applies to. */
   const [panel, setPanel] = useState(() => createOnOpen ? { kind: 'create', user: null } : null);
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [staffLogin, setStaffLogin] = useState(createOnOpen && allowStaffLogin);
   const [createdUserId, setCreatedUserId] = useState('');
   const [createBranchIds, setCreateBranchIds] = useState([]);
-  const [editForm, setEditForm] = useState({ fullName: '', email: '', mobile: '', roleId: '', isActive: true });
+  const [editForm, setEditForm] = useState({ fullName: '', email: '', mobile: '', roleId: '' });
   /* The edit form as it opened, so closing asks only when something was changed. */
   const [editStart, setEditStart] = useState(null);
   /* Roles by branch: the person's branches with a role in each, and their warehouses. */
   const [access, setAccess] = useState(EMPTY_ACCESS);
   const [accessBranches, setAccessBranches] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
-  const [companyRows, setCompanyRows] = useState([]);
-  const [companyChecked, setCompanyChecked] = useState([]);
   const [branchIds, setBranchIds] = useState([]);
   const [panelLoading, setPanelLoading] = useState(false);
   const [catalogOrg, setCatalogOrg] = useState('');
@@ -139,18 +92,15 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, onCan
   const assignableRoles = roles.filter((r) => !r.branchId);
   const branchesSorted = useMemo(() => (Array.isArray(branches) ? branches : []).slice().sort((a, b) => branchLabel(a).localeCompare(branchLabel(b))), [branches]);
   const allBranchIds = useMemo(() => branchesSorted.map((b) => normalizeId(b?.id)).filter(Boolean), [branchesSorted]);
-  const roleName = (roleId) => roles.find((r) => r.id === roleId)?.name || '';
   const defaultBranch = () => activeBranchId || (branchesSorted[0]?.id != null ? String(branchesSorted[0].id) : '');
 
-  const readCompanyUsers = directory == null;
   const loadData = async () => {
     if (!orgId) return;
     const request = ++catalogRequest.current;
     setLoading(true);
     setError('');
-    const [roleResult, userResult, branchResult] = await Promise.allSettled([
+    const [roleResult, branchResult] = await Promise.allSettled([
       listRoles(orgId),
-      readCompanyUsers ? listUsers(orgId) : null,
       branchesEnabled ? listBranches(orgId) : null,
     ]);
     if (request !== catalogRequest.current) return;
@@ -160,12 +110,6 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, onCan
     setRoleLoadError(roleError);
     setRoles(Array.isArray(roleResult.value?.roles) ? roleResult.value.roles : []);
     setBranches(Array.isArray(branchResult.value?.branches) ? branchResult.value.branches : []);
-    if (readCompanyUsers) {
-      if (userResult.status === 'fulfilled') {
-        setUsers(Array.isArray(userResult.value?.users) ? userResult.value.users : []);
-        setUsersFailed('');
-      } else setUsersFailed(failWords(userResult.reason, 'load the users'));
-    }
     const messages = [roleError, branchesFailed ? failWords(branchResult.reason, 'load the branches') : ''].filter(Boolean);
     setError([...new Set(messages)].join(' '));
     setCatalogOrg(orgId);
@@ -181,12 +125,11 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, onCan
     };
     // The account list is supplied by Members. Its updates need not fetch the catalog again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orgId, branchesEnabled, readCompanyUsers]);
+  }, [orgId, branchesEnabled]);
 
   const refresh = () => onChanged ? onChanged() : loadData();
 
   const open = (kind, user = null) => {
-    onOpen?.();
     setError('');
     initialPanelValues.current = null;
     setPanel({ kind, user });
@@ -215,32 +158,10 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, onCan
   };
 
   const openEdit = (u) => {
-    const start = { fullName: u.fullName || u.name || '', email: u.email || '', mobile: u.mobile || '', roleId: u.roleId || '', isActive: u.isActive !== false };
+    const start = { fullName: u.fullName || u.name || '', email: u.email || '', mobile: u.mobile || '' };
     setEditForm(start);
     setEditStart(start);
     open('edit', u);
-  };
-
-  /**
-   * Which companies this person can work in, all on one list: access was
-   * granted a company at a time, so the answer to "what can this person see?"
-   * meant visiting every company. Unticking one takes the access away.
-   */
-  const openCompanies = async (u) => {
-    open('companies', u);
-    setPanelLoading(true);
-    try {
-      const res = await getUserCompanies(u.id);
-      const rows = Array.isArray(res?.companies) ? res.companies : [];
-      setCompanyRows(rows);
-      setCompanyChecked(rows.filter((c) => c.hasAccess).map((c) => String(c.orgId)));
-    } catch (e) {
-      setCompanyRows([]);
-      setCompanyChecked([]);
-      setError(errorWords(e, 'load their companies'));
-    } finally {
-      setPanelLoading(false);
-    }
   };
 
   const openBranches = async (u) => {
@@ -364,22 +285,13 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, onCan
     if (!id) return;
     act(async () => {
       await updateUser(orgId, id, {
-        fullName: editForm.fullName, mobile: editForm.mobile, isActive: Boolean(editForm.isActive),
+        fullName: editForm.fullName, mobile: editForm.mobile,
         ...(editForm.email || panel.user.email ? { email: editForm.email } : {}),
       });
-      await setUserPrimaryRole(orgId, id, editForm.roleId || null);
       close();
       notify.success(`Saved the changes to ${editForm.fullName.trim() || editForm.email}.`);
       await refresh();
     }, 'save the changes');
-  };
-
-  const submitCompanies = (e) => {
-    e.preventDefault();
-    act(async () => {
-      await setUserCompanies(panel.user.id, companyChecked);
-      close();
-    }, 'save their company access');
   };
 
   const submitBranches = (e) => {
@@ -447,24 +359,19 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, onCan
         handoverUserId: leave.handoverUserId || null,
         releaseEmail: leave.releaseEmail,
       });
-      setUsers((rows) => rows.map((r) => (r.id === u.id ? { ...r, isActive: false, left: { reason: leave.reason, lastWorkingDay: leave.lastWorkingDay, note: leave.note || null } } : r)));
       close();
       await onChanged?.();
     }, 'mark them as left');
   };
   const bringBack = async (u) => {
-    onOpen?.();
     setError('');
     if (rowBusy) return;
     if (!(await confirmDialog({ title: `Reactivate ${nameOf(u)}?`, message: 'They can sign in again with their roles as they were. This takes a seat on your plan.', confirmLabel: 'Reactivate and take a seat', tone: 'neutral' }))) return;
     setRowBusy(`${u.id}:reactivate`);
     try {
       const out = await reactivateUser(orgId, u.id);
-      setUsers((rows) => rows.map((r) => (r.id === u.id ? { ...r, isActive: true, left: null } : r)));
-      if (panel?.user?.id === u.id) setPanel((p) => (p ? { ...p, user: { ...p.user, isActive: true, left: null } } : p));
       if (out?.emailRestored === false) {
-        const where = directory ? 'from Company users' : 'under Edit';
-        setError(`Reactivated. Their old email address now belongs to someone else. Give them a new one ${where}.`);
+        setError('Reactivated. Their old email address now belongs to someone else. Give them a new one under Edit details.');
       } else notify.success(`${nameOf(u)} is reactivated.`);
       await onChanged?.();
     } catch (err) {
@@ -474,14 +381,32 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, onCan
     }
   };
 
+  const suspend = async (u) => {
+    if (rowBusy || !(await confirmDialog({
+      title: `Suspend sign-in for ${nameOf(u)}?`,
+      message: 'They can’t sign in to CLOR until reactivated. Their roles and records stay.',
+      confirmLabel: 'Suspend sign-in',
+      tone: 'danger',
+    }))) return;
+    setError('');
+    setRowBusy(`${u.id}:suspend`);
+    try {
+      await updateUser(orgId, u.id, { isActive: false });
+      notify.success(`Suspended sign-in for ${nameOf(u)}.`);
+      await onChanged?.();
+    } catch (err) {
+      setError(failWords(err, 'suspend sign-in'));
+    } finally {
+      setRowBusy('');
+    }
+  };
+
   const remove = async (u) => {
-    onOpen?.();
     if (rowBusy) return;
     if (!(await confirmDialog({ title: `Remove ${nameOf(u)} from this company?`, message: 'They can no longer open this company, every role they hold here goes, and their seats here are freed. You can add them again later.', confirmLabel: 'Remove from company', tone: 'danger' }))) return;
     setRowBusy(`${u.id}:remove`);
     try {
       await removeUser(orgId, u.id);
-      setUsers((prev) => prev.filter((x) => x.id !== u.id));
       if (panel?.user?.id === u.id) close();
       notify.success(`${nameOf(u)} is removed from this company.`);
       await onChanged?.();
@@ -494,9 +419,6 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, onCan
 
   const errorNote = error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null;
   const u = panel?.user;
-  const quiet = (label, onClick, extra = {}) => (
-    <button type="button" className="ws-row-link" onClick={onClick} {...extra}>{label}</button>
-  );
   const checkRow = (key, checked, onToggle, title, sub) => (
     <li key={key}>
       <label className="ws-item" style={{ cursor: 'pointer' }}>
@@ -600,41 +522,6 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, onCan
         </form>
       ),
     };
-  } else if (panel?.kind === 'view' && u) {
-    drawer = {
-      title: nameOf(u),
-      description: u.email || '',
-      actions: null,
-      body: (
-        <div className="grid gap-5">
-          {errorNote}
-          {/* Same rows as the Members panel: label left, value right, a hairline between (owner, 19 Nov 2026). */}
-          <dl className="ws-member-facts">
-            <div><dt>Role</dt><dd>{roleName(u.roleId) ? <span className="ws-tag ws-tag--workspace">{roleName(u.roleId)}</span> : <span className="ws-state" data-tone="warn">No role</span>}</dd></div>
-            <div><dt>Status</dt><dd>{statusPill(u)}</dd></div>
-            {u.left ? (
-              <div><dt>Left</dt><dd>{leftLine(u.left)}{u.left.note ? ` — ${u.left.note}` : ''}</dd></div>
-            ) : null}
-            <div><dt>User ID</dt><dd className="ui-num">{u.code || '—'}</dd></div>
-            <div><dt>Username</dt><dd>{u.username || '—'}</dd></div>
-          </dl>
-          <div className="ws-member-actions">
-            {quiet('Edit', () => openEdit(u))}
-            {quiet('Companies', () => openCompanies(u))}
-            {branchesEnabled ? quiet('Branches', () => openBranches(u)) : null}
-            {quiet('Roles by branch', () => openAccess(u))}
-            {quiet('Set a password', () => open('password', u))}
-            {u.isActive === false
-              ? quiet(rowBusy === `${u.id}:reactivate` ? 'Reactivating…' : 'Reactivate', () => bringBack(u), { disabled: Boolean(rowBusy), 'aria-busy': rowBusy === `${u.id}:reactivate` || undefined })
-              : quiet('Mark as left', () => openLeave(u), { className: 'ws-row-link ws-row-link--danger' })}
-          </div>
-          <section aria-labelledby="ws-user-can" className="grid gap-2" style={{ borderTop: '1px solid rgb(var(--ws-line))', paddingTop: 16 }}>
-            <h3 id="ws-user-can" className="ws-panel-title">What they can do</h3>
-            <UserAccessPanel key={u.id} orgId={orgId} userId={u.id} />
-          </section>
-        </div>
-      ),
-    };
   } else if (panel?.kind === 'role' && u) {
     drawer = {
       title: `Company role: ${nameOf(u)}`,
@@ -649,7 +536,7 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, onCan
     };
   } else if (panel?.kind === 'edit' && u) {
     drawer = {
-      title: `Edit ${nameOf(u)}`,
+      title: `Edit details for ${nameOf(u)}`,
       description: '',
       actions: footer('ws-user-edit', 'Save changes'),
       body: (
@@ -667,34 +554,6 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, onCan
             <label className="text-sm font-semibold" htmlFor="edit-user-mobile">Mobile</label>
             <PhoneInput id="edit-user-mobile" className="ui-input w-full" value={editForm.mobile || ''} onChange={(v) => setEditForm((p) => ({ ...p, mobile: v }))} />
           </div>
-          {companyRoleField}
-          <label className="grid gap-1 content-start">
-            <span className="text-sm font-semibold">Status</span>
-            <select className="ui-select w-full" value={editForm.isActive ? 'active' : 'inactive'} onChange={(e) => setEditForm((p) => ({ ...p, isActive: e.target.value === 'active' }))}>
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
-            </select>
-          </label>
-        </form>
-      ),
-    };
-  } else if (panel?.kind === 'companies' && u) {
-    drawer = {
-      title: `Companies: ${nameOf(u)}`,
-      description: 'Unticking a company removes their access and role there.',
-      actions: footer('ws-user-companies', 'Save access'),
-      body: (
-        <form id="ws-user-companies" onSubmit={submitCompanies} className="grid gap-3">
-          {errorNote}
-          {panelLoading ? <Loading shape="rows" rows={3} label="Loading companies…" /> : null}
-          {!panelLoading && companyRows.length === 0 ? <Empty icon={COMPANY_ICON} compact>No companies in this account yet.</Empty> : null}
-          <ul className="ws-list">
-            {companyRows.map((c) => {
-              const id = String(c.orgId);
-              const on = companyChecked.includes(id);
-              return checkRow(id, on, (want) => setCompanyChecked((prev) => (want ? uniqueIds([...prev, id]) : prev.filter((x) => x !== id))), c.name, c.role?.name ? `Role: ${c.role.name}` : on ? 'No role set for this company yet' : 'No access');
-            })}
-          </ul>
         </form>
       ),
     };
@@ -745,7 +604,7 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, onCan
   } else if (panel?.kind === 'leave' && u && leave) {
     const p = leave.pending;
     const waiting = p ? p.approvals + p.deskRequests + p.exceptions : 0;
-    const successors = users.filter((x) => x.id !== u.id && x.isActive !== false);
+    const successors = directory.filter((x) => x.id !== u.id && x.isActive !== false);
     drawer = {
       title: `${nameOf(u)} has left`,
       description: 'They stop signing in at once. Their name stays on everything they did, and their seat is free for someone new.',
@@ -804,181 +663,9 @@ export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, onCan
   }
 
   return {
-    users, roleName, branchesEnabled, loading, usersFailed, loadData, errorNote, panel, panelDirty,
+    branchesEnabled, loading, loadData, errorNote, panel, panelDirty,
     busy: busy || Boolean(rowBusy), rowBusy, drawer, catalogOrg, roleLoadError, open, close, openCreate,
     hasCreatedUser: panel?.kind === 'create' && Boolean(createdUserId),
-    openRole, openEdit, openCompanies, openBranches, openAccess, openLeave, bringBack, remove,
+    openRole, openEdit, openBranches, openAccess, openLeave, bringBack, suspend, remove,
   };
-}
-
-export function SettingsUsers({ orgId, params }) {
-  const [filters, setFilters] = useState({ q: '', status: '' });
-  const [menuFor, setMenuFor] = useState(null);
-  const menuAnchorRef = useRef(null);
-  const {
-    users, roleName, branchesEnabled, loading, usersFailed, loadData, errorNote, panel, panelDirty,
-    busy, rowBusy, drawer, open, close, openCreate, openEdit, openCompanies, openBranches, openAccess,
-    openLeave, bringBack, remove,
-  } = useCompanyUserForms(orgId, { onOpen: () => setMenuFor(null) });
-
-  /*
-   * Arriving for one person (Members' "Change role here" or "Mark as left"): their panel opens once
-   * the list is in, so nobody finds the same person a second time. Once only; after that the page is its own.
-   */
-  const linked = useRef(false);
-  useEffect(() => {
-    if (linked.current || !params?.user || !users.length) return;
-    const u = users.find((x) => x.id === params.user);
-    if (!u) return;
-    linked.current = true;
-    if (params.do === 'leave' && u.isActive !== false) openLeave(u);
-    else openEdit(u);
-    // openEdit and openLeave are made anew each render; this runs when the list arrives.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [users, params?.user, params?.do]);
-
-  const rows = filterUsers(users, filters, roleName);
-  const active = users.filter((u) => u.isActive !== false).length;
-  const noRole = users.filter((u) => !u.roleId).length;
-  const exportUsers = (key) => {
-    const format = exportFormatFromKey(key);
-    if (!format) return;
-    runListExport({
-      format,
-      title: 'Users',
-      fileName: 'Users',
-      label: 'user(s)',
-      columns: [
-        { key: 'fullName', label: 'Name' },
-        { key: 'code', label: 'User ID' },
-        { key: 'email', label: 'Email' },
-        { key: 'username', label: 'Username' },
-        { key: 'role', label: 'Role', value: (r) => roleName(r.roleId) },
-        { key: 'status', label: 'Status', value: (r) => (r.left ? `Left: ${leftLine(r.left)}` : r.isActive === false ? 'Inactive' : 'Active') },
-      ],
-      rows,
-    });
-  };
-
-  return (
-    <div className="ws">
-      <div className="ws-inner">
-        <PageHead
-          crumbs={['Users & access', 'Company users']}
-          title="Company users"
-          description="Everyone who signs in to this company, their role here and whether they can sign in. For every company at once, open Members."
-          actions={
-            <>
-              <MoreButton items={[exportMenuItem('Export users')]} onSelect={exportUsers} />
-              <PermissionButton permission="SETTINGS::Users::CREATE" type="button" onClick={openCreate} className="ws-btn ws-btn--primary">
-                <Plus size={16} aria-hidden="true" /> Add user
-              </PermissionButton>
-            </>
-          }
-        />
-
-        {users.length ? (
-          <CountLine label="User figures" items={[
-            { key: 'users', label: users.length === 1 ? 'user' : 'users', value: users.length },
-            { key: 'inactive', label: 'inactive, cannot sign in', value: users.length - active, tone: 'warn', onClick: () => setFilters((f) => ({ ...f, status: f.status === 'inactive' ? '' : 'inactive' })), active: filters.status === 'inactive' },
-            { key: 'norole', label: 'without a role', value: noRole, tone: 'warn' },
-          ]} />
-        ) : null}
-
-        <div className="ws-filters" role="search">
-          <label className="ws-search" style={{ flexBasis: 360 }}>
-            <span className="sr-only">Search users</span>
-            <Search size={16} aria-hidden="true" />
-            <input className="ui-input" value={filters.q} onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))} placeholder="Search users" />
-          </label>
-          <FilterSelect label="Status" value={filters.status} onChange={(v) => setFilters((f) => ({ ...f, status: v }))} width="11rem" options={[['', 'All'], ['active', 'Active'], ['inactive', 'Inactive']]} />
-          {/* The total is on the Users card above; a count here only says how far a search or filter narrowed it. */}
-          {rows.length !== users.length ? <span className="ws-head-meta ws-filters-end">{rows.length} of {users.length} shown</span> : null}
-        </div>
-
-        {!panel ? errorNote : null}
-
-        {usersFailed && !users.length && !loading ? (
-          <LoadError onRetry={loadData}>{usersFailed}</LoadError>
-        ) : loading && !users.length ? (
-          <Loading shape="rows" rows={3} label="Loading users…" />
-        ) : rows.length === 0 ? (
-          <Empty icon={EMPTY_ICON} compact actionNode={users.length ? null : <PermissionButton permission="SETTINGS::Users::CREATE" type="button" onClick={openCreate} className="ws-btn ws-btn--quiet ws-btn--small">Add user</PermissionButton>}>{users.length ? 'No user matches this search.' : 'Everyone who signs in to this company will be listed here.'}</Empty>
-        ) : (
-          <div className="ws-table-wrap">
-            <table className="ws-table ws-people-table">
-              <caption className="sr-only">Users of this company</caption>
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>User ID</th>
-                  <th>Email</th>
-                  <th>Role</th>
-                  <th>Status</th>
-                  <th><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id}>
-                    <td>
-                      <button type="button" className="inline-flex items-center gap-2 text-left" onClick={() => open('view', row)}>
-                        <Avatar name={nameOf(row)} />
-                        <strong style={{ fontWeight: 600 }}>{nameOf(row)}</strong>
-                      </button>
-                    </td>
-                    <td className="ui-mono" style={{ fontSize: '0.8125rem' }}>{row.code || '—'}</td>
-                    <td>{row.email || '—'}</td>
-                    <td>{roleName(row.roleId) ? <span className="ws-tag ws-tag--workspace">{roleName(row.roleId)}</span> : <span className="ws-state" data-tone="warn">No role</span>}</td>
-                    <td>{statusPill(row)}</td>
-                    <td className="num">
-                      <button
-                        type="button"
-                        ref={menuFor === row.id ? menuAnchorRef : null}
-                        className="ws-more-btn"
-                        aria-label={rowBusy.startsWith(`${row.id}:`) ? `${rowBusy.endsWith(':remove') ? 'Removing' : 'Reactivating'} ${nameOf(row)}…` : `Actions for ${nameOf(row)}`}
-                        /* The shared Popover is a dialog of plain buttons, not a role=menu with arrow keys: said as what it is. */
-                        aria-haspopup="dialog"
-                        aria-expanded={menuFor === row.id}
-                        disabled={rowBusy.startsWith(`${row.id}:`)}
-                        aria-busy={rowBusy.startsWith(`${row.id}:`) || undefined}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setMenuFor((prev) => (prev === row.id ? null : row.id));
-                        }}
-                      >
-                        <MoreHorizontal size={16} aria-hidden="true" />
-                      </button>
-                      {menuFor === row.id ? (
-                        <Popover anchorRef={menuAnchorRef} onClose={() => setMenuFor(null)} minWidth={200} maxWidth={260}>
-                          <button type="button" className="report-menu-item" onClick={() => open('view', row)}>Details</button>
-                          <button type="button" className="report-menu-item" onClick={() => openEdit(row)}>Edit</button>
-                          {row.isActive === false ? (
-                            <button type="button" className="report-menu-item" onClick={() => bringBack(row)}>Reactivate</button>
-                          ) : (
-                            <button type="button" className="report-menu-item" onClick={() => openLeave(row)}>Mark as left</button>
-                          )}
-                          <button type="button" className="report-menu-item" onClick={() => openCompanies(row)}>Companies</button>
-                          {branchesEnabled ? <button type="button" className="report-menu-item" onClick={() => openBranches(row)}>Branches</button> : null}
-                          <button type="button" className="report-menu-item" onClick={() => openAccess(row)}>Roles by branch</button>
-                          <button type="button" className="report-menu-item" onClick={() => open('password', row)}>Set a password</button>
-                          <PermissionButton permission="SETTINGS::Users::DELETE" type="button" className="report-menu-item" style={{ color: 'rgb(var(--neg))' }} onClick={() => remove(row)}>
-                            Remove
-                          </PermissionButton>
-                        </Popover>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      <WsDrawer open={Boolean(panel)} onClose={close} dirty={panelDirty} busy={busy} title={drawer.title} description={drawer.description} actions={drawer.actions} widthClass={drawer.wide ? 'w-[min(52rem,96vw)]' : 'w-[min(38rem,92vw)]'}>
-        {drawer.body}
-      </WsDrawer>
-    </div>
-  );
 }

@@ -8,3 +8,9 @@ export function paramsForOpen(app, open, params) {
   if (!params || typeof params !== 'object' || !Object.keys(params).length) return null;
   return params;
 }
+
+/** Resolve an app's retired screen key and its parameters together. */
+export function resolveScreenOpen(app, open, params) {
+  const aliases = app?.screenAliases;
+  return aliases && Object.hasOwn(aliases, open) ? aliases[open](params) : { open, params };
+}

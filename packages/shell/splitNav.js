@@ -145,6 +145,10 @@ export function railAction({ single, phone, panelShown, opensHome = false, curre
  */
 export function screenSearch(search, { app, open, appInHost, params }) {
   const q = new URLSearchParams(search || '');
+  if (app === 'admin' && open === 'members' && q.get('open') === 'users') {
+    q.delete('user');
+    q.delete('do');
+  }
   if (!appInHost && app) q.set('app', app);
   if (open) q.set('open', open);
   else q.delete('open');
@@ -172,7 +176,14 @@ export function readScreenSearch(search) {
   const q = new URLSearchParams(search || '');
   const params = {};
   for (const [k, v] of q.entries()) if (k.startsWith(PARAM_PREFIX) && k.length > PARAM_PREFIX.length) params[k.slice(PARAM_PREFIX.length)] = v;
-  return { app: q.get('app') || null, open: q.get('open') || null, params: Object.keys(params).length ? params : null };
+  const app = q.get('app') || null;
+  const open = q.get('open') || null;
+  if (open === 'users' && (!app || app === 'admin')) {
+    for (const key of ['user', 'do']) {
+      if (!params[key] && q.has(key)) params[key] = q.get(key);
+    }
+  }
+  return { app, open, params: Object.keys(params).length ? params : null };
 }
 
 /** Params after a patch: a null or empty value removes the key. Null when nothing is left. */

@@ -9,9 +9,11 @@ import { accountPeople, memberAccess, reinstateMember, removeMemberFromCompany, 
 import { AppMark, AppTag, Avatar, Empty, FilterSelect, LoadError, Loading, PageHead, StatusPill, WsDrawer } from './wsKit';
 import { CountLine } from '@ui/components/ui/CountLine';
 import { PermissionButton } from '@ui/permissions/ActionGuard';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import { deleteUser } from '@platform/admin/admin';
-import { useCompanyUserForms } from './SettingsUsers';
+import { useCompanyUserForms } from './companyUserForms';
 import AddPeople from './AddPeople';
+import UserAccessPanel from './UserAccessPanel';
 import './workspace.css';
 import './ws-access.css';
 import './ws-security.css';
@@ -52,7 +54,10 @@ export function filterMembers(members, { q = '', status = '', companyId = '', ap
   return members.filter((m) => {
     if (risk === 'privileged' && !isPrivileged(m)) return false;
     if (risk === 'no2fa' && !(isPrivileged(m) && m.authenticator === false && m.status === 'ACTIVE')) return false;
-    if (needle && ![m.name, m.email, m.username, m.code].join(' ').toLowerCase().includes(needle)) return false;
+    if (needle) {
+      const names = companiesIn(m, companyId).flatMap((c) => (c.roles || []).map((r) => r.name));
+      if (![m.name, m.email, m.username, m.code, ...names].join(' ').toLowerCase().includes(needle)) return false;
+    }
     if (status && m.status !== status) return false;
     /* Anybody without an authenticator, not only administrators: the company's rule asks it of admins, but an owner wants to see everyone. */
     if (auth === 'none' && m.authenticator !== false) return false;
@@ -69,10 +74,11 @@ const RISKS = ['privileged', 'no2fa'];
 const COMPANY_CREATE = 'SETTINGS::Users::CREATE';
 const COMPANY_EDIT = 'SETTINGS::Users::EDIT';
 const COMPANY_DELETE = 'SETTINGS::Users::DELETE';
-export default function Members({ params, tenant, openScreen, switchCompany, navItems = [] }) {
-  const canOpenCompanyUsers = !navItems.length || navItems.some((n) => n.key === 'users');
+export default function Members({ params, tenant, openScreen, switchCompany }) {
+  const { can } = usePermissions();
   const [data, setData] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [showCompanyAccess, setShowCompanyAccess] = useState(false);
   const [error, setError] = useState('');
   /* A list that did not load says so and offers a retry: an empty list here invited re-inviting people who are already in. */
   const [loadError, setLoadError] = useState('');
@@ -120,6 +126,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
   const openMember = (person) => {
     const requestId = ++detailRequest.current;
     setOpenId(person.userId);
+    setShowCompanyAccess(false);
     setDetail(null);
     setDetailCompany('');
     setError('');
@@ -203,7 +210,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
     : null;
   const selectedStatus = STATUS[selected?.status];
   const currentCompany = selected?.companies.find((c) => c.orgId === tenant?.id);
-  const companyOrgId = canOpenCompanyUsers && currentCompany && shown?.orgId === currentCompany.orgId
+  const companyOrgId = currentCompany && shown?.orgId === currentCompany.orgId
     ? currentCompany.orgId
     : '';
   const companyDirectory = useMemo(() => (companyOrgId ? data.people
@@ -235,9 +242,27 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
     fullName: selected.name,
     email: selected.email,
     username: selected.username,
+    mobile: selected.mobile,
     roleId: currentCompany.roles.findLast((role) => !role.branchId)?.id,
   } : null;
   const companyForm = companyOrgId ? companyForms.panel?.kind : null;
+  const handledAddLink = useRef(false);
+  const canOpenAdd = accountReach || Boolean(tenant?.id && can(COMPANY_CREATE));
+  useEffect(() => {
+    if (handledAddLink.current || params?.add !== 'people' || !data || !canOpenAdd) return;
+    handledAddLink.current = true;
+    setAdding(true);
+  }, [data, canOpenAdd, params?.add]);
+
+  const handledLeaveLink = useRef(false);
+  const canOpenLeave = can(COMPANY_EDIT);
+  const openLeave = companyForms.openLeave;
+  useEffect(() => {
+    if (handledLeaveLink.current || params?.do !== 'leave' || !wanted || !companyUser || !canOpenLeave) return;
+    if (selected.userId !== wanted || selected.home !== 'own' || selected.status !== 'ACTIVE') return;
+    handledLeaveLink.current = true;
+    openLeave(companyUser);
+  }, [params?.do, wanted, companyUser, selected, canOpenLeave, openLeave]);
   const companyFormBody = useRef(null);
   const returnToAction = useRef(null);
   useEffect(() => {
@@ -307,7 +332,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
 
         <div className="ws-filters" role="search">
           <label className="ws-search">
-            <span className="sr-only">Search by name, email, username or employee code</span>
+            <span className="sr-only">Search by name, email, username, employee code or role</span>
             <Search size={16} aria-hidden="true" />
             <input className="ui-input" value={filters.q} onChange={set('q')} placeholder="Search members" />
           </label>
@@ -386,7 +411,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
                               {roles.length > 3 ? <span className="ws-cell-sub">+{roles.length - 3} more</span> : null}
                             </span>
                           ) : (
-                            /* Signs in but opens nothing: amber, as on Company users' "Without a role". */
+                            /* This person can sign in and needs a role to open an app. */
                             <span className="ws-state" data-tone="warn">No role</span>
                           )}
                         </td>
@@ -546,6 +571,9 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
                       </PermissionButton>
                       {!isOutside ? (
                         <>
+                          <PermissionButton permission={COMPANY_EDIT} className="ws-btn ws-btn--small" disabled={companyBusy} id="ws-member-company-edit" onClick={openCompanyForm(() => companyForms.openEdit(companyUser))}>
+                            Edit details
+                          </PermissionButton>
                           {companyForms.branchesEnabled ? (
                             <PermissionButton permission={COMPANY_EDIT} className="ws-btn ws-btn--small" disabled={companyBusy || !catalogReady} id="ws-member-company-branches" onClick={openCompanyForm(() => companyForms.openBranches(companyUser))}>
                               Branches
@@ -559,11 +587,16 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
                           </PermissionButton>
                           {canReactivate ? (
                             <PermissionButton permission={COMPANY_EDIT} className="ws-btn ws-btn--small" disabled={companyBusy} onClick={() => companyForms.bringBack(companyUser)}>
-                              {companyForms.rowBusy ? 'Reactivating…' : 'Reactivate'}
+                              {companyForms.rowBusy.endsWith(':reactivate') ? 'Reactivating…' : 'Reactivate'}
                             </PermissionButton>
                           ) : selected.status === 'ACTIVE' ? (
                             <PermissionButton permission={COMPANY_EDIT} className="ws-row-link ws-row-link--danger" disabled={companyBusy} id="ws-member-company-leave" onClick={openCompanyForm(() => companyForms.openLeave(companyUser))}>
                               Mark as left
+                            </PermissionButton>
+                          ) : null}
+                          {!accountDetail && selected.status === 'ACTIVE' ? (
+                            <PermissionButton permission={COMPANY_EDIT} className="ws-row-link ws-row-link--danger" disabled={companyBusy} onClick={() => companyForms.suspend(companyUser)}>
+                              {companyForms.rowBusy.endsWith(':suspend') ? 'Suspending…' : 'Suspend sign-in'}
                             </PermissionButton>
                           ) : null}
                         </>
@@ -572,6 +605,12 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
                         {companyForms.rowBusy.endsWith(':remove') ? 'Removing…' : `Remove from ${shown.name}`}
                       </PermissionButton>
                     </div>
+                    {!accountDetail ? (
+                      <details open={showCompanyAccess} onToggle={(event) => setShowCompanyAccess(event.currentTarget.open)}>
+                        <summary className="ws-row-link">What they can do</summary>
+                        {showCompanyAccess ? <UserAccessPanel orgId={companyOrgId} userId={companyUser.id} /> : null}
+                      </details>
+                    ) : null}
                   </div>
                 ) : tenant?.id && shown.orgId !== tenant.id ? (
                   <p className="ui-caption">

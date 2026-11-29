@@ -25,7 +25,7 @@ describe('the Workspace', () => {
   it('holds the company administration that used to live in Accounting', () => {
     const admin = APPS.find((a) => a.id === 'admin');
     expect(admin.platform).toBe(true);
-    for (const key of ['users', 'roles', 'permissions', 'security', 'sso', 'audit', 'branches', 'account', 'billing', 'export', 'close', 'company']) {
+    for (const key of ['members', 'roles', 'permissions', 'security', 'sso', 'audit', 'branches', 'account', 'billing', 'export', 'close', 'company']) {
       expect(admin.screens[key]).toBeTruthy();
       /* Every page but the overview is shown only to somebody who holds its permission. */
       expect(admin.nav.find((n) => n.key === key)?.permission).toBeTruthy();

@@ -55,8 +55,8 @@ const OVERVIEWS = [
         heading: 'The four steps',
         steps: [
           'Add company details: GSTIN, PAN and the registered address, under Company › Company profile.',
-          'Invite your team: Access › Invitations. People choose their own password from the link.',
-          'Give everyone access: Access › Users. Each person needs a role that opens at least one app.',
+          'Invite your team: Users › Members › Add people. People choose their own password from the link.',
+          'Give everyone access: Users › Members. Each person needs a role that opens at least one app.',
           'Protect admin sign-in: under Security › Sign-in and sessions, require an authenticator app for owners and admins.',
         ],
       },

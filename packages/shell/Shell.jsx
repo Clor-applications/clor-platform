@@ -13,7 +13,7 @@ import Toaster from '@ui/components/ui/Toaster';
 import { getMyPermissions } from '@ui/api/permissions';
 import { PermissionProvider } from '@ui/permissions/PermissionContext';
 import { WriteGuard } from '@ui/permissions/WriteGuard';
-import { paramsForOpen } from './openParams';
+import { paramsForOpen, resolveScreenOpen } from './openParams';
 import { SkeletonCard } from '@ui/components/ui/Primitives';
 
 import { useAppCatalogue, listingFor } from './appCatalogue';
@@ -505,11 +505,14 @@ function ShellScreens() {
   const pickCompany = (id) => { if (id !== tenant.id) confirmLeave(askLeave).then((ok) => ok && setTenantId(id)); };
   const openAppNow = (askedId, askedOpen = '', params = {}) => {
     /* A link into Attendance (a notice, another app's button) opens the same screen in People for a company on People. */
-    const { app: id, screen: open } = landingFor({ app: askedId, screen: askedOpen }, subscriptions || [], { all: listAll });
+    const { app: id, screen: incomingScreen } = landingFor({ app: askedId, screen: askedOpen }, subscriptions || [], { all: listAll });
     const next = appById(id);
+    const { open, params: screenArgs } = resolveScreenOpen(next, incomingScreen, params);
     const query = new URLSearchParams();
     if (open) query.set('open', open);
-    for (const [k, v] of Object.entries(params || {})) if (v != null && v !== '') query.set(k, String(v));
+    for (const [k, v] of Object.entries(screenArgs || {})) {
+      if (v != null && v !== '') query.set(open === incomingScreen ? k : `s.${k}`, String(v));
+    }
     const search = query.toString() ? `?${query}` : '';
     /* An app with its own address opens there, so the address bar says which
        app this is. The session follows through the API's refresh cookie. */
@@ -528,7 +531,7 @@ function ShellScreens() {
     /* A shell app's screen named outright (a notification's link); Accounting reads the address itself. */
     setScreenKey(open && next?.screens?.[open] ? open : next?.home || null);
     /* The link's params open that screen on its one thing (a notice about one candidate); otherwise none, never the last screen's. */
-    setScreenParams(paramsForOpen(next, open, params));
+    setScreenParams(paramsForOpen(next, open, screenArgs));
     setPlatformScreen(null);
     setSwitcherOpen(false);
     setShowMoreApps(false);
@@ -565,7 +568,8 @@ function ShellScreens() {
     });
   };
   /* `params` open the screen on one thing (a notice about one candidate); a rail click passes none. */
-  const goToNow = (key, params = null, link = false) => {
+  const goToNow = (requested, args = null, link = false) => {
+    const { open: key, params } = resolveScreenOpen(appById(activeAppId), requested, args);
     /* Round 57 filtermemory A: note where this screen is scrolled to; going back to where it was opened from finds the same place. */
     rememberPlace(screenKeyRef.current, liveParamsRef.current);
     const returning = Boolean(key && cameFrom[screenKeyRef.current]?.key === key);
@@ -763,8 +767,18 @@ function ShellScreens() {
     const was = readScreenSearch(window.location.search);
     const current = was.open;
     const appChanged = !appInHost && was.app !== activeAppId;
-    const search = screenSearch(window.location.search, { app: activeAppId, open: screenKey, appInHost, params: liveParams });
+    const { open, params } = resolveScreenOpen(appById(activeAppId), screenKey, liveParams);
+    const search = screenSearch(window.location.search, { app: activeAppId, open, appInHost, params });
     const url = `${window.location.pathname}${search}${window.location.hash}`;
+    if (open !== screenKey) {
+      window.history.replaceState(null, '', url);
+      fromHistory.current = false;
+      urlReady.current = true;
+      lastUrlRef.current = window.location.href;
+      setScreenKey(open);
+      setScreenParams(params);
+      return;
+    }
     const sameParams = JSON.stringify(was.params || null) === JSON.stringify(liveParams || null);
     if (fromHistory.current || (!appChanged && current === (screenKey || null) && sameParams)) {
       fromHistory.current = false;
@@ -983,7 +997,9 @@ function ShellScreens() {
      honouring it shows "Nothing selected" instead of the new app's home. */
   /* Home, or the first screen this person may open when Home is not theirs (an employee, an outside auditor). */
   const landing = landingScreen(app, nav);
-  const screen = (screenKey && app?.screens?.[screenKey] && screenKey !== app?.home ? screenKey : landing) || null;
+  const { open: addressedScreen, params: addressedParams } = resolveScreenOpen(app, screenKey, liveParams);
+  const startParams = addressedScreen === screenKey ? screenParams : resolveScreenOpen(app, screenKey, screenParams).params;
+  const screen = (addressedScreen && app?.screens?.[addressedScreen] && addressedScreen !== app?.home ? addressedScreen : landing) || null;
   const Screen = app?.screens?.[screen] || null;
   /*
    * W-2.2: say why a screen is not shown instead of a blank or a wall of
@@ -999,7 +1015,7 @@ function ShellScreens() {
   const screenDenied = Boolean(screenItem?.overviewOf && !nav.includes(screenItem)) || Boolean(screenItem?.permission && !holds(screenItem.permission) && (extraAccess || !app?.access));
   /* An app may draw its own navigation instead of handing the shell a list. */
   const Root = app?.Root || null;
-  const screenMissing = Boolean(!Root && app && openedWith && screenKey === openedWith && !app.screens?.[openedWith] && !chosenLanding?.moved);
+  const screenMissing = Boolean(!Root && app && openedWith && screenKey === openedWith && !app.screens?.[addressedScreen] && !chosenLanding?.moved);
   /* Or ask for the split sidebar: modules on a rail, the open module's screens beside it (splitNav.js). */
   const modules = resolveModules(app, nav);
   /* What the rail counts as waiting, in all, and the screen the first counted module opens: the bell says the same number. */
@@ -1658,9 +1674,7 @@ function ShellScreens() {
                          clicked (owner, 11 Nov 2026). Not when that page is its own list (Employees above a record):
                          the page's breadcrumb already goes there. */
                       /* Nor when it is a tab of this page (its nav item names this screen as `parent`): the tab strip is the way back. */
-                      const fromParent = from && (app?.nav || []).find((n) => n.key === from.key)?.parent;
-                      const fromTab = fromParent === screen
-                        || (activeAppId === 'admin' && parentKey === 'members' && fromParent === parentKey);
+                      const fromTab = from && (app?.nav || []).find((n) => n.key === from.key)?.parent === screen;
                       const linked = !parent && from?.link && from.key !== screen && from.key !== parentKey && !fromTab;
                       const origin = (parent || linked) && from && from.key !== parent?.key ? nav.find((n) => n.key === from.key) : null;
                       const helpHere = !helpTarget && Boolean(guideForScreen(app?.id, screen));
@@ -1723,8 +1737,8 @@ function ShellScreens() {
                     <PageSearchContext.Provider value={activeAppId === 'people' ? pageSearches : null}>
                       <Suspense fallback={<AppLoading />}>
                         <Screen
-                          key={screenParams ? `${tenant.id}:${screenKey}:${JSON.stringify(screenParams)}` : tenant.id}
-                          params={liveParams || undefined}
+                          key={startParams ? `${tenant.id}:${addressedScreen}:${JSON.stringify(startParams)}` : tenant.id}
+                          params={addressedParams || undefined}
                           /* The menu's name for this page; a screen shared between apps titles itself with it (DESIGN.md: page title equals menu label). */
                           peopleTimePage={timePage}
                           menuLabel={screenItem?.label}
@@ -1757,7 +1771,8 @@ function ShellScreens() {
                           /* W-R5: the Workspace's Companies page adds a company and switches to one. */
                           addCompany={createCompany}
                           switchCompany={(id) => { confirmLeave(askLeave).then((ok) => ok && setTenantId(id)); }}
-                          openScreen={(key, params) => {
+                          openScreen={(requested, args) => {
+                            const { open: key, params } = resolveScreenOpen(app, requested, args);
                             if (!app?.screens?.[key]) return;
                             confirmLeave(askLeave).then((ok) => {
                               if (!ok) return;

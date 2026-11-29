@@ -37,14 +37,15 @@ export function setupSteps({ tenantId, overview, profile, directory, invitations
       key: 'invite',
       title: 'Invite your team',
       text: 'Bring in the people who will work here.',
-      screen: 'invitations',
+      screen: 'members',
+      params: { add: 'people' },
       done: members.length > 1 || pending > 0,
     },
     {
       key: 'access',
       title: 'Give everyone access',
       text: 'Each person needs a role that opens an app.',
-      screen: 'users',
+      screen: 'members',
       done: here.length > 0 && here.every((m) => m.place.isAdmin || (m.place.apps || []).length > 0),
     },
     {
@@ -121,7 +122,7 @@ export default function SetupGuide({ tenant, goTo, screen }) {
                   className="ws-btn ws-btn--quiet ws-btn--small ws-btn--trail"
                   onClick={() => {
                     setOpen(false);
-                    goTo?.(s.screen);
+                    goTo?.(s.screen, s.params);
                   }}
                 >
                   Go <ChevronRight size={14} aria-hidden="true" />

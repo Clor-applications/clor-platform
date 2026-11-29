@@ -128,7 +128,7 @@ Each phase is one pull request and can be released on its own. Nothing is taken 
 | 1 | S1 and S4: the one list on the server, with its tests. **Live as `rel-204ebbb`** (PR #493, snapshot `clor-pg-rel-204ebbb`). | API | Low: additive |
 | 2 | C1: Members reads the one list; four status words; Outside tag; company administrators can open Members. **Live on app.clor.in at `673aa3e8`** (PR #494). | Web | Medium |
 | 3 | C2: the drawer takes over the company actions. **Live on app.clor.in at `11317091`** (PR #495). | Web | Medium: many forms move |
-| 4 | S2, C3: one remove, one "Add people" | API and web | Medium: changes who may remove whom |
+| 4 | S2, C3: one remove, one "Add people". **Live as `rel-afcbc79`** (PR #496, snapshot `clor-pg-rel-afcbc79`). | API and web | Medium: changes who may remove whom |
 | 5 | C4, C5: Company users retires; old links redirect; its code and tests are deleted | Web | Low |
 
 Before each API release: the full server test suite, a database snapshot, and the release by `scripts/release-aws.sh`.

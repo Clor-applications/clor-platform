@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({ accountPeople: vi.fn(), createInvitation: vi.fn(), memberAccess: vi.fn(), suspendMember: vi.fn(), reinstateMember: vi.fn(), removeMemberFromCompany: vi.fn(), setAccountRole: vi.fn(), signOutMember: vi.fn() }));
 vi.mock('@platform/admin/account', () => Object.fromEntries(Object.keys(api).map((k) => [k, (...a) => api[k](...a)])));
 const companyApi = vi.hoisted(() => ({
-  createUser: vi.fn(), assignUserRole: vi.fn(), listRoles: vi.fn(), listUsers: vi.fn(), listBranches: vi.fn(), listWarehouses: vi.fn(),
+  createUser: vi.fn(), updateUser: vi.fn(), assignUserRole: vi.fn(), listRoles: vi.fn(), listUsers: vi.fn(), listBranches: vi.fn(), listWarehouses: vi.fn(),
   setUserPrimaryRole: vi.fn(), getUserBranches: vi.fn(), assignUserBranches: vi.fn(),
   getUserAccess: vi.fn(), setUserAccess: vi.fn(), changeUserPassword: vi.fn(),
   getLeaving: vi.fn(), markUserLeft: vi.fn(), reactivateUser: vi.fn(), deleteUser: vi.fn(),
@@ -13,6 +13,7 @@ vi.mock('@platform/admin/admin', async (original) => ({
   ...await original(),
   ...companyApi,
 }));
+vi.mock('@ui/permissions/usePermissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock('@ui/permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: (key) => key === 'branches' }) }));
 vi.mock('@ui/permissions/ActionGuard', () => ({ PermissionButton: ({ permission: _permission, ...props }) => <button {...props} /> }));
 vi.mock('@ui/components/ui/notify', () => ({ confirmDialog: vi.fn(async () => true), notify: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
@@ -49,6 +50,7 @@ describe('Workspace → Members', () => {
   it('filters by search, status, company, app and role', () => {
     const f = (x) => filterMembers(DIR.people, x).map((m) => m.userId);
     expect(f({ q: 'kav' })).toEqual(['u2']);
+    expect(f({ q: 'payroll user' })).toEqual(['u2']);
     expect(f({ status: 'SUSPENDED' })).toEqual(['u3']);
     expect(f({ companyId: 'c1' })).toEqual(['u1']);
     expect(f({ app: 'payroll' })).toEqual(['u1', 'u2']);
@@ -163,6 +165,32 @@ describe('Workspace → Members', () => {
     await waitFor(() => expect(companyApi.markUserLeft).toHaveBeenCalledWith('c2', 'u2', expect.objectContaining({ reason: 'RESIGNED' })));
     expect(openScreen).not.toHaveBeenCalled();
     expect(companyApi.listUsers).not.toHaveBeenCalled();
+  });
+
+  it('keeps the leave form in a link to one member', async () => {
+    render(<Members params={{ member: 'u2', do: 'leave' }} tenant={{ id: 'c2' }} />);
+    expect(await screen.findByRole('dialog', { name: 'Kavya has left' })).toBeInTheDocument();
+    await waitFor(() => expect(companyApi.getLeaving).toHaveBeenCalledWith('c2', 'u2'));
+  });
+
+  it('opens Add people from a link to the unified list', async () => {
+    render(<Members params={{ add: 'people' }} tenant={{ id: 'c2', name: 'Anand Exports' }} />);
+    const drawer = await screen.findByRole('dialog', { name: 'Add people' });
+    expect(within(drawer).getByRole('button', { name: 'Invite by email' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps contact edits and suspension available to the company administrator', async () => {
+    api.accountPeople.mockResolvedValue({ reach: 'company', companies: [DIR.companies[1]], people: [DIR.people[1]] });
+    render(<Members tenant={{ id: 'c2' }} />);
+    fireEvent.click(await screen.findByText('Kavya'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit details' }));
+    const form = screen.getByRole('dialog', { name: 'Edit details for Kavya' });
+    fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: 'Kavya Updated' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(companyApi.updateUser).toHaveBeenCalledWith('c2', 'u2', { fullName: 'Kavya Updated', email: 'kavya@x.in', mobile: '' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Suspend sign-in' }));
+    await waitFor(() => expect(companyApi.updateUser).toHaveBeenCalledWith('c2', 'u2', { isActive: false }));
+    expect(api.memberAccess).not.toHaveBeenCalled();
   });
 
   it('uses the existing branch and warehouse role form for a company administrator', async () => {
@@ -303,7 +331,7 @@ describe('Workspace → Members', () => {
         { userId: 'u4', name: 'Sana', email: 'sana@x.in', home: 'outside', status: 'ACTIVE', companies: DIR.people[1].companies },
       ],
     });
-    render(<Members params={{ risk: 'no2fa' }} tenant={{ id: 'c2' }} openScreen={openScreen} navItems={[{ key: 'members' }, { key: 'users' }]} />);
+    render(<Members params={{ risk: 'no2fa' }} tenant={{ id: 'c2' }} openScreen={openScreen} />);
     const table = await screen.findByRole('table', { name: 'Members of this company' });
     expect(within(table).queryByRole('columnheader', { name: 'Sign-in' })).toBeNull();
     expect(within(table).getByText('Outside')).toBeInTheDocument();
@@ -346,7 +374,7 @@ describe('Workspace → Members', () => {
     expect(within(table).getByText('Rani')).toBeInTheDocument();
     expect(within(table).queryByText('Sana')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search by name, email, username or employee code' }), { target: { value: 'EMP-305' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search by name, email, username, employee code or role' }), { target: { value: 'EMP-305' } });
     expect(within(table).getByText('Sana')).toBeInTheDocument();
     expect(within(table).queryByText('Kavya')).toBeNull();
   });
@@ -364,6 +392,6 @@ it('paginates members and returns to page one when the search changes', async ()
   expect(screen.queryByText('Sample member 31')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
   expect(screen.getByText('Showing 26 to 31 of 31 members')).toBeInTheDocument();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Search by name, email, username or employee code' }), { target: { value: 'Sample member 1' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search by name, email, username, employee code or role' }), { target: { value: 'Sample member 1' } });
   expect(screen.getByText('Sample member 1')).toBeInTheDocument();
 });
