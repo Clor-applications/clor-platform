@@ -259,7 +259,7 @@ it('says a failed leave or news list failed instead of drawing it empty; a refus
   expect(screen.getByText(/Could not load announcements/).closest('[role]').getAttribute('role')).toBe('status');
   expect(screen.getByText(/Could not load the leave waiting for you/).closest('[role]').getAttribute('role')).toBe('alert');
   expect(await screen.findByText(/Could not load announcements/)).toBeTruthy();
-  expect(await screen.findByText(/No events planned/)).toBeTruthy();
+  expect(await screen.findByText('No upcoming events.')).toBeTruthy();
   expect(screen.queryByText(/Could not load events/)).toBeNull();
   ws.listRecords.mockReset();
   ws.listRecords.mockResolvedValue([]);
@@ -320,6 +320,8 @@ it('keeps the action panel in its loading state while the inbox and leave load',
   timeOff.listLeaveRequests.mockImplementationOnce(() => new Promise(() => {}));
   render(<PeopleOverview openScreen={vi.fn()} />);
   expect(await screen.findByRole('status', { name: 'Loading requests and tasks' })).toBeTruthy();
+  expect(screen.getByRole('status', { name: 'Loading leave' })).toBeTruthy();
+  expect(screen.queryByText('No approved leave today.')).toBeNull();
   expect(screen.queryByText('All caught up')).toBeNull();
 });
 

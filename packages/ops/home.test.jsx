@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ opsMarkQueue: vi.fn(), opsUnmarkQueue: vi.fn(), opsHome: vi.fn(), opsOverview: vi.fn(), opsHealth: vi.fn(), opsAudit: vi.fn(), opsHandover: vi.fn(), opsWriteHandover: vi.fn() }));
 vi.mock('./api', () => api);
@@ -24,6 +24,8 @@ beforeEach(() => {
   api.opsAudit.mockResolvedValue(audit);
   api.opsHandover.mockResolvedValue({ note: null });
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe('Overview', () => {
   it('shows the four numbers, the services, what needs action and what staff did, each opening its place', async () => {
@@ -66,6 +68,8 @@ describe('Overview', () => {
   });
 
   it('lists the work itself, each row opening the thing and each "See all" its list already filtered', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-30T09:00:00Z'));
     const DAY = 86_400_000;
     const soon = new Date(Date.now() + 2.5 * DAY).toISOString();
     api.opsHome.mockResolvedValue({
