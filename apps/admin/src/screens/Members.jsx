@@ -64,7 +64,10 @@ export function filterMembers(members, { q = '', status = '', companyId = '', ap
 const RISKS = ['privileged', 'no2fa'];
 const STATUSES = ['ACTIVE', 'SUSPENDED'];
 
-export default function Members({ params, tenant, openScreen, switchCompany }) {
+export default function Members({ params, tenant, openScreen, switchCompany, navItems = [] }) {
+  /* The account's list is for its owners and administrators. Somebody who administers one company (and may open its
+     users) is taken to that list, not shown a refusal (docs/admin-center/people-merge-plan-2026-11-30.md, phase 0). */
+  const hasCompanyList = navItems.some((n) => n.key === 'users');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   /* A list that did not load says so and offers a retry: an empty list here invited re-inviting people who are already in. */
@@ -96,9 +99,10 @@ export default function Members({ params, tenant, openScreen, switchCompany }) {
         setLoadError('');
       })
       .catch((e) => {
-        setLoadError(errorWords(e, 'load the members'));
+        if (e?.status === 403 && hasCompanyList) requestOpenScreen('users');
+        else setLoadError(errorWords(e, 'load the members'));
       });
-  }, []);
+  }, [hasCompanyList]);
   useEffect(load, [load]);
 
   /* Opening a person loads their access; closing forgets it. */

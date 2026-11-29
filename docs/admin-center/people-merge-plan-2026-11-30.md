@@ -1,8 +1,8 @@
 # One list of people: merging Members and Company users
 
 Plan for step 7 of `structure-proposal-2026-11-29.md`. Written 30 Nov 2026 from a read of both screens, their
-server routes and the database models. Nothing in this file is built. Five decisions in section 3 are the owner's;
-each has a recommendation.
+server routes and the database models. The owner took all five recommended decisions of section 3 on 30 Nov 2026
+("Yes, start phase 0"). Progress is in section 6.
 
 ## 1. Where things stand
 
@@ -120,7 +120,7 @@ Each phase is one pull request and can be released on its own. Nothing is taken 
 
 | Phase | Work | Release | Risk |
 |---|---|---|---|
-| 0 | Company users becomes a third tab of Members ("This company's users"); a company administrator lands on it instead of the error page | Web only | Low |
+| 0 | Company users becomes a third tab of Members ("This company's users"); a company administrator lands on it instead of the error page. **Done 30 Nov 2026.** | Web only | Low |
 | 1 | S1 and S4: the one list on the server, with its tests. No screen uses it yet | API | Low: additive |
 | 2 | C1: Members reads the one list; four status words; Outside tag; company administrators can open Members | Web | Medium |
 | 3 | C2: the drawer takes over the company actions | Web | Medium: many forms move |

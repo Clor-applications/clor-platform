@@ -184,6 +184,21 @@ describe('Workspace → Members', () => {
     const { notify } = await import('@ui/components/ui/notify');
     expect(notify.success).toHaveBeenCalledWith('Suspended in every company of the account.');
   });
+
+  it('takes a company administrator the account refuses to that company’s users, and shows anyone else the refusal', async () => {
+    const opened = [];
+    const spy = vi.spyOn(window, 'dispatchEvent').mockImplementation((e) => { if (e?.detail?.screen) opened.push(e.detail.screen); return true; });
+    api.memberDirectory.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
+    const first = render(<Members navItems={[{ key: 'members' }, { key: 'users' }]} />);
+    await waitFor(() => expect(opened).toEqual(['users']));
+    expect(screen.queryByRole('alert')).toBeNull();
+    first.unmount();
+    opened.length = 0;
+    render(<Members navItems={[{ key: 'members' }]} />);
+    expect(await screen.findByRole('button', { name: /Retry|Try again/ })).toBeInTheDocument();
+    expect(opened).toEqual([]);
+    spy.mockRestore();
+  });
 });
 
 it('paginates members and returns to page one when the search changes', async () => {

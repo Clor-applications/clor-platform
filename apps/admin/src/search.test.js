@@ -103,7 +103,7 @@ describe('Workspace search', () => {
 
   it('keeps a folded-in page out of the menu but on its own address, under its parent', () => {
     const listed = manifest.modules.flatMap((m) => m.items || m.groups.flatMap((g) => g.items));
-    for (const [tab, parent] of [['invitations', 'members'], ['usage', 'billing'], ['supportAccess', 'outsideAccess'], ['close', 'export'], ['company', 'companies'], ['audit', 'accountActivity'], ['permissions', 'roles']]) {
+    for (const [tab, parent] of [['invitations', 'members'], ['usage', 'billing'], ['supportAccess', 'outsideAccess'], ['close', 'export'], ['company', 'companies'], ['audit', 'accountActivity'], ['permissions', 'roles'], ['users', 'members']]) {
       expect(listed, tab).not.toContain(tab);
       expect(listed, parent).toContain(parent);
       expect(manifest.nav.find((n) => n.key === tab).parent, tab).toBe(parent);

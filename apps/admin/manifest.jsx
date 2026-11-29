@@ -180,12 +180,9 @@ export const adminApp = {
   modules: [
     { key: 'home', label: 'Home', icon: RAIL.home, items: ['home', 'inbox', 'support'] },
     /* "Users", not "People" (owner, 17 Nov 2026): People is the name of an app, and the two read as one thing. */
-    { key: 'access', label: 'Users & access', short: 'Users', icon: RAIL.access, groups: [
-      { label: null, items: ['members', 'roles', 'outsideAccess'] },
-      /* Permissions is the same grid as Roles and is opened from a role, so it has no line of its own here (17 Nov 2026). */
-      /* Invitations is a tab of Members and Support access a tab of Outside access (step 2, 29 Nov 2026). */
-      { label: 'More', items: ['users'] },
-    ] },
+    /* Invitations and Company users are tabs of Members, Permissions a tab of Roles, Support access a tab of
+       Outside access (steps 2, 5 and 7 phase 0). */
+    { key: 'access', label: 'Users & access', short: 'Users', icon: RAIL.access, items: ['members', 'roles', 'outsideAccess'] },
     /* Company profile is a tab of Companies (step 3): the company's own details sit with the list it is in. */
     { key: 'companies', label: 'Companies', icon: RAIL.companies, items: ['companies', 'branches'] },
     { key: 'apps', label: 'Apps', icon: RAIL.apps, items: ['apps', 'integrations', 'automations', 'notifications'] },
@@ -221,7 +218,7 @@ export const adminApp = {
     /* Accountants and other outside firms let into a company, for a time. */
     /* Short names, so none is cut off in the 176px screens panel (17 Nov 2026): each page keeps its full title. */
     { key: 'outsideAccess', label: 'Outside access', icon: NAV.outsideAccess, permission: 'SETTINGS::Users::VIEW', keywords: ['accountant', 'accountants', 'ca', 'auditor'] },
-    { key: 'users', label: 'Company users', short: 'Users', icon: NAV.users, permission: 'SETTINGS::Users::VIEW' },
+    { key: 'users', label: 'Company users', short: 'Users', parent: 'members', icon: NAV.users, permission: 'SETTINGS::Users::VIEW' },
     /* W-3: shown with Users; the server lets only the account's owners and administrators invite. */
     { key: 'invitations', label: 'Invitations', parent: 'members', icon: NAV.invitations, permission: 'SETTINGS::Users::VIEW' },
     { key: 'permissions', label: 'Permissions', parent: 'roles', icon: NAV.permissions, permission: 'SETTINGS::Roles::VIEW' },
@@ -286,7 +283,7 @@ const TAB_GROUPS = [
   { title: 'Companies', crumbs: ['Companies', 'All companies'], tabs: [['companies', 'All companies'], ['company', 'This company’s profile']] },
   { title: 'Audit log', crumbs: ['Security', 'Audit log'], tabs: [['accountActivity', 'Account'], ['audit', 'This company']] },
   { title: 'Roles', crumbs: ['Users & access', 'Roles'], tabs: [['roles', 'Roles'], ['permissions', 'Permissions']] },
-  { title: 'Members', crumbs: ['Users & access', 'Members'], tabs: [['members', 'Members'], ['invitations', 'Invited']] },
+  { title: 'Members', crumbs: ['Users & access', 'Members'], tabs: [['members', 'Members'], ['invitations', 'Invited'], ['users', 'This company’s users']] },
   { title: 'Outside access', crumbs: ['Users & access', 'Outside access'], tabs: [['outsideAccess', 'Accountants'], ['supportAccess', 'CLOR support']] },
   { title: 'Plan & seats', crumbs: ['Billing', 'Plan & seats'], tabs: [['billing', 'Plan'], ['usage', 'Usage']] },
   { title: 'Data & closing', crumbs: ['Settings', 'Data & closing'], tabs: [['export', 'Export'], ['close', 'Close company']] },
