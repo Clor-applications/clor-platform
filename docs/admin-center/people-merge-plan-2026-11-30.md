@@ -126,7 +126,7 @@ Each phase is one pull request and can be released on its own. Nothing is taken 
 |---|---|---|---|
 | 0 | Company users becomes a third tab of Members ("This company's users"); a company administrator lands on it instead of the error page. **Done 30 Nov 2026.** | Web only | Low |
 | 1 | S1 and S4: the one list on the server, with its tests. **Live as `rel-204ebbb`** (PR #493, snapshot `clor-pg-rel-204ebbb`). | API | Low: additive |
-| 2 | C1: Members reads the one list; four status words; Outside tag; company administrators can open Members | Web | Medium |
+| 2 | C1: Members reads the one list; four status words; Outside tag; company administrators can open Members. **Live on app.clor.in at `673aa3e8`** (PR #494). | Web | Medium |
 | 3 | C2: the drawer takes over the company actions | Web | Medium: many forms move |
 | 4 | S2, C3: one remove, one "Add people" | API and web | Medium: changes who may remove whom |
 | 5 | C4, C5: Company users retires; old links redirect; its code and tests are deleted | Web | Low |

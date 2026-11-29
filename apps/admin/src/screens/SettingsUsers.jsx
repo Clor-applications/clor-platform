@@ -94,10 +94,11 @@ const leftLine = (left) => [LEFT_REASON[left?.reason] || 'Left', left?.lastWorki
 const statusPill = (u) =>
   u.left ? <span className="ws-pill ws-pill--neutral">Left</span> : u.isActive !== false ? <span className="ws-pill ws-pill--ok">Active</span> : <span className="ws-pill ws-pill--neutral">Inactive</span>;
 
-export function SettingsUsers({ orgId, params }) {
+export function useCompanyUserForms(orgId, { directory, onOpen, onChanged, removeUser = deleteUser } = {}) {
   const { isEnabled } = useFeatures();
   const branchesEnabled = isEnabled('branches');
-  const [users, setUsers] = useState([]);
+  const [loadedUsers, setUsers] = useState([]);
+  const users = directory ?? loadedUsers;
   const [roles, setRoles] = useState([]);
   const [branches, setBranches] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -106,9 +107,6 @@ export function SettingsUsers({ orgId, params }) {
   const [usersFailed, setUsersFailed] = useState('');
   /* A remove or reactivate that is out, as `${userId}:remove` / `${userId}:reactivate`: nothing is sent twice. */
   const [rowBusy, setRowBusy] = useState('');
-  const [filters, setFilters] = useState({ q: '', status: '' });
-  const [menuFor, setMenuFor] = useState(null);
-  const menuAnchorRef = useRef(null);
 
   /* The drawer: { kind: 'create' | 'view' | 'edit' | 'companies' | 'branches' | 'access' | 'password', user } */
   const [panel, setPanel] = useState(null);
@@ -126,6 +124,11 @@ export function SettingsUsers({ orgId, params }) {
   const [companyChecked, setCompanyChecked] = useState([]);
   const [branchIds, setBranchIds] = useState([]);
   const [panelLoading, setPanelLoading] = useState(false);
+  const [catalogOrg, setCatalogOrg] = useState('');
+  const [roleLoadError, setRoleLoadError] = useState('');
+  const catalogRequest = useRef(0);
+  const panelRequest = useRef(0);
+  const initialPanelValues = useRef(null);
   const [password, setPassword] = useState('');
   /* Mark as left (services/leavers.ts on the server). */
   const [leave, setLeave] = useState(null);
@@ -137,65 +140,58 @@ export function SettingsUsers({ orgId, params }) {
   const roleName = (roleId) => roles.find((r) => r.id === roleId)?.name || '';
   const defaultBranch = () => activeBranchId || (branchesSorted[0]?.id != null ? String(branchesSorted[0].id) : '');
 
+  const readCompanyUsers = directory == null;
   const loadData = async () => {
     if (!orgId) return;
+    const request = ++catalogRequest.current;
     setLoading(true);
     setError('');
-    const msgs = [];
-    try {
-      const r = await listRoles(orgId);
-      setRoles(Array.isArray(r.roles) ? r.roles : []);
-    } catch (e) {
-      msgs.push(failWords(e, 'load the roles'));
+    const [roleResult, userResult, branchResult] = await Promise.allSettled([
+      listRoles(orgId),
+      readCompanyUsers ? listUsers(orgId) : null,
+      branchesEnabled ? listBranches(orgId) : null,
+    ]);
+    if (request !== catalogRequest.current) return;
+    const rolesFailed = roleResult.status === 'rejected';
+    const branchesFailed = branchResult.status === 'rejected';
+    const roleError = rolesFailed ? failWords(roleResult.reason, 'load the roles') : '';
+    setRoleLoadError(roleError);
+    setRoles(Array.isArray(roleResult.value?.roles) ? roleResult.value.roles : []);
+    setBranches(Array.isArray(branchResult.value?.branches) ? branchResult.value.branches : []);
+    if (readCompanyUsers) {
+      if (userResult.status === 'fulfilled') {
+        setUsers(Array.isArray(userResult.value?.users) ? userResult.value.users : []);
+        setUsersFailed('');
+      } else setUsersFailed(failWords(userResult.reason, 'load the users'));
     }
-    try {
-      const u = await listUsers(orgId);
-      setUsers(Array.isArray(u.users) ? u.users : []);
-      setUsersFailed('');
-    } catch (e) {
-      setUsersFailed(failWords(e, 'load the users'));
-    }
-    if (branchesEnabled) {
-      try {
-        const b = await listBranches(orgId);
-        setBranches(Array.isArray(b.branches) ? b.branches : []);
-      } catch (e) {
-        setBranches([]);
-        msgs.push(failWords(e, 'load the branches'));
-      }
-    } else {
-      setBranches([]);
-    }
-    if (msgs.length) setError([...new Set(msgs)].join(' '));
+    const messages = [roleError, branchesFailed ? failWords(branchResult.reason, 'load the branches') : ''].filter(Boolean);
+    setError([...new Set(messages)].join(' '));
+    setCatalogOrg(orgId);
     setLoading(false);
   };
 
   useEffect(() => {
     loadData();
-  }, [orgId, branchesEnabled]);
-
-  /*
-   * Arriving for one person (Members' "Change role here" or "Mark as left"): their panel opens once
-   * the list is in, so nobody finds the same person a second time. Once only; after that the page is its own.
-   */
-  const linked = useRef(false);
-  useEffect(() => {
-    if (linked.current || !params?.user || !users.length) return;
-    const u = users.find((x) => x.id === params.user);
-    if (!u) return;
-    linked.current = true;
-    if (params.do === 'leave' && u.isActive !== false) openLeave(u);
-    else openEdit(u);
-    // openEdit and openLeave are made anew each render; this runs when the list arrives.
+    return () => {
+      // Also invalidate any newer retry from this same effect.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      catalogRequest.current++;
+    };
+    // The account list is supplied by Members. Its updates need not fetch the catalog again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [users, params?.user, params?.do]);
+  }, [orgId, branchesEnabled, readCompanyUsers]);
+
+  const refresh = () => onChanged ? onChanged() : loadData();
 
   const open = (kind, user = null) => {
-    setMenuFor(null);
+    onOpen?.();
     setError('');
+    initialPanelValues.current = null;
     setPanel({ kind, user });
+    return ++panelRequest.current;
   };
   const close = () => {
+    panelRequest.current++;
     setPanel(null);
     setBusy(false);
     setPanelLoading(false);
@@ -207,6 +203,11 @@ export function SettingsUsers({ orgId, params }) {
     setForm(EMPTY_FORM);
     setCreateBranchIds(first ? [normalizeId(first)] : []);
     open('create');
+  };
+
+  const openRole = (u) => {
+    setEditForm({ roleId: u.roleId || '' });
+    open('role', u);
   };
 
   const openEdit = (u) => {
@@ -239,18 +240,24 @@ export function SettingsUsers({ orgId, params }) {
   };
 
   const openBranches = async (u) => {
-    open('branches', u);
+    const request = open('branches', u);
     setPanelLoading(true);
     try {
       const res = await getUserBranches(orgId, u.id);
-      setBranchIds(Array.isArray(res?.branchIds) ? uniqueIds(res.branchIds) : []);
+      if (request !== panelRequest.current) return;
+      const ids = uniqueIds(res?.branchIds);
+      initialPanelValues.current = ids;
+      setBranchIds(ids);
     } catch (e) {
+      if (request !== panelRequest.current) return;
       /* Could not read what they have: still allow setting it. */
       const first = defaultBranch();
-      setBranchIds(first ? [normalizeId(first)] : []);
+      const ids = first ? [normalizeId(first)] : [];
+      initialPanelValues.current = ids;
+      setBranchIds(ids);
       setError(errorWords(e, 'load their branches'));
     } finally {
-      setPanelLoading(false);
+      if (request === panelRequest.current) setPanelLoading(false);
     }
   };
 
@@ -261,7 +268,7 @@ export function SettingsUsers({ orgId, params }) {
    * saving here replaces it with the branch roles.
    */
   const openAccess = async (u) => {
-    open('access', u);
+    const request = open('access', u);
     setAccess(EMPTY_ACCESS);
     setPanelLoading(true);
     try {
@@ -272,22 +279,25 @@ export function SettingsUsers({ orgId, params }) {
         /* Warehouses belong to Accounting: a company without it has none, and that is not an error here. */
         Promise.resolve().then(() => listWarehouses(orgId)).catch(() => ({ warehouses: [] })),
       ]);
+      if (request !== panelRequest.current) return;
       const direct = (held?.roles || []).filter((row) => row.roleId);
       const companyWide = direct.find((row) => !row.branchId)?.roleId || '';
       setAccessBranches(Array.isArray(branchList?.branches) ? branchList.branches : []);
       setWarehouses(Array.isArray(warehouseList?.warehouses) ? warehouseList.warehouses : []);
-      setAccess({
+      const initial = {
         branches: uniqueIds(held?.branchIds).map((branchId) => ({
           branchId,
           roleId: direct.find((row) => normalizeId(row.branchId) === branchId)?.roleId || companyWide,
         })),
         warehouseIds: uniqueIds(held?.warehouseIds),
         warehouseRoles: (held?.warehouseRoles || []).map((row) => ({ warehouseId: normalizeId(row.warehouseId), roleId: normalizeId(row.roleId) })),
-      });
+      };
+      initialPanelValues.current = initial;
+      setAccess(initial);
     } catch (e) {
-      setError(failWords(e, 'load their branches and roles'));
+      if (request === panelRequest.current) setError(failWords(e, 'load their branches and roles'));
     } finally {
-      setPanelLoading(false);
+      if (request === panelRequest.current) setPanelLoading(false);
     }
   };
 
@@ -324,8 +334,18 @@ export function SettingsUsers({ orgId, params }) {
       if (form.isActive === false) await updateUser(orgId, res.user.id, { isActive: false });
       close();
       notify.success(`Added ${form.fullName.trim() || form.email}.`);
-      await loadData();
+      await refresh();
     }, 'add the user');
+  };
+
+  const submitRole = (e) => {
+    e.preventDefault();
+    act(async () => {
+      await setUserPrimaryRole(orgId, panel.user.id, editForm.roleId || null);
+      close();
+      notify.success(`Company role saved for ${nameOf(panel.user)}.`);
+      await refresh();
+    }, 'save their company role');
   };
 
   const submitEdit = (e) => {
@@ -337,7 +357,7 @@ export function SettingsUsers({ orgId, params }) {
       await setUserPrimaryRole(orgId, id, editForm.roleId || null);
       close();
       notify.success(`Saved the changes to ${editForm.fullName.trim() || editForm.email}.`);
-      await loadData();
+      await refresh();
     }, 'save the changes');
   };
 
@@ -359,6 +379,7 @@ export function SettingsUsers({ orgId, params }) {
     act(async () => {
       await assignUserBranches(orgId, panel.user.id, ids);
       close();
+      await onChanged?.();
     }, 'save their branches');
   };
 
@@ -371,7 +392,7 @@ export function SettingsUsers({ orgId, params }) {
     act(async () => {
       await setUserAccess(orgId, panel.user.id, access);
       close();
-      await loadData();
+      await refresh();
     }, 'save their branches and roles');
   };
 
@@ -390,13 +411,15 @@ export function SettingsUsers({ orgId, params }) {
 
   /* Leaving is not a switch: it asks why and when, and who takes over what was waiting on them. */
   const openLeave = async (u) => {
-    open('leave', u);
-    setLeave({ reason: '', lastWorkingDay: new Date().toISOString().slice(0, 10), note: '', handoverUserId: '', releaseEmail: false, reasons: [], pending: null });
+    const request = open('leave', u);
+    const initial = { reason: '', lastWorkingDay: new Date().toISOString().slice(0, 10), note: '', handoverUserId: '', releaseEmail: false };
+    initialPanelValues.current = initial;
+    setLeave({ ...initial, reasons: [], pending: null });
     try {
       const info = await getLeaving(orgId, u.id);
-      setLeave((l) => (l ? { ...l, reasons: info.reasons || [], pending: info.pending || null } : l));
+      if (request === panelRequest.current) setLeave((l) => ({ ...l, reasons: info.reasons || [], pending: info.pending || null }));
     } catch (err) {
-      setError(failWords(err, 'check what is waiting on them'));
+      if (request === panelRequest.current) setError(failWords(err, 'check what is waiting on them'));
     }
   };
   const submitLeave = (e) => {
@@ -413,10 +436,11 @@ export function SettingsUsers({ orgId, params }) {
       });
       setUsers((rows) => rows.map((r) => (r.id === u.id ? { ...r, isActive: false, left: { reason: leave.reason, lastWorkingDay: leave.lastWorkingDay, note: leave.note || null } } : r)));
       close();
+      await onChanged?.();
     }, 'mark them as left');
   };
   const bringBack = async (u) => {
-    setMenuFor(null);
+    onOpen?.();
     setError('');
     if (rowBusy) return;
     if (!(await confirmDialog({ title: `Reactivate ${nameOf(u)}?`, message: 'They can sign in again with their roles as they were. This takes a seat on your plan.', confirmLabel: 'Reactivate and take a seat', tone: 'neutral' }))) return;
@@ -425,8 +449,11 @@ export function SettingsUsers({ orgId, params }) {
       const out = await reactivateUser(orgId, u.id);
       setUsers((rows) => rows.map((r) => (r.id === u.id ? { ...r, isActive: true, left: null } : r)));
       if (panel?.user?.id === u.id) setPanel((p) => (p ? { ...p, user: { ...p.user, isActive: true, left: null } } : p));
-      if (out?.emailRestored === false) setError('Reactivated. Their old email address now belongs to someone else: give them a new one under Edit.');
-      else notify.success(`${nameOf(u)} is reactivated.`);
+      if (out?.emailRestored === false) {
+        const where = directory ? 'from Company users' : 'under Edit';
+        setError(`Reactivated. Their old email address now belongs to someone else. Give them a new one ${where}.`);
+      } else notify.success(`${nameOf(u)} is reactivated.`);
+      await onChanged?.();
     } catch (err) {
       setError(failWords(err, 'reactivate them'));
     } finally {
@@ -435,43 +462,21 @@ export function SettingsUsers({ orgId, params }) {
   };
 
   const remove = async (u) => {
-    setMenuFor(null);
+    onOpen?.();
     if (rowBusy) return;
     if (!(await confirmDialog({ title: `Remove ${nameOf(u)} from this company?`, message: 'They can no longer open this company, every role they hold here goes, and their seats here are freed. You can add them again later.', confirmLabel: 'Remove from company', tone: 'danger' }))) return;
     setRowBusy(`${u.id}:remove`);
     try {
-      await deleteUser(orgId, u.id);
+      await removeUser(orgId, u.id);
       setUsers((prev) => prev.filter((x) => x.id !== u.id));
       if (panel?.user?.id === u.id) close();
       notify.success(`${nameOf(u)} is removed from this company.`);
+      await onChanged?.();
     } catch (err) {
       setError(failWords(err, 'remove them from this company'));
     } finally {
       setRowBusy('');
     }
-  };
-
-  const rows = filterUsers(users, filters, roleName);
-  const active = users.filter((u) => u.isActive !== false).length;
-  const noRole = users.filter((u) => !u.roleId).length;
-  const exportUsers = (key) => {
-    const format = exportFormatFromKey(key);
-    if (!format) return;
-    runListExport({
-      format,
-      title: 'Users',
-      fileName: 'Users',
-      label: 'user(s)',
-      columns: [
-        { key: 'fullName', label: 'Name' },
-        { key: 'code', label: 'User ID' },
-        { key: 'email', label: 'Email' },
-        { key: 'username', label: 'Username' },
-        { key: 'role', label: 'Role', value: (r) => roleName(r.roleId) },
-        { key: 'status', label: 'Status', value: (r) => (r.left ? `Left: ${leftLine(r.left)}` : r.isActive === false ? 'Inactive' : 'Active') },
-      ],
-      rows,
-    });
   };
 
   const errorNote = error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null;
@@ -491,15 +496,25 @@ export function SettingsUsers({ orgId, params }) {
     </li>
   );
   /* Typed into a form panel: closing it, by Cancel or the drawer's own ways out, asks first. */
+  const initial = initialPanelValues.current;
   const panelDirty = !busy && (
-    (panel?.kind === 'create' && Object.keys(EMPTY_FORM).some((k) => form[k] !== EMPTY_FORM[k]))
+    (panel?.kind === 'role' && editForm.roleId !== (panel.user.roleId || ''))
+    || (panel?.kind === 'create' && Object.keys(EMPTY_FORM).some((k) => form[k] !== EMPTY_FORM[k]))
     || (panel?.kind === 'edit' && editStart && Object.keys(editStart).some((k) => editForm[k] !== editStart[k]))
     || (panel?.kind === 'password' && Boolean(password))
-    || (panel?.kind === 'leave' && Boolean(leave && (leave.reason || leave.note || leave.handoverUserId)))
+    || (panel?.kind === 'leave' && leave && initial && Object.keys(initial).some((key) => leave[key] !== initial[key]))
+    || (panel?.kind === 'branches' && initial && JSON.stringify(branchIds) !== JSON.stringify(initial))
+    || (panel?.kind === 'access' && initial && JSON.stringify(access) !== JSON.stringify(initial))
+  );
+  const companyRoleField = (
+    <div className="grid gap-1">
+      <label className="text-sm font-semibold" htmlFor="ws-user-edit-role">Role</label>
+      <RoleSelect id="ws-user-edit-role" roles={assignableRoles} value={editForm.roleId} onChange={(roleId) => setEditForm((p) => ({ ...p, roleId }))} />
+    </div>
   );
   const footer = (formId, label) => (
     <>
-      <button type="button" className="ws-btn ws-btn--quiet" onClick={async () => { if (await askDiscard(panelDirty)) close(); }}>Cancel</button>
+      <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={async () => { if (await askDiscard(panelDirty)) close(); }}>Cancel</button>
       <Button plain className="ws-btn ws-btn--primary" loading={busy} disabled={panelLoading} type="submit" form={formId}>{label}</Button>
     </>
   );
@@ -579,6 +594,18 @@ export function SettingsUsers({ orgId, params }) {
         </div>
       ),
     };
+  } else if (panel?.kind === 'role' && u) {
+    drawer = {
+      title: `Company role: ${nameOf(u)}`,
+      description: 'Choose the role they hold across this company.',
+      actions: footer('ws-user-role-edit', 'Save role'),
+      body: (
+        <form id="ws-user-role-edit" onSubmit={submitRole} className="grid gap-4">
+          {errorNote}
+          {companyRoleField}
+        </form>
+      ),
+    };
   } else if (panel?.kind === 'edit' && u) {
     drawer = {
       title: `Edit ${nameOf(u)}`,
@@ -599,10 +626,7 @@ export function SettingsUsers({ orgId, params }) {
             <label className="text-sm font-semibold" htmlFor="edit-user-mobile">Mobile</label>
             <PhoneInput id="edit-user-mobile" className="ui-input w-full" value={editForm.mobile || ''} onChange={(v) => setEditForm((p) => ({ ...p, mobile: v }))} />
           </div>
-          <div className="grid gap-1">
-            <label className="text-sm font-semibold" htmlFor="ws-user-edit-role">Role</label>
-            <RoleSelect id="ws-user-edit-role" roles={assignableRoles} value={editForm.roleId} onChange={(roleId) => setEditForm((p) => ({ ...p, roleId }))} />
-          </div>
+          {companyRoleField}
           <label className="grid gap-1 content-start">
             <span className="text-sm font-semibold">Status</span>
             <select className="ui-select w-full" value={editForm.isActive ? 'active' : 'inactive'} onChange={(e) => setEditForm((p) => ({ ...p, isActive: e.target.value === 'active' }))}>
@@ -738,6 +762,62 @@ export function SettingsUsers({ orgId, params }) {
     };
   }
 
+  return {
+    users, roleName, branchesEnabled, loading, usersFailed, loadData, errorNote, panel, panelDirty,
+    busy: busy || Boolean(rowBusy), rowBusy, drawer, catalogOrg, roleLoadError, open, close, openCreate,
+    openRole, openEdit, openCompanies, openBranches, openAccess, openLeave, bringBack, remove,
+  };
+}
+
+export function SettingsUsers({ orgId, params }) {
+  const [filters, setFilters] = useState({ q: '', status: '' });
+  const [menuFor, setMenuFor] = useState(null);
+  const menuAnchorRef = useRef(null);
+  const {
+    users, roleName, branchesEnabled, loading, usersFailed, loadData, errorNote, panel, panelDirty,
+    busy, rowBusy, drawer, open, close, openCreate, openEdit, openCompanies, openBranches, openAccess,
+    openLeave, bringBack, remove,
+  } = useCompanyUserForms(orgId, { onOpen: () => setMenuFor(null) });
+
+  /*
+   * Arriving for one person (Members' "Change role here" or "Mark as left"): their panel opens once
+   * the list is in, so nobody finds the same person a second time. Once only; after that the page is its own.
+   */
+  const linked = useRef(false);
+  useEffect(() => {
+    if (linked.current || !params?.user || !users.length) return;
+    const u = users.find((x) => x.id === params.user);
+    if (!u) return;
+    linked.current = true;
+    if (params.do === 'leave' && u.isActive !== false) openLeave(u);
+    else openEdit(u);
+    // openEdit and openLeave are made anew each render; this runs when the list arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [users, params?.user, params?.do]);
+
+  const rows = filterUsers(users, filters, roleName);
+  const active = users.filter((u) => u.isActive !== false).length;
+  const noRole = users.filter((u) => !u.roleId).length;
+  const exportUsers = (key) => {
+    const format = exportFormatFromKey(key);
+    if (!format) return;
+    runListExport({
+      format,
+      title: 'Users',
+      fileName: 'Users',
+      label: 'user(s)',
+      columns: [
+        { key: 'fullName', label: 'Name' },
+        { key: 'code', label: 'User ID' },
+        { key: 'email', label: 'Email' },
+        { key: 'username', label: 'Username' },
+        { key: 'role', label: 'Role', value: (r) => roleName(r.roleId) },
+        { key: 'status', label: 'Status', value: (r) => (r.left ? `Left: ${leftLine(r.left)}` : r.isActive === false ? 'Inactive' : 'Active') },
+      ],
+      rows,
+    });
+  };
+
   return (
     <div className="ws">
       <div className="ws-inner">
@@ -774,7 +854,7 @@ export function SettingsUsers({ orgId, params }) {
           {rows.length !== users.length ? <span className="ws-head-meta ws-filters-end">{rows.length} of {users.length} shown</span> : null}
         </div>
 
-        {error && !panel ? errorNote : null}
+        {!panel ? errorNote : null}
 
         {usersFailed && !users.length && !loading ? (
           <LoadError onRetry={loadData}>{usersFailed}</LoadError>
@@ -854,7 +934,7 @@ export function SettingsUsers({ orgId, params }) {
         )}
       </div>
 
-      <WsDrawer open={Boolean(panel)} onClose={close} dirty={panelDirty} title={drawer.title} description={drawer.description} actions={drawer.actions} widthClass={drawer.wide ? 'w-[min(52rem,96vw)]' : 'w-[min(38rem,92vw)]'}>
+      <WsDrawer open={Boolean(panel)} onClose={close} dirty={panelDirty} busy={busy} title={drawer.title} description={drawer.description} actions={drawer.actions} widthClass={drawer.wide ? 'w-[min(52rem,96vw)]' : 'w-[min(38rem,92vw)]'}>
         {drawer.body}
       </WsDrawer>
     </div>

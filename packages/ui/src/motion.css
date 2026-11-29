@@ -149,6 +149,14 @@
 /* Each app has its own primary: the button, the open tab, the current place, the checked box and the focus ring.
    Muted, one per app, white text at 4.5:1 or better. Everything else stays neutral. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] { --act: 51 65 85; --act-hover: 30 41 59; --brand-pressed: 15 23 42; --tint: 238 240 244; --ring: 51 65 85; }        /* slate #334155 */
+
+/* Members uses the design-system drawer width over the older half-screen rule. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-scrim > .ws-member-drawer {
+  width: min(480px, 100vw) !important;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-member-drawer .ws-table {
+  min-width: 40rem;
+}
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] { --act: 180 83 42; --act-hover: 150 66 30; --brand-pressed: 122 52 22; --tint: 250 240 234; --ring: 180 83 42; }     /* terracotta #B4532A */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='payroll'] { --act: 47 107 79; --act-hover: 36 86 62; --brand-pressed: 26 66 47; --tint: 234 243 238; --ring: 47 107 79; }      /* pine #2F6B4F */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='attendance'] { --act: 138 90 0; --act-hover: 112 72 0; --brand-pressed: 88 56 0; --tint: 249 242 226; --ring: 138 90 0; }       /* umber #8A5A00 */

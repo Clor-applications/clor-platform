@@ -9,6 +9,9 @@ import { lastSignedInLine } from '@ui/picks/round60';
 import { accountPeople, memberAccess, reinstateMember, removeMemberFromCompany, setAccountRole, signOutMember, suspendMember } from '@platform/admin/account';
 import { AppMark, AppTag, Avatar, Empty, FilterSelect, LoadError, Loading, PageHead, StatusPill, WsDrawer } from './wsKit';
 import { CountLine } from '@ui/components/ui/CountLine';
+import { PermissionButton } from '@ui/permissions/ActionGuard';
+import { deleteUser } from '@platform/admin/admin';
+import { useCompanyUserForms } from './SettingsUsers';
 import './workspace.css';
 import './ws-access.css';
 import './ws-security.css';
@@ -63,6 +66,8 @@ export function filterMembers(members, { q = '', status = '', companyId = '', ap
 
 /* What a link may ask this page to show: Home's "Review members" opens the admins without an authenticator, search opens one person. */
 const RISKS = ['privileged', 'no2fa'];
+const COMPANY_EDIT = 'SETTINGS::Users::EDIT';
+const COMPANY_DELETE = 'SETTINGS::Users::DELETE';
 export default function Members({ params, tenant, openScreen, switchCompany, navItems = [] }) {
   const canOpenCompanyUsers = !navItems.length || navItems.some((n) => n.key === 'users');
   const [data, setData] = useState(null);
@@ -96,7 +101,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
   const selected = data?.people.find((person) => person.userId === openId);
   const accountDetail = accountReach && selected?.home === 'own' && Boolean(selected.accountRole);
 
-  const load = useCallback(() => {
+  const load = useCallback(() => (
     accountPeople()
       .then((d) => {
         if (!['account', 'company'].includes(d?.reach) || !Array.isArray(d.people)) throw new Error('The members list is unavailable.');
@@ -105,9 +110,9 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
       })
       .catch((e) => {
         setLoadError(errorWords(e, 'load the members'));
-      });
-  }, []);
-  useEffect(load, [load]);
+      })
+  ), []);
+  useEffect(() => { load(); }, [load]);
 
   /* Only account members in account reach have the richer account drawer. */
   const openMember = (person) => {
@@ -188,8 +193,71 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const person = accountDetail ? detail : selected;
-  const shown = person && !person.error ? person.companies.find((c) => c.orgId === detailCompany) || person.companies[0] || null : null;
+  const shown = person && !person.error
+    ? person.companies.find((c) => c.orgId === detailCompany)
+      || person.companies.find((c) => c.orgId === tenant?.id)
+      || person.companies[0]
+    : null;
   const selectedStatus = STATUS[selected?.status];
+  const currentCompany = selected?.companies.find((c) => c.orgId === tenant?.id);
+  const companyOrgId = canOpenCompanyUsers && currentCompany && shown?.orgId === currentCompany.orgId
+    ? currentCompany.orgId
+    : '';
+  const companyDirectory = useMemo(() => (companyOrgId ? data.people
+    .filter((member) => member.home === 'own' && member.companies.some((c) => c.orgId === companyOrgId))
+    .map((member) => ({
+      id: member.userId,
+      fullName: member.name,
+      email: member.email,
+      isActive: member.status === 'ACTIVE',
+    })) : []), [data, companyOrgId]);
+  const companyForms = useCompanyUserForms(companyOrgId, {
+    directory: companyDirectory,
+    onChanged: async () => {
+      const directory = load();
+      if (accountDetail) {
+        const request = detailRequest.current;
+        await memberAccess(openId).then((access) => {
+          if (detailRequest.current === request) setDetail(access);
+        }).catch(() => {});
+      }
+      await directory;
+    },
+    removeUser: accountDetail
+      ? (orgId, userId) => removeMemberFromCompany(userId, orgId)
+      : deleteUser,
+  });
+  const companyUser = companyOrgId ? {
+    id: selected.userId,
+    fullName: selected.name,
+    email: selected.email,
+    roleId: currentCompany.roles.findLast((role) => !role.branchId)?.id,
+  } : null;
+  const companyForm = companyOrgId ? companyForms.panel?.kind : null;
+  const companyFormBody = useRef(null);
+  const returnToAction = useRef(null);
+  useEffect(() => {
+    if (companyForm) companyFormBody.current?.focus();
+    else if (returnToAction.current) document.getElementById(returnToAction.current)?.focus();
+  }, [companyForm]);
+  const openCompanyForm = (open) => (event) => {
+    returnToAction.current = event.currentTarget.id;
+    open();
+  };
+  const closeMember = () => {
+    detailRequest.current++;
+    companyForms.close();
+    returnToAction.current = null;
+    setOpenId('');
+    setDetail(null);
+    setNotice('');
+    setError('');
+  };
+  const isOutside = selected?.home === 'outside';
+  const companyBusy = Boolean(busy) || companyForms.busy;
+  const canReactivate = selected?.status === 'LEFT' || (selected?.status === 'SUSPENDED' && detail?.status !== 'SUSPENDED');
+  const catalogReady = companyForms.catalogOrg === companyOrgId && !companyForms.loading;
+  const companyDrawer = companyForms.drawer;
 
   return (
     <div className="ws">
@@ -339,8 +407,19 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
         )}
       </div>
 
-      <WsDrawer open={Boolean(selected)} onClose={() => { detailRequest.current++; setOpenId(''); setDetail(null); setNotice(''); setError(''); }} title={selected?.name || selected?.email || 'Member'} description={selected?.email || ''}>
-        {!person ? (
+      <WsDrawer
+        open={Boolean(selected)}
+        onClose={closeMember}
+        dirty={Boolean(companyForm && companyForms.panelDirty)}
+        busy={companyBusy}
+        title={companyForm ? companyDrawer.title : selected?.name || selected?.email || 'Member'}
+        description={companyForm ? companyDrawer.description : selected?.email || ''}
+        actions={companyForm ? companyDrawer.actions : null}
+        widthClass="ws-member-drawer w-[min(30rem,100vw)]"
+      >
+        {companyForm ? (
+          <div ref={companyFormBody} tabIndex={-1} aria-label={companyDrawer.title}>{companyDrawer.body}</div>
+        ) : !person ? (
           <Loading shape="card" label="Loading this person’s access…" />
         ) : person.error ? (
           <LoadError onRetry={() => openMember(selected)}>{person.error}</LoadError>
@@ -354,7 +433,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
                 id="ws-member-role"
                 className="ui-select"
                 value={detail.accountRole}
-                disabled={Boolean(busy)}
+                disabled={companyBusy}
                 aria-busy={busy === 'role' || undefined}
                 onChange={async (e) => {
                   const next = e.target.value;
@@ -438,20 +517,45 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
                     </dl>
                   </>
                 ) : null}
-                {/*
-                  Roles are changed in the company they belong to. This page showed them and stopped: the
-                  administrator then went looking for the same person again under Company users.
-                */}
-                {tenant?.id && shown.orgId === tenant.id && openScreen && canOpenCompanyUsers ? (
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" className="ws-btn ws-btn--small" onClick={() => openScreen('users', { user: person.userId })}>
-                      Change role here
-                    </button>
-                    {selected.home === 'own' && selected.status === 'ACTIVE' ? (
-                      <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => openScreen('users', { user: person.userId, do: 'leave' })}>
-                        Mark as left
-                      </button>
+                {companyUser ? (
+                  <div className="grid gap-2">
+                    <p className="ws-kicker">This company</p>
+                    {companyForms.errorNote}
+                    {companyForms.roleLoadError && catalogReady ? (
+                      <button type="button" className="ws-row-link justify-self-start" onClick={companyForms.loadData}>Reload roles</button>
                     ) : null}
+                    <div className="flex flex-wrap gap-2">
+                      <PermissionButton permission={COMPANY_EDIT} className="ws-btn ws-btn--small" disabled={companyBusy || !catalogReady || Boolean(companyForms.roleLoadError)} id="ws-member-company-role" onClick={openCompanyForm(() => companyForms.openRole(companyUser))}>
+                        Change role
+                      </PermissionButton>
+                      {!isOutside ? (
+                        <>
+                          {companyForms.branchesEnabled ? (
+                            <PermissionButton permission={COMPANY_EDIT} className="ws-btn ws-btn--small" disabled={companyBusy || !catalogReady} id="ws-member-company-branches" onClick={openCompanyForm(() => companyForms.openBranches(companyUser))}>
+                              Branches
+                            </PermissionButton>
+                          ) : null}
+                          <PermissionButton permission={COMPANY_EDIT} className="ws-btn ws-btn--small" disabled={companyBusy || !catalogReady || Boolean(companyForms.roleLoadError)} id="ws-member-company-access" onClick={openCompanyForm(() => companyForms.openAccess(companyUser))}>
+                            Roles by branch
+                          </PermissionButton>
+                          <PermissionButton permission={COMPANY_EDIT} className="ws-btn ws-btn--small" disabled={companyBusy} id="ws-member-company-password" onClick={openCompanyForm(() => companyForms.open('password', companyUser))}>
+                            Set a password
+                          </PermissionButton>
+                          {canReactivate ? (
+                            <PermissionButton permission={COMPANY_EDIT} className="ws-btn ws-btn--small" disabled={companyBusy} onClick={() => companyForms.bringBack(companyUser)}>
+                              {companyForms.rowBusy ? 'Reactivating…' : 'Reactivate'}
+                            </PermissionButton>
+                          ) : selected.status === 'ACTIVE' ? (
+                            <PermissionButton permission={COMPANY_EDIT} className="ws-row-link ws-row-link--danger" disabled={companyBusy} id="ws-member-company-leave" onClick={openCompanyForm(() => companyForms.openLeave(companyUser))}>
+                              Mark as left
+                            </PermissionButton>
+                          ) : null}
+                        </>
+                      ) : null}
+                      <PermissionButton permission={COMPANY_DELETE} className="ws-row-link ws-row-link--danger" disabled={companyBusy} onClick={() => companyForms.remove(companyUser)}>
+                        {companyForms.rowBusy.endsWith(':remove') ? 'Removing…' : `Remove from ${shown.name}`}
+                      </PermissionButton>
+                    </div>
                   </div>
                 ) : tenant?.id && shown.orgId !== tenant.id ? (
                   <p className="ui-caption">
@@ -523,7 +627,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
               <button
                 type="button"
                 className="ws-row-link"
-                disabled={Boolean(busy)}
+                disabled={companyBusy}
                 aria-busy={busy === 'signout' || undefined}
                 onClick={async () => {
                   if (!(await confirmDialog({ title: 'Sign out everywhere?', message: 'Ends every session now. They can sign in again.', confirmLabel: 'Sign out everywhere', tone: 'neutral' }))) return;
@@ -533,14 +637,14 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
                 {busy === 'signout' ? 'Signing out…' : 'Sign out everywhere'}
               </button>
               {detail.status === 'SUSPENDED' ? (
-                <button type="button" className="ws-row-link" disabled={Boolean(busy)} aria-busy={busy === 'reinstate' || undefined} onClick={() => act('reinstate', () => reinstateMember(detail.userId), 'Reinstated: their roles work again.')}>
+                <button type="button" className="ws-row-link" disabled={companyBusy} aria-busy={busy === 'reinstate' || undefined} onClick={() => act('reinstate', () => reinstateMember(detail.userId), 'Reinstated: their roles work again.')}>
                   {busy === 'reinstate' ? 'Reinstating…' : 'Reinstate in the account'}
                 </button>
               ) : (
                 <button
                   type="button"
                   className="ws-row-link ws-row-link--danger"
-                  disabled={Boolean(busy)}
+                  disabled={companyBusy}
                   aria-busy={busy === 'suspend' || undefined}
                   onClick={async () => {
                     if (!(await confirmDialog({ title: `Suspend ${detail.name || detail.email || 'this person'} in the account?`, message: 'They lose access to every company until reinstated. Their records stay.', confirmLabel: 'Suspend in the account', tone: 'danger' }))) return;
@@ -550,20 +654,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
                   <UserX size={16} aria-hidden="true" /> {busy === 'suspend' ? 'Suspending…' : 'Suspend in the account'}
                 </button>
               )}
-              {shown ? (
-                <button
-                  type="button"
-                  className="ws-row-link ws-row-link--danger"
-                  disabled={Boolean(busy)}
-                  aria-busy={busy === 'remove' || undefined}
-                  onClick={async () => {
-                    if (!(await confirmDialog({ title: `Remove from ${shown.name}?`, message: 'They lose access to this company only.', confirmLabel: 'Remove from company', tone: 'danger' }))) return;
-                    act('remove', () => removeMemberFromCompany(detail.userId, shown.orgId), `Removed from ${shown.name}.`);
-                  }}
-                >
-                  {busy === 'remove' ? 'Removing…' : `Remove from ${shown.name}`}
-                </button>
-              ) : null}
+
             </div> : null}
           </div>
         )}
