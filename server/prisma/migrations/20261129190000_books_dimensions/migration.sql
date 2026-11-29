@@ -144,6 +144,7 @@ ALTER TABLE "JournalLineAllocation" ADD CONSTRAINT "JournalLineAllocation_journa
 ALTER TABLE "JournalLineAllocation" ADD CONSTRAINT "JournalLineAllocation_dimensionId_fkey" FOREIGN KEY ("dimensionId") REFERENCES "AccountingDimension"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 -- Preserve existing cost-centre identifiers consumed by the payroll adapter.
 -- Keep OrgMaster records in place; no cross-database foreign keys are introduced.
+SET clor.bypass = 'on';
 INSERT INTO "CentreGroup" ("id", "accountId", "orgId", "name", "createdAt")
 SELECT 'legacy-centres:' || "orgId", MIN("accountId"), "orgId", 'Existing centres', CURRENT_TIMESTAMP
 FROM "OrgMaster" WHERE "kind" = 'COST_CENTER' GROUP BY "orgId";
@@ -153,3 +154,4 @@ FROM "OrgMaster" WHERE "kind" = 'COST_CENTER';
 INSERT INTO "AccountingDimension" ("id", "accountId", "orgId", "kind", "name", "groupId", "sharedKey", "isActive", "createdByUserId", "createdAt", "updatedAt")
 SELECT 'profit:' || "id", "accountId", "orgId", 'PROFIT_CENTRE', "name", 'legacy-centres:' || "orgId", "id", "isActive", COALESCE("createdByUserId", 'system'), "createdAt", "updatedAt"
 FROM "OrgMaster" WHERE "kind" = 'COST_CENTER';
+SET clor.bypass = 'off';
