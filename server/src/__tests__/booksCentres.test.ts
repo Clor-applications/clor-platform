@@ -54,6 +54,16 @@ describe('Books centres on the platform database boundary', () => {
     const hydrated = journalList.body.entries.find((row: any) => row.id === manual.body.entry.id);
     expect(hydrated.lines.find((line: any) => line.ledgerAccountId === income.id).dimensions).toEqual([{ kind: 'PROFIT_CENTRE', mode: 'percentage', allocations: [{ dimensionId: profit.id, percentage: 100 }] }]);
     const expense = chart.body.accounts.find((row: any) => row.accountType === 'EXPENSE');
+    // Cross the report's database batch boundary; neither totals nor exports
+    // may silently stop at the first 1,000 P&L lines.
+    const bulk = await postEntry({ accountId: entry.accountId, orgId, branchId: setup.body.branch.id, userId: signup.body.user.id,
+      date: '2026-11-29', journalCode: 'JV', sourceDocType: 'MANUAL',
+      lines: [...Array.from({ length: 1001 }, () => ({ ledgerAccountId: expense.id, debit: 1 })), { ledgerAccountId: asset.id, credit: 1001 }],
+    });
+    const bulkReport = await request(app).get(`/api/orgs/${orgId}/dimensions/COST_CENTRE/report`).set(headers).expect(200);
+    const bulkRows = bulkReport.body.entries.filter((row: any) => row.documentNo === bulk.entryNo);
+    expect(bulkRows).toHaveLength(1001);
+    expect(bulkRows.reduce((total: number, row: any) => total + row.amount, 0)).toBe(1001);
     const preferences = await prisma.dimensionSetting.create({ data: { accountId: entry.accountId, orgId, kind: 'COST_CENTRE', enabled: true, mandatory: true } });
     try {
       for (const sourceDocType of ['PAYROLL_RUN', 'PAYROLL_PAYMENT']) {

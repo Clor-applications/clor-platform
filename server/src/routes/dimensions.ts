@@ -495,16 +495,25 @@ dimensionsRouter.get('/orgs/:orgId/dimensions/:kind/report', reportRead, async (
   if (query.branchId && !allowed.includes(query.branchId)) return res.status(403).json({ error: 'Branch access denied' });
   const centres = await prisma.accountingDimension.findMany({ where: s, orderBy: { name: 'asc' } });
   if (query.dimensionId && !centres.some((row) => row.id === query.dimensionId)) return res.status(400).json({ error: 'Centre not in this company' });
-  const lines = await prisma.journalLine.findMany({
+  const readBatch = (afterId?: string) => prisma.journalLine.findMany({
     where: {
       accountId: s.accountId, orgId: s.orgId, branchId: query.branchId || { in: allowed },
+      ...(afterId ? { id: { gt: afterId } } : {}),
       ...(query.ledgerAccountId ? { ledgerAccountId: query.ledgerAccountId } : {}),
       entry: { status: { in: ['POSTED', 'REVERSED'] }, ...(query.from || query.to ? { date: { ...(query.from ? { gte: query.from } : {}), ...(query.to ? { lte: query.to } : {}) } } : {}), ...(query.sourceDocType ? { sourceDocType: query.sourceDocType } : {}) },
       ledgerAccount: { accountType: { in: ['INCOME', 'EXPENSE'] } },
     },
     include: { entry: { select: { date: true, entryNo: true, sourceDocType: true, sourceDocId: true, narration: true } }, ledgerAccount: { select: { code: true, name: true, accountType: true } }, dimensionAllocations: { where: { dimension: { kind: s.kind } }, select: { dimensionId: true, amount: true, source: true } } },
-    orderBy: [{ entry: { date: 'asc' } }, { id: 'asc' }],
+    orderBy: { id: 'asc' },
+    take: 1000,
   });
+  const lines = await readBatch();
+  let batch = lines;
+  while (batch.length === 1000) {
+    batch = await readBatch(batch[batch.length - 1].id);
+    lines.push(...batch);
+  }
+  lines.sort((a, b) => a.entry.date.localeCompare(b.entry.date) || a.id.localeCompare(b.id));
   const documentNumbers = new Map<string, string>();
   const sources: Array<[string, any]> = [['INVOICE', prisma.invoice], ['BILL', prisma.bill], ['EXPENSE', prisma.expense], ['CREDIT_NOTE', prisma.creditNote], ['DEBIT_NOTE', prisma.debitNote], ['PAYMENT', prisma.payment], ['RECEIPT', prisma.payment]];
   await Promise.all(sources.map(async ([type, model]) => {
