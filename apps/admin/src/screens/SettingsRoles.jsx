@@ -108,7 +108,7 @@ function RoleHolders({ users, roleId }) {
       {names.length ? (
         <p className="text-sm">{shown.join(', ')}{names.length > shown.length ? ` and ${names.length - shown.length} more` : ''}</p>
       ) : (
-        <p className="ws-foot-note">Nobody in this company holds it yet. Give it from Company users.</p>
+        <p className="ws-foot-note">Nobody in this company holds it yet. Give it from Members.</p>
       )}
     </section>
   );

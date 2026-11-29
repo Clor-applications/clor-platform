@@ -249,7 +249,7 @@ export const RolePermissionManager = ({ params } = {}) => {
               />
 
               <p className="ws-card-blurb">
-                Which records a person sees comes from their branches, set under Company users.
+                Which records a person sees comes from their branches, set in Members.
               </p>
             </div>
 

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { PermissionButton } from '@ui/permissions/ActionGuard';
 import { notify } from '@ui/components/ui/notify';
 import { useInvitationForm } from './Invitations';
-import { useCompanyUserForms } from './SettingsUsers';
+import { useCompanyUserForms } from './companyUserForms';
 import { WsDrawer, askDiscard } from './wsKit';
 
 const NO_DIRECTORY = [];

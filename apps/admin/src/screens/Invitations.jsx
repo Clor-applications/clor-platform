@@ -54,7 +54,7 @@ export function useInvitationForm({ tenant, companies, open, close, onSent }) {
   const [error, setError] = useState('');
   /*
    * The role they start with in the company being worked in. Without one the person joined able to
-   * open nothing, and an administrator then had to find them under Company users to finish the job.
+   * open nothing, and an administrator then had to find them in Members to give them a role.
    * Roles belong to a company and are read for the open one only, so the choice is offered for it;
    * a role in another company is given from that company. null: not read, or not this person's to give.
    */

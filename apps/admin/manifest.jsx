@@ -26,7 +26,6 @@ import {
   Store,
   UserCheck,
   UserPlus,
-  UserRound,
   Users,
   Workflow,
 } from '@ui/components/ui/navEmoji';
@@ -43,7 +42,6 @@ const screen = lazyScreens(() => import('./src/screens.jsx'));
 const AdminHome = screen('AdminHome');
 const CompanyProfile = screen('CompanyProfile');
 const SettingsBranches = screen('SettingsBranches');
-const SettingsUsers = screen('SettingsUsers');
 const SettingsRoles = screen('SettingsRoles');
 const RolePermissionManager = screen('RolePermissionManager');
 const SecuritySettings = screen('SecuritySettings');
@@ -94,7 +92,6 @@ const NAV = {
   members: Users,
   roles: KeyRound,
   outsideAccess: Briefcase,
-  users: UserRound,
   invitations: UserPlus,
   permissions: UserCheck,
   supportAccess: Headset,
@@ -157,10 +154,10 @@ export const adminApp = {
   searchRecords: (q) => import('./src/search.js').then((m) => m.findInWorkspace(q)),
   searchLabel: 'Search people, companies, invoices and settings',
   searchActions: [
-    { label: 'Invite a person', screen: 'invitations', keywords: ['invite', 'add user', 'add member', 'new user', 'add person'] },
+    { label: 'Add people', screen: 'members', params: { add: 'people' }, keywords: ['invite', 'add user', 'add member', 'new user', 'add person'] },
     { label: 'Add a company', screen: 'companies', keywords: ['add company', 'new company', 'second company', 'gstin'] },
     { label: 'Add a branch', screen: 'branches', keywords: ['branch', 'location', 'office', 'warehouse'] },
-    { label: 'Change someone’s role', screen: 'users', keywords: ['change role', 'role', 'permission', 'access', 'make admin'] },
+    { label: 'Change someone’s role', screen: 'members', keywords: ['change role', 'role', 'permission', 'access', 'make admin'] },
     { label: 'Remove or suspend a person', screen: 'members', keywords: ['remove user', 'suspend', 'offboard', 'left the company', 'deactivate', 'sign out'] },
     { label: 'Admins without an authenticator', screen: 'members', params: { risk: 'no2fa' }, keywords: ['two-factor', '2fa', 'authenticator', 'no 2fa'] },
     { label: 'Password and lockout rules', screen: 'security', keywords: ['password', 'password policy', 'lockout', 'two-factor', '2fa', 'session'] },
@@ -180,8 +177,7 @@ export const adminApp = {
   modules: [
     { key: 'home', label: 'Home', icon: RAIL.home, items: ['home', 'inbox', 'support'] },
     /* "Users", not "People" (owner, 17 Nov 2026): People is the name of an app, and the two read as one thing. */
-    /* Invitations and Company users are tabs of Members, Permissions a tab of Roles, Support access a tab of
-       Outside access (steps 2, 5 and 7 phase 0). */
+    /* Invitations are a tab of Members, Permissions a tab of Roles, and Support access a tab of Outside access. */
     { key: 'access', label: 'Users & access', short: 'Users', icon: RAIL.access, items: ['members', 'roles', 'outsideAccess'] },
     /* Company profile is a tab of Companies (step 3): the company's own details sit with the list it is in. */
     { key: 'companies', label: 'Companies', icon: RAIL.companies, items: ['companies', 'branches'] },
@@ -218,7 +214,6 @@ export const adminApp = {
     /* Accountants and other outside firms let into a company, for a time. */
     /* Short names, so none is cut off in the 176px screens panel (17 Nov 2026): each page keeps its full title. */
     { key: 'outsideAccess', label: 'Outside access', icon: NAV.outsideAccess, permission: 'SETTINGS::Users::VIEW', keywords: ['accountant', 'accountants', 'ca', 'auditor'] },
-    { key: 'users', label: 'Company users', short: 'Users', parent: 'members', icon: NAV.users, permission: 'SETTINGS::Users::VIEW' },
     /* W-3: shown with Users; the server lets only the account's owners and administrators invite. */
     { key: 'invitations', label: 'Invitations', parent: 'members', icon: NAV.invitations, permission: 'SETTINGS::Users::VIEW' },
     { key: 'permissions', label: 'Permissions', parent: 'roles', icon: NAV.permissions, permission: 'SETTINGS::Roles::VIEW' },
@@ -241,6 +236,13 @@ export const adminApp = {
     { key: 'close', label: 'Close company', parent: 'export', icon: NAV.close, permission: 'SETTINGS::Company Profile::VIEW' },
   ],
 
+  screenAliases: {
+    users(params) {
+      const { user, ...rest } = params || {};
+      if (user && !rest.member) rest.member = user;
+      return { open: 'members', params: Object.keys(rest).length ? rest : null };
+    },
+  },
   screens: {
     home: AdminHome,
     companies: Companies,
@@ -249,7 +251,6 @@ export const adminApp = {
     branches: SettingsBranches,
     notifications: NotificationSettings,
     automations: Automations,
-    users: SettingsUsers,
     roles: SettingsRoles,
     permissions: RolePermissionManager,
     security: SecuritySettings,
@@ -283,7 +284,7 @@ const TAB_GROUPS = [
   { title: 'Companies', crumbs: ['Companies', 'All companies'], tabs: [['companies', 'All companies'], ['company', 'This company’s profile']] },
   { title: 'Audit log', crumbs: ['Security', 'Audit log'], tabs: [['accountActivity', 'Account'], ['audit', 'This company']] },
   { title: 'Roles', crumbs: ['Users & access', 'Roles'], tabs: [['roles', 'Roles'], ['permissions', 'Permissions']] },
-  { title: 'Members', icon: NAV.members, crumbs: ['Users & access', 'Members'], tabs: [['members', 'Members'], ['invitations', 'Invited'], ['users', 'This company’s users']] },
+  { title: 'Members', icon: NAV.members, crumbs: ['Users & access', 'Members'], tabs: [['members', 'Members'], ['invitations', 'Invited']] },
   { title: 'Outside access', crumbs: ['Users & access', 'Outside access'], tabs: [['outsideAccess', 'Accountants'], ['supportAccess', 'CLOR support']] },
   { title: 'Plan & seats', crumbs: ['Billing', 'Plan & seats'], tabs: [['billing', 'Plan'], ['usage', 'Usage']] },
   { title: 'Data & closing', crumbs: ['Settings', 'Data & closing'], tabs: [['export', 'Export'], ['close', 'Close company']] },

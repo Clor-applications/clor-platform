@@ -32,7 +32,7 @@ test.describe('Suresh owns the account', () => {
   });
 
   test('A3: Kavya has HR access and Rahul team-manager access, and each sees exactly that', { tag: ['@A3', '@smoke'] }, async ({ asOwner: suresh, asHR: kavya, asManager: rahul }) => {
-    /* Open the access category, then inspect each company user's assigned role. */
+    /* Open the access category, then inspect the roles in Members. */
     await suresh.goto();
     await suresh.open('Settings');
     await suresh.main.getByRole('button', { name: /^Access(?:\s|$)/ }).click();
@@ -40,11 +40,10 @@ test.describe('Suresh owns the account', () => {
     /* Workspace opens: in place locally (?app=admin), on staging on the front door's own host (app.), where the address carries no app=. */
     await expect(suresh.page.locator('html')).toHaveAttribute('data-app', 'admin');
     if (suresh.isPhone) await suresh.page.getByRole('banner').getByRole('button', { name: 'Menu', exact: true }).click();
-    /* Workspace's "Users & access" module ("Users" on the rail; "People" until 17 Nov 2026), then its users page:
-       since 30 Nov 2026 a tab of Members, not a line in the menu. */
+    /* Open Members through the Users module. */
     await suresh.page.getByRole('navigation', { name: /modules$/ }).getByRole('button', { name: /^Users(?: |$)/ }).click();
     await suresh.page.getByRole('navigation', { name: 'Users & access screens' }).getByRole('button', { name: /^Members/ }).click();
-    await suresh.page.getByRole('tab', { name: 'This company’s users' }).click();
+    await expect(suresh.page.getByRole('tab', { name: 'Members', exact: true })).toHaveAttribute('aria-selected', 'true');
     await suresh.settle();
     await expect(suresh.row('Kavya Nair')).toContainText('HR Manager');
     await expect(suresh.row('Rahul Menon')).toContainText('Team Manager');

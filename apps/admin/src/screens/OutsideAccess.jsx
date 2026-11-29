@@ -149,7 +149,7 @@ export default function OutsideAccess() {
           title="Accountants"
           description="Let your CA firm or auditor work in this company with limited, time-bound access, separate from your staff."
           actions={
-            <button type="button" className="ws-btn ws-btn--primary" onClick={() => requestOpenScreen('users')}>
+            <button type="button" className="ws-btn ws-btn--primary" onClick={() => requestOpenScreen('members', { add: 'people' })}>
               <Plus size={16} aria-hidden="true" /> Add accountant
             </button>
           }
@@ -229,7 +229,7 @@ export default function OutsideAccess() {
             </table>
           </div>
         ) : (
-          <Empty compact action={{ label: 'Add accountant', onClick: () => requestOpenScreen('users') }}>No accountant or auditor has access yet.</Empty>
+          <Empty compact action={{ label: 'Add accountant', onClick: () => requestOpenScreen('members', { add: 'people' }) }}>No accountant or auditor has access yet.</Empty>
         )}
           </section>
           <aside className="ws-flat ws-side" aria-labelledby="ws-how-title">
