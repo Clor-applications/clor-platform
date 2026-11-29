@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pagination, usePaged, useResetPage } from '@ui/components/list/ListPageParts';
-import { ArrowUpRight, Plus, Search, ShieldAlert, UserX } from '@ui/components/ui/lineIcons';
+import { ArrowUpRight, ChevronRight, Plus, Search, ShieldAlert, UserX } from '@ui/components/ui/lineIcons';
 import { emoji } from '@ui/components/ui/emoji';
 
 import { confirmDialog, notify } from '@ui/components/ui/notify';
@@ -45,6 +45,44 @@ const STATUS = { ACTIVE: { tone: 'ok', label: 'Active' }, SUSPENDED: { tone: 'da
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Never');
 const companiesIn = (person, companyId) => companyId ? person.companies.filter((c) => c.orgId === companyId) : person.companies;
 
+function memberRoles(person, companyId) {
+  const roles = new Map();
+  for (const company of companiesIn(person, companyId)) {
+    for (const { name } of company.roles || []) {
+      if (name && !roles.has(name)) roles.set(name, { name, app: company.apps.length === 1 ? company.apps[0] : null });
+    }
+  }
+  return [...roles.values()];
+}
+
+function MemberPhoneRow({ person, roles, status, accountReach, companyId, selected, onOpen }) {
+  const name = person.name || person.email || person.username;
+  const outside = person.home === 'outside';
+  const companyAdmin = companiesIn(person, companyId).some((company) => company.isAdmin);
+  let roleSummary = roles.slice(0, 2).map((role) => role.name).join(' · ');
+  if (!roleSummary) {
+    roleSummary = companyAdmin ? 'Company admin' : 'No role';
+    if (accountReach && person.accountRole === 'OWNER') roleSummary = 'Full access';
+  }
+  const details = [person.code, roleSummary].filter(Boolean).join(' · ');
+
+  return (
+    <li>
+      <button type="button" className="ws-member-list-open" aria-haspopup="dialog" data-selected={selected || undefined} onClick={() => onOpen(person)}>
+        <Avatar name={name} />
+        <span className="ws-member-list-name">{name}</span>
+        <span className="ws-member-list-status">{status ? <StatusPill tone={status.tone}>{status.label}</StatusPill> : '—'}</span>
+        <span className="ws-member-list-roles">
+          {outside ? <StatusPill tone="neutral">Outside</StatusPill> : null}
+          <span>{details}{roles.length > 2 ? ` (+${roles.length - 2} more)` : ''}</span>
+        </span>
+        <ChevronRight size={16} className="ws-member-list-chevron" aria-hidden="true" />
+      </button>
+    </li>
+  );
+}
+
+
 /** The directory rows that pass the filters. */
 /** W-7.1: who holds power here — an account owner or administrator, or an administrator of a company. */
 export const isPrivileged = (m) => m.accountRole === 'OWNER' || m.accountRole === 'ADMIN' || m.companies.some((c) => c.isAdmin);
@@ -74,7 +112,7 @@ const RISKS = ['privileged', 'no2fa'];
 const COMPANY_CREATE = 'SETTINGS::Users::CREATE';
 const COMPANY_EDIT = 'SETTINGS::Users::EDIT';
 const COMPANY_DELETE = 'SETTINGS::Users::DELETE';
-export default function Members({ params, tenant, openScreen, switchCompany }) {
+export default function Members({ params, tenant, openScreen, switchCompany, phoneLayout = false }) {
   const { can } = usePermissions();
   const [data, setData] = useState(null);
   const [adding, setAdding] = useState(false);
@@ -287,6 +325,13 @@ export default function Members({ params, tenant, openScreen, switchCompany }) {
   const canReactivate = selected?.status === 'LEFT' || (selected?.status === 'SUSPENDED' && detail?.status !== 'SUSPENDED');
   const catalogReady = companyForms.catalogOrg === companyOrgId && !companyForms.loading;
   const companyDrawer = companyForms.drawer;
+  const directoryLabel = accountReach ? 'Members of this account' : 'Members of this company';
+  const directoryCompanyId = accountReach ? filters.companyId : '';
+  const directoryRows = pageRows.map((person) => ({
+    person,
+    roles: memberRoles(person, directoryCompanyId),
+    status: STATUS[person.status],
+  }));
 
   return (
     <div className="ws">
@@ -330,7 +375,7 @@ export default function Members({ params, tenant, openScreen, switchCompany }) {
           })()
         ) : null}
 
-        <div className="ws-filters" role="search">
+        <div className="ws-filters ws-member-filters" role="search">
           <label className="ws-search">
             <span className="sr-only">Search by name, email, username, employee code or role</span>
             <Search size={16} aria-hidden="true" />
@@ -360,30 +405,29 @@ export default function Members({ params, tenant, openScreen, switchCompany }) {
           </Empty>
         ) : (
           <div>
-            <div className="ws-table-wrap">
-              <table className="ws-table ws-members ws-people-table">
-                <caption className="sr-only">{accountReach ? 'Members of this account' : 'Members of this company'}</caption>
-                <thead>
-                  <tr>
-                    <th>Person</th>
-                    <th>Access</th>
-                    <th>Roles</th>
-                    {accountReach ? <th>Sign-in</th> : null}
-                    <th>Status</th>
-                    <th><span className="sr-only">Open</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pageRows.map((m) => {
-                    const roles = [];
-                    for (const c of companiesIn(m, accountReach ? filters.companyId : '')) {
-                      for (const r of c.roles || []) {
-                        const name = r.name;
-                        if (name && !roles.some((x) => x.name === name)) roles.push({ name, app: c.apps.length === 1 ? c.apps[0] : null });
-                      }
-                    }
-                    const st = STATUS[m.status];
-                    return (
+            {phoneLayout ? (
+              <ul className="ws-member-list" role="list" aria-label={directoryLabel}>
+                {directoryRows.map(({ person, roles, status }) => (
+                  <MemberPhoneRow key={person.userId} person={person} roles={roles} status={status}
+                    accountReach={accountReach} companyId={directoryCompanyId} selected={openId === person.userId} onOpen={openMember} />
+                ))}
+              </ul>
+            ) : (
+              <div className="ws-table-wrap">
+                <table className="ws-table ws-members ws-people-table">
+                  <caption className="sr-only">{directoryLabel}</caption>
+                  <thead>
+                    <tr>
+                      <th>Person</th>
+                      <th>Access</th>
+                      <th>Roles</th>
+                      {accountReach ? <th>Sign-in</th> : null}
+                      <th>Status</th>
+                      <th><span className="sr-only">Open</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {directoryRows.map(({ person: m, roles, status: st }) => (
                       <tr key={m.userId} data-selected={openId === m.userId || undefined} onClick={() => openMember(m)} style={{ cursor: 'pointer' }}>
                         <td>
                           <span className="flex items-center gap-3" style={{ minWidth: 0 }}>
@@ -425,11 +469,11 @@ export default function Members({ params, tenant, openScreen, switchCompany }) {
                         <td>{st ? <StatusPill tone={st.tone}>{st.label}</StatusPill> : '—'}</td>
                         <td className="num"><ArrowUpRight size={16} aria-hidden="true" className="ws-chev" /></td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
             {rows.length > 25 ? (
               <Pagination total={rows.length} page={safePage} perPage={perPage} pageCount={pageCount}
                 onPage={setPage} onPerPage={setPerPage} noun="members" pageSizes={[25, 50, 100]} />
@@ -655,6 +699,7 @@ export default function Members({ params, tenant, openScreen, switchCompany }) {
                 <dt>Status</dt>
                 <dd>{selectedStatus ? <StatusPill tone={selectedStatus.tone}>{selectedStatus.label}</StatusPill> : '—'}</dd>
               </div>
+              {selected.code ? <div><dt>Employee code</dt><dd className="ui-mono">{selected.code}</dd></div> : null}
               {selected.home === 'outside' ? <div><dt>Access</dt><dd><StatusPill tone="neutral">Outside</StatusPill></dd></div> : null}
               {selected.left?.lastWorkingDay ? <div><dt>Last working day</dt><dd>{day(selected.left.lastWorkingDay)}</dd></div> : null}
               {accountDetail ? <div>

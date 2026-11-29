@@ -167,6 +167,25 @@ describe('Workspace → Members', () => {
     expect(companyApi.listUsers).not.toHaveBeenCalled();
   });
 
+  it('shows phone entries with status and roles and opens the usual member drawer', async () => {
+    const person = DIR.people[1];
+    api.accountPeople.mockResolvedValue({
+      ...DIR,
+      people: [
+        person,
+        { ...person, userId: 'u4', name: 'Outside reviewer', code: null, home: 'outside', status: 'SUSPENDED',
+          companies: [{ ...person.companies[0], roles: [{ id: 'r8', name: 'Auditor' }] }] },
+      ],
+    });
+    render(<Members phoneLayout />);
+    const list = await screen.findByRole('list', { name: 'Members of this account' });
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(within(list).getByRole('button', { name: /Outside reviewer.*Suspended.*Outside.*Auditor/ })).toBeInTheDocument();
+    fireEvent.click(within(list).getByRole('button', { name: /Kavya.*Active.*EMP-204.*Payroll User/ }));
+    const drawer = await screen.findByRole('dialog', { name: 'Kavya' });
+    expect(await within(drawer).findByText('EMP-204')).toBeInTheDocument();
+  });
+
   it('keeps the leave form in a link to one member', async () => {
     render(<Members params={{ member: 'u2', do: 'leave' }} tenant={{ id: 'c2' }} />);
     expect(await screen.findByRole('dialog', { name: 'Kavya has left' })).toBeInTheDocument();
