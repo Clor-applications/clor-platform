@@ -412,6 +412,10 @@
   height: 56px;
   padding-block: 8px;
 }
+@media (max-width: 767px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] table.ws-people-table th:first-child { min-width: 12rem; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-people-table .ws-member-name { flex: 1 1 0; }
+}
 
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] table.ws-people-table .ws-avatar {
   width: 32px;
