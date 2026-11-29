@@ -1,0 +1,91 @@
+/* Inner pages share the landing page's type, palette and navigation treatment. */
+:root:has(.nav[data-editorial]) {
+  --wrap: 1120px;
+  --bg: #fbfbfa;
+  --surface-2: #f4f3ef;
+  --ink: #111;
+  --ink-2: #474640;
+  --ink-3: #6f6e69;
+  --line: #eaeae7;
+  --line-strong: #bdbbb4;
+  --dx-ground: var(--bg);
+  --dx-surface: var(--surface-2);
+  --dx-border: var(--line);
+  --font-display: 'Geist Variable', Geist, system-ui, sans-serif;
+  --accent-fill: #111;
+  --accent-fill-hover: #343431;
+  --accent-press: #343431;
+  --shadow-panel: none;
+  --shadow-lift: 0 12px 36px rgb(17 17 17 / 0.08);
+  --r-panel: 12px;
+  --editorial-nav-inset: 12px;
+}
+
+.nav[data-editorial] {
+  inset-block-start: var(--editorial-nav-inset);
+  width: min(1120px, calc(100% - 32px));
+  margin: var(--editorial-nav-inset) auto 0;
+  color: var(--ink);
+  background: rgb(255 255 255 / 0.92);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  backdrop-filter: blur(14px);
+}
+
+.nav[data-editorial] .nav-bar {
+  gap: clamp(12px, 2vw, 28px);
+  padding-inline: clamp(12px, 2vw, 24px);
+}
+
+.nav[data-editorial] :is(.nav-trigger, .nav-signin, .nav-quiet, .nav-burger) { color: var(--ink); }
+.nav[data-editorial] .nav-trigger svg { color: currentColor; }
+.nav[data-editorial] :is(.nav-trigger:hover, .nav-trigger[aria-expanded='true'], .nav-trigger.is-current) {
+  background: var(--surface-2);
+  color: var(--ink);
+  box-shadow: none;
+}
+.nav[data-editorial] .nav-burger { border-color: var(--line-strong); }
+.nav[data-editorial] .nav-trial { border-color: var(--line-strong); color: var(--ink); }
+.nav[data-editorial] :focus-visible { outline-color: var(--ink); }
+.nav[data-editorial] + .mobile { inset-block-start: calc(var(--nav-h) + var(--editorial-nav-inset) + 2px); }
+.nav[data-editorial] + .mobile:focus-visible { outline-offset: -3px; }
+
+:root:has(.nav[data-editorial]) .pg :is(h1, h2) {
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
+:root:has(.nav[data-editorial]) .pg .btn--primary { border-color: #555; }
+:root:has(.nav[data-editorial]) .pg .legal { max-width: calc(880px + 2 * var(--gutter)); }
+
+@media (max-width: 640px) {
+  .nav[data-editorial] { width: calc(100% - 24px); }
+}
+
+:root:has(.nav[data-editorial]) .pg > .hero {
+  color: var(--ink);
+  background: radial-gradient(ellipse at 82% 15%, rgb(194 153 100 / 0.12), transparent 52%), var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+:root:has(.nav[data-editorial]) .pg > .hero :is(.h-hero, .h-1, a:not(.btn), .btn--text) {
+  color: var(--ink);
+}
+
+:root:has(.nav[data-editorial]) .pg > .hero :is(.lede, .body, .small, .caption, .p-signin, .status) {
+  color: var(--ink-2);
+}
+
+:root:has(.nav[data-editorial]) .pg > .hero .fx-eyebrow { color: var(--ink-3); }
+
+:root:has(.nav[data-editorial]) .pg > .hero :is(.btn--trial, .btn--quiet) {
+  color: var(--ink);
+  background: transparent;
+  border-color: var(--line-strong);
+}
+
+:root:has(.nav[data-editorial]) .pg > .hero :is(.btn--trial:hover, .btn--quiet:hover) {
+  color: var(--ink);
+  background: var(--surface-2);
+}
+:root:has(.nav[data-editorial]) .pg > .hero :focus-visible { outline-color: var(--ink); }
