@@ -190,7 +190,8 @@ export const adminApp = {
     { key: 'companies', label: 'Companies', icon: RAIL.companies, items: ['companies', 'branches'] },
     { key: 'apps', label: 'Apps', icon: RAIL.apps, items: ['apps', 'integrations', 'automations', 'notifications'] },
     { key: 'plan', label: 'Billing', icon: RAIL.plan, items: ['billing', 'invoices'] },
-    { key: 'security', label: 'Security', icon: RAIL.security, items: ['security', 'sso', 'credentials', 'accountActivity', 'audit'] },
+    { key: 'security', label: 'Security', icon: RAIL.security, /* Company activity is a tab of Audit log (step 4): one place for who did what, the account's or a company's. */
+      items: ['security', 'sso', 'credentials', 'accountActivity'] },
     /* Closing a company is the last tab of Data & closing: it needs the export that page makes (step 2). */
     { key: 'settings', label: 'Settings', icon: RAIL.settings, items: ['account', 'export'] },
   ],
@@ -198,7 +199,7 @@ export const adminApp = {
   nav: [
     { key: 'home', label: 'Home', icon: NAV.home },
     /* The company's audit trail: what happened in every app, record by record. */
-    { key: 'audit', label: 'Company activity', short: 'Activity', icon: NAV.activity, permission: 'SETTINGS::Audit trail::VIEW' },
+    { key: 'audit', label: 'Company activity', short: 'Activity', parent: 'accountActivity', icon: NAV.activity, permission: 'SETTINGS::Audit trail::VIEW' },
     /* Workspace plan P1: what waits on this person in every app; the server shows each only what they may decide (routes/workspaceWaiting.ts). */
     { key: 'inbox', label: 'Inbox', icon: NAV.inbox },
     /* Everyone may ask CLOR for help; what each sees is the server's (their own tickets, or the account's). */
@@ -283,6 +284,7 @@ export const adminApp = {
  */
 const TAB_GROUPS = [
   { title: 'Companies', crumbs: ['Companies', 'All companies'], tabs: [['companies', 'All companies'], ['company', 'This company’s profile']] },
+  { title: 'Audit log', crumbs: ['Security', 'Audit log'], tabs: [['accountActivity', 'Account'], ['audit', 'This company']] },
   { title: 'Members', crumbs: ['Users & access', 'Members'], tabs: [['members', 'Members'], ['invitations', 'Invited']] },
   { title: 'Outside access', crumbs: ['Users & access', 'Outside access'], tabs: [['outsideAccess', 'Accountants'], ['supportAccess', 'CLOR support']] },
   { title: 'Plan & seats', crumbs: ['Billing', 'Plan & seats'], tabs: [['billing', 'Plan'], ['usage', 'Usage']] },
