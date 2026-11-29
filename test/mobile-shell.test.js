@@ -51,13 +51,13 @@ describe('each app address installs as its own app', () => {
       expect(m.name).toBe(`CLOR ${app.charAt(0).toUpperCase()}${app.slice(1)}`);
       expect(m.display).toBe('standalone');
       expect(m.start_url).toBe('/');
-      for (const icon of m.icons) expect(existsSync(`public${icon.src}`), icon.src).toBe(true);
+      for (const icon of m.icons) expect(existsSync(`public${new URL(icon.src, 'https://example.test').pathname}`), icon.src).toBe(true);
       expect(m.icons.some((i) => i.purpose === 'maskable')).toBe(true);
     });
   }
   it('index.html picks the manifest by hostname', () => {
     const html = readFileSync('index.html', 'utf8');
-    expect(html).toContain("'/manifest-' + app + '.webmanifest'");
+    expect(html).toContain("'/manifest-' + app + '.webmanifest?v=b2'");
     expect(html).toContain('viewport-fit=cover');
   });
 });

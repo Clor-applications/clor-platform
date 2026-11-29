@@ -13,7 +13,7 @@ import { PRODUCTS } from '../src/site.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'public', 'brand');
-const logo = `data:image/png;base64,${fs.readFileSync(path.join(out, 'clor-logo-2026-11.png')).toString('base64')}`;
+const logo = `data:image/svg+xml;base64,${fs.readFileSync(path.join(out, 'clor-logo-b2.svg')).toString('base64')}`;
 const FONT = 'node_modules/@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2';
 const fontFile = process.argv[2] || [path.join(root, FONT), path.join(root, '..', FONT)].find((f) => fs.existsSync(f));
 const font = fontFile ? `@font-face { font-family: 'Figtree'; src: url(data:font/woff2;base64,${fs.readFileSync(fontFile).toString('base64')}) format('woff2'); font-weight: 200 800; }` : '';
