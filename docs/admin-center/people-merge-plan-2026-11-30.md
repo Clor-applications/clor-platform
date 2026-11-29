@@ -94,6 +94,10 @@ No database change is expected for phases 1 to 4.
   - Otherwise the caller needs `SETTINGS::Users::VIEW`; they get the current company's people only, with
     `accountRole` left out.
   - It reads both `AccountMembership` and `UserOrgMembership`, so outside people are included.
+  - As built: the reply says its `reach` (`account` or `company`). The company reach also leaves out
+    `authenticator` and `lastSignInAt`, which the company's users list never showed. An outside person's row has
+    `left: null`, no sign-in facts, and per company `outsideAccess` (`ACTIVE`, `SUSPENDED`, `ENDED`). A single
+    sign-on session gets the company reach when the account has other companies.
 - **S2. One remove.** A single service used by both existing routes, with the rules of D3 and both audit writes.
 - **S3. Actions stay where they are.** Role, roles by branch, branches, warehouses, password, leave, reactivate,
   suspend, reinstate and sign-out keep their endpoints and their checks. Company actions keep refusing any company
@@ -121,7 +125,7 @@ Each phase is one pull request and can be released on its own. Nothing is taken 
 | Phase | Work | Release | Risk |
 |---|---|---|---|
 | 0 | Company users becomes a third tab of Members ("This company's users"); a company administrator lands on it instead of the error page. **Done 30 Nov 2026.** | Web only | Low |
-| 1 | S1 and S4: the one list on the server, with its tests. No screen uses it yet | API | Low: additive |
+| 1 | S1 and S4: the one list on the server, with its tests. No screen uses it yet. **Built 30 Nov 2026** (`server/src/services/accountPeople.ts`, `accountPeople.test.ts`) | API | Low: additive |
 | 2 | C1: Members reads the one list; four status words; Outside tag; company administrators can open Members | Web | Medium |
 | 3 | C2: the drawer takes over the company actions | Web | Medium: many forms move |
 | 4 | S2, C3: one remove, one "Add people" | API and web | Medium: changes who may remove whom |

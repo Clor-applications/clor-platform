@@ -18,6 +18,9 @@ import {
   setAccountRole,
 } from '../services/accountMembership.js';
 import { appsOfPermissions, memberAccess, memberDirectory, removeFromCompany, setMemberStatus, signOutMember } from '../services/accountMembers.js';
+import { peopleList } from '../services/accountPeople.js';
+import { authorize } from '../middleware/rbac.js';
+import { PermissionAction } from '../constants/enums.js';
 import { resolveAccess } from '../services/access.js';
 import { InvitationError, createInvitation, listInvitations, resendInvitation, revokeInvitation } from '../services/accountInvitations.js';
 import { entitlementFor } from '../services/entitlements.js';
@@ -317,6 +320,33 @@ const memberError = (res: import('express').Response, e: unknown) => {
 
 accountRouter.get('/account/members/directory', requireAccountRole(...ACCOUNT_ADMINS), async (req, res) => {
   res.json(await memberDirectory(req.tenant!.accountId));
+});
+
+/*
+ * One list of people (people-merge-plan-2026-11-30, S1): the account's members
+ * and each company's users as one row per person.
+ *
+ * An account Owner or Administrator sees every company. Anyone else needs
+ * "Users: view" in the company in scope and sees that company's people only,
+ * without account roles or sign-in facts. A single sign-on session opens one
+ * company (middleware/tenantContext.ts), so where the account has others it
+ * is held to the company reach as well.
+ */
+accountRouter.get('/account/people', async (req, res) => {
+  const accountId = req.tenant!.accountId;
+  const orgId = req.tenant!.orgId;
+  const role = await accountRoleOf(accountId, String(req.auth?.userId || ''));
+  let wide = Boolean(role && ACCOUNT_ADMINS.includes(role));
+  const ssoOrgId = String(req.auth?.ssoOrgId || '');
+  if (wide && ssoOrgId) {
+    const other = await outsideTenant('account people: sso reach', () => platformPrisma.org.findFirst({ where: { accountId, id: { not: ssoOrgId } }, select: { id: true } }));
+    if (other) wide = false;
+  }
+  if (!wide) {
+    const refusal = await authorize(req, 'SETTINGS', PermissionAction.VIEW, 'Users');
+    if (refusal) return res.status(refusal.status).json(refusal.body);
+  }
+  res.json(await peopleList({ accountId, wide, orgId }));
 });
 
 accountRouter.get('/account/members/:userId/access', requireAccountRole(...ACCOUNT_ADMINS), async (req, res) => {
