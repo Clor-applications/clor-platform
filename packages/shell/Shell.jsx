@@ -1008,6 +1008,7 @@ function ShellScreens() {
    * address the page opened with names a screen this app does not have.
    */
   const helpTarget = activeAppId === 'people' ? peopleLayout.helpTarget : null;
+  const helpInHomeHeader = activeAppId === 'admin' && screen === 'home';
   const screenHelp = <ScreenHelp appId={app?.id} screen={screen}
     onOpenHelpCentre={(key) => { setHelpTopic(key); setPlatformScreen('help'); setShowMoreApps(false); window.scrollTo(0, 0); }} />;
   const screenItem = (app?.nav || []).find((n) => n.key === screen);
@@ -1677,7 +1678,7 @@ function ShellScreens() {
                       const fromTab = from && (app?.nav || []).find((n) => n.key === from.key)?.parent === screen;
                       const linked = !parent && from?.link && from.key !== screen && from.key !== parentKey && !fromTab;
                       const origin = (parent || linked) && from && from.key !== parent?.key ? nav.find((n) => n.key === from.key) : null;
-                      const helpHere = !helpTarget && Boolean(guideForScreen(app?.id, screen));
+                      const helpHere = !helpTarget && !helpInHomeHeader && Boolean(guideForScreen(app?.id, screen));
                       const employeeMenu = pageModuleKey && !(panelOpenDesktop && openModule?.key === pageModuleKey);
                       const trail = app?.id === 'people' && peopleBreadcrumbs({
                         landing, screen, item: screenItem, module: originModule || moduleForScreen(modules, screen, nav), nav,
@@ -1728,7 +1729,7 @@ function ShellScreens() {
                               <span aria-current="page">{screenItem?.label}</span>
                             </nav>
                           ) : !trail ? <span /> : null}
-                          {helpTarget ? null : screenHelp}
+                          {helpHere ? screenHelp : null}
                         </div>
                       );
                     })()}
@@ -1740,6 +1741,7 @@ function ShellScreens() {
                           key={startParams ? `${tenant.id}:${addressedScreen}:${JSON.stringify(startParams)}` : tenant.id}
                           params={addressedParams || undefined}
                           phoneLayout={phone}
+                          pageHelp={helpInHomeHeader && guideForScreen(app?.id, screen) ? screenHelp : undefined}
                           /* The menu's name for this page; a screen shared between apps titles itself with it (DESIGN.md: page title equals menu label). */
                           peopleTimePage={timePage}
                           menuLabel={screenItem?.label}

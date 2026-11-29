@@ -1,6 +1,6 @@
 import { CountLine } from '@ui/components/ui/CountLine';
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight, CreditCard, LayoutGrid, Plus, ShieldCheck, Users } from '@ui/components/ui/lineIcons';
+import { ChevronRight, Plus } from '@ui/components/ui/lineIcons';
 
 import { getAccountMe, listAccountMembers, listInvitations, listTickets, memberDirectory } from '@platform/admin/account';
 import { getAccountOverview } from '@platform/admin/admin';
@@ -39,13 +39,6 @@ import './ws-glance.css';
 
 /* The account-level role, said as such: an account owner is not a company admin or an app role. */
 const ROLE_LABEL = { OWNER: 'Owner', ADMIN: 'Administrator', BILLING_ADMIN: 'Billing admin', MEMBER: 'Member' };
-/* One line under the greeting, by account role. Presentation only: what each can do is the server's. */
-const ROLE_LEDE = {
-  OWNER: 'Your companies, their apps and people, and what waits on you.',
-  ADMIN: 'The companies, apps and people you look after.',
-};
-const DEFAULT_LEDE = 'The apps you use and what waits on you.';
-
 /** What an app is to this company and this person right now (spec §18): never one universal "switched on". */
 export function appState(app, tenant, myApps = null) {
   if (!app.available) return { key: 'soon', label: 'Coming soon', pill: 'ws-pill' };
@@ -59,7 +52,7 @@ export function appState(app, tenant, myApps = null) {
   return onPlan ? { key: 'off', label: 'Not switched on', pill: 'ws-pill ws-pill--off' } : { key: 'plan', label: 'Not in plan', pill: 'ws-pill' };
 }
 
-/** A count in the figure face (DESIGN.md: numbers are JetBrains Mono, tabular); words beside it stay in the text face. */
+/** A count in the figure face (DESIGN.md: numbers are tabular); words beside it stay in the text face. */
 const N = ({ children }) => <span className="ui-num">{children}</span>;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const APP_NAME = { accounting: 'Books', payroll: 'Payroll', people: 'People', attendance: 'Attendance', projects: 'Projects' };
@@ -141,7 +134,7 @@ export function renewalNotice(renewal, planBad = false) {
   return null;
 }
 
-export default function AdminHome({ user, tenant, catalog = [], navItems = [], openScreen, openApp, accountName = '' }) {
+export default function AdminHome({ user, tenant, catalog = [], navItems = [], openScreen, openApp, accountName = '', pageHelp }) {
   const [me, setMe] = useState(undefined);
   const [overview, setOverview] = useState(null);
   const [members, setMembers] = useState(null);
@@ -153,9 +146,9 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const [invites, setInvites] = useState(null);
   const [setupFacts, setSetupFacts] = useState(null);
   const [today, setToday] = useState({});
-  /* At a glance folds away, as the reader left it; Top actions can show one subject at a time. */
+  /* The queue can show one subject at a time. */
   const [area, setArea] = useState(null);
-  /* Who this is could not be read: Top actions says so, with a retry, instead of "Nothing needs your action". */
+  /* Who this is could not be read: the queue says so, with a retry, instead of "Nothing needs your action". */
   const [meFailed, setMeFailed] = useState(false);
   const [checks, setChecks] = useState({});
   const sources = useRef(new Map());
@@ -362,7 +355,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const stepsDone = steps ? steps.filter((x) => x.done).length : 0;
   const here = (overview?.companies || []).find((c) => c.orgId === tenant?.id) || (overview?.companies || [])[0] || null;
 
-  const actionChecks = Object.entries(checks).filter(([label]) => label !== 'recent activity');
+  const actionChecks = Object.entries(checks);
   const settled = !loading && actionChecks.every(([, status]) => status !== 'loading');
   const failedChecks = actionChecks.filter(([, status]) => status === 'failed').map(([label]) => label);
   const retry = () => {
@@ -388,14 +381,14 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
       go: go(nextStep.screen),
     });
   }
-  const actions = attention.map((a) => ({ ...a, area: areaOf(a.key) }));
+  const priority = { danger: 0, warn: 1 };
+  const actions = attention
+    .map((a) => ({ ...a, area: areaOf(a.key) }))
+    .sort((a, b) => (priority[a.tone] ?? 2) - (priority[b.tone] ?? 2));
   const areas = [...new Set(actions.map((a) => a.area))];
+  const currentArea = areas.includes(area) ? area : null;
+  const shownActions = currentArea ? actions.filter((action) => action.area === currentArea) : actions;
 
-  /*
-   * At a glance (owner, 20 Nov 2026: Home organised like the Microsoft 365 admin center). One card
-   * per subject, each a figure, one breakdown and at most two buttons at its foot. A card is drawn
-   * only when its figure was read; nothing is guessed and nothing stands at zero.
-   */
   const day = Object.fromEntries(todayLines(today).map((x) => [x.app, x]));
   const appRows = states.map(({ app: a, state }) => {
     const on = state.key === 'open' || state.key === 'noaccess';
@@ -416,6 +409,10 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
     };
   });
 
+  const todayApps = appRows.filter((app) => app.on);
+  const hasSummary = (isAdmin && memberCount != null) || appRows.length > 0 || plan || security;
+  const invite = isAdmin ? go('invitations') : null;
+
   return (
     <div className="ws wsh">
       <div className="ws-inner wsh-inner">
@@ -427,171 +424,169 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
               {facts.length ? <span className="wsg-lede-facts">{facts.join(' · ')}</span> : null}
               {role ? <span className="ws-pill">{ROLE_LABEL[role] || role}</span> : null}
             </p>
+            {settled && !meFailed && !failedChecks.length ? (
+              <CountLine label="Home summary" className="wsh-count" items={[
+                { key: 'actions', label: actions.length === 1 ? 'thing to do' : 'things to do', value: actions.length },
+                { key: 'urgent', label: 'urgent', value: urgent },
+              ]} />
+            ) : null}
           </div>
-          {isAdmin && go('invitations') ? (
-            <button type="button" className="ws-btn ws-btn--primary" onClick={go('invitations')}>
-              <Plus size={16} aria-hidden="true" /> Invite people
-            </button>
+          {invite || pageHelp ? (
+            <div className="wsh-header-actions">
+              {invite ? <button type="button" className="ws-btn ws-btn--primary" onClick={invite}>
+                <Plus size={16} aria-hidden="true" /> Invite people
+              </button> : null}
+              {pageHelp}
+            </div>
           ) : null}
         </header>
 
-        {/* Home answers one question: what needs me today? (docs/admin-center/structure-proposal-2026-11-29.md, step 6.)
-            Only what no other page has: the things to do, how today stands in each app, and four figures that are
-            each the way in to their page. Tables, ledgers and lists live on the page they belong to. */}
-        {settled && !meFailed ? (
-          <CountLine label="Home summary" className="wsh-count" items={[
-            { key: 'actions', label: actions.length === 1 ? 'thing to do' : 'things to do', value: failedChecks.length ? null : actions.length },
-            { key: 'urgent', label: 'urgent', value: urgent, tone: 'warn' },
-            { key: 'apps', label: onCount === 1 ? 'app on' : 'apps on', value: onCount, onClick: go('apps') },
-            ...(isAdmin && pending !== null ? [{ key: 'pending', label: pending === 1 ? 'invitation waiting' : 'invitations waiting', value: pending, onClick: go('invitations') }] : []),
-          ]} />
-        ) : null}
-
-        <section className="wsg-band dashboard-panel" aria-labelledby="ws-attn-title">
-          <div className="wsg-band-head">
-            <h2 id="ws-attn-title" className="wsg-band-title">Top actions</h2>
-            {waitingLines.length && go('inbox') ? (
-              <button type="button" className="ws-link" onClick={go('inbox')}>
-                Open inbox <ChevronRight size={16} aria-hidden="true" />
-              </button>
-            ) : null}
-          </div>
-          {settled && areas.length > 1 ? (
-            <div className="wsg-chips" role="group" aria-label="Show actions about">
-              {['All', ...areas].map((x) => {
-                const n = x === 'All' ? actions.length : actions.filter((a) => a.area === x).length;
-                return (
-                  <button key={x} type="button" className="wsg-chip" aria-pressed={(area || 'All') === x} onClick={() => setArea(x === 'All' ? null : x)}>
-                    {x} <span className="ui-num">{n}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-          {!settled ? (
-            <ul className="wsg-acts" aria-hidden="true">
-              {[0, 1, 2].map((i) => (
-                <li key={i} className="wsg-act">
-                  <span className="ui-skel ui-skel-text" style={{ width: '40%' }} />
-                  <span className="ui-skel ui-skel-text" style={{ width: '80%' }} />
-                  <span className="ui-skel ui-skel-text" style={{ width: '60%' }} />
-                </li>
-              ))}
-            </ul>
-          ) : actions.length ? (
-            <ul className="wsg-acts" aria-label={urgent ? `${plural(urgent, 'urgent item')}` : 'Nothing urgent'}>
-              {actions.filter((a) => !area || a.area === area).map((a) => (
-                <li key={a.key} className="wsg-act" data-tone={a.tone || undefined}>
-                  <div className="wsg-act-body">
-                    <div className="wsg-act-head">
-                      <span className="wsg-act-area" data-area={a.area}>{a.area}</span>
-                      {/* Severity only, and only on what is urgent (DESIGN.md: tags on exceptions); the subject is said once, on the left. */}
-                      {a.tone === 'danger' ? <span className="ws-pill ws-pill--danger">{a.key === 'overdue' ? 'Overdue' : 'Urgent'}</span> : a.tone === 'warn' ? <span className="ws-pill ws-pill--warn">Needs action</span> : null}
-                    </div>
-                    <h3 className="wsg-act-title">{a.title}</h3>
-                    <p className="wsg-act-sub">{a.sub}</p>
-                    {a.meter ? <Meter coverage label="Steps done" used={a.meter.used} limit={a.meter.limit} /> : null}
-                  </div>
-                  {a.go ? (
-                    <div className="wsg-foot">
-                      <button type="button" className="ws-link" onClick={a.go} aria-label={`${a.action || 'Open'}: ${typeof a.title === 'string' ? a.title : textOf(a.title)}`}>
-                        {a.action || 'Open'} <ChevronRight size={16} aria-hidden="true" />
-                      </button>
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          ) : settled && !meFailed && !failedChecks.length ? (
-            <p className="wsg-calm">Nothing needs your action right now.</p>
-          ) : null}
-          {settled && (meFailed || failedChecks.length > 0) ? (
-            <LoadError onRetry={retry}>
-              {meFailed ? 'What needs your action could not be loaded.' : `Could not check ${new Intl.ListFormat('en').format(failedChecks)}.`}
-            </LoadError>
-          ) : null}
-        </section>
-        {nextStep ? <CallMe /> : null}
-
-        {appRows.some((a) => a.on) ? (
-          <section className="wsg-band" aria-labelledby="ws-today-title">
+        <div className="wsh-workboard">
+          <section className="wsg-band wsh-panel wsh-queue" aria-labelledby="ws-attn-title" aria-busy={!settled}>
             <div className="wsg-band-head">
-              <h2 id="ws-today-title" className="wsg-band-title">Today in your apps</h2>
-              {go('apps') ? <button type="button" className="ws-link" onClick={go('apps')}>Manage apps <ChevronRight size={16} aria-hidden="true" /></button> : null}
+              <h2 id="ws-attn-title" className="wsg-band-title">Needs attention</h2>
+              {waitingLines.length && go('inbox') ? (
+                <button type="button" className="ws-link" onClick={go('inbox')}>
+                  Open inbox <ChevronRight size={16} aria-hidden="true" />
+                </button>
+              ) : null}
             </div>
-            <ul className="wsg-list wsh-today" aria-label="Apps and how today stands">
-              {appRows.filter((a) => a.on).map((a) => {
-                const body = (
-                  <>
-                    <AppMark app={a.id} size={20} title="" />
-                    <span className="wsg-list-name">{a.name}</span>
-                    <span className="wsg-list-value">
-                      {a.what ? <span className="wsg-list-what">{a.what}</span> : null}
-                      <span className="ui-num">{a.value}</span>
-                    </span>
-                  </>
-                );
-                return <li key={a.id}>{a.open ? <button type="button" className="wsg-list-row" onClick={a.open} aria-label={`Open ${a.name}: ${a.what ? `${a.what} ` : ''}${a.value}`}>{body}</button> : <div className="wsg-list-row">{body}</div>}</li>;
-              })}
-            </ul>
+            {settled && areas.length > 1 ? (
+              <div className="wsg-chips" role="group" aria-label="Show actions about">
+                {['All', ...areas].map((x) => {
+                  const n = x === 'All' ? null : actions.filter((a) => a.area === x).length;
+                  return (
+                    <button key={x} type="button" className="wsg-chip" aria-pressed={(currentArea || 'All') === x} onClick={() => setArea(x === 'All' ? null : x)}>
+                      {x} {n !== null ? <span className="ui-num">{n}</span> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+            {!settled ? (
+              <ul className="wsg-acts" aria-hidden="true">
+                {[0, 1, 2].map((i) => (
+                  <li key={i} className="wsg-act">
+                    <div className="wsg-act-body">
+                      <span className="ui-skel ui-skel-text" style={{ width: '40%' }} />
+                      <span className="ui-skel ui-skel-text" style={{ width: '80%' }} />
+                      <span className="ui-skel ui-skel-text" style={{ width: '60%' }} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : actions.length ? (
+              <ul className="wsg-acts" aria-label={urgent ? `${plural(urgent, 'urgent item')}` : 'Nothing urgent'}>
+                {shownActions.map((a) => (
+                  <li key={a.key} className="wsg-act" data-tone={a.tone || undefined}>
+                    <div className="wsg-act-body">
+                      <div className="wsg-act-head">
+                        <span className="wsh-action-topic">{a.area}</span>
+                        {/* Severity only, and only on what is urgent (DESIGN.md: tags on exceptions); the subject is said once, on the left. */}
+                        {a.tone === 'danger' ? <span className="ws-pill ws-pill--danger">{a.key === 'overdue' ? 'Overdue' : 'Urgent'}</span> : a.tone === 'warn' ? <span className="ws-pill ws-pill--warn">Needs action</span> : null}
+                      </div>
+                      <h3 className="wsg-act-title">{a.title}</h3>
+                      <p className="wsg-act-sub">{a.sub}</p>
+                      {a.meter ? <Meter coverage label="Steps done" used={a.meter.used} limit={a.meter.limit} /> : null}
+                    </div>
+                    {a.go ? (
+                      <div className="wsg-foot">
+                        <button type="button" className="ws-link" onClick={a.go} aria-label={`${a.action || 'Open'}: ${typeof a.title === 'string' ? a.title : textOf(a.title)}`}>
+                          {a.action || 'Open'} <ChevronRight size={16} aria-hidden="true" />
+                        </button>
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : settled && !meFailed && !failedChecks.length ? (
+              <p className="wsg-calm">Nothing needs your action right now.</p>
+            ) : null}
+            {settled && (meFailed || failedChecks.length > 0) ? (
+              <LoadError onRetry={retry}>
+                {meFailed ? 'What needs your action could not be loaded.' : `Could not check ${new Intl.ListFormat('en').format(failedChecks)}.`}
+              </LoadError>
+            ) : null}
+            {nextStep ? <div className="wsh-setup-help"><CallMe /></div> : null}
           </section>
-        ) : null}
 
-        <section className="wsg-band" aria-labelledby="wsg-glance-title">
-          <h2 id="wsg-glance-title" className="wsg-band-title">At a glance</h2>
-          <div id="wsg-glance" className="wsg-cards wsh-four">
-            {isAdmin && memberCount != null ? (
-              <GlanceCard
-                id="members"
-                icon={Users}
-                title="Members"
-                label={memberCount === 1 ? 'Active member' : 'Active members'}
-                figure={memberCount.toLocaleString('en-IN')}
-                note={checks.invitations === 'failed' ? 'Invitation status unavailable' : pending === null ? 'Checking invitations…' : pending ? `${plural(pending, 'invitation')} not accepted yet` : 'Everyone invited has joined'}
-                foot={[{ label: 'Manage members', go: go('members') }]}
-              />
-            ) : null}
-            {appRows.length ? (
-              <GlanceCard
-                id="apps"
-                icon={LayoutGrid}
-                title="Apps"
-                label={onCount === 1 ? 'Active app' : 'Active apps'}
-                figure={onCount || null}
-                of={onCount ? built.length : null}
-                foot={[{ label: 'Manage apps', go: go('apps') }]}
-              />
-            ) : null}
-            {plan ? (
-              <GlanceCard
-                id="plan"
-                icon={CreditCard}
-                title="Plan"
-                label={renewal?.status === 'trialing' ? 'Each month after the trial' : 'Each month'}
-                figure={runRate?.monthly != null ? rupees(runRate.monthly) : null}
-                emptyFigure={runRate?.unpriced?.length ? `Not priced yet (${runRate.unpriced.map((a) => APP_NAME[a] || a).join(', ')})` : runRate !== undefined ? 'Not priced yet' : null}
-                note={[
-                  plan.name,
-                  renewal?.endsAt ? `${renewal.status === 'trialing' ? 'trial ends' : 'ends'} ${dateWords(renewal.endsAt)}` : renewal?.renewsAt ? `renews ${dateWords(renewal.renewsAt)}` : null,
-                  seesPlan && bills ? (bills.unpaid ? `${rupees(bills.due)} to pay` : 'nothing to pay') : null,
-                ].filter(Boolean).join(' · ')}
-                foot={[{ label: 'Manage billing', go: go('billing') || go('account') }]}
-              />
-            ) : null}
-            {security ? (
-              <GlanceCard
-                id="security"
-                icon={ShieldCheck}
-                title="Security"
-                label="Members with an authenticator"
-                figure={security.withTotp}
-                of={security.active || null}
-                note={privilegedNo2fa ? `${plural(privilegedNo2fa, 'administrator')} without one` : security.active ? 'Every administrator uses one' : 'No active members'}
-                foot={[{ label: 'Open security', go: go('security') }]}
-              />
-            ) : null}
-          </div>
-        </section>
+          {hasSummary || todayApps.length > 0 ? (
+            <div className="wsh-summary">
+              {hasSummary ? <section className="wsg-band wsh-panel" aria-labelledby="wsg-glance-title">
+                <h2 id="wsg-glance-title" className="wsg-band-title">At a glance</h2>
+                <div className="wsh-glance-rows">
+                  {isAdmin && memberCount != null ? (
+                    <GlanceRow
+                      id="members"
+                      title="Members"
+                      label={memberCount === 1 ? 'Active member' : 'Active members'}
+                      figure={memberCount.toLocaleString('en-IN')}
+                      note={checks.invitations === 'failed' ? 'Invitation status unavailable' : pending === null ? 'Checking invitations…' : pending > 0 ? null : 'No pending invitations'}
+                      link={{ label: 'Manage members', go: go('members') }}
+                    />
+                  ) : null}
+                  {appRows.length ? (
+                    <GlanceRow
+                      id="apps"
+                      title="Apps"
+                      label={onCount === 1 ? 'Active app' : 'Active apps'}
+                      figure={onCount}
+                      of={built.length}
+                      link={{ label: 'Manage apps', go: go('apps') }}
+                    />
+                  ) : null}
+                  {plan ? (
+                    <GlanceRow
+                      id="plan"
+                      title="Plan"
+                      label={renewal?.status === 'trialing' ? 'Each month after the trial' : 'Each month'}
+                      figure={runRate?.monthly != null ? rupees(runRate.monthly) : null}
+                      emptyFigure={runRate?.unpriced?.length ? `Not priced yet (${runRate.unpriced.map((a) => APP_NAME[a] || a).join(', ')})` : runRate !== undefined ? 'Not priced yet' : null}
+                      note={[
+                        plan.name,
+                        renewal?.endsAt ? `${renewal.status === 'trialing' ? 'trial ends' : 'ends'} ${dateWords(renewal.endsAt)}` : renewal?.renewsAt ? `renews ${dateWords(renewal.renewsAt)}` : null,
+                        seesPlan && bills ? (bills.unpaid ? `${rupees(bills.due)} to pay` : 'nothing to pay') : null,
+                      ].filter(Boolean).join(' · ')}
+                      link={{ label: 'Manage billing', go: go('billing') || go('account') }}
+                    />
+                  ) : null}
+                  {security ? (
+                    <GlanceRow
+                      id="security"
+                      title="Security"
+                      label="Members with an authenticator"
+                      figure={security.withTotp}
+                      of={security.active || null}
+                      note={security.active ? null : 'No active members'}
+                      link={{ label: 'Open security', go: go('security') }}
+                    />
+                  ) : null}
+                </div>
+              </section> : null}
+
+              {todayApps.length ? (
+                <section className="wsg-band wsh-panel" aria-labelledby="ws-today-title">
+                  <h2 id="ws-today-title" className="wsg-band-title">Today in your apps</h2>
+                  <ul className="wsg-list wsh-today" aria-label="Apps and how today stands">
+                    {todayApps.map((a) => {
+                      const body = (
+                        <>
+                          <AppMark app={a.id} size={20} title="" />
+                          <span className="wsg-list-name">{a.name}</span>
+                          <span className="wsg-list-value">
+                            {a.what ? <span className="wsg-list-what">{a.what}</span> : null}
+                            <span className="ui-num">{a.value}</span>
+                          </span>
+                        </>
+                      );
+                      return <li key={a.id}>{a.open ? <button type="button" className="wsg-list-row" onClick={a.open} aria-label={`Open ${a.name}: ${a.what ? `${a.what} ` : ''}${a.value}`}>{body}</button> : <div className="wsg-list-row">{body}</div>}</li>;
+                    })}
+                  </ul>
+                </section>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
 
         {myApps && myApps.length === 0 ? (
           <section className="wsg-card wsg-noaccess" role="status" aria-labelledby="ws-noaccess-title">
@@ -604,7 +599,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   );
 }
 
-/* Which subject an action belongs to: the chips above Top actions filter by it. */
+/* The categories used to filter the queue. */
 const AREA = { plan: 'Billing', overdue: 'Billing', renewal: 'Billing', unpaid: 'Billing', seats: 'Billing', outside: 'Members', inv: 'Members', na: 'Members', '2fa': 'Security', gstin: 'Companies', waiting: 'Apps', sync: 'Apps', tickets: 'Support', setup: 'Setup' };
 export const areaOf = (key) => AREA[key] || AREA[String(key).split('-')[0]] || 'Other';
 
@@ -625,32 +620,26 @@ function textOf(node) {
   return textOf(node.props?.children);
 }
 
-/** One card in At a glance: title, what the figure counts, the figure, one breakdown, and its buttons at the foot. */
-function GlanceCard({ id, icon: Icon = null, title, label, figure, of = null, emptyFigure = null, note = null, foot = [], children }) {
-  const buttons = foot.filter((b) => b.go);
+/** Each figure links to the screen that owns it when the reader has access. */
+function GlanceRow({ id, title, label, figure, of = null, emptyFigure = null, note = null, link }) {
+  const valueId = `wsh-${id}-value`;
+  const value = (
+    <span id={valueId} className={figure == null ? 'wsh-glance-words' : 'wsh-glance-figure ui-num'}>
+      {figure ?? emptyFigure}{figure != null && of != null ? <small> of {of}</small> : null}
+    </span>
+  );
   return (
-    <section className="wsg-card wsg-glance" data-kind={id} aria-labelledby={`wsg-${id}-title`}>
-      <h3 id={`wsg-${id}-title`} className="wsg-card-title">
-        {Icon ? <span className="wsg-card-ico" aria-hidden="true"><Icon size={18} /></span> : null}
-        {title}
-      </h3>
-      <p className="wsg-label">{label}</p>
-      {figure != null ? (
-        <p className="wsg-figure ui-num">{figure}{of != null ? <small> of {of}</small> : null}</p>
-      ) : emptyFigure ? (
-        <p className="wsg-figure-words">{emptyFigure}</p>
-      ) : null}
-      {note ? <p className="wsg-muted">{note}</p> : null}
-      <div className="wsg-glance-body">{children}</div>
-      {buttons.length ? (
-        <div className="wsg-foot">
-          {buttons.map((b) => (
-            <button key={b.label} type="button" className="ws-link" onClick={b.go}>
-              {b.label} <ChevronRight size={16} aria-hidden="true" />
-            </button>
-          ))}
-        </div>
-      ) : null}
+    <section className="wsh-glance-row" aria-labelledby={`wsg-${id}-title`}>
+      <div>
+        <h3 id={`wsg-${id}-title`} className="wsg-card-title">{title}</h3>
+        <p className="wsh-glance-label">{label}</p>
+      </div>
+      {link?.go ? (
+        <button type="button" className="wsh-glance-link" aria-label={link.label} aria-describedby={valueId} onClick={link.go}>
+          {value}<ChevronRight size={16} aria-hidden="true" />
+        </button>
+      ) : <span className="wsh-glance-static">{value}</span>}
+      {note ? <p className="wsh-glance-note">{note}</p> : null}
     </section>
   );
 }

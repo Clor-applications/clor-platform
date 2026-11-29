@@ -613,3 +613,99 @@
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) :is(.ui-input, .ui-select):not(textarea) { min-height: 2.75rem; height: 2.75rem; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) .ui-screen-help { margin-right: 0.25rem; }
 }
+
+/* Admin Home: work queue, with account and app facts in a compact side column. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh-header-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh-header-actions .ui-screen-help { margin: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh :is(.wsh-workboard, .wsh-summary) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  min-width: 0;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh-workboard > :only-child { grid-column: 1 / -1; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-panel {
+  min-width: 0;
+  padding: 28px;
+  border: 1px solid rgb(var(--border));
+  border-radius: var(--radius-lg);
+  background: rgb(var(--surface));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-action-topic {
+  color: rgb(var(--fg-muted));
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-queue .wsg-chip { border-radius: var(--radius-btn); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-queue .wsg-act {
+  min-height: 56px;
+  box-shadow: none;
+  border-color: rgb(var(--border));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-setup-help { margin-top: 16px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-glance-rows { border-top: 1px solid rgb(var(--border)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-glance-row {
+  min-height: 56px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: center;
+  padding-block: 8px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-glance-row + .wsh-glance-row { border-top: 1px solid rgb(var(--border)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-glance-row .wsg-card-title { margin: 0; font-size: 0.875rem; line-height: 1.25rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh :is(.wsh-glance-label, .wsh-glance-note, .wsh-glance-words, .wsh-glance-figure small) {
+  margin: 0;
+  color: rgb(var(--fg-muted));
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 400;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-glance-note { grid-column: 1 / -1; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-glance-figure {
+  color: rgb(var(--fg));
+  font-size: 1.25rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-glance-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-height: 36px;
+  min-width: 48px;
+  padding: 4px;
+  border-radius: var(--radius-btn);
+  color: rgb(var(--fg-muted));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-glance-link:hover { background: rgb(var(--band)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-today {
+  padding: 0;
+  border: 0;
+  border-top: 1px solid rgb(var(--border));
+  border-radius: 0;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-today .wsg-list-row { padding-inline: 0; }
+@media (min-width: 1040px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-workboard { grid-template-columns: minmax(0, 1.6fr) minmax(18rem, 1fr); }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-summary { position: sticky; top: 16px; }
+}
+@media (max-width: 767px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsg-head { flex-direction: column; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-header-actions { align-items: flex-start; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-panel { padding: 16px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh :is(.wsh-glance-link, .wsh-header-actions .ws-btn, .wsh-header-actions .ui-screen-help, .wsg-chip, .wsh-panel .ws-link, .wsh-today .wsg-list-row) { min-height: 48px; }
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsg-head .wsh-count { margin-top: 12px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-glance-static { padding-inline-end: 24px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh :is(.wsg-lede-facts, .wsg-act-body, .wsh-glance-note) { overflow-wrap: anywhere; }

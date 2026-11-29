@@ -78,7 +78,7 @@ describe('Home', () => {
     expect(appState(CATALOG[3], { subscriptions: [], billing: null }).label).toBe('Not switched on');
   });
 
-  it('shows an owner the account at a glance, then the top actions, most urgent first', async () => {
+  it('shows the owner the queue first and links the account figures to their screens', async () => {
     const openScreen = vi.fn();
     render(<AdminHome user={{ firstName: 'Kavya' }} tenant={tenant} catalog={CATALOG} navItems={NAV} openScreen={openScreen} openApp={() => {}} accountName="Neev Group" />);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Home$/);
@@ -89,10 +89,14 @@ describe('Home', () => {
     fireEvent.click(screen.getByRole('button', { name: /Invite people/ }));
     expect(openScreen).toHaveBeenCalledWith('invitations');
 
-    /* At a glance: one card per subject, each one figure, one line and the way in to its page. */
+    const queue = screen.getByRole('region', { name: 'Needs attention' });
+    const summary = await screen.findByRole('region', { name: 'At a glance' });
+    expect(queue.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    /* Each subject has one figure and a link to its page. */
     const members = within(await screen.findByRole('region', { name: 'Members' }));
     expect(await members.findByText('2')).toBeInTheDocument();
-    expect(await members.findByText('1 invitation not accepted yet')).toBeInTheDocument();
+    expect(members.queryByText(/invitation not accepted/)).toBeNull();
     /* Seats by app live on Plan & seats, not here. */
     expect(members.queryByText('2 / 5')).toBeNull();
     fireEvent.click(members.getByRole('button', { name: 'Manage members' }));
@@ -105,12 +109,13 @@ describe('Home', () => {
     expect(plan.getByText('₹2,499.00')).toBeInTheDocument();
     expect(plan.getByText(/renews .* · nothing to pay$/)).toBeInTheDocument();
     const security = within(screen.getByRole('region', { name: 'Security' }));
-    expect(await security.findByText('1 administrator without one')).toBeInTheDocument();
+    expect(await security.findByText('Members with an authenticator')).toBeInTheDocument();
+    expect(security.queryByText(/administrator without one/)).toBeNull();
     /* Connections are on Integrations, not here. */
     expect(security.queryByText('Needs a look')).toBeNull();
 
-    /* Top actions: one card each, the urgent ones tagged, each with the button that does it. */
-    const top = within(screen.getByRole('region', { name: 'Top actions' }));
+    /* The urgent rows are tagged and actions open their owning screen. */
+    const top = within(screen.getByRole('region', { name: 'Needs attention' }));
     expect(await top.findByText('1 pending invitation')).toBeInTheDocument();
     expect(await top.findByText('1 administrator without an authenticator')).toBeInTheDocument();
     fireEvent.click(top.getByRole('button', { name: /Review members: 1 administrator without an authenticator/ }));
@@ -119,7 +124,9 @@ describe('Home', () => {
     expect(top.getByText('Gate is offline')).toBeInTheDocument();
     expect(screen.getByRole('list', { name: '2 urgent items' })).toBeInTheDocument();
     const titles = top.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
-    expect(titles.findIndex((t) => t.includes('sync problem'))).toBeLessThan(titles.findIndex((t) => t.includes('pending invitation')));
+    const invitationIndex = titles.findIndex((title) => title.includes('pending invitation'));
+    expect(invitationIndex).toBeGreaterThan(titles.findIndex((title) => title.includes('sync problem')));
+    expect(invitationIndex).toBeGreaterThan(titles.findIndex((title) => title.includes('without an authenticator')));
     /* The chips show one subject at a time. */
     fireEvent.click(top.getByRole('button', { name: /^Companies/ }));
     expect(top.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Neev Steels has no GSTIN']);
@@ -138,7 +145,7 @@ describe('Home', () => {
     const one = await api.getAccountOverview();
     api.getAccountOverview.mockResolvedValue({ ...one, companies: [...one.companies, { orgId: 'c2', name: 'Neev Exports', gstin: '29ABCDE1234F1Z5' }] });
     render(<AdminHome user={{ firstName: 'Kavya' }} tenant={tenant} catalog={CATALOG} navItems={NAV} openScreen={() => {}} openApp={() => {}} />);
-    await screen.findByRole('region', { name: 'Top actions' });
+    await screen.findByRole('region', { name: 'Needs attention' });
     await screen.findByRole('region', { name: 'Plan' });
     expect(screen.queryByRole('region', { name: 'Companies' })).toBeNull();
     expect(screen.queryByText('Neev Exports')).toBeNull();
@@ -150,7 +157,7 @@ describe('Home', () => {
       renewal: { status: 'trialing', warn: 'trial-ending', endsAt: '2026-11-16T00:00:00Z', daysLeft: 5, renewsAt: null, invoices: { unpaid: 1, overdue: 1, due: 118000 } } });
     const openScreen = vi.fn();
     render(<AdminHome tenant={tenant} catalog={CATALOG} navItems={NAV} openScreen={openScreen} openApp={() => {}} />);
-    const attention = within(await screen.findByRole('region', { name: 'Top actions' }));
+    const attention = within(await screen.findByRole('region', { name: 'Needs attention' }));
     const first = (await attention.findAllByRole('listitem'))[0];
     expect(first).toHaveTextContent('1 CLOR invoice overdue');
     expect(first).toHaveTextContent('₹1,180');
@@ -177,7 +184,7 @@ describe('Home', () => {
     });
     const openApp = vi.fn();
     render(<AdminHome tenant={{ ...tenant, subscriptions: ['people', 'accounting', 'payroll'] }} catalog={CATALOG} navItems={[{ key: 'home' }]} openApp={openApp} />);
-    const waitingList = within(await screen.findByRole('region', { name: 'Top actions' }));
+    const waitingList = within(await screen.findByRole('region', { name: 'Needs attention' }));
     const people = await waitingList.findByRole('button', { name: /3 requests to approve/ });
     expect(people.closest('li')).toHaveTextContent('In People.');
     expect(http.apiFetch.mock.calls[0][0]).toMatch(/\/workspace\/waiting$/);
@@ -264,7 +271,7 @@ describe('the overview’s figures', () => {
   });
 
   /* Audit 21 Nov 2026: an outage read as "Nothing needs your action". */
-  it('says Top actions could not be loaded, with a retry, when who you are cannot be read', async () => {
+  it('says the queue could not be loaded, with a retry, when who you are cannot be read', async () => {
     api.getAccountMe.mockRejectedValueOnce(new Error('down'));
     render(<AdminHome tenant={tenant} catalog={CATALOG} navItems={NAV} openScreen={() => {}} />);
     const retry = await screen.findByRole('button', { name: 'Try again' });
@@ -291,12 +298,12 @@ it('reports an unavailable invitation check and retries just that source', async
   http.apiFetch.mockResolvedValue({});
   api.listInvitations.mockRejectedValueOnce(new Error('Service unavailable')).mockResolvedValueOnce({ invitations: [] });
   render(<AdminHome user={{ firstName: 'Kavya' }} tenant={tenant} catalog={CATALOG} navItems={NAV} />);
-  const actions = within(screen.getByRole('region', { name: 'Top actions' }));
+  const actions = within(screen.getByRole('region', { name: 'Needs attention' }));
   expect(await actions.findByText('Could not check invitations.')).toBeInTheDocument();
   expect(screen.getByText('Invitation status unavailable')).toBeInTheDocument();
-  expect(screen.queryByText('Everyone invited has joined')).toBeNull();
+  expect(screen.queryByText('No pending invitations')).toBeNull();
   fireEvent.click(actions.getByRole('button', { name: /try again/i }));
-  expect(await screen.findByText('Everyone invited has joined')).toBeInTheDocument();
+  expect(await screen.findByText('No pending invitations')).toBeInTheDocument();
   expect(api.getAccountMe).toHaveBeenCalledTimes(1);
   expect(api.listInvitations).toHaveBeenCalledTimes(2);
 });
