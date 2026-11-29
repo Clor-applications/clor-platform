@@ -114,7 +114,7 @@ overview, Usage, Security overview, Data, Close company, Permissions.
 | 2 | Tabs: Invitations into Members, Usage into Plan & seats, Accountants with Support access, the data pages into one | Medium | 30 Nov 2026 |
 | 3 | Company profile into the company page | Medium | 30 Nov 2026: a tab of Companies, "This company’s profile"; the company drawer's "Edit company profile" opens it |
 | 4 | Audit log and Company activity into one page with a switch | Medium | 30 Nov 2026: tabs Account · This company on Audit log |
-| 5 | Roles and Permissions into one editor | Medium | |
+| 5 | Roles and Permissions into one editor | Medium | 30 Nov 2026: Roles has tabs Roles · Permissions; the Roles tab lists, makes, renames, copies and deletes; only the Permissions tab edits what a role may do |
 | 6 | Home reduced to actions, today, four cards | Medium | |
 | 7 | Members and Company users into one list | Large: two different back-end lists today | |
 
