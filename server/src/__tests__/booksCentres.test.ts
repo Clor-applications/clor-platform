@@ -42,6 +42,16 @@ describe('Books centres on the platform database boundary', () => {
     expect(reversed.body.entries.filter((row: any) => row.dimensionId === profit.id).reduce((sum: number, row: any) => sum + Number(row.amount), 0)).toBe(0);
     const reversedChain = await request(app).get(`/api/orgs/${orgId}/ledger/verify-chain`).set(headers).expect(200);
     expect(reversedChain.body.ok).toBe(true);
+    const chart = await request(app).post(`/api/orgs/${orgId}/ledger/setup`).set(headers).expect(200);
+    const income = chart.body.accounts.find((row: any) => row.accountType === 'INCOME');
+    const asset = chart.body.accounts.find((row: any) => row.accountType === 'ASSET');
+    const manual = await request(app).post(`/api/orgs/${orgId}/ledger/entries`).set(headers).send({ date: '2026-11-29', journalCode: 'JV', lines: [
+      { ledgerAccountId: asset.id, debit: 100 },
+      { ledgerAccountId: income.id, credit: 100, dimensions: [{ kind: 'PROFIT_CENTRE', mode: 'percentage', allocations: [{ dimensionId: profit.id, percentage: 100 }] }] },
+    ] }).expect(201);
+    const journalList = await request(app).get(`/api/orgs/${orgId}/ledger/entries?docType=MANUAL`).set(headers).expect(200);
+    const hydrated = journalList.body.entries.find((row: any) => row.id === manual.body.entry.id);
+    expect(hydrated.lines.find((line: any) => line.ledgerAccountId === income.id).dimensions).toEqual([{ kind: 'PROFIT_CENTRE', mode: 'percentage', allocations: [{ dimensionId: profit.id, percentage: 100 }] }]);
     const outsider = await request(app).post('/api/auth/signup').send({ email: `other-books-${stamp}@example.com`, password: 'Passw0rd!23', name: 'Other company' }).expect(200);
     const otherSetup = await request(app).post('/api/auth/setup-company').set('Authorization', `Bearer ${outsider.body.token}`).send({ companyName: `Other Books ${stamp}`, state: 'Karnataka' }).expect(200);
     const otherOrg = otherSetup.body.company.orgId;

@@ -338,6 +338,7 @@ ledgerRouter.get('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permis
           credit: true,
           description: true,
           ledgerAccount: { select: { code: true, name: true, controlKind: true } },
+          dimensionAllocations: { select: { dimensionId: true, amount: true, dimension: { select: { kind: true } } } },
         },
       },
     },
@@ -346,7 +347,13 @@ ledgerRouter.get('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permis
   res.json({
     entries: entries.map((e) => ({
       ...e,
-      lines: e.lines.map((l) => ({ ...l, debit: Number(l.debit), credit: Number(l.credit) })),
+      lines: e.lines.map(({ dimensionAllocations, ...l }) => ({ ...l, debit: Number(l.debit), credit: Number(l.credit),
+        dimensions: (['COST_CENTRE', 'PROFIT_CENTRE'] as const).flatMap(kind => {
+          const allocations = dimensionAllocations.filter(row => row.dimension.kind === kind);
+          if (!allocations.length) return [];
+          return [{ kind, mode: allocations.length === 1 ? 'percentage' : 'amount', allocations: allocations.map(row => allocations.length === 1 ? { dimensionId: row.dimensionId, percentage: 100 } : { dimensionId: row.dimensionId, amount: Number(row.amount) }) }];
+        }),
+      })),
     })),
   });
 });

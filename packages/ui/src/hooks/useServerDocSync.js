@@ -273,6 +273,7 @@ const mapJournalEntry = (e, companyId) => ({
     debit: num(l.debit),
     credit: num(l.credit),
     narration: l.description || '',
+    dimensions: l.dimensions || [],
   })),
   totalDebit: num((e.lines || []).reduce((t, l) => t + num(l.debit), 0)),
   totalCredit: num((e.lines || []).reduce((t, l) => t + num(l.credit), 0)),
