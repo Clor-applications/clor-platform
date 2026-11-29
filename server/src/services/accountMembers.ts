@@ -1,3 +1,4 @@
+import { publicLogin } from '../utils/staffLogin.js';
 import type { Request } from 'express';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant, runInTenant } from '../utils/tenantScope.js';
@@ -232,35 +233,6 @@ export async function setMemberStatus(req: Request, targetUserId: string, status
   clearAccessCache();
   await recordAccountEvent({ accountId, actorUserId, action, targetType: 'AccountMembership', targetId: targetUserId, message: status === 'SUSPENDED' ? 'Suspended in the account' : 'Reinstated in the account' });
   return { changed: true, status };
-}
-
-/** Remove a person from one company: its membership, branches, roles and record restrictions — nothing elsewhere. */
-export async function removeFromCompany(req: Request, targetUserId: string, orgId: string) {
-  const { accountId, actorUserId } = await guard(req, targetUserId, 'MEMBER_REMOVED_FROM_COMPANY');
-  const org = await outsideTenant('account members: the company', () => platformPrisma.org.findFirst({ where: { id: orgId, accountId }, select: { id: true, name: true } }));
-  if (!org) throw new AccountMembershipError(404, 'No such company in this account.', 'FOREIGN_COMPANY');
-  const removed = await runInTenant(orgId, async () => {
-    const where = { accountId, orgId, userId: targetUserId };
-    const member = await platformPrisma.userOrgMembership.findFirst({ where, select: { id: true } });
-    if (!member) return false;
-    /* The company keeps an administrator: removing its only one would leave nobody to manage it. */
-    const admins = await adminUserIds(platformPrisma, accountId, orgId);
-    if (admins.has(targetUserId) && admins.size === 1) throw new AccountMembershipError(409, 'This is the company’s only administrator. Make someone else an administrator there first.', 'LAST_COMPANY_ADMIN');
-    await platformPrisma.$transaction([
-      platformPrisma.userRoleAssignment.deleteMany({ where }),
-      platformPrisma.userRoleProfile.deleteMany({ where }),
-      platformPrisma.userPermission.deleteMany({ where }),
-      platformPrisma.userWarehouseAccess.deleteMany({ where }),
-      platformPrisma.userWarehouseRoleAssignment.deleteMany({ where }),
-      platformPrisma.userBranchMembership.deleteMany({ where }),
-      platformPrisma.userOrgMembership.deleteMany({ where }),
-    ]);
-    return true;
-  });
-  if (!removed) throw new AccountMembershipError(404, 'This person is not in that company.', 'NOT_IN_COMPANY');
-  clearAccessCache();
-  await recordAccountEvent({ accountId, actorUserId, action: 'MEMBER_REMOVED_FROM_COMPANY', targetType: 'AccountMembership', targetId: targetUserId, message: `Removed from ${org.name}`, metadata: { orgId } });
-  return { removed: true };
 }
 
 /**

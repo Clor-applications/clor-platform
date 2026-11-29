@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ accountPeople: vi.fn(), memberAccess: vi.fn(), suspendMember: vi.fn(), reinstateMember: vi.fn(), removeMemberFromCompany: vi.fn(), setAccountRole: vi.fn(), signOutMember: vi.fn() }));
+const api = vi.hoisted(() => ({ accountPeople: vi.fn(), createInvitation: vi.fn(), memberAccess: vi.fn(), suspendMember: vi.fn(), reinstateMember: vi.fn(), removeMemberFromCompany: vi.fn(), setAccountRole: vi.fn(), signOutMember: vi.fn() }));
 vi.mock('@platform/admin/account', () => Object.fromEntries(Object.keys(api).map((k) => [k, (...a) => api[k](...a)])));
 const companyApi = vi.hoisted(() => ({
-  listRoles: vi.fn(), listUsers: vi.fn(), listBranches: vi.fn(), listWarehouses: vi.fn(),
+  createUser: vi.fn(), assignUserRole: vi.fn(), listRoles: vi.fn(), listUsers: vi.fn(), listBranches: vi.fn(), listWarehouses: vi.fn(),
   setUserPrimaryRole: vi.fn(), getUserBranches: vi.fn(), assignUserBranches: vi.fn(),
   getUserAccess: vi.fn(), setUserAccess: vi.fn(), changeUserPassword: vi.fn(),
   getLeaving: vi.fn(), markUserLeft: vi.fn(), reactivateUser: vi.fn(), deleteUser: vi.fn(),
@@ -96,6 +96,45 @@ describe('Workspace → Members', () => {
     unmount();
     render(<Members params={{ member: 'u2' }} />);
     await waitFor(() => expect(api.memberAccess).toHaveBeenCalledWith('u2'));
+  });
+
+  it('opens Add people with an email invitation as the default', async () => {
+    render(<Members tenant={{ id: 'c2', name: 'Anand Exports' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add people' }));
+    const drawer = screen.getByRole('dialog', { name: 'Add people' });
+    expect(within(drawer).getByRole('button', { name: 'Invite by email' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.change(within(drawer).getByLabelText('Email address'), { target: { value: 'new-person@clor.test' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Send invitation' }));
+    await waitFor(() => expect(api.createInvitation).toHaveBeenCalledWith({
+      email: 'new-person@clor.test', accountRole: 'MEMBER', grants: [{ orgId: 'c2' }],
+    }));
+  });
+
+  it('creates a username and password from the other way to add people', async () => {
+    companyApi.createUser.mockResolvedValue({ user: { id: 'u5', username: 'stock-worker', email: null } });
+    render(<Members tenant={{ id: 'c2', name: 'Anand Exports' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add people' }));
+    const drawer = screen.getByRole('dialog', { name: 'Add people' });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Create with a password' }));
+    const username = await within(drawer).findByLabelText(/^Username/);
+    expect(within(drawer).queryByRole('textbox', { name: /^Email address/ })).toBeNull();
+    fireEvent.change(username, { target: { value: 'stock-worker' } });
+    fireEvent.change(within(drawer).getByLabelText(/^Name/), { target: { value: 'Stock worker' } });
+    fireEvent.change(within(drawer).getByLabelText(/^Temporary password/), { target: { value: 'StockSignin123!' } });
+    const role = within(drawer).getByLabelText('Role');
+    await waitFor(() => expect(within(role).getByRole('option', { name: 'Payroll User' })).toBeInTheDocument());
+    fireEvent.change(role, { target: { value: 'r2' } });
+    companyApi.assignUserRole.mockRejectedValueOnce(new Error('Try again'));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Create sign-in' }));
+    expect(await within(drawer).findByText(/The sign-in has been created/)).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Create sign-in' }));
+    await waitFor(() => expect(companyApi.assignUserRole).toHaveBeenCalledTimes(2));
+    expect(companyApi.createUser).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(companyApi.createUser).toHaveBeenCalledWith(expect.objectContaining({
+      username: 'stock-worker', fullName: 'Stock worker', orgIds: ['c2'],
+    })));
+    expect(companyApi.createUser.mock.calls[0][0]).not.toHaveProperty('email');
+    expect(api.createInvitation).not.toHaveBeenCalled();
   });
 
   it('changes a role and marks someone as left in the same drawer', async () => {
@@ -307,7 +346,7 @@ describe('Workspace → Members', () => {
     expect(within(table).getByText('Rani')).toBeInTheDocument();
     expect(within(table).queryByText('Sana')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search by name, email or employee code' }), { target: { value: 'EMP-305' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search by name, email, username or employee code' }), { target: { value: 'EMP-305' } });
     expect(within(table).getByText('Sana')).toBeInTheDocument();
     expect(within(table).queryByText('Kavya')).toBeNull();
   });
@@ -325,6 +364,6 @@ it('paginates members and returns to page one when the search changes', async ()
   expect(screen.queryByText('Sample member 31')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
   expect(screen.getByText('Showing 26 to 31 of 31 members')).toBeInTheDocument();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Search by name, email or employee code' }), { target: { value: 'Sample member 1' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search by name, email, username or employee code' }), { target: { value: 'Sample member 1' } });
   expect(screen.getByText('Sample member 1')).toBeInTheDocument();
 });

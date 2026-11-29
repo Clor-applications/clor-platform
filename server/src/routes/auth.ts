@@ -1,3 +1,4 @@
+import { publicLogin, staffLoginKey, staffUsernameOf, staffUsernamePattern } from '../utils/staffLogin.js';
 import { pausedRefusal } from '../services/platformSwitches.js';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
@@ -73,7 +74,7 @@ authRouter.post('/login', loginLimiter, async (req: Request, res: Response) => {
     ])
     .safeParse(req.body);
 
-  if (!parsed.success) return res.status(400).json({ error: 'Enter your email and password.' });
+  if (!parsed.success) return res.status(400).json({ error: 'Enter your email or username and password.' });
 
   const body = parsed.data;
   const rawIdentity = 'emailOrUsername' in body ? body.emailOrUsername : body.email;
@@ -82,7 +83,13 @@ authRouter.post('/login', loginLimiter, async (req: Request, res: Response) => {
   const userAgent = req.headers['user-agent'] as string | undefined;
 
   const user = await platformPrisma.user.findFirst({
-    where: { OR: [{ email: identity }, { username: rawIdentity.trim() }] },
+    where: {
+      OR: [
+        ...(staffUsernameOf(identity) ? [] : [{ email: identity }]),
+        { username: rawIdentity.trim() },
+        ...(staffUsernamePattern.test(identity) ? [{ email: staffLoginKey(identity) }] : []),
+      ],
+    },
     select: {
       id: true,
       accountId: true,
@@ -182,12 +189,12 @@ type LoginUser = { id: string; accountId: string; email: string | null; fullName
  * (an address not confirmed, or outside the allowed domains). No session is
  * made. An unconfirmed address gets a way to ask for a new link.
  */
-async function refuseEntry(res: Response, user: { id: string; accountId: string }, refusal: EntryRefusal, identity: string, ip: ReturnType<typeof clientIp>, userAgent: string | undefined) {
+async function refuseEntry(res: Response, user: LoginUser, refusal: EntryRefusal, identity: string, ip: ReturnType<typeof clientIp>, userAgent: string | undefined) {
   await recordAuthEvent({ accountId: user.accountId, userId: user.id, email: identity, eventType: 'LOGIN_REFUSED', ip, userAgent, detail: refusal.code });
   return res.status(refusal.status).json({
     error: refusal.error,
     code: refusal.code,
-    ...(refusal.code === 'EMAIL_NOT_CONFIRMED' ? { resendChallenge: resendChallengeFor(user.id) } : {}),
+    ...(refusal.code === 'EMAIL_NOT_CONFIRMED' && !staffUsernameOf(user.email) ? { resendChallenge: resendChallengeFor(user.id) } : {}),
   });
 }
 
@@ -276,7 +283,7 @@ async function completeLogin(req: Request, res: Response, user: LoginUser, ident
     token,
     twoFactorSetupRequired,
     expiresIn: `${policy.accessTokenMinutes}m`,
-    user: { id: user.id, email: user.email, fullName: user.fullName, accountId: user.accountId },
+    user: { id: user.id, ...publicLogin(user.email), fullName: user.fullName, accountId: user.accountId },
     companies,
     activeOrgId: firstOrgId,
     activeBranchId: branches[0]?.branchId ?? null,
@@ -620,7 +627,7 @@ authRouter.get('/me', requireLiveAuth, async (req: Request, res: Response) => {
      * worked in is `activeAccountId`: the one that owns the active company,
      * which for an invited accountant is somebody else's.
      */
-    user: { ...user, homeAccountId: user.accountId, accountCode: ownAccount?.code || null },
+    user: { ...user, ...publicLogin(user.email), homeAccountId: user.accountId, accountCode: ownAccount?.code || null },
     activeAccountId: activeMembership ? activeMembership.accountId : null,
     orgs: [
       ...orgMemberships.map((m) => ({
@@ -944,6 +951,7 @@ authRouter.post('/resend-verification', resetLimiter, requireLiveAuth, async (re
     select: { id: true, accountId: true, email: true, fullName: true, emailVerifiedAt: true },
   });
   if (!user) return res.status(401).json({ error: SIGNED_OUT_TEXT });
+  if (staffUsernameOf(user.email)) return res.status(400).json({ error: 'This sign-in uses a username. Ask your administrator if you need help.' });
   if (user.emailVerifiedAt) return res.json({ ok: true, alreadyVerified: true });
 
   const token = await issueEmailVerificationToken(user);
@@ -979,6 +987,7 @@ authRouter.post('/resend-verification/sign-in', resetLimiter, async (req: Reques
   if (!userId) return res.status(400).json({ error: 'That took too long. Sign in again to ask for a new link.', code: 'CHALLENGE_EXPIRED' });
   const user = await platformPrisma.user.findFirst({ where: { id: userId, isActive: true }, select: { id: true, accountId: true, email: true, fullName: true, emailVerifiedAt: true } });
   if (!user) return res.status(400).json({ error: 'That took too long. Sign in again to ask for a new link.', code: 'CHALLENGE_EXPIRED' });
+  if (staffUsernameOf(user.email)) return res.status(400).json({ error: 'This sign-in uses a username. Ask your administrator if you need help.' });
   if (user.emailVerifiedAt) return res.json({ ok: true, alreadyVerified: true });
   const token = await issueEmailVerificationToken(user);
   await sendTemplate({
@@ -1047,7 +1056,7 @@ authRouter.get('/me/export', requireLiveAuth, async (req: Request, res: Response
     exportedAt: new Date().toISOString(),
     about:
       'Your personal data held by this service. The books of the companies you work in are the business’s records and are exported from the company, not here.',
-    profile: user,
+    profile: { ...user, ...publicLogin(user.email) },
     companies: memberships.map((m) => ({ id: m.org.id, name: m.org.name, memberSince: m.createdAt })),
     sessions,
     signInHistory: signIns,
@@ -1143,5 +1152,5 @@ authRouter.patch('/me', requireLiveAuth, async (req: Request, res: Response) => 
     },
   });
 
-  return res.json({ user });
+  return res.json({ user: { ...user, ...publicLogin(user.email) } });
 });

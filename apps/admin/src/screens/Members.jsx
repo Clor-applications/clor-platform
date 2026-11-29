@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pagination, usePaged, useResetPage } from '@ui/components/list/ListPageParts';
 import { ArrowUpRight, Plus, Search, ShieldAlert, UserX } from '@ui/components/ui/lineIcons';
 import { emoji } from '@ui/components/ui/emoji';
-import { requestOpenScreen } from '@platform/context';
 
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { lastSignedInLine } from '@ui/picks/round60';
@@ -12,6 +11,7 @@ import { CountLine } from '@ui/components/ui/CountLine';
 import { PermissionButton } from '@ui/permissions/ActionGuard';
 import { deleteUser } from '@platform/admin/admin';
 import { useCompanyUserForms } from './SettingsUsers';
+import AddPeople from './AddPeople';
 import './workspace.css';
 import './ws-access.css';
 import './ws-security.css';
@@ -52,7 +52,7 @@ export function filterMembers(members, { q = '', status = '', companyId = '', ap
   return members.filter((m) => {
     if (risk === 'privileged' && !isPrivileged(m)) return false;
     if (risk === 'no2fa' && !(isPrivileged(m) && m.authenticator === false && m.status === 'ACTIVE')) return false;
-    if (needle && ![m.name, m.email, m.code].join(' ').toLowerCase().includes(needle)) return false;
+    if (needle && ![m.name, m.email, m.username, m.code].join(' ').toLowerCase().includes(needle)) return false;
     if (status && m.status !== status) return false;
     /* Anybody without an authenticator, not only administrators: the company's rule asks it of admins, but an owner wants to see everyone. */
     if (auth === 'none' && m.authenticator !== false) return false;
@@ -66,11 +66,13 @@ export function filterMembers(members, { q = '', status = '', companyId = '', ap
 
 /* What a link may ask this page to show: Home's "Review members" opens the admins without an authenticator, search opens one person. */
 const RISKS = ['privileged', 'no2fa'];
+const COMPANY_CREATE = 'SETTINGS::Users::CREATE';
 const COMPANY_EDIT = 'SETTINGS::Users::EDIT';
 const COMPANY_DELETE = 'SETTINGS::Users::DELETE';
 export default function Members({ params, tenant, openScreen, switchCompany, navItems = [] }) {
   const canOpenCompanyUsers = !navItems.length || navItems.some((n) => n.key === 'users');
   const [data, setData] = useState(null);
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
   /* A list that did not load says so and offers a retry: an empty list here invited re-inviting people who are already in. */
   const [loadError, setLoadError] = useState('');
@@ -171,12 +173,13 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
   const companyCount = data?.companies?.length || 0;
   const exportCsv = () => {
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = [['Name', 'Email', 'Employee code', 'Access', 'Status', 'Companies', 'Apps', 'Roles'].map(q).join(',')];
+    const lines = [['Name', 'Email', 'Username', 'Employee code', 'Access', 'Status', 'Companies', 'Apps', 'Roles'].map(q).join(',')];
     for (const m of rows) {
       const companies = companiesIn(m, accountReach ? filters.companyId : '');
       lines.push([
         m.name || '',
         m.email || '',
+        m.username || '',
         m.code,
         m.home === 'outside' ? 'Outside' : accountReach ? ROLE_LABEL[m.accountRole] : '',
         STATUS[m.status]?.label,
@@ -231,6 +234,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
     id: selected.userId,
     fullName: selected.name,
     email: selected.email,
+    username: selected.username,
     roleId: currentCompany.roles.findLast((role) => !role.branchId)?.id,
   } : null;
   const companyForm = companyOrgId ? companyForms.panel?.kind : null;
@@ -273,9 +277,11 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
               <button type="button" className="ws-btn ws-btn--quiet" onClick={exportCsv} disabled={!rows.length}>
                 Export
               </button>
-              {accountReach ? <button type="button" className="ws-btn ws-btn--primary" onClick={() => requestOpenScreen('invitations')}>
-                <Plus size={16} aria-hidden="true" /> Invite people
-              </button> : null}
+              {data && (accountReach || tenant?.id) ? (
+                <PermissionButton permission={accountReach ? undefined : COMPANY_CREATE} className="ws-btn ws-btn--primary" onClick={() => setAdding(true)}>
+                  <Plus size={16} aria-hidden="true" /> Add people
+                </PermissionButton>
+              ) : null}
             </>
           }
         />
@@ -301,7 +307,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
 
         <div className="ws-filters" role="search">
           <label className="ws-search">
-            <span className="sr-only">Search by name, email or employee code</span>
+            <span className="sr-only">Search by name, email, username or employee code</span>
             <Search size={16} aria-hidden="true" />
             <input className="ui-input" value={filters.q} onChange={set('q')} placeholder="Search members" />
           </label>
@@ -324,7 +330,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
         {data === null && !loadError ? (
           <Loading shape="rows" rows={3} label="Loading members…" />
         ) : !data ? null : rows.length === 0 ? (
-          <Empty icon={EMPTY_ICON} compact action={!data.people.length && accountReach ? { label: 'Invite people', onClick: () => requestOpenScreen('invitations') } : null}>
+          <Empty icon={EMPTY_ICON} compact>
             {data.people.length ? 'Nobody matches these filters.' : accountReach ? 'Nobody is in the account yet.' : 'Nobody is in this company yet.'}
           </Empty>
         ) : (
@@ -407,13 +413,23 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
         )}
       </div>
 
+      {adding ? (
+        <AddPeople
+          tenant={tenant}
+          companies={(data.companies || []).map((company) => ({ id: company.orgId, name: company.name }))}
+          canInvite={accountReach}
+          onClose={() => setAdding(false)}
+          onAdded={load}
+        />
+      ) : null}
+
       <WsDrawer
         open={Boolean(selected)}
         onClose={closeMember}
         dirty={Boolean(companyForm && companyForms.panelDirty)}
         busy={companyBusy}
         title={companyForm ? companyDrawer.title : selected?.name || selected?.email || 'Member'}
-        description={companyForm ? companyDrawer.description : selected?.email || ''}
+        description={companyForm ? companyDrawer.description : selected?.email || (selected?.username ? `Username: ${selected.username}` : '')}
         actions={companyForm ? companyDrawer.actions : null}
         widthClass="ws-member-drawer w-[min(30rem,100vw)]"
       >

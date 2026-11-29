@@ -69,22 +69,20 @@ export async function recordAccountEvent(e: {
   message?: string;
   metadata?: Record<string, unknown>;
   requestId?: string | null;
-}) {
-  await outsideTenant('account audit: record', () =>
-    platformPrisma.accountAuditEvent.create({
-      data: {
-        accountId: e.accountId,
-        actorUserId: e.actorUserId || null,
-        action: e.action,
-        targetType: e.targetType,
-        targetId: e.targetId || null,
-        result: e.result || 'OK',
-        message: e.message || null,
-        metadata: e.metadata ? JSON.stringify(e.metadata) : null,
-        requestId: e.requestId || null,
-      },
-    })
-  );
+}, db?: Pick<typeof platformPrisma, 'accountAuditEvent'>) {
+  const data = {
+    accountId: e.accountId,
+    actorUserId: e.actorUserId || null,
+    action: e.action,
+    targetType: e.targetType,
+    targetId: e.targetId || null,
+    result: e.result || 'OK',
+    message: e.message || null,
+    metadata: e.metadata ? JSON.stringify(e.metadata) : null,
+    requestId: e.requestId || null,
+  };
+  if (db) await db.accountAuditEvent.create({ data });
+  else await outsideTenant('account audit: record', () => platformPrisma.accountAuditEvent.create({ data }));
 }
 
 /** The account of the request: the account that owns the company in scope. */

@@ -45,19 +45,13 @@ export function accessPreview({ role, companyNames, companyRole = null }) {
   return companyRole ? `${first} Works as ${companyRole.name} in ${companyRole.company} from the first sign-in.` : `${first} App access comes from roles.`;
 }
 
-export default function Invitations({ tenant, companies = [], params }) {
+export function useInvitationForm({ tenant, companies, open, close, onSent }) {
   const accountCompanies = useMemo(() => (companies.length ? companies : tenant ? [tenant] : []), [companies, tenant]);
-  const [rows, setRows] = useState(null);
-  const [error, setError] = useState('');
-  const [loadError, setLoadError] = useState('');
-  /* The row action that is out, as `${id}:resend` or `${id}:withdraw`: that row's buttons wait, nothing is sent twice. */
-  const [rowBusy, setRowBusy] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('MEMBER');
   const [picked, setPicked] = useState(() => new Set(tenant?.id ? [tenant.id] : []));
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [inviting, setInviting] = useState(false);
+  const [error, setError] = useState('');
   /*
    * The role they start with in the company being worked in. Without one the person joined able to
    * open nothing, and an administrator then had to find them under Company users to finish the job.
@@ -67,12 +61,121 @@ export default function Invitations({ tenant, companies = [], params }) {
   const [roles, setRoles] = useState(null);
   const [roleId, setRoleId] = useState('');
   useEffect(() => {
-    if (!inviting || roles || !tenant?.id) return;
+    if (!open || roles || !tenant?.id) return;
     listRoles(tenant.id)
       .then((r) => setRoles(Array.isArray(r?.roles) ? r.roles : []))
       .catch(() => setRoles([]));
-  }, [inviting, roles, tenant?.id]);
+  }, [open, roles, tenant?.id]);
 
+  useEffect(() => {
+    if (!open) {
+      setEmail('');
+      setRole('MEMBER');
+      setRoleId('');
+      setPicked(new Set(tenant?.id ? [tenant.id] : []));
+      setError('');
+    }
+  }, [open, tenant?.id]);
+
+  const companyNames = accountCompanies.filter((c) => picked.has(c.id)).map((c) => c.name);
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const valid = emailOk && picked.size > 0;
+  /* Why Send is off, said beside it rather than left to guess. */
+  const sendRule = !emailOk ? 'Enter their email address to send the invitation.' : picked.size === 0 ? 'Pick at least one company to send the invitation.' : '';
+  /* Typed into the form: closing it asks before the words are lost. */
+  const inviteDirty = Boolean(email.trim()) || role !== 'MEMBER' || Boolean(roleId)
+    || (tenant?.id ? picked.size !== 1 || !picked.has(tenant.id) : picked.size > 0);
+
+  const send = async (e) => {
+    e.preventDefault();
+    if (!valid || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const r = await createInvitation({ email: email.trim(), accountRole: role, grants: [...picked].map((orgId) => ({ orgId, ...(orgId === tenant?.id && roleId ? { roleIds: [roleId] } : {}) })) });
+      onSent(r?.seatWarning ? `Invitation sent to ${email.trim()}. Note: ${r.seatWarning}` : `Invitation sent to ${email.trim()}.`);
+    } catch (err) {
+      setError(errorWords(err, 'send the invitation'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return {
+    dirty: inviteDirty && !busy,
+    busy,
+    actions: (
+      <>
+        <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={async () => { if (await askDiscard(inviteDirty)) close(); }}>Cancel</button>
+        <button type="submit" form="ws-invite" className="ws-btn ws-btn--primary" disabled={!valid || busy} aria-describedby={sendRule ? 'ws-invite-rule' : undefined}>
+          <Send size={16} aria-hidden="true" /> {busy ? 'Sending…' : 'Send invitation'}
+        </button>
+      </>
+    ),
+    body: (
+      <form id="ws-invite" className="grid gap-5" onSubmit={send}>
+        {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--ws-danger))' }}>{error}</p> : null}
+        <label className="grid">
+          <span>Email address</span>
+          <input className="ui-input" type="email" autoComplete="off" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.in" required />
+        </label>
+        <div className="grid">
+          <label htmlFor="ws-invite-role" className="text-sm">Account role</label>
+          <select id="ws-invite-role" className="ui-select" value={role} onChange={(e) => setRole(e.target.value)} aria-describedby="ws-invite-role-help">
+            {ROLES.map(([k, l]) => (
+              <option key={k} value={k}>{l}</option>
+            ))}
+          </select>
+          <span id="ws-invite-role-help" className="ui-caption">{ROLES.find(([k]) => k === role)?.[2]}</span>
+        </div>
+        <fieldset className="grid gap-2">
+          <legend className="text-sm font-semibold" style={{ marginBottom: 6 }}>Companies</legend>
+          {accountCompanies.map((c) => (
+            <label key={c.id}>
+              <input
+                type="checkbox"
+                checked={picked.has(c.id)}
+                onChange={() => setPicked((s) => {
+                  const n = new Set(s);
+                  if (n.has(c.id)) n.delete(c.id);
+                  else n.add(c.id);
+                  return n;
+                })}
+              />
+              {c.name}
+            </label>
+          ))}
+        </fieldset>
+        {roles?.length && tenant?.id && picked.has(tenant.id) ? (
+          <div className="grid">
+            <label htmlFor="ws-invite-company-role" className="text-sm">Role in {tenant.name}</label>
+            <select id="ws-invite-company-role" className="ui-select" value={roleId} onChange={(e) => setRoleId(e.target.value)} aria-describedby="ws-invite-company-role-help">
+              <option value="">No role yet</option>
+              {roles.map((r) => (
+                <option key={r.id} value={r.id}>{r.name}</option>
+              ))}
+            </select>
+            <span id="ws-invite-company-role-help" className="ui-caption">
+              {roleId ? 'The role decides which apps and screens they can open.' : 'Without a role they can sign in but open no app until somebody gives one.'}
+              {picked.size > 1 ? ' A role in another company is given from that company.' : ''}
+            </span>
+          </div>
+        ) : null}
+        {sendRule ? <p id="ws-invite-rule" className="ui-caption">{sendRule}</p> : null}
+        <p className="ws-notice" aria-live="polite">{accessPreview({ role, companyNames, companyRole: roleId && picked.has(tenant?.id) ? { name: roles?.find((r) => r.id === roleId)?.name || 'the chosen role', company: tenant?.name || 'this company' } : null })}</p>
+      </form>
+    ),
+  };
+}
+
+export default function Invitations({ tenant, companies = [], params }) {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  /* The row action that is out, as `${id}:resend` or `${id}:withdraw`: that row's buttons wait, nothing is sent twice. */
+  const [rowBusy, setRowBusy] = useState('');
+  const [notice, setNotice] = useState('');
+  const [inviting, setInviting] = useState(false);
   const load = useCallback(() => {
     listInvitations()
       .then((r) => {
@@ -86,33 +189,10 @@ export default function Invitations({ tenant, companies = [], params }) {
   }, []);
   useEffect(load, [load]);
 
-  const companyNames = accountCompanies.filter((c) => picked.has(c.id)).map((c) => c.name);
-  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-  const valid = emailOk && picked.size > 0;
-  /* Why Send is off, said beside it rather than left to guess. */
-  const sendRule = !emailOk ? 'Enter their email address to send the invitation.' : picked.size === 0 ? 'Pick at least one company to send the invitation.' : '';
-  /* Typed into the form: closing it asks before the words are lost. */
-  const inviteDirty = Boolean(email.trim()) || role !== 'MEMBER' || Boolean(roleId);
-
-  const send = async (e) => {
-    e.preventDefault();
-    if (!valid || busy) return;
-    setBusy(true);
-    setError('');
-    setNotice('');
-    try {
-      const r = await createInvitation({ email: email.trim(), accountRole: role, grants: [...picked].map((orgId) => ({ orgId, ...(orgId === tenant?.id && roleId ? { roleIds: [roleId] } : {}) })) });
-      setNotice(r?.seatWarning ? `Invitation sent to ${email.trim()}. Note: ${r.seatWarning}` : `Invitation sent to ${email.trim()}.`);
-      setEmail('');
-      setRoleId('');
-      setInviting(false);
-      load();
-    } catch (err) {
-      setError(errorWords(err, 'send the invitation'));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const invitation = useInvitationForm({
+    tenant, companies, open: inviting, close: () => setInviting(false),
+    onSent: (message) => { setNotice(message); setInviting(false); load(); },
+  });
 
   const act = async (fn, id, key, done) => {
     if (rowBusy) return;
@@ -271,69 +351,13 @@ export default function Invitations({ tenant, companies = [], params }) {
       <WsDrawer
         open={inviting}
         onClose={() => setInviting(false)}
-        dirty={inviteDirty && !busy}
+        dirty={invitation.dirty}
+        busy={invitation.busy}
         title="Invite people"
         description="They choose their own password. The link expires in 7 days."
-        actions={
-          <>
-            <button type="button" className="ws-btn ws-btn--quiet" onClick={async () => { if (await askDiscard(inviteDirty && !busy)) setInviting(false); }}>Cancel</button>
-            <button type="submit" form="ws-invite" className="ws-btn ws-btn--primary" disabled={!valid || busy} aria-describedby={sendRule ? 'ws-invite-rule' : undefined}>
-              <Send size={16} aria-hidden="true" /> {busy ? 'Sending…' : 'Send invitation'}
-            </button>
-          </>
-        }
+        actions={invitation.actions}
       >
-        <form id="ws-invite" className="grid gap-5" onSubmit={send}>
-          {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--ws-danger))' }}>{error}</p> : null}
-          <label className="grid">
-            <span>Email address</span>
-            <input className="ui-input" type="email" autoComplete="off" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.in" required />
-          </label>
-          <div className="grid">
-            <label htmlFor="ws-invite-role" className="text-sm">Account role</label>
-            <select id="ws-invite-role" className="ui-select" value={role} onChange={(e) => setRole(e.target.value)} aria-describedby="ws-invite-role-help">
-              {ROLES.map(([k, l]) => (
-                <option key={k} value={k}>{l}</option>
-              ))}
-            </select>
-            <span id="ws-invite-role-help" className="ui-caption">{ROLES.find(([k]) => k === role)?.[2]}</span>
-          </div>
-          <fieldset className="grid gap-2">
-            <legend className="text-sm font-semibold" style={{ marginBottom: 6 }}>Companies</legend>
-            {accountCompanies.map((c) => (
-              <label key={c.id}>
-                <input
-                  type="checkbox"
-                  checked={picked.has(c.id)}
-                  onChange={() => setPicked((s) => {
-                    const n = new Set(s);
-                    if (n.has(c.id)) n.delete(c.id);
-                    else n.add(c.id);
-                    return n;
-                  })}
-                />
-                {c.name}
-              </label>
-            ))}
-          </fieldset>
-          {roles?.length && tenant?.id && picked.has(tenant.id) ? (
-            <div className="grid">
-              <label htmlFor="ws-invite-company-role" className="text-sm">Role in {tenant.name}</label>
-              <select id="ws-invite-company-role" className="ui-select" value={roleId} onChange={(e) => setRoleId(e.target.value)} aria-describedby="ws-invite-company-role-help">
-                <option value="">No role yet</option>
-                {roles.map((r) => (
-                  <option key={r.id} value={r.id}>{r.name}</option>
-                ))}
-              </select>
-              <span id="ws-invite-company-role-help" className="ui-caption">
-                {roleId ? 'The role decides which apps and screens they can open.' : 'Without a role they can sign in but open no app until somebody gives one.'}
-                {picked.size > 1 ? ' A role in another company is given from that company.' : ''}
-              </span>
-            </div>
-          ) : null}
-          {sendRule ? <p id="ws-invite-rule" className="ui-caption">{sendRule}</p> : null}
-          <p className="ws-notice" aria-live="polite">{accessPreview({ role, companyNames, companyRole: roleId && picked.has(tenant?.id) ? { name: roles?.find((r) => r.id === roleId)?.name || 'the chosen role', company: tenant?.name || 'this company' } : null })}</p>
-        </form>
+        {invitation.body}
       </WsDrawer>
     </div>
   );

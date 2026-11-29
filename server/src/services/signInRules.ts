@@ -1,3 +1,4 @@
+import { staffUsernameOf } from '../utils/staffLogin.js';
 import jwt from 'jsonwebtoken';
 
 import { platformPrisma } from '../utils/platformPrisma.js';
@@ -40,6 +41,9 @@ export type Standing = { accountAdmin?: boolean; outsider?: boolean };
 /** Why this company's rules keep this person out, or null. */
 export function entryRefusal(rules: Rules, who: Person, standing: Standing = {}): EntryRefusal | null {
   if (!rules || standing.accountAdmin) return null;
+  if (staffUsernameOf(who.email) && rules.requireVerifiedEmail) {
+    return { status: 403, error: 'This company now requires an email address. Ask your administrator to help with your sign-in.', code: 'EMAIL_NOT_CONFIRMED' };
+  }
   if (!standing.outsider && !emailDomainAllowed(String(who.email || ''), rules.allowedEmailDomains)) {
     return { status: 403, error: domainRefusalText(rules.allowedEmailDomains), code: 'EMAIL_DOMAIN_NOT_ALLOWED' };
   }
