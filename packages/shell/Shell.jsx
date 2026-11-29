@@ -1658,7 +1658,9 @@ function ShellScreens() {
                          clicked (owner, 11 Nov 2026). Not when that page is its own list (Employees above a record):
                          the page's breadcrumb already goes there. */
                       /* Nor when it is a tab of this page (its nav item names this screen as `parent`): the tab strip is the way back. */
-                      const fromTab = from && (app?.nav || []).find((n) => n.key === from.key)?.parent === screen;
+                      const fromParent = from && (app?.nav || []).find((n) => n.key === from.key)?.parent;
+                      const fromTab = fromParent === screen
+                        || (activeAppId === 'admin' && parentKey === 'members' && fromParent === parentKey);
                       const linked = !parent && from?.link && from.key !== screen && from.key !== parentKey && !fromTab;
                       const origin = (parent || linked) && from && from.key !== parent?.key ? nav.find((n) => n.key === from.key) : null;
                       const helpHere = !helpTarget && Boolean(guideForScreen(app?.id, screen));

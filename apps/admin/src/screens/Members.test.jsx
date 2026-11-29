@@ -3,6 +3,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ accountPeople: vi.fn(), memberAccess: vi.fn(), suspendMember: vi.fn(), reinstateMember: vi.fn(), removeMemberFromCompany: vi.fn(), setAccountRole: vi.fn(), signOutMember: vi.fn() }));
 vi.mock('@platform/admin/account', () => Object.fromEntries(Object.keys(api).map((k) => [k, (...a) => api[k](...a)])));
+const companyApi = vi.hoisted(() => ({
+  listRoles: vi.fn(), listUsers: vi.fn(), listBranches: vi.fn(), listWarehouses: vi.fn(),
+  setUserPrimaryRole: vi.fn(), getUserBranches: vi.fn(), assignUserBranches: vi.fn(),
+  getUserAccess: vi.fn(), setUserAccess: vi.fn(), changeUserPassword: vi.fn(),
+  getLeaving: vi.fn(), markUserLeft: vi.fn(), reactivateUser: vi.fn(), deleteUser: vi.fn(),
+}));
+vi.mock('@platform/admin/admin', async (original) => ({
+  ...await original(),
+  ...companyApi,
+}));
+vi.mock('@ui/permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: (key) => key === 'branches' }) }));
+vi.mock('@ui/permissions/ActionGuard', () => ({ PermissionButton: ({ permission: _permission, ...props }) => <button {...props} /> }));
 vi.mock('@ui/components/ui/notify', () => ({ confirmDialog: vi.fn(async () => true), notify: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock('@ui/components/ui/Drawer', () => ({ default: ({ open, title, children }) => (open ? <div role="dialog" aria-label={title}>{children}</div> : null) }));
 
@@ -26,6 +38,10 @@ beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset().mockResolvedValue({}));
   api.accountPeople.mockResolvedValue(DIR);
   api.memberAccess.mockResolvedValue(ACCESS);
+  Object.values(companyApi).forEach((fn) => fn.mockReset().mockResolvedValue({}));
+  companyApi.listRoles.mockResolvedValue({ roles: [{ id: 'r2', name: 'Payroll User' }, { id: 'r3', name: 'Payroll Manager' }] });
+  companyApi.listBranches.mockResolvedValue({ branches: [{ id: 'b1', name: 'Head office' }] });
+  companyApi.getLeaving.mockResolvedValue({ pending: { approvals: 0, deskRequests: 0, exceptions: 0 }, reasons: [{ key: 'RESIGNED', label: 'Resigned' }] });
 });
 
 /* W-4: the account's people, their effective access, and separate acts. */
@@ -52,8 +68,8 @@ describe('Workspace → Members', () => {
     expect(d).toHaveTextContent('Can reach sensitive data: 1 permission');
   });
 
-  it('keeps suspend and remove-from-company as separate acts', async () => {
-    render(<Members />);
+  it('keeps account suspension and removal from the current company separate', async () => {
+    render(<Members tenant={{ id: 'c2' }} />);
     fireEvent.click(await screen.findByRole('button', { name: /Kavya/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Remove from Anand Exports' }));
     await waitFor(() => expect(api.removeMemberFromCompany).toHaveBeenCalledWith('u2', 'c2'));
@@ -82,21 +98,73 @@ describe('Workspace → Members', () => {
     await waitFor(() => expect(api.memberAccess).toHaveBeenCalledWith('u2'));
   });
 
-  /* Roles are shown here and changed in the company: the link carries the person, so nobody is looked up twice. */
-  it('opens the person in Company users to change a role or mark them as left; another company offers the switch', async () => {
+  it('changes a role and marks someone as left in the same drawer', async () => {
     const openScreen = vi.fn();
-    const switchCompany = vi.fn();
-    const { unmount } = render(<Members tenant={{ id: 'c2', name: 'Anand Exports' }} openScreen={openScreen} switchCompany={switchCompany} />);
+    render(<Members tenant={{ id: 'c2', name: 'Anand Exports' }} openScreen={openScreen} />);
     fireEvent.click(await screen.findByText('Kavya'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Change role here' }));
-    expect(openScreen).toHaveBeenCalledWith('users', { user: 'u2' });
-    fireEvent.click(screen.getByRole('button', { name: 'Mark as left' }));
-    expect(openScreen).toHaveBeenCalledWith('users', { user: 'u2', do: 'leave' });
-    unmount();
-    render(<Members tenant={{ id: 'c1', name: 'Anand Traders' }} openScreen={openScreen} switchCompany={switchCompany} />);
+    const changeRole = await screen.findByRole('button', { name: 'Change role' });
+    await waitFor(() => expect(changeRole).toBeEnabled());
+    fireEvent.click(changeRole);
+
+    const roleForm = screen.getByRole('dialog', { name: 'Company role: Kavya' });
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    const role = within(roleForm).getByLabelText('Role');
+    expect(role).toHaveValue('r2');
+    fireEvent.change(role, { target: { value: 'r3' } });
+    fireEvent.click(within(roleForm).getByRole('button', { name: 'Save role' }));
+    await waitFor(() => expect(companyApi.setUserPrimaryRole).toHaveBeenCalledWith('c2', 'u2', 'r3'));
+
+    const member = await screen.findByRole('dialog', { name: 'Kavya' });
+    expect(within(member).getByRole('button', { name: 'Change role' })).toHaveFocus();
+    fireEvent.click(within(member).getByRole('button', { name: 'Mark as left' }));
+    const leaving = screen.getByRole('dialog', { name: 'Kavya has left' });
+    await within(leaving).findByRole('option', { name: 'Resigned' });
+    fireEvent.change(within(leaving).getByLabelText('Why they left'), { target: { value: 'RESIGNED' } });
+    fireEvent.click(within(leaving).getByRole('button', { name: 'Mark as left' }));
+    await waitFor(() => expect(companyApi.markUserLeft).toHaveBeenCalledWith('c2', 'u2', expect.objectContaining({ reason: 'RESIGNED' })));
+    expect(openScreen).not.toHaveBeenCalled();
+    expect(companyApi.listUsers).not.toHaveBeenCalled();
+  });
+
+  it('uses the existing branch and warehouse role form for a company administrator', async () => {
+    api.accountPeople.mockResolvedValue({ reach: 'company', companies: [DIR.companies[1]], people: [DIR.people[1]] });
+    companyApi.getUserAccess.mockResolvedValue({ branchIds: ['b1'], roles: [{ roleId: 'r2' }], warehouseIds: [] });
+    companyApi.listWarehouses.mockResolvedValue({ warehouses: [{ id: 'w1', branchId: 'b1', name: 'Main store' }] });
+    render(<Members tenant={{ id: 'c2' }} />);
+    fireEvent.click(await screen.findByText('Kavya'));
+    const roles = await screen.findByRole('button', { name: 'Roles by branch' });
+    await waitFor(() => expect(roles).toBeEnabled());
+    fireEvent.click(roles);
+    const drawer = await screen.findByRole('dialog', { name: 'Roles by branch: Kavya' });
+    fireEvent.click(await within(drawer).findByRole('button', { name: 'Add warehouse' }));
+    fireEvent.change(within(drawer).getByLabelText('Role at Main store'), { target: { value: 'r3' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Save access' }));
+    await waitFor(() => expect(companyApi.setUserAccess).toHaveBeenCalledWith('c2', 'u2', {
+      branches: [{ branchId: 'b1', roleId: 'r2' }],
+      warehouseIds: ['w1'],
+      warehouseRoles: [{ warehouseId: 'w1', roleId: 'r3' }],
+    }));
+    expect(api.memberAccess).not.toHaveBeenCalled();
+  });
+
+  it('reactivates someone who left and refreshes their status', async () => {
+    const left = { ...DIR.people[1], status: 'LEFT' };
+    api.accountPeople.mockResolvedValueOnce({ reach: 'company', companies: [DIR.companies[1]], people: [left] });
+    api.accountPeople.mockResolvedValueOnce({ reach: 'company', companies: [DIR.companies[1]], people: [DIR.people[1]] });
+    render(<Members tenant={{ id: 'c2' }} />);
+    fireEvent.click(await screen.findByText('Kavya'));
+    fireEvent.click(screen.getByRole('button', { name: 'Reactivate' }));
+    await waitFor(() => expect(companyApi.reactivateUser).toHaveBeenCalledWith('c2', 'u2'));
+    expect(await within(screen.getByRole('dialog', { name: 'Kavya' })).findByText('Active')).toBeInTheDocument();
+  });
+
+  it('offers a company switch for a company other than the one open', async () => {
+    const switchCompany = vi.fn();
+    render(<Members tenant={{ id: 'c1', name: 'Anand Traders' }} switchCompany={switchCompany} />);
     fireEvent.click(await screen.findByText('Kavya'));
     expect(await screen.findByText(/Roles in Anand Exports are changed from that company/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Change role here' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change role' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove from Anand Exports' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Switch to Anand Exports' }));
     expect(switchCompany).toHaveBeenCalledWith('c2');
   });
@@ -169,7 +237,7 @@ describe('Workspace → Members', () => {
   it('holds every member action while one is out, and shows the result inside the panel', async () => {
     let finish;
     api.suspendMember.mockImplementation(() => new Promise((r) => { finish = r; }));
-    render(<Members />);
+    render(<Members tenant={{ id: 'c2' }} />);
     fireEvent.click(await screen.findByRole('button', { name: /Kavya/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Suspend in the account/ }));
     const pending = await screen.findByRole('button', { name: /Suspending…/ });
@@ -209,9 +277,14 @@ describe('Workspace → Members', () => {
     expect(within(drawer).queryByText('Sign-in')).toBeNull();
     expect(within(drawer).queryByRole('button', { name: 'Sign out everywhere' })).toBeNull();
     expect(within(drawer).queryByRole('button', { name: 'Mark as left' })).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: 'Set a password' })).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: 'Branches' })).toBeNull();
     expect(api.memberAccess).not.toHaveBeenCalled();
-    fireEvent.click(within(drawer).getByRole('button', { name: 'Change role here' }));
-    expect(openScreen).toHaveBeenCalledWith('users', { user: 'u4' });
+    expect(within(drawer).getByRole('button', { name: 'Change role' })).toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Remove from Anand Exports' }));
+    await waitFor(() => expect(companyApi.deleteUser).toHaveBeenCalledWith('c2', 'u4'));
+    expect(api.removeMemberFromCompany).not.toHaveBeenCalled();
+    expect(openScreen).not.toHaveBeenCalled();
   });
 
   it('searches employee codes and filters for Left and Outside from the new reply', async () => {
