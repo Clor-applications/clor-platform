@@ -231,7 +231,7 @@ export const adminApp = {
     { key: 'invoices', label: 'Invoices', icon: NAV.invoices, permission: 'SETTINGS::Company Profile::VIEW' },
     { key: 'sso', label: 'Single sign-on', icon: NAV.sso, permission: 'SETTINGS::Users::VIEW' },
     /* The page holds the password, lockout and two-factor rules as well as devices; "Sessions" hid them (17 Nov 2026). */
-    { key: 'security', label: 'Sign-in rules', icon: NAV.sessions, permission: 'SETTINGS::Users::VIEW', keywords: ['sessions', 'devices', 'password', 'password policy', 'lockout', 'two-factor', '2fa', 'authenticator', 'otp', 'allowed domains', 'sign-in activity', 'login'] },
+    { key: 'security', label: 'Sign-in rules', short: 'Sign-in', icon: NAV.sessions, permission: 'SETTINGS::Users::VIEW', keywords: ['sessions', 'devices', 'password', 'password policy', 'lockout', 'two-factor', '2fa', 'authenticator', 'otp', 'allowed domains', 'sign-in activity', 'login'] },
     /* W-7.2: the account's own audit — members, roles, plan, security; the server shows it to the account's owners and administrators. */
     { key: 'accountActivity', label: 'Audit log', icon: NAV.auditLog, permission: 'SETTINGS::Audit trail::VIEW' },
     { key: 'credentials', label: 'Keys & tokens', icon: NAV.credentials, permission: 'SETTINGS::Credentials::VIEW', keywords: ['credentials', 'api key', 'token'] },

@@ -501,3 +501,15 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ws-btn, .ui-decide-btn, .people-decide, .ui-page-btn) { border-radius: 0.375rem !important; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .dashboard-panel { border-radius: 0.75rem !important; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(td.people-heat-cell, .people-heat td) { font-weight: 600 !important; }
+
+/* ---------------------------------------------------------------- phone */
+
+/* On a phone a control is a thumb's target: 44px for buttons, fields, tabs and chips; 40px for the small ones.
+   The desktop heights above had been holding Admin center's controls at 36px on a phone (phone check, 30 Nov 2026). */
+@media (max-width: 767px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) .ws-btn:not(.ws-btn--small) { min-height: 2.75rem; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) :is(.ws-btn--small, .ws-row-link, .ws-more-btn) { min-height: 2.5rem; display: inline-flex; align-items: center; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) :is(.ws-tab, .wsg-chip, .ws-role-pick) { min-height: 2.75rem; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) :is(.ui-input, .ui-select):not(textarea) { min-height: 2.75rem; height: 2.75rem; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) .ui-screen-help { margin-right: 0.25rem; }
+}
