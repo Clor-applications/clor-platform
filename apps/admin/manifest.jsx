@@ -186,7 +186,8 @@ export const adminApp = {
       /* Invitations is a tab of Members and Support access a tab of Outside access (step 2, 29 Nov 2026). */
       { label: 'More', items: ['users'] },
     ] },
-    { key: 'companies', label: 'Companies', icon: RAIL.companies, items: ['companies', 'branches', 'company'] },
+    /* Company profile is a tab of Companies (step 3): the company's own details sit with the list it is in. */
+    { key: 'companies', label: 'Companies', icon: RAIL.companies, items: ['companies', 'branches'] },
     { key: 'apps', label: 'Apps', icon: RAIL.apps, items: ['apps', 'integrations', 'automations', 'notifications'] },
     { key: 'plan', label: 'Billing', icon: RAIL.plan, items: ['billing', 'invoices'] },
     { key: 'security', label: 'Security', icon: RAIL.security, items: ['security', 'sso', 'credentials', 'accountActivity', 'audit'] },
@@ -204,7 +205,7 @@ export const adminApp = {
     { key: 'support', label: 'Support', icon: NAV.support },
     { key: 'companies', label: 'Companies', icon: NAV.companies, permission: 'SETTINGS::Company Profile::VIEW' },
     { key: 'branches', label: 'Branches', icon: NAV.branches, permission: 'MASTERS::Company/Branch setup::VIEW' },
-    { key: 'company', label: 'Company profile', icon: NAV.company, permission: 'SETTINGS::Company Profile::VIEW' },
+    { key: 'company', label: 'Company profile', parent: 'companies', icon: NAV.company, permission: 'SETTINGS::Company Profile::VIEW' },
     /* Every CLOR app: what is in the plan, how many use it, and the way in. */
     { key: 'apps', label: 'Apps', icon: NAV.apps },
     /* Workspace plan P2: readers, connectors, webhooks, sign-on, keys and mail, and whether they work; the server's gate is the company profile's (routes/workspaceWaiting.ts). */
@@ -281,6 +282,7 @@ export const adminApp = {
  * its own screen key, so old links, search and the browser's Back still land on it.
  */
 const TAB_GROUPS = [
+  { title: 'Companies', crumbs: ['Companies', 'All companies'], tabs: [['companies', 'All companies'], ['company', 'This company’s profile']] },
   { title: 'Members', crumbs: ['Users & access', 'Members'], tabs: [['members', 'Members'], ['invitations', 'Invited']] },
   { title: 'Outside access', crumbs: ['Users & access', 'Outside access'], tabs: [['outsideAccess', 'Accountants'], ['supportAccess', 'CLOR support']] },
   { title: 'Plan & seats', crumbs: ['Billing', 'Plan & seats'], tabs: [['billing', 'Plan'], ['usage', 'Usage']] },
