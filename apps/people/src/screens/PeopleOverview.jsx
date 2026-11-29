@@ -94,6 +94,15 @@ function CardFailed({ what, onRetry, role = 'status' }) {
   );
 }
 
+function CardLoading({ what }) {
+  return (
+    <div className="space-y-2" role="status" aria-label={`Loading ${what}`}>
+      <div className="ui-skel h-9 w-full" aria-hidden="true" />
+      <div className="ui-skel h-9 w-full" aria-hidden="true" />
+    </div>
+  );
+}
+
 /*
  * One card's request: the answer into its state, or the failure into `failed`. A refusal (403) is an answer, not a
  * failure: a module switched off or a list this reader may not open is simply empty for them, as before.
@@ -508,36 +517,59 @@ export default function PeopleOverview({ openScreen }) {
 
       <section className="people-home-work" aria-label="Your work">
         <div className="people-home-queue">{waitingForYou}</div>
-        <section className="people-home-personal" aria-labelledby="people-home-personal-title">
-          <h2 className="people-home-section-title" id="people-home-personal-title">My time today</h2>
-          <div className="people-home-self">
-            <HomeCheckIn primary={!requestsWaiting && !myTaskLine} />
-            <HomeMyLeave openScreen={openScreen} />
-          </div>
-        </section>
-        <Block id="events-h" className="people-home-events" title="Upcoming events" action={may('PEOPLE::Events::VIEW') ? <button type="button" className="people-more" onClick={go('events')}>All events</button> : null}>
-          {upcoming.length ? (
-            <ul className="people-list">
-              {upcoming.map((e) => {
-                const d = eventDay(e.details.startDate);
-                return (
-                  <li key={e.id}>
-                    <button type="button" className="people-row people-row-action" onClick={go('events')}>
-                      <span className="people-date"><b>{d.day}</b><span>{d.month}</span></span>
-                      <span className="people-event-emoji" aria-hidden="true">{eventEmoji(e)}</span>
-                      <span className="min-w-0 flex-1">
-                        <span className="people-row-title">{e.title}</span>
-                        <span className="ui-caption block">{d.weekday}{e.details?.location ? `, ${e.details.location}` : ''}</span>
+        <div className="people-home-work-side">
+          <section className="people-home-personal" aria-labelledby="people-home-personal-title">
+            <h2 className="people-home-section-title" id="people-home-personal-title">My time today</h2>
+            <div className="people-home-self">
+              <HomeCheckIn primary={!requestsWaiting && !myTaskLine} />
+              <HomeMyLeave openScreen={openScreen} />
+            </div>
+          </section>
+          <Block id="events-h" className="people-home-events" title="Upcoming events" action={may('PEOPLE::Events::VIEW') ? <button type="button" className="people-more" onClick={go('events')}>All events</button> : null}>
+            {upcoming.length ? (
+              <ul className="people-list">
+                {upcoming.map((e) => {
+                  const d = eventDay(e.details.startDate);
+                  return (
+                    <li key={e.id}>
+                      <button type="button" className="people-row people-row-action" onClick={go('events')}>
+                        <span className="people-date"><b>{d.day}</b><span>{d.month}</span></span>
+                        <span className="people-event-emoji" aria-hidden="true">{eventEmoji(e)}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="people-row-title">{e.title}</span>
+                          <span className="ui-caption block">{d.weekday}{e.details?.location ? `, ${e.details.location}` : ''}</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : failed.events ? <CardFailed what="events" onRetry={loadEvents} /> : (
+              events ? <p className="people-empty people-list">No upcoming events.</p> : <CardLoading what="events" />
+            )}
+          </Block>
+          <Block id="out-h" className="people-home-away" title="Who’s out today" action={<button type="button" className="people-more" onClick={go('leaveCalendar')}>Calendar</button>}>
+            {outToday.length ? (
+              <ul className="people-list">
+                {outToday.map((r) => (
+                  <li key={r.id}>
+                    <button type="button" className="people-row people-row-action" onClick={openPerson(r.employeeId)}>
+                      <Face person={{ name: r.employeeName, photoUrl: r.photoUrl }} size={36} colour={colourOf(r.department)} />
+                      <span className="people-away-details min-w-0">
+                        <span className="people-row-title">{r.employeeName}</span>
+                        {r.department ? <span className="ui-caption block">{r.department}</span> : null}
+                        <span className="ui-caption block">Back {backOn(r.toDate)}</span>
                       </span>
+                      <LeavePill request={r} />
                     </button>
                   </li>
-                );
-              })}
-            </ul>
-          ) : failed.events ? <CardFailed what="events" onRetry={loadEvents} /> : (
-            (events ? <p className="people-empty people-list">No events planned. A Fun Friday is a good start.</p> : <div className="space-y-2" role="status" aria-busy="true" aria-label="Loading"><div className="ui-skel h-9 w-full" /><div className="ui-skel h-9 w-full" /></div>)
-          )}
-        </Block>
+                ))}
+              </ul>
+            ) : failed.leave ? <CardFailed what="who is out today" onRetry={loadLeave} /> : (
+              leave ? <p className="people-empty people-list">No approved leave today.</p> : <CardLoading what="leave" />
+            )}
+          </Block>
+        </div>
       </section>
 
       <DashboardFigures id="team-overview-heading" title="Team overview" figures={figures} icons={TEAM_FIGURE_ICONS} />
@@ -586,7 +618,7 @@ export default function PeopleOverview({ openScreen }) {
                 ))}
               </ul>
             ) : failed.news ? <CardFailed what="announcements" onRetry={loadNews} /> : (
-              (news ? <p className="people-empty people-list">No announcements yet.</p> : <div className="space-y-2" role="status" aria-busy="true" aria-label="Loading"><div className="ui-skel h-9 w-full" /><div className="ui-skel h-9 w-full" /></div>)
+              news ? <p className="people-empty people-list">No announcements yet.</p> : <CardLoading what="announcements" />
             )}
           </Block>
 
@@ -617,27 +649,6 @@ export default function PeopleOverview({ openScreen }) {
         </div>
 
         <aside className="people-home-rail" aria-label="Team and calendar">
-          <Block id="out-h" className="people-home-away" title="Who’s out today" action={<button type="button" className="people-more" onClick={go('leaveCalendar')}>Calendar</button>}>
-            {outToday.length ? (
-              <ul className="people-list">
-                {outToday.map((r) => (
-                  <li key={r.id}>
-                    <button type="button" className="people-row people-row-action" onClick={openPerson(r.employeeId)}>
-                      <Face person={{ name: r.employeeName, photoUrl: r.photoUrl }} size={36} colour={colourOf(r.department)} />
-                      <span className="people-away-details min-w-0">
-                        <span className="people-row-title">{r.employeeName}</span>
-                        {r.department ? <span className="ui-caption block">{r.department}</span> : null}
-                        <span className="ui-caption block">Back {backOn(r.toDate)}</span>
-                      </span>
-                      <LeavePill request={r} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : failed.leave ? <CardFailed what="who is out today" onRetry={loadLeave} /> : (
-              <p className="people-empty people-list">{leave ? 'No approved leave today.' : 'Loading leave…'}</p>
-            )}
-          </Block>
           {joined > 0 ? (
             <Block id="joiners-h" title="New joiners" className="people-home-welcome" action={<span className="ui-caption">This month</span>}>
               <button type="button" className="people-welcome-link" onClick={go('employees', { from: `${today.slice(0, 7)}-01`, to: today })}>

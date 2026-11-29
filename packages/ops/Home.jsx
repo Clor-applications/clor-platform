@@ -1,4 +1,4 @@
-import { DashboardStats } from '@ui/components/ui/DashboardBoard';
+import '@ui/components/ui/DashboardBoard.css';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { confirmDialog } from '@ui/components/ui/notify';
 
@@ -70,11 +70,17 @@ export function Home({ go, has, me }) {
     if (roleAction && has(roleAction[0])) go(roleAction[0]);
     else queueHeading.current?.focus();
   };
+  const queueCounts = today.d ? [
+    has('tickets') && { key: 'tickets', label: today.d.ticketsOpen === 1 ? 'Open ticket' : 'Open tickets', value: today.d.ticketsOpen, onClick: () => go('tickets') },
+    has('approvals') && { key: 'approvals', label: today.d.approvalsWaiting === 1 ? 'Approval waiting' : 'Approvals waiting', value: today.d.approvalsWaiting, onClick: () => go('approvals') },
+    has('alerts') && { key: 'alerts', label: today.d.alertsOpen === 1 ? 'Open alert' : 'Open alerts', value: today.d.alertsOpen, onClick: () => go('alerts'), tone: today.d.alertsCritical ? 'neg' : undefined },
+  ] : null;
   return (
     <>
       <PageHead
         title="Overview"
         description="Platform health and the customer accounts that need staff attention today."
+        counts={queueCounts}
         actions={
           <>
             {has('health') ? (
@@ -95,12 +101,7 @@ export function Home({ go, has, me }) {
           </>
         }
       />
-      {today.d ? <DashboardStats label="Operations queue" items={[
-        ...(has('tickets') && today.d.ticketsOpen != null ? [{ key: 'tickets', label: 'Open tickets', value: today.d.ticketsOpen, onClick: () => go('tickets') }] : []),
-        ...(has('approvals') && today.d.approvalsWaiting != null ? [{ key: 'approvals', label: 'Waiting approvals', value: today.d.approvalsWaiting, onClick: () => go('approvals') }] : []),
-        ...(has('alerts') && today.d.alertsOpen != null ? [{ key: 'alerts', label: 'Open alerts', value: today.d.alertsOpen, onClick: () => go('alerts'), tone: today.d.alertsOpen ? 'warn' : undefined }] : []),
-      ]} /> : null}
-      <div className="dashboard-board">
+      <div className="dashboard-board ops-home-board">
         <div className="dashboard-panel" data-featured><NeedsAction d={today.d} error={today.error} onRetry={today.reload} go={go} has={has} canMark={canTriage} headingRef={queueHeading} /></div>
         <div className="dashboard-panel"><RecentActions d={audit.d} error={audit.error} onRetry={audit.reload} go={go} has={has} /></div>
       </div>
@@ -339,7 +340,7 @@ function workGroups(d, go, has, now) {
         id: a.id,
         pill: ['Waiting', 'warn'],
         title: a.summary,
-        sub: [a.kindWord, a.customer, `asked by ${a.askedBy}`].filter(Boolean).join(' · '),
+        sub: [a.kindWord, a.customer, a.askedBy && `asked by ${a.askedBy}`].filter(Boolean).join(' · '),
         end: ago(a.createdAt),
         open: () => go('approvals'),
       })),
@@ -516,7 +517,7 @@ function NeedsAction({ d, error, onRetry, go, has, canMark = false, headingRef }
   const groups = on === 'all' ? visible : on === 'mine' ? visible.map((g) => ({ ...g, rows: g.rows.filter((r) => isMine(g, r)) })).filter((g) => g.rows.length) : visible.filter((g) => partOf(g.k) === on);
   const counts = on === 'all' ? allCounts : on === 'mine' ? [] : allCounts.filter((c) => partOf(c.k) === on);
   return (
-    <section className="ops-section" aria-labelledby="ops-needs">
+    <section className="ops-section ops-home-queue" aria-labelledby="ops-needs">
       <h2 id="ops-needs" className="ops-h2" ref={headingRef} tabIndex={-1}>Needs you today</h2>
       {error ? (
         <Err onRetry={onRetry}>{error}</Err>
@@ -552,12 +553,10 @@ function NeedsAction({ d, error, onRetry, go, has, canMark = false, headingRef }
                         <span className="ws-item-sub">{r.sub}</span>
                       </span>
                       {r.money != null ? (
-                        <span className="ops-ink text-right tabular-nums">{inr(r.money)}{r.end ? <span className="ws-item-end"> {r.end}</span> : null}</span>
+                        <span className="ops-need-detail ops-ink text-right tabular-nums">{inr(r.money)}{r.end ? <span className="ws-item-end"> {r.end}</span> : null}</span>
                       ) : r.end ? (
-                        <span className="ws-item-end">{r.end}</span>
-                      ) : (
-                        <span />
-                      )}
+                        <span className="ops-need-detail ws-item-end">{r.end}</span>
+                      ) : null}
                       {canMark || holder ? (
                         <span className="ops-need-marks">
                           {holder ? <span className="ws-item-sub">{holder.me ? 'Yours' : `${holder.name} is on it`}</span> : null}
@@ -596,7 +595,7 @@ function NeedsAction({ d, error, onRetry, go, has, canMark = false, headingRef }
                         <span className="ws-item-title">{r.title}</span>
                         <span className="ws-item-sub">{r.note}</span>
                       </span>
-                      <button type="button" className="ops-link" aria-label={`Open ${r.label}`} onClick={r.open}>
+                      <button type="button" className="ops-need-detail ops-link" aria-label={`Open ${r.label}`} onClick={r.open}>
                         Open →
                       </button>
                     </div>

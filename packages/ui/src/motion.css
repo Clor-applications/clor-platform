@@ -709,3 +709,61 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsg-head .wsh-count { margin-top: 12px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-glance-static { padding-inline-end: 24px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh :is(.wsg-lede-facts, .wsg-act-body, .wsh-glance-note) { overflow-wrap: anywhere; }
+
+/* People: the optional personal panel shares the calendar column. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .people-home-work {
+  grid-template-columns: minmax(0, 1fr);
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .people-home-work-side {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  min-width: 0;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .people-home-queue { box-shadow: none; }
+@media (min-width: 960px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .people-home-work {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .people-home-work-side { align-self: start; }
+}
+
+/* Ops: give work rows room for the record name, then align details and controls at the end. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-queue .ws-tabs { flex-wrap: wrap; row-gap: 0; overflow: visible; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-queue .ops-need {
+  grid-template-columns: 7rem minmax(0, 1fr) auto;
+  gap: 4px 12px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-queue .ws-item-text { overflow-wrap: anywhere; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-queue .ops-need-detail { grid-column: -2; justify-self: end; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-queue .ops-need-marks {
+  grid-column: 2 / -1;
+  justify-self: start;
+  flex-wrap: wrap;
+  white-space: normal;
+}
+@media (min-width: 1240px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board {
+    grid-template-columns: minmax(0, 1.8fr) minmax(16rem, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-queue .ops-need { grid-template-columns: minmax(0, 1fr) auto; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-queue .ops-need > .ws-pill,
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-queue .ops-need-marks { grid-column: 1 / -1; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-queue .ops-need-marks > button { min-height: 2.75rem; }
+}
+
+/* Match the reading edge of People list headers to their dates, words and status badges. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .people-directory .ui-table :is([data-column='designation'], [data-column='branch'], [data-column='dateOfJoining'], [data-column='status']),
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .people-register .ui-table :is([data-column='joins'], [data-column='stage'], [data-column='steps']) {
+  text-align: start !important;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main table.ws-table :is(th, td).num {
+  text-align: end !important;
+  font-variant-numeric: tabular-nums;
+}
