@@ -113,7 +113,7 @@ overview, Usage, Security overview, Data, Close company, Permissions.
 | 1 | New menu: 7 modules, renames, the three link-only pages out of the menu | Small | 29 Nov 2026 |
 | 2 | Tabs: Invitations into Members, Usage into Plan & seats, Accountants with Support access, the data pages into one | Medium | 30 Nov 2026 |
 | 3 | Company profile into the company page | Medium | 30 Nov 2026: a tab of Companies, "This company’s profile"; the company drawer's "Edit company profile" opens it |
-| 4 | Audit log and Company activity into one page with a switch | Medium | |
+| 4 | Audit log and Company activity into one page with a switch | Medium | 30 Nov 2026: tabs Account · This company on Audit log |
 | 5 | Roles and Permissions into one editor | Medium | |
 | 6 | Home reduced to actions, today, four cards | Medium | |
 | 7 | Members and Company users into one list | Large: two different back-end lists today | |
