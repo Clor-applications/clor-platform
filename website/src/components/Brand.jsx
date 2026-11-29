@@ -3,19 +3,11 @@ import { BookOpen } from 'lucide-react';
 import { Briefcase, CalendarDots, Fingerprint, UsersThree, Wallet } from '@phosphor-icons/react';
 import { Link } from '../router.jsx';
 
-/** The CLOR logo, as the apps draw it (packages/ui ClorLogo): the open CL
- *  frame in graphite with the blaze orange bracket, then CLOR in the brand
- *  pack's own letters, the O carrying the same orange in its lower-left
- *  quarter (public/brand/clor-logo-b1.png, 800 x 163). On a dark header the
- *  ink turns soft white and the orange stays orange (-light).
- *  The file name carries a version suffix, not a date: the logo was redrawn
- *  several times under the same dated name and browsers kept serving the old
- *  picture, so bump b1 -> b2 whenever the artwork changes. */
 /** The header's copy loads first; the footer's (lazy) waits until it is near. */
-export function Logo({ height = 22, lazy = false, light = false }) {
+export function Logo({ height = 22, lazy = false, light = false, className = 'logo' }) {
   return (
-    <Link href="/" className="logo" aria-label="CLOR home" translate="no">
-      <img src={light ? '/brand/clor-logo-b1-light.png' : '/brand/clor-logo-b1.png'} alt="CLOR" height={height} width={Math.round((height * 800) / 163)} loading={lazy ? 'lazy' : undefined} fetchPriority={lazy ? undefined : 'high'} />
+    <Link href="/" className={className} aria-label="CLOR home" translate="no">
+      <img src={light ? '/brand/clor-logo-b2-light.svg' : '/brand/clor-logo-b2.svg'} alt="CLOR" height={height} width={Math.round((height * 1410) / 360)} loading={lazy ? 'lazy' : undefined} fetchPriority={lazy ? undefined : 'high'} />
     </Link>
   );
 }

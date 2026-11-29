@@ -97,7 +97,7 @@
   --rail-border: 229 229 229; --rail-hover: 247 247 247; --rail-active: var(--tint);
   --ws-nav-selected: var(--tint); --ws-nav-selected-ink: var(--fg); --ws-brand: var(--marker);
   --choice: var(--graphite); --on-choice: 255 255 255; --choice-tray: 255 255 255;
-  --logo-mark: 255 84 0; --logo-dot: 255 84 0; --logo-mark-orange: 255 84 0; --logo-mark-slate: 32 35 41;
+  --logo-mark: 254 96 0; --logo-dot: 254 96 0;
   --hero-hi: var(--marker);
   --kpi-line: 229 229 229;
   --rail-accent: var(--marker);

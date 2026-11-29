@@ -105,7 +105,7 @@ describe('one palette', () => {
     expect(people).not.toMatch(/\[data-app='(?:accounting|payroll|attendance)'\]/);
   });
 
-  it('the platform accent (gates, Workspace marks) stays Blaze, the logo orange #FF5400 (owner, 21 Nov 2026)', () => {
+  it('the platform accent (gates, Workspace marks) stays Blaze', () => {
     expect(rnd).toMatch(/--act: 201 80 0;/);
     expect(rnd).toMatch(/--marker: 255 84 0;/);
     expect(rnd).not.toMatch(/255 107 0/);

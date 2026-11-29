@@ -7,6 +7,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, List, X } from '@phosphor-icons/react';
 import '@fontsource-variable/geist';
 import { Link } from '../router.jsx';
+import { Logo } from '../components/Brand.jsx';
 import { CONNECTIONS, SITE } from '../site.js';
 import { FAQ } from './Home.jsx';
 import '../styles/landing.css';
@@ -88,7 +89,7 @@ export default function Landing() {
       <div className="tr-ambient" aria-hidden="true" />
 
       <header className="tr-nav" data-open={menu || undefined}>
-        <Link href="/" className="tr-logo">CLOR</Link>
+        <Logo height={24} className="tr-logo" />
         <nav aria-label="Site" id="tr-links">
           {LINKS.map(([href, name]) => <Link key={href} href={href} onClick={() => setMenu(false)}>{name}</Link>)}
           <a href={SITE.signInUrl} className="tr-nav-phone">Sign in</a>

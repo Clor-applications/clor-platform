@@ -27,7 +27,7 @@ colors:
   tag-blue-ink: "#1F6C9F"
   tag-grey: "#F1F0ED"
   tag-grey-ink: "#55534E"
-  logo: "#FF5400"          # artwork only, never UI
+  logo: "#FE6000"          # artwork only, never UI
 typography:
   hero:
     fontFamily: Newsreader
@@ -197,7 +197,7 @@ action that matters, and pale tags that say a state in a word.
 
 ## Colors
 
-No colour outside the palette above. No gradients, no neon, no coloured section grounds. The logo orange `#FF5400`
+No colour outside the palette above. No gradients, no neon, no coloured section grounds. The logo orange `#FE6000`
 is artwork, not a UI colour.
 
 | Token | Value | Contrast on white | Jobs |
