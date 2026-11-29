@@ -503,14 +503,14 @@ function ShellScreens() {
   /* `params` travel with it in the address too (Workspace's permissions opened for one app: ?for=payroll). */
   const openApp = (...args) => { confirmLeave(askLeave).then((ok) => ok && openAppNow(...args)); };
   const pickCompany = (id) => { if (id !== tenant.id) confirmLeave(askLeave).then((ok) => ok && setTenantId(id)); };
-  const openAppNow = (askedId, askedOpen = '', params = {}) => {
+  const openAppNow = (askedId, askedOpen = '', askedParams = {}) => {
     /* A link into Attendance (a notice, another app's button) opens the same screen in People for a company on People. */
     const { app: id, screen: incomingScreen } = landingFor({ app: askedId, screen: askedOpen }, subscriptions || [], { all: listAll });
     const next = appById(id);
-    const { open, params: screenArgs } = resolveScreenOpen(next, incomingScreen, params);
+    const { open, params } = resolveScreenOpen(next, incomingScreen, askedParams);
     const query = new URLSearchParams();
     if (open) query.set('open', open);
-    for (const [k, v] of Object.entries(screenArgs || {})) {
+    for (const [k, v] of Object.entries(params || {})) {
       if (v != null && v !== '') query.set(open === incomingScreen ? k : `s.${k}`, String(v));
     }
     const search = query.toString() ? `?${query}` : '';
@@ -531,7 +531,7 @@ function ShellScreens() {
     /* A shell app's screen named outright (a notification's link); Accounting reads the address itself. */
     setScreenKey(open && next?.screens?.[open] ? open : next?.home || null);
     /* The link's params open that screen on its one thing (a notice about one candidate); otherwise none, never the last screen's. */
-    setScreenParams(paramsForOpen(next, open, screenArgs));
+    setScreenParams(paramsForOpen(next, open, params));
     setPlatformScreen(null);
     setSwitcherOpen(false);
     setShowMoreApps(false);
