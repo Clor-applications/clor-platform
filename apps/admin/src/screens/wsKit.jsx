@@ -135,19 +135,60 @@ export function goBack(fallback = 'home') {
   else openWorkspace(fallback);
 }
 
+/**
+ * Pages that became tabs of one page (docs/admin-center/structure-proposal-2026-11-29.md, step 2). Each tab is
+ * still its own screen with its own address, so links, search and Back keep working; the page head shows the
+ * shared title and the tab strip. `tabbedPage(group, key, Screen)` wraps a screen as the tab `key` of `group`.
+ */
+export const PageTabsContext = React.createContext(null);
+/* Which tab the keyboard should land on once the next screen has drawn its strip. */
+let wantedTab = null;
+const wantTab = (key) => { wantedTab = key; };
+const takeTab = (key) => {
+  if (wantedTab !== key) return false;
+  wantedTab = null;
+  return true;
+};
+export function tabbedPage(group, active, Screen) {
+  const Tabbed = (props) => {
+    /* Only the tabs this person may open (the shell passes the screens their permissions leave them). */
+    const allowed = Array.isArray(props.navItems) && props.navItems.length ? new Set(props.navItems.map((n) => n.key)) : null;
+    const tabs = group.tabs.filter(([key]) => key === active || !allowed || allowed.has(key));
+    return (
+      <PageTabsContext.Provider value={{ ...group, tabs, active }}>
+        <Screen {...props} />
+      </PageTabsContext.Provider>
+    );
+  };
+  Tabbed.displayName = `Tabbed(${active})`;
+  return Tabbed;
+}
+
 /** Page head: where you are, what this page is, its one primary action. */
 /**
  * `scope="account"` marks a page that covers every company in the account
  * (Companies, Members, Plan…); every other Workspace page acts on the company
  * chosen in the bar, which the bar names.
  */
-export function PageHead({ crumbs = [], title, description, meta, counts = null, actions, scope, icon: ownIcon = null, tools = null }) {
+export function PageHead({ crumbs: ownCrumbs = [], title: ownTitle, description, meta, counts = null, actions, scope, icon: ownIcon = null, tools = null }) {
   const menuIcon = React.useContext(PageIconContext);
+  const group = React.useContext(PageTabsContext);
+  const crumbs = group?.crumbs || ownCrumbs;
+  const title = group?.title || ownTitle;
   const titleIcon = ownIcon || menuIcon;
   const section = crumbs[0];
   /* A section's own Overview page is a top: it has nowhere to go back to. */
   const isTop = crumbs.length < 2 || crumbs[crumbs.length - 1] === 'Overview';
+  /* One tab alone is no strip at all. */
+  const tabs = group?.tabs || [];
+  /* Changing tab opens another screen, which draws a new strip: put the keyboard back on the tab just chosen. */
+  const activeTab = group?.active;
+  React.useEffect(() => {
+    if (activeTab && takeTab(activeTab)) document.getElementById(`ws-page-tab-${activeTab}`)?.focus();
+  }, [activeTab]);
+  const openTab = (key) => { wantTab(key); openWorkspace(key); };
   return (
+    <>
     <header className="ws-head">
       <div style={{ minWidth: 0 }}>
         {crumbs.length ? (
@@ -198,6 +239,16 @@ export function PageHead({ crumbs = [], title, description, meta, counts = null,
         </div>
       ) : null}
     </header>
+    {tabs.length > 1 ? (
+      <div className="ws-tabs ws-page-tabs" role="tablist" aria-label={title} onKeyDown={tabKeys(tabs.map(([k]) => k), group.active, openTab, (k) => `ws-page-tab-${k}`)}>
+        {tabs.map(([key, label]) => (
+          <button key={key} id={`ws-page-tab-${key}`} type="button" role="tab" aria-selected={key === group.active} tabIndex={key === group.active ? 0 : -1} className="ws-tab" onClick={() => { if (key !== group.active) openTab(key); }}>
+            {label}
+          </button>
+        ))}
+      </div>
+    ) : null}
+    </>
   );
 }
 

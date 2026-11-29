@@ -34,6 +34,7 @@ import { PageIconContext } from './src/screens/pageIcon.js';
 import { ShieldCheck as AppShieldCheck } from 'lucide-react';
 
 import SetupGuide from './src/screens/SetupGuide.jsx';
+import { tabbedPage } from './src/screens/wsKit.jsx';
 
 import { lazyScreens } from '@ui/utils/lazyScreens';
 
@@ -182,17 +183,15 @@ export const adminApp = {
     { key: 'access', label: 'Users & access', short: 'Users', icon: RAIL.access, groups: [
       { label: null, items: ['members', 'roles', 'outsideAccess'] },
       /* Permissions is the same grid as Roles and is opened from a role, so it has no line of its own here (17 Nov 2026). */
-      { label: 'More', items: ['users', 'invitations', 'supportAccess'] },
+      /* Invitations is a tab of Members and Support access a tab of Outside access (step 2, 29 Nov 2026). */
+      { label: 'More', items: ['users'] },
     ] },
     { key: 'companies', label: 'Companies', icon: RAIL.companies, items: ['companies', 'branches', 'company'] },
     { key: 'apps', label: 'Apps', icon: RAIL.apps, items: ['apps', 'integrations', 'automations', 'notifications'] },
-    { key: 'plan', label: 'Billing', icon: RAIL.plan, items: ['billing', 'usage', 'invoices'] },
+    { key: 'plan', label: 'Billing', icon: RAIL.plan, items: ['billing', 'invoices'] },
     { key: 'security', label: 'Security', icon: RAIL.security, items: ['security', 'sso', 'credentials', 'accountActivity', 'audit'] },
-    { key: 'settings', label: 'Settings', icon: RAIL.settings, groups: [
-      { label: null, items: ['account', 'export'] },
-      /* Closing a company is not an ordinary destination beside an export: it sits apart, under its own heading. */
-      { label: 'Danger zone', items: ['close'] },
-    ] },
+    /* Closing a company is the last tab of Data & closing: it needs the export that page makes (step 2). */
+    { key: 'settings', label: 'Settings', icon: RAIL.settings, items: ['account', 'export'] },
   ],
   /* `permission`: the shell shows an item only to somebody who holds it, and read-only to somebody who cannot change it. */
   nav: [
@@ -219,16 +218,16 @@ export const adminApp = {
     { key: 'roles', label: 'Roles', icon: NAV.roles, permission: 'SETTINGS::Roles::VIEW' },
     /* Accountants and other outside firms let into a company, for a time. */
     /* Short names, so none is cut off in the 176px screens panel (17 Nov 2026): each page keeps its full title. */
-    { key: 'outsideAccess', label: 'Accountants', icon: NAV.outsideAccess, permission: 'SETTINGS::Users::VIEW' },
+    { key: 'outsideAccess', label: 'Outside access', icon: NAV.outsideAccess, permission: 'SETTINGS::Users::VIEW', keywords: ['accountant', 'accountants', 'ca', 'auditor'] },
     { key: 'users', label: 'Company users', short: 'Users', icon: NAV.users, permission: 'SETTINGS::Users::VIEW' },
     /* W-3: shown with Users; the server lets only the account's owners and administrators invite. */
-    { key: 'invitations', label: 'Invitations', icon: NAV.invitations, permission: 'SETTINGS::Users::VIEW' },
+    { key: 'invitations', label: 'Invitations', parent: 'members', icon: NAV.invitations, permission: 'SETTINGS::Users::VIEW' },
     { key: 'permissions', label: 'Permissions', icon: NAV.permissions, permission: 'SETTINGS::Roles::VIEW' },
     /* CLOR staff asking to look, and the ones let in: approved here, never on the console (docs/workspace/SUPPORT_GRANTS.md). */
-    { key: 'supportAccess', label: 'Support access', icon: NAV.supportAccess, permission: 'SETTINGS::Users::VIEW' },
+    { key: 'supportAccess', label: 'Support access', parent: 'outsideAccess', icon: NAV.supportAccess, permission: 'SETTINGS::Users::VIEW' },
     { key: 'billing', label: 'Plan & seats', icon: NAV.billing, permission: 'SETTINGS::Company Profile::VIEW' },
     /* Is the account using what it pays for: seats per app, people not signing in, each company (src/screens/Usage.jsx). */
-    { key: 'usage', label: 'Usage', icon: NAV.usage, permission: 'SETTINGS::Company Profile::VIEW', keywords: ['seats in use', 'unused seats', 'idle', 'not signing in', 'inactive users'] },
+    { key: 'usage', label: 'Usage', parent: 'billing', icon: NAV.usage, permission: 'SETTINGS::Company Profile::VIEW', keywords: ['seats in use', 'unused seats', 'idle', 'not signing in', 'inactive users'] },
     /* CLOR's tax invoices to this account (routes/billing.ts GET /billing/invoices). */
     { key: 'invoices', label: 'Invoices', icon: NAV.invoices, permission: 'SETTINGS::Company Profile::VIEW' },
     { key: 'sso', label: 'Single sign-on', icon: NAV.sso, permission: 'SETTINGS::Users::VIEW' },
@@ -239,17 +238,14 @@ export const adminApp = {
     { key: 'credentials', label: 'Keys & tokens', icon: NAV.credentials, permission: 'SETTINGS::Credentials::VIEW', keywords: ['credentials', 'api key', 'token'] },
     /* The account itself: its name, its companies and people, and the plan it is on. */
     { key: 'account', label: 'Account settings', icon: NAV.settings, permission: 'SETTINGS::Company Profile::VIEW' },
-    { key: 'export', label: 'Data export', icon: NAV.export, permission: 'SETTINGS::Company data::EXPORT' },
-    { key: 'close', label: 'Close company', icon: NAV.close, permission: 'SETTINGS::Company Profile::VIEW' },
+    { key: 'export', label: 'Data & closing', icon: NAV.export, permission: 'SETTINGS::Company data::EXPORT', keywords: ['data export', 'export', 'backup', 'close company'] },
+    { key: 'close', label: 'Close company', parent: 'export', icon: NAV.close, permission: 'SETTINGS::Company Profile::VIEW' },
   ],
 
   screens: {
     home: AdminHome,
     companies: Companies,
-    /* Old addresses of the three removed pages land on the page that holds their content. */
-    accessHome: Members,
     securityHome: SecuritySettings,
-    dataHome: DataBackup,
     company: CompanyProfile,
     branches: SettingsBranches,
     notifications: NotificationSettings,
@@ -281,6 +277,20 @@ export const adminApp = {
 };
 
 /*
+ * Pages that are tabs of one page (step 2 of docs/admin-center/structure-proposal-2026-11-29.md). Every tab keeps
+ * its own screen key, so old links, search and the browser's Back still land on it.
+ */
+const TAB_GROUPS = [
+  { title: 'Members', crumbs: ['Users & access', 'Members'], tabs: [['members', 'Members'], ['invitations', 'Invited']] },
+  { title: 'Outside access', crumbs: ['Users & access', 'Outside access'], tabs: [['outsideAccess', 'Accountants'], ['supportAccess', 'CLOR support']] },
+  { title: 'Plan & seats', crumbs: ['Billing', 'Plan & seats'], tabs: [['billing', 'Plan'], ['usage', 'Usage']] },
+  { title: 'Data & closing', crumbs: ['Settings', 'Data & closing'], tabs: [['export', 'Export'], ['close', 'Close company']] },
+];
+for (const group of TAB_GROUPS) {
+  for (const [key] of group.tabs) adminApp.screens[key] = tabbedPage(group, key, adminApp.screens[key]);
+}
+
+/*
  * Every Workspace page wears its menu item's colour icon beside its title (owner, 17 Nov 2026:
  * "icons are missing for headings"). Done once here, so a new screen gets it by being in the menu.
  */
@@ -296,3 +306,7 @@ for (const item of adminApp.nav) {
   WithPageIcon.displayName = `WithPageIcon(${item.key})`;
   adminApp.screens[item.key] = WithPageIcon;
 }
+
+/* Old addresses of the three pages removed in step 1 land on the page that holds their content (`securityHome` is set above). */
+adminApp.screens.accessHome = adminApp.screens.members;
+adminApp.screens.dataHome = adminApp.screens.export;

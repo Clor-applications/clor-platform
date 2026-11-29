@@ -111,7 +111,7 @@ overview, Usage, Security overview, Data, Close company, Permissions.
 | Step | Work | Size | Done |
 |---|---|---|---|
 | 1 | New menu: 7 modules, renames, the three link-only pages out of the menu | Small | 29 Nov 2026 |
-| 2 | Tabs: Invitations into Members, Usage into Plan & seats, Accountants with Support access, the data pages into one | Medium | |
+| 2 | Tabs: Invitations into Members, Usage into Plan & seats, Accountants with Support access, the data pages into one | Medium | 30 Nov 2026 |
 | 3 | Company profile into the company page | Medium | |
 | 4 | Audit log and Company activity into one page with a switch | Medium | |
 | 5 | Roles and Permissions into one editor | Medium | |
@@ -122,6 +122,15 @@ overview, Usage, Security overview, Data, Close company, Permissions.
 Company users, Invitations, Support access) · Companies (Companies, Branches, Company profile) · Apps (unchanged) ·
 Billing (Plan & seats, Usage, Invoices) · Security (Sign-in rules, Single sign-on, Keys & tokens, Audit log, Company
 activity) · Settings (Account settings, Data export; Danger zone: Close company). 23 pages in the menu.
+
+**After step 2 the menu has 19 pages:** Home (Home, Inbox, Support) · Users & access (Members, Roles, Outside
+access; More: Company users) · Companies (Companies, Branches, Company profile) · Apps (four) · Billing (Plan & seats,
+Invoices) · Security (five) · Settings (Account settings, Data & closing). Four pages are tabs now: Members ›
+Invited, Outside access › CLOR support, Plan & seats › Usage, Data & closing › Close company. A tab is still its own
+screen with its own address (`invitations`, `supportAccess`, `usage`, `close`); its nav item names its `parent`, the
+page head draws the shared title and tab strip (`tabbedPage` in `wsKit.jsx`, `TAB_GROUPS` in the manifest), and the
+menu lights the parent's line. The Access overview figures did not move to Members: its count line already carries
+them (members, can administer, admins without an authenticator). `Landings.jsx` can go in step 6.
 
 Old addresses keep working: `accessHome` opens Members, `securityHome` opens Sign-in rules, `dataHome` opens Data
 export. `apps/admin/src/screens/Landings.jsx` still holds the three removed pages' code; step 2 takes the Access
