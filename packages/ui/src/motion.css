@@ -768,7 +768,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The wide workspace keeps navigation labels beside their icons and holds the reading column. */
+/* Keep the breadcrumb and the page on the same reading edge. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content:has(:is(.people-home--overview, .people-directory, .people-register)) .people-screen-top,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content :is(.people-home--overview, .people-directory, .people-register),
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws:not(.ws-drawer) > .ws-inner,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main > .ws-inner {
@@ -776,6 +777,15 @@
   max-width: 67.5rem;
   margin-inline: auto;
 }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .people-documents .ui-table :is([data-column='kind'], [data-column='status'], [data-column='who']) {
+  text-align: start !important;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .people-documents .ui-table :is([data-column='added'], [data-column='expires']) {
+  text-align: end !important;
+  padding-inline-end: 1rem;
+}
+
+/* At wide widths the existing module icons sit beside their labels. */
 @media (min-width: 1280px) {
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin']) { --workspace-rail-width: 10.5rem; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin']) .ui-split-rail .ui-split-mod,
