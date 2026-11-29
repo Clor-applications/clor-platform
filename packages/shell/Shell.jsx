@@ -1020,7 +1020,9 @@ function ShellScreens() {
 
   const timePage = app?.id === 'people' && modules.some((m) => m.key === 'leave' && m.items.some((i) => i.key === screen));
   const pageModuleKey = timePage ? 'leave' : app?.id === 'people' && currentModule?.key === 'employees' ? 'employees' : null;
-  const isCurrent = (key) => screen === key && !platformScreen && !showMoreApps;
+  /* A page shown as a tab of another (its nav item names a `parent` and it has no line in the panel) lights its parent's line. */
+  const shownUnder = modules.some((m) => m.items.some((i) => i.key === screen)) ? null : (app?.nav || []).find((n) => n.key === screen)?.parent || null;
+  const isCurrent = (key) => (screen === key || shownUnder === key) && !platformScreen && !showMoreApps;
 
   const panelOpenDesktop = Boolean(split && !phone && !tablet && !panelClosed && openModule && !openModule.single);
   const hasLauncher = [ADMIN_APP_ID, 'people', 'payroll', 'attendance'].includes(app?.id);
@@ -1655,7 +1657,9 @@ function ShellScreens() {
                       /* Any other page reached by a link on another page gets the same way back to where the link was
                          clicked (owner, 11 Nov 2026). Not when that page is its own list (Employees above a record):
                          the page's breadcrumb already goes there. */
-                      const linked = !parent && from?.link && from.key !== screen && from.key !== parentKey;
+                      /* Nor when it is a tab of this page (its nav item names this screen as `parent`): the tab strip is the way back. */
+                      const fromTab = from && (app?.nav || []).find((n) => n.key === from.key)?.parent === screen;
+                      const linked = !parent && from?.link && from.key !== screen && from.key !== parentKey && !fromTab;
                       const origin = (parent || linked) && from && from.key !== parent?.key ? nav.find((n) => n.key === from.key) : null;
                       const helpHere = !helpTarget && Boolean(guideForScreen(app?.id, screen));
                       const employeeMenu = pageModuleKey && !(panelOpenDesktop && openModule?.key === pageModuleKey);

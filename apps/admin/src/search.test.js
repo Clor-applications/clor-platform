@@ -100,4 +100,16 @@ describe('Workspace search', () => {
     expect(listed).not.toContain('permissions');
     expect(manifest.nav.find((n) => n.key === 'security').label).toBe('Sign-in rules');
   });
+
+  it('keeps a folded-in page out of the menu but on its own address, under its parent', () => {
+    const listed = manifest.modules.flatMap((m) => m.items || m.groups.flatMap((g) => g.items));
+    for (const [tab, parent] of [['invitations', 'members'], ['usage', 'billing'], ['supportAccess', 'outsideAccess'], ['close', 'export']]) {
+      expect(listed, tab).not.toContain(tab);
+      expect(listed, parent).toContain(parent);
+      expect(manifest.nav.find((n) => n.key === tab).parent, tab).toBe(parent);
+      expect(typeof manifest.screens[tab], tab).toBe('function');
+    }
+    expect(manifest.screens.accessHome).toBe(manifest.screens.members);
+    expect(manifest.screens.dataHome).toBe(manifest.screens.export);
+  });
 });
