@@ -1,17 +1,14 @@
-import { DashboardStats } from '@ui/components/ui/DashboardBoard';
+import { CountLine } from '@ui/components/ui/CountLine';
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, CreditCard, LayoutGrid, Plus, ShieldCheck, Users } from '@ui/components/ui/lineIcons';
+import { ChevronRight, CreditCard, LayoutGrid, Plus, ShieldCheck, Users } from '@ui/components/ui/lineIcons';
 
-import { accountAudit, getAccountMe, listAccountMembers, listInvitations, listTickets, memberDirectory } from '@platform/admin/account';
+import { getAccountMe, listAccountMembers, listInvitations, listTickets, memberDirectory } from '@platform/admin/account';
 import { getAccountOverview } from '@platform/admin/admin';
-import { operator } from '@platform/operator';
-import { actionText } from './AccountActivity';
-import { planSentence, planWord } from './planWords';
+import { planSentence } from './planWords';
 import { listOutsideAccess } from '@platform/admin/outsideAccess';
-import { AppMark, Avatar, ICON, LoadError, Meter, ago, appName, productIcon, seatState } from './wsKit';
-import { FigureLedger, PartsRing } from '@ui/components/ui/FigureViews';
+import { AppMark, ICON, LoadError, Meter, productIcon, seatState } from './wsKit';
 import { rupees, seatsByApp, securityOf } from './overviewFigures';
-import { orgId, requestOpenHelp } from '@platform/context';
+import { orgId } from '@platform/context';
 import { apiFetch } from '@platform/http';
 import { getPolicy } from '@platform/admin/security';
 import { setupSteps } from './SetupGuide';
@@ -150,7 +147,6 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const [members, setMembers] = useState(null);
   const [pending, setPending] = useState(null);
   const [directory, setDirectory] = useState(null);
-  const [activity, setActivity] = useState(null);
   const [waiting, setWaiting] = useState(null);
   const [tickets, setTickets] = useState(null);
   const [outside, setOutside] = useState(null);
@@ -158,7 +154,6 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const [setupFacts, setSetupFacts] = useState(null);
   const [today, setToday] = useState({});
   /* At a glance folds away, as the reader left it; Top actions can show one subject at a time. */
-  const [folded, setFolded] = useState(false);
   const [area, setArea] = useState(null);
   /* Who this is could not be read: Top actions says so, with a retry, instead of "Nothing needs your action". */
   const [meFailed, setMeFailed] = useState(false);
@@ -212,7 +207,6 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
             org ? apiFetch(`/orgs/${encodeURIComponent(org)}/company-profile`, { skipWarehouseHeader: true }) : null,
             getPolicy(),
           ]), ([profile, policy]) => setSetupFacts({ profile: profile?.company || null, policy: policy?.policy || null }));
-          read('recent activity', () => accountAudit({ limit: 6 }), (result) => setActivity(result?.events || []));
           read('member access', memberDirectory, (result) => setDirectory(result?.members || []));
           read('outside access', listOutsideAccess, (result) => setOutside(result ? { ...result, readAt: Date.now() } : null));
         }
@@ -259,7 +253,6 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const onCount = states.filter((s) => s.state.key === 'open' || s.state.key === 'noaccess').length;
   const activeMembers = members ? members.filter((m) => m.status === 'ACTIVE').length : null;
   const plan = overview?.plan;
-  const usage = overview?.usage;
   const health = overview?.dataHealth || null;
   const runRate = overview ? overview.runRate : undefined;
   const renewal = overview?.renewal || null;
@@ -347,7 +340,6 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
     noGstin.length ? { key: 'gstin', tag: 'Missing', pill: 'danger', action: 'Add GSTIN', icon: ICON.company, tone: null, title: noGstin.length === 1 ? `${noGstin[0].name} has no GSTIN` : `${noGstin.length} companies have no GSTIN`, sub: noGstin.length === 1 ? 'Invoices from this company cannot be e-invoiced until it is added.' : `${noGstin.map((c) => c.name).join(', ')}: invoices cannot be e-invoiced until each is added.`, go: go('companies') } : null,
   ].filter(Boolean);
   const repliedTo = (tickets || []).filter((t) => t.status === 'WAITING');
-  const openTickets = (tickets || []).filter((t) => t.status === 'OPEN' || t.status === 'WAITING').length;
   /* CLOR answered and waits on the customer: after the urgent items, before the routine ones. */
   const firstCalm = attention.findIndex((a) => a.tone !== 'danger' && a.tone !== 'warn');
   if (repliedTo.length) attention.splice(firstCalm < 0 ? attention.length : firstCalm, 0, { key: 'tickets', tag: 'Support', action: 'Reply', icon: ICON.chat, tone: 'brand', title: repliedTo.length === 1 ? `CLOR replied to ${repliedTo[0].code}` : `CLOR replied to ${repliedTo.length} tickets`, sub: repliedTo.length === 1 ? repliedTo[0].subject : 'They are waiting for your answer.', go: go('support') });
@@ -361,7 +353,6 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const fullName = String(user?.fullName || [user?.firstName, user?.lastName].filter(Boolean).join(' ') || '').trim().toLowerCase();
   const sameAsPerson = account && fullName && account.trim().toLowerCase() === fullName;
   const facts = [(sameAsPerson ? tenant?.name : account) || null].filter(Boolean);
-  const companiesTable = isAdmin && overview ? (overview.companies || []) : null;
 
 
   /* Setup, from the same steps as the rail's Setup guide: owners and administrators only. */
@@ -424,7 +415,6 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
       open: state.key === 'open' && openApp ? () => openApp(a.id, t?.screen) : null,
     };
   });
-  const memberSeats = (seats || []).filter((x) => appsOn.has(x.app) || x.bought != null);
 
   return (
     <div className="ws wsh">
@@ -445,267 +435,162 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
           ) : null}
         </header>
 
+        {/* Home answers one question: what needs me today? (docs/admin-center/structure-proposal-2026-11-29.md, step 6.)
+            Only what no other page has: the things to do, how today stands in each app, and four figures that are
+            each the way in to their page. Tables, ledgers and lists live on the page they belong to. */}
         {settled && !meFailed ? (
-          <DashboardStats label="Workspace summary" items={[
-            { key: 'actions', label: 'Top actions', value: failedChecks.length ? null : actions.length, detail: failedChecks.length ? 'Some sources are unavailable' : urgent ? `${plural(urgent, 'urgent item')}` : 'No urgent items', tone: urgent ? 'warn' : undefined },
-            { key: 'apps', label: 'Active apps', value: onCount, onClick: go('apps') },
-            ...(isAdmin && pending !== null ? [{ key: 'pending', label: 'Pending invitations', value: pending, onClick: go('invitations') }] : []),
+          <CountLine label="Home summary" className="wsh-count" items={[
+            { key: 'actions', label: actions.length === 1 ? 'thing to do' : 'things to do', value: failedChecks.length ? null : actions.length },
+            { key: 'urgent', label: 'urgent', value: urgent, tone: 'warn' },
+            { key: 'apps', label: onCount === 1 ? 'app on' : 'apps on', value: onCount, onClick: go('apps') },
+            ...(isAdmin && pending !== null ? [{ key: 'pending', label: pending === 1 ? 'invitation waiting' : 'invitations waiting', value: pending, onClick: go('invitations') }] : []),
           ]} />
         ) : null}
-        <div className="dashboard-board">
-          <section className="wsg-band dashboard-panel" aria-labelledby="ws-attn-title">
-            <div className="wsg-band-head">
-              <h2 id="ws-attn-title" className="wsg-band-title">Top actions</h2>
-              {waitingLines.length && go('inbox') ? (
-                <button type="button" className="ws-link" onClick={go('inbox')}>
-                  Open inbox <ChevronRight size={16} aria-hidden="true" />
-                </button>
-              ) : null}
+
+        <section className="wsg-band dashboard-panel" aria-labelledby="ws-attn-title">
+          <div className="wsg-band-head">
+            <h2 id="ws-attn-title" className="wsg-band-title">Top actions</h2>
+            {waitingLines.length && go('inbox') ? (
+              <button type="button" className="ws-link" onClick={go('inbox')}>
+                Open inbox <ChevronRight size={16} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+          {settled && areas.length > 1 ? (
+            <div className="wsg-chips" role="group" aria-label="Show actions about">
+              {['All', ...areas].map((x) => {
+                const n = x === 'All' ? actions.length : actions.filter((a) => a.area === x).length;
+                return (
+                  <button key={x} type="button" className="wsg-chip" aria-pressed={(area || 'All') === x} onClick={() => setArea(x === 'All' ? null : x)}>
+                    {x} <span className="ui-num">{n}</span>
+                  </button>
+                );
+              })}
             </div>
-            {settled && areas.length > 1 ? (
-              <div className="wsg-chips" role="group" aria-label="Show actions about">
-                {['All', ...areas].map((x) => {
-                  const n = x === 'All' ? actions.length : actions.filter((a) => a.area === x).length;
-                  return (
-                    <button key={x} type="button" className="wsg-chip" aria-pressed={(area || 'All') === x} onClick={() => setArea(x === 'All' ? null : x)}>
-                      {x} <span className="ui-num">{n}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-            {!settled ? (
-              <ul className="wsg-acts" aria-hidden="true">
-                {[0, 1, 2].map((i) => (
-                  <li key={i} className="wsg-act">
-                    <span className="ui-skel ui-skel-text" style={{ width: '40%' }} />
-                    <span className="ui-skel ui-skel-text" style={{ width: '80%' }} />
-                    <span className="ui-skel ui-skel-text" style={{ width: '60%' }} />
-                  </li>
-                ))}
-              </ul>
-            ) : actions.length ? (
-              <ul className="wsg-acts" aria-label={urgent ? `${plural(urgent, 'urgent item')}` : 'Nothing urgent'}>
-                {actions.filter((a) => !area || a.area === area).map((a) => (
-                  <li key={a.key} className="wsg-act" data-tone={a.tone || undefined}>
-                    <div className="wsg-act-body">
-                      <div className="wsg-act-head">
-                        <span className="wsg-act-area" data-area={a.area}>{a.area}</span>
-                        {/* Severity only, and only on what is urgent (DESIGN.md: tags on exceptions); the subject is said once, on the left. */}
-                        {a.tone === 'danger' ? <span className="ws-pill ws-pill--danger">{a.key === 'overdue' ? 'Overdue' : 'Urgent'}</span> : a.tone === 'warn' ? <span className="ws-pill ws-pill--warn">Needs action</span> : null}
-                      </div>
-                      <h3 className="wsg-act-title">{a.title}</h3>
-                      <p className="wsg-act-sub">{a.sub}</p>
-                      {a.meter ? <Meter coverage label="Steps done" used={a.meter.used} limit={a.meter.limit} /> : null}
-                    </div>
-                    {a.go ? (
-                      <div className="wsg-foot">
-                        <button type="button" className="ws-link" onClick={a.go} aria-label={`${a.action || 'Open'}: ${typeof a.title === 'string' ? a.title : textOf(a.title)}`}>
-                          {a.action || 'Open'} <ChevronRight size={16} aria-hidden="true" />
-                        </button>
-                      </div>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            ) : settled && !meFailed && !failedChecks.length ? (
-              <p className="wsg-calm">Nothing needs your action right now.</p>
-            ) : null}
-            {settled && (meFailed || failedChecks.length > 0) ? (
-              <LoadError onRetry={retry}>
-                {meFailed ? 'What needs your action could not be loaded.' : `Could not check ${new Intl.ListFormat('en').format(failedChecks)}.`}
-              </LoadError>
-            ) : null}
-          </section>
-          {activity || checks['recent activity'] === 'failed' ? (
-            <section className="dashboard-panel" aria-labelledby="ws-activity-title">
-              <div className="wsg-band-head">
-                <h2 id="ws-activity-title" className="wsg-card-title">Recent activity</h2>
-                {go('accountActivity') ? <button type="button" className="ws-link" onClick={go('accountActivity')}>View all <ChevronRight size={16} aria-hidden="true" /></button> : null}
-              </div>
-              {checks['recent activity'] === 'failed' ? (
-                <LoadError onRetry={() => sources.current.get('recent activity')?.()}>Recent activity could not be loaded.</LoadError>
-              ) : activity.length ? (
-                <ol className="wsh-feed">
-                  {activity.map((e) => (
-                    <li key={e.id} data-denied={e.result === 'DENIED' || undefined}>
-                      <Avatar name={e.actor?.name || 'Someone'} />
-                      <span className="wsh-feed-text">
-                        <span>
-                          <strong>{e.actor?.name || 'Someone'}</strong>{' '}
-                          <span className="wsh-feed-what">
-                            {e.result === 'DENIED' ? 'was refused: ' : ''}
-                            {actionText(e.action)}
-                            {e.targetName ? `: ${e.targetName}` : ''}
-                          </span>
-                        </span>
-                        <time className="wsh-feed-when" dateTime={e.at} title={dateWords(e.at)}>{ago(e.at)}</time>
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <p className="wsg-muted">Nothing recorded yet. Invitations, role changes and sign-in settings show here as they happen.</p>
-              )}
-            </section>
           ) : null}
-        </div>
+          {!settled ? (
+            <ul className="wsg-acts" aria-hidden="true">
+              {[0, 1, 2].map((i) => (
+                <li key={i} className="wsg-act">
+                  <span className="ui-skel ui-skel-text" style={{ width: '40%' }} />
+                  <span className="ui-skel ui-skel-text" style={{ width: '80%' }} />
+                  <span className="ui-skel ui-skel-text" style={{ width: '60%' }} />
+                </li>
+              ))}
+            </ul>
+          ) : actions.length ? (
+            <ul className="wsg-acts" aria-label={urgent ? `${plural(urgent, 'urgent item')}` : 'Nothing urgent'}>
+              {actions.filter((a) => !area || a.area === area).map((a) => (
+                <li key={a.key} className="wsg-act" data-tone={a.tone || undefined}>
+                  <div className="wsg-act-body">
+                    <div className="wsg-act-head">
+                      <span className="wsg-act-area" data-area={a.area}>{a.area}</span>
+                      {/* Severity only, and only on what is urgent (DESIGN.md: tags on exceptions); the subject is said once, on the left. */}
+                      {a.tone === 'danger' ? <span className="ws-pill ws-pill--danger">{a.key === 'overdue' ? 'Overdue' : 'Urgent'}</span> : a.tone === 'warn' ? <span className="ws-pill ws-pill--warn">Needs action</span> : null}
+                    </div>
+                    <h3 className="wsg-act-title">{a.title}</h3>
+                    <p className="wsg-act-sub">{a.sub}</p>
+                    {a.meter ? <Meter coverage label="Steps done" used={a.meter.used} limit={a.meter.limit} /> : null}
+                  </div>
+                  {a.go ? (
+                    <div className="wsg-foot">
+                      <button type="button" className="ws-link" onClick={a.go} aria-label={`${a.action || 'Open'}: ${typeof a.title === 'string' ? a.title : textOf(a.title)}`}>
+                        {a.action || 'Open'} <ChevronRight size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : settled && !meFailed && !failedChecks.length ? (
+            <p className="wsg-calm">Nothing needs your action right now.</p>
+          ) : null}
+          {settled && (meFailed || failedChecks.length > 0) ? (
+            <LoadError onRetry={retry}>
+              {meFailed ? 'What needs your action could not be loaded.' : `Could not check ${new Intl.ListFormat('en').format(failedChecks)}.`}
+            </LoadError>
+          ) : null}
+        </section>
+        {nextStep ? <CallMe /> : null}
+
+        {appRows.some((a) => a.on) ? (
+          <section className="wsg-band" aria-labelledby="ws-today-title">
+            <div className="wsg-band-head">
+              <h2 id="ws-today-title" className="wsg-band-title">Today in your apps</h2>
+              {go('apps') ? <button type="button" className="ws-link" onClick={go('apps')}>Manage apps <ChevronRight size={16} aria-hidden="true" /></button> : null}
+            </div>
+            <ul className="wsg-list wsh-today" aria-label="Apps and how today stands">
+              {appRows.filter((a) => a.on).map((a) => {
+                const body = (
+                  <>
+                    <AppMark app={a.id} size={20} title="" />
+                    <span className="wsg-list-name">{a.name}</span>
+                    <span className="wsg-list-value">
+                      {a.what ? <span className="wsg-list-what">{a.what}</span> : null}
+                      <span className="ui-num">{a.value}</span>
+                    </span>
+                  </>
+                );
+                return <li key={a.id}>{a.open ? <button type="button" className="wsg-list-row" onClick={a.open} aria-label={`Open ${a.name}: ${a.what ? `${a.what} ` : ''}${a.value}`}>{body}</button> : <div className="wsg-list-row">{body}</div>}</li>;
+              })}
+            </ul>
+          </section>
+        ) : null}
 
         <section className="wsg-band" aria-labelledby="wsg-glance-title">
-          <h2 className="wsg-band-title">
-            <button type="button" className="wsg-fold" aria-expanded={!folded} aria-controls="wsg-glance" onClick={() => setFolded((f) => !f)}>
-              <span id="wsg-glance-title">At a glance</span>
-              <ChevronDown size={18} aria-hidden="true" className="wsg-fold-ico" />
-            </button>
-          </h2>
-          {/* Folded, the cards stay in the page but hidden, so aria-controls always names something and nothing is read again. */}
-          <div id="wsg-glance" className="wsg-glance-wrap" hidden={folded}>
-              {isAdmin && memberCount != null ? (
-                <FigureLedger
-                  label="Members"
-                  hero={{
-                    label: memberCount === 1 ? 'Active member' : 'Active members',
-                    value: memberCount.toLocaleString('en-IN'),
-                    words: checks.invitations === 'failed'
-                      ? 'Invitation status unavailable'
-                      : pending === null
-                        ? 'Checking invitations…'
-                        : pending ? `${plural(pending, 'invitation')} not accepted yet` : 'Everyone invited has joined',
-                  }}
-                  rows={memberSeats.map((x) => ({
-                    key: x.app,
-                    label: APP_NAME[x.app] || appName(x.app),
-                    sub: seatWords(x),
-                    value: x.bought != null ? `${x.used} / ${x.bought}` : String(x.used),
-                    share: x.bought ? x.used / x.bought : null,
-                    tone: x.bought != null && x.used >= x.bought ? 'warn' : 'pos',
-                    always: true,
-                    onClick: go('members'),
-                  }))}
-                >
-                  <div className="wsg-ledger-links">
-                    {[{ label: 'Manage members', go: go('members') }, { label: 'Roles', go: go('roles') }].filter((x) => x.go).map((x) => (
-                      <button key={x.label} type="button" className="ws-link" onClick={x.go}>
-                        {x.label} <ChevronRight size={16} aria-hidden="true" />
-                      </button>
-                    ))}
-                  </div>
-                </FigureLedger>
-              ) : null}
-              <div className="wsg-cards">
-
-              {appRows.length ? (
-                <GlanceCard
-                  id="apps"
-                  icon={LayoutGrid}
-                  title="Apps"
-                  label={onCount === 1 ? 'Active app' : 'Active apps'}
-                  figure={onCount || null}
-                  of={onCount ? built.length : null}
-                  foot={[{ label: 'Manage apps', go: go('apps') }]}
-                >
-                  <ul className="wsg-list" aria-label="Apps and how today stands">
-                    {appRows.map((a) => {
-                      const body = (
-                        <>
-                          <AppMark app={a.id} size={20} off={!a.on} title="" />
-                          <span className="wsg-list-name">{a.name}</span>
-                          <span className="wsg-list-value">
-                            {a.what ? <span className="wsg-list-what">{a.what}</span> : null}
-                            <span className={a.on ? 'ui-num' : 'wsg-muted'}>{a.value}</span>
-                          </span>
-                        </>
-                      );
-                      return <li key={a.id}>{a.open ? <button type="button" className="wsg-list-row" onClick={a.open} aria-label={`Open ${a.name}: ${a.what ? `${a.what} ` : ''}${a.value}`}>{body}</button> : <div className="wsg-list-row">{body}</div>}</li>;
-                    })}
-                  </ul>
-                </GlanceCard>
-              ) : null}
-
-              {plan ? (
-                <GlanceCard
-                  id="plan"
-                  icon={CreditCard}
-                  title="Plan"
-                  label={renewal?.status === 'trialing' ? 'Each month after the trial' : 'Each month'}
-                  figure={runRate?.monthly != null ? rupees(runRate.monthly) : null}
-                  emptyFigure={runRate?.unpriced?.length ? `Not priced yet (${runRate.unpriced.map((a) => APP_NAME[a] || a).join(', ')})` : runRate !== undefined ? 'Not priced yet' : null}
-                  foot={[{ label: 'Manage billing', go: go('billing') || go('account') }]}
-                >
-                  <dl className="ws-rows wsg-dl">
-                    <div>
-                      <dt>Plan</dt>
-                      <dd>
-                        {plan.name}
-                        {/* Tags only on exceptions (DESIGN.md "Status tags"). */}
-                        {plan.inGoodStanding && renewal?.status !== 'trialing' ? null : <> <span className={plan.inGoodStanding ? 'ws-pill ws-pill--warn' : 'ws-pill ws-pill--danger'}>{plan.inGoodStanding ? 'Trial' : planWord(plan.status)}</span></>}
-                      </dd>
-                    </div>
-                    {renewal?.endsAt ? (
-                      <div>
-                        <dt>{renewal.status === 'trialing' ? 'Trial ends' : 'Ends'}</dt>
-                        <dd>{dateWords(renewal.endsAt)}</dd>
-                      </div>
-                    ) : renewal?.renewsAt ? (
-                      <div>
-                        <dt>Renews</dt>
-                        <dd>{dateWords(renewal.renewsAt)}</dd>
-                      </div>
-                    ) : null}
-                    {seesPlan && bills ? (
-                      <div>
-                        <dt>To pay</dt>
-                        <dd>{bills.unpaid ? <N>{rupees(bills.due)}</N> : 'Nothing'}</dd>
-                      </div>
-                    ) : null}
-                  </dl>
-                  {plan.limits?.maxCompanies != null ? <Meter label="Companies" used={usage?.companies ?? 0} limit={plan.limits.maxCompanies} /> : null}
-                  {plan.limits?.maxUsers != null ? <Meter label="Users" used={usage?.users ?? 0} limit={plan.limits.maxUsers} /> : null}
-                </GlanceCard>
-              ) : null}
-
-              {security ? (
-                <GlanceCard
-                  id="security"
-                  icon={ShieldCheck}
-                  title="Security"
-                  label="Members with an authenticator"
-                  figure={security.withTotp}
-                  of={security.active || null}
-                  note={privilegedNo2fa ? `${plural(privilegedNo2fa, 'administrator')} without one` : security.active ? 'Every administrator uses one' : 'No active members'}
-                  foot={[{ label: 'Open security', go: go('security') }]}
-                >
-                  {security.active ? (
-                    <PartsRing
-                      label="Members and their authenticator"
-                      total={security.active}
-                      middle={`${Math.round(((security.withTotp || 0) / security.active) * 100)}%`}
-                      middleWords="protected"
-                      parts={[
-                        { key: 'with', label: 'With one', value: security.withTotp || 0, tone: 'pos' },
-                        { key: 'admins', label: 'Administrators without', value: privilegedNo2fa, tone: 'neg' },
-                        { key: 'others', label: 'Others without', value: Math.max(0, security.active - (security.withTotp || 0) - privilegedNo2fa), tone: 'none' },
-                      ]}
-                    />
-                  ) : null}
-                  {health && health.sources.length ? (
-                    <ul className="wsg-list" aria-label="Connections">
-                      {health.sources.map((x) => (
-                        <li key={x.key}>
-                          <div className="wsg-list-row">
-                            <span className="wsg-list-name">{x.label}</span>
-                            <span className="wsg-list-value">
-                              {x.issues ? <span className="ws-pill ws-pill--warn">Needs a look</span> : <span className="wsg-muted">Working</span>}
-                            </span>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </GlanceCard>
-              ) : null}
-              </div>
-            </div>
+          <h2 id="wsg-glance-title" className="wsg-band-title">At a glance</h2>
+          <div id="wsg-glance" className="wsg-cards wsh-four">
+            {isAdmin && memberCount != null ? (
+              <GlanceCard
+                id="members"
+                icon={Users}
+                title="Members"
+                label={memberCount === 1 ? 'Active member' : 'Active members'}
+                figure={memberCount.toLocaleString('en-IN')}
+                note={checks.invitations === 'failed' ? 'Invitation status unavailable' : pending === null ? 'Checking invitations…' : pending ? `${plural(pending, 'invitation')} not accepted yet` : 'Everyone invited has joined'}
+                foot={[{ label: 'Manage members', go: go('members') }]}
+              />
+            ) : null}
+            {appRows.length ? (
+              <GlanceCard
+                id="apps"
+                icon={LayoutGrid}
+                title="Apps"
+                label={onCount === 1 ? 'Active app' : 'Active apps'}
+                figure={onCount || null}
+                of={onCount ? built.length : null}
+                foot={[{ label: 'Manage apps', go: go('apps') }]}
+              />
+            ) : null}
+            {plan ? (
+              <GlanceCard
+                id="plan"
+                icon={CreditCard}
+                title="Plan"
+                label={renewal?.status === 'trialing' ? 'Each month after the trial' : 'Each month'}
+                figure={runRate?.monthly != null ? rupees(runRate.monthly) : null}
+                emptyFigure={runRate?.unpriced?.length ? `Not priced yet (${runRate.unpriced.map((a) => APP_NAME[a] || a).join(', ')})` : runRate !== undefined ? 'Not priced yet' : null}
+                note={[
+                  plan.name,
+                  renewal?.endsAt ? `${renewal.status === 'trialing' ? 'trial ends' : 'ends'} ${dateWords(renewal.endsAt)}` : renewal?.renewsAt ? `renews ${dateWords(renewal.renewsAt)}` : null,
+                  seesPlan && bills ? (bills.unpaid ? `${rupees(bills.due)} to pay` : 'nothing to pay') : null,
+                ].filter(Boolean).join(' · ')}
+                foot={[{ label: 'Manage billing', go: go('billing') || go('account') }]}
+              />
+            ) : null}
+            {security ? (
+              <GlanceCard
+                id="security"
+                icon={ShieldCheck}
+                title="Security"
+                label="Members with an authenticator"
+                figure={security.withTotp}
+                of={security.active || null}
+                note={privilegedNo2fa ? `${plural(privilegedNo2fa, 'administrator')} without one` : security.active ? 'Every administrator uses one' : 'No active members'}
+                foot={[{ label: 'Open security', go: go('security') }]}
+              />
+            ) : null}
+          </div>
         </section>
 
         {myApps && myApps.length === 0 ? (
@@ -714,78 +599,6 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
             <p className="wsg-muted">You are in {tenant?.name || 'this company'}, but no app is open to you yet. An administrator gives access by giving you a role.</p>
           </section>
         ) : null}
-
-        {companiesTable && companiesTable.length > 1 ? (
-          <section className="wsg-band" aria-labelledby="ws-cos-title">
-            <div className="wsg-band-head">
-              <h2 id="ws-cos-title" className="wsg-band-title">Companies</h2>
-              {go('companies') ? <button type="button" className="ws-link" onClick={go('companies')}>All companies <ChevronRight size={16} aria-hidden="true" /></button> : null}
-            </div>
-            <div className="ws-table-wrap">
-              <table className="ws-table">
-                <caption className="sr-only">Companies in this account</caption>
-                <thead>
-                  <tr>
-                    <th>Company</th>
-                    <th>GSTIN</th>
-                    <th>Apps</th>
-                    <th className="num">Members</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {companiesTable.map((c) => (
-                    <tr key={c.orgId}>
-                      <td>
-                        <span className="ws-cell-main">{c.name}</span>
-                        {c.state ? <span className="ws-cell-sub">{c.state}</span> : null}
-                      </td>
-                      <td>{c.gstin ? <span className="ui-mono">{c.gstin}</span> : <span className="ws-missing">Not added</span>}</td>
-                      <td>
-                        <span className="ws-appmarks">
-                          {(c.apps || []).length ? c.apps.map((id) => <AppMark key={id} app={id} size={20} />) : <span className="ws-cell-sub">None</span>}
-                        </span>
-                      </td>
-                      <td className="num">{c.people ?? 0}</td>
-                      <td>{c.archived ? <span className="ws-pill ws-pill--neutral">Archived</span> : c.gstin ? <span className="sr-only">Active</span> : <span className="ws-pill ws-pill--warn">Needs GSTIN</span>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        ) : null}
-
-        <div className="wsg-pair">
-          <section className="wsg-card" aria-labelledby="ws-help-title">
-            <h2 id="ws-help-title" className="wsg-card-title">Help and support</h2>
-            <ul className="wsg-list">
-              <li>
-                <button type="button" className="wsg-list-row" onClick={() => requestOpenHelp('welcome')}>
-                  <span className="wsg-list-name">Help centre</span>
-                  <span className="wsg-list-value wsg-muted">Guides for every app</span>
-                </button>
-              </li>
-              {go('support') ? (
-                <li>
-                  <button type="button" className="wsg-list-row" onClick={go('support')}>
-                    <span className="wsg-list-name">Ask CLOR support</span>
-                    <span className="wsg-list-value wsg-muted">{openTickets ? `${openTickets} open` : 'Answer by email'}</span>
-                  </button>
-                </li>
-              ) : null}
-              {operator.contactEmail ? (
-                <li>
-                  <a className="wsg-list-row" href={`mailto:${operator.contactEmail}`}>
-                    <span className="wsg-list-name">Contact support</span>
-                    <span className="wsg-list-value wsg-muted">{operator.contactEmail}</span>
-                  </a>
-                </li>
-              ) : null}
-            </ul>
-            {nextStep ? <CallMe /> : null}
-          </section>
-        </div>
       </div>
     </div>
   );
