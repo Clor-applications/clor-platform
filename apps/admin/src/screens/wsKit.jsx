@@ -170,7 +170,7 @@ export function tabbedPage(group, active, Screen) {
  * (Companies, Members, Plan…); every other Workspace page acts on the company
  * chosen in the bar, which the bar names.
  */
-export function PageHead({ crumbs: ownCrumbs = [], title: ownTitle, description, meta, counts = null, actions, scope, icon: ownIcon = null, tools = null }) {
+export function PageHead({ crumbs: ownCrumbs = [], title: ownTitle, description, meta, counts = null, actions, scope, icon: ownIcon = null, tools = null, hiddenTabs = [] }) {
   const menuIcon = React.useContext(PageIconContext);
   const group = React.useContext(PageTabsContext);
   const crumbs = group?.crumbs || ownCrumbs;
@@ -180,7 +180,7 @@ export function PageHead({ crumbs: ownCrumbs = [], title: ownTitle, description,
   /* A section's own Overview page is a top: it has nowhere to go back to. */
   const isTop = crumbs.length < 2 || crumbs[crumbs.length - 1] === 'Overview';
   /* One tab alone is no strip at all. */
-  const tabs = group?.tabs || [];
+  const tabs = (group?.tabs || []).filter(([key]) => !hiddenTabs.includes(key));
   /* Changing tab opens another screen, which draws a new strip: put the keyboard back on the tab just chosen. */
   const activeTab = group?.active;
   React.useEffect(() => {

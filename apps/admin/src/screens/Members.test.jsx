@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ memberDirectory: vi.fn(), memberAccess: vi.fn(), suspendMember: vi.fn(), reinstateMember: vi.fn(), removeMemberFromCompany: vi.fn(), setAccountRole: vi.fn(), signOutMember: vi.fn() }));
+const api = vi.hoisted(() => ({ accountPeople: vi.fn(), memberAccess: vi.fn(), suspendMember: vi.fn(), reinstateMember: vi.fn(), removeMemberFromCompany: vi.fn(), setAccountRole: vi.fn(), signOutMember: vi.fn() }));
 vi.mock('@platform/admin/account', () => Object.fromEntries(Object.keys(api).map((k) => [k, (...a) => api[k](...a)])));
 vi.mock('@ui/components/ui/notify', () => ({ confirmDialog: vi.fn(async () => true), notify: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock('@ui/components/ui/Drawer', () => ({ default: ({ open, title, children }) => (open ? <div role="dialog" aria-label={title}>{children}</div> : null) }));
@@ -9,11 +9,12 @@ vi.mock('@ui/components/ui/Drawer', () => ({ default: ({ open, title, children }
 import Members, { filterMembers } from './Members';
 
 const DIR = {
+  reach: 'account',
   companies: [{ orgId: 'c1', name: 'Anand Traders' }, { orgId: 'c2', name: 'Anand Exports' }],
-  members: [
-    { userId: 'u1', name: 'Rohit', email: 'rohit@x.in', accountRole: 'OWNER', status: 'ACTIVE', authenticator: false, companies: [{ orgId: 'c1', name: 'Anand Traders', apps: ['accounting', 'payroll'], roles: ['Owner'] }] },
-    { userId: 'u2', name: 'Kavya', email: 'kavya@x.in', accountRole: 'MEMBER', status: 'ACTIVE', companies: [{ orgId: 'c2', name: 'Anand Exports', apps: ['payroll'], roles: ['Payroll User'] }] },
-    { userId: 'u3', name: 'Meera', email: 'meera@x.in', accountRole: 'MEMBER', status: 'SUSPENDED', companies: [] },
+  people: [
+    { userId: 'u1', home: 'own', name: 'Rohit', email: 'rohit@x.in', accountRole: 'OWNER', status: 'ACTIVE', authenticator: false, companies: [{ orgId: 'c1', name: 'Anand Traders', apps: ['accounting', 'payroll'], roles: [{ id: 'r1', name: 'Owner', branchId: null }] }] },
+    { userId: 'u2', home: 'own', code: 'EMP-204', name: 'Kavya', email: 'kavya@x.in', authenticator: false, accountRole: 'MEMBER', status: 'ACTIVE', companies: [{ orgId: 'c2', name: 'Anand Exports', apps: ['payroll'], roles: [{ id: 'r2', name: 'Payroll User', branchId: null }] }] },
+    { userId: 'u3', home: 'own', authenticator: false, name: 'Meera', email: 'meera@x.in', accountRole: 'MEMBER', status: 'SUSPENDED', companies: [] },
   ],
 };
 const ACCESS = {
@@ -23,14 +24,14 @@ const ACCESS = {
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset().mockResolvedValue({}));
-  api.memberDirectory.mockResolvedValue(DIR);
+  api.accountPeople.mockResolvedValue(DIR);
   api.memberAccess.mockResolvedValue(ACCESS);
 });
 
 /* W-4: the account's people, their effective access, and separate acts. */
 describe('Workspace → Members', () => {
   it('filters by search, status, company, app and role', () => {
-    const f = (x) => filterMembers(DIR.members, x).map((m) => m.userId);
+    const f = (x) => filterMembers(DIR.people, x).map((m) => m.userId);
     expect(f({ q: 'kav' })).toEqual(['u2']);
     expect(f({ status: 'SUSPENDED' })).toEqual(['u3']);
     expect(f({ companyId: 'c1' })).toEqual(['u1']);
@@ -67,7 +68,7 @@ describe('Workspace → Members', () => {
     expect(await screen.findByRole('button', { name: /^1 can administer$/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^1 admin without an authenticator$/ }));
     expect(screen.getByRole('button', { name: /^1 admin without an authenticator$/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(filterMembers(DIR.members, { risk: 'no2fa' }).map((m) => m.userId)).toEqual(['u1']);
+    expect(filterMembers(DIR.people, { risk: 'no2fa' }).map((m) => m.userId)).toEqual(['u1']);
     expect(screen.queryByRole('button', { name: /Kavya/ })).toBeNull();
   });
 
@@ -156,7 +157,7 @@ describe('Workspace → Members', () => {
 
   /* Audit 21 Nov 2026: a failed load showed "Nobody is in the account yet", which invited re-inviting people already in. */
   it('says the list did not load and offers a retry, never an empty account', async () => {
-    api.memberDirectory.mockRejectedValueOnce(new Error('down'));
+    api.accountPeople.mockRejectedValueOnce(new Error('down'));
     render(<Members />);
     const retry = await screen.findByRole('button', { name: 'Try again' });
     expect(screen.queryByText('Nobody is in the account yet.')).toBeNull();
@@ -185,27 +186,65 @@ describe('Workspace → Members', () => {
     expect(notify.success).toHaveBeenCalledWith('Suspended in every company of the account.');
   });
 
-  it('takes a company administrator the account refuses to that company’s users, and shows anyone else the refusal', async () => {
-    const opened = [];
-    const spy = vi.spyOn(window, 'dispatchEvent').mockImplementation((e) => { if (e?.detail?.screen) opened.push(e.detail.screen); return true; });
-    api.memberDirectory.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
-    const first = render(<Members navItems={[{ key: 'members' }, { key: 'users' }]} />);
-    await waitFor(() => expect(opened).toEqual(['users']));
-    expect(screen.queryByRole('alert')).toBeNull();
-    first.unmount();
-    opened.length = 0;
-    render(<Members navItems={[{ key: 'members' }]} />);
-    expect(await screen.findByRole('button', { name: /Retry|Try again/ })).toBeInTheDocument();
-    expect(opened).toEqual([]);
-    spy.mockRestore();
+  it('shows a company administrator their company list and opens a drawer without account controls', async () => {
+    const openScreen = vi.fn();
+    api.accountPeople.mockResolvedValue({
+      reach: 'company',
+      companies: [DIR.companies[1]],
+      people: [
+        { userId: 'u2', name: 'Kavya', email: 'kavya@x.in', home: 'own', status: 'ACTIVE', companies: DIR.people[1].companies },
+        { userId: 'u4', name: 'Sana', email: 'sana@x.in', home: 'outside', status: 'ACTIVE', companies: DIR.people[1].companies },
+      ],
+    });
+    render(<Members params={{ risk: 'no2fa' }} tenant={{ id: 'c2' }} openScreen={openScreen} navItems={[{ key: 'members' }, { key: 'users' }]} />);
+    const table = await screen.findByRole('table', { name: 'Members of this company' });
+    expect(within(table).queryByRole('columnheader', { name: 'Sign-in' })).toBeNull();
+    expect(within(table).getByText('Outside')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Authenticator:/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Invite people' })).toBeNull();
+    fireEvent.click(within(table).getByRole('button', { name: /Sana/ }));
+    const drawer = screen.getByRole('dialog', { name: 'Sana' });
+    expect(within(drawer).getByText('Outside')).toBeInTheDocument();
+    expect(within(drawer).queryByLabelText('Account role')).toBeNull();
+    expect(within(drawer).queryByText('Sign-in')).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: 'Sign out everywhere' })).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: 'Mark as left' })).toBeNull();
+    expect(api.memberAccess).not.toHaveBeenCalled();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Change role here' }));
+    expect(openScreen).toHaveBeenCalledWith('users', { user: 'u4' });
+  });
+
+  it('searches employee codes and filters for Left and Outside from the new reply', async () => {
+    api.accountPeople.mockResolvedValue({
+      ...DIR,
+      people: [
+        ...DIR.people,
+        { ...DIR.people[1], userId: 'u4', name: 'Sana', code: 'EMP-305', status: 'LEFT' },
+        { ...DIR.people[1], userId: 'u5', name: 'Rani', code: null, home: 'outside', accountRole: null, authenticator: null },
+      ],
+    });
+    render(<Members params={{ status: 'LEFT' }} />);
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('Left')).toBeInTheDocument();
+    expect(within(table).getByText('EMP-305')).toBeInTheDocument();
+    expect(within(table).queryByText('Rani')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Access: All' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Outside' }));
+    expect(within(table).getByText('Rani')).toBeInTheDocument();
+    expect(within(table).queryByText('Sana')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search by name, email or employee code' }), { target: { value: 'EMP-305' } });
+    expect(within(table).getByText('Sana')).toBeInTheDocument();
+    expect(within(table).queryByText('Kavya')).toBeNull();
   });
 });
 
 it('paginates members and returns to page one when the search changes', async () => {
-  api.memberDirectory.mockResolvedValue({
+  api.accountPeople.mockResolvedValue({
     ...DIR,
-    members: Array.from({ length: 31 }, (_, index) => ({
-      ...DIR.members[1], userId: `member-${index + 1}`, name: `Sample member ${index + 1}`,
+    people: Array.from({ length: 31 }, (_, index) => ({
+      ...DIR.people[1], userId: `member-${index + 1}`, name: `Sample member ${index + 1}`,
     })),
   });
   render(<Members />);
@@ -213,6 +252,6 @@ it('paginates members and returns to page one when the search changes', async ()
   expect(screen.queryByText('Sample member 31')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
   expect(screen.getByText('Showing 26 to 31 of 31 members')).toBeInTheDocument();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Search by name or email' }), { target: { value: 'Sample member 1' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search by name, email or employee code' }), { target: { value: 'Sample member 1' } });
   expect(screen.getByText('Sample member 1')).toBeInTheDocument();
 });

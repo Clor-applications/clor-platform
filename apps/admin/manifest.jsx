@@ -212,7 +212,7 @@ export const adminApp = {
     { key: 'automations', label: 'Automations', icon: NAV.automations, permission: 'SETTINGS::Company Profile::VIEW' },
     /* B5: every app's switchable emails, for the apps the company has on; the server's own gate (routes/email.ts). */
     { key: 'notifications', label: 'Email notifications', icon: NAV.notifications, permission: 'SETTINGS::Company Profile::VIEW' },
-    /* W-4: the account's people, every company at once; the server lets only owners and administrators in. */
+    /* Account administrators see every company; other users with this permission see the current one. */
     { key: 'members', label: 'Members', icon: NAV.members, permission: 'SETTINGS::Users::VIEW' },
     { key: 'roles', label: 'Roles', icon: NAV.roles, permission: 'SETTINGS::Roles::VIEW' },
     /* Accountants and other outside firms let into a company, for a time. */
