@@ -115,7 +115,7 @@ overview, Usage, Security overview, Data, Close company, Permissions.
 | 3 | Company profile into the company page | Medium | 30 Nov 2026: a tab of Companies, "This company’s profile"; the company drawer's "Edit company profile" opens it |
 | 4 | Audit log and Company activity into one page with a switch | Medium | 30 Nov 2026: tabs Account · This company on Audit log |
 | 5 | Roles and Permissions into one editor | Medium | 30 Nov 2026: Roles has tabs Roles · Permissions; the Roles tab lists, makes, renames, copies and deletes; only the Permissions tab edits what a role may do |
-| 6 | Home reduced to actions, today, four cards | Medium | |
+| 6 | Home reduced to actions, today, four cards | Medium | 30 Nov 2026: count line, Top actions, Today in your apps, four one-figure cards; the recent activity feed, seats ledger, companies table and help card are gone from Home |
 | 7 | Members and Company users into one list | Large: two different back-end lists today | |
 
 **After step 1 the menu is:** Home (Home, Inbox, Support) · Users & access (Members, Roles, Accountants; More:

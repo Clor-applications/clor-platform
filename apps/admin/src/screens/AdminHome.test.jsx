@@ -89,13 +89,12 @@ describe('Home', () => {
     fireEvent.click(screen.getByRole('button', { name: /Invite people/ }));
     expect(openScreen).toHaveBeenCalledWith('invitations');
 
-    /* At a glance: one card per subject, each a figure, a breakdown and its buttons. */
+    /* At a glance: one card per subject, each one figure, one line and the way in to its page. */
     const members = within(await screen.findByRole('region', { name: 'Members' }));
     expect(await members.findByText('2')).toBeInTheDocument();
     expect(await members.findByText('1 invitation not accepted yet')).toBeInTheDocument();
-    expect(members.getByText('2 / 5')).toBeInTheDocument();
-    /* People is on the plan but switched on in no company: no seat bar that reads as people working in it. */
-    expect(members.queryByText('People')).toBeNull();
+    /* Seats by app live on Plan & seats, not here. */
+    expect(members.queryByText('2 / 5')).toBeNull();
     fireEvent.click(members.getByRole('button', { name: 'Manage members' }));
     expect(openScreen).toHaveBeenCalledWith('members');
     const apps = within(screen.getByRole('region', { name: 'Apps' }));
@@ -104,14 +103,11 @@ describe('Home', () => {
     expect(apps.queryByRole('button', { name: 'Manage apps' })).toBeNull();
     const plan = within(screen.getByRole('region', { name: 'Plan' }));
     expect(plan.getByText('₹2,499.00')).toBeInTheDocument();
-    expect(plan.getByText('Renews')).toBeInTheDocument();
-    expect(plan.getByText('Nothing')).toBeInTheDocument();
+    expect(plan.getByText(/renews .* · nothing to pay$/)).toBeInTheDocument();
     const security = within(screen.getByRole('region', { name: 'Security' }));
     expect(await security.findByText('1 administrator without one')).toBeInTheDocument();
-    expect(security.getByText('Needs a look')).toBeInTheDocument();
-    /* The glance folds away. */
-    fireEvent.click(screen.getByRole('button', { name: 'At a glance' }));
-    expect(screen.queryByRole('region', { name: 'Members' })).toBeNull();
+    /* Connections are on Integrations, not here. */
+    expect(security.queryByText('Needs a look')).toBeNull();
 
     /* Top actions: one card each, the urgent ones tagged, each with the button that does it. */
     const top = within(screen.getByRole('region', { name: 'Top actions' }));
@@ -132,17 +128,20 @@ describe('Home', () => {
 
     /* One company: no Companies table repeating it. */
     expect(screen.queryByRole('region', { name: 'Companies' })).toBeNull();
-    expect(await screen.findByText('Invitation sent')).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Help and support' })).toBeInTheDocument();
+    /* What other pages already hold is not repeated: the audit log's feed, and help (it is in the bar). */
+    expect(screen.queryByText('Invitation sent')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Help and support' })).toBeNull();
+    expect(screen.queryByText('Recent activity')).toBeNull();
   });
 
-  it('lists the companies in a table only when the account has more than one', async () => {
+  it('leaves the list of companies to the Companies page, however many there are', async () => {
     const one = await api.getAccountOverview();
     api.getAccountOverview.mockResolvedValue({ ...one, companies: [...one.companies, { orgId: 'c2', name: 'Neev Exports', gstin: '29ABCDE1234F1Z5' }] });
     render(<AdminHome user={{ firstName: 'Kavya' }} tenant={tenant} catalog={CATALOG} navItems={NAV} openScreen={() => {}} openApp={() => {}} />);
-    const companies = within(await screen.findByRole('region', { name: 'Companies' }));
-    expect(companies.getByText('Not added')).toBeInTheDocument();
-    expect(companies.getByText('Neev Exports')).toBeInTheDocument();
+    await screen.findByRole('region', { name: 'Top actions' });
+    await screen.findByRole('region', { name: 'Plan' });
+    expect(screen.queryByRole('region', { name: 'Companies' })).toBeNull();
+    expect(screen.queryByText('Neev Exports')).toBeNull();
   });
 
   it('puts a trial about to end and an overdue CLOR invoice at the top', async () => {
@@ -160,8 +159,7 @@ describe('Home', () => {
     fireEvent.click(attention.getByRole('button', { name: /CLOR invoice overdue/ }));
     expect(openScreen).toHaveBeenCalledWith('billing');
     const sub = within(screen.getByRole('region', { name: 'Plan' }));
-    expect(sub.getByText('Trial')).toBeInTheDocument();
-    expect(sub.getByText('Trial ends')).toBeInTheDocument();
+    expect(sub.getByText(/^Growth · trial ends /)).toBeInTheDocument();
     expect(sub.getByText('Not priced yet (Payroll)')).toBeInTheDocument();
   });
 
@@ -189,7 +187,7 @@ describe('Home', () => {
     expect(openApp).toHaveBeenCalledWith('people', 'approvals', {});
   });
 
-  it('shows a member their apps and help, and no account figures', async () => {
+  it('shows a member their apps, and no account figures', async () => {
     api.getAccountMe.mockResolvedValue({ role: 'MEMBER', apps: [] });
     render(<AdminHome tenant={tenant} catalog={CATALOG} navItems={[{ key: 'home' }]} openApp={() => {}} />);
     expect(await screen.findByText('No app access yet')).toBeInTheDocument();
@@ -202,7 +200,7 @@ describe('Home', () => {
     expect(screen.queryByRole('region', { name: 'Company overview' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Team and access' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Invite people/ })).toBeNull();
-    expect(screen.getByRole('region', { name: 'Help and support' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Help and support' })).toBeNull();
     expect(api.getAccountOverview).not.toHaveBeenCalled();
     expect(http.apiFetch).not.toHaveBeenCalled();
   });

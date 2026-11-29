@@ -432,3 +432,17 @@
 .wsh .wsg-act-area[data-area='Companies'] { --a-soft: var(--butter-soft); --a-ink: var(--butter-ink); }
 .wsh .wsg-act[data-tone='warn'] { box-shadow: inset 0 3px 0 rgb(var(--warn-soft)); border-color: rgb(var(--warn-soft)); }
 .wsh .wsg-act[data-tone='danger'] { box-shadow: inset 0 3px 0 rgb(var(--neg-soft)); border-color: rgb(var(--neg-soft)); }
+
+/* Home, step 6 (29 Nov 2026 proposal): four one-figure cards in a row, the apps' day as one list on a sheet. */
+.wsh .wsg-cards.wsh-four {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  align-items: stretch;
+}
+.wsh .wsh-four .wsg-glance-body:empty { display: none; }
+.wsh .wsh-today {
+  background: rgb(var(--ws-surface));
+  border: 1px solid rgb(var(--ws-line));
+  border-radius: 12px;
+  padding: 4px 16px;
+}
+.wsh .wsh-count { margin: 0; }
