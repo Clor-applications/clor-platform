@@ -1739,6 +1739,7 @@ function ShellScreens() {
                         <Screen
                           key={startParams ? `${tenant.id}:${addressedScreen}:${JSON.stringify(startParams)}` : tenant.id}
                           params={addressedParams || undefined}
+                          phoneLayout={phone}
                           /* The menu's name for this page; a screen shared between apps titles itself with it (DESIGN.md: page title equals menu label). */
                           peopleTimePage={timePage}
                           menuLabel={screenItem?.label}

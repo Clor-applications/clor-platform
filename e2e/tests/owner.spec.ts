@@ -45,8 +45,11 @@ test.describe('Suresh owns the account', () => {
     await suresh.page.getByRole('navigation', { name: 'Users & access screens' }).getByRole('button', { name: /^Members/ }).click();
     await expect(suresh.page.getByRole('tab', { name: 'Members', exact: true })).toHaveAttribute('aria-selected', 'true');
     await suresh.settle();
-    await expect(suresh.row('Kavya Nair')).toContainText('HR Manager');
-    await expect(suresh.row('Rahul Menon')).toContainText('Team Manager');
+    const member = (name: string) => suresh.isPhone
+      ? suresh.page.getByRole('list', { name: 'Members of this account' }).getByRole('button', { name: new RegExp(name) })
+      : suresh.row(name);
+    await expect(member('Kavya Nair')).toContainText('HR Manager');
+    await expect(member('Rahul Menon')).toContainText('Team Manager');
 
     /* Kavya: everyone, and may add people. */
     await kavya.goto();
