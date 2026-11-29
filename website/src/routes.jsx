@@ -7,8 +7,8 @@ import Demo from './pages/Demo.jsx';
 import Product, { Products } from './pages/Product.jsx';
 import { About, Businesses, Contact, Firms, Integrations, Legal, NotFound, Resources, Security, ServiceStatus, Team } from './pages/Pages.jsx';
 import Pricing from './pages/Pricing.jsx';
-/* The one font file every page needs first (the same hashed file darwin.css loads), so text does not wait for the stylesheet. */
-import fontUrl from './fonts/switzer-variable.woff2?url';
+import switzerUrl from './fonts/switzer-variable.woff2?url';
+import geistUrl from '@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url';
 
 /** Every page: its address, title, description and component. The sitemap is made from this list. */
 export const ROUTES = [
@@ -47,6 +47,8 @@ export const NOT_FOUND = { path: '/404', title: 'Page not found', description: '
 
 export const routeFor = (path) => (path === CLASSIC.path ? CLASSIC : ROUTES.find((r) => r.path === path) || NOT_FOUND);
 
+export const usesEditorialNav = (route) => !route.ownNav && route !== CLASSIC && route.product !== 'books';
+
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 /** The <head> for a page: title, description, canonical and sharing tags. */
@@ -56,6 +58,7 @@ export const titleFor = (r) => (r.path === '/' || r.title.startsWith('CLOR') ? r
 export function headFor(path) {
   const r = routeFor(path);
   const title = titleFor(r);
+  const fontUrl = r.ownNav || usesEditorialNav(r) ? geistUrl : switzerUrl;
   const url = `${SITE.url}${r.path === '/' ? '/' : r.path}`;
   const api = new URL(SITE.apiUrl, SITE.url).origin;
   return [

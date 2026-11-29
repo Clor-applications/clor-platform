@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
 const template = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
-const { render, ROUTES } = await import(pathToFileURL(path.join(root, 'dist-ssr', 'entry-server.js')).href);
+const { render, CLASSIC, ROUTES } = await import(pathToFileURL(path.join(root, 'dist-ssr', 'entry-server.js')).href);
 const SITE_URL = 'https://clor.in';
 
 const write = (route, file) => {
@@ -25,6 +25,7 @@ for (const r of ROUTES) {
   const file = r.path === '/' ? path.join(dist, 'index.html') : path.join(dist, `${r.path}.html`);
   write(r.path, file);
 }
+write(CLASSIC.path, path.join(dist, 'classic.html'));
 write('/404', path.join(dist, '404.html'));
 
 const today = new Date().toISOString().slice(0, 10);

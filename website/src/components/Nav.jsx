@@ -92,7 +92,7 @@ const MENUS = [
   { key: 'company', label: 'Company', items: NAV.company },
 ];
 
-export default function Nav() {
+export default function Nav({ editorial = false }) {
   const PRODUCTS = useProducts();
   const path = usePath();
   const [open, setOpen] = useState(null);
@@ -187,9 +187,9 @@ export default function Nav() {
 
   return (
     <>
-    <header className="nav" ref={ref}>
+    <header className="nav" data-editorial={editorial || undefined} ref={ref}>
       <div className="wrap nav-bar">
-        <Logo light />
+        <Logo light={!editorial} />
         <nav className="nav-main" aria-label="Main">
           <ul>
             {MENUS.map((m) =>
