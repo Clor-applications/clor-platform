@@ -44,6 +44,7 @@ it('shows Team overview and recovers a missing announcements payload while event
   listRecords.mockResolvedValueOnce(undefined);
   listRecords.mockResolvedValueOnce([
     { id: 'future', title: 'Team town hall', status: 'SCHEDULED', details: { startDate: '2099-01-01', location: 'Main office' } },
+    { id: 'selected', title: 'Team celebration', status: 'SCHEDULED', details: { startDate: '2099-01-02', symbol: 'party' } },
     { id: 'old', title: 'Past meeting', status: 'SCHEDULED', details: { startDate: '2000-01-01' } },
   ]);
   const openScreen = vi.fn();
@@ -53,7 +54,8 @@ it('shows Team overview and recovers a missing announcements payload while event
   expect(team.getByText('On leave today')).toBeTruthy();
   const events = within(screen.getByRole('region', { name: 'Upcoming events' }));
   expect(await events.findByText('Team town hall')).toBeTruthy();
-  expect(events.getByText('🎤')).toHaveAttribute('aria-hidden', 'true');
+  expect(events.getByRole('button', { name: /Team town hall/ }).querySelector('.lucide-mic')).toHaveAttribute('aria-hidden', 'true');
+  expect(within(events.getByRole('button', { name: /Team celebration/ })).getByText('🎉')).toHaveAttribute('aria-hidden', 'true');
   expect(events.queryByText('Past meeting')).toBeNull();
   const news = within(screen.getByRole('region', { name: 'Announcements' }));
   expect(await news.findByText(/Could not load announcements/)).toBeTruthy();

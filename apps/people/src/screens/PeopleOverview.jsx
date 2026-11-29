@@ -1,7 +1,7 @@
 import '@ui/components/ui/DashboardBoard.css';
 import { errorWords } from '@ui/utils/errorWords';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, CalendarDays, ChevronRight, CircleAlert, Clock, Hourglass, LogOut, Plus, Users } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Award, BookOpen, Cake, CalendarDays, ChevronRight, CircleAlert, Clock, Hourglass, LogOut, Megaphone, Mic, PartyPopper, Plus, UserRoundPlus, Users } from 'lucide-react';
 import { DashboardHeader, DashboardBlock as Block, DashboardFigures } from './PeopleDashboard';
 import { useChangeMessage, usePeopleUpdates } from './usePeopleUpdates';
 
@@ -65,14 +65,12 @@ const eventDay = (iso) => {
   const d = new Date(`${iso}T00:00:00`);
   return { day: d.getDate(), month: d.toLocaleDateString('en-IN', { month: 'short' }), weekday: d.toLocaleDateString('en-IN', { weekday: 'long' }) };
 };
-function eventEmoji(event) {
-  const selected = symbolOf(event.details?.symbol)?.emoji;
-  if (selected) return selected;
-  if (/orientation|onboard|welcome/i.test(event.title)) return '👋';
-  if (/town hall|all.hands/i.test(event.title)) return '🎤';
-  if (/workshop|training/i.test(event.title)) return '📚';
-  if (/fun friday|celebration/i.test(event.title)) return '🎉';
-  return '📅';
+function eventIcon(title) {
+  if (/orientation|onboard|welcome/i.test(title)) return UserRoundPlus;
+  if (/town hall|all.hands/i.test(title)) return Mic;
+  if (/workshop|training/i.test(title)) return BookOpen;
+  if (/fun friday|celebration/i.test(title)) return PartyPopper;
+  return CalendarDays;
 }
 const ago = (iso) => {
   const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
@@ -135,7 +133,7 @@ export function HomeGlance({ glance, go }) {
   if (!glance) return null;
   const { probation, week, monthClose, teamWeek } = glance;
   const weekRows = week ? [
-    ...week.joining.map((p) => ({ key: `j-${p.id}`, on: p.on, text: <><span className="people-inline-emoji" aria-hidden="true">👋</span><b>{p.name}</b> joins</>, open: go('employee', { id: p.id }) })),
+    ...week.joining.map((p) => ({ key: `j-${p.id}`, on: p.on, text: <><UserRoundPlus size={16} className="me-1.5 inline-block align-text-bottom" aria-hidden="true" /><b>{p.name}</b> joins</>, open: go('employee', { id: p.id }) })),
     ...week.leaving.map((p) => ({ key: `l-${p.id}`, on: p.on, text: <><b>{p.name}</b>’s last day</>, open: go('employee', { id: p.id }) })),
     ...week.holidays.map((h) => ({ key: `h-${h.date}-${h.name}`, on: h.date, text: <><b>{h.name}</b>{h.optional ? ' (optional holiday)' : ' (holiday)'}</>, open: go('holidays') })),
   ].sort((a, b) => a.on.localeCompare(b.on)) : [];
@@ -530,11 +528,13 @@ export default function PeopleOverview({ openScreen }) {
               <ul className="people-list">
                 {upcoming.map((e) => {
                   const d = eventDay(e.details.startDate);
+                  const symbol = symbolOf(e.details?.symbol);
+                  const Icon = eventIcon(e.title);
                   return (
                     <li key={e.id}>
                       <button type="button" className="people-row people-row-action" onClick={go('events')}>
                         <span className="people-date"><b>{d.day}</b><span>{d.month}</span></span>
-                        <span className="people-event-emoji" aria-hidden="true">{eventEmoji(e)}</span>
+                        {symbol ? <span className="people-event-emoji" aria-hidden="true">{symbol.emoji}</span> : <Icon size={16} className="shrink-0" aria-hidden="true" />}
                         <span className="min-w-0 flex-1">
                           <span className="people-row-title">{e.title}</span>
                           <span className="ui-caption block">{d.weekday}{e.details?.location ? `, ${e.details.location}` : ''}</span>
@@ -606,7 +606,7 @@ export default function PeopleOverview({ openScreen }) {
                   <li key={n.id} data-audience={n.details?.audienceKind && n.details.audienceKind !== 'ALL' ? 'targeted' : undefined}>
                     <button type="button" className="people-row people-row-action items-start" onClick={go('announcements')}>
                       <span className="people-news-icon" aria-hidden="true">
-                        {symbolOf(n.details?.symbol)?.emoji || '📢'}
+                        {symbolOf(n.details?.symbol)?.emoji || <Megaphone size={16} />}
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="people-row-title">{n.title}</span>
@@ -648,11 +648,11 @@ export default function PeopleOverview({ openScreen }) {
           ) : null}
         </div>
 
-        <aside className="people-home-rail" aria-label="Team and calendar">
+        <aside className="people-home-rail" aria-label="Team milestones">
           {joined > 0 ? (
             <Block id="joiners-h" title="New joiners" className="people-home-welcome" action={<span className="ui-caption">This month</span>}>
               <button type="button" className="people-welcome-link" onClick={go('employees', { from: `${today.slice(0, 7)}-01`, to: today })}>
-                <span className="people-welcome-emoji" aria-hidden="true">👋</span>
+                <UserRoundPlus size={16} aria-hidden="true" />
                 <span className="min-w-0"><strong>{plural(joined, 'new joiner')}</strong><span className="ui-caption block">{data.joinedThisMonth.slice(0, 3).map((person) => person.name).join(', ')}{joined > 3 ? ` +${joined - 3} more` : ''}</span></span>
                 <ArrowRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" />
               </button>
@@ -664,7 +664,7 @@ export default function PeopleOverview({ openScreen }) {
                 {celebrations.slice(0, 3).map((c) => (
                   <li key={`${c.kind}-${c.id}`}>
                     <button type="button" className="people-row people-row-action" onClick={openPerson(c.id)}>
-                      <span className="people-celebration-emoji" aria-hidden="true">{c.kind === 'birthday' ? '🎂' : '🏆'}</span>
+                      {c.kind === 'birthday' ? <Cake size={16} className="shrink-0" aria-hidden="true" /> : <Award size={16} className="shrink-0" aria-hidden="true" />}
                       <span className="min-w-0 flex-1">
                         <span className="people-row-title">{c.name}</span>
                         <span className="ui-caption block">{c.kind === 'birthday' ? 'Birthday' : `${plural(c.years, 'year')} at the company`}</span>
