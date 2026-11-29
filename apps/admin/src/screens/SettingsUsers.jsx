@@ -847,7 +847,7 @@ export function SettingsUsers({ orgId, params }) {
           <label className="ws-search" style={{ flexBasis: 360 }}>
             <span className="sr-only">Search users</span>
             <Search size={16} aria-hidden="true" />
-            <input className="ui-input" value={filters.q} onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))} placeholder="Search by name, email, user ID or role" />
+            <input className="ui-input" value={filters.q} onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))} placeholder="Search users" />
           </label>
           <FilterSelect label="Status" value={filters.status} onChange={(v) => setFilters((f) => ({ ...f, status: v }))} width="11rem" options={[['', 'All'], ['active', 'Active'], ['inactive', 'Inactive']]} />
           {/* The total is on the Users card above; a count here only says how far a search or filter narrowed it. */}
@@ -864,7 +864,7 @@ export function SettingsUsers({ orgId, params }) {
           <Empty icon={EMPTY_ICON} compact actionNode={users.length ? null : <PermissionButton permission="SETTINGS::Users::CREATE" type="button" onClick={openCreate} className="ws-btn ws-btn--quiet ws-btn--small">Add user</PermissionButton>}>{users.length ? 'No user matches this search.' : 'Everyone who signs in to this company will be listed here.'}</Empty>
         ) : (
           <div className="ws-table-wrap">
-            <table className="ws-table">
+            <table className="ws-table ws-people-table">
               <caption className="sr-only">Users of this company</caption>
               <thead>
                 <tr>

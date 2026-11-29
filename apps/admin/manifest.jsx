@@ -283,7 +283,7 @@ const TAB_GROUPS = [
   { title: 'Companies', crumbs: ['Companies', 'All companies'], tabs: [['companies', 'All companies'], ['company', 'This company’s profile']] },
   { title: 'Audit log', crumbs: ['Security', 'Audit log'], tabs: [['accountActivity', 'Account'], ['audit', 'This company']] },
   { title: 'Roles', crumbs: ['Users & access', 'Roles'], tabs: [['roles', 'Roles'], ['permissions', 'Permissions']] },
-  { title: 'Members', crumbs: ['Users & access', 'Members'], tabs: [['members', 'Members'], ['invitations', 'Invited'], ['users', 'This company’s users']] },
+  { title: 'Members', icon: NAV.members, crumbs: ['Users & access', 'Members'], tabs: [['members', 'Members'], ['invitations', 'Invited'], ['users', 'This company’s users']] },
   { title: 'Outside access', crumbs: ['Users & access', 'Outside access'], tabs: [['outsideAccess', 'Accountants'], ['supportAccess', 'CLOR support']] },
   { title: 'Plan & seats', crumbs: ['Billing', 'Plan & seats'], tabs: [['billing', 'Plan'], ['usage', 'Usage']] },
   { title: 'Data & closing', crumbs: ['Settings', 'Data & closing'], tabs: [['export', 'Export'], ['close', 'Close company']] },

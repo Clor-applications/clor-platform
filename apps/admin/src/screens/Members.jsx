@@ -303,7 +303,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
           <label className="ws-search">
             <span className="sr-only">Search by name, email or employee code</span>
             <Search size={16} aria-hidden="true" />
-            <input className="ui-input" value={filters.q} onChange={set('q')} placeholder="Search by name, email or employee code" />
+            <input className="ui-input" value={filters.q} onChange={set('q')} placeholder="Search members" />
           </label>
           {/* Menus, not native selects: a native list opened as a tall sheet in the middle of the page. */}
           {accountReach ? <FilterSelect label="Company" value={filters.companyId} onChange={pick('companyId')} options={[['', 'All'], ...data.companies.map((c) => [c.orgId, c.name])]} /> : null}
@@ -330,7 +330,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, nav
         ) : (
           <div>
             <div className="ws-table-wrap">
-              <table className="ws-table ws-members">
+              <table className="ws-table ws-members ws-people-table">
                 <caption className="sr-only">{accountReach ? 'Members of this account' : 'Members of this company'}</caption>
                 <thead>
                   <tr>

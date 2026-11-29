@@ -175,7 +175,7 @@ export function PageHead({ crumbs: ownCrumbs = [], title: ownTitle, description,
   const group = React.useContext(PageTabsContext);
   const crumbs = group?.crumbs || ownCrumbs;
   const title = group?.title || ownTitle;
-  const titleIcon = ownIcon || menuIcon;
+  const titleIcon = ownIcon || group?.icon || menuIcon;
   const section = crumbs[0];
   /* A section's own Overview page is a top: it has nowhere to go back to. */
   const isTop = crumbs.length < 2 || crumbs[crumbs.length - 1] === 'Overview';

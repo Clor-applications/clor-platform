@@ -226,7 +226,7 @@ export default function Invitations({ tenant, companies = [], params }) {
           </div>
         ) : (
           <div className="ws-table-wrap">
-            <table className="ws-table">
+            <table className="ws-table ws-people-table">
               <caption className="sr-only">Invitations sent</caption>
               <thead>
                 <tr>

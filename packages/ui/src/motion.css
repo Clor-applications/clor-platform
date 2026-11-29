@@ -395,7 +395,41 @@
   justify-content: center;
 }
 
+/* Keep people and access columns aligned with their labels across the three Members tabs. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin']
+  table.ws-people-table > :is(thead, tbody) > tr > :is(th, td) { text-align: start !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin']
+  table.ws-people-table > tbody > tr > td.num { text-align: end !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin']
+  table.ws-people-table :is(th, td, .ui-row-open) > .flex:not(.flex-col):not(.justify-between) { justify-content: flex-start; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] table.ws-people-table thead th {
+  height: 40px;
+  background: rgb(var(--surface));
+  color: rgb(var(--fg-subtle));
+  font-weight: 500;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] table.ws-people-table tbody td {
+  height: 56px;
+  padding-block: 8px;
+}
+
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] table.ws-people-table .ws-avatar {
+  width: 32px;
+  height: 32px;
+  border: 1px solid rgb(var(--border));
+  background: rgb(var(--band));
+  color: rgb(var(--fg-muted));
+}
+
 /* ---------------------------------------------------------------- tags */
+
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-people-table, .ws-member-drawer) .ws-pill {
+  min-height: 22px;
+  padding-block: 1px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-people-table, .ws-member-drawer) .ws-pill::before {
+  content: none;
+}
 
 /* A word in a pill. Done = mint, waiting = sand, problem = white with a red edge. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-pill {
