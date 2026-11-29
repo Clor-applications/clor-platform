@@ -108,6 +108,9 @@ const HUB_SCREENS = new Set([
   'msmeCompliance',
   'paymentsExpense',
   'profitLoss',
+  'dimensionReport',
+  'centreSummary',
+  'centrePnl',
   'salesBySalesman',
   'salesReports',
   'settingsNumbering',
@@ -123,6 +126,9 @@ const HUB_SCREENS = new Set([
 
 const HUB_SCREEN_FEATURES = {
   costCenters: ['costCenters'],
+  dimensionReport: ['costCenters'],
+  centreSummary: ['costCenters'],
+  centrePnl: ['costCenters'],
   dataImport: ['imports'],
   discountRules: ['discountRules'],
   inventoryOverview: ['inventory'],
@@ -354,7 +360,7 @@ const TrialBalance = ({ db, currentCompany, onOpenLedger }) => {
 };
 
 // Screens the Reports module lights in the rail while one of them is open.
-const REPORT_SCREENS = new Set(['reports', 'trialBalance', 'profitLoss', 'balanceSheet', 'cashFlow', 'gstr1', 'gstr3b', 'salesReports']);
+const REPORT_SCREENS = new Set(['dimensionReport', 'centreSummary', 'centrePnl', 'reports', 'trialBalance', 'profitLoss', 'balanceSheet', 'cashFlow', 'gstr1', 'gstr3b', 'salesReports']);
 export { SettingsView };
 export { LegacyGstr1Report } from './features/gst/GstCompliance';
 export { expenseTdsBase } from './features/expenses/ExpenseScreens';

@@ -262,7 +262,7 @@ const PopupSelect = ({
           else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); openPopup(); }
         }}
         onBlur={(event) => {
-          if (event.relatedTarget?.closest?.('[role="dialog"], [role="listbox"]')) return;
+          if (event.relatedTarget?.closest?.('[role="dialog"]') || event.relatedTarget?.closest?.('[role="listbox"]')) return;
           closePopup({ advance: true });
         }}
       /> : <button

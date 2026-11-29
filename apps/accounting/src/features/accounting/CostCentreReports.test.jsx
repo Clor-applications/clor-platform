@@ -41,4 +41,16 @@ describe('cost centre summary layout', () => {
     await waitFor(() => expect(screen.getByRole('option', { name: 'Operations' })).toBeInTheDocument());
     expect(screen.queryByText('Select a cost centre to view its P&L.')).toBeNull();
   });
+  it('dismisses period and export menus when clicking outside', async () => {
+    render(<CostCentreReports mode="summary" currentCompany={{ id: 7, name: 'CLOR' }} db={{}} canExport />);
+    await screen.findByRole('button', { name: 'Operations' });
+    fireEvent.click(screen.getByRole('button', { name: 'This month' }));
+    expect(screen.getByRole('button', { name: 'Custom' })).toBeInTheDocument();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole('button', { name: 'Custom' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(screen.getByRole('button', { name: 'Excel' })).toBeInTheDocument();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole('button', { name: 'Excel' })).toBeNull();
+  });
 });

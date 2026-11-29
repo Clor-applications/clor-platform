@@ -6,6 +6,7 @@ import { formatMoney } from '@ui/utils/money';
 import { runListExport } from '@ui/components/list/exportMenu';
 import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
 import ReportLayoutPicker from '../reports/ReportLayoutPicker';
+import { useDismissable } from '@ui/components/ui/useDismissable';
 import ProfitLossReport from '../reports/ProfitLossReport';
 import { centreBalanceRows, centreDebitCredit, combineCentreReports } from './centreReportModel';
 
@@ -24,6 +25,8 @@ function CostCentreReportBody({ mode, currentCompany, db, canExport = false }) {
   const [error, setError] = useState('');
   const [exportOpen, setExportOpen] = useState(false);
   const [periodOpen, setPeriodOpen] = useState(false);
+  const periodRef = useDismissable(periodOpen, () => setPeriodOpen(false));
+  const exportRef = useDismissable(exportOpen, () => setExportOpen(false));
   const [periodMode, setPeriodMode] = useState('month');
   const [draftRange, setDraftRange] = useState(range);
   const [query, setQuery] = useState('');
@@ -121,14 +124,14 @@ function CostCentreReportBody({ mode, currentCompany, db, canExport = false }) {
       </div>
       <div className="relative flex flex-wrap items-center gap-2">
         <label className="relative block"><Search size={14} className="absolute left-2.5 top-2 ui-muted" /><input className="ui-input h-8 w-52 pl-8 text-xs" placeholder="Search this report" aria-label="Search this report" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-        <div className="relative"><button type="button" className="ui-btn ui-btn-secondary ui-btn-sm min-w-32 justify-between" onClick={() => { setPeriodOpen((open) => !open); setExportOpen(false); }}>{periodMode === 'month' ? 'This month' : periodMode === 'year' ? 'This year' : periodMode === 'all' ? 'All periods' : 'Custom'} <ChevronDown size={13} /></button>
+        <div ref={periodRef} className="relative"><button type="button" className="ui-btn ui-btn-secondary ui-btn-sm min-w-32 justify-between" onClick={() => { setPeriodOpen((open) => !open); setExportOpen(false); }}>{periodMode === 'month' ? 'This month' : periodMode === 'year' ? 'This year' : periodMode === 'all' ? 'All periods' : 'Custom'} <ChevronDown size={13} /></button>
           {periodOpen && <div className="absolute right-0 top-full z-40 mt-1 w-64 rounded-lg border ui-border-c bg-white p-2 shadow-lg">
             {['all', 'month', 'year', 'custom'].map((key) => <button type="button" key={key} className="report-menu-item" onClick={() => { setPreset(key); if (key === 'custom') setDraftRange(range); }}>{key === 'all' ? 'All periods' : key === 'month' ? 'This month' : key === 'year' ? 'This year' : 'Custom'}</button>)}
             {periodMode === 'custom' && <div className="mt-2 space-y-2 border-t ui-border-c pt-2"><label className="block text-xs">From<input aria-label="Custom period from" type="date" className="ui-input mt-1 w-full" value={draftRange.start} onChange={(event) => setDraftRange((previous) => ({ ...previous, start: event.target.value }))} /></label><label className="block text-xs">To<input aria-label="Custom period to" type="date" className="ui-input mt-1 w-full" value={draftRange.end} onChange={(event) => setDraftRange((previous) => ({ ...previous, end: event.target.value }))} /></label><button type="button" className="ui-btn ui-btn-primary w-full" disabled={!draftRange.start || !draftRange.end || draftRange.start > draftRange.end} onClick={() => { setRange(draftRange); setPeriodOpen(false); }}>Apply</button></div>}
           </div>}
         </div>
         <ReportLayoutPicker key={layoutKey} title={detailKey ? detail?.name + ' · Transactions' : title} columns={columns} defaultKeys={columns.map((column) => column.key)} selectedKeys={reportColumns.map((column) => column.key)} onSelect={(keys) => { localStorage.setItem(layoutKey, JSON.stringify(keys)); setSelectedColumns({ scope: layoutKey, keys }); }} storageKey="report-saved-layouts:v3:group:cost-centres" onOpen={() => { setPeriodOpen(false); setExportOpen(false); }} />
-        {canExport && <div className="relative"><button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={!validRange || loading} onClick={() => { setExportOpen((open) => !open); setPeriodOpen(false); }}><Download size={14} /> Export <ChevronDown size={13} /></button>{exportOpen && <div className="absolute right-0 top-full z-40 mt-1 w-44 rounded-lg border ui-border-c bg-white p-1 shadow-lg">{[['xlsx', 'Excel'], ['pdf', 'PDF'], ['csv', 'CSV']].map(([format, label]) => <button key={format} type="button" className="report-menu-item" onClick={() => exportCurrent(format)}>{label}</button>)}</div>}</div>}
+        {canExport && <div ref={exportRef} className="relative"><button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={!validRange || loading} onClick={() => { setExportOpen((open) => !open); setPeriodOpen(false); }}><Download size={14} /> Export <ChevronDown size={13} /></button>{exportOpen && <div className="absolute right-0 top-full z-40 mt-1 w-44 rounded-lg border ui-border-c bg-white p-1 shadow-lg">{[['xlsx', 'Excel'], ['pdf', 'PDF'], ['csv', 'CSV']].map(([format, label]) => <button key={format} type="button" className="report-menu-item" onClick={() => exportCurrent(format)}>{label}</button>)}</div>}</div>}
         <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => window.print()}><Printer size={14} /> Print</button>
       </div>
     </header>
