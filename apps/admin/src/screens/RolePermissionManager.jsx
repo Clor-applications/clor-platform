@@ -19,7 +19,9 @@ import { errorWords } from '@ui/utils/errorWords';
 /* The colour icon an empty list shows: the one its menu item wears. */
 const EMPTY_ICON = emoji('passport-control');
 
-export const RolePermissionManager = () => {
+export const RolePermissionManager = ({ params } = {}) => {
+  /* Roles opens this editor on one role ("Edit permissions"); an app's own link opens it on the first. */
+  const askedRole = typeof params?.role === 'string' || typeof params?.role === 'number' ? String(params.role) : '';
   const { reload: reloadMyPermissions } = usePermissions();
 
   const [catalog, setCatalog] = useState({ modules: [], presets: [] });
@@ -65,7 +67,7 @@ export const RolePermissionManager = () => {
         if (!Array.isArray(cat?.modules) || !Array.isArray(cat?.presets)) throw new Error('The permission catalogue is unavailable.');
         setCatalog(cat);
         setRoles(list);
-        setRoleId((prev) => prev || String(list[0]?.id || ''));
+        setRoleId((prev) => prev || (list.some((r) => String(r.id) === askedRole) ? askedRole : String(list[0]?.id || '')));
       } catch (e) {
         if (!cancelled) setError(errorWords(e, 'load the roles'));
       } finally {

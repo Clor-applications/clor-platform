@@ -224,7 +224,7 @@ export const adminApp = {
     { key: 'users', label: 'Company users', short: 'Users', icon: NAV.users, permission: 'SETTINGS::Users::VIEW' },
     /* W-3: shown with Users; the server lets only the account's owners and administrators invite. */
     { key: 'invitations', label: 'Invitations', parent: 'members', icon: NAV.invitations, permission: 'SETTINGS::Users::VIEW' },
-    { key: 'permissions', label: 'Permissions', icon: NAV.permissions, permission: 'SETTINGS::Roles::VIEW' },
+    { key: 'permissions', label: 'Permissions', parent: 'roles', icon: NAV.permissions, permission: 'SETTINGS::Roles::VIEW' },
     /* CLOR staff asking to look, and the ones let in: approved here, never on the console (docs/workspace/SUPPORT_GRANTS.md). */
     { key: 'supportAccess', label: 'Support access', parent: 'outsideAccess', icon: NAV.supportAccess, permission: 'SETTINGS::Users::VIEW' },
     { key: 'billing', label: 'Plan & seats', icon: NAV.billing, permission: 'SETTINGS::Company Profile::VIEW' },
@@ -285,6 +285,7 @@ export const adminApp = {
 const TAB_GROUPS = [
   { title: 'Companies', crumbs: ['Companies', 'All companies'], tabs: [['companies', 'All companies'], ['company', 'This company’s profile']] },
   { title: 'Audit log', crumbs: ['Security', 'Audit log'], tabs: [['accountActivity', 'Account'], ['audit', 'This company']] },
+  { title: 'Roles', crumbs: ['Users & access', 'Roles'], tabs: [['roles', 'Roles'], ['permissions', 'Permissions']] },
   { title: 'Members', crumbs: ['Users & access', 'Members'], tabs: [['members', 'Members'], ['invitations', 'Invited']] },
   { title: 'Outside access', crumbs: ['Users & access', 'Outside access'], tabs: [['outsideAccess', 'Accountants'], ['supportAccess', 'CLOR support']] },
   { title: 'Plan & seats', crumbs: ['Billing', 'Plan & seats'], tabs: [['billing', 'Plan'], ['usage', 'Usage']] },

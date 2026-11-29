@@ -11,9 +11,10 @@ import { failWords } from './failWords';
 import TemplateDrift from './TemplateDrift';
 import PermissionMatrix from './PermissionMatrix';
 import { RoleAccessList } from './round38';
-import { catalogKeys, displayModules, permissionLabel } from './permissionKeys';
+import { catalogKeys, permissionLabel } from './permissionKeys';
 import { PermissionButton } from '@ui/permissions/ActionGuard';
 import { usePermissions } from '@ui/permissions/usePermissions';
+import { requestOpenScreen } from '@platform/context';
 import { Empty, Loading, PageHead, WsDrawer, askDiscard } from './wsKit';
 import './workspace.css';
 import './ws-access.css';
@@ -139,13 +140,6 @@ export function SettingsRoles({ orgId }) {
   const [deleting, setDeleting] = useState(null);
   /** The server's permission catalogue: the only list the form may offer. */
   const [catalog, setCatalog] = useState({ modules: [], presets: [] });
-  /** Grants the role holds that the catalogue has since retired; dropped on save. */
-  const [retired, setRetired] = useState(0);
-  /** Narrows the permission list in the role form; it never changes what is granted. */
-  const [permissionSearch, setPermissionSearch] = useState('');
-  useEffect(() => {
-    if (showForm) setPermissionSearch('');
-  }, [showForm]);
   const [search, setSearch] = useState('');
   const [openMenuForRoleId, setOpenMenuForRoleId] = useState(null);
   /** The trigger the open menu hangs from; only one row's menu is open. */
@@ -190,7 +184,6 @@ export function SettingsRoles({ orgId }) {
   const openCreate = () => {
     setEditRole(null);
     startForm({ name: '', description: '', ownDocumentsOnly: false, permissions: new Set() });
-    setRetired(0);
     setShowForm(true);
   };
 
@@ -201,18 +194,12 @@ export function SettingsRoles({ orgId }) {
 
   const openEdit = (r) => {
     setEditRole(r);
-    const normalized = normalizeRolePermissions(r.permissions || r._normalizedPermissions);
-    const held = permissionsToSet(normalized);
-    // Keep only what the catalogue still offers. Older roles can hold keys from
-    // the list this screen used to keep; they never granted anything.
-    const known = catalogKeys(catalog.modules);
-    const kept = new Set([...held].filter((k) => known.has(k)));
-    setRetired(held.size - kept.size);
+    /* Name and description only: what the role may do is edited in one place, the Permissions tab (step 5, 30 Nov 2026). */
     startForm({
       name: r.name,
       description: r.description || '',
       ownDocumentsOnly: Boolean(r.ownDocumentsOnly),
-      permissions: kept,
+      permissions: new Set(),
     });
     setShowForm(true);
   };
@@ -221,14 +208,19 @@ export function SettingsRoles({ orgId }) {
     e.preventDefault();
     setSaving(true);
     setError('');
+    let created = null;
     try {
-      const payload = {
-        name: String(form.name || '').trim(),
-        description: String(form.description || '').trim() || null,
-        ownDocumentsOnly: Boolean(form.ownDocumentsOnly),
-        // Catalogue wire keys, which the server accepts as they are.
-        permissions: Array.from(form.permissions),
-      };
+      /* An edit sends the name and description alone, so it can never overwrite what the Permissions tab saved
+         (its field levels are not held here). A new role, or a copy, is made with what the form carries. */
+      const payload = editRole
+        ? { name: String(form.name || '').trim(), description: String(form.description || '').trim() || null }
+        : {
+            name: String(form.name || '').trim(),
+            description: String(form.description || '').trim() || null,
+            ownDocumentsOnly: Boolean(form.ownDocumentsOnly),
+            // Catalogue wire keys, which the server accepts as they are.
+            permissions: Array.from(form.permissions),
+          };
       if (editRole) {
         const res = await updateRole(orgId, editRole.id, payload);
         const normalized = normalizeRolePermissions(res.role?.permissions);
@@ -250,10 +242,13 @@ export function SettingsRoles({ orgId }) {
           _permissionLabels: normalized.filter((p) => p.allowed !== false).map((p) => permissionLabel(catalog.modules, permKey(p))),
         };
         setRoles((prev) => [...prev, nextRole]);
+        created = res.role?.id;
       }
       setShowForm(false);
       notify.success(editRole ? `Saved ${payload.name}.` : `Created the role ${payload.name}.`);
       reloadMyPermissions?.();
+      /* A new role goes straight to the one place its permissions are set. */
+      if (created) requestOpenScreen('permissions', { role: String(created) });
     } catch (err) {
       const perm = err?.data?.permission;
       const permHint = perm?.module && perm?.action ? ` It needs the “${perm.subModule || enumWords(perm.module)}: ${String(perm.action).toLowerCase()}” permission.` : '';
@@ -320,17 +315,6 @@ export function SettingsRoles({ orgId }) {
     : new Set();
   const peopleOf = (r) => Number(r?.assignedUsersCount || 0);
 
-  /* The role form's permission list, narrowed to what the search names. A hidden row keeps whatever it was granted. */
-  const permissionQuery = permissionSearch.trim().toLowerCase();
-  const formModules = permissionQuery
-    ? displayModules(catalog.modules)
-        .map((m) => ({
-          ...m,
-          resources: (m.resources || []).filter((r) => `${m.label} ${r.label} ${r.description || ''}`.toLowerCase().includes(permissionQuery)),
-        }))
-        .filter((m) => m.resources.length)
-    : catalog.modules;
-
   /* A copy of a role: the create form, filled with the role's permissions. */
   const openDuplicate = (r) => {
     if (!r) return;
@@ -343,7 +327,6 @@ export function SettingsRoles({ orgId }) {
       ownDocumentsOnly: Boolean(r.ownDocumentsOnly),
       permissions: new Set([...held].filter((k) => !known.size || known.has(k))),
     });
-    setRetired(0);
     setShowForm(true);
   };
 
@@ -385,7 +368,8 @@ export function SettingsRoles({ orgId }) {
                   </div>
                   <div className="flex items-center gap-3">
                     {deleting === shownRole.id ? <span className="ws-foot-note" role="status">Deleting…</span> : null}
-                    <button type="button" className="ws-row-link" disabled={deleting === shownRole.id} onClick={() => openEdit(shownRole)}>Edit role</button>
+                    <button type="button" className="ws-row-link" disabled={deleting === shownRole.id} onClick={() => requestOpenScreen('permissions', { role: String(shownRole.id) })}>Edit permissions</button>
+                    <button type="button" className="ws-row-link" disabled={deleting === shownRole.id} onClick={() => openEdit(shownRole)}>Rename</button>
                     <button
                       type="button"
                       ref={openMenuForRoleId === shownRole.id ? menuAnchorRef : null}
@@ -488,12 +472,12 @@ export function SettingsRoles({ orgId }) {
         open={showForm}
         onClose={() => setShowForm(false)}
         dirty={formDirty}
-        title={editRole ? `Edit ${editRole.name}` : 'New role'}
+        title={editRole ? `Rename ${editRole.name}` : 'New role'}
         actions={(
           <>
             <button type="button" onClick={async () => { if (await askDiscard(formDirty)) setShowForm(false); }} className="ws-btn ws-btn--quiet">Cancel</button>
             <Button plain className="ws-btn ws-btn--primary" loading={saving} type="submit" form="role-settings-form">
-              {editRole ? 'Save role' : 'Create role'}
+              {editRole ? 'Save' : 'Create role'}
             </Button>
           </>
         )}
@@ -518,72 +502,20 @@ export function SettingsRoles({ orgId }) {
             <span className="ui-caption">Shown when picking a role for someone.</span>
           </label>
           </div>
-          <label className="flex items-start gap-2 text-sm" htmlFor="settingsroles-own-docs">
-            <input
-              id="settingsroles-own-docs"
-              type="checkbox"
-              className="mt-0.5"
-              checked={Boolean(form.ownDocumentsOnly)}
-              onChange={(e) => setForm((p) => ({ ...p, ownDocumentsOnly: e.target.checked }))}
-            />
-            <span>
-              Own documents only
-              <span className="block ui-caption">Only documents they created.</span>
-            </span>
-          </label>
-          <div className="grid gap-2">
-            <span className="ws-role-form-h">Permissions</span>
-            {retired > 0 ? (
-              <p className="ui-caption" role="status">
-                {retired} old permission{retired === 1 ? '' : 's'} on this role no longer exist and will be removed when you save. They never granted anything.
-              </p>
-            ) : null}
-            {catalog.modules.length ? (
-              <div className="ws-role-find">
-                <label className="ws-search">
-                  <span className="sr-only">Find a module or permission</span>
-                  <Search size={16} aria-hidden="true" />
-                  <input
-                    className="ui-input"
-                    value={permissionSearch}
-                    onChange={(e) => setPermissionSearch(e.target.value)}
-                    placeholder="Find a module or permission"
-                  />
-                </label>
-                <span className="ui-caption whitespace-nowrap tabular-nums">{form.permissions.size} selected</span>
-              </div>
-            ) : null}
-            {catalog.modules.length && !formModules.length ? (
-              <Empty icon={EMPTY_ICON} compact>No permissions match your search.</Empty>
-            ) : catalog.modules.length ? (
-              <PermissionMatrix
-                key={`${editRole?.id || 'new'}:${permissionQuery}`}
-                modules={formModules}
-                granted={form.permissions}
-                initiallyOpen={permissionQuery ? formModules.length : 1}
-                onToggle={(k) =>
-                  setForm((prev) => {
-                    const next = new Set(prev.permissions);
-                    if (next.has(k)) next.delete(k);
-                    else next.add(k);
-                    return { ...prev, permissions: next };
-                  })
-                }
-                onSetMany={(keys, on) =>
-                  setForm((prev) => {
-                    const next = new Set(prev.permissions);
-                    for (const k of keys) {
-                      if (on) next.add(k);
-                      else next.delete(k);
-                    }
-                    return { ...prev, permissions: next };
-                  })
-                }
-              />
-            ) : (
-              <Loading shape="card" rows={3} label="Loading the permission list…" />
-            )}
-          </div>
+          <p className="ui-caption">
+            {editRole
+              ? 'What this role may do is set under Permissions.'
+              : form.permissions.size
+                ? `Made with the ${form.permissions.size} permissions of the role you copied. Change them under Permissions.`
+                : 'After it is made, you choose what the role may do under Permissions.'}
+          </p>
+          {editRole ? (
+            <div>
+              <button type="button" className="ws-btn ws-btn--quiet" onClick={async () => { if (await askDiscard(formDirty)) { setShowForm(false); requestOpenScreen('permissions', { role: String(editRole.id) }); } }}>
+                Edit permissions
+              </button>
+            </div>
+          ) : null}
         </form>
       </WsDrawer>
     </div>
