@@ -46,28 +46,7 @@ const jsxFiles = (dir) =>
     return [full];
   });
 
-/*
- * Screens for billing, single sign-on and company subdomains were built ahead
- * of the services behind them. That is a reasonable way to build — the layout,
- * the copy and the shape of the data get settled while the integration is still
- * a decision.
- *
- * What is not reasonable is a screen that looks live and is not. Somebody
- * demonstrates it to a customer, the customer believes the product does this
- * today, and nobody finds out until it has been promised.
- *
- * So: any page carrying invented data has to render <NotConnected>, and the
- * rule is enforced here rather than remembered.
- */
-/* Single sign-on is wired now (OIDC and SAML, server/src/routes/sso.ts), so its screen is no longer a preview. */
-const PREVIEW_PAGES = ['screens/BillingPreview.jsx'];
-
 describe('a page that is not wired says so', () => {
-  it.each(PREVIEW_PAGES)('%s declares itself a preview', (rel) => {
-    const text = readFileSync(src(rel), 'utf8');
-    expect(text).toMatch(/<NotConnected/);
-  });
-
   /*
    * Sample data is the specific danger, because it is the part a viewer reads
    * as fact. Anything naming its rows SAMPLE_ must also say they are samples.

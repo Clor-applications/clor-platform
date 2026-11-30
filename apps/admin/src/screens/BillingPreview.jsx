@@ -178,7 +178,7 @@ export default function BillingPreview() {
           )}
           {unpaid.length ? (
             <p className="ws-foot-note">
-              {`${unpaid.length === 1 ? 'One invoice is' : `${unpaid.length} invoices are`} unpaid. Open an invoice to ${payOnline ? 'pay online by card, UPI or netbanking, or use the UPI QR or bank details.' : 'see the UPI QR and bank details.'}`}
+              {`${unpaid.length === 1 ? 'One invoice is' : `${unpaid.length} invoices are`} unpaid. ${payOnline ? 'Open an invoice to pay online by card, UPI or netbanking, or use the UPI QR or bank details.' : 'Card payments are unavailable. Open an invoice to see the UPI QR and bank details.'}`}
             </p>
           ) : null}
         </section>

@@ -25,6 +25,7 @@ describe('invoices in Workspace, Billing', () => {
     render(<BillingPreview />);
     fireEvent.click(await screen.findByRole('button', { name: 'CLOR/26-27/0007' }));
     expect(screen.getByText(/One invoice is unpaid/)).toBeTruthy();
+    expect(screen.getByText(/Card payments are unavailable/)).toBeTruthy();
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByAltText('UPI QR code to pay ₹2,475.00 to clor@okaxis')).toBeTruthy();
     expect(within(dialog).getByText('50200012345678')).toBeTruthy();
