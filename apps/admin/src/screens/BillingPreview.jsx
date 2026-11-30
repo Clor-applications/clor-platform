@@ -56,7 +56,8 @@ export default function BillingPreview() {
     let cancelled = false;
     Promise.all([getEntitlement().catch(() => null), getAccountOverview().catch(() => null)]).then(([ent, acct]) => {
       if (cancelled) return;
-      setPlan(ent?.plan || acct?.plan || null);
+      const loadedPlan = ent?.plan || acct?.plan;
+      setPlan(loadedPlan ? { ...loadedPlan, limits: ent?.limits ?? acct?.plan?.limits ?? loadedPlan.limits } : null);
       setUsage(acct?.usage || ent?.usage || null);
       setOverview(acct || null);
       setPlanState(ent || acct ? 'ready' : 'failed');

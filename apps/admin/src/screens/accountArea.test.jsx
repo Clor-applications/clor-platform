@@ -123,10 +123,13 @@ describe('billing', () => {
     expect(screen.queryByText(/UPI QR/)).toBeNull();
   });
 
-  it('reads the real plan from the server', async () => {
+  it('reads the real plan and effective limits from the server', async () => {
+    entitlement.mockResolvedValueOnce({ plan: { name: 'Practice' }, limits: { maxCompanies: 4, maxUsers: 12 } });
     render(<BillingPreview currentCompany={COMPANY} />);
     await waitFor(() => expect(screen.getByText('Practice')).toBeInTheDocument());
     expect(screen.queryByText('Loading the plan…')).toBeNull();
+    expect(screen.getByText('3 / 12')).toBeInTheDocument();
+    expect(screen.getByText('2 / 4')).toBeInTheDocument();
   });
 
   it('offers nothing that would take money', async () => {
