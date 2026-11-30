@@ -1584,3 +1584,51 @@
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-billing-plan, .ws-billing-invoices) :is(.ws-section-head .ws-link, .ws-btn, .ws-loaderror button),
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-drawer:has(.ws-invoice-document) .ws-drawer-foot .ws-btn { min-height: 48px; }
 }
+
+/* Admin center · Billing usage */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-table :is(th, td) {
+  text-align: start !important;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-table :is(th, td).num {
+  text-align: end !important;
+  font-variant-numeric: tabular-nums;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-table th { background: rgb(var(--surface)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-table td { height: 56px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-table td strong { font-weight: 600; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage :is(.ws-usage-note, .ws-usage-table .ws-item-sub) { white-space: normal; overflow-wrap: anywhere; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-note .ws-row-link {
+  color: rgb(var(--fg));
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-table .ws-item-sub { margin-top: 4px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-compact { display: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-state { margin-top: 4px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-meter {
+  display: block;
+  width: 80px;
+  max-width: 100%;
+  margin-block-start: 4px;
+  margin-inline-start: auto;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-meter[data-state='full'] > span { background-color: rgb(var(--warn-ink)) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-meter[data-state='over'] > span { background-color: rgb(var(--neg)) !important; }
+@media (max-width: 760px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-table .ws-usage-wide { display: none; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-table :is(th, td) { padding-inline: 12px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage table.ws-usage-table > tbody > tr > td { vertical-align: top; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-compact {
+    display: block;
+    margin-top: 4px;
+    color: rgb(var(--fg-subtle));
+    font-size: 0.8125rem;
+    font-weight: 400;
+  }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage :is(.ws-btn, .ws-row-link, .ws-loaderror button) { min-height: 48px; }
+}

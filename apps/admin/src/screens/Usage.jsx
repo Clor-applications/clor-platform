@@ -72,7 +72,7 @@ export default function Usage({ tenant, catalog = [], navItems = [], openScreen 
   const short = (seats || []).filter((s) => s.state === 'over' || s.state === 'full').length;
 
   return (
-    <div className="ws">
+    <div className="ws ws-usage">
       <div className="ws-inner">
         <PageHead
           crumbs={['Billing', 'Usage']}
@@ -106,32 +106,41 @@ export default function Usage({ tenant, catalog = [], navItems = [], openScreen 
             <section aria-labelledby="us-seats" className="grid gap-2">
               <h2 id="us-seats" className="ws-h2">Seats by app</h2>
               {seats === null ? (
-                <p className="ws-item-sub">{directory === null && (role === 'OWNER' || role === 'ADMIN') ? 'The list of people could not be read, so seats in use are not shown.' : 'Seats in use are shown to owners and administrators.'}</p>
+                role === 'OWNER' || role === 'ADMIN'
+                  ? <LoadError onRetry={retry}>Seat counts could not be loaded.</LoadError>
+                  : <p className="ws-item-sub">Seats in use are shown to owners and administrators.</p>
               ) : !seats.length ? (
                 <p className="ws-item-sub">No app is switched on yet.</p>
               ) : (
                 <div className="ws-table-wrap">
-                  <table className="ws-table">
+                  <table className="ws-table ws-usage-table">
                     <caption className="sr-only">Seats bought and in use, by app</caption>
                     <thead>
                       <tr>
                         <th>App</th>
                         <th className="num">In use</th>
-                        <th className="num">Bought</th>
-                        <th className="num">Left</th>
-                        <th><span className="sr-only">State</span></th>
+                        <th className="num ws-usage-wide">Bought</th>
+                        <th className="num ws-usage-wide">Left</th>
                       </tr>
                     </thead>
                     <tbody>
                       {seats.map((s) => (
                         <tr key={s.app}>
-                          <td><strong style={{ fontWeight: 600 }}>{APP_NAME[s.app] || s.app}</strong></td>
-                          <td className="num">{s.used}</td>
-                          <td className="num">{s.bought == null ? 'No limit' : s.bought}</td>
-                          <td className="num">{s.left == null ? '' : Math.max(0, s.left)}</td>
                           <td>
-                            {s.state === 'over' ? <span className="ws-pill ws-pill--danger">{-s.left} over</span> : s.state === 'full' ? <span className="ws-pill ws-pill--warn">Full</span> : <span className="sr-only">{s.state === 'open' ? 'Not limited' : 'Seats left'}</span>}
+                            <strong>{APP_NAME[s.app] || s.app}</strong>
+                            <span className="ws-usage-compact">{s.bought == null ? 'No limit' : `${s.bought} bought · ${Math.max(0, s.left)} left`}</span>
+                            {s.state === 'over' ? <div className="ws-usage-state"><span className="ws-pill ws-pill--danger">{-s.left} over</span></div> : s.state === 'full' ? <div className="ws-usage-state"><span className="ws-pill ws-pill--warn">Full</span></div> : null}
                           </td>
+                          <td className="num">
+                            {s.used}
+                            {s.bought > 0 ? (
+                              <span className="ws-meter-bar ws-usage-meter" data-state={s.state} aria-hidden="true">
+                                <span style={{ width: `${Math.min(100, s.used / s.bought * 100)}%` }} />
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="num ws-usage-wide">{s.bought == null ? 'No limit' : s.bought}</td>
+                          <td className="num ws-usage-wide">{s.left == null ? '—' : Math.max(0, s.left)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -140,65 +149,28 @@ export default function Usage({ tenant, catalog = [], navItems = [], openScreen 
               )}
             </section>
 
-            {idle ? (
-              <section aria-labelledby="us-idle" className="grid gap-2">
-                <h2 id="us-idle" className="ws-h2">Not signing in</h2>
-                {idle.length ? (
-                  <>
-                    <p className="ws-item-sub" style={{ whiteSpace: 'normal' }}>
-                      {people(idle.length)} {idle.length === 1 ? 'holds' : 'hold'} a seat and {idle.length === 1 ? 'has' : 'have'} not signed in for {IDLE_DAYS} days, or ever. Taking away an app they do not use frees the seat.{' '}
-                      {may.has('members') ? <button type="button" className="ws-row-link" onClick={() => openScreen?.('members')}>Open Members</button> : null}
-                    </p>
-                    <div className="ws-table-wrap">
-                      <table className="ws-table">
-                        <caption className="sr-only">People with a seat who are not signing in</caption>
-                        <thead>
-                          <tr>
-                            <th>Person</th>
-                            <th>Apps they can open</th>
-                            <th>Last sign-in</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {idle.map((m) => (
-                            <tr key={m.userId}>
-                              <td>
-                                <strong style={{ fontWeight: 600 }}>{m.name}</strong>
-                                {m.email && m.email !== m.name ? <div className="ws-item-sub">{m.email}</div> : null}
-                              </td>
-                              <td>{appNames(m.apps)}</td>
-                              <td className="tabular-nums">{m.days == null ? 'Never signed in' : `${day(m.lastSignInAt)} · ${m.days} days ago`}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </>
-                ) : (
-                  <p className="ws-item-sub">Everyone with a seat has signed in during the last {IDLE_DAYS} days.</p>
-                )}
-              </section>
-            ) : null}
-
             {companies.length ? (
               <section aria-labelledby="us-companies" className="grid gap-2">
                 <h2 id="us-companies" className="ws-h2">By company</h2>
                 <div className="ws-table-wrap">
-                  <table className="ws-table">
+                  <table className="ws-table ws-usage-table">
                     <caption className="sr-only">People and apps in each company</caption>
                     <thead>
                       <tr>
                         <th>Company</th>
                         <th className="num">People</th>
-                        <th>Apps switched on</th>
+                        <th className="ws-usage-wide">Apps switched on</th>
                       </tr>
                     </thead>
                     <tbody>
                       {companies.map((c) => (
                         <tr key={c.orgId}>
-                          <td><strong style={{ fontWeight: 600 }}>{c.name}</strong></td>
+                          <td>
+                            <strong>{c.name}</strong>
+                            <span className="ws-usage-compact">{c.apps?.length ? appNames(c.apps) : 'No apps switched on'}</span>
+                          </td>
                           <td className="num">{c.people}</td>
-                          <td>{appNames(c.apps || []) || 'None'}</td>
+                          <td className="ws-usage-wide">{appNames(c.apps || []) || 'None'}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -211,28 +183,74 @@ export default function Usage({ tenant, catalog = [], navItems = [], openScreen 
               <section aria-labelledby="us-caps" className="grid gap-2">
                 <h2 id="us-caps" className="ws-h2">Plan allowance</h2>
                 <div className="ws-table-wrap">
-                  <table className="ws-table">
+                  <table className="ws-table ws-usage-table">
                     <caption className="sr-only">What the {overview.plan?.name || ''} plan allows and what is used</caption>
                     <thead>
                       <tr>
                         <th>What</th>
                         <th className="num">Used</th>
                         <th className="num">Allowed</th>
-                        <th><span className="sr-only">State</span></th>
                       </tr>
                     </thead>
                     <tbody>
                       {caps.map((c) => (
                         <tr key={c.key}>
-                          <td><strong style={{ fontWeight: 600 }}>{c.label}</strong></td>
-                          <td className="num">{c.used}</td>
+                          <td>
+                            <strong>{c.label}</strong>
+                            {c.used == null ? <div className="ws-item-sub">Usage unavailable</div> : c.used >= c.limit ? (
+                              <div className="ws-usage-state">
+                                <span className={c.used > c.limit ? 'ws-pill ws-pill--danger' : 'ws-pill ws-pill--warn'}>{c.used > c.limit ? `${c.used - c.limit} over` : 'At the limit'}</span>
+                              </div>
+                            ) : null}
+                          </td>
+                          <td className="num">{c.used ?? '—'}</td>
                           <td className="num">{c.limit}</td>
-                          <td>{c.used >= c.limit ? <span className="ws-pill ws-pill--warn">{c.used > c.limit ? `${c.used - c.limit} over` : 'At the limit'}</span> : <span className="sr-only">Within the plan</span>}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
+              </section>
+            ) : null}
+
+            {idle ? (
+              <section aria-labelledby="us-idle" className="grid gap-2">
+                <h2 id="us-idle" className="ws-h2">Not signing in</h2>
+                {idle.length ? (
+                  <>
+                    <p className="ws-item-sub ws-usage-note">
+                      {people(idle.length)} {idle.length === 1 ? 'holds' : 'hold'} a seat and {idle.length === 1 ? 'has' : 'have'} not signed in for {IDLE_DAYS} days, or ever. Taking away an app they do not use frees the seat.{' '}
+                      {may.has('members') ? <button type="button" className="ws-row-link" onClick={() => openScreen?.('members')}>Open Members</button> : null}
+                    </p>
+                    <div className="ws-table-wrap">
+                      <table className="ws-table ws-usage-table">
+                        <caption className="sr-only">People with a seat who are not signing in</caption>
+                        <thead>
+                          <tr>
+                            <th>Person</th>
+                            <th className="ws-usage-wide">Apps they can open</th>
+                            <th>Last sign-in</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {idle.map((m) => (
+                            <tr key={m.userId}>
+                              <td>
+                                <strong>{m.name}</strong>
+                                {m.email && m.email !== m.name ? <div className="ws-item-sub">{m.email}</div> : null}
+                                <span className="ws-usage-compact">{appNames(m.apps)}</span>
+                              </td>
+                              <td className="ws-usage-wide">{appNames(m.apps)}</td>
+                              <td className="tabular-nums">{m.days == null ? 'Never signed in' : `${day(m.lastSignInAt)} · ${m.days} days ago`}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                ) : (
+                  <p className="ws-item-sub">{holders ? `Everyone with a seat has signed in during the last ${IDLE_DAYS} days.` : 'No one has a seat yet.'}</p>
+                )}
               </section>
             ) : null}
           </>
