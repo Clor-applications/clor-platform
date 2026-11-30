@@ -77,15 +77,10 @@ const fillLines = async (user, { tdsCredit = '500', tdsDebit = '' } = {}) => {
   await pickAccount(user, 0, 'TDS Payable - Contractor');
   await pickAccount(user, 1, 'Rounding Off');
 
-  const numbers = [...document.querySelectorAll('input[type="number"]')];
-  /* Two per line: debit then credit. */
-  if (tdsDebit) {
-    fireEvent.change(numbers[0], { target: { value: tdsDebit } });
-    fireEvent.change(numbers[3], { target: { value: tdsDebit } });
-  } else {
-    fireEvent.change(numbers[1], { target: { value: tdsCredit } });
-    fireEvent.change(numbers[2], { target: { value: tdsCredit } });
-  }
+  fireEvent.change(screen.getByRole('combobox', { name: 'Debit or credit, line 1' }), { target: { value: tdsDebit ? 'Dr' : 'Cr' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Debit or credit, line 2' }), { target: { value: tdsDebit ? 'Cr' : 'Dr' } });
+  fireEvent.change(screen.getByLabelText('Amount, line 1'), { target: { value: tdsDebit || tdsCredit } });
+  fireEvent.change(screen.getByLabelText('Amount, line 2'), { target: { value: tdsDebit || tdsCredit } });
 };
 
 describe('a journal that touches a TDS ledger', () => {

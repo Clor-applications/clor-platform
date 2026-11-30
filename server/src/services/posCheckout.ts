@@ -95,6 +95,7 @@ export type PosCheckoutInput = {
   gstTotal: number;
   total: number;
   items: unknown[];
+  dimensions?: Array<{ kind: 'COST_CENTRE' | 'PROFIT_CENTRE'; mode: 'percentage'; allocations: Array<{ dimensionId: string; percentage: number }>; source?: 'HEADER' }>;
 };
 
 export type PosCheckoutContext = {
@@ -377,6 +378,7 @@ export async function checkoutPosSale(
           extrasJson: JSON.stringify({
             posSale: true,
             tender: input.tender,
+            ...(input.dimensions?.length ? { dimensions: input.dimensions } : {}),
             ...(String(input.customerMobile || '').trim()
               ? { customerMobile: String(input.customerMobile).trim() }
               : {}),
@@ -398,6 +400,7 @@ export async function checkoutPosSale(
           narration: `POS ${number} - ${buyer}`,
           sourceDocType: 'INVOICE',
           sourceDocId: invoice.id,
+          pos: true,
           /* The same lines an ordinary invoice posts. POS is a way of selling,
              not a different kind of sale. */
           lines: invoicePostingLines({
@@ -408,6 +411,9 @@ export async function checkoutPosSale(
             sgstTotal: money(input.sgstTotal),
             igstTotal: money(input.igstTotal),
             total,
+            warehouseId: input.warehouseId || null,
+            items: input.items as Array<{ itemId?: string | null; description?: string | null; taxableAmount?: number | null; amount?: number | null; quantity?: number | null; rate?: number | null }>,
+            dimensions: input.dimensions,
           }),
         },
         tx

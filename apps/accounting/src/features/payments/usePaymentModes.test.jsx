@@ -14,6 +14,8 @@ vi.mock('@ui/api/ledger', () => ({
 }));
 
 import usePaymentModes, { modeLabel } from './usePaymentModes';
+import { listPaymentModes } from '@ui/api/payments';
+import { createLedgerAccount } from '@ui/api/ledger';
 
 const db = {
   accountGroups: [
@@ -35,13 +37,33 @@ function Host() {
 }
 
 describe('local cash and bank payment modes', () => {
+  it('does not restart account loading when an equivalent database object is rendered', async () => {
+    const calls = listPaymentModes.mock.calls.length;
+    function RerenderHost({ value }) { const result = usePaymentModes(value, 7); return <span>{result.loading ? 'Waiting' : 'Ready'}</span>; }
+    const view = render(<RerenderHost value={db}/>);
+    await screen.findByText('Ready');
+    view.rerender(<RerenderHost value={{ ...db }}/>);
+    expect(listPaymentModes.mock.calls.length).toBe(calls + 1);
+  });
+  it('keeps valid server accounts when linking a local account is refused', async () => {
+
+    render(<Host />);
+    expect(await screen.findByText('srv-cash|CASH|Cash')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('Loading')).toBeNull());
+    expect(screen.queryByText(/^11\|/)).toBeNull();
+  });
+  it('includes server accounts missing from the local chart', async () => {
+    listPaymentModes.mockResolvedValueOnce([{ id: 'srv-cash', name: 'Cash', controlKind: 'CASH' }, { id: 'new-bank', name: 'New Current Account', controlKind: 'BANK' }]);
+    render(<Host />);
+    expect(await screen.findByText('new-bank|BANK|New Current Account')).toBeInTheDocument();
+  });
   it('offers every Cash/Bank ledger using the same id the voucher form receives', async () => {
     render(<Host />);
     await waitFor(() => expect(screen.queryByText('Loading')).toBeNull());
     expect(screen.getByText('srv-cash|CASH|Cash')).toBeInTheDocument();
     expect(screen.queryByText(/AUTO-CASH/)).toBeNull();
-    expect(screen.getByText('synced-coa-7-11|BANK|1010 · HDFC Current')).toBeInTheDocument();
-    expect(screen.getByText('synced-coa-7-13|CASH|Petty Cash')).toBeInTheDocument();
+    expect(createLedgerAccount).not.toHaveBeenCalled();
+
     expect(screen.queryByText(/Sales/)).toBeNull();
   });
 });

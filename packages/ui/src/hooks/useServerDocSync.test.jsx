@@ -315,6 +315,16 @@ describe('journal entries', () => {
 
     expect(book.journalEntries).toHaveLength(1);
   });
+  it('refreshes reversal state and resolves approved journal lines against the local chart', async () => {
+    getJournalEntries.mockResolvedValue({ entries: [{ ...serverJv, status: 'REVERSED' }, { ...serverJv, id: 'replacement', entryNo: 'JE-8' }] });
+    const book = await hydrate({
+      chartOfAccounts: [{ id: 10, companyId: 1, name: 'Rent', code: '5100', backendLedgerId: 'srv-rent' }, { id: 20, companyId: 1, name: 'Bank', code: '1100', backendLedgerId: 'srv-bank' }],
+      journalEntries: [{ id: 4, companyId: 1, backendEntryId: 'srv-jv-1', number: serverJv.entryNo, status: 'POSTED', lines: [] }],
+    });
+    expect(book.journalEntries.find(row => row.backendEntryId === 'srv-jv-1').status).toBe('REVERSED');
+    const replacement = book.journalEntries.find(row => row.backendEntryId === 'replacement');
+    expect(replacement.lines.map(line => line.accountId)).toEqual(['10', '20']);
+  });
 });
 
 describe('how far the books are closed', () => {

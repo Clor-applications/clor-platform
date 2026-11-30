@@ -1,0 +1,7 @@
+/* Books-specific form geometry; shared application chrome stays in @ui. */
+.invoice-editor .invoice-profit-centre-heading { margin-inline-start: 1rem; font-size: .8125rem; font-weight: 400; }
+.invoice-editor .invoice-discount-type { width: 7rem; flex: 0 0 7rem; }
+.invoice-editor .invoice-discount-amount { width: 7rem; min-width: 6rem; flex: 0 0 7rem; }
+.approvals-list-table { min-width: 0 !important; }
+.approvals-list-table th { white-space: normal; overflow-wrap: anywhere; }
+.approvals-list-table td { min-width: 0; }

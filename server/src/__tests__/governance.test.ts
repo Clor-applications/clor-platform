@@ -111,6 +111,52 @@ const invoiceBody = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+it('reserves a journal number at submission, retains it on approval, and cancels rejected journals', async () => {
+  const org = await makeOwner();
+  await request(app).put(`/api/orgs/${org.orgId}/features`).set(auth(org)).send({ features: { approvals: true } }).expect(200);
+  const role = await makeRole('Journal approver', ['ACCOUNTING::Ledger::VIEW'], undefined, org);
+  const approver = await makeUser(org);
+  await request(app).post(`/api/orgs/${org.orgId}/users/${approver.id}/roles`).set(auth(org)).send({ roleId: role, branchId: null }).expect(201);
+  await request(app).post(`/api/orgs/${org.orgId}/approval-rules`).set(auth(org)).send({ docType: 'JOURNAL', name: 'Journal review', approverRoleId: role }).expect(201);
+  const setup = await request(app).post(`/api/orgs/${org.orgId}/ledger/setup`).set(auth(org)).expect(200);
+  const body = { date: '2026-11-29', journalCode: 'JV', narration: 'Journal approval integration', lines: [
+    { ledgerAccountId: setup.body.accounts[0].id, debit: 250 }, { ledgerAccountId: setup.body.accounts[1].id, credit: 250 },
+  ] };
+  for (const approve of [true, false]) {
+    const submitted = await request(app).post(`/api/orgs/${org.orgId}/ledger/entries`).set(auth(org)).send(body).expect(202);
+    expect(submitted.body.number).toBeTruthy();
+    const inbox = await request(app).get(`/api/orgs/${org.orgId}/approvals?scope=requested`).set(auth(org)).expect(200);
+    const pending = inbox.body.requests.find((row: any) => row.docId === submitted.body.docId);
+    expect(pending.document.number).toBe(submitted.body.number);
+    expect(pending.document.lines[0].accountName).toBe(setup.body.accounts[0].name);
+    expect(pending.requestedByName).toBe('Gov owner');
+    await request(app).post(`/api/orgs/${org.orgId}/approvals/${pending.id}/decide`).set(auth(ctxFor(approver.token, org))).send({ approve, comment: approve ? 'Checked' : 'Incorrect entry' }).expect(200);
+    const posted = await prisma.journalEntry.findMany({ where: { orgId: org.orgId, sourceDocType: 'MANUAL', sourceDocId: submitted.body.docId } });
+    expect(posted).toHaveLength(approve ? 1 : 0);
+    if (approve) {
+      expect(posted[0].entryNo).toBe(submitted.body.number);
+      const listed = await request(app).get(`/api/orgs/${org.orgId}/ledger/entries?docType=MANUAL`).set(auth(org)).expect(200);
+      expect(listed.body.entries.some((entry: any) => entry.id === posted[0].id)).toBe(true);
+      const invalid = await request(app).post(`/api/orgs/${org.orgId}/ledger/entries`).set(auth(org)).send({ ...body, replacesEntryId: posted[0].id, lines: body.lines.map(line => ({ ...line, dimensions: [{ kind: 'COST_CENTRE', mode: 'percentage', allocations: [{ dimensionId: 'missing-centre', percentage: 100 }] }] })) }).expect(202);
+      const invalidInbox = await request(app).get(`/api/orgs/${org.orgId}/approvals?scope=requested`).set(auth(org)).expect(200);
+      const invalidRequest = invalidInbox.body.requests.find((row: any) => row.docId === invalid.body.docId);
+      await request(app).post(`/api/orgs/${org.orgId}/approvals/${invalidRequest.id}/decide`).set(auth(ctxFor(approver.token, org))).send({ approve: true, comment: 'Check posting rollback' }).expect(400);
+      expect((await prisma.journalEntry.findUnique({ where: { id: posted[0].id } }))?.status).toBe('POSTED');
+      await request(app).post(`/api/orgs/${org.orgId}/approvals/${invalidRequest.id}/decide`).set(auth(ctxFor(approver.token, org))).send({ approve: false, comment: 'Invalid allocation' }).expect(200);
+      const amendment = await request(app).post(`/api/orgs/${org.orgId}/ledger/entries`).set(auth(org)).send({ ...body, replacesEntryId: posted[0].id, lines: body.lines.map(line => ({ ...line, debit: line.debit ? 300 : 0, credit: line.credit ? 300 : 0 })) }).expect(202);
+      expect((await prisma.journalEntry.findUnique({ where: { id: posted[0].id } }))?.status).toBe('POSTED');
+      const reviews = await request(app).get(`/api/orgs/${org.orgId}/approvals?scope=requested`).set(auth(org)).expect(200);
+      const review = reviews.body.requests.find((row: any) => row.docId === amendment.body.docId);
+      await request(app).post(`/api/orgs/${org.orgId}/approvals/${review.id}/decide`).set(auth(ctxFor(approver.token, org))).send({ approve: true, comment: 'Amendment checked' }).expect(200);
+      expect((await prisma.journalEntry.findUnique({ where: { id: posted[0].id } }))?.status).toBe('REVERSED');
+      const replacement = await prisma.journalEntry.findFirstOrThrow({ where: { orgId: org.orgId, sourceDocType: 'MANUAL', sourceDocId: amendment.body.docId } });
+      expect(replacement.entryNo).toBe(amendment.body.number);
+    }
+    const document = await prisma.pendingApprovalDoc.findUnique({ where: { id: submitted.body.docId } });
+    expect(document?.status).toBe(approve ? 'POSTED' : 'CANCELLED');
+  }
+}, 60_000);
+
 beforeAll(async () => {
   owner = await makeOwner();
 }, 60_000);

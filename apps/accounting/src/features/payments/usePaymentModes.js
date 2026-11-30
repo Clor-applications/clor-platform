@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { listPaymentModes } from '@ui/api/payments';
-import { createLedgerAccount } from '@ui/api/ledger';
+
 import { cashBankIndex } from '../cashBank/transactions';
 
 /**
@@ -19,6 +19,7 @@ export default function usePaymentModes(db = null, companyId = null) {
   const [modes, setModes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
 
   const localModes = useMemo(() => {
     if (!db || companyId === null || companyId === undefined) return [];
@@ -38,7 +39,7 @@ export default function usePaymentModes(db = null, companyId = null) {
       }
       return false;
     };
-    return cashBankIndex(db, companyId).accounts.filter((account) => !account?.hiddenFromChart).map((account) => ({
+    return cashBankIndex(db, companyId).accounts.map((account) => ({
       id: String(account.serverLedgerAccountId || account.backendLedgerId || account.id),
       localId: account.id,
       code: String(account.code || '').trim(),
@@ -47,24 +48,31 @@ export default function usePaymentModes(db = null, companyId = null) {
     }));
   }, [db, companyId]);
 
+  const modesKey = JSON.stringify(localModes);
+  const orgId = String(localStorage.getItem('activeOrgId') || '');
+  const branchId = String(localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || '');
   useEffect(() => {
     let cancelled = false;
+    let requestTimer;
 
-    // The local chart is already available when the form opens. Surface it
-    // immediately so the required account field never remains blocked behind
-    // a server round-trip; the async pass below replaces local ids with their
-    // posting ids when the API responds.
-    if (localModes.length) {
-      setModes(localModes);
-      setLoading(false);
-    }
+    // Only expose accounts with verified server posting IDs.
+    setModes([]);
+    setLoading(true);
+    setError('');
 
     (async () => {
       try {
-        const rows = await listPaymentModes();
+        const rows = await Promise.race([
+          listPaymentModes(),
+          new Promise((_, reject) => { requestTimer = setTimeout(() => reject(new Error('Cash and bank accounts could not be loaded. Please retry.')), 15000); }),
+        ]);
+        clearTimeout(requestTimer);
         if (!cancelled) {
           const serverModes = Array.isArray(rows) ? rows : [];
           const merged = [];
+
+          setModes(serverModes);
+          setLoading(false);
 
           /* Chart of Accounts owns the visible identity. The API contributes
              the posting id and backend metadata, but it must not invent a
@@ -77,20 +85,9 @@ export default function usePaymentModes(db = null, companyId = null) {
             );
             let server = byId || byName || null;
 
-            /* Older companies already have the default Cash row in their
-               browser chart, but that row predates server ledger links. A
-               local numeric id looks valid in the select and is then rejected
-               by POST /payments. Create/reuse its posting account before the
-               option is exposed; sourceKey makes this safe on every load. */
-            if (!server) {
-              const synced = await createLedgerAccount({
-                name: local.name,
-                accountType: 'ASSET',
-                controlKind: local.controlKind,
-                sourceKey: `coa-${companyId}-${local.localId}`,
-              });
-              server = synced?.account || null;
-            }
+            // Opening a selector never creates or mutates a ledger.
+            if (!server) continue;
+            if (cancelled) return;
             if (!server?.id) continue;
             merged.push({
               ...server,
@@ -98,31 +95,17 @@ export default function usePaymentModes(db = null, companyId = null) {
               id: String(server.id),
               code: String(local.code || '').trim(),
               name: String(local.name || '').trim(),
-              controlKind: local.controlKind,
+              controlKind: server.controlKind,
             });
           }
-          /*
-           * One option per posting account.
-           *
-           * Two chart rows can resolve to the same server ledger — a default
-           * "Cash" the browser has always had and a "Cash-in-Hand" hydrated
-           * from the books are one account as far as posting is concerned —
-           * and the select then held two options with the same id. React
-           * reported it as two children with the same key, and a person saw
-           * the same account twice with no way to tell which was which.
-           */
-          const byPostingId = new Map();
-          for (const row of merged) {
-            if (!byPostingId.has(String(row.id))) byPostingId.set(String(row.id), row);
-          }
-
-          setModes([...byPostingId.values()]);
+          const linkedIds = new Set(merged.map((row) => String(row.id)));
+          setModes([...merged, ...serverModes.filter((row) => !linkedIds.has(String(row.id)))]);
           setError('');
         }
       } catch (e) {
         if (!cancelled) {
-          setModes(localModes);
-          setError(localModes.length ? '' : String(e?.message || 'Unable to load cash and bank accounts.'));
+          setModes([]);
+          setError(String(e?.message || 'Unable to load cash and bank accounts.'));
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -131,10 +114,11 @@ export default function usePaymentModes(db = null, companyId = null) {
 
     return () => {
       cancelled = true;
+      clearTimeout(requestTimer);
     };
-  }, [localModes]);
+  }, [modesKey, orgId, branchId, reloadKey]);
 
-  return { modes, loading, error };
+  return { modes, loading, error, retry: () => setReloadKey((key) => key + 1) };
 }
 
 /** "1200 · HDFC Current A/c" — code first, because that is how ledgers are read. */

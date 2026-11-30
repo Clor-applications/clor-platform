@@ -18,6 +18,7 @@ const GROUPS = [
     title: 'Accounting',
     items: [
       { key: 'bankCash', label: 'Chart of Accounts', icon: Building2, perm: 'ACCOUNTING::Chart of Accounts::VIEW' },
+      { key: 'costCenters', label: 'Cost & profit centres', icon: Building2, perm: 'MASTERS::Cost Centers::VIEW', feature: 'costCenters' },
       { key: 'gstRates', label: 'GST Rates', icon: BadgePercent, perm: 'MASTERS::GST Rates::VIEW', feature: 'gst' },
       { key: 'tdsRates', label: 'TDS Rates', icon: BadgePercent, perm: 'MASTERS::GST Rates::VIEW', feature: 'tds' },
       { key: 'tcsRates', label: 'TCS Rates', icon: BadgePercent, perm: 'MASTERS::GST Rates::VIEW', feature: 'tcs' },

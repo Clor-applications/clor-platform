@@ -1,3 +1,7 @@
+import { DocDate } from '@ui/components/docs';
+import { listDimensionOptions as listDimensions } from '../../api/dimensions';
+import CentrePicker from '../../components/pickers/CentrePicker';
+import { setDocumentCentre, setDocumentLineCentre } from '../../utils/centreSelection';
 /** Helpers the Accounting app's screens share, moved out of App.jsx (behaviour unchanged). */
 import React, { useEffect, useRef, useState } from 'react';
 import { computeGstForLine, computeGstForLines, getCompanyGstProfile, getPartyGstProfile, isIntraStateSupply } from '@ui/utils/gst';
@@ -17,7 +21,7 @@ import { returnQuarter } from '../tds/engine';
 import { useDocumentFormKeys } from '@ui/components/ui/useDocumentFormKeys';
 import { AmountInWordsBand, DocFormActions, DocFormFootnote } from '@ui/components/DocumentForm';
 import { Building2, Package, Plus, SlidersHorizontal, Trash2, Truck } from 'lucide-react';
-import PopupSelect from '@ui/components/pickers/PopupSelect';
+import PopupSelect from '../../components/pickers/PopupSelect';
 import BranchField from '@ui/components/BranchField';
 import VoucherSeriesSelect from '@ui/components/VoucherSeriesSelect';
 import WarehouseField from '@ui/components/WarehouseField';
@@ -40,6 +44,14 @@ export const DebitNoteForm = ({
   screenTitle = '',
   onBack = null,
 }) => {
+  const [returnCentres, setReturnCentres] = useState({});
+  useEffect(() => {
+    if (!hasApiSession()) return;
+    let live = true;
+    listDimensions('COST_CENTRE').then((data) => { if (live) setReturnCentres(data); })
+      .catch((error) => notify.error(`Could not load centre settings: ${String(error?.message || error)}`));
+    return () => { live = false; };
+  }, [currentCompany.id]);
   const formRef = useRef(null);
   const companyBills = db.bills.filter((b) => b.companyId === currentCompany.id);
   const vendors = db.vendors.filter((v) => v.companyId === currentCompany.id);
@@ -141,11 +153,15 @@ export const DebitNoteForm = ({
     const base = {
       number: isDebitAutoInit ? generatedDebitNumberInit || '' : '',
       date: today,
+      refNo: '',
+      refDate: '',
       originalBillId: '',
+      billIds: [],
       vendorId: '',
       warehouseId: String(defaultWarehouseId || '').trim(),
       customFields: {},
-      items: [{ itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', unit: '', discountPct: 0, amount: 0 }],
+      dimensions: [],
+      items: [{ itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', unit: '', discountPct: 0, amount: 0, dimensions: [] }],
     };
 
     if (!initialData) return base;
@@ -166,6 +182,7 @@ export const DebitNoteForm = ({
             gstRate: Number.isFinite(gstRate) ? gstRate : 0,
             hsnSac,
             amount: (Number.isFinite(qty) ? qty : 1) * (Number.isFinite(rate) ? rate : 0),
+            dimensions: Array.isArray(line.dimensions) ? line.dimensions : [],
           };
         })
       : base.items;
@@ -174,15 +191,19 @@ export const DebitNoteForm = ({
       ...base,
       number: String(initialData?.number || base.number || '').trim(),
       date: initialData?.date || base.date,
+      refNo: initialData?.refNo || '',
+      refDate: initialData?.refDate || '',
       originalBillId:
         initialData?.originalBillId !== undefined && initialData?.originalBillId !== null && initialData?.originalBillId !== ''
           ? String(initialData.originalBillId)
           : '',
+      billIds: Array.isArray(initialData?.billIds) ? initialData.billIds.map(String) : [],
       vendorId:
         initialData?.vendorId !== undefined && initialData?.vendorId !== null && initialData?.vendorId !== ''
           ? String(initialData.vendorId)
           : '',
       warehouseId: String(initialData?.warehouseId || base.warehouseId || '').trim(),
+      dimensions: Array.isArray(initialData.dimensions) ? initialData.dimensions : [],
       items: copiedItems.length ? copiedItems : base.items,
     };
   });
@@ -193,7 +214,8 @@ export const DebitNoteForm = ({
    * knocks it off. That is a different document, so switching modes clears the
    * single-bill link rather than leaving a half-set one behind.
    */
-  const [onAccountMode, setOnAccountMode] = useState(false);
+  const [onAccountMode, setOnAccountMode] = useState(() => initialData?.settlementMode === 'ON_ACCOUNT');
+  const [billNumbersText, setBillNumbersText] = useState(() => (initialData?.billIds || []).map((id) => companyBills.find((bill) => String(bill.id) === String(id))?.number || '').filter(Boolean).join(', '));
   const billsForVendor = React.useMemo(() => {
     const vendorId = String(formData.vendorId || '').trim();
     if (!vendorId) return [];
@@ -206,11 +228,23 @@ export const DebitNoteForm = ({
 
   const toggleOnAccount = (next) => {
     setOnAccountMode(next);
+    if (next && !billNumbersText && formData.originalBillId) {
+      const selected = companyBills.find((bill) => String(bill.id) === String(formData.originalBillId));
+      setBillNumbersText(String(selected?.number || ''));
+    }
     setFormData((prev) => ({
       ...prev,
       originalBillId: next ? '' : prev.originalBillId,
-      billIds: next ? prev.billIds || [] : [],
+      billIds: next ? (prev.billIds?.length ? prev.billIds : prev.originalBillId ? [String(prev.originalBillId)] : []) : [],
     }));
+  };
+
+  const typedBillNumbers = billNumbersText.split(/[,;\n]+/).map((number) => number.trim()).filter(Boolean);
+  const updateBillNumbers = (text) => {
+    setBillNumbersText(text);
+    const numbers = text.split(/[,;\n]+/).map((number) => number.trim().toLowerCase()).filter(Boolean);
+    const billIds = [...new Set(numbers.map((number) => billsForVendor.find((bill) => String(bill.number || '').trim().toLowerCase() === number)?.id).filter(Boolean).map(String))];
+    setFormData((prev) => ({ ...prev, billIds }));
   };
 
   const branchIdForNumbering =
@@ -232,6 +266,7 @@ export const DebitNoteForm = ({
   const { state: vendorState, gstin: vendorGstin } = getPartyGstProfile(vendor);
   const isIntra = isIntraStateSupply({ companyState, partyState: vendorState });
   const computed = computeGstForLines({ lines: formData.items, isIntra });
+  const selectedOriginalBill = companyBills.find((bill) => String(bill.id) === String(formData.originalBillId || ''));
 
   const onSelectOriginalBill = (billIdValue) => {
     const billId = parseInt(billIdValue);
@@ -243,7 +278,7 @@ export const DebitNoteForm = ({
         originalBillId: '',
         vendorId: '',
         warehouseId: String(defaultWarehouseId || '').trim(),
-        items: [{ itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0 }],
+        items: [{ itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0, dimensions: [] }],
       }));
       return;
     }
@@ -272,6 +307,7 @@ export const DebitNoteForm = ({
         gstRate: Number.isFinite(gstRate) ? gstRate : 0,
         hsnSac,
         amount: qty * (Number.isFinite(rate) ? rate : 0),
+        dimensions: [],
       };
     });
 
@@ -284,10 +320,11 @@ export const DebitNoteForm = ({
       originalBillId: billIdValue,
       vendorId: bill.vendorId ? String(bill.vendorId) : '',
       warehouseId: String(bill?.warehouseId || prev.warehouseId || defaultWarehouseId || '').trim(),
+      dimensions: [],
       items:
         copiedItems.length
           ? copiedItems
-          : [{ itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0 }],
+          : [{ itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0, dimensions: [] }],
     }));
   };
 
@@ -302,7 +339,7 @@ export const DebitNoteForm = ({
   const addItem = () => {
     setFormData((prev) => ({
       ...prev,
-      items: [...prev.items, { itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0 }],
+      items: [...prev.items, { itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0, dimensions: prev.dimensions || [] }],
     }));
   };
 
@@ -397,10 +434,12 @@ export const DebitNoteForm = ({
       notify.error('Please select the original bill');
       return;
     }
-    if (onAccountMode && !(formData.billIds || []).length) {
-      notify.error('Tick the bills this return covers.');
-      return;
+    if (onAccountMode) {
+      if (!typedBillNumbers.length) { notify.error('Enter the original bill number.'); return; }
+      const unmatched = typedBillNumbers.find((number) => !billsForVendor.some((bill) => String(bill.number || '').trim().toLowerCase() === number.toLowerCase()));
+      if (unmatched) { notify.error(`Bill "${unmatched}" was not found for this vendor.`); return; }
     }
+    const linkedBillIds = onAccountMode ? [...new Set(typedBillNumbers.map((number) => billsForVendor.find((bill) => String(bill.number || '').trim().toLowerCase() === number.toLowerCase())?.id).filter(Boolean).map(String))] : [];
 
     const originalWarehouseId = String(onAccountMode ? '' : originalBill?.warehouseId || '').trim();
     const selectedWarehouseId = String(formData.warehouseId || '').trim();
@@ -495,12 +534,15 @@ export const DebitNoteForm = ({
     // reach the books. The local copy mirrors it for the UI.
     let backendDocId = null;
     let serverNumber = '';
+    let postedDebitNote = null;
     if (hasApiSession()) {
       try {
         const saved = await createDocApi('debitNote', {
           number: debitNumber || undefined,
           warehouseId: String(formData.warehouseId || originalBill?.warehouseId || '').trim() || undefined,
           date: formData.date,
+          refNo: formData.refNo || null,
+          refDate: formData.refDate || null,
           againstDocId: originalBill?.backendDocId ? String(originalBill.backendDocId) : null,
           partyId: vendorObj?.backendPartyId ? String(vendorObj.backendPartyId) : null,
           partyName: getVendorDisplayName(vendorObj) || originalBill?.vendorName || '',
@@ -515,9 +557,11 @@ export const DebitNoteForm = ({
           total: computed.total,
           status: 'Open',
           items: computed.lines,
+          dimensions: formData.dimensions,
         });
         backendDocId = saved?.id || null;
         serverNumber = String(saved?.number || '');
+        postedDebitNote = saved;
       } catch (err) {
         notify.error(String(err?.message || 'Debit note not saved to the server.'));
         return;
@@ -530,13 +574,15 @@ export const DebitNoteForm = ({
       backendDocId,
       number: serverNumber || debitNumber,
       date: formData.date,
+      refNo: formData.refNo || '',
+      refDate: formData.refDate || '',
       warehouseId: String(formData.warehouseId || '').trim(),
       originalBillId: onAccountMode ? null : originalBill.id,
       originalBillNumber: onAccountMode ? '' : originalBill.number,
       // On account: the value waits on the vendor's ledger until it is knocked
       // off against their bills.
       settlementMode: onAccountMode ? 'ON_ACCOUNT' : 'DOCUMENT',
-      billIds: onAccountMode ? (formData.billIds || []).map(String) : [],
+      billIds: linkedBillIds,
       allocations: [],
       vendorId: formData.vendorId,
       vendorName: getVendorDisplayName(vendorObj) || originalBill?.vendorName || '',
@@ -544,7 +590,8 @@ export const DebitNoteForm = ({
       placeOfSupplyState: vendorState,
       taxType: isIntra ? 'CGST_SGST' : 'IGST',
       customFields: { ...(formData.customFields || {}) },
-      items: computed.lines,
+      items: postedDebitNote?.items || computed.lines,
+      dimensions: postedDebitNote?.dimensions || formData.dimensions,
       subtotal: computed.subtotal,
       cgstTotal: computed.cgstTotal,
       sgstTotal: computed.sgstTotal,
@@ -727,63 +774,15 @@ export const DebitNoteForm = ({
         </div>
 
           <div>
-          <div className="flex items-center justify-between mb-1">
-            <label className="ui-label">
-              {onAccountMode ? 'Bills this return covers' : 'Original Bill # *'}
-            </label>
-            <button
-              type="button"
-              onClick={() => toggleOnAccount(!onAccountMode)}
-              className="text-xs underline ui-muted hover:ui-fg"
-            >
-              {onAccountMode ? 'Against a single bill instead' : 'Goods from several bills?'}
-            </button>
-          </div>
+          {onAccountMode && <div className="flex items-center justify-between mb-1"><label className="ui-label" htmlFor="return-original-bill-numbers">Original Bill # *</label><button type="button" onClick={() => toggleOnAccount(false)} className="text-xs underline ui-muted hover:ui-fg">Against a single bill instead</button></div>}
 
           {onAccountMode ? (
-            <div className="space-y-2">
-              <div className="border rounded-lg max-h-40 overflow-y-auto p-2 space-y-1">
-                {billsForVendor.length === 0 ? (
-                  <div className="text-xs ui-muted px-1">
-                    Pick the vendor first — their bills will be listed here.
-                  </div>
-                ) : (
-                  billsForVendor.map((b) => (
-                    <label key={b.id} className="flex items-center gap-2 text-sm cursor-pointer">
-                      <input
-                        type="checkbox"
-                        className="ui-checkbox"
-                        checked={(formData.billIds || []).some((id) => String(id) === String(b.id))}
-                        onChange={(e) =>
-                          setFormData((prev) => {
-                            const set = new Set((prev.billIds || []).map(String));
-                            if (e.target.checked) set.add(String(b.id));
-                            else set.delete(String(b.id));
-                            return { ...prev, billIds: [...set] };
-                          })
-                        }
-                      />
-                      <span className="truncate">
-                        {b.number} · {b.date} · {formatMoney(Number(b.total || 0), currentCompany)}
-                      </span>
-                    </label>
-                  ))
-                )}
-              </div>
-              <div className="text-xs ui-muted">
-                The value goes to the vendor&apos;s ledger as unsettled, and you knock it off against their bills
-                later — from the Purchase Returns list.
-              </div>
-            </div>
+            <input id="return-original-bill-numbers" type="text" className="ui-input w-full" value={billNumbersText} onChange={(event) => updateBillNumbers(event.target.value)} placeholder="Type or paste bill numbers, separated by commas" autoComplete="off" required />
           ) : (
-            <select value={formData.originalBillId} onChange={(e) => onSelectOriginalBill(e.target.value)} className="ui-select w-full" required>
-              <option value="">Select Bill</option>
-              {companyBills.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.number}
-                </option>
-              ))}
-            </select>
+            <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
+              <div className="min-w-0"><div className="flex items-center justify-between gap-2 mb-1"><label className="ui-label">Original Bill # *</label><button type="button" onClick={() => toggleOnAccount(true)} className="text-xs underline ui-muted hover:ui-fg whitespace-nowrap">Goods from several bills?</button></div><PopupSelect label={null} ariaLabel="Original bill" value={String(formData.originalBillId || '')} onChange={onSelectOriginalBill} options={companyBills.map((bill) => ({ value: String(bill.id), label: String(bill.number || '') }))} placeholder="Type or paste bill number" title="Original bill" icon={null} showValueSubtext={false} alwaysSearch compactOptions /></div>
+              <div className="min-w-0"><label className="ui-label block mb-1" htmlFor="return-original-bill-date">Original Bill Date</label><div id="return-original-bill-date" className="ui-input ui-sunken flex items-center" aria-live="polite"><DocDate company={currentCompany} value={selectedOriginalBill?.date || ''} /></div></div>
+            </div>
           )}
         </div>
         </div>
@@ -857,6 +856,17 @@ export const DebitNoteForm = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="ui-label" htmlFor="return-ref-no">Ref No.</label>
+              <input id="return-ref-no" type="text" value={formData.refNo} onChange={(e) => setFormData((p) => ({ ...p, refNo: e.target.value }))} className="ui-input w-full" placeholder="Optional" />
+            </div>
+            <div>
+              <label className="ui-label" htmlFor="return-ref-date">Ref Date</label>
+              <input id="return-ref-date" type="date" value={formData.refDate} onChange={(e) => setFormData((p) => ({ ...p, refDate: e.target.value }))} className="ui-input w-full" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <DocumentCustomFields fields={customFields} values={formData.customFields} onChange={setCustomField} where="header" />
             <DocumentCustomFields fields={customFields} values={formData.customFields} onChange={setCustomField} where="reference" />
           </div>
@@ -864,8 +874,10 @@ export const DebitNoteForm = ({
       </div>
 
       <div>
-        <div className="mb-2">
-          <label className="ui-label">Line Items</label>
+        <div className="mb-2 flex items-center gap-3">
+          <h3 className="ui-t-sec shrink-0">Line Items</h3>
+          <span className="w-3 shrink-0" aria-hidden="true" />
+          {returnCentres?.settings?.enabled && returnCentres.settings.headerAllocation && <div className="flex items-center gap-2"><label className="ui-label" htmlFor="debit-note-centre">Cost Centre</label><div className="w-52"><CentrePicker id="debit-note-centre" centres={returnCentres.centres || []} value={(formData.dimensions || []).find((group) => group.kind === 'COST_CENTRE')?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setFormData((previous) => setDocumentCentre(previous, 'COST_CENTRE', id))} ariaLabel="Cost centre for all return lines" /></div></div>}
         </div>
 
         <div className="border rounded-lg overflow-hidden">
@@ -874,6 +886,7 @@ export const DebitNoteForm = ({
               <tr>
                 <th className="ui-th text-left w-[26%]">Item</th>
                 <th className="ui-th text-left w-[22%]">Description</th>
+                {returnCentres?.settings?.enabled && returnCentres.settings.lineAllocation && <th className="ui-th text-left w-[15%]">Cost Centre</th>}
                 <th className="ui-th ui-num w-[8%]">Qty</th>
                 <th className="ui-th text-left w-[7%]">Unit</th>
                 <th className="ui-th ui-num w-[12%]">Rate (₹)</th>
@@ -904,6 +917,7 @@ export const DebitNoteForm = ({
                       className="ui-input w-full min-w-0 px-2 py-1"
                     />
                   </td>
+                  {returnCentres?.settings?.enabled && returnCentres.settings.lineAllocation && <td className="px-2 py-1.5"><CentrePicker centres={returnCentres.centres || []} value={(item.dimensions || []).find((group) => group.kind === 'COST_CENTRE')?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setFormData((previous) => setDocumentLineCentre(previous, 'COST_CENTRE', idx, id))} ariaLabel={`Cost centre for return line ${idx + 1}`} placeholder="Use header" emptyLabel="Use header / rule" /></td>}
                   <td className="px-3 py-2">
                     <input type="number" value={item.quantity} onChange={(e) => updateItem(idx, 'quantity', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1 text-right" min="1" />
                   </td>

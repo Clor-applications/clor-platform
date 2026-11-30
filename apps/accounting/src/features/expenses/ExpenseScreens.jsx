@@ -1,5 +1,10 @@
+import { centreKindForLedger } from '../payments/centreForLedger';
+import DocumentActivityAction from '../../components/DocumentActivityAction';
+import { listDimensionOptions as listDimensions } from "../../api/dimensions";
+import DimensionLineAllocation from "../../components/DimensionLineAllocation";
+import CentrePicker from "../../components/pickers/CentrePicker";
 import { useListSearch } from '@ui/components/ListToolbar';
-import { lazy, useMemo, useRef, useState } from 'react';
+import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '@ui/components/list/exportMenu';
@@ -28,9 +33,9 @@ import VendorPicker from '../../components/pickers/VendorPicker';
 import DocNumberField from '@ui/components/DocNumberField';
 import BranchField from '@ui/components/BranchField';
 import LedgerField from '../../components/pickers/LedgerField';
-import { postJournalToLedger, reverseJournalOnLedger } from '@ui/utils/journalSync';
+import { postJournalToLedger } from '@ui/utils/journalSync';
 import DocHeaderStrip from '@ui/components/ui/DocHeaderStrip';
-import PopupSelect from '@ui/components/pickers/PopupSelect';
+import PopupSelect from '../../components/pickers/PopupSelect';
 import { normalizeId, ChartAccountForm } from '../../appShared';
 
 const ExpenseVoucher = lazy(() => import('./ExpenseVoucher'));
@@ -654,8 +659,10 @@ export const ExpensesList = ({ db, setDb, openModal, currentCompany, branches = 
             style={{ left, top }}
             onClick={(event) => event.stopPropagation()}
           >
+            <DocumentActivityAction document={expense} documentType="expense" currentCompany={currentCompany} />
             <button type="button" className="w-full px-3 py-2 text-left text-sm ui-hover-sunken" onClick={() => { setExpenseActionMenu(null); setEditingExpense(expense); setIsCreating(true); }}>Edit</button>
             <button type="button" className="w-full px-3 py-2 text-left text-sm ui-hover-sunken disabled:opacity-50" disabled={derived === 'Paid' || derived === 'Draft'} onClick={() => { setExpenseActionMenu(null); openRecordPayment(expense); }}>Record Payment</button>
+
             <button type="button" className="w-full px-3 py-2 text-left text-sm ui-hover-sunken" onClick={() => { setExpenseActionMenu(null); raiseExpenseCreditNote(expense); }}>Raise Credit Note</button>
             <button type="button" className="w-full px-3 py-2 text-left text-sm ui-hover-sunken text-[rgb(var(--neg))]" onClick={() => { setExpenseActionMenu(null); deleteExpense(expense); }}>Delete</button>
           </div>
@@ -683,6 +690,15 @@ export const expenseTdsBase = (lines = [], ledgers = []) => {
 };
 
 export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, initialData = null, screenTitle = '', onBack = null, branches = [] }) => {
+  const [expenseDimensions, setExpenseDimensions] = useState({});
+  useEffect(() => {
+    if (!hasDocsApiSession()) return;
+    let live = true;
+    Promise.all(['COST_CENTRE'].map(async (kind) => [kind, await listDimensions(kind)]))
+      .then((rows) => { if (live) setExpenseDimensions(Object.fromEntries(rows)); })
+      .catch((error) => notify.error(`Could not load centre settings: ${String(error?.message || error)}`));
+    return () => { live = false; };
+  }, [currentCompany.id]);
   const expenseErrors = useFieldErrors('expense');
   const activeBranchId = normalizeId(selectedBranchId() || '');
   const companyBranches = useMemo(() => (Array.isArray(branches) ? branches : []).filter((row) => !row?.companyId || Number(row.companyId) === Number(currentCompany.id)), [branches, currentCompany.id]);
@@ -723,7 +739,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
   })();
 
   const initialExpenseLines = (() => {
-    if (Array.isArray(initialData?.lines) && initialData.lines.length) return initialData.lines;
+    if (Array.isArray(initialData?.lines) && initialData.lines.length) return initialData.lines.map((line) => ({ ...line, dimensions: (line.dimensions || []).filter((group) => group.kind === 'COST_CENTRE') }));
     if (!Array.isArray(initialData?.items) || !initialData.items.length) return [emptyExpenseLine()];
     const accounts = (db.chartOfAccounts || []).filter((row) => row.companyId === currentCompany.id);
     return initialData.items.map((item) => {
@@ -735,6 +751,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
         description: detailParts.join(' — '),
         amount: item?.taxableAmount ?? item?.rate ?? '',
         gstRate: Number(item?.gstRate || 0),
+        dimensions: Array.isArray(item?.dimensions) ? item.dimensions.filter((group) => group.kind === 'COST_CENTRE') : [],
       };
     });
   })();
@@ -763,6 +780,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
     refDate: initialData?.refDate || '',
     tdsRate: initialData?.tdsRate ?? '',
     tdsLedgerId: initialData?.tdsLedgerId ?? '',
+    dimensions: Array.isArray(initialData?.dimensions) ? initialData.dimensions.filter((group) => group.kind === 'COST_CENTRE') : [],
     lines: initialExpenseLines,
   }));
 
@@ -814,6 +832,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
       const gstAmount = round2((amount * rate) / 100);
       return {
         ledgerId: l.ledgerId,
+        dimensions: Array.isArray(l.dimensions) ? l.dimensions : [],
         description: String(l.description || '').trim(),
         amount: round2(amount),
         gstRate: rate,
@@ -859,7 +878,18 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
 
   // Creating the ledger without leaving the voucher: the picker is limited to
   // expense groups, and the new ledger drops straight into the current line.
-  const addLine = () => setFormData((p) => ({ ...p, lines: [...p.lines, emptyExpenseLine()] }));
+  const addLine = () => setFormData((p) => ({ ...p, lines: [...p.lines, { ...emptyExpenseLine(), dimensions: p.dimensions || [] }] }));
+  const setExpenseHeaderCentre = (kind, id) => setFormData((previous) => {
+    const dimensions = (previous.dimensions || []).filter((group) => group.kind !== kind);
+    if (id) dimensions.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
+    return { ...previous, dimensions, lines: previous.lines.map((line) => {
+      const groups = (line.dimensions || []).filter((group) => group.kind !== kind);
+      const manual = (line.dimensions || []).find((group) => group.kind === kind && group.source === 'MANUAL');
+      if (manual) groups.push(manual);
+      else if (id) groups.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
+      return { ...line, dimensions: groups };
+    }) };
+  });
   const removeLine = (idx) =>
     setFormData((p) => ({ ...p, lines: p.lines.length > 1 ? p.lines.filter((_, i) => i !== idx) : p.lines }));
 
@@ -941,6 +971,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
           tdsLedgerId: formData.tdsLedgerId || null,
           tdsLedgerName: expenseTdsLedgers.find((ledger) => String(ledger.id) === String(formData.tdsLedgerId))?.name || null,
           status: 'Unpaid',
+          dimensions: formData.dimensions,
           items: usableLines.map((r) => ({
             description: `${ledgerName(r.ledgerId)}${r.description ? ` — ${r.description}` : ''}`,
             quantity: 1,
@@ -949,6 +980,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
             taxableAmount: r.amount,
             gstAmount: r.gstAmount,
             lineTotal: r.lineTotal,
+            dimensions: r.dimensions || [],
           })),
         };
         const saved = initialData?.backendDocId
@@ -979,6 +1011,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
       placeOfSupplyState: vendorState,
       taxType: isIntra ? 'CGST_SGST' : 'IGST',
       lines: usableLines.map((r) => ({ ...r, ledgerName: ledgerName(r.ledgerId) })),
+      dimensions: formData.dimensions,
       taxableTotal: computed.subtotal,
       subtotal: computed.subtotal,
       cgstTotal: computed.cgstTotal,
@@ -1070,7 +1103,6 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
     notify.success(initialData?.id ? 'Expense updated!' : 'Expense created!');
   };
 
-  const costCenters = (db.costCenters || []).filter((c) => c.companyId === currentCompany.id);
   const expenseTdsLedgers = tdsPayableLedgers(db, currentCompany.id);
 
   // The shared document contract: same keys on an expense voucher as on a
@@ -1101,12 +1133,8 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
       )}
 
       {/*
-        The head of the voucher in the bill's two columns, ruled off between
-        them: who was paid and what they billed on the left, the paperwork
-        that identifies this voucher on the right. Laid out as one grid rather
-        than a right-floated pair over a four-column row — that shape left an
-        empty column beside Due Date and a band of nothing beside the voucher
-        number, and the fields on the two halves lined up with nothing.
+        Branch and vendor stay together on the left. Voucher dates and the
+        vendor's invoice reference stay together on the right.
       */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-x-6 gap-y-4">
         <div className="lg:col-span-7 space-y-4">
@@ -1144,30 +1172,6 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
             ) : null}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="min-w-0">
-              <label className="ui-label" htmlFor="expense-ref-no">Vendor Inv No.</label>
-              <input
-                id="expense-ref-no"
-                type="text"
-                value={formData.refNo}
-                onChange={(e) => setFormData({ ...formData, refNo: e.target.value })}
-                className="ui-input w-full"
-                placeholder="Vendor's invoice number"
-              />
-            </div>
-
-            <div className="min-w-0">
-              <label className="ui-label" htmlFor="expense-ref-date">Vendor Inv Date</label>
-              <input
-                id="expense-ref-date"
-                type="date"
-                value={formData.refDate}
-                onChange={(e) => setFormData({ ...formData, refDate: e.target.value })}
-                className="ui-input w-full"
-              />
-            </div>
-          </div>
         </div>
 
         <div
@@ -1238,30 +1242,36 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
             </div>
           </div>
 
-          {costCenters.length ? (
           <div className="grid grid-cols-2 gap-2">
-              <div className="min-w-0">
-                <label className="ui-label" htmlFor="expense-cost-center">Cost Center</label>
-                <select
-                  id="expense-cost-center"
-                  value={formData.costCenterId || ''}
-                  onChange={(e) => setFormData({ ...formData, costCenterId: e.target.value ? Number(e.target.value) : '' })}
-                  className="ui-select w-full"
-                >
-                  <option value="">— none —</option>
-                  {costCenters.filter((c) => c.active !== false || String(c.id) === String(formData.costCenterId)).map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-              </div>
+            <div className="min-w-0">
+              <label className="ui-label" htmlFor="expense-ref-no">Vendor Inv No.</label>
+              <input
+                id="expense-ref-no"
+                type="text"
+                value={formData.refNo}
+                onChange={(e) => setFormData({ ...formData, refNo: e.target.value })}
+                className="ui-input w-full"
+                placeholder="Vendor's invoice number"
+              />
+            </div>
+            <div className="min-w-0">
+              <label className="ui-label" htmlFor="expense-ref-date">Vendor Inv Date</label>
+              <input
+                id="expense-ref-date"
+                type="date"
+                value={formData.refDate}
+                onChange={(e) => setFormData({ ...formData, refDate: e.target.value })}
+                className="ui-input w-full"
+              />
+            </div>
           </div>
-          ) : null}
+
         </div>
       </div>
 
       <div>
-        <div className="flex justify-between items-center mb-2">
-          <label className="ui-label">Expense Ledgers (Direct / Indirect Expenses)</label>
+        <div className="flex flex-wrap items-center gap-2 mb-2">
+          {expenseDimensions.COST_CENTRE?.settings?.enabled && expenseDimensions.COST_CENTRE.settings.headerAllocation && <div className="flex items-center gap-2"><label className="ui-label" htmlFor="expense-cost-centre">Cost Centre</label><div className="w-52"><CentrePicker id="expense-cost-centre" centres={expenseDimensions.COST_CENTRE.centres || []} value={(formData.dimensions || []).find((group) => group.kind === 'COST_CENTRE')?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setExpenseHeaderCentre('COST_CENTRE', id)} ariaLabel="Cost centre for all expense lines" placeholder="Use default / rule" emptyLabel="Use default / rule" /></div></div>}
           <FieldError error={expenseErrors.error('lines')} id={expenseErrors.errorId('lines')} />
         </div>
 
@@ -1276,12 +1286,13 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
           <table className="ui-table ui-grid-dense w-full table-fixed">
             <colgroup>
               <col style={{ width: '4%' }} />
-              <col style={{ width: '28%' }} />
-              <col style={{ width: '20%' }} />
-              <col style={{ width: '13%' }} />
-              {gstEnabled ? <col style={{ width: '8%' }} /> : null}
-              {gstEnabled ? <col style={{ width: '12%' }} /> : null}
-              <col style={{ width: '11%' }} />
+              <col style={{ width: expenseDimensions.COST_CENTRE?.settings?.lineAllocation ? '24%' : '28%' }} />
+              <col style={{ width: expenseDimensions.COST_CENTRE?.settings?.lineAllocation ? '16%' : '20%' }} />
+              {expenseDimensions.COST_CENTRE?.settings?.enabled && expenseDimensions.COST_CENTRE.settings.lineAllocation && <col style={{ width: '16%' }} />}
+              <col style={{ width: expenseDimensions.COST_CENTRE?.settings?.lineAllocation ? '11%' : '13%' }} />
+              {gstEnabled ? <col style={{ width: expenseDimensions.COST_CENTRE?.settings?.lineAllocation ? '7%' : '8%' }} /> : null}
+              {gstEnabled ? <col style={{ width: expenseDimensions.COST_CENTRE?.settings?.lineAllocation ? '10%' : '12%' }} /> : null}
+              <col style={{ width: expenseDimensions.COST_CENTRE?.settings?.lineAllocation ? '8%' : '11%' }} />
               <col style={{ width: '4%' }} />
             </colgroup>
             <thead className="ui-sunken border-b">
@@ -1289,6 +1300,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
                 <th className="ui-th w-10">#</th>
                 <th className="ui-th">Expense Ledger</th>
                 <th className="ui-th">Description</th>
+                {expenseDimensions.COST_CENTRE?.settings?.enabled && expenseDimensions.COST_CENTRE.settings.lineAllocation && <th className="ui-th">Cost Centre</th>}
                 <th className="ui-th">Amount</th>
                 {gstEnabled ? <th className="ui-th">GST %</th> : null}
                 {gstEnabled ? <th className="ui-th ui-num">GST Amount</th> : null}
@@ -1325,6 +1337,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
                         placeholder="Optional detail"
                       />
                     </td>
+                    {expenseDimensions.COST_CENTRE?.settings?.enabled && expenseDimensions.COST_CENTRE.settings.lineAllocation && <td className="px-2 py-1.5"><DimensionLineAllocation inline kind="COST_CENTRE" title="Cost Centre" setting={expenseDimensions.COST_CENTRE.settings} centres={expenseDimensions.COST_CENTRE.centres || []} group={(line.dimensions || []).find((group) => group.kind === 'COST_CENTRE')} amount={Number(line.amount || 0)} onChange={(next) => updateLine(idx, { dimensions: [...(line.dimensions || []).filter((group) => group.kind !== 'COST_CENTRE'), ...(next ? [next] : [])] })} /></td>}
                     <td className="px-3 py-2">
                       {/* A box the width of a figure, not of the column, and
                           with the spin buttons off: they take 20px out of the
@@ -1508,6 +1521,15 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
 
 export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose, initialData = null, branches = [] }) => {
   const formRef = useRef(null);
+  const [dimensionData, setDimensionData] = useState({});
+  useEffect(() => {
+    if (!hasDocsApiSession()) return;
+    let live = true;
+    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind)]))
+      .then((rows) => { if (live) setDimensionData(Object.fromEntries(rows)); })
+      .catch((error) => notify.error(`Could not load centre settings: ${String(error?.message || error)}`));
+    return () => { live = false; };
+  }, [currentCompany.id]);
   const accounts = db.chartOfAccounts.filter((a) => a.companyId === currentCompany.id);
 
   const accountOptions = useMemo(() => {
@@ -1550,15 +1572,17 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
             description: String(l?.description || ''),
             debit: Number(l?.debit || 0),
             credit: Number(l?.credit || 0),
+            side: Number(l?.credit || 0) > 0 ? 'Cr' : 'Dr',
+            dimensions: Array.isArray(l?.dimensions) ? l.dimensions : [],
           }))
         : [
-            { accountId: '', description: '', debit: 0, credit: 0 },
-            { accountId: '', description: '', debit: 0, credit: 0 },
+            { accountId: '', description: '', debit: 0, credit: 0, side: 'Dr', dimensions: [] },
+            { accountId: '', description: '', debit: 0, credit: 0, side: 'Cr', dimensions: [] },
           ],
   }));
 
   const addLine = () => {
-    setFormData((p) => ({ ...p, lines: [...p.lines, { accountId: '', description: '', debit: 0, credit: 0 }] }));
+    setFormData((p) => ({ ...p, lines: [...p.lines, { accountId: '', description: '', debit: 0, credit: 0, side: 'Dr', dimensions: [] }] }));
   };
 
   const removeLine = (index) => {
@@ -1570,15 +1594,19 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
       const nextLines = [...p.lines];
       const next = { ...nextLines[index], [field]: value };
 
-      if (field === 'debit') {
-        const debit = Number(value || 0);
-        next.debit = Number.isFinite(debit) ? debit : 0;
-        if (next.debit > 0) next.credit = 0;
+      if (field === 'accountId') {
+        const selected = accounts.find((account) => String(account.id) === String(value));
+        const kind = centreKindForLedger(selected, db);
+        next.dimensions = (next.dimensions || []).filter(group => group.kind === kind);
       }
-      if (field === 'credit') {
-        const credit = Number(value || 0);
-        next.credit = Number.isFinite(credit) ? credit : 0;
-        if (next.credit > 0) next.debit = 0;
+
+      if (field === 'side' || field === 'amount') {
+        const side = field === 'side' ? value : (next.side || 'Dr');
+        const rawAmount = field === 'amount' ? value : (Number(next.debit || 0) || Number(next.credit || 0));
+        const amount = Number(rawAmount || 0);
+        next.side = side;
+        next.debit = side === 'Dr' && Number.isFinite(amount) ? amount : 0;
+        next.credit = side === 'Cr' && Number.isFinite(amount) ? amount : 0;
       }
 
       nextLines[index] = next;
@@ -1701,6 +1729,7 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
         description: String(l.description || '').trim(),
         debit: round2(Number(l.debit || 0)),
         credit: round2(Number(l.credit || 0)),
+        dimensions: Array.isArray(l.dimensions) ? l.dimensions : [],
       }))
       .filter((l) => l.accountId && (l.debit > 0 || l.credit > 0));
 
@@ -1742,18 +1771,18 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
        */
       let editPatch = {};
       if (String(initialData?.backendEntryId || '').trim()) {
-        const { reversed } = await reverseJournalOnLedger(initialData);
-        if (!reversed) return;
         editPatch = await postJournalToLedger({
           chartRows: accounts,
-          entry: { date: formData.date, narration: formData.narration, lines: resolveLines, branchId: journalBranchId },
+          entry: { date: formData.date, narration: formData.narration, lines: resolveLines, branchId: journalBranchId, replacesEntryId: initialData.backendEntryId },
         });
+        if (editPatch.failed) return;
+        if (editPatch.pendingApprovalDocId) { onClose?.(); return; }
       }
 
       const updated = {
         ...initialData,
         ...editPatch,
-        number: jvNumber,
+        number: editPatch.number || jvNumber,
         branchId: journalBranchId,
         date: formData.date,
         narration: formData.narration,
@@ -1841,6 +1870,11 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
       chartRows: accounts,
       entry: { date: formData.date, narration: formData.narration, lines: resolveLines, branchId: journalBranchId },
     });
+    if (ledgerPatch.pendingApprovalDocId) {
+      setDb(previous => ({ ...previous, companies: bumpCompanyNextNumber({ db: previous, companyId: currentCompany.id, voucherKey: 'journalEntry', usedNumber: ledgerPatch.number, branchId: journalBranchId }) }));
+      onClose?.();
+      return;
+    }
 
     const newJv = {
       id: nextId,
@@ -2012,13 +2046,13 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
 
         <div className="border rounded-lg overflow-visible">
           <table className="ui-table w-full">
-            <colgroup><col style={{ width: '30%' }} /><col style={{ width: '34%' }} /><col style={{ width: '16%' }} /><col style={{ width: '16%' }} /><col style={{ width: '4%' }} /></colgroup>
+            <colgroup><col style={{ width: '31%' }} /><col style={{ width: '37%' }} /><col style={{ width: '11%' }} /><col style={{ width: '17%' }} /><col style={{ width: '4%' }} /></colgroup>
             <thead className="ui-sunken">
               <tr>
                 <th className="px-2 py-1.5 text-left text-xs font-medium">Ledger</th>
                 <th className="px-2 py-1.5 text-left text-xs font-medium">Description</th>
-                <th className="px-2 py-1.5 text-right text-xs font-medium">Debit</th>
-                <th className="px-2 py-1.5 text-right text-xs font-medium">Credit</th>
+                <th className="px-2 py-1.5 text-left text-xs font-medium">Dr / Cr</th>
+                <th className="px-2 py-1.5 text-right text-xs font-medium">Amount</th>
                 <th className="px-3 py-2"></th>
               </tr>
             </thead>
@@ -2029,6 +2063,7 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
                     <PopupSelect
                       label={null}
                       ariaLabel={`Ledger, line ${idx + 1}`}
+                      icon={null}
                       value={line.accountId}
                       onChange={(val) => updateLine(idx, 'accountId', String(val || '').trim())}
                       options={accountOptions}
@@ -2043,25 +2078,24 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
                   </td>
                   <td className="px-2 py-1">
                     <input type="text" value={line.description || ''} onChange={(e) => updateLine(idx, 'description', e.target.value)} className="ui-input w-full min-w-0" placeholder="Line description" maxLength={300} aria-label={`Description, line ${idx + 1}`} />
+                    {[centreKindForLedger(accounts.find((account) => String(account.id) === String(line.accountId)), db)].filter(Boolean).map((kind) => <DimensionLineAllocation key={kind} kind={kind} title={kind === 'COST_CENTRE' ? 'Cost' : 'Profit'} setting={dimensionData[kind]?.settings} centres={dimensionData[kind]?.centres || []} group={(line.dimensions || []).find((group) => group.kind === kind)} amount={Number(line.debit || 0) || Number(line.credit || 0)} onChange={(next) => setFormData((previous) => ({ ...previous, lines: previous.lines.map((row, i) => i === idx ? { ...row, dimensions: [...(row.dimensions || []).filter((group) => group.kind !== kind), ...(next ? [next] : [])] } : row) }))} />)}
+                  </td>
+                  <td className="px-2 py-1">
+                    <select className="ui-select w-full min-w-0" value={line.side || (Number(line.credit || 0) > 0 ? 'Cr' : 'Dr')} onChange={(e) => updateLine(idx, 'side', e.target.value)} aria-label={`Debit or credit, line ${idx + 1}`}>
+                      <option value="Dr">Dr</option>
+                      <option value="Cr">Cr</option>
+                    </select>
                   </td>
                   <td className="px-2 py-1 text-right">
                     <input
                       type="number"
-                      value={line.debit}
-                      onChange={(e) => updateLine(idx, 'debit', e.target.value)}
+                      value={Number(line.debit || 0) || Number(line.credit || 0) || ''}
+                      onChange={(e) => updateLine(idx, 'amount', e.target.value)}
                       className="ui-input w-full min-w-0 px-2 py-1 text-right"
                       min="0"
                       step="0.01"
-                    />
-                  </td>
-                  <td className="px-2 py-1 text-right">
-                    <input
-                      type="number"
-                      value={line.credit}
-                      onChange={(e) => updateLine(idx, 'credit', e.target.value)}
-                      className="ui-input w-full min-w-0 px-2 py-1 text-right"
-                      min="0"
-                      step="0.01"
+                      placeholder="0.00"
+                      aria-label={`Amount, line ${idx + 1}`}
                     />
                   </td>
                   <td className="px-3 py-2">

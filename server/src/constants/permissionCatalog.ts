@@ -140,6 +140,8 @@ export const PERMISSION_CATALOG: ModuleDef[] = [
       { key: 'GST Rates', label: 'GST Rates', actions: MASTER },
       { key: 'Units of Measure', label: 'Units of Measure', actions: MASTER },
       { key: 'Salesmen', label: 'Salesmen', actions: MASTER },
+      { key: 'Cost Centers', label: 'Cost & profit centres', actions: MASTER },
+      { key: 'Centre Rules', label: 'Centre allocation rules', actions: [A.VIEW, A.CREATE, A.EDIT] },
       {
         key: 'Masters',
         label: 'Units, categories, price lists & groups',
@@ -160,6 +162,7 @@ export const PERMISSION_CATALOG: ModuleDef[] = [
     resources: [
       { key: 'Trial Balance', label: 'Trial Balance', actions: REPORT },
       { key: 'Profit & Loss', label: 'Profit & Loss', actions: REPORT },
+      { key: 'Centre Analysis', label: 'Cost centre reports', actions: REPORT },
       { key: 'Balance Sheet', label: 'Balance Sheet', actions: REPORT },
       { key: 'Cash Flow', label: 'Cash Flow', actions: REPORT },
       { key: 'Sales Reports', label: 'Sales Reports', actions: REPORT },
@@ -188,6 +191,7 @@ export const PERMISSION_CATALOG: ModuleDef[] = [
       { key: 'Tax Settings', label: 'Tax Settings', actions: SETTING },
       { key: 'Document Numbering', label: 'Document Numbering', actions: SETTING },
       { key: 'Document Templates', label: 'Document Templates', actions: SETTING },
+      { key: 'Centre Settings', label: 'Cost & profit centre settings', actions: SETTING },
       {
         key: 'Company data',
         label: 'Company Data Export',

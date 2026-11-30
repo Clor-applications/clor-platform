@@ -22,6 +22,8 @@ import { EntityMark, PageHeader } from '@ui/components/ui/Primitives';
 import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
 import { formatMoney } from '@ui/utils/money';
 import ProfitLossReport from './ProfitLossReport';
+import CostCentreReports from '../accounting/CostCentreReports';
+import DimensionReport from '../accounting/DimensionReport';
 import BalanceSheetReport from './BalanceSheetReport';
 import TrialBalanceReport from './TrialBalanceReport';
 import CashFlowReport from './CashFlowReport';
@@ -112,6 +114,11 @@ const BUCKETS = {
 
 const NAV_GROUPS = [
   { title: 'Business Reports', keys: ['sales', 'purchases', 'inventory', 'expenses', 'receipts', 'payments', 'ledgers', 'outstanding'] },
+  { title: 'Cost Centre Reports', direct: [
+    { ...report('Cost Centre Analysis', 'dimensionReport'), feature: 'costCenters' },
+    { ...report('Cost Centre Summary', 'centreSummary'), feature: 'costCenters' },
+    { ...report('Cost Centre-wise P&L', 'centrePnl'), feature: 'costCenters' },
+  ] },
   {
     title: 'Financial Statements',
     direct: [
@@ -131,6 +138,7 @@ const BUCKET_PERMISSIONS = {
 
 export const reportViewPermission = (item) => {
   const name = String(item?.name || '');
+  if (name.startsWith('Cost Centre')) return 'REPORTS::Centre Analysis::VIEW';
   const direct = { 'Profit & Loss': 'Profit & Loss', 'Balance Sheet': 'Balance Sheet', 'Trial Balance': 'Trial Balance', 'Cash Flow Statement': 'Cash Flow', 'GSTR-1': 'GSTR-1', 'GSTR-3B': 'GSTR-3B' };
   const resource = direct[name] || (item?.bucketKey === 'gst' ? 'GST Reports' : BUCKET_PERMISSIONS[item?.bucketKey]);
   return resource ? `REPORTS::${resource}::VIEW` : null;
@@ -1275,7 +1283,9 @@ const ReportsWorkspace = ({ db, currentCompany, isEnabled = () => true, canView 
   if (selectedReport) {
     if (!canView(reportViewPermission(selectedReport))) return <div className="p-5 text-sm ui-muted">You do not have access to this report.</div>;
     const reportBucket = BUCKETS[selectedReport.bucketKey] || { title: selectedReport.category || 'Report', source: selectedReport.source || bucket?.source };
-    if (selectedReport.name === 'Profit & Loss') return <ProfitLossReport db={reportDb} currentCompany={currentCompany} onBack={() => setSelectedReport(null)} onLoadSamples={onLoadSamples} />;
+    if (selectedReport.name === 'Cost Centre Analysis') return <DimensionReport currentCompany={currentCompany} canExport={canView('REPORTS::Centre Analysis::EXPORT')} />;
+    if (selectedReport.name === 'Cost Centre Summary' || selectedReport.name === 'Cost Centre-wise P&L') return <CostCentreReports mode={selectedReport.name === 'Cost Centre Summary' ? 'summary' : 'pnl'} db={reportDb} currentCompany={currentCompany} canExport={canView('REPORTS::Centre Analysis::EXPORT')} />;
+    if (selectedReport.name === 'Profit & Loss') return <ProfitLossReport db={reportDb} currentCompany={currentCompany} branches={reportDb.branches || []} onBack={() => setSelectedReport(null)} onLoadSamples={onLoadSamples} />;
     if (selectedReport.name === 'Balance Sheet') return <BalanceSheetReport db={reportDb} currentCompany={currentCompany} onBack={() => setSelectedReport(null)} />;
     if (selectedReport.name === 'Trial Balance') return <TrialBalanceReport db={reportDb} currentCompany={currentCompany} onBack={() => setSelectedReport(null)} />;
     if (selectedReport.name === 'Cash Flow Statement') return <CashFlowReport db={reportDb} currentCompany={currentCompany} onBack={() => setSelectedReport(null)} />;

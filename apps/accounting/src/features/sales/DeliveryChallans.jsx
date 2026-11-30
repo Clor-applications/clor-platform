@@ -1,4 +1,7 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { listDimensionOptions as listDimensions } from '../../api/dimensions';
+import DimensionLineAllocation from '../../components/DimensionLineAllocation';
+import CentrePicker from '../../components/pickers/CentrePicker';
 import { Download, FileText, Package, Plus, Printer, Receipt, Trash2, Truck, Wrench } from 'lucide-react';
 import { EmptyState, StatusPill, TableTotals } from '@ui/components/ui/Primitives';
 import DocumentListShell from '@ui/components/list/DocumentListShell';
@@ -108,6 +111,17 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
   ];
 
   const [open, setOpen] = useState(false);
+  const [profitData, setProfitData] = useState(null);
+  const profitCentres = profitData?.companyId === companyId ? profitData.centres : [];
+  const profitSetting = profitData?.companyId === companyId ? profitData.settings : null;
+  useEffect(() => {
+    let live = true;
+    listDimensions('PROFIT_CENTRE').then((result) => {
+      if (!live) return;
+      setProfitData({ companyId, centres: result.centres || [], settings: result.settings || null });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [companyId]);
   const [previewChallan, setPreviewChallan] = useState(null);
   const emptyLine = { itemId: '', description: '', quantity: 1, rate: 0, unit: '' };
   const [form, setForm] = useState({
@@ -116,6 +130,7 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
     purpose: 'Job Work',
     vehicleNo: '',
     notes: '',
+    dimensions: [],
     customFields: {},
     items: [emptyLine],
   });
@@ -211,6 +226,7 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
       purpose: form.purpose,
       vehicleNo: form.vehicleNo.trim(),
       notes: form.notes.trim(),
+      dimensions: form.dimensions || [],
       customFields: { ...(form.customFields || {}) },
       items: lines,
       value: lines.reduce((s, l) => s + l.quantity * l.rate, 0),
@@ -244,17 +260,22 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
         status: 'Open',
         notes: challan.notes || undefined,
         items: challan.items,
+        dimensions: challan.dimensions,
         vehicleNo: challan.vehicleNo || undefined,
       });
       const doc = created?.doc || created?.document;
       if (doc?.id) serverPatch = { backendDocId: String(doc.id), number: doc.number || challan.number };
     } catch (e) {
+      if (challan.dimensions.length || challan.items.some((line) => line.dimensions?.length)) {
+        notify.error(`Challan was not saved: ${String(e?.message || e)}`);
+        return;
+      }
       notify.error(`Saved on this device only — the server refused it: ${String(e?.message || e)}`);
     }
 
     setDb((prev) => ({ ...prev, deliveryChallans: [...(prev.deliveryChallans || []), { ...challan, ...serverPatch }] }));
     setOpen(false);
-    setForm({ date: new Date().toISOString().slice(0, 10), customerId: '', purpose: 'Job Work', vehicleNo: '', notes: '', customFields: {}, items: [emptyLine] });
+    setForm({ date: new Date().toISOString().slice(0, 10), customerId: '', purpose: 'Job Work', vehicleNo: '', notes: '', dimensions: [], customFields: {}, items: [emptyLine] });
     notify.success(`Delivery challan ${challan.number} created.`);
   };
 
@@ -359,6 +380,9 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
                 <label className="ui-label">Customer</label>
                 <CustomerPicker db={db} setDb={setDb} currentCompany={currentCompany} value={form.customerId} onChange={(id) => setForm((p) => ({ ...p, customerId: id }))} label={null} />
               </div>
+              {profitSetting?.enabled && profitSetting.headerAllocation && <div><label className="ui-label block mb-1">Profit Centre</label>
+                <CentrePicker centres={profitCentres} value={form.dimensions?.[0]?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setForm((previous) => ({ ...previous, dimensions: id ? [{ kind: 'PROFIT_CENTRE', mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' }] : [] }))} ariaLabel="Delivery challan profit centre" placeholder="Use default / rule" emptyLabel="Use default / rule" />
+              </div>}
               <div>
                 <label className="ui-label" htmlFor="dc-purpose">Purpose</label>
                 <select id="dc-purpose" value={form.purpose} onChange={(e) => setForm((p) => ({ ...p, purpose: e.target.value }))} className="ui-select w-full">
@@ -439,6 +463,7 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
                       </td>
                       <td className="px-3 py-2">
                         <input type="text" value={l.description || ''} onChange={(e) => updateLine(idx, 'description', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1" />
+                        <DimensionLineAllocation kind="PROFIT_CENTRE" title="Profit" setting={profitSetting} centres={profitCentres} group={(l.dimensions || []).find((group) => group.kind === 'PROFIT_CENTRE')} amount={(Number(l.quantity) || 0) * (Number(l.rate) || 0)} onChange={(next) => setForm((previous) => ({ ...previous, items: previous.items.map((row, i) => i === idx ? { ...row, dimensions: next ? [next] : [] } : row) }))} />
                       </td>
                       <td className="px-3 py-2">
                         <input type="number" min="1" value={l.quantity} onChange={(e) => updateLine(idx, 'quantity', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1 text-right" />

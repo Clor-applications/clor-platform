@@ -11,6 +11,7 @@ import { isFeatureEnabled } from '../services/features.js';
 import { ensureDefaultSeries, allocateNumber } from '../services/numbering.js';
 import { refuseUnknownLineItems } from '../services/lineItems.js';
 import { sentOnly } from '../utils/sentOnly.js';
+import { resolveDimensionAllocations } from '../services/dimensionAllocation.js';
 
 /**
  * Quote-stage documents: estimates and purchase orders.
@@ -121,6 +122,32 @@ const spreadExtras = (row: any) => {
   }
 };
 
+export async function validateDraftDimensions(raw: any, items: any[], scope: { accountId: string; orgId: string; branchId: string }): Promise<string | null> {
+  const header = raw?.dimensions;
+  const groups = [...(Array.isArray(header) ? header.map((group) => ({ group, amount: 100, location: 'header' })) : []),
+    ...items.flatMap((item, index) => Array.isArray(item?.dimensions) ? item.dimensions.map((group: any) => ({ group, amount: Number(item.taxableAmount ?? item.amount ?? Number(item.quantity || 0) * Number(item.rate || 0)), location: `line ${index + 1}` })) : [])];
+  if (!groups.length) return null;
+  const seen = new Set<string>();
+  const settings = await prisma.dimensionSetting.findMany({ where: { accountId: scope.accountId, orgId: scope.orgId, enabled: true } });
+  for (const { group, amount, location } of groups) {
+    if (!['COST_CENTRE', 'PROFIT_CENTRE'].includes(group?.kind)) return `Invalid centre type on ${location}`;
+    const key = `${location}:${group.kind}`;
+    if (seen.has(key)) return `Choose ${group.kind} only once on ${location}`;
+    seen.add(key);
+    const setting = settings.find((row) => row.kind === group.kind);
+    if (!setting) return `${group.kind} is not enabled for this company`;
+    if (location === 'header' && !setting.headerAllocation) return 'Header allocation is not enabled';
+    if (location !== 'header' && !setting.lineAllocation && group.source !== 'HEADER') return 'Line allocation is not enabled';
+    if (!setting.multipleAllocations && group.allocations?.length > 1) return 'Multiple allocations are not enabled';
+    let resolved;
+    try { resolved = resolveDimensionAllocations(amount, group.mode, group.allocations); }
+    catch (error: any) { return String(error?.message || error); }
+    const centres = await prisma.accountingDimension.findMany({ where: { id: { in: resolved.map((row) => row.dimensionId) }, accountId: scope.accountId, orgId: scope.orgId, kind: group.kind, isActive: true } });
+    if (centres.length !== resolved.length || centres.some((centre) => centre.branchId && centre.branchId !== scope.branchId)) return `Choose active centres in this company and branch for ${location}`;
+  }
+  return null;
+}
+
 const normalize = (row: any) => ({
   ...row,
   ...spreadExtras(row),
@@ -186,6 +213,8 @@ function register(kind: QuoteKind) {
       const warehouseRefused = await warehouseRefusal(req, body.warehouseId);
       if (warehouseRefused) return res.status(warehouseRefused.status).json(warehouseRefused.body);
       if (await refuseUnknownLineItems(res, req.tenant!.accountId, req.tenant!.orgId, body.items)) return;
+      const dimensionError = await validateDraftDimensions(req.body, body.items, { accountId, orgId, branchId });
+      if (dimensionError) return res.status(400).json({ error: dimensionError });
 
       await ensureDefaultSeries({ accountId, orgId, branchId, docType: kind, userId });
 
@@ -246,6 +275,9 @@ function register(kind: QuoteKind) {
       if (!doc) return res.status(404).json({ error: `${cfg.resource} not found` });
       const body = sentOnly(bodySchema.partial().parse(req.body), req.body);
       if (body.items !== undefined && (await refuseUnknownLineItems(res, req.tenant!.accountId, req.tenant!.orgId, body.items))) return;
+      const dimensionError = req.body.items !== undefined || req.body.dimensions !== undefined
+        ? await validateDraftDimensions(req.body, body.items ?? [], { accountId, orgId, branchId: doc.branchId }) : null;
+      if (dimensionError) return res.status(400).json({ error: dimensionError });
 
       const updated = await table().update({
         where: { id: doc.id },
@@ -272,7 +304,7 @@ function register(kind: QuoteKind) {
                   : {}),
               }
             : {}),
-          extrasJson: extrasOf(req.body),
+          extrasJson: extrasOf({ ...spreadExtras(doc), ...req.body }),
         },
       });
       res.json({ document: normalize(updated) });

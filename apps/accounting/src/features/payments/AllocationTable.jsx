@@ -1,7 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ListTree, Plus, ReceiptText, Trash2 } from 'lucide-react';
 
 import LedgerField from '../../components/pickers/LedgerField';
+import DimensionLineAllocation from '../../components/DimensionLineAllocation';
+import { listDimensionOptions as listDimensions } from '../../api/dimensions';
+import { hasApiSession } from '@ui/api/purchaseDocs';
+import { centreKindForLedger } from './centreForLedger';
 import { allocationSummary, emptyAllocationRow } from './allocationLines';
 
 /**
@@ -45,6 +49,17 @@ export const AllocationTable = ({
   showHeading = true,
   showSummary = true,
 }) => {
+  const [centreData, setCentreData] = useState({});
+  useEffect(() => {
+    if (!hasApiSession() || !currentCompany?.id) return;
+    let live = true;
+    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind)]))
+      .then((results) => { if (live) setCentreData(Object.fromEntries(results)); })
+      .catch(() => { if (live) setCentreData({}); });
+    return () => { live = false; };
+  }, [currentCompany?.id]);
+  const ledgerById = useMemo(() => new Map((ledgerOptions || []).map((ledger) => [String(ledger.id), ledger])), [ledgerOptions]);
+  const kindForRow = (row) => centreKindForLedger(ledgerById.get(String(row.ledgerId || '')), db);
   const meta = (i) => (typeof rowMeta === 'function' ? rowMeta(i) || {} : {});
   const summary = allocationSummary({ rows, documentTotal, amount });
   const set = (i, patch) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -100,13 +115,14 @@ export const AllocationTable = ({
                 from the row it belonged to. Fixed widths, and the bills get a
                 column of their own rather than sharing the amount's cell.
               */}
-              <th className="ui-th" style={{ width: '55%' }}>
+              <th className="ui-th" style={{ width: '36%' }}>
                 Ledger <span className="text-[rgb(var(--neg))]">*</span>
               </th>
+              <th className="ui-th" style={{ width: '21%' }}>Cost / Profit Centre</th>
               <th className="ui-th ui-num" style={{ width: '14%' }}>
                 Amount <span className="text-[rgb(var(--neg))]">*</span>
               </th>
-              <th className="ui-th" style={{ width: '22%' }}>Bills</th>
+              <th className="ui-th" style={{ width: '20%' }}>Bills</th>
               <th className="ui-th px-1 text-center" style={{ width: '4%' }} aria-label="Delete"></th>
             </tr>
           </thead>
@@ -132,13 +148,19 @@ export const AllocationTable = ({
                     currentCompany={currentCompany}
                     options={ledgerOptions}
                     value={row.ledgerId || ''}
-                    onChange={(id) => set(i, { ledgerId: id })}
+                    onChange={(id) => set(i, { ledgerId: id, dimensions: [] })}
                     ariaLabel={`Account, allocation row ${i + 1}`}
                     disabled={disabled}
                     canCreate={Boolean(setDb && currentCompany)}
                   />
                   </div></div>
                 </td>
+                <td className="px-2 py-2"><div className="ui-row-slot"><div>{(() => {
+                  const kind = kindForRow(row);
+                  const data = kind && centreData[kind];
+                  if (!data?.settings?.enabled || !data.settings.lineAllocation) return <input className="ui-input ui-sunken w-full text-xs" disabled value="" placeholder={!row.ledgerId ? 'Select ledger first' : kind ? 'Centres disabled' : 'Not applicable'} aria-label={`Cost or profit centre, allocation row ${i + 1}`} />;
+                  return <DimensionLineAllocation inline kind={kind} title="Centre" setting={data.settings} centres={data.centres || []} group={(row.dimensions || []).find((group) => group.kind === kind)} amount={Number(row.amount || 0)} onChange={(next) => set(i, { dimensions: next ? [next] : [] })} />;
+                })()}</div></div></td>
                 <td className="px-3 py-2">
                   <div className="ui-row-slot"><div>
                   <input

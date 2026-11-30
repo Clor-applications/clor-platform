@@ -930,6 +930,19 @@ model LedgerAccount {
   @@index([accountId, orgId, controlKind])
 }
 
+model PendingApprovalDoc {
+  id String @id @default(cuid())
+  accountId String
+  orgId String
+  branchId String
+  docType String
+  dataJson String
+  status String @default("PENDING")
+  createdByUserId String
+  createdAt DateTime @default(now())
+  @@index([accountId, orgId, branchId, docType])
+}
+
 model JournalEntry {
   id           String @id @default(cuid())
   accountId    String
@@ -978,7 +991,113 @@ model JournalEntry {
   @@index([accountId, orgId, status])
 }
 
+model AccountingDimension {
+  id                String @id @default(cuid())
+  accountId         String
+  orgId             String
+  kind              String // COST_CENTRE | PROFIT_CENTRE
+  name              String
+  description       String?
+  parentId          String?
+  branchId          String?
+  branchIdsJson     String? // Null: all branches; JSON array: selected branches
+  groupId           String?
+  sharedKey         String? // Links cost and profit records created as Both
+  responsibleUserId String?
+  isActive          Boolean @default(true)
+  createdByUserId   String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  parent      AccountingDimension? @relation("DimensionTree", fields: [parentId], references: [id])
+  children    AccountingDimension[] @relation("DimensionTree")
+  group       CentreGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  allocations JournalLineAllocation[]
+
+  @@unique([orgId, kind, name])
+  @@index([accountId, orgId, kind, isActive])
+  @@index([orgId, parentId])
+  @@index([orgId, sharedKey])
+}
+
+model CentreGroup {
+  id        String @id @default(cuid())
+  accountId String
+  orgId     String
+  name      String
+  description String?
+  parentGroupId String?
+  createdAt DateTime @default(now())
+  parent    CentreGroup? @relation("CentreGroupTree", fields: [parentGroupId], references: [id], onDelete: SetNull)
+  children  CentreGroup[] @relation("CentreGroupTree")
+  centres   AccountingDimension[]
+
+  @@unique([orgId, name])
+  @@index([accountId, orgId])
+  @@index([orgId, parentGroupId])
+}
+
+model DimensionSetting {
+  id                   String @id @default(cuid())
+  accountId            String
+  orgId                String
+  kind                 String // COST_CENTRE | PROFIT_CENTRE
+  enabled              Boolean @default(false)
+  mandatory            Boolean @default(false)
+  headerAllocation     Boolean @default(true)
+  lineAllocation       Boolean @default(true)
+  multipleAllocations  Boolean @default(false)
+  automaticRules       Boolean @default(false)
+  defaultDimensionId   String?
+  updatedAt            DateTime @updatedAt
+
+  @@unique([orgId, kind])
+  @@index([accountId, orgId])
+}
+
+model DimensionRule {
+  id              String @id @default(cuid())
+  accountId       String
+  orgId           String
+  kind            String // COST_CENTRE | PROFIT_CENTRE
+  name            String
+  priority        Int @default(100)
+  effectiveFrom   String?
+  effectiveTo     String?
+  criteriaJson    String @default("{}")
+  allocationJson  String @default("[]")
+  isActive        Boolean @default(true)
+  createdByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([orgId, kind, name])
+  @@index([accountId, orgId, kind, isActive, priority])
+}
+
+// A posted journal line can be split independently across cost and profit
+// dimensions. Absence of a row is reported as Unallocated, never guessed.
+model JournalLineAllocation {
+  id                String @id @default(cuid())
+  accountId         String
+  orgId             String
+  journalLineId     String
+  dimensionId       String
+  amount            Decimal
+  source            String // MANUAL | HEADER | RULE | INHERITED | REVERSAL
+  sourceLineKey     String?
+  createdAt         DateTime @default(now())
+
+  journalLine JournalLine @relation(fields: [journalLineId], references: [id], onDelete: Cascade)
+  dimension   AccountingDimension @relation(fields: [dimensionId], references: [id])
+
+  @@unique([journalLineId, dimensionId])
+  @@index([accountId, orgId, dimensionId])
+  @@index([journalLineId])
+}
+
+
 model JournalLine {
+  dimensionAllocations JournalLineAllocation[]
   id        String @id @default(cuid())
   accountId String
   orgId     String

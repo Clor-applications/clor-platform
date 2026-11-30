@@ -35,6 +35,7 @@ import { purchaseDocsRouter } from './routes/purchaseDocs.js';
 import { quoteDocsRouter } from './routes/quoteDocs.js';
 import { orgMastersRouter } from './routes/orgMasters.js';
 import { auditRouter } from './routes/audit.js';
+import { dimensionsRouter } from './routes/dimensions.js';
 import { posTenderAccountsRouter } from './routes/posTenderAccounts.js';
 import { payrollComponentsRouter } from './routes/payrollComponents.js';
 import { payrollPayGroupsRouter } from './routes/payrollPayGroups.js';
@@ -522,6 +523,7 @@ export function buildApp() {
   app.use('/api', transfersRouter);
   app.use('/api', orgMastersRouter);
   app.use('/api', auditRouter);
+  app.use('/api', dimensionsRouter);
   app.use('/api', posTenderAccountsRouter);
   app.use('/api', payrollComponentsRouter);
   app.use('/api', payrollPayGroupsRouter);

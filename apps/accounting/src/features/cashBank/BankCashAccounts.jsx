@@ -9,6 +9,8 @@ import Popover from '@ui/components/ui/Popover';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '@ui/components/list/exportMenu';
 import { buildLedgerStatement } from '../../data/db';
 import { formatMoney } from '@ui/utils/money';
+import usePaymentModes from '../payments/usePaymentModes';
+import { cashBankIndex } from './transactions';
 
 /**
  * Where the money is.
@@ -122,7 +124,17 @@ export default function BankCashAccounts({
     }));
   };
 
-  const accounts = useMemo(() => cashBankAccounts(db, currentCompany?.id), [db, currentCompany?.id]);
+  const { modes } = usePaymentModes(db, currentCompany?.id);
+  const accounts = useMemo(() => {
+    const local = cashBankIndex(db, currentCompany?.id).accounts;
+    const balances = cashBankAccounts(db, currentCompany?.id);
+    const active = modes.map((mode) => {
+      const ledger = local.find((row) => [row.id, row.serverLedgerAccountId, row.backendLedgerId].some((id) => String(id || '') === String(mode.id))) || local.find((row) => String(row.id) === String(mode.localId));
+      const details = balances.find((row) => String(row.id) === String(ledger?.id));
+      return { ...details, id: ledger?.id || mode.id, name: mode.name, type: mode.controlKind === 'CASH' ? 'Cash' : details?.type || 'Bank', bankName: details?.bankName || '', accountNumber: details?.accountNumber || '', branch: details?.branch || '', balance: details?.balance ?? null, isActive: true };
+    });
+    return [...active, ...balances.filter((row) => !row.isActive && !active.some((item) => String(item.id) === String(row.id)))];
+  }, [db, currentCompany?.id, modes]);
 
   const summary = useMemo(() => {
     const live = accounts.filter((a) => a.isActive);
@@ -338,7 +350,7 @@ export default function BankCashAccounts({
                       cheque book, so it is set in the same face as the money. */}
                   <td className="ui-mono">{a.accountNumber || '—'}</td>
                   <td>{a.branch || '—'}</td>
-                  <td className="ui-money">{formatMoney(a.balance, currentCompany)}</td>
+                  <td className="ui-money">{a.balance === null ? '—' : formatMoney(a.balance, currentCompany)}</td>
                   <td>
                     <StatusPill status={a.isActive ? 'Active' : 'Inactive'} />
                   </td>

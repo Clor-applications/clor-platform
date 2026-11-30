@@ -25,7 +25,7 @@ export { round2 };
 /** Paise, so equality is an integer comparison and never a float one. */
 export const paise = toPaise;
 
-export const emptyAllocationRow = () => ({ ledgerId: '', amount: '', description: '' });
+export const emptyAllocationRow = () => ({ ledgerId: '', amount: '', description: '', dimensions: [] });
 
 /** Rows the user actually filled in: a ledger and a non-zero amount. */
 export const usableRows = (rows) =>
@@ -109,6 +109,7 @@ export const allocationJournalLines = ({ rows, direction, bankLedgerId, amount, 
     debit: out ? round2(r.amount) : 0,
     credit: out ? 0 : round2(r.amount),
     description: String(r.description || '').trim() || undefined,
+    ...(Array.isArray(r.dimensions) && r.dimensions.length ? { dimensions: r.dimensions } : {}),
   }));
   if (!lines.length) return [];
   return [
