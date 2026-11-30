@@ -37,7 +37,7 @@ export function PartsRing({ parts, total, middle, middleWords, label, formatValu
   const active = shown.some((part) => part.key === lit) ? lit : null;
   const imageLabel = [label, shown.map((part) => `${formatValue(part.value)} ${part.label.toLowerCase()}`).join(', ')].filter(Boolean).join(': ');
   return (
-    <div className="ui-ring" role="group" aria-label={label} onPointerLeave={() => setLit(null)}>
+    <div className="ui-ring" role="group" aria-label={label} data-show-shares={showShares || undefined} onPointerLeave={() => setLit(null)}>
       <div className="ui-ring-plot">
         <svg viewBox="0 0 120 120" className="ui-ring-svg" role="img" aria-label={imageLabel}>
           <circle cx="60" cy="60" r={R} className="ui-ring-track" />
