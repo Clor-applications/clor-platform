@@ -27,6 +27,7 @@ describe('Help and support', () => {
     api.listTickets.mockResolvedValue({ wholeAccount: true, tickets: [T(), T({ id: 't2', code: 'T-1002', status: 'OPEN', subject: 'Export fails' })] });
     render(<Support />);
     const list = within(await screen.findByRole('table', { name: 'Tickets' }));
+    expect(screen.getByRole('link', { name: 'Service status' })).toHaveAttribute('href', 'https://clor.in/status');
     expect(list.getByText('Waiting for you')).toBeInTheDocument();
     expect(list.getByText('With CLOR')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('CLOR replied to one ticket');
@@ -83,6 +84,23 @@ describe('Help and support', () => {
     api.listTickets.mockRejectedValueOnce(new Error('down')).mockResolvedValue({ wholeAccount: false, tickets: [] });
     render(<Support />);
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No tickets yet.')).toBeInTheDocument();
+  });
+
+  it('keeps the last tickets visible and offers a retry if returning from a conversation fails to refresh', async () => {
+    api.listTickets.mockResolvedValueOnce({ tickets: [T()] })
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValueOnce({ tickets: [] });
+    api.getTicket.mockResolvedValue({ ...T(), messages: [] });
+    render(<Support />);
+    fireEvent.click(await screen.findByRole('button', { name: /Open T-1001/ }));
+    await screen.findByRole('heading', { name: T().subject });
+    fireEvent.click(screen.getByRole('button', { name: 'Back to tickets' }));
+
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Showing the last loaded tickets.');
+    expect(screen.getByRole('button', { name: /Open T-1001/ })).toBeVisible();
+    fireEvent.click(retry);
     expect(await screen.findByText('No tickets yet.')).toBeInTheDocument();
   });
 

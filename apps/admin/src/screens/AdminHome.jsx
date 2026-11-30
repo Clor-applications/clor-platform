@@ -317,17 +317,18 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
     });
   const noGstin = isAdmin && overview ? (overview.companies || []).filter((c) => !c.gstin && !c.archived) : [];
 
+  const localSync = health?.alerts?.find((alert) => alert.orgId === tenant?.id);
   /* Needs your attention: only what is true and actionable, the most urgent first. */
   const attention = [
-    planBad ? { key: 'plan', tag: 'Plan', action: 'Open plan', icon: ICON.alert, tone: 'danger', title: 'Your plan needs attention', sub: planSentence(plan.status), go: go('account') } : null,
-    seesPlan && bills?.overdue ? { key: 'overdue', tag: 'Overdue', action: 'Pay now', icon: ICON.plan, tone: 'danger', title: `${plural(bills.overdue, 'CLOR invoice')} overdue`, sub: <><N>{rupees(bills.due)}</N> to pay in all. Open Plan & seats to pay.</>, go: go('billing') } : null,
-    renewalLine ? { key: 'renewal', tag: 'Plan', action: 'Choose plan', icon: ICON.plan, ...renewalLine, go: go('account') } : null,
+    planBad ? { key: 'plan', tag: 'Plan', action: 'Open plan', icon: ICON.alert, tone: 'danger', title: 'Your plan needs attention', sub: planSentence(plan.status), go: go('billing') || go('account') } : null,
+    seesPlan && bills?.overdue ? { key: 'overdue', tag: 'Overdue', action: 'Pay now', icon: ICON.plan, tone: 'danger', title: `${plural(bills.overdue, 'CLOR invoice')} overdue`, sub: <><N>{rupees(bills.due)}</N> to pay in all. Open Invoices to see how to pay.</>, go: go('invoices') || go('billing') } : null,
+    renewalLine ? { key: 'renewal', tag: 'Plan', action: 'Choose plan', icon: ICON.plan, ...renewalLine, go: go('billing') || go('account') } : null,
     ...seatLines,
     ...endingLines,
     ...waitingLines,
-    health?.status === 'attention' ? { key: 'sync', tag: 'Sync', icon: ICON.data, tone: 'warn', title: `${plural(health.issues, 'sync problem')}`, sub: health.alerts?.[0]?.title || health.sources.filter((x) => x.issues).map((x) => x.label).join(', '), go: null } : null,
+    health?.status === 'attention' ? { key: 'sync', tag: 'Sync', icon: ICON.data, tone: 'warn', title: `${plural(health.issues, 'sync problem')}`, sub: localSync?.title || health.alerts?.[0]?.title || health.sources.filter((x) => x.issues).map((x) => x.label).join(', '), action: 'Review integrations', go: localSync ? go('integrations') : null } : null,
     privilegedNo2fa ? { key: '2fa', tag: 'Security', action: 'Review members', icon: ICON.warning, tone: 'warn', title: `${privilegedNo2fa} administrator${privilegedNo2fa === 1 ? '' : 's'} without an authenticator`, sub: 'They can change who has access; ask them to switch it on.', go: go('members', { risk: 'no2fa' }) } : null,
-    seesPlan && bills?.unpaid && !bills.overdue ? { key: 'unpaid', tag: 'Invoice', action: 'Pay', icon: ICON.plan, tone: null, title: `${plural(bills.unpaid, 'CLOR invoice')} to pay`, sub: <><N>{rupees(bills.due)}</N> due. Not overdue yet.</>, go: go('billing') } : null,
+    seesPlan && bills?.unpaid && !bills.overdue ? { key: 'unpaid', tag: 'Invoice', action: 'Pay', icon: ICON.plan, tone: null, title: `${plural(bills.unpaid, 'CLOR invoice')} to pay`, sub: <><N>{rupees(bills.due)}</N> due. Not overdue yet.</>, go: go('invoices') || go('billing') } : null,
     pending ? { key: 'inv', tag: 'Invited', action: 'View invitations', icon: ICON.invite, tone: null, title: `${pending} pending invitation${pending === 1 ? '' : 's'}`, sub: 'Waiting for people to accept.', go: go('invitations') } : null,
     notAssigned.length ? { key: 'na', tag: 'Access', icon: ICON.person, tone: null, title: `You can’t open ${notAssigned.map((s) => s.app.name).join(', ')} yet`, sub: 'An administrator gives access with a role.', go: null } : null,
     noGstin.length ? { key: 'gstin', tag: 'Missing', pill: 'danger', action: 'Add GSTIN', icon: ICON.company, tone: null, title: noGstin.length === 1 ? `${noGstin[0].name} has no GSTIN` : `${noGstin.length} companies have no GSTIN`, sub: noGstin.length === 1 ? 'Invoices from this company cannot be e-invoiced until it is added.' : `${noGstin.map((c) => c.name).join(', ')}: invoices cannot be e-invoiced until each is added.`, go: go('companies') } : null,
@@ -353,7 +354,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
     ? setupSteps({ tenantId: tenant?.id, overview, profile: setupFacts.profile, directory: { members: directory }, invitations: invites || [], policy: setupFacts.policy })
     : null;
   const stepsDone = steps ? steps.filter((x) => x.done).length : 0;
-  const here = (overview?.companies || []).find((c) => c.orgId === tenant?.id) || (overview?.companies || [])[0] || null;
+  const here = (overview?.companies || []).find((company) => company.orgId === tenant?.id) || (overview?.companies || [])[0] || null;
 
   const actionChecks = Object.entries(checks);
   const settled = !loading && actionChecks.every(([, status]) => status !== 'loading');
@@ -362,10 +363,6 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
     if (meFailed) setAttempt((n) => n + 1);
     else failedChecks.forEach((label) => sources.current.get(label)?.());
   };
-
-  /* People each app has, from the directory: a seat once per person per app. */
-  const inApp = directory ? new Map(seatsByApp(directory, [], built.map((a) => a.id)).map((x) => [x.app, x.used])) : null;
-  const peopleIn = (id) => (inApp ? inApp.get(id) ?? null : null);
 
   /* Setup that is not finished is one action among the others, opening the next step (the full list is the rail's Setup guide). */
   const nextStep = steps ? steps.find((x) => !x.done) : null;
@@ -389,28 +386,22 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const currentArea = areas.includes(area) ? area : null;
   const shownActions = currentArea ? actions.filter((action) => action.area === currentArea) : actions;
 
-  const day = Object.fromEntries(todayLines(today).map((x) => [x.app, x]));
-  const appRows = states.map(({ app: a, state }) => {
-    const on = state.key === 'open' || state.key === 'noaccess';
-    const t = day[a.id];
-    /* Today's line where the app gave one (Attendance: in today; Payroll: this month's run), else how many people it has. */
-    const people = on && peopleIn(a.id) != null ? plural(peopleIn(a.id), 'person', 'people') : null;
-    const value = !t ? people || state.label
-      : a.id === 'people' ? plural(Number(t.value), 'person', 'people')
-      : t.value === '—' ? t.sub
-      : `${t.value}${t.note ? ` ${t.note}` : ''}`;
-    return {
-      id: a.id,
-      name: APP_NAME[a.id] || a.name,
-      on,
-      value,
-      what: t && a.id === 'attendance' && !t.note ? null : t && a.id === 'attendance' ? t.label : null,
-      open: state.key === 'open' && openApp ? () => openApp(a.id, t?.screen) : null,
-    };
+  const snapshots = new Map(todayLines(today).map((line) => [line.app, line]));
+  const booksWaiting = (waiting?.sources || []).find((source) => source.key === 'books.approvals');
+  if (booksWaiting) {
+    snapshots.set('accounting', {
+      value: booksWaiting.count,
+      label: booksWaiting.label,
+      sub: 'Waiting for you',
+      screen: booksWaiting.open.screen,
+    });
+  }
+  const companySnapshot = states.flatMap(({ app, state }) => {
+    const snapshot = snapshots.get(app.id);
+    if (!snapshot || state.key !== 'open') return [];
+    return [{ ...snapshot, id: app.id, name: APP_NAME[app.id] || app.name }];
   });
-
-  const todayApps = appRows.filter((app) => app.on);
-  const hasSummary = (isAdmin && memberCount != null) || appRows.length > 0 || plan || security;
+  const hasSummary = !loading && !meFailed && ((isAdmin && memberCount != null) || built.length > 0 || plan || security);
   const invite = isAdmin ? go('invitations') : null;
 
   return (
@@ -422,7 +413,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
             <p className="wsg-lede">
               {name ? <span>Hello, {name}</span> : null}
               {facts.length ? <span className="wsg-lede-facts">{facts.join(' · ')}</span> : null}
-              {role ? <span className="ws-pill">{ROLE_LABEL[role] || role}</span> : null}
+              {role ? <span className="ws-pill" data-role={role}>{ROLE_LABEL[role] || role}</span> : null}
             </p>
             {settled && !meFailed && !failedChecks.length ? (
               <CountLine label="Home summary" className="wsh-count" items={[
@@ -440,6 +431,36 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
             </div>
           ) : null}
         </header>
+
+        {companySnapshot.length ? (
+          <section aria-labelledby="ws-company-snapshot" className="wsh-snapshot">
+            <h2 id="ws-company-snapshot" className="wsg-band-title">Company snapshot</h2>
+            <ul className="wsh-snapshot-grid">
+              {companySnapshot.map((item) => {
+                const value = item.value === '—' ? null : item.value;
+                const label = item.id === 'people' ? 'Employee headcount' : item.label;
+                const content = (
+                  <>
+                    <span className="wsh-snapshot-app"><span aria-hidden="true"><AppMark app={item.id} size={20} title="" /></span>{item.name}</span>{' '}
+                    {value == null ? null : <span className="wsh-snapshot-value">{value}{item.note ? <small> {item.note}</small> : null}</span>}{' '}
+                    {label === item.name ? null : <span className="wsh-snapshot-label">{label}</span>}{' '}
+                    {item.sub ? <span className="wsh-snapshot-note">{item.sub}</span> : null}
+                  </>
+                );
+                return (
+                  <li key={item.id}>
+                    {openApp ? (
+                      <button type="button" className="wsh-snapshot-card" onClick={() => openApp(item.id, item.screen)}>
+                        {content}
+                        <ChevronRight className="wsh-snapshot-arrow" size={16} aria-hidden="true" />
+                      </button>
+                    ) : <div className="wsh-snapshot-card">{content}</div>}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : null}
 
         <div className="wsh-workboard">
           <section className="wsg-band wsh-panel wsh-queue" aria-labelledby="ws-attn-title" aria-busy={!settled}>
@@ -510,9 +531,9 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
             {nextStep ? <div className="wsh-setup-help"><CallMe /></div> : null}
           </section>
 
-          {hasSummary || todayApps.length > 0 ? (
+          {hasSummary ? (
             <div className="wsh-summary">
-              {hasSummary ? <section className="wsg-band wsh-panel" aria-labelledby="wsg-glance-title">
+              <section className="wsg-band wsh-panel" aria-labelledby="wsg-glance-title">
                 <h2 id="wsg-glance-title" className="wsg-band-title">At a glance</h2>
                 <div className="wsh-glance-rows">
                   {isAdmin && memberCount != null ? (
@@ -525,7 +546,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
                       link={{ label: 'Manage members', go: go('members') }}
                     />
                   ) : null}
-                  {appRows.length ? (
+                  {built.length ? (
                     <GlanceRow
                       id="apps"
                       title="Apps"
@@ -562,28 +583,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
                     />
                   ) : null}
                 </div>
-              </section> : null}
-
-              {todayApps.length ? (
-                <section className="wsg-band wsh-panel" aria-labelledby="ws-today-title">
-                  <h2 id="ws-today-title" className="wsg-band-title">Today in your apps</h2>
-                  <ul className="wsg-list wsh-today" aria-label="Apps and how today stands">
-                    {todayApps.map((a) => {
-                      const body = (
-                        <>
-                          <AppMark app={a.id} size={20} title="" />
-                          <span className="wsg-list-name">{a.name}</span>
-                          <span className="wsg-list-value">
-                            {a.what ? <span className="wsg-list-what">{a.what}</span> : null}
-                            <span className="ui-num">{a.value}</span>
-                          </span>
-                        </>
-                      );
-                      return <li key={a.id}>{a.open ? <button type="button" className="wsg-list-row" onClick={a.open} aria-label={`Open ${a.name}: ${a.what ? `${a.what} ` : ''}${a.value}`}>{body}</button> : <div className="wsg-list-row">{body}</div>}</li>;
-                    })}
-                  </ul>
-                </section>
-              ) : null}
+              </section>
             </div>
           ) : null}
         </div>
@@ -622,9 +622,8 @@ function textOf(node) {
 
 /** Each figure links to the screen that owns it when the reader has access. */
 function GlanceRow({ id, title, label, figure, of = null, emptyFigure = null, note = null, link }) {
-  const valueId = `wsh-${id}-value`;
   const value = (
-    <span id={valueId} className={figure == null ? 'wsh-glance-words' : 'wsh-glance-figure ui-num'}>
+    <span className={figure == null ? 'wsh-glance-words' : 'wsh-glance-figure ui-num'}>
       {figure ?? emptyFigure}{figure != null && of != null ? <small> of {of}</small> : null}
     </span>
   );
@@ -635,8 +634,8 @@ function GlanceRow({ id, title, label, figure, of = null, emptyFigure = null, no
         <p className="wsh-glance-label">{label}</p>
       </div>
       {link?.go ? (
-        <button type="button" className="wsh-glance-link" aria-label={link.label} aria-describedby={valueId} onClick={link.go}>
-          {value}<ChevronRight size={16} aria-hidden="true" />
+        <button type="button" className="wsh-glance-link" onClick={link.go}>
+          <span className="sr-only">{link.label}{figure != null || emptyFigure ? ':' : null}</span>{' '}{value}<ChevronRight size={16} aria-hidden="true" />
         </button>
       ) : <span className="wsh-glance-static">{value}</span>}
       {note ? <p className="wsh-glance-note">{note}</p> : null}
