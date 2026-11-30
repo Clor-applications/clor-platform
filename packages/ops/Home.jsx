@@ -217,6 +217,7 @@ function Services({ d, error, onRetry, go, has }) {
         <>
         <PartsRing
           label="Background services now"
+          showShares
           middle={d.workers.length}
           middleWords={d.workers.length === 1 ? 'service' : 'services'}
           parts={[

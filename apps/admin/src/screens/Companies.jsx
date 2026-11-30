@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { PartsRing } from '@ui/components/ui/FigureViews';
 import CopyWord from '@ui/components/ui/CopyWord';
 import { emoji } from '@ui/components/ui/emoji';
 import { ArrowDownUp, ArrowRight, Plus, Search } from '@ui/components/ui/lineIcons';
@@ -221,10 +222,19 @@ export default function Companies({ tenant, addCompany, switchCompany, companies
           <aside className="ws-activity-side ws-co-summary" aria-label="Companies summary">
             <section className="ws-activity-box">
               <h2 className="ws-activity-box-title">On your plan</h2>
-              <p className="ws-activity-big"><span className="ui-num">{activeCount}</span> {limit != null ? `of ${limit}` : ''} {activeCount === 1 && limit == null ? 'company' : 'companies'}</p>
-              {limit != null ? (
-                <span className="ws-activity-bar ws-plan-bar"><span style={{ width: `${Math.min(100, Math.round((activeCount / Math.max(1, limit)) * 100))}%` }} /></span>
-              ) : null}
+              {limit > 0 && activeCount <= limit ? (
+                <PartsRing
+                  label="Company allowance"
+                  middle={activeCount}
+                  middleWords={`of ${limit} companies`}
+                  parts={[
+                    { key: 'used', label: 'In use', value: activeCount },
+                    { key: 'open', label: 'Available', value: limit - activeCount, tone: 'none' },
+                  ]}
+                />
+              ) : (
+                <p className="ws-activity-big"><span className="ui-num">{activeCount}</span> {limit != null ? `of ${limit}` : ''} {activeCount === 1 && limit == null ? 'company' : 'companies'}</p>
+              )}
               <p className="ws-activity-sub">{atLimit ? 'Allowance used up: change plan to add one.' : limit != null ? `${limit - activeCount} more can be added` : 'No limit on your plan'}</p>
             </section>
             <section className="ws-activity-box">

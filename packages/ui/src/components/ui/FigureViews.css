@@ -1,27 +1,35 @@
-/* Ring of the day's parts (style E). Status colours only, each with its label beside it. */
-.ui-ring { display: grid; grid-template-columns: 8.5rem minmax(10rem, 1fr); grid-template-areas: 'ring facts'; align-items: center; gap: 1rem 1.5rem; margin-top: 0.75rem; position: relative; }
-.ui-ring-svg { grid-area: ring; width: 8.5rem; height: 8.5rem; transform: rotate(-90deg); overflow: visible; }
-.ui-ring-track { fill: none; stroke: rgb(var(--surface-sunken)); stroke-width: 22; }
-.ui-ring-arc { fill: none; stroke: rgb(var(--fg-subtle)); stroke-width: 22; transition: stroke-width 150ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease; }
-.ui-ring-arc[data-tone='pos'] { stroke: rgb(var(--pos)); }
-.ui-ring-arc[data-tone='warn'] { stroke: rgb(var(--warn)); }
-.ui-ring-arc[data-tone='neg'] { stroke: rgb(var(--neg)); }
-.ui-ring-arc[data-tone='info'] { stroke: rgb(var(--info)); }
-.ui-ring-arc[data-tone='none'] { stroke: rgb(var(--border-strong, var(--border))); }
-.ui-ring-arc[data-lit] { stroke-width: 28; }
+/* Donut and exact figures use the same colour key. The legend wraps below in narrow panels. */
+.ui-ring { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 16px 24px; margin: 12px 0 0; }
+.ui-ring-plot { display: grid; flex: 0 0 8.5rem; position: relative; }
+.ui-ring-svg, .ui-ring-middle { grid-area: 1 / 1; }
+.ui-ring-svg { width: 100%; height: auto; transform: rotate(-90deg); overflow: visible; }
+.ui-ring [data-part] { --ring-ink: var(--fg-subtle); }
+.ui-ring [data-part='0'] { --ring-ink: var(--fg); }
+.ui-ring [data-part='1'] { --ring-ink: 52 101 56; }
+.ui-ring [data-part='2'] { --ring-ink: 31 108 159; }
+.ui-ring [data-part='3'] { --ring-ink: 153 103 25; }
+.ui-ring [data-part='4'] { --ring-ink: 81 85 99; }
+.ui-ring [data-tone='pos'] { --ring-ink: var(--pos); }
+.ui-ring [data-tone='warn'] { --ring-ink: var(--warn); }
+.ui-ring [data-tone='neg'] { --ring-ink: var(--neg); }
+.ui-ring [data-tone='info'] { --ring-ink: var(--info); }
+.ui-ring [data-tone='none'] { --ring-ink: var(--fg-subtle); }
+.ui-ring-track { fill: none; stroke: rgb(var(--border)); stroke-width: 16; }
+.ui-ring-arc { fill: none; stroke: rgb(var(--ring-ink)); stroke-width: 16; transition: opacity 150ms ease; }
 .ui-ring-arc[data-dim] { opacity: 0.45; }
-.ui-ring-middle { grid-area: ring; display: grid; place-content: center; text-align: center; pointer-events: none; }
-.ui-ring-middle b { font-size: 1.5rem; line-height: 1.75rem; font-weight: 700; color: rgb(var(--fg)); }
-.ui-ring-middle span { font-size: 0.75rem; line-height: 1rem; color: rgb(var(--fg-muted)); }
-.ui-ring-facts { grid-area: facts; max-width: 20rem; list-style: none; margin: 0; padding: 0; display: grid; gap: 0.375rem; }
-.ui-ring-facts li { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 0.125rem 0 0.125rem 0.625rem; border-left: 3px solid rgb(var(--fg-subtle)); font-size: 0.875rem; line-height: 1.25rem; color: rgb(var(--fg-muted)); }
-.ui-ring-facts li b { color: rgb(var(--fg)); font-weight: 600; }
-.ui-ring-facts li[data-tone='pos'] { border-left-color: rgb(var(--pos)); }
-.ui-ring-facts li[data-tone='warn'] { border-left-color: rgb(var(--warn)); }
-.ui-ring-facts li[data-tone='neg'] { border-left-color: rgb(var(--neg)); }
-.ui-ring-facts li[data-tone='info'] { border-left-color: rgb(var(--info)); }
-.ui-ring-facts li[data-tone='none'] { border-left-color: rgb(var(--border-strong, var(--border))); }
-.ui-ring-facts li[data-lit] { color: rgb(var(--fg)); }
+.ui-ring-middle { align-self: center; justify-self: center; width: 69%; text-align: center; pointer-events: none; }
+.ui-ring-middle b { display: block; overflow-wrap: anywhere; font-size: 1.25rem; line-height: 1.15; font-weight: 600; color: rgb(var(--fg)); }
+.ui-ring-middle span { display: block; margin-top: 3px; font-size: 0.6875rem; line-height: 1.3; color: rgb(var(--fg-muted)); }
+.ui-ring-facts { flex: 1 1 10rem; min-width: 0; max-width: 26rem; width: 100%; list-style: none; margin: 0; padding: 0; }
+.ui-ring[data-show-shares] .ui-ring-facts { flex-basis: 13rem; }
+.ui-ring-facts li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 0 6px 8px; border-inline-start: 3px solid rgb(var(--ring-ink)); font-size: 0.8125rem; line-height: 1.4; color: rgb(var(--fg-muted)); }
+.ui-ring-facts li + li { border-top: 1px solid rgb(var(--border)); }
+.ui-ring-facts li > span, .ui-ring-value { min-width: 0; overflow-wrap: anywhere; }
+.ui-ring-value { flex: 0 0 auto; max-width: 55%; text-align: end; }
+.ui-ring-value b, .ui-ring-value span { display: block; }
+.ui-ring-value b { color: rgb(var(--fg)); font-weight: 600; }
+.ui-ring-value span { font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.ui-ring-facts li[data-lit] { background: rgb(var(--band, 247 246 243)); color: rgb(var(--fg)); }
 
 /* One figure, four views (style H). The switch is a segmented control; the newest column is strong. */
 .ui-views { display: grid; gap: 1rem; padding: 1rem; }
@@ -79,8 +87,7 @@ button.ui-figledger-row:hover { background: rgb(var(--hover)); }
   .ui-figledger-figure { font-size: 3rem; line-height: 3.25rem; }
 }
 @media (max-width: 640px) {
-  .ui-ring { grid-template-columns: 7rem 1fr; }
-  .ui-ring-svg { width: 7rem; height: 7rem; }
+  .ui-ring-plot { flex-basis: 7.5rem; }
   .ui-views-body { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {

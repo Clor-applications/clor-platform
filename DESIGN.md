@@ -214,7 +214,7 @@ is artwork, not a UI colour.
 | edge-field | `#8F8E88` | 3.3:1 | Field edge, so a field is found without its label |
 | danger | `#9F2F2D` | 7.0:1 | Error text and field edge, danger button word, an amount that must be paid |
 
-**Tags are the only colour.** Pale ground, darker word of the same hue, always a word:
+**Tags carry status colour.** Pale ground, darker word of the same hue, always a word:
 
 | Tone | Ground / word | Means |
 |---|---|---|
@@ -225,7 +225,7 @@ is artwork, not a UI colour.
 | grey | `#F1F0ED` / `#55534E` | Neutral: soon, archived, cancelled, a category |
 
 The pale grounds are for tags, a count badge and a small icon ground. Never for a card, a section, a row or a
-button. A chart may use the four word colours as series colours.
+button. Charts can use these inks and muted category colours with labels.
 
 **One primary per app (owner, 29 Nov 2026).** Each app has its own muted primary. It fills the primary button and
 marks the open tab, the current place, a checked box, a meter's fill and the focus ring. Nothing else takes it:
@@ -395,10 +395,16 @@ overflow, truncation and maximum content (₹99,99,99,999.00; a 60-character nam
 - **Meter:** 8px rounded bar on hairline, ink fill, danger past the limit, with the amount in words.
 - **Avatar:** 32px (48 on a profile header), round, initials (11/600) on band with a hairline. One look for everyone; no colour per person.
 - **Timeline:** 8px round ink dots on a hairline; who, what and when in words.
-- **Chart:** bars and lines only. Ink axis, hairline grid, label-size ink-3 labels. The page's series is
-  ink; others the blue and green tag words with direct labels. A data-table toggle under every chart. No pies, 3D
-  or gradients.
-  Draw them with `LineChart` and `BarChart` from `packages/ui/src/components/charts/kit` (24 Nov 2026).
+- **Data visuals:** use bars for comparisons and rankings, lines for change over time, and donuts for groups
+  that add up to one total. A team-by-day heatmap shows patterns across groups. A meter or a progress ring
+  shows work against a known target.
+- **Donut:** show the total in the centre and label each part with its exact value. Add percentages for
+  composition. Show up to five slices and group smaller categories into a labelled remainder. Use the shared
+  `PartsRing` in `packages/ui/src/components/ui/FigureViews.jsx`. Show signed figures or overlapping groups
+  in a table or bar chart where their meaning stays clear.
+- **Chart detail:** use ink axes, hairline grids, and muted labels. Keep the numbers available in a labelled
+  legend or a data table. Use `LineChart` and `BarChart` from `packages/ui/src/components/charts/kit` for
+  trends and comparisons. Keep the shapes flat and figures still.
 
 ### Overlays
 - **Dialog:** 440px, 12px corners, hairline and soft shadow, 24px padding; title asks the question with its object ("Approve leave for Rohan
@@ -511,7 +517,7 @@ screen in review. Where a law and a rule seem to disagree, the rule wins. Laws m
 |---|---|
 | Aesthetic-usability effect | Precision is the look: a flat page, white sheets, hairlines, aligned figures. Not a licence to decorate. |
 | Law of proximity | 4px grid; a label sits 4px from its field, 24px between groups; form sections are a heading over a hairline. |
-| Von Restorff effect | The ink button marks the one action that matters; a quiet grey fill marks what is chosen; tags are the only colour. If two things stand out, neither does. |
+| Von Restorff effect | The ink button marks the one action that matters; a quiet grey fill marks what is chosen; tags carry status colour and charts label their series. |
 | Zeigarnik effect | **new.** Unfinished work is shown where it was left: a draft employee, a pay run halfway through, an import stopped. Home and the list show one "Continue …" row with the step it stopped at ("Pay run for Nov · step 3 of 5 · Continue"). Never nag with badges. |
 | Tesler's law | **new.** The system takes the complexity the user would otherwise carry: tax splits, state codes from a GSTIN, pro-rata, holidays, PF and ESI ceilings are worked out, not typed. Show the working on request, never ask for it. |
 | Law of Prägnanz | One serif, one sans, three weights, two radii, a flat page: each screen reads as a few simple blocks. |

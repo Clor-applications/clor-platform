@@ -78,3 +78,22 @@ it('checks the PF and ESI files before download, and Fix opens the person (round
   await user.click(screen.getByRole('button', { name: 'Fix Nobody Uan' }));
   expect(requestOpenScreen).toHaveBeenCalledWith('assignments', { employeeId: 'e3', tab: 'details' });
 });
+
+it('shows employer cost as shares of the same total in the report table', async () => {
+  const { getCostReport } = await import('../api/payrollReports');
+  const rows = [
+    { department: 'Production', headcount: 2, gross: 65000, deductions: 5000, net: 60000, employerCost: 75000 },
+    { department: 'Office', headcount: 1, gross: 22000, deductions: 1000, net: 21000, employerCost: 25000 },
+  ];
+  getCostReport.mockResolvedValue({
+    rows,
+    totals: { headcount: 3, gross: 87000, deductions: 6000, net: 81000, employerCost: 100000 },
+  });
+  const user = userEvent.setup();
+  render(<PayrollReports />);
+  await user.selectOptions(await screen.findByLabelText('Report'), 'cost');
+  const share = await screen.findByRole('group', { name: 'Employer cost by department' });
+  expect(within(share).getByText('75%')).toBeVisible();
+  expect(within(share).getByText('₹75,000.00')).toBeVisible();
+  expect(within(screen.getByRole('table')).getByText('₹1,00,000.00')).toBeVisible();
+});
