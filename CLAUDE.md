@@ -30,8 +30,9 @@ listed at the end of `DESIGN.md`. In short:
   secondary `#37352F`, muted `#6F6E69`. One muted primary per app for the button and what is chosen
   (Admin slate, People terracotta, Payroll pine, Attendance umber, Ops teal); no
   gradients, no coloured section or card grounds. The logo orange is artwork only.
-- **Colour lives in tags only:** five pale tones (red, yellow, green, blue, grey),
-  always with a word. Links are ink and underlined.
+- **Colour marks status and data:** tags use five pale tones with a word. Charts use a labelled legend
+  or table. Use bars for comparisons, lines for trends, donuts for shares of a total, and heatmaps
+  for patterns across groups and time. Links are ink and underlined.
 - **Type:** Newsreader (serif, 400) for the page title, clor.in headings and a key
   figure; Geist (400/500/600) for everything else; Geist Mono for identifiers and
   keystroke keys. Sentence case; uppercase only on tags and rail group headings.

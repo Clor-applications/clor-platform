@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PartsRing, topParts } from '@ui/components/ui/FigureViews';
 import LoadFailed from '@ui/components/ui/LoadFailed';
 import { AlertTriangle, Download } from '@ui/components/ui/lineIcons';
 
@@ -10,7 +11,7 @@ import { requestOpenScreen } from '@platform/context';
 import { ESIC_COLUMNS, checklistLine, esicRow } from '../components/filingChecks';
 import { listPayrollPeriods } from '../api/payrollCalendar';
 import { getSalaryRegister, getStatutoryReport, getVarianceReport, getCostReport, getFilings } from '../api/payrollReports';
-import { rupees as money, moneyCell } from '@ui/utils/money';
+import { formatMoneyCompact, rupees as money, moneyCell } from '@ui/utils/money';
 import { errorWords } from '@ui/utils/errorWords';
 import { dateWords } from '@ui/utils/dates';
 
@@ -524,46 +525,67 @@ const Variance = ({ data }) => (
   </div>
 );
 
-const Cost = ({ data }) => (
-  <div className="ui-list-surface overflow-hidden">
-    <div className="ui-table-scroll">
-      <table className="ui-table ui-table-sticky w-full">
-        <thead>
-          <tr>
-            <th scope="col">Department</th>
-            <th scope="col" className="ui-col-h-right">People</th>
-            <th scope="col" className="ui-col-h-right">Gross</th>
-            <th scope="col" className="ui-col-h-right">Deductions</th>
-            <th scope="col" className="ui-col-h-right">Net pay</th>
-            <th scope="col" className="ui-col-h-right">Company pays</th>
-          </tr>
-        </thead>
-        <tbody className="ui-rows">
-          {data.rows.map((r) => (
-            <tr key={r.department}>
-              <td className="ui-col-entity">{r.department}</td>
-              <td className="ui-col-amount">{r.headcount}</td>
-              <td className="ui-col-amount">{moneyCell(r.gross)}</td>
-              <td className="ui-col-amount">{moneyCell(r.deductions)}</td>
-              <td className="ui-col-amount">{moneyCell(r.net)}</td>
-              <td className="ui-col-amount">{moneyCell(r.employerCost)}</td>
-            </tr>
-          ))}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td className="ui-col-entity">Everybody</td>
-            <td className="ui-col-amount">{data.totals.headcount}</td>
-            <td className="ui-col-amount">{moneyCell(data.totals.gross, { zero: true })}</td>
-            <td className="ui-col-amount">{moneyCell(data.totals.deductions, { zero: true })}</td>
-            <td className="ui-col-amount">{moneyCell(data.totals.net, { zero: true })}</td>
-            <td className="ui-col-amount">{moneyCell(data.totals.employerCost, { zero: true })}</td>
-          </tr>
-        </tfoot>
-      </table>
-    </div>
-  </div>
-);
+function Cost({ data }) {
+  const parts = topParts(data.rows.map(({ department, employerCost }) => ({
+    key: `department:${department}`, label: department, value: employerCost,
+  })), 'Other departments');
+  const canChart = parts.length > 0 && data.rows.every((row) => Number.isFinite(row.employerCost) && row.employerCost >= 0);
+  return (
+    <>
+      {canChart ? (
+        <section className="ui-list-surface p-4" aria-labelledby="payroll-cost-share">
+          <h2 id="payroll-cost-share" className="ui-t-sec">Employer cost share</h2>
+          <PartsRing
+            label="Employer cost by department"
+            parts={parts}
+            middle={formatMoneyCompact(data.totals.employerCost)}
+            middleWords="total cost"
+            formatValue={(value) => moneyCell(value, { zero: true })}
+            showShares
+          />
+        </section>
+      ) : null}
+      <div className="ui-list-surface overflow-hidden">
+        <div className="ui-table-scroll">
+          <table className="ui-table ui-table-sticky w-full">
+            <thead>
+              <tr>
+                <th scope="col">Department</th>
+                <th scope="col" className="ui-col-h-right">People</th>
+                <th scope="col" className="ui-col-h-right">Gross</th>
+                <th scope="col" className="ui-col-h-right">Deductions</th>
+                <th scope="col" className="ui-col-h-right">Net pay</th>
+                <th scope="col" className="ui-col-h-right">Company pays</th>
+              </tr>
+            </thead>
+            <tbody className="ui-rows">
+              {data.rows.map((r) => (
+                <tr key={r.department}>
+                  <td className="ui-col-entity">{r.department}</td>
+                  <td className="ui-col-amount">{r.headcount}</td>
+                  <td className="ui-col-amount">{moneyCell(r.gross)}</td>
+                  <td className="ui-col-amount">{moneyCell(r.deductions)}</td>
+                  <td className="ui-col-amount">{moneyCell(r.net)}</td>
+                  <td className="ui-col-amount">{moneyCell(r.employerCost)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td className="ui-col-entity">Everybody</td>
+                <td className="ui-col-amount">{data.totals.headcount}</td>
+                <td className="ui-col-amount">{moneyCell(data.totals.gross, { zero: true })}</td>
+                <td className="ui-col-amount">{moneyCell(data.totals.deductions, { zero: true })}</td>
+                <td className="ui-col-amount">{moneyCell(data.totals.net, { zero: true })}</td>
+                <td className="ui-col-amount">{moneyCell(data.totals.employerCost, { zero: true })}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+    </>
+  );
+}
 
 /** The ESIC monthly contribution upload: a sheet with the template's header row and one row per person, nothing above it. */
 async function downloadEsic(fileName, rows) {

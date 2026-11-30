@@ -4,7 +4,7 @@ import { ChevronRight } from '@ui/components/ui/lineIcons';
 import { CalendarDays, Fingerprint, Inbox, ListChecks } from 'lucide-react';
 
 import { PageHeader, SkeletonCard } from '@ui/components/ui/Primitives';
-import { PartsBar } from '@ui/components/ui/FigureViews';
+import { PartsRing } from '@ui/components/ui/FigureViews';
 import '../attendance.css';
 
 import { getCalendar, getOverview, getReaderHealth, todayIst } from '../api/attendance';
@@ -199,7 +199,7 @@ export default function AttendanceToday({ openScreen }) {
             <section className="dashboard-panel" data-featured aria-labelledby="hello-h">
               <h2 id="hello-h" className="dashboard-panel-title">{longDate(date)}</h2>
               <p className="dashboard-panel-meta">{daySentence(data, date === todayIst())}</p>
-              {data.headcount ? <PartsBar label="Attendance breakdown" {...dayParts(data, isToday)} /> : null}
+              {data.headcount ? <PartsRing label="Attendance breakdown" {...dayParts(data, isToday)} showShares /> : null}
             </section>
             <section className="dashboard-panel" aria-labelledby="attendance-work">
               <h2 className="dashboard-panel-title" id="attendance-work">Waiting for you</h2>

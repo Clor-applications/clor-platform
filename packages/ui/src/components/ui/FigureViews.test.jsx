@@ -2,7 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { FigureLedger, PartsRing, ViewSwitch } from './FigureViews';
+import { FigureLedger, PartsRing, topParts, ViewSwitch } from './FigureViews';
 
 /* Two ways to show a few figures without four tiles (owner, 22 Nov 2026, styles E and H). */
 describe('PartsRing', () => {
@@ -27,6 +27,20 @@ describe('PartsRing', () => {
     fireEvent.pointerEnter(screen.getByText('In late').closest('li'));
     expect(container.querySelector('.ui-ring-arc[data-tone="warn"]').getAttribute('data-lit')).toBe('true');
     expect(container.querySelector('.ui-ring-arc[data-tone="pos"]').getAttribute('data-dim')).toBe('true');
+  });
+
+  it('keeps the full total when it groups small slices and formats money below one rupee', () => {
+    const parts = topParts([0.4, 0.24, 0.12, 0.06, 0.05, 0.03].map((value, i) => ({
+      key: String(i), label: `Item ${i + 1}`, value,
+    })), 'Other items');
+    const { container } = render(
+      <PartsRing label="Sales share" parts={parts} formatValue={(value) => `₹${value.toFixed(2)}`} showShares />
+    );
+    expect(container.querySelectorAll('.ui-ring-arc')).toHaveLength(5);
+    expect(screen.getByText('₹0.90')).toBeVisible();
+    expect(screen.getByText('₹0.08')).toBeVisible();
+    expect(screen.getByText('8.9%')).toBeVisible();
+    expect(screen.queryByText('Item 6')).toBeNull();
   });
 });
 
