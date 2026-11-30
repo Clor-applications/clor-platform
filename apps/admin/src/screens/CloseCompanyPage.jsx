@@ -1,203 +1,217 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, Download, Undo2 } from '@ui/components/ui/lineIcons';
-
+import { Download, Undo2 } from '@ui/components/ui/lineIcons';
+import { Button } from '@ui/components/ui/Primitives';
+import { notify } from '@ui/components/ui/notify';
+import { dayTimeText, errorWords } from '@ui/utils/errorWords';
 import { apiFetch } from '@platform/http';
 import { orgId as platformOrgId } from '@platform/context';
-import { notify } from '@ui/components/ui/notify';
-import { ICON, LoadError, Loading, PageHead, Panel } from './wsKit';
+import { LoadError, Loading, PageHead } from './wsKit';
 import './workspace.css';
-import { errorWords } from '@ui/utils/errorWords';
-import { Button } from '@ui/components/ui/Primitives';
 
-/**
- * Workspace → Data → Close company (redesign W-R9; LX-07 part 2).
- *
- * The same closure as the shared screen in @ui/company/CloseCompany, as a
- * Workspace page: download a full export, ask with the company's name typed,
- * a notice period in which the company keeps working and the closure can be
- * cancelled, then every record is deleted. The server lets only an
- * administrator of the whole company ask or cancel, and asking needs a fresh
- * authenticator code (the shared request layer prompts for it).
- */
 const base = () => `/orgs/${encodeURIComponent(String(platformOrgId() || ''))}`;
-const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : '');
 const DAY = 24 * 60 * 60 * 1000;
+const inIndia = (date) => `${dayTimeText(date)} IST`;
 
 export default function CloseCompanyPage({ companyName = '' }) {
   const [state, setState] = useState(null);
-  const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
+  const [actionError, setActionError] = useState(null);
   const [busy, setBusy] = useState('');
   const [typed, setTyped] = useState('');
   const [reason, setReason] = useState('');
+  const [now, setNow] = useState(0);
 
-  const load = useCallback(() => {
+  const load = useCallback(() => (
     apiFetch(`${base()}/closure`)
-      .then((r) => {
-        setState(r);
-        setError('');
+      .then((result) => {
+        setState(result);
+        setReadError('');
+        setNow(Date.now());
       })
-      .catch((e) => setError(errorWords(e, 'load the closure details')));
-  }, []);
+      .catch((error) => setReadError(errorWords(error, 'load the closure details')))
+  ), []);
+
   useEffect(() => {
     load();
   }, [load]);
 
-  const exportAll = async () => {
+  const closure = state?.closure;
+  const scheduled = closure?.status === 'SCHEDULED';
+  const exportedAt = state?.lastFullExportAt;
+  const exportExpires = exportedAt ? Date.parse(exportedAt) + DAY : 0;
+  const deleteAfter = scheduled ? Date.parse(closure.deleteAfter) : 0;
+  const exportFresh = exportExpires > now;
+  const canCancel = scheduled && !closure.lastPurgeAt && deleteAfter > now;
+  const name = state?.orgName || closure?.orgName || companyName;
+  const canClose = state?.canClose ?? state?.isOwner ?? false;
+  const nameMatches = Boolean(name) && typed.trim().toLowerCase() === name.trim().toLowerCase();
+  const maySubmit = canClose && !readError && !busy && exportFresh && nameMatches;
+
+  useEffect(() => {
+    const deadlines = [exportExpires, deleteAfter].filter((deadline) => deadline > now);
+    if (!deadlines.length) return undefined;
+    const delay = Math.min(Math.max(0, Math.min(...deadlines) - Date.now()), DAY);
+    const timer = setTimeout(() => setNow(Date.now()), delay);
+    return () => clearTimeout(timer);
+  }, [deleteAfter, exportExpires, now]);
+
+  async function refresh() {
+    if (busy) return;
+    setBusy('refresh');
+    await load();
+    setBusy('');
+  }
+
+  async function exportAll() {
+    if (busy || readError || !canClose) return;
     setBusy('export');
+    setActionError(null);
     try {
       const payload = await apiFetch(`${base()}/export?scope=all`, { skipWarehouseHeader: true });
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${String(companyName || 'company').replace(/[\\/:*?"<>|]+/g, '-')}-all-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${String(name || 'company').replace(/[\\/:*?"<>|]+/g, '-')}-all-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
       URL.revokeObjectURL(url);
       notify.success('Full export downloaded. Keep it somewhere safe.');
-      load();
-    } catch (e) {
-      notify.error(errorWords(e, 'download the export'));
+      await load();
+    } catch (error) {
+      setActionError({ action: 'export', message: errorWords(error, 'download the export') });
     } finally {
       setBusy('');
     }
-  };
+  }
 
-  const ask = async () => {
+  async function ask() {
+    if (!maySubmit || Date.now() >= exportExpires) return;
     setBusy('close');
+    setActionError(null);
     try {
-      await apiFetch(`${base()}/closure`, { method: 'POST', body: { confirmName: typed, reason: reason || null } });
-      notify.success('Closure scheduled. You can cancel it until the date shown.');
+      const result = await apiFetch(`${base()}/closure`, { method: 'POST', body: { confirmName: typed, reason: reason || null } });
       setTyped('');
-      load();
-    } catch (e) {
-      notify.error(errorWords(e, 'schedule the closure'));
+      setReason('');
+      if (result?.closure) {
+        setState((previous) => ({ ...previous, closure: result.closure }));
+        setNow(Date.now());
+      } else await load();
+      notify.success('Closure scheduled. You can cancel it before the date shown.');
+    } catch (error) {
+      setActionError({ action: 'close', message: errorWords(error, 'schedule the closure') });
     } finally {
       setBusy('');
     }
-  };
+  }
 
-  const cancel = async () => {
+  async function cancel() {
+    if (busy || readError || !canClose || !canCancel || Date.now() >= deleteAfter) return;
     setBusy('cancel');
+    setActionError(null);
     try {
-      await apiFetch(`${base()}/closure`, { method: 'DELETE' });
-      notify.success('Closure cancelled. Nothing will be deleted.');
-      load();
-    } catch (e) {
-      notify.error(errorWords(e, 'cancel the closure'));
+      const result = await apiFetch(`${base()}/closure`, { method: 'DELETE' });
+      if (result?.closure) setState((previous) => ({ ...previous, closure: result.closure }));
+      else await load();
+      notify.success('Closure cancelled. The company will stay open.');
+    } catch (error) {
+      setActionError({ action: 'cancel', message: errorWords(error, 'cancel the closure') });
     } finally {
       setBusy('');
     }
-  };
-
-  const closure = state?.closure;
-  const scheduled = closure?.status === 'SCHEDULED';
-  const exportedAt = state?.lastFullExportAt;
-  const exportFresh = Boolean(exportedAt && Date.now() - Date.parse(exportedAt) < DAY);
-  const name = closure?.orgName || state?.orgName || companyName;
-  const canClose = state ? (state.canClose ?? state.isOwner) : false;
-  const nameMatches = Boolean(name) && typed.trim().toLowerCase() === name.trim().toLowerCase();
+  }
 
   return (
-    <div className="ws">
+    <div className="ws ws-data-closing-page">
       <div className="ws-inner">
-        <PageHead
-          crumbs={['Settings', 'Close company']}
-          title="Close company"
-          description={`Closing ${name || 'this company'} stops its apps and, after a notice period, deletes every record. Export first.`}
-        />
+        <PageHead crumbs={['Settings', 'Data & closing']} title="Data & closing" />
 
-        {error && state ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
-
-        {!state ? (
-          error ? <LoadError onRetry={() => { setError(''); load(); }}>{error}</LoadError> : <Loading shape="card" label="Loading the closure details…" />
-        ) : !canClose ? (
-          <Panel title="Only an administrator can close this company">
-            <p className="ws-card-blurb">Only an administrator of this company can close it{scheduled ? ' or cancel its closure' : ''}.</p>
-            {scheduled ? (
-              <p className="text-sm">A closure is scheduled: every record of this company is deleted on <strong>{day(closure.deleteAfter)}</strong>.</p>
-            ) : null}
-          </Panel>
-        ) : scheduled ? (
-          <section className="ws-danger" aria-labelledby="closure-h">
-            <h2 id="closure-h" className="flex items-center gap-2">
-              <span className="ws-tile ws-tile--danger ws-tile--sm" aria-hidden="true"><ICON.warning size={14} /></span>
-              Closure scheduled for {day(closure.deleteAfter)}
-            </h2>
-            <p className="text-sm">
-              Requested {day(closure.requestedAt)}. On <strong>{day(closure.deleteAfter)}</strong> every record of this company is deleted and cannot be recovered.
-            </p>
-            <p className="text-sm">The company works as normal until then.</p>
-            <div>
-              <button type="button" className="ws-btn ws-btn--quiet" onClick={cancel} disabled={busy === 'cancel'}>
-                <Undo2 size={16} aria-hidden="true" /> {busy === 'cancel' ? 'Cancelling…' : 'Cancel the closure'}
-              </button>
-            </div>
-          </section>
-        ) : (
-          <div className="ws-layout">
-            <div className="grid gap-5 min-w-0">
-              <Panel title="1. Download a full export">
-                <p className="ws-card-blurb">
-                  {exportedAt ? `Last full export: ${new Date(exportedAt).toLocaleString('en-IN')}.` : 'No full export taken yet.'} The closure needs one from the last 24 hours.
-                </p>
-                <div className="flex flex-wrap items-center gap-3">
-                  <button type="button" className="ws-btn ws-btn--quiet" onClick={exportAll} disabled={busy === 'export'}>
-                    <Download size={16} aria-hidden="true" /> {busy === 'export' ? 'Preparing…' : 'Download full export'}
-                  </button>
-                  {exportFresh ? (
-                    <span className="ws-pill ws-pill--ok">Done in the last 24 hours</span>
+        <div className="ws-data-stack ws-closure-stack">
+          {readError && busy !== 'refresh' ? <LoadError onRetry={refresh}>{readError}</LoadError> : null}
+          {state && busy === 'refresh' ? <p role="status" className="ws-data-note">Checking closure details…</p> : null}
+          {!state ? (
+            (!readError || busy === 'refresh') && <Loading shape="card" label="Loading the closure details…" />
+          ) : (
+            <>
+              <p className="ws-data-intro">Company <strong>{name || 'This company'}</strong></p>
+              {!canClose && !scheduled ? (
+                <section className="ws-data-card" aria-labelledby="ws-closure-access">
+                  <h2 id="ws-closure-access" className="ws-h2">Company administrator required</h2>
+                  <p>Only an administrator of this company can request or cancel a closure.</p>
+                </section>
+              ) : scheduled ? (
+                <section className="ws-data-card ws-closure-danger" aria-labelledby="ws-closure-scheduled">
+                  <h2 id="ws-closure-scheduled" className="ws-h2">Closure scheduled</h2>
+                  <dl className="ws-data-facts">
+                    <div><dt>Requested</dt><dd>{inIndia(closure.requestedAt)}</dd></div>
+                    <div><dt>Deletion can begin</dt><dd>{inIndia(closure.deleteAfter)}</dd></div>
+                  </dl>
+                  <p>Once deletion starts, the company’s records cannot be recovered.</p>
+                  {!canClose ? <p>Only an administrator of this company can request or cancel a closure.</p> : null}
+                  {canClose && canCancel ? (
+                    <div className="ws-closure-actions">
+                      <Button plain className="ws-btn ws-btn--quiet" icon={Undo2} onClick={cancel} loading={busy === 'cancel'} disabled={Boolean(readError)}>
+                        {busy === 'cancel' ? 'Cancelling…' : 'Cancel the closure'}
+                      </Button>
+                      <p className="ws-data-note">You can cancel before deletion can begin.</p>
+                    </div>
                   ) : null}
-                </div>
-              </Panel>
-
-              <section className="ws-danger" aria-labelledby="ask-h">
-                <h2 id="ask-h">2. Ask to close</h2>
-                <p className="text-sm">The company keeps working for {state.noticeDays} days and you can cancel at any time in them. After that, nothing can be recovered.</p>
-                <label className="grid gap-1">
-                  <span className="text-sm font-semibold">Why are you closing? <span className="ui-caption">(optional)</span></span>
-                  <input className="ui-input w-full" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
-                </label>
-                <label className="grid gap-1">
-                  <span className="text-sm font-semibold">Type {name} to confirm</span>
-                  <input className="ui-input w-full" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" aria-label={`Type ${name} to confirm`} spellCheck={false} />
-                </label>
-                <div className="flex flex-wrap items-center gap-3">
-                  <Button plain className="ws-btn ws-btn--danger" loading={busy === 'close'} disabled={!exportFresh || !nameMatches} data-write onClick={ask}>
-                    {`Close company after ${state.noticeDays} days`}
-                  </Button>
-                  {!exportFresh ? <span className="ws-head-meta">Download the export first.</span> : null}
-                </div>
-              </section>
-            </div>
-
-            <aside className="ws-side">
-              <Panel title="What happens">
-                <ol className="ws-list">
-                  {[
-                    ['Export', 'Download a full export.', exportFresh],
-                    ['Notice period', `${state.noticeDays} days to change your mind. The company keeps working.`, false],
-                    ['Deletion', 'Every record, in every app, is deleted for good.', false],
-                  ].map(([title, text, done], i) => (
-                    <li key={title}>
-                      <div className="ws-item" style={{ alignItems: 'flex-start' }}>
-                        <span className={`ws-tile ws-tile--sm${i === 2 ? ' ws-tile--danger' : ''}`} aria-hidden="true">
-                          {done ? <Check size={14} /> : <span className="text-xs font-semibold">{i + 1}</span>}
-                        </span>
-                        <span className="ws-item-text">
-                          <span className="ws-item-title">{title}</span>
-                          <span className="ws-item-sub" style={{ whiteSpace: 'normal' }}>{text}</span>
-                        </span>
+                  {actionError?.action === 'cancel' ? <LoadError>{actionError.message}</LoadError> : null}
+                </section>
+              ) : (
+                <>
+                  <section className="ws-data-card" aria-labelledby="ws-closure-export">
+                    <div className="ws-data-card-lead">
+                      <div>
+                        <h2 id="ws-closure-export" className="ws-h2">Download a full export</h2>
+                        <p>You need a full export from the past 24 hours to close this company. Keep the JSON file for your records.</p>
                       </div>
-                    </li>
-                  ))}
-                </ol>
-                <p className="ws-card-blurb">Keep the export; the law may require the records.</p>
-              </Panel>
-            </aside>
-          </div>
-        )}
+                      <Button plain className="ws-btn ws-btn--primary" icon={Download} onClick={exportAll} loading={busy === 'export'} disabled={Boolean(readError) || Boolean(busy && busy !== 'export')}>
+                        {busy === 'export' ? 'Preparing…' : 'Download full export'}
+                      </Button>
+                    </div>
+                    <p className="ws-closure-export-status" role="status">
+                      {exportFresh ? <span className="ws-state" data-tone="ok">Ready to use</span> : null}
+                      <span>{exportedAt ? `Last full export on ${inIndia(exportedAt)}` : 'No full export yet.'}</span>
+                    </p>
+                    {actionError?.action === 'export' ? <LoadError onRetry={exportAll}>{actionError.message}</LoadError> : null}
+                  </section>
+
+                  <section className="ws-data-card ws-closure-danger" aria-labelledby="ws-closure-ask">
+                    <h2 id="ws-closure-ask" className="ws-h2">Ask to close</h2>
+                    <p>You can cancel during the {state.noticeDays}-day notice period. After it ends, CLOR can permanently delete this company’s records across all apps.</p>
+                    <p className="ws-data-note">You’ll need a fresh code from your authenticator app to confirm.</p>
+                    <div className="ws-closure-fields">
+                      <label>
+                        <span>Type {name} to confirm</span>
+                        <input className="ui-input" value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" spellCheck={false} />
+                      </label>
+                      <label>
+                        <span>Why are you closing? <span className="ws-data-note">(optional)</span></span>
+                        <input className="ui-input" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} />
+                      </label>
+                    </div>
+                    <div className="ws-closure-actions">
+                      <Button
+                        plain
+                        className="ws-btn ws-btn--danger-quiet"
+                        loading={busy === 'close'}
+                        disabled={!maySubmit && busy !== 'close'}
+                        data-write
+                        onClick={ask}
+                      >
+                        {`Close company after ${state.noticeDays} days`}
+                      </Button>
+                      {!exportFresh ? <p className="ws-data-note">Download the full export first.</p> : null}
+                    </div>
+                    {actionError?.action === 'close' ? <LoadError>{actionError.message}</LoadError> : null}
+                  </section>
+                </>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
