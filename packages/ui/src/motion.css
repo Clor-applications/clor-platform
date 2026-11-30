@@ -1217,6 +1217,10 @@
   align-items: start;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-side { display: grid; min-width: 0; gap: 16px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home .ui-ring [data-part='0']:not([data-tone]) { --ring-ink: 38 108 95; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home .ui-ring [data-part='1']:not([data-tone]) { --ring-ink: 154 80 64; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home .ui-ring [data-part='2']:not([data-tone]) { --ring-ink: 89 105 128; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home .ui-ring [data-part='3']:not([data-tone]) { --ring-ink: 94 106 51; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home .ck-plot { max-inline-size: 100%; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home .ck-tip { left: auto !important; right: 0; transform: none !important; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-panel {

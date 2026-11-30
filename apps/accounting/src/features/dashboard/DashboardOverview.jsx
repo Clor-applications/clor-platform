@@ -762,8 +762,8 @@ function HomeBars({ rows, company }) {
         label="Income and expenses by date"
         categories={rows.map((row) => row.label)}
         series={[
-          { name: 'Income', values: rows.map((row) => row.inAmt), color: 'rgb(var(--fg))' },
-          { name: 'Expenses', values: rows.map((row) => row.outAmt), color: '#1F6C9F' },
+          { name: 'Income', values: rows.map((row) => row.inAmt), color: 'rgb(var(--act))' },
+          { name: 'Expenses', values: rows.map((row) => row.outAmt), color: '#996719' },
         ]}
         height={224}
         format={full}
