@@ -233,22 +233,22 @@ grounds, cards, text and links stay neutral, and tags keep their five tones.
 
 | App | Primary | Hover | Selected fill | White text |
 |---|---|---|---|---|
-| Admin center | plum `#713852` | `#5B2941` | `#F1E6ED` | 8.8:1 |
+| Admin center | petrol blue `#164D70` | `#113C57` | `#E1EDF2` | 9.0:1 |
 | People | terracotta `#B4532A` | `#96421E` | `#FAF0EA` | 5.0:1 |
 | Payroll | pine `#2F6B4F` | `#24563E` | `#EAF3EE` | 6.3:1 |
 | Attendance | umber `#8A5A00` | `#704800` | `#F9F2E2` | 5.9:1 |
 | Ops | teal `#1F6F78` | `#165860` | `#E6F2F3` | 5.8:1 |
 | Console, clor.in, sign-in pages | ink `#111111` | `#333333` | `#EFEEEA` | 18.9:1 |
 
-Admin center uses a cool `#F8FAFC` workspace, `#E2E8F0` dividers, a pale `#F1E8EE` first rail, and a lighter plum top bar. The 80 px first rail labels sit below their icons. The second rail and cards are white. Plum also marks action links. Muted text `#475569` reaches 7.2:1 on the workspace. The darkest swatch `#0B1120` is light-theme ink.
+Admin center uses a cool `#F5F8F9` workspace, `#DCE5E9` dividers, a pale blue-grey first rail and a lighter top bar. The 80 px first rail labels sit below their icons. The second rail and cards are white. Petrol blue also marks action links. The darkest swatch `#14212C` is light-theme ink, and muted text `#485B67` reaches 6.6:1 on the workspace.
 
-Admin center uses green `#15803D` for Owner and healthy status, amber `#B45309` for waiting, red `#B91C1C` for errors, and blue `#1D4ED8` for information and audit details. Saffron `#E86F1C` marks setup progress.
+Admin center uses green `#16845B` for Owner and healthy status, amber `#DA911B` for waiting, red `#D43D4B` for errors, and cyan `#2099CC` for information and audit accents. Status copy uses a darker ink on pale fills for contrast. Copper `#BC7955` marks setup progress.
 
 Books keeps its own action colour until its developer agrees. No purple, violet or neon; a new app takes a muted hue
 at 4.5:1 or better with white that is not already used. Code: `--act`, `--act-hover`, `--tint` per `data-app` in
 `packages/ui/src/motion.css`.
 
-**Links** are ink with an underline (offset 3px); hover turns them ink-3. No blue links.
+**Links** are ink with an underline (offset 3px); hover turns them ink-3. Admin center uses its petrol blue for action links.
 
 **Light only.** No dark theme.
 
