@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 
@@ -64,21 +66,30 @@ describe('the screens', () => {
     viewer = await withRole(c, 'Viewer', 'Vani Viewer');
   }, 60_000);
 
-  it('Attendance and Workspace each list their own three recipes, all off, with a number of days', async () => {
+  it('Attendance and Workspace list their own recipes, all off by default', async () => {
     const att = (await api(c, 'get', '/automations?module=attendance').expect(200)).body;
     expect(att.canEdit).toBe(true);
     expect(att.automations.map((a: any) => a.key)).toEqual(['attendance.monthNotLocked', 'attendance.readersSilent', 'attendance.requestsWaiting']);
     const ws = (await api(c, 'get', '/automations?module=workspace').expect(200)).body;
     expect(ws.canEdit).toBe(true);
-    expect(ws.automations.map((a: any) => a.key)).toEqual(['workspace.invitationWaiting', 'workspace.adminNoAuthenticator', 'workspace.closureSoon', 'workspace.outsideAccessEnding', 'workspace.notSigningIn']);
+    expect(ws.automations.map((a: any) => a.key)).toEqual([
+      'workspace.invitationWaiting', 'workspace.adminNoAuthenticator', 'workspace.closureSoon', 'workspace.outsideAccessEnding',
+      'workspace.notSigningIn', 'workspace.soleAdmin', 'workspace.samlCertificateExpiring',
+    ]);
     for (const a of [...att.automations, ...ws.automations]) {
       expect(a).toMatchObject({ on: false, defaultOn: false, managedIn: null, channels: ['bell'], channelOptions: null, nextRun: null });
-      expect(a.sentence.split('{n}')).toHaveLength(2);
-      expect(a.n).toBeGreaterThanOrEqual(a.range.min);
+      if (a.key === 'workspace.soleAdmin') {
+        expect(a).toMatchObject({ range: null, n: null });
+        expect(a.sentence).not.toContain('{n}');
+      } else {
+        expect(a.sentence.split('{n}')).toHaveLength(2);
+        expect(a.n).toBeGreaterThanOrEqual(a.range.min);
+      }
     }
     expect(att.automations[0]).toMatchObject({ n: 5, to: [{ value: 'HR', label: null }], recipients: { options: ['HR', 'OWNER', 'PERSON'] } });
     expect(att.automations[2]).toMatchObject({ n: 2, to: null, recipients: null });
     expect(ws.automations[1]).toMatchObject({ n: 7, to: [{ value: 'OWNER', label: null }], recipients: { options: ['OWNER', 'PERSON'] } });
+    expect(ws.automations[6]).toMatchObject({ n: 30, range: { min: 1, max: 90 }, to: [{ value: 'OWNER', label: null }] });
     /* People's list is as it was: none of these, and the two attendance reminders it always had. */
     const people = (await api(c, 'get', '/automations?module=people').expect(200)).body.automations.map((a: any) => a.key);
     expect(people).toHaveLength(17);
@@ -217,7 +228,10 @@ describe('Workspace recipes', () => {
   it('switched off, nothing is sent and nothing is recorded', async () => {
     const done = await run(c, now);
     expect(Object.keys(done).filter((k) => k.startsWith('workspace.'))).toEqual([]);
-    for (const kind of ['workspace.invitation_waiting', 'workspace.admin_no_authenticator', 'workspace.closure_soon', 'workspace.outside_access_ending', 'workspace.not_signing_in']) expect(await bells(c, kind)).toEqual([]);
+    for (const kind of ['workspace.invitation_waiting', 'workspace.admin_no_authenticator', 'workspace.closure_soon',
+      'workspace.outside_access_ending', 'workspace.not_signing_in', 'workspace.sole_admin', 'workspace.saml_certificate_expiring']) {
+      expect(await bells(c, kind)).toEqual([]);
+    }
     expect(await runInTenant(c.orgId, () => peoplePrisma.automationRun.count({ where: { orgId: c.orgId, key: { startsWith: 'workspace.' } } }))).toBe(0);
   });
 
@@ -369,4 +383,72 @@ describe('the daily job', () => {
     expect(await runInTenant(c.orgId, () => peoplePrisma.automationRun.count({ where: { orgId: c.orgId, key: 'attendance.readersSilent' } }))).toBe(0);
     expect(await runInTenant(c.orgId, () => peoplePrisma.automationRun.findFirst({ where: { orgId: c.orgId, key: 'workspace.closureSoon' } }))).toMatchObject({ count: 1, recipients: ['Asha Owner'] });
   }, 120_000);
+});
+
+describe('Workspace lockout reminders', () => {
+  it('warns once for one active administrator and again after a recovery and a later loss', async () => {
+    const f = await company();
+    const backup = await withRole(f, 'Owner', 'Backup administrator');
+    const kind = 'workspace.sole_admin';
+    const key = 'workspace.soleAdmin';
+    await put(f, 'workspace', { [key]: { on: true } }).expect(200);
+    expect((await run(f, morning(10)))[key]).toBe(0);
+    expect(await bells(f, kind)).toEqual([]);
+
+    await platformPrisma.user.update({ where: { id: backup.userId }, data: { isActive: false } });
+    expect((await run(f, morning(11)))[key]).toBe(1);
+    expect((await run(f, morning(12)))[key]).toBe(0);
+    expect(await bells(f, kind)).toEqual([expect.objectContaining({
+      userId: f.userId, linkJson: JSON.stringify({ app: 'admin', screen: 'members' }),
+    })]);
+
+    await platformPrisma.user.update({ where: { id: backup.userId }, data: { isActive: true } });
+    expect((await run(f, morning(13)))[key]).toBe(0);
+    await platformPrisma.user.update({ where: { id: backup.userId }, data: { isActive: false } });
+    expect((await run(f, morning(14)))[key]).toBe(1);
+    expect(await bells(f, kind)).toHaveLength(2);
+    const { history } = (await api(f, 'get', `/automations/${key}/history`).expect(200)).body;
+    expect(history.map((entry: { count: number }) => entry.count)).toEqual([1, 1]);
+  }, 60_000);
+
+  it('only warns about enabled, expiring SAML certificates and recognises replacement certificates', async () => {
+    const f = await company();
+    const cert = (label: string) => execFileSync('openssl', [
+      'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', '/dev/null',
+      '-outform', 'PEM', '-subj', `/CN=${label}`, '-days', '45',
+    ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const original = cert('test-idp');
+    const expiry = new Date(new X509Certificate(original).validTo);
+    const insideWindow = new Date(`${new Date(expiry.getTime() - 28 * DAY + 330 * 60_000).toISOString().slice(0, 10)}T10:00:00+05:30`);
+    const relativeDay = (offset: number) => new Date(insideWindow.getTime() + offset * DAY);
+    const provider = { accountId: f.accountId, orgId: f.orgId, createdByUserId: f.userId, kind: 'SAML', enabled: true };
+    const main = await runInTenant(f.orgId, () => platformPrisma.authProvider.create({
+      data: { ...provider, name: 'Company sign-in', certificate: original },
+    }));
+    await runInTenant(f.orgId, () => platformPrisma.authProvider.createMany({ data: [
+      { ...provider, name: 'Disabled provider', enabled: false, certificate: original },
+      { ...provider, name: 'OIDC provider', kind: 'OIDC', certificate: original },
+      { ...provider, name: 'Invalid certificate', certificate: 'not a certificate' },
+    ] }));
+
+    const key = 'workspace.samlCertificateExpiring';
+    const kind = 'workspace.saml_certificate_expiring';
+    await put(f, 'workspace', { [key]: { on: true } }).expect(200);
+    expect((await run(f, relativeDay(-4)))[key]).toBe(0);
+    expect((await run(f, insideWindow))[key]).toBe(1);
+    expect((await run(f, relativeDay(1)))[key]).toBe(0);
+    expect(await bells(f, kind)).toEqual([expect.objectContaining({
+      userId: f.userId,
+      title: expect.stringMatching(/^The sign-in certificate for Company sign-in expires in /),
+      linkJson: JSON.stringify({ app: 'admin', screen: 'sso' }),
+    })]);
+
+    const replacement = new X509Certificate(cert('test-idp-replacement')).raw.toString('base64');
+    await runInTenant(f.orgId, () => platformPrisma.authProvider.update({
+      where: { id: main.id }, data: { certificate: replacement },
+    }));
+    expect((await run(f, relativeDay(2)))[key]).toBe(1);
+    expect((await run(f, relativeDay(32)))[key]).toBe(0);
+    expect(await bells(f, kind)).toHaveLength(2);
+  }, 60_000);
 });
