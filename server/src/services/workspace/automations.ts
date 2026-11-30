@@ -1,12 +1,13 @@
+import { X509Certificate } from 'node:crypto';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import { dayWords, istDate } from '../../utils/istDate.js';
-import { sendNotice } from '../notifications.js';
-import { companyUsers, defineRecipe, ownerUsers, recipientUsers, type RecipientKind } from '../people/engagement/automations.js';
+import { sendNotice, type Notice } from '../notifications.js';
+import { companyUsers, defineRecipe, ownerUsers, recipientUsers, type Recipient, type RecipientKind } from '../people/engagement/automations.js';
 import { adminUserIds } from '../roleGuards.js';
 
 /**
  * Workspace's ready-made automations (platform audit, 11 Nov 2026: the registry listed Workspace but nothing
- * was defined). Each is a plain sentence with a switch and one number of days, run by the daily job
+ * was defined). Each is a plain sentence with a switch and an optional number of days, run by the daily job
  * (`people.automations`) once per company and day, and each starts off. They are saved per company, like
  * every other recipe, and each speaks about the company it is switched on in:
  *
@@ -15,6 +16,7 @@ import { adminUserIds } from '../roleGuards.js';
  *  - this company's closure is near: the owner hears, once per closing date;
  *  - an accountant's (outside firm's) access to this company is about to end: the owner hears, once per end date;
  *  - somebody who can open this company has stopped signing in: the owner hears, once per person and quiet spell.
+ *  - there is just one active company administrator, or a SAML sign-in certificate is about to expire.
  *
  * Each is about one thing that happens once, so each is one notice per person under its own key (`sendNotice`
  * with a dedupe key): a second run, the same day or the next, sends nothing more.
@@ -29,6 +31,30 @@ const DATA = 'Data';
 const DAY = 86_400_000;
 const daysWord = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
 const namesOf = async (ids: string[]) => new Map((ids.length ? await platformPrisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true } }) : []).map((u) => [u.id, u.fullName]));
+
+type Reminder = { notice: Notice; dedupeKey: string; subjectKey?: string };
+
+async function sendReminders(accountId: string, orgId: string, to: Recipient[] | null, reminders: Reminder[]) {
+  if (!reminders.length) return { count: 0, recipients: [] };
+  const ids = await recipientUsers({ accountId, orgId }, to, { fallback: TO_OWNER.default });
+  const names = await namesOf(ids);
+  const told = new Set<string>();
+  let count = 0;
+  let failed = 0;
+  for (const { notice, dedupeKey, subjectKey } of reminders) {
+    for (const id of ids) {
+      try {
+        const sent = await sendNotice(accountId, orgId, [id], notice, { dedupeKey, subjectKey });
+        count += sent;
+        if (sent) told.add(id);
+      } catch (error) {
+        console.error('[automations] workspace notice not sent:', error instanceof Error ? error.message : error);
+        failed += 1;
+      }
+    }
+  }
+  return { count, recipients: [...told].map((id) => names.get(id) || 'A user'), failed };
+}
 
 /** The companies an invitation gives access to. */
 const orgsOf = (grants: string): string[] => {
@@ -238,5 +264,73 @@ export const notSigningIn = defineRecipe({
     }
     const names = await namesOf([...told]);
     return { count, recipients: [...told].map((id) => names.get(id) || 'A user'), failed };
+  },
+});
+
+export const soleAdmin = defineRecipe({
+  module: 'workspace', key: 'soleAdmin', group: SECURITY,
+  sentence: 'Warn when there is only one active company administrator',
+  defaultOn: false, ...MORNING, recipients: TO_OWNER,
+  run: async ({ accountId, orgId, to }) => {
+    const admins = await adminUserIds(platformPrisma, accountId, orgId);
+    const [adminId] = admins;
+    const subjectKey = 'workspace:sole-admin';
+    const dedupeKey = admins.size === 1 ? `sole-admin:${adminId}` : null;
+    // Keep earlier notices in history and allow a fresh warning after the situation changes.
+    await platformPrisma.notification.updateMany({
+      where: { accountId, orgId, subjectKey, ...(dedupeKey ? { dedupeKey: { not: dedupeKey } } : {}) },
+      data: { subjectKey: null, dedupeKey: null },
+    });
+    if (!dedupeKey) return { count: 0, recipients: [] };
+    return sendReminders(accountId, orgId, to, [{
+      dedupeKey, subjectKey,
+      notice: {
+        kind: 'workspace.sole_admin',
+        title: 'This company has only one active administrator',
+        body: 'Give a second person company administrator access so they can manage the company if the current administrator is unavailable.',
+        link: { app: 'admin', screen: 'members' },
+      },
+    }]);
+  },
+});
+
+function readCertificate(value: string) {
+  try {
+    // SAML settings accept PEM certificates and base64-encoded DER.
+    return new X509Certificate(value.includes('-----BEGIN CERTIFICATE-----') ? value : Buffer.from(value, 'base64'));
+  } catch {
+    return null;
+  }
+}
+
+const CERTIFICATE_WARNING_DAYS = 30;
+
+export const samlCertificateExpiring = defineRecipe({
+  module: 'workspace', key: 'samlCertificateExpiring', group: SECURITY,
+  sentence: 'Warn {n} days before a SAML sign-in certificate expires',
+  defaultOn: false, n: { default: CERTIFICATE_WARNING_DAYS, min: 1, max: 90 }, ...MORNING, recipients: TO_OWNER,
+  run: async ({ accountId, orgId, n, now, to }) => {
+    const providers = await platformPrisma.authProvider.findMany({
+      where: { accountId, orgId, kind: 'SAML', enabled: true, certificate: { not: null } },
+      select: { id: true, name: true, certificate: true },
+    });
+    const reminders: Reminder[] = [];
+    for (const provider of providers) {
+      const cert = provider.certificate ? readCertificate(provider.certificate) : null;
+      if (!cert) continue;
+      const expires = new Date(cert.validTo);
+      const remaining = expires.getTime() - now.getTime();
+      if (!(remaining > 0 && remaining <= (n ?? CERTIFICATE_WARNING_DAYS) * DAY)) continue;
+      reminders.push({
+        dedupeKey: `saml-cert-expiring:${provider.id}:${cert.fingerprint256}`,
+        notice: {
+          kind: 'workspace.saml_certificate_expiring',
+          title: `The sign-in certificate for ${provider.name} expires in ${daysWord(Math.ceil(remaining / DAY))}`,
+          body: `Replace the certificate in Single sign-on before ${dayWords(istDate(expires))} to keep company sign-in working.`,
+          link: { app: 'admin', screen: 'sso' },
+        },
+      });
+    }
+    return sendReminders(accountId, orgId, to, reminders);
   },
 });

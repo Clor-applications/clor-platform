@@ -74,6 +74,8 @@ export const KIND = {
   'workspace.closure_soon': 'Company closure coming up',
   'workspace.outside_access_ending': 'Accountant access about to end',
   'workspace.not_signing_in': 'People who stopped signing in',
+  'workspace.sole_admin': 'Warnings about companies with one administrator',
+  'workspace.saml_certificate_expiring': 'Sign-in certificate expiry reminders',
   'credentials.expiring': 'Keys about to expire',
   'credentials.review': 'Keys to review',
   'payment.claimed': 'UPI payments to confirm',
