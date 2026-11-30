@@ -149,12 +149,14 @@
 /* Each app has its own primary: the button, the open tab, the current place, the checked box and the focus ring.
    Muted, one per app, white text at 4.5:1 or better. Everything else stays neutral. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] {
-  --act: 96 108 56;            /* #606C38 */
-  --act-hover: 69 80 40;
-  --brand-pressed: 40 54 24;
-  --tint: 237 240 229;         /* #EDF0E5 */
-  --brand-subtle: 246 247 240;
-  --brand-border: 214 220 199;
+  --act: 0 99 120;             /* Dark cyan for action text and focus */
+  --act-hover: 0 77 94;
+  --btn: 0 180 216;            /* #00B4D8 */
+  --btn-hover: 44 192 220;
+  --brand-pressed: 0 67 82;
+  --tint: 225 245 249;         /* #E1F5F9 */
+  --brand-subtle: 242 250 251;
+  --brand-border: 192 222 228;
   --link: var(--act);
   --link-hover: var(--act-hover);
   --ring: var(--act);
@@ -379,6 +381,10 @@
   background-color: rgb(var(--neg)) !important;
   border-color: rgb(var(--neg)) !important;
   color: rgb(255 255 255) !important;
+}
+
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ui-btn-primary, .ui-btn-brand, .ws-btn--primary) {
+  color: rgb(var(--fg)) !important;
 }
 
 /* Admin center draws its controls with its own classes (apps/admin/src/screens/workspace.css). Same rules. */
