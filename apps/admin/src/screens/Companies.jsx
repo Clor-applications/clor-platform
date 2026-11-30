@@ -78,8 +78,8 @@ export default function Companies({ tenant, addCompany, switchCompany, companies
   const archivedCount = companies.length - activeCount;
   const atLimit = limit != null && activeCount >= limit;
   const sortBy = (key) => setView((v) => ({ ...v, sort: key, dir: v.sort === key ? -v.dir : 1, page: 0 }));
-  const th = (key, label, num) => (
-    <th className={num ? 'ws-mid' : undefined} aria-sort={view.sort === key ? (view.dir > 0 ? 'ascending' : 'descending') : 'none'}>
+  const th = (key, label) => (
+    <th scope="col" role="columnheader" aria-label={label} data-company-column={key} aria-sort={view.sort === key ? (view.dir > 0 ? 'ascending' : 'descending') : 'none'}>
       <button type="button" onClick={() => sortBy(key)}>
         {label} <ArrowDownUp size={12} aria-hidden="true" />
       </button>
@@ -87,29 +87,16 @@ export default function Companies({ tenant, addCompany, switchCompany, companies
   );
 
   return (
-    <div className="ws">
+    <div className="ws ws-companies">
       <div className="ws-inner">
         <PageHead
           crumbs={['Companies', 'All companies']} scope="account"
           icon={PAGE_ICON}
-          /* Search and the count sit on the title's row: a row of their own under it left the page top half empty (owner, 17 Nov 2026). */
-          tools={
-            <div className="ws-filters ws-head-tools" role="search">
-              <label className="ws-search">
-                <span className="sr-only">Search companies</span>
-                <Search size={16} aria-hidden="true" />
-                <input className="ui-input" value={view.q} onChange={(e) => setView((v) => ({ ...v, q: e.target.value, page: 0 }))} placeholder="Search by name, GSTIN or state" />
-              </label>
-              {data ? (
-                <span className="ws-list-meta">
-                  {activeCount} {activeCount === 1 ? 'company' : 'companies'}
-                  {limit != null ? ` · ${limit} allowed on your plan` : ''}
-                  {archivedCount ? ` · ${archivedCount} archived` : ''}
-                  {incomplete ? ` · ${incomplete} without a GSTIN` : ''}
-                </span>
-              ) : null}
-            </div>
-          }
+          counts={data ? [
+            `${activeCount} ${activeCount === 1 ? 'company' : 'companies'}`,
+            archivedCount ? `${archivedCount} archived` : '',
+            incomplete ? `${incomplete} without a GSTIN` : '',
+          ].filter(Boolean).join(' · ') : null}
           title="Companies"
           actions={
             addCompany ? (
@@ -120,70 +107,90 @@ export default function Companies({ tenant, addCompany, switchCompany, companies
           }
         />
 
+        {companies.length ? (
+          <div className="ws-co-tools" role="search" aria-label="Find a company">
+            <label className="ws-search">
+              <span className="sr-only">Search companies</span>
+              <Search size={16} aria-hidden="true" />
+              <input type="search" className="ui-input" value={view.q} onChange={(event) => setView((v) => ({ ...v, q: event.target.value, page: 0 }))} placeholder="Search by name, GSTIN or state" />
+            </label>
+            <div className="ws-co-sort">
+              <label htmlFor="company-sort">Sort by</label>
+              <select id="company-sort" className="ui-select" value={`${view.sort}:${view.dir}`} onChange={(event) => {
+                const [sort, dir] = event.target.value.split(':');
+                setView((v) => ({ ...v, sort, dir: Number(dir), page: 0 }));
+              }}>
+                <option value="name:1">Company name (A–Z)</option>
+                <option value="name:-1">Company name (Z–A)</option>
+                <option value="people:1">Fewest members</option>
+                <option value="people:-1">Most members</option>
+              </select>
+            </div>
+          </div>
+        ) : null}
+
         {data === null && loadError ? (
           <LoadError onRetry={() => { setLoadError(''); load(); }}>{loadError}</LoadError>
         ) : data === null ? (
           <Loading shape="rows" rows={3} label="Loading companies…" />
         ) : list.total === 0 ? (
-          <Empty icon={PAGE_ICON} compact action={!companies.length && addCompany && !atLimit ? { label: 'Add company', onClick: () => setAdding(true) } : null}>
+          <Empty icon={PAGE_ICON} compact action={companies.length ? {
+            label: 'Clear search', onClick: () => setView((v) => ({ ...v, q: '', page: 0 })),
+          } : addCompany && !atLimit ? { label: 'Add company', onClick: () => setAdding(true) } : null}>
             {companies.length ? 'No company matches this search.' : 'No company yet.'}
           </Empty>
         ) : (
-          <div className="ws-activity-layout">
-          <div className="ws-activity-main">
           <div className="ws-table-wrap">
-            <table className="ws-table ws-sec-table ws-activity-table ws-co-table">
+            <table className="ws-table ws-co-table" role="table">
               <caption className="sr-only">Companies in this account</caption>
-              <colgroup>
-                <col className="ws-co-name" />
-                <col className="ws-co-gstin" />
-                <col className="ws-co-pan" />
-                <col className="ws-co-apps" />
-                <col className="ws-co-people" />
-                <col className="ws-co-status" />
-                <col className="ws-co-act" />
-              </colgroup>
-              <thead>
-                <tr>
+              <thead role="rowgroup">
+                <tr role="row">
                   {th('name', 'Company')}
-                  <th>GSTIN</th>
-                  <th>PAN</th>
-                  <th className="ws-mid">Apps</th>
-                  {th('people', 'Members', true)}
-                  <th className="ws-mid">Status</th>
-                  <th className="ws-th-menu"><span className="sr-only">Actions</span></th>
+                  <th scope="col" role="columnheader" data-company-column="tax">Tax IDs</th>
+                  <th scope="col" role="columnheader" data-company-column="apps">Apps</th>
+                  {th('people', 'Members')}
+                  <th scope="col" role="columnheader" data-company-column="status">Status</th>
+                  <th scope="col" role="columnheader" data-company-column="actions"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {list.rows.map((c) => {
                   const current = c.orgId === tenant?.id;
                   const sub = [c.state, c.since ? `added ${day(c.since)}` : '', c.invoices ? `${c.invoices} invoice${c.invoices === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
                   return (
-                    <tr key={c.orgId} data-current={current ? '' : undefined}>
-                      <td>
+                    <tr key={c.orgId} role="row" data-current={current ? '' : undefined}>
+                      <td role="cell" data-company-column="name">
                         <button type="button" className="ws-name-link" onClick={() => setOpenId(c.orgId)}>{c.name}</button>
-                        {current ? <span className="ws-here">You are here</span> : null}
                         {sub ? <span className="ws-cell-sub">{sub}</span> : null}
+                        {current ? <span className="ws-cell-sub">You are here</span> : null}
                       </td>
-                      <td className="ws-mono">{c.gstin ? <><span>{c.gstin}</span> <CopyWord value={c.gstin} what="GSTIN" /></> : <span className="ws-missing">Not added</span>}</td>
-                      <td className="ws-mono">{c.pan || '—'}</td>
-                      <td className="ws-mid">
+                      <td role="cell" data-company-column="tax">
+                        <div className="ws-co-tax-row">
+                          <span className="ws-cell-sub">GSTIN</span>
+                          {c.gstin ? <><span className="ws-mono">{c.gstin}</span><CopyWord value={c.gstin} what="GSTIN" /></> : <span className="ws-cell-sub">Not added</span>}
+                        </div>
+                        <div className="ws-co-tax-row">
+                          <span className="ws-cell-sub">PAN</span>
+                          <span className="ws-mono">{c.pan || '—'}</span>
+                        </div>
+                      </td>
+                      <td role="cell" data-company-column="apps">
+                        <span className="ws-co-field" aria-hidden="true">Apps</span>
                         <span className="ws-appmarks">
                           {(c.apps || []).length ? c.apps.map((id) => <AppMark key={id} app={id} size={20} />) : <span className="ws-cell-sub">None</span>}
                         </span>
                       </td>
-                      <td className="ws-mid ui-num">{c.people}</td>
-                      <td className="ws-mid">
-                        {c.archived ? (
-                          <span className="ws-state" data-tone="off">Archived</span>
-                        ) : c.gstin ? (
-                          /* The expected state wears no tag; a screen reader still hears it. */
-                          <span className="sr-only">Active</span>
-                        ) : (
-                          <span className="ws-state" data-tone="warn">Needs GSTIN</span>
-                        )}
+                      <td role="cell" data-company-column="people" className="ui-num">
+                        <span className="ws-co-field" aria-hidden="true">Members</span>
+                        {c.people}
                       </td>
-                      <td className="num">
+                      <td role="cell" data-company-column="status">
+                        <span className="ws-co-field" aria-hidden="true">Status</span>
+                        {c.archived ? <span className="ws-state" data-tone="off">Archived</span>
+                          : c.gstin ? <span className="ws-cell-sub">Active</span>
+                          : <span className="ws-state" data-tone="warn">Needs GSTIN</span>}
+                      </td>
+                      <td role="cell" data-company-column="actions">
                         {!current && switchCompany ? (
                           <button type="button" className="ws-row-link" onClick={() => switchCompany(c.orgId)} aria-label={`Switch to ${c.name}`}>
                             Switch <ArrowRight size={14} aria-hidden="true" />
@@ -200,12 +207,20 @@ export default function Companies({ tenant, addCompany, switchCompany, companies
               </tbody>
             </table>
           </div>
-          </div>
+        )}
 
-          {/* The right side (owner, 19 Nov 2026): the plan's allowance, what is left to set up, and the apps in use. */}
-          <aside className="ws-activity-side" aria-label="Companies summary">
+        {list.pages > 1 ? (
+          <nav className="flex items-center gap-2" aria-label="Pages">
+            <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={view.page === 0} onClick={() => setView((v) => ({ ...v, page: v.page - 1 }))}>Previous</button>
+            <span className="ws-head-meta">Page {view.page + 1} of {list.pages}</span>
+            <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={view.page + 1 >= list.pages} onClick={() => setView((v) => ({ ...v, page: v.page + 1 }))}>Next</button>
+          </nav>
+        ) : null}
+
+        {companies.length ? (
+          <aside className="ws-activity-side ws-co-summary" aria-label="Companies summary">
             <section className="ws-activity-box">
-              <p className="ws-activity-box-title">On your plan</p>
+              <h2 className="ws-activity-box-title">On your plan</h2>
               <p className="ws-activity-big"><span className="ui-num">{activeCount}</span> {limit != null ? `of ${limit}` : ''} {activeCount === 1 && limit == null ? 'company' : 'companies'}</p>
               {limit != null ? (
                 <span className="ws-activity-bar ws-plan-bar"><span style={{ width: `${Math.min(100, Math.round((activeCount / Math.max(1, limit)) * 100))}%` }} /></span>
@@ -213,7 +228,7 @@ export default function Companies({ tenant, addCompany, switchCompany, companies
               <p className="ws-activity-sub">{atLimit ? 'Allowance used up: change plan to add one.' : limit != null ? `${limit - activeCount} more can be added` : 'No limit on your plan'}</p>
             </section>
             <section className="ws-activity-box">
-              <p className="ws-activity-box-title">To finish</p>
+              <h2 className="ws-activity-box-title">To finish</h2>
               {incomplete ? (
                 <ul className="ws-activity-list">
                   {companies.filter((c) => !c.gstin && !c.archived).map((c) => (
@@ -225,7 +240,7 @@ export default function Companies({ tenant, addCompany, switchCompany, companies
               ) : <p className="ws-side-note">Every company has its GSTIN.</p>}
             </section>
             <section className="ws-activity-box">
-              <p className="ws-activity-box-title">Members</p>
+              <h2 className="ws-activity-box-title">Members</h2>
               <p className="ws-activity-big"><span className="ui-num">{companies.reduce((n, c) => n + (c.people || 0), 0)}</span> members, counted by company</p>
               <p className="ws-side-note">One person in two companies counts in each.</p>
               {openScreen ? (
@@ -235,15 +250,6 @@ export default function Companies({ tenant, addCompany, switchCompany, companies
               ) : null}
             </section>
           </aside>
-          </div>
-        )}
-
-        {list.pages > 1 ? (
-          <nav className="flex items-center gap-2" aria-label="Pages">
-            <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={view.page === 0} onClick={() => setView((v) => ({ ...v, page: v.page - 1 }))}>Previous</button>
-            <span className="ws-head-meta">Page {view.page + 1} of {list.pages}</span>
-            <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={view.page + 1 >= list.pages} onClick={() => setView((v) => ({ ...v, page: v.page + 1 }))}>Next</button>
-          </nav>
         ) : null}
       </div>
 

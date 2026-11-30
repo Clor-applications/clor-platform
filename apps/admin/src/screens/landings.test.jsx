@@ -65,6 +65,12 @@ describe('module landing pages', () => {
     expect(screen.getByText('You are here')).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText('Search by name, GSTIN or state'), { target: { value: 'maha' } });
     expect(screen.queryByText('Anand Traders')).toBeNull();
+    const search = screen.getByRole('searchbox', { name: 'Search companies' });
+    fireEvent.change(search, { target: { value: 'No match' } });
+    expect(screen.getByText('No company matches this search.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(search).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Anand Traders', exact: true })).toBeInTheDocument();
   });
 });
 

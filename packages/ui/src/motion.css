@@ -1026,3 +1026,115 @@
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-toolbar .ui-select { max-width: 100%; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-table [data-account-col='account'] { grid-column: 1 / -1; }
 }
+
+/* Companies use the full directory width, with a compact summary after the list. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-tools .ws-search {
+  display: block;
+  position: relative;
+  width: min(100%, 22rem);
+  max-width: none;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-tools .ws-search > svg {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: rgb(var(--fg-muted));
+  pointer-events: none;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-tools .ui-input { width: 100%; padding-inline-start: 36px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table { table-layout: fixed; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] table.ws-co-table > :is(thead, tbody) > tr > :is(th, td) {
+  text-align: start !important;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table th[data-company-column='name'] { width: 27%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table th[data-company-column='tax'] { width: 25%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table th[data-company-column='apps'] { width: 13%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table th[data-company-column='people'] { width: 10%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table th[data-company-column='status'] { width: 13%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] table.ws-co-table > tbody > tr > td {
+  vertical-align: top;
+  padding-block: 12px;
+  overflow: visible;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table :is(.ws-cell-sub, .ws-name-link) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table .ws-name-link {
+  max-width: 100%;
+  text-align: start;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-companies :is(.ws-name-link, .ws-row-link) {
+  color: rgb(var(--fg));
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-tax-row {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, max-content) auto;
+  align-items: baseline;
+  gap: 4px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table .ws-appmarks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: start;
+  height: auto;
+  gap: 4px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table .ws-state { width: max-content; max-width: 100%; white-space: normal; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table [data-company-column='actions'] .ws-row-link { white-space: nowrap; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-co-field, .ws-co-sort) { display: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-companies .ws-co-summary {
+  position: static;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid rgb(var(--border));
+  padding-top: 16px;
+  gap: 16px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-summary .ws-activity-box { border: 0; background: transparent; padding: 0; }
+
+@media (max-width: 849px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-tools .ws-search { width: 100%; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-sort { display: grid; min-width: 0; gap: 4px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-sort label { color: rgb(var(--fg-muted)); font-size: 0.8125rem; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table :is(thead, caption) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table thead button { display: none; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-co-table, .ws-co-table tbody) { display: block; width: 100%; min-width: 0; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+    padding-block: 16px;
+    border-top: 1px solid rgb(var(--border));
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table tbody tr:last-child { border-bottom: 1px solid rgb(var(--border)); }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table tbody td { display: block; padding: 0; height: auto; border: 0; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table tbody :is([data-company-column='name'], [data-company-column='tax']) { grid-column: 1 / -1; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table .ws-co-field { display: block; margin-bottom: 4px; color: rgb(var(--fg-muted)); font-size: 0.8125rem; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-table :is(.ws-name-link, .ws-row-link) { min-height: 44px; }
+}
+@media (max-width: 479px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-tools { grid-template-columns: minmax(0, 1fr); }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-companies .ws-co-summary { grid-template-columns: minmax(0, 1fr); }
+}

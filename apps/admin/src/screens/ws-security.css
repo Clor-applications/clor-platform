@@ -468,26 +468,6 @@
 .ws-side-note + .ws-row-link { margin-top: 8px; }
 .ws-activity-bars--wide li { grid-template-columns: 7rem minmax(0, 1fr) 1.75rem; }
 
-/* Companies (owner, 19 Nov 2026): shares that spread the columns, soft states, link-style Switch. */
-.ws .ws-co-table .ws-co-name { width: 28%; }
-.ws .ws-co-table .ws-co-gstin { width: 20%; }
-.ws .ws-co-table .ws-co-pan { width: 12%; }
-.ws .ws-co-table .ws-co-apps { width: 14%; }
-.ws .ws-co-table .ws-co-people { width: 9%; }
-.ws .ws-co-table .ws-co-status { width: 11%; }
-.ws .ws-co-table .ws-co-act { width: 6.5rem; }
-.ws .ws-co-table tbody td { vertical-align: middle; }
-.ws .ws-co-table td.num { overflow: visible; }
-.ws-here {
-  margin-left: 8px;
-  padding: 1px 8px;
-  border-radius: 9999px;
-  background: rgb(var(--cat-1) / 0.1);
-  color: rgb(28 84 160);
-  font-size: 0.75rem;
-  font-weight: 600;
-  vertical-align: 1px;
-}
 .ws-plan-bar { display: block; margin: 8px 0 4px; }
 .ws-activity-list .ws-row-link { text-align: left; }
 /* One unbroken rule under the headings: separate cell borders left hairline seams at fractional widths. */
