@@ -155,21 +155,37 @@
   --tint: 241 230 237;         /* #F1E6ED */
   --brand-subtle: 249 244 247;
   --brand-border: 226 211 220;
+  --link: var(--act);
+  --link-hover: var(--act-hover);
   --ring: var(--act);
-  --app-bg: 246 244 247;       /* #F6F4F7 */
+  --app-bg: 248 250 252;       /* #F8FAFC */
   --app-deep: 241 232 238;     /* #F1E8EE */
   --app-deepest: 226 211 220;
-  --band: 246 239 243;
+  --band: 241 245 249;
   --hover: var(--band);
-  --fg: 29 23 32;
+  --fg: 11 17 32;              /* #0B1120 */
   --fg-heading: var(--fg);
-  --fg-muted: 75 64 74;
-  --fg-subtle: 97 84 96;
+  --fg-muted: 51 65 85;
+  --fg-subtle: 71 85 105;
   --nav-fg: var(--fg);
   --nav-fg-muted: var(--fg-muted);
   --nav-fg-subtle: var(--fg-subtle);
-  --border-input: 136 124 134;
-  --pos: 29 105 73;
+  --border: 226 232 240;       /* #E2E8F0 */
+  --panel-border: var(--border);
+  --rail-border: var(--border);
+  --border-input: 124 132 147;
+  --workspace-rail-width: 5rem;
+  --pos: 21 128 61;            /* #15803D */
+  --pos-soft: 240 253 244;
+  --warn: 180 83 9;            /* #B45309 */
+  --warn-ink: var(--warn);
+  --warn-soft: 255 247 237;
+  --neg: 185 28 28;            /* #B91C1C */
+  --neg-hover: 153 27 27;
+  --neg-soft: 254 242 242;
+  --info: 29 78 216;           /* #1D4ED8 */
+  --info-soft: 239 246 255;
+  --setup-accent: 232 111 28;  /* #E86F1C */
 }
 
 
@@ -276,7 +292,7 @@
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsg-lede .ws-pill[data-role='OWNER'] {
   color: rgb(var(--pos)) !important;
-  background: rgb(230 245 237);
+  background: rgb(var(--pos-soft));
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsg-lede .ws-pill[data-role='ADMIN'] {
   color: rgb(var(--act)) !important;
@@ -631,7 +647,7 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.module-group-toggle, .ui-app-switch-name, .ui-split-panel-foot-title, .dashboard-stat-label, .ui-caption, th) { font-weight: 600 !important; }
 
 /* Colour: Admin center's own neutrals become the system's; area and subject chips are grey tags, not five hues. */
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']), :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) .ws { --ws-ink: 17 17 17; --ws-muted: 111 110 105; --ws-line: 234 234 234; --ws-stone: 247 246 243; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'], :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ws { --ws-ink: 17 17 17; --ws-muted: 111 110 105; --ws-line: 234 234 234; --ws-stone: 247 246 243; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-portal='ops']) :is(.wsg-act-sub, .wsg-label, .ui-figledger-label span, .wsg-card dt, .wsg-lede .ws-pill) { color: rgb(55 53 47) !important; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-caption { color: rgb(var(--fg-subtle)); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-split-panel-foot-sub { color: rgb(var(--fg-subtle)) !important; }
@@ -639,6 +655,32 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.wsg-act-area, .ui-subject) svg { stroke: rgb(85 83 78) !important; color: rgb(85 83 78) !important; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ws-pill--warn, :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .people-glance-state { color: rgb(122 82 0) !important; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-decide-btn.is-no { color: rgb(159 47 45) !important; }
+
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'],
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws {
+  --ws-ink: var(--fg);
+  --ws-muted: var(--fg-subtle);
+  --ws-line: var(--border);
+  --ws-stone: var(--band);
+  --ws-ok: var(--pos);
+  --ws-ok-soft: var(--pos-soft);
+  --ws-warn: var(--warn-ink);
+  --ws-warn-soft: var(--warn-soft);
+  --ws-danger: var(--neg);
+  --ws-danger-soft: var(--neg-soft);
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(a.ws-row-link, button.ws-row-link):not(.ws-row-link--danger) { color: rgb(var(--link)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-pill.ws-pill--warn { color: rgb(var(--warn-ink)) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-state[data-tone='ok'] { --st: var(--pos); background-color: rgb(var(--pos-soft)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-state[data-tone='warn'] { --st: var(--warn-ink); background-color: rgb(var(--warn-soft)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-state[data-tone='danger'] { --st: var(--neg); background-color: rgb(var(--neg-soft)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-state[data-tone='info'] { --st: var(--info); background-color: rgb(var(--info-soft)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-change-mark[data-tone='info'] { --st: var(--info); }
+
+/* Saffron marks setup progress; the fraction also states progress in text. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail .ws-setup-ring > svg { width: 2.25rem; height: 2.25rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail .ws-setup-ring-track { stroke: rgb(var(--surface)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail .ws-setup-ring-fill { stroke: rgb(var(--setup-accent)); }
 
 /* Corners: 6 on controls, 12 on cards, 4 on a chart bar. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ui-global-search, .ui-split-mod, .ui-split-item, .ui-search-field .ui-input, .wsg-card-ico, .people-work-count) { border-radius: 0.375rem !important; }
@@ -910,8 +952,8 @@
 
 /* At wide widths the existing module icons sit beside their labels. */
 @media (min-width: 1280px) {
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin']) { --workspace-rail-width: 10.5rem; }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin']) .ui-split-rail .ui-split-mod,
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] { --workspace-rail-width: 10.5rem; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .ui-split-rail .ui-split-mod,
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-rail .ops-rail-btn {
     flex-direction: row;
     justify-content: flex-start;
@@ -920,7 +962,7 @@
     padding: 8px;
     text-align: start;
   }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin']) .ui-split-rail .ui-split-mod > span:not(.sr-only, .ui-split-mod-count),
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .ui-split-rail .ui-split-mod > span:not(.sr-only, .ui-split-mod-count),
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-rail-btn > span {
     font-size: 0.8125rem;
     font-weight: 500;
@@ -928,13 +970,13 @@
     margin-inline: 0;
     overflow-wrap: anywhere;
   }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin']) .ui-split-rail .ui-split-mod > svg,
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .ui-split-rail .ui-split-mod > svg,
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-rail-btn > svg {
     flex: none;
     width: 20px;
     height: 20px;
   }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin']) .ui-split-rail .ui-split-mod-count {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .ui-split-rail .ui-split-mod-count {
     position: static;
     flex: none;
     margin-inline-start: auto;

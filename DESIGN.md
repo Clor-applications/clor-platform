@@ -240,7 +240,9 @@ grounds, cards, text and links stay neutral, and tags keep their five tones.
 | Ops | teal `#1F6F78` | `#165860` | `#E6F2F3` | 5.8:1 |
 | Console, clor.in, sign-in pages | ink `#111111` | `#333333` | `#EFEEEA` | 18.9:1 |
 
-Admin center uses a cool `#F6F4F7` workspace, a pale `#F1E8EE` first rail, and a lighter plum top bar. The second rail and cards are white. Muted text `#615460` reaches 6.5:1 on the workspace and 5.9:1 on the rail. Its Owner badge uses `#1D6949` on `#E6F5ED` (5.9:1).
+Admin center uses a cool `#F8FAFC` workspace, `#E2E8F0` dividers, a pale `#F1E8EE` first rail, and a lighter plum top bar. The 80 px first rail labels sit below their icons. The second rail and cards are white. Plum also marks action links. Muted text `#475569` reaches 7.2:1 on the workspace. The darkest swatch `#0B1120` is light-theme ink.
+
+Admin center uses green `#15803D` for Owner and healthy status, amber `#B45309` for waiting, red `#B91C1C` for errors, and blue `#1D4ED8` for information and audit details. Saffron `#E86F1C` marks setup progress.
 
 Books keeps its own action colour until its developer agrees. No purple, violet or neon; a new app takes a muted hue
 at 4.5:1 or better with white that is not already used. Code: `--act`, `--act-hover`, `--tint` per `data-app` in

@@ -28,7 +28,7 @@ const EMPTY_ICON = emoji('speech-balloon');
 
 export const STATUS = {
   OPEN: { label: 'With CLOR', pill: 'ws-pill ws-pill--warn', tone: 'info' },
-  WAITING: { label: 'Waiting for you', pill: 'ws-pill ws-pill--danger', tone: 'warn' },
+  WAITING: { label: 'Waiting for you', pill: 'ws-pill ws-pill--warn', tone: 'warn' },
   SOLVED: { label: 'Solved', pill: 'ws-pill ws-pill--ok', tone: 'ok' },
   CLOSED: { label: 'Closed', pill: 'ws-pill ws-pill--off', tone: 'off' },
 };
