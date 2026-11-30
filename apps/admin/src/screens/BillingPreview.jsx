@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 
-import NotConnected from '@ui/components/ui/NotConnected';
 import { emoji } from '@ui/components/ui/emoji';
 import { getAccountOverview } from '@platform/admin/admin';
 import { memberDirectory } from '@platform/admin/account';
@@ -30,7 +29,7 @@ import { planWord } from './planWords';
  * Seats per app are the Overview's: active members who can open the app in
  * any company, against the seats the subscription bought where it meters them.
  */
-const used = (n, limit) => `${n ?? '—'}${limit ? ` / ${limit}` : ''}`;
+const used = (n, limit) => n == null ? '—' : limit == null ? n : `${n} / ${limit}`;
 /** What a seat is in each app, in words; seats are counted from the account's members. */
 const SEAT_IS = {
   accounting: 'A seat is one person who can open Books.',
@@ -48,21 +47,19 @@ export default function BillingPreview() {
   const [usage, setUsage] = useState(null);
   const [overview, setOverview] = useState(null);
   const [directory, setDirectory] = useState(null);
-  /* Neither the entitlement nor the account answered: said so, not left as "Reading the plan…". */
-  const [planFailed, setPlanFailed] = useState(false);
+  const [planState, setPlanState] = useState('loading');
   const [tries, setTries] = useState(0);
   const viewer = useInvoices();
   const { invoices, failed: invoicesFailed, reload: reloadInvoices, payOnline, openInvoice } = viewer;
 
   useEffect(() => {
     let cancelled = false;
-    // The plan and the usage are real; there is no money to show.
     Promise.all([getEntitlement().catch(() => null), getAccountOverview().catch(() => null)]).then(([ent, acct]) => {
       if (cancelled) return;
       setPlan(ent?.plan || acct?.plan || null);
       setUsage(acct?.usage || ent?.usage || null);
       setOverview(acct || null);
-      setPlanFailed(!ent && !acct);
+      setPlanState(ent || acct ? 'ready' : 'failed');
     });
     /* The directory counts seats in use; only owners and administrators may read it, so anyone else sees no seats. */
     memberDirectory()
@@ -79,80 +76,77 @@ export default function BillingPreview() {
   const runRate = overview?.runRate || null;
   const renewal = overview?.renewal || null;
   const billedTo = invoices?.[0]?.buyerName || overview?.account?.name || null;
+  const planStatus = plan?.status || renewal?.status;
   const planWhen = renewal?.renewsAt ? `renews ${invoiceDay(renewal.renewsAt)}` : renewal?.endsAt ? `${renewal.status === 'trialing' ? 'trial ends' : 'ends'} ${invoiceDay(renewal.endsAt)}` : null;
+  const nextBill = runRate?.monthly > 0 && renewal?.renewsAt && ['month', 'year'].includes(runRate.interval)
+    ? runRate.monthly * (runRate.interval === 'year' ? 12 : 1)
+    : null;
 
   return (
-    <div className="ws">
+    <div className="ws ws-billing-plan">
       <div className="ws-inner">
         <PageHead
           crumbs={['Billing', 'Plan & seats']} scope="account"
           title="Plan & seats"
           description="What you pay for, what you use, and what counts as a seat in each app."
           actions={
-            <>
-              <button type="button" className="ws-btn ws-btn--quiet" onClick={() => requestOpenScreen('invoices')}>
-                Download invoices
-              </button>
-              <PlanChange
-                asButton
-                onInvoice={(id) => {
-                  reloadInvoices();
-                  openInvoice(id);
-                }}
-              />
-            </>
+            <PlanChange
+              asButton
+              onInvoice={(id) => {
+                reloadInvoices();
+                openInvoice(id);
+              }}
+            />
           }
         />
 
-        {invoices !== null && !payOnline ? (
-          <NotConnected what="card payment">
-            Plan, usage and invoices below are live. Pay each invoice by UPI or bank transfer, as it shows.
-          </NotConnected>
-        ) : null}
-
-        {planFailed ? (
-          <LoadError onRetry={() => { setPlanFailed(false); setTries((n) => n + 1); }}>The plan could not be loaded. Try again in a minute.</LoadError>
-        ) : null}
-
-        <section className="ws-plan-summary" aria-label="Plan">
+        <section className="ws-billing-summary" aria-label="Plan and billing summary">
           <div>
-            <span className="ws-plan-label">Plan</span>
-            <span className="ws-plan-value">{plan?.name || '—'}</span>
-            <span className="ws-plan-sub">
-              {plan ? (plan.inGoodStanding === false ? planWord(plan.status) : ['Active', planWhen].filter(Boolean).join(' · ')) : planFailed ? 'Could not load' : 'Loading the plan…'}
-            </span>
-          </div>
-          {runRate ? (
-            <div>
-              <span className="ws-plan-label">Per month</span>
-              <span className="ws-plan-value ws-plan-money">{runRate.monthly != null ? inr(runRate.monthly) : 'Not priced yet'}</span>
-              <span className="ws-plan-sub">{runRate.monthly != null ? 'At today’s seats' : (runRate.unpriced || []).map((a) => appInfo(a)?.name || a).join(', ') || 'Ask CLOR for the price'}</span>
-            </div>
-          ) : null}
-          {/* Round 64 "billingpage" A: the next bill's date and amount at the top, so nothing on it is a surprise. */}
-          {runRate?.monthly > 0 && renewal?.renewsAt && (runRate.interval === 'month' || runRate.interval === 'year') ? (
-            <div>
-              <span className="ws-plan-label">Next bill</span>
-              <span className="ws-plan-value ws-plan-money">{inr(runRate.interval === 'year' ? runRate.monthly * 12 : runRate.monthly)}</span>
-              <span className="ws-plan-sub">On {invoiceDay(renewal.renewsAt)}, at today’s seats</span>
-            </div>
-          ) : null}
-          <div>
-            <span className="ws-plan-label">To pay</span>
-            <span className="ws-plan-value ws-plan-money">{invoices === null ? '—' : inr(unpaid.reduce((n, i) => n + Number(i.total || 0), 0))}</span>
-            <span className="ws-plan-sub">{invoices === null ? (invoicesFailed ? 'Could not load' : 'Loading invoices…') : unpaid.length ? `${unpaid.length === 1 ? 'One invoice' : `${unpaid.length} invoices`} unpaid` : 'Nothing unpaid'}</span>
+            <h2 className="ws-h2">Current plan</h2>
+            {planState === 'loading' ? (
+              <p role="status" className="ws-billing-note">Loading the plan…</p>
+            ) : planState === 'failed' ? (
+              <LoadError onRetry={() => { setPlanState('loading'); setTries((n) => n + 1); }}>The plan could not be loaded.</LoadError>
+            ) : (
+              <>
+                <p className="ws-billing-plan-name">{plan?.name || 'Plan unavailable'}</p>
+                {plan ? (
+                  <p className="ws-billing-note">
+                    {planStatus ? planWord(planStatus) : plan.inGoodStanding === false ? 'Needs attention' : 'Active'}
+                    {planWhen ? ` · ${planWhen}` : ''}
+                  </p>
+                ) : null}
+                {usage ? (
+                  <dl className="ws-billing-usage">
+                    <div><dt>Users</dt><dd>{used(usage.users, plan?.limits?.maxUsers)}</dd></div>
+                    <div><dt>Companies</dt><dd>{used(usage.companies, plan?.limits?.maxCompanies)}</dd></div>
+                  </dl>
+                ) : null}
+              </>
+            )}
           </div>
           <div>
-            <span className="ws-plan-label">Usage</span>
-            <span className="ws-plan-value">{used(usage?.users, plan?.limits?.maxUsers)} {usage?.users === 1 && !plan?.limits?.maxUsers ? 'user' : 'users'}</span>
-            <span className="ws-plan-sub">{used(usage?.companies, plan?.limits?.maxCompanies)} {usage?.companies === 1 ? 'company' : 'companies'}</span>
+            <h2 className="ws-h2">Billing summary</h2>
+            {billedTo ? <p className="ws-billing-note">Billed to {billedTo}</p> : null}
+            <dl className="ws-billing-amounts">
+              {runRate ? (
+                <div>
+                  <dt>Per month<span className="ws-billing-note">{runRate.monthly != null ? 'At current seat counts' : (runRate.unpriced || []).map((a) => appInfo(a)?.name || a).join(', ') || 'Ask CLOR for the price'}</span></dt>
+                  <dd>{runRate.monthly != null ? inr(runRate.monthly) : 'Not priced yet'}</dd>
+                </div>
+              ) : null}
+              {nextBill != null ? (
+                <div>
+                  <dt>Estimated next bill<span className="ws-billing-note">{invoiceDay(renewal.renewsAt)}</span></dt>
+                  <dd>{inr(nextBill)}</dd>
+                </div>
+              ) : null}
+              <div>
+                <dt>To pay<span className="ws-billing-note">{invoices === null ? (invoicesFailed ? 'Invoices unavailable' : 'Loading invoices…') : unpaid.length ? `${unpaid.length} unpaid` : 'Nothing unpaid'}</span></dt>
+                <dd>{invoices === null ? '—' : inr(unpaid.reduce((n, i) => n + Number(i.total || 0), 0))}</dd>
+              </div>
+            </dl>
           </div>
-          {billedTo ? (
-            <div>
-              <span className="ws-plan-label">Billed to</span>
-              <span className="ws-plan-value">{billedTo}</span>
-            </div>
-          ) : null}
         </section>
 
         {seats ? (
@@ -169,11 +163,9 @@ export default function BillingPreview() {
         <section className="ws-section" aria-labelledby="ws-invoices-title">
           <div className="ws-section-head">
             <h2 id="ws-invoices-title" className="ws-h2">Invoices</h2>
-            {invoices && invoices.length > RECENT ? (
-              <button type="button" className="ws-link" onClick={() => requestOpenScreen('invoices')}>
-                All {invoices.length} invoices
-              </button>
-            ) : null}
+            <button type="button" className="ws-link" onClick={() => requestOpenScreen('invoices')}>
+              View all invoices
+            </button>
           </div>
           {invoicesFailed ? (
             <LoadError onRetry={reloadInvoices}>Invoices could not be loaded. Try again in a minute.</LoadError>
@@ -182,16 +174,13 @@ export default function BillingPreview() {
           ) : !invoices.length ? (
             <Empty icon={EMPTY_ICON} compact>No invoices yet. CLOR’s tax invoices for your plan will appear here.</Empty>
           ) : (
-            <InvoiceTable invoices={invoices.slice(0, RECENT)} onOpen={openInvoice} />
+            <InvoiceTable invoices={invoices.slice(0, RECENT)} onOpen={openInvoice} compact />
           )}
-          <p className="ws-foot-note">
-            {unpaid.length
-              ? `${unpaid.length === 1 ? 'One invoice is' : `${unpaid.length} invoices are`} unpaid. Open it to ${payOnline ? 'pay online by card, UPI or netbanking, ' : ''}scan the UPI QR, or pay into CLOR’s bank account.`
-              : payOnline
-                ? 'Each invoice can be paid online by card, UPI or netbanking, or by UPI QR and bank transfer.'
-                : 'Each invoice shows CLOR’s UPI QR and bank account. Nothing is charged to a card.'}{' '}
-            {payOnline ? 'An online payment is marked paid here at once; a transfer, once the money reaches CLOR.' : 'Once the money reaches CLOR the invoice is marked paid here.'}
-          </p>
+          {unpaid.length ? (
+            <p className="ws-foot-note">
+              {`${unpaid.length === 1 ? 'One invoice is' : `${unpaid.length} invoices are`} unpaid. Open an invoice to ${payOnline ? 'pay online by card, UPI or netbanking, or use the UPI QR or bank details.' : 'see the UPI QR and bank details.'}`}
+            </p>
+          ) : null}
         </section>
 
         <InvoiceDrawer viewer={viewer} />

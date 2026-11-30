@@ -114,23 +114,19 @@ describe('the account overview', () => {
 });
 
 describe('billing', () => {
-  /*
-   * A screen that looks live and is not gets demonstrated to a customer, who
-   * then believes the product does this today.
-   */
-  it('says it is not connected, and shows no invented money', async () => {
+  it('shows there is nothing to pay when there are no invoices', async () => {
     render(<BillingPreview currentCompany={COMPANY} />);
-    await waitFor(() => expect(screen.getByText(/Preview\W+card payment is not connected yet/)).toBeInTheDocument());
+    expect(await screen.findByText(/No invoices/)).toBeInTheDocument();
+    expect(screen.getByText('Nothing unpaid')).toBeInTheDocument();
     expect(screen.queryByText(/sample/i)).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
-    expect(screen.getByText(/No invoices/)).toBeInTheDocument();
+    expect(screen.queryByText(/UPI QR/)).toBeNull();
   });
 
-  /* The plan is real even though the money is not. */
   it('reads the real plan from the server', async () => {
     render(<BillingPreview currentCompany={COMPANY} />);
     await waitFor(() => expect(screen.getByText('Practice')).toBeInTheDocument());
-    expect(screen.getByText(/Nothing is charged/)).toBeInTheDocument();
+    expect(screen.queryByText('Loading the plan…')).toBeNull();
   });
 
   it('offers nothing that would take money', async () => {
