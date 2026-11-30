@@ -28,7 +28,7 @@ const EVENTS = [
   { key: 'approval.requested', label: 'Approval requested', description: 'To the approvers.', enabled: true },
   { key: 'invoice.payment_reminder', label: 'Payment reminder', description: 'To a customer.', enabled: true },
   { key: 'people.joined', label: 'Somebody joined', description: 'To HR.', enabled: true },
-  { key: 'people.document_expiring', label: 'Document expiring', description: 'Sixty, thirty and seven days before.', enabled: true },
+  { key: 'people.document_expiring', label: 'Document expiring', description: 'Sixty, thirty and seven days before.', enabled: true, extraRecipients: 'records@example.com' },
   { key: 'people.weekly_summary', label: 'Monday summary', description: 'Each Monday.', enabled: false },
 ];
 
@@ -76,7 +76,7 @@ describe('the screen', () => {
     const people = await screen.findByRole('region', { name: 'People' });
     expect(screen.queryByRole('region', { name: 'Accounting' })).toBeNull();
     expect(screen.queryByText('Payment reminder')).toBeNull();
-    expect(screen.getByText('1 switched off')).toBeInTheDocument();
+    expect(screen.getByText(/1 switched off/)).toBeInTheDocument();
 
     const save = screen.getByRole('button', { name: /Save/ });
     expect(save).toBeDisabled();
@@ -87,11 +87,9 @@ describe('the screen', () => {
     fireEvent.click(save);
 
     await waitFor(() => expect(api.saveEmailSwitches).toHaveBeenCalledTimes(1));
-    const sent = api.saveEmailSwitches.mock.calls[0][0];
-    expect(sent).toContainEqual({ eventKey: 'people.document_expiring', enabled: false });
-    expect(sent).toContainEqual({ eventKey: 'people.weekly_summary', enabled: false });
-    /* Only keys the server listed go back; it refuses any other. */
-    expect(sent.map((e) => e.eventKey).sort()).toEqual(EVENTS.map((e) => e.key).sort());
+    expect(api.saveEmailSwitches.mock.calls[0][0]).toEqual([
+      { eventKey: 'people.document_expiring', enabled: false, extraRecipients: 'records@example.com' },
+    ]);
     await waitFor(() => expect(save).toBeDisabled());
   });
 
@@ -100,6 +98,8 @@ describe('the screen', () => {
     const payroll = await screen.findByRole('region', { name: 'Payroll' });
     expect(within(payroll).getByText(/Nothing to switch off/)).toBeInTheDocument();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
+    expect(screen.queryByText(/All on/)).toBeNull();
     expect(screen.getByRole('region', { name: 'Always sent' })).toHaveTextContent(/Sign-in links, password resets, invitations/);
   });
 
@@ -107,7 +107,7 @@ describe('the screen', () => {
     render(withPerms(<NotificationSettings tenant={{ subscriptions: ['accounting', 'people'] }} />, [PERMISSION]));
     await screen.findByRole('region', { name: 'Books' });
     for (const box of screen.getAllByRole('checkbox')) expect(box).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
     expect(screen.getByText('View only')).toBeInTheDocument();
   });
 
@@ -116,7 +116,7 @@ describe('the screen', () => {
     render(withPerms(<NotificationSettings tenant={{ subscriptions: ['attendance'] }} />, [PERMISSION, 'SETTINGS::Company Profile::EDIT']));
     const attendance = await screen.findByRole('region', { name: 'Attendance' });
     /* Approval requested is off, but Accounting is not on here: nothing shown is off. */
-    expect(screen.getByText('All on')).toBeInTheDocument();
+    expect(screen.getByText(/1 optional email · All on/)).toBeInTheDocument();
     expect(screen.queryByText('Document expiring')).toBeNull();
     fireEvent.click(within(attendance).getByRole('checkbox', { name: /Monday summary/ }));
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
@@ -130,6 +130,22 @@ describe('the screen', () => {
     render(withPerms(<NotificationSettings tenant={{ subscriptions: ['people'] }} />, [PERMISSION]));
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the email settings. Try again.');
     expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
+  });
+
+  it('keeps edits on a failed save and lets the editor discard them', async () => {
+    api.saveEmailSwitches.mockRejectedValueOnce(new Error('Connection interrupted'));
+    render(withPerms(<NotificationSettings tenant={{ subscriptions: ['people'] }} />, [PERMISSION, 'SETTINGS::Company Profile::EDIT']));
+    const box = await screen.findByRole('checkbox', { name: /Document expiring/ });
+    fireEvent.click(box);
+    const save = screen.getByRole('button', { name: 'Save' });
+    fireEvent.click(save);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Connection interrupted.');
+    expect(box).not.toBeChecked();
+    expect(save).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(box).toBeChecked();
+    expect(save).toBeDisabled();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

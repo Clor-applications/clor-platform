@@ -1406,3 +1406,69 @@
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page :is(.ui-automation-days input, .ui-automation-rule .ui-link, .ui-automation-rule .ui-btn, .ui-automation-rule select, .ui-error-state button, .ws-head-side .ws-btn) { min-height: 48px; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-rule fieldset label { min-height: 48px; }
 }
+
+/* Email preferences keep optional checkboxes together by app. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-email-preferences .ws-mail-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block-end: 12px;
+  border-bottom: 1px solid rgb(var(--border));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-email-preferences :is(.ws-mail-title, .ws-mail-always) h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-email-preferences .ws-mail-count {
+  margin-inline-start: auto;
+  font-size: 0.8125rem;
+  color: rgb(var(--fg-muted));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-email-preferences .ui-email-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(3ch, auto);
+  align-items: start;
+  gap: 12px;
+  padding-block: 12px;
+  min-height: 56px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-email-preferences .ui-email-option-copy {
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-email-preferences .ui-email-option > .ui-checkbox {
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-email-preferences .ui-email-option-copy .ui-caption { font-weight: 400 !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-email-preferences .ui-email-option-status {
+  text-align: end;
+  color: rgb(var(--fg-muted));
+  font-size: 0.8125rem;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-email-preferences .ws-mail-always {
+  display: grid;
+  gap: 8px;
+  padding-block-start: 16px;
+  border-top: 1px solid rgb(var(--border));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-email-preferences :is(.ws-mail-always p, .ws-mail-empty) {
+  max-width: 68ch;
+  color: rgb(var(--fg-muted));
+  font-size: 0.875rem;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-email-preferences .ws-mail-empty { padding-block-start: 12px; }
+@media (max-width: 849px), (pointer: coarse) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-email-preferences .ws-head > div:first-child { grid-template-columns: minmax(0, 1fr); }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-email-preferences .ws-title:has(> .ws-title-ico) {
+    align-items: flex-start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-email-preferences .ws-title-ico { margin-block-start: 8px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-email-preferences :is(.ws-btn, .ws-loaderror button) { min-height: 48px; }
+}
