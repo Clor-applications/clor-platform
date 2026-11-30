@@ -373,7 +373,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
       tone: null,
       action: 'Continue setup',
       title: `Finish setting up ${here?.name || 'your company'}`,
-      sub: `Next: ${nextStep.title}.`,
+      sub: <span>Next: {nextStep.title}.</span>,
       meter: { used: stepsDone, limit: steps.length },
       go: go(nextStep.screen),
     });
@@ -499,7 +499,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
             ) : actions.length ? (
               <ul className="wsg-acts" aria-label={urgent ? `${plural(urgent, 'urgent item')}` : 'Nothing urgent'}>
                 {shownActions.map((a) => (
-                  <li key={a.key} className="wsg-act" data-tone={a.tone || undefined}>
+                  <li key={a.key} className="wsg-act" data-setup={a.key === 'setup' || undefined} data-tone={a.tone || undefined}>
                     <div className="wsg-act-body">
                       <div className="wsg-act-head">
                         <span className="wsh-action-topic">{a.area}</span>

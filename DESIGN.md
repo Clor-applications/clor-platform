@@ -233,22 +233,22 @@ grounds, cards, text and links stay neutral, and tags keep their five tones.
 
 | App | Primary | Hover | Selected fill | White text |
 |---|---|---|---|---|
-| Admin center | forest green `#235B4A` | `#194839` | `#E6F0EB` | 7.9:1 |
+| Admin center | Olive Leaf `#606C38` | `#455028` | `#EDF0E5` | 5.7:1 |
 | People | terracotta `#B4532A` | `#96421E` | `#FAF0EA` | 5.0:1 |
 | Payroll | pine `#2F6B4F` | `#24563E` | `#EAF3EE` | 6.3:1 |
 | Attendance | umber `#8A5A00` | `#704800` | `#F9F2E2` | 5.9:1 |
 | Ops | teal `#1F6F78` | `#165860` | `#E6F2F3` | 5.8:1 |
 | Console, clor.in, sign-in pages | ink `#111111` | `#333333` | `#EFEEEA` | 18.9:1 |
 
-Admin center uses a cool grey `#F3F5F7` workspace with white cards and `#DEE4E8` dividers. Its top bar is `#F8FAFB` and the second sidebar is `#FDFEFE`. The 80 px first rail is a deeper grey `#E9EEF0` with labels below the icons. Forest green marks action links. Muted text `#4B5B65` reaches 6.4:1 on the workspace.
+Admin center uses a cool grey `#F3F5F7` workspace with white cards and `#DEE4E8` dividers. Its top bar is `#F8FAFB` and the second sidebar is `#FDFEFE`. The 80 px first rail is a deeper grey `#E9EEF0` with labels below the icons. Olive Leaf marks action links. Headings and figures use Black Forest `#283618`. Muted text `#4B5B65` reaches 6.4:1 on the workspace.
 
-Admin center uses green `#228B45` for Owner and healthy status, amber `#D98A10` for waiting, red `#D93F4B` for errors, and blue `#1684B8` for information and audit accents. Status copy uses a darker ink on pale fills for contrast. Muted gold `#C5B68B` is the setup progress track.
+Admin center uses green `#228B45` for Owner and healthy status, amber `#D98A10` for waiting, red `#D93F4B` for errors, and blue `#1684B8` for information and audit accents. Status copy uses a darker ink on pale fills for contrast. The setup topic uses Sunlit Clay `#DDA15E`. Cornsilk `#FEFAE0` highlights the next step and forms the track behind the Copperwood `#BC6C25` progress arc.
 
 Books keeps its own action colour until its developer agrees. No purple, violet or neon; a new app takes a muted hue
 at 4.5:1 or better with white that is not already used. Code: `--act`, `--act-hover`, `--tint` per `data-app` in
 `packages/ui/src/motion.css`.
 
-**Links** are ink with an underline (offset 3px); hover turns them ink-3. Admin center uses its forest green for action links.
+**Links** are ink with an underline (offset 3px); hover turns them ink-3. Admin center uses Olive Leaf for action links.
 
 **Light only.** No dark theme.
 
