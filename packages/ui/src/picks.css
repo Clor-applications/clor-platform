@@ -618,6 +618,7 @@
 :root:not(#pk):not(#pk2):not([data-palette='indigo']) .ui-error-state-pic .ui-error-state-icon { color: rgb(var(--act, var(--fg))); }
 /* Search results: one list, each row's kind as a tag */
 :root:not(#pk):not(#pk2):not([data-palette='indigo']) .ui-palette-kind { display: inline-flex; align-items: center; height: 1.375rem; padding: 0 0.5rem; border-radius: 999px; background: rgb(var(--act, var(--fg)) / 0.08); color: rgb(var(--act, var(--fg))); font-weight: 600; }
+:root:not(#pk):not(#pk2)[data-app='people']:not([data-palette='indigo']) .ui-palette-kind { color: rgb(var(--fg)); }
 /* Board columns: heading over a rule, no band (DESIGN.md: no tinted panels) */
 :root:not(#pk):not(#pk2):not([data-palette='indigo']) .pt-lane-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.75rem; border-radius: 0; background: none; border-bottom: 1px solid rgb(var(--border-strong)); color: rgb(var(--fg)); font-weight: 600; }
 /* Files as a row with a type badge (FileBadge) */
