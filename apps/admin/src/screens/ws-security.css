@@ -520,13 +520,6 @@
   color: rgb(var(--fg, 28 27 24));
 }
 
-/* Automations (owner, 19 Nov 2026): rows divided by a hairline, a switch you can see when it is off. */
-.ws .ws-autos li { border-bottom: 1px solid rgb(var(--border, 229 229 229)); }
-.ws .ws-autos li:last-child { border-bottom: 0; }
-.ws .ws-autos [role='switch'][aria-checked='false'] .ui-switch-track { background: rgb(var(--fg, 28 27 24) / 0.28) !important; }
-.ws .ws-autos .ui-switch-thumb { box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); }
-.ws .ws-autos li p.ui-caption { font-size: 0.8125rem; line-height: 1.25rem; color: rgb(74 72 66); }
-
 /* Email notifications (owner, 19 Nov 2026): flush groups headed by their app, a summary at the right. */
 .ws-mail { gap: 24px; }
 .ws-mail-group { display: grid; gap: 4px; }

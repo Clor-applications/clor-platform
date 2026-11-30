@@ -3130,46 +3130,6 @@ button.ws-stat:hover {
   background: rgb(var(--hover, 247 247 247));
 }
 
-/* Workspace → Apps → Automations. The shared list (packages/ui automations) capped itself at 42rem
-   and its number box, inline in every other app, stretched to the full line here (the Workspace
-   makes .ui-input a block). Each group is one sheet across the page; the number sits in its
-   sentence again. */
-.ws-autos > div {
-  max-width: none;
-}
-/* Flush groups on the page ground, not boxed sheets (owner, 19 Nov 2026: the same as the other list pages). */
-.ws-autos section {
-  padding: 0 0 8px;
-  border: 0;
-  border-radius: 0;
-  background: none;
-}
-.ws-autos section > h2 {
-  margin: 0;
-  padding: 12px 0 10px;
-  border-bottom: 2px solid rgb(var(--fg, 28 27 24));
-  font-size: 1.0625rem;
-  line-height: 1.5rem;
-  font-weight: 700;
-  color: rgb(var(--fg, 32 35 41));
-}
-/* !important: the Workspace's own field rules (width 100%, block) are written with more weight than a page can outbid. */
-.ws .ws-autos input[type='number'] {
-  display: inline-block !important;
-  width: 4rem !important;
-  height: 32px;
-  min-height: 32px;
-  margin: 0 6px;
-  padding: 0 6px;
-  vertical-align: baseline;
-  text-align: center;
-}
-.ws-autos li p.text-sm {
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  color: rgb(var(--fg, 32 35 41));
-}
-
 /* Figure cards at the top of a list page (owner, 17 Nov 2026: "empty space, icons, cards size and
    cards color, below fields size"). One short row each: a colour chip with the icon, the figure,
    its label beside it. 60px tall instead of 96; the chips take the page's hues in turn (blue,
@@ -3314,11 +3274,6 @@ button.ws-stat:hover {
   }
   .ws .ws-filters :is(input, select) {
     height: 44px;
-  }
-  .ws .ws-autos input[type='number'] {
-    height: 44px;
-    min-height: 44px;
-    width: 4.5rem !important;
   }
   /* In a table row the button keeps its full height: the row grows instead of the target shrinking. */
   .ws .ws-table tbody td :is(.ws-btn, .ws-icon-btn, .ui-icon-btn) {

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 
 import { PageHeader, SkeletonCard } from '../components/ui/Primitives';
 import ErrorState from '../components/ui/ErrorState';
@@ -17,7 +17,7 @@ import { errorWords } from '@ui/utils/errorWords.js';
  *
  *   <AutomationsList module="payroll" openScreen={openScreen} readOnlyNote="Payroll admins change these." />
  *
- * `bare`: the list alone, for an app whose pages carry their own head (Workspace).
+ * `renderHeader`: lets an app use its own page header with the current rules.
  */
 
 const RECIPIENT_WORDS = { HR: 'HR', OWNER: 'Owner', MANAGER: 'Their manager' };
@@ -35,26 +35,35 @@ const fallsBack = (a) => Boolean(a.to?.length && a.to.every((t) => t.gone) && a.
 const channelWords = (channels) => andList((channels || []).map((c, i) => (i ? (CHANNEL_WORDS[c] || c).toLowerCase() : CHANNEL_WORDS[c] || c)));
 
 /** The sentence with its number in place: "Remind managers of leave waiting [2] days". */
-function Sentence({ a, editing, value, onValue, onCommit }) {
+function Sentence({ a, editing, value, onValue, onCommit, onCancel, busy, errorId }) {
   const [before, after] = a.sentence.split('{n}');
   if (after === undefined) return <span>{a.sentence}</span>;
+  const days = after.match(/^\s+\S+/)?.[0] || '';
   return (
     <span>
       {before}
-      {editing ? (
-        <input type="number" inputMode="numeric" min={a.range.min} max={a.range.max} step={1} aria-label={`Days: ${a.sentence.replace('{n}', '…')}`}
-          className="ui-input mx-1 inline-block w-16 text-center tabular-nums" value={value} onChange={(e) => onValue(e.target.value)} onBlur={onCommit} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-      ) : <strong className="tabular-nums">{a.n}</strong>}
-      {after}
+      <span className="ui-automation-days">
+        {editing ? (
+          <input type="number" inputMode="numeric" min={a.range.min} max={a.range.max} step={1} aria-label={`Days: ${a.sentence.replace('{n}', '…')}`}
+            className="ui-input mx-1 inline-block w-16 text-center tabular-nums" value={value} readOnly={busy} aria-describedby={errorId}
+            onChange={(e) => onValue(e.target.value)} onBlur={onCommit} onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); onCommit(); }
+              if (e.key === 'Escape') onCancel();
+            }} />
+        ) : <strong className="tabular-nums">{a.n}</strong>}
+        {days}
+      </span>
+      {after.slice(days.length)}
     </span>
   );
 }
 
-/** The on/off switch: a 24px track in a 44px button, so a thumb on a phone finds it. */
-function Switch({ checked, disabled, onChange, label }) {
+function Switch({ checked, disabled, busy, onChange, label, showState }) {
   return (
-    <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)}
-      className="inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-lg disabled:opacity-50">
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} aria-disabled={busy || undefined}
+      onClick={() => { if (!busy) onChange(!checked); }}
+      className="ui-automation-toggle inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-lg disabled:opacity-50">
+      {showState ? <span className="ui-automation-state" aria-hidden="true">{checked ? 'On' : 'Off'}</span> : null}
       <span aria-hidden="true" className={`ui-switch-track relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${checked ? 'bg-[rgb(var(--brand))]' : 'bg-[rgb(var(--border-strong))]'}`}>
         <span className={`ui-switch-thumb inline-block h-5 w-5 rounded-full bg-[rgb(var(--surface))] transition-transform ${checked ? 'translate-x-5' : 'translate-x-0.5'}`} />
       </span>
@@ -145,25 +154,40 @@ function History({ a, api }) {
   );
 }
 
-function Row({ a, canEdit, busy, users, api, onSave, openScreen }) {
-  const [n, setN] = useState(a.n == null ? '' : String(a.n));
+function Row({ a, canEdit, busy, error, showState, users, api, onSave, openScreen }) {
+  const [draft, setDraft] = useState(null);
+  const [invalidDays, setInvalidDays] = useState('');
   const [open, setOpen] = useState('');
+  const messageId = useId();
   const editable = canEdit && !a.managedIn;
-  const commit = () => {
-    const v = Math.round(Number(n));
-    if (!Number.isFinite(v) || v === a.n) { setN(a.n == null ? '' : String(a.n)); return; }
-    if (v < a.range.min || v > a.range.max) { notify.error(`Choose ${a.range.min} to ${a.range.max} days.`); setN(String(a.n)); return; }
-    onSave(a.key, { n: v });
+  const message = invalidDays || error;
+  const reset = () => {
+    setDraft(null);
+    setInvalidDays('');
+  };
+  const commit = async () => {
+    if (busy || draft === null) return;
+    const v = Number(draft);
+    if (!draft.trim() || !Number.isInteger(v) || v < a.range.min || v > a.range.max) {
+      setDraft(null);
+      setInvalidDays(`Enter a whole number from ${a.range.min} to ${a.range.max} days.`);
+      return;
+    }
+    if (v !== a.n) await onSave(a.key, { n: v });
+    reset();
   };
   const who = a.to ? `${a.recipients?.label || 'Goes to'} ${andList(toWords(a.to))}${fallsBack(a) ? `, so ${andList(a.fallback.map((f) => RECIPIENT_WORDS[f] || f))} hears instead` : ''}` : null;
   const how = channelWords(a.channels);
   const choosable = editable && (a.recipients || a.channelOptions);
   const label = a.sentence.replace('{n}', String(a.n ?? ''));
   return (
-    <li className="py-3">
-      <div className="flex items-start gap-4">
+    <li className="ui-automation-rule py-3">
+      <div className="ui-automation-line flex items-start gap-4">
         <div className="min-w-0 flex-1">
-          <p className="text-sm"><Sentence a={a} editing={editable && a.range} value={n} onValue={setN} onCommit={commit} /></p>
+          <p className="ui-automation-sentence text-sm">
+            <Sentence a={a} editing={editable && a.range} value={draft ?? String(a.n ?? '')} busy={busy} errorId={message ? messageId : undefined}
+              onValue={(value) => { setDraft(value); setInvalidDays(''); }} onCommit={commit} onCancel={reset} />
+          </p>
           <p className="ui-caption">
             {a.managedIn ? (
               <>{a.on ? 'On' : 'Off'}, set under {openScreen ? <button type="button" className="ui-link" onClick={() => openScreen(a.managedIn.screen)}>{a.managedIn.label}</button> : a.managedIn.label}</>
@@ -175,59 +199,88 @@ function Row({ a, canEdit, busy, users, api, onSave, openScreen }) {
               {who || how ? <p className="ui-caption">{[who, how].filter(Boolean).join(' · ')}</p> : null}
               {editable ? (
                 <span className="flex gap-3">
-                  {choosable ? <button type="button" className="ui-link inline-flex min-h-[44px] items-center text-xs sm:min-h-0" aria-expanded={open === 'edit'} aria-label={`Change who and how: ${label}`} onClick={() => setOpen(open === 'edit' ? '' : 'edit')}>Change</button> : null}
+                  {choosable ? (
+                    <button type="button" className="ui-link inline-flex min-h-[44px] items-center text-xs sm:min-h-0" aria-expanded={open === 'edit'}
+                      aria-label={showState ? `Edit delivery for ${label}` : `Change who and how: ${label}`} onClick={() => setOpen(open === 'edit' ? '' : 'edit')}>
+                      {showState ? 'Edit delivery' : 'Change'}
+                    </button>
+                  ) : null}
                   <button type="button" className="ui-link inline-flex min-h-[44px] items-center text-xs sm:min-h-0" aria-expanded={open === 'history'} aria-label={`History: ${label}`} onClick={() => setOpen(open === 'history' ? '' : 'history')}>History</button>
                 </span>
               ) : null}
             </div>
           ) : null}
         </div>
-        <Switch checked={a.on} disabled={!editable || busy} label={label} onChange={(on) => onSave(a.key, { on })} />
+        <Switch checked={a.on} disabled={!editable} busy={busy} label={label} showState={showState} onChange={(on) => {
+          setInvalidDays('');
+          onSave(a.key, { on });
+        }} />
       </div>
+      {busy ? <p role="status" className="ui-automation-feedback ui-caption">Saving…</p> : null}
+      {message ? <p role="alert" id={messageId} className="ui-automation-feedback ui-field-error">{message}</p> : null}
       {open === 'edit' ? <WhoAndHow a={a} users={users} busy={busy} onClose={() => setOpen('')} onSave={async (patch) => { if (await onSave(a.key, patch)) setOpen(''); }} /> : null}
       {open === 'history' ? <History a={a} api={api} /> : null}
     </li>
   );
 }
 
-export default function AutomationsList({ module = 'people', title = 'Automations', openScreen, readOnlyNote = 'Only an admin changes these.', api: given, bare = false }) {
+export default function AutomationsList({ module = 'people', title = 'Automations', openScreen, readOnlyNote = 'Only an admin changes these.', api: given, renderHeader }) {
   const api = useMemo(() => given || automationsApi(module), [given, module]);
   const req = useRequest(() => api.load(), [api]);
-  const [busy, setBusy] = useState('');
-  const shell = (body) => <div className="space-y-6 max-w-2xl">{bare ? null : <PageHeader title={title} />}{body}</div>;
-  if (req.error && !req.data) return shell(<ErrorState error={req.error} onRetry={req.reload} />);
-  if (!req.data) return shell(<SkeletonCard lines={10} />);
-  const { automations, canEdit } = req.data;
+  const writing = useRef(new Set());
+  const [writes, setWrites] = useState({});
+  const showState = module === 'workspace';
+  const automations = req.data?.automations || [];
+  const shell = (body) => (
+    <div className="ui-automation-list space-y-6 max-w-2xl">
+      {renderHeader ? renderHeader(automations) : <PageHeader title={title} />}
+      {body}
+    </div>
+  );
+  if (req.error && !req.data) return shell(<ErrorState error={req.error} onRetry={req.reload} compact={showState} />);
+  if (!req.data) return shell(<div role="status" aria-label="Loading automations"><SkeletonCard lines={5} /></div>);
+  const { canEdit } = req.data;
   const users = req.data.users || [];
   const groups = [...new Set(automations.map((a) => a.group))];
   /** Saves one recipe's change; true when it went. */
   const save = async (key, patch) => {
-    setBusy(key);
+    if (writing.current.has(key)) return false;
+    writing.current.add(key);
+    setWrites((state) => ({ ...state, [key]: { busy: true } }));
+    let error = '';
     try {
       const out = await api.save({ [key]: patch });
-      if (req.setData) req.setData((d) => ({ ...d, automations: out.automations, users: out.users || d.users }));
-      else req.reload();
-      const a = out.automations.find((x) => x.key === key);
-      notify.success(!a || patch.on === undefined ? 'Saved.' : `${a.on ? 'On' : 'Off'}: ${a.sentence.replace('{n}', String(a.n ?? ''))}.`);
+      const saved = out.automations?.find((a) => a.key === key);
+      if (!saved) throw new Error('The updated rule could not be read. Reload the page to check it.');
+      // The server returns every rule. Keep a late reply from replacing another row's confirmed change.
+      req.setData((data) => ({
+        ...data,
+        automations: data.automations.map((a) => (a.key === key ? saved : a)),
+        users: out.users || data.users,
+      }));
+      notify.success(patch.on === undefined ? 'Saved.' : `${saved.on ? 'On' : 'Off'}: ${saved.sentence.replace('{n}', String(saved.n ?? ''))}.`);
       return true;
-    } catch (e) {
-      notify.error(errorWords(e, 'save the automation'));
+    } catch (reason) {
+      error = errorWords(reason, 'save the automation');
+      if (!showState) notify.error(error);
       return false;
     } finally {
-      setBusy('');
+      writing.current.delete(key);
+      setWrites((state) => ({ ...state, [key]: error ? { error } : undefined }));
     }
   };
   return shell(
     <>
-      {!canEdit ? <p className="ui-caption">{readOnlyNote}</p> : null}
+      {!canEdit ? <p className="ui-caption">{readOnlyNote}</p> : showState && automations.length ? <p className="ui-automation-help ui-caption">Switches save immediately. Day counts save when you press Enter or leave the field.</p> : null}
       {!automations.length ? <p className="ui-caption">Nothing runs on its own here yet.</p> : null}
-      <div className="space-y-6">
+      <div className="ui-automation-groups space-y-6">
         {groups.map((g) => (
           <section key={g} aria-labelledby={`auto-${module}-${g}`}>
             <h2 id={`auto-${module}-${g}`} className="ui-t-sec">{g}</h2>
             <ul className="divide-y border-t">
               {automations.filter((a) => a.group === g).map((a) => (
-                <Row key={`${a.key}-${a.n}-${(a.to || []).map((t) => t.value).join()}-${(a.channels || []).join()}`} a={a} canEdit={canEdit} busy={busy === a.key} users={users} api={api} onSave={save} openScreen={openScreen} />
+                <Row key={a.key} a={a} canEdit={canEdit} busy={Boolean(writes[a.key]?.busy)} error={writes[a.key]?.error}
+                  showState={showState} users={users} api={api} onSave={save} openScreen={openScreen} />
               ))}
             </ul>
           </section>
