@@ -175,7 +175,7 @@ export default function BillingPreview() {
           ) : !invoices.length ? (
             <Empty icon={EMPTY_ICON} compact>No invoices yet. CLOR’s tax invoices for your plan will appear here.</Empty>
           ) : (
-            <InvoiceTable invoices={invoices.slice(0, RECENT)} onOpen={openInvoice} compact />
+            <InvoiceTable invoices={invoices.slice(0, RECENT)} onOpen={openInvoice} />
           )}
           {unpaid.length ? (
             <p className="ws-foot-note">

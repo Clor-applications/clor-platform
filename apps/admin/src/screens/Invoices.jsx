@@ -1,8 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { Download } from 'lucide-react';
 import { emoji } from '@ui/components/ui/emoji';
 
-import NotConnected from '@ui/components/ui/NotConnected';
 import { CountLine } from '@ui/components/ui/CountLine';
 import { Empty, LoadError, Loading, PageHead } from './wsKit';
 import { inr } from './InvoiceDocument';
@@ -22,7 +20,7 @@ const EMPTY_ICON = emoji('page-facing-up');
  * PDF or pay.
  *
  * The list carries each invoice's period, taxable value, GST and total, so the
- * table and the "GST input credit" tile are the server's own figures; the
+ * table and fiscal-year GST total are the server's own figures. The
  * CGST/SGST or IGST split and the place of supply are on the document.
  */
 
@@ -37,7 +35,7 @@ export function invoiceFigures(invoices, now = new Date()) {
   const from = fyStart(now);
   const paid = invoices.filter((i) => i.status === 'PAID' && new Date(i.paidAt || i.issueDate) >= from);
   const unpaid = invoices.filter((i) => i.status === 'ISSUED');
-  /* GST charged on this year's invoices (not cancelled ones): what the account may claim as input credit. */
+  /* GST charged on this year's issued and paid invoices. */
   const thisFy = invoices.filter((i) => (i.status === 'PAID' || i.status === 'ISSUED') && new Date(i.issueDate || i.createdAt) >= from);
   const next = [...unpaid].sort((a, b) => new Date(a.dueDate || a.issueDate) - new Date(b.dueDate || b.issueDate))[0] || null;
   return {
@@ -68,36 +66,30 @@ export default function Invoices({ params }) {
   const fyName = `FY ${fy.getFullYear()}–${String(fy.getFullYear() + 1).slice(2)}`;
 
   return (
-    <div className="ws">
+    <div className="ws ws-billing-invoices">
       <div className="ws-inner">
         <PageHead
           crumbs={['Billing', 'Invoices']} scope="account"
           title="Invoices"
-          description="Tax invoices from CLOR Applications Private Limited. Claim the GST on them as input tax credit."
+          description="Tax invoices issued to this account by CLOR."
           actions={
             invoices?.length ? (
               <button type="button" className="ws-btn ws-btn--quiet" onClick={() => openInvoice(invoices[0].id)}>
-                <Download size={16} aria-hidden="true" /> Latest as PDF
+                Open latest invoice
               </button>
             ) : null
           }
         />
 
-        {invoices !== null && !payOnline ? (
-          <NotConnected what="card payment">
-            Pay each invoice by UPI or bank transfer, as it shows.
-          </NotConnected>
-        ) : null}
-
         {f ? (
           <CountLine label="Invoice figures" items={[
             { key: 'due', label: f.next ? `${f.overdue ? 'to pay, overdue since' : 'to pay, next due'} ${invoiceDay(f.next.dueDate)}` : 'to pay', value: f.unpaidTotal ? inr(f.unpaidTotal) : null, tone: f.overdue ? 'neg' : undefined },
             { key: 'paid', label: `paid in ${fyName}`, value: f.paidThisFy ? inr(f.paidThisFy) : null },
-            { key: 'gst', label: `GST you can claim as input credit, ${fyName}`, value: f.gstThisFy ? inr(f.gstThisFy) : null },
+            { key: 'gst', label: `GST on invoices in ${fyName}`, value: f.gstThisFy ? inr(f.gstThisFy) : null },
           ]} />
         ) : null}
 
-        <section className="ws-section" aria-label="Invoices">
+        <section className="ws-section" aria-label="Invoice history">
           {failed ? (
             <LoadError onRetry={reload}>Invoices could not be loaded. Try again in a minute.</LoadError>
           ) : invoices === null ? (
@@ -105,15 +97,19 @@ export default function Invoices({ params }) {
           ) : !invoices.length ? (
             <Empty icon={EMPTY_ICON} compact>No invoices yet. CLOR’s tax invoices for your plan will appear here.</Empty>
           ) : (
-            <InvoiceTable invoices={invoices} onOpen={openInvoice} detail />
+            <>
+              <p className="ws-foot-note ws-invoice-hint">
+                Open an invoice to print, save as PDF, or see the GST breakdown.
+                {f.unpaidCount ? (
+                  <span>{payOnline ? 'Pay an unpaid invoice online, by UPI QR, or by bank transfer.' : 'Card payments are unavailable. Open an unpaid invoice to see the UPI QR and bank details.'}</span>
+                ) : null}
+              </p>
+              <InvoiceTable invoices={invoices} onOpen={openInvoice} detail />
+            </>
           )}
         </section>
 
         <BillingDocs />
-
-        <p className="ws-foot-note">
-          Open an invoice for its GST breakup (CGST and SGST, or IGST) and place of supply. {payOnline ? 'An unpaid one can be paid online, by UPI QR or by bank transfer.' : 'An unpaid one shows CLOR’s UPI QR and bank account.'}
-        </p>
 
         <InvoiceDrawer viewer={viewer} />
       </div>
