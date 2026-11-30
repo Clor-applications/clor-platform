@@ -9,8 +9,8 @@ name: Release
 # Started from the Engineering Console (console.clor.in, Releases) or from
 # this page by somebody who may write to the repository. Either way nothing
 # here touches production until an owner approves the run: the job sits in
-# the `production` environment, which holds the cloud access, accepts only
-# `main`, and needs a required reviewer. A pull request, from a fork or not,
+# the `production` environment, which holds the cloud access and needs a
+# required reviewer. A pull request, from a fork or not,
 # can never reach these credentials.
 #
 # One-time setup of the environment, its variables and secrets:
@@ -25,7 +25,7 @@ on:
         options: [stage, go]
         required: true
       sha:
-        description: The commit on main this release is for. The run stops if main has moved since.
+        description: The tested commit at the tip of the selected release branch.
         type: string
         required: true
 
@@ -47,24 +47,24 @@ jobs:
       contents: read
       actions: read
     steps:
-      - name: Only from main
-        if: github.ref != 'refs/heads/main'
+      - name: Only from main or the isolated Books release branch
+        if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/release/books-only-b59752a'
         run: |
-          echo "::error::A release runs from main, not from $GITHUB_REF."
+          echo "::error::Release branch is not allowed: $GITHUB_REF."
           exit 1
 
       - uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.ref }}
 
-      - name: The commit asked for is the head of main
+      - name: The requested commit matches the workflow and branch tip
         env:
           WANT: ${{ inputs.sha }}
         run: |
           case "$WANT" in *[!0-9a-f]*|'') echo "::error::Not a commit id."; exit 1 ;; esac
           HEAD_SHA=$(git rev-parse HEAD)
-          if [ "$HEAD_SHA" != "$WANT" ]; then
-            echo "::error::main is at $HEAD_SHA, not $WANT. main moved after the tests ran; run them again on the new commit."
+          if [ "$HEAD_SHA" != "$WANT" ] || [ "$GITHUB_SHA" != "$WANT" ]; then
+            echo "::error::The branch or workflow commit changed. Run full CI on the current commit before releasing."
             exit 1
           fi
 
@@ -78,7 +78,7 @@ jobs:
           PASSED=$(gh run list --workflow ci.yml --commit "$WANT" --status success --limit 20 --json event \
             --jq '[.[] | select(.event == "workflow_dispatch" or .event == "schedule")] | length')
           if [ "${PASSED:-0}" -lt 1 ]; then
-            echo "::error::No full test run has passed on $WANT. Run CI by hand on main (Actions, CI, Run workflow) and wait for green."
+            echo "::error::No full test run has passed on $WANT. Run CI on this branch and wait for green."
             exit 1
           fi
 
@@ -157,12 +157,19 @@ jobs:
           # Without a Cloudflare token here the web app and the website cannot
           # be published from this run: release the API and say so, instead of
           # failing after the API has already gone live.
-          SKIP=
+          ARGS=()
+          if [ "$GITHUB_REF" = refs/heads/release/books-only-b59752a ]; then
+            ARGS+=(--books-only)
+            if [ "$MODE" = go ] && { [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; }; then
+              echo "::error::Books requires both API and web deployment credentials."
+              exit 1
+            fi
+          fi
           if [ "$MODE" = go ] && [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            SKIP="--skip-web --skip-website"
+            ARGS+=(--skip-web --skip-website)
             echo "::warning::No CLOUDFLARE_API_TOKEN in the production environment: the API is released, the web app and the website are NOT published. Publish them from the Mac (deploy/aws/README.md)."
           fi
-          scripts/release-aws.sh "--$MODE" $SKIP
+          scripts/release-aws.sh "--$MODE" "${ARGS[@]}"
 
       - name: Remove the signing key
         if: always()

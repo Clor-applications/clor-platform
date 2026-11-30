@@ -39,7 +39,7 @@ SITE_PROJECT=clor
 SIGNING_KEY=${AGENT_SIGNING_KEY_FILE:-$HOME/.config/clor/agent-signing.key}
 READY_URL=${CLOR_READY_URL:-https://api.clor.in/ready}
 
-MODE=dry SKIP_API=0 SKIP_WEB=0 SKIP_SITE=0 PUSH_TAG=1 SINCE= ROLLBACK=
+MODE=dry SKIP_API=0 SKIP_WEB=0 SKIP_SITE=0 PUSH_TAG=1 SINCE= ROLLBACK= RELEASE_BRANCH=main
 while [ $# -gt 0 ]; do
   case "$1" in
     --go) MODE=go ;;
@@ -47,6 +47,7 @@ while [ $# -gt 0 ]; do
     --skip-api) SKIP_API=1 ;;
     --skip-web) SKIP_WEB=1 ;;
     --skip-website) SKIP_SITE=1 ;;
+    --books-only) RELEASE_BRANCH=release/books-only-b59752a; SKIP_SITE=1 ;;
     --no-push-tag) PUSH_TAG=0 ;;
     --since) SINCE=${2:?--since needs a ref}; shift ;;
     --rollback) ROLLBACK=${2:?--rollback needs a release, e.g. ad81ab7}; shift ;;
@@ -139,9 +140,9 @@ fi
 
 # ---------------------------------------------------------------------------
 step "What is being released"
-git fetch --quiet origin main || say "Could not fetch origin/main; using what is here."
+git fetch --quiet origin "refs/heads/$RELEASE_BRANCH:refs/remotes/origin/$RELEASE_BRANCH" || stop "Could not verify the remote release branch."
 HEAD_SHA=$(git rev-parse HEAD)
-MAIN_SHA=$(git rev-parse origin/main)
+RELEASE_SHA=$(git rev-parse "refs/remotes/origin/$RELEASE_BRANCH")
 SHA7=$(git rev-parse --short=7 HEAD)
 TAG=rel-$SHA7
 IMAGE=$REPO:$SHA7
@@ -149,10 +150,10 @@ say "Commit $SHA7: $(git log -1 --pretty=%s)"
 say "Mode: $MODE$([ "$MODE" = dry ] && echo ' (nothing below is run)')"
 
 PROBLEMS=
-[ "$HEAD_SHA" = "$MAIN_SHA" ] || PROBLEMS="this checkout is at $SHA7, origin/main is at $(git rev-parse --short=7 origin/main)"
+[ "$HEAD_SHA" = "$RELEASE_SHA" ] || PROBLEMS="this checkout is at $SHA7; origin/$RELEASE_BRANCH is at $RELEASE_SHA"
 [ -z "$(git status --porcelain)" ] || PROBLEMS="${PROBLEMS:+$PROBLEMS; }there are uncommitted or untracked files here"
 if [ -n "$PROBLEMS" ]; then
-  if [ "$MODE" = dry ]; then say "NOTE: a real release would refuse: $PROBLEMS."; else stop "$PROBLEMS. Release from a clean checkout of origin/main."; fi
+  if [ "$MODE" = dry ]; then say "NOTE: a real release would refuse: $PROBLEMS."; else stop "$PROBLEMS. Release from a clean checkout of origin/$RELEASE_BRANCH."; fi
 fi
 if [ "$MODE" != dry ]; then
   [ "$SKIP_API" = 1 ] || { command -v docker >/dev/null && docker info >/dev/null 2>&1; } || stop "Docker is not running on this Mac (the API image is built here)."
