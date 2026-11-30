@@ -1,0 +1,14 @@
+{
+  "name": "clor-books-film",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "render": "remotion render src.jsx Books ../../public/films/books-sale.mp4 --codec=h264 --crf=20 --pixel-format=yuv420p"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.547",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.547"
+  }
+}

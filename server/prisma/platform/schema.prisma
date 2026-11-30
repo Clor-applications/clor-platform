@@ -1406,13 +1406,13 @@ model DemoRequest {
   name                  String
   company               String
   /// Lower-cased.
-  email                 String
-  phone                 String
-  city                  String
+  email                 String?
+  phone                 String?
+  city                  String?
   /// Employees: 1-10 | 11-20 | 21-50 | 51-200 | 200+
-  companySize           String
+  companySize           String?
   /// How many people will sign in.
-  users                 Int
+  users                 Int?
   /// App codes (accounting, payroll, people, attendance), in the order ticked.
   apps                  String[]
   message               String?

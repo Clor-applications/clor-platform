@@ -237,7 +237,7 @@ function PrivacyNotice() {
   );
 }
 
-function TermsOfService() {
+function TermsOfService({ privacyHref = '#/legal/privacy' }) {
   return (
     <>
       <Section id="t-agreement" title="The agreement">
@@ -288,7 +288,7 @@ function TermsOfService() {
       <Section id="t-data" title="Your data">
         <p>
           The records you enter are yours. You give us permission to store and process them only to provide the
-          service, as described in the <a className="ui-link" href="#/legal/privacy">privacy notice</a>. You can export
+          service, as described in the <a className="ui-link" href={privacyHref}>privacy notice</a>. You can export
           a company&rsquo;s records at any time.
         </p>
       </Section>

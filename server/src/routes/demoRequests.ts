@@ -102,7 +102,7 @@ const text = (label: string, min: number, max: number) =>
 const demoBody = z.object({
   name: text('your name', 2, 120),
   company: text('your company’s name', 2, 160),
-  email: z.string({ error: 'Enter your work email.' }).trim().toLowerCase().max(200, 'That email is too long.').email('Enter an email address like name@company.in.'),
+  email: z.string({ error: 'Enter your work email.' }).trim().toLowerCase().max(200, 'That email is too long.').email('Enter an email address like name@company.in.').optional(),
   phone: z
     .string({ error: 'Enter a phone number.' })
     .trim()
@@ -110,14 +110,15 @@ const demoBody = z.object({
       const p = indianPhone(v);
       if (!p) ctx.addIssue({ code: 'custom', message: 'Enter a 10-digit Indian phone number.' });
       return p || '';
-    }),
-  city: text('your city', 2, 80),
-  companySize: z.enum(COMPANY_SIZES, { error: 'Choose the number of employees.' }),
+    }).optional(),
+  city: text('your city', 2, 80).optional(),
+  companySize: z.enum(COMPANY_SIZES, { error: 'Choose the number of employees.' }).optional(),
   users: z.coerce
     .number({ error: 'Enter how many people will sign in.' })
     .int('Enter a whole number.')
     .min(1, 'At least one person signs in.')
-    .max(100_000, 'Enter a smaller number.'),
+    .max(100_000, 'Enter a smaller number.').optional(),
+  audience: z.literal('firm').optional(),
   apps: z
     .array(z.string(), { error: 'Tick at least one product.' })
     .default([])
@@ -139,6 +140,8 @@ const demoBody = z.object({
     .optional()
     .nullable()
     .catch(null),
+}).superRefine((lead, ctx) => {
+  if (!lead.email && !lead.phone) ctx.addIssue({ code: 'custom', path: ['email'], message: 'Enter an email address or a callback number.' });
 });
 
 /** One word for the list: the campaign's source, else the referring site, else direct. */
@@ -177,7 +180,7 @@ demoRequestsRouter.post('/public/demo-requests', ...demoRequestLimiter, (req, re
     const ip = clientIp(req);
     const userAgent = req.headers['user-agent'] ? String(req.headers['user-agent']).slice(0, 300) : null;
     const row = await platformPrisma.demoRequest.create({
-      data: { name: d.name, company: d.company, email: d.email, phone: d.phone, city: d.city, companySize: d.companySize, users: d.users, apps: d.apps, message: d.message || null, source: sourceLabel(d.source), sourceDetail: d.source ? JSON.parse(JSON.stringify(d.source)) : undefined, ip: ip ?? null, userAgent },
+      data: { name: d.name, company: d.company, email: d.email, phone: d.phone, city: d.city, companySize: d.companySize, users: d.users, apps: d.apps, message: d.message || null, source: sourceLabel(d.source), sourceDetail: d.source || d.audience ? JSON.parse(JSON.stringify({ ...d.source, audience: d.audience })) : undefined, ip: ip ?? null, userAgent },
       select: { id: true },
     });
     await recordAuthEvent({ email: d.email, eventType: 'DEMO_REQUESTED', ip, userAgent: userAgent ?? undefined, detail: JSON.stringify({ demoRequestId: row.id, apps: d.apps }) });
@@ -193,12 +196,12 @@ demoRequestsRouter.post('/public/demo-requests', ...demoRequestLimiter, (req, re
         name: d.name,
         company: d.company,
         apps: appNames.join(', '),
-        companySize: d.companySize,
-        users: String(d.users),
-        city: d.city,
-        email: d.email,
-        phone: d.phone,
-        message: d.message ? `Their message:\n${d.message}` : 'No message.',
+        companySize: d.companySize ?? '—',
+        users: d.users == null ? '—' : String(d.users),
+        city: d.city ?? '—',
+        email: d.email ?? '—',
+        phone: d.phone ?? '—',
+        message: [d.audience === 'firm' ? 'CA firm walkthrough requested.' : '', d.message].filter(Boolean).join('\n') || 'No message.',
         opsUrl: process.env.OPS_URL || 'https://ops.clor.in',
       },
     });
@@ -211,8 +214,10 @@ demoRequestsRouter.post('/public/demo-requests', ...demoRequestLimiter, (req, re
      */
     let explore: { url: string; expiresAt: Date } | null = null;
     try {
-      const issued = await issueExplorePass({ demoRequestId: row.id, email: d.email, name: d.name, apps: d.apps });
-      explore = { url: issued.url, expiresAt: issued.pass.expiresAt };
+      if (d.email) {
+        const issued = await issueExplorePass({ demoRequestId: row.id, email: d.email, name: d.name, apps: d.apps });
+        explore = { url: issued.url, expiresAt: issued.pass.expiresAt };
+      }
     } catch (e) {
       console.error('Explore pass for a demo request failed:', (e as Error)?.message || e);
     }
@@ -387,6 +392,7 @@ opsDemoRequestsRouter.patch('/ops/demo-requests/:id', requireOperatorRole('SALES
 );
 
 const createBody = z.object({
+  ownerEmail: z.string().trim().toLowerCase().max(200).email().optional(),
   /* The head office's state: it decides CGST + SGST or IGST on every invoice, and the form asks only for a city. */
   state: z.string().trim().min(2).max(60),
   apps: z.array(z.string()).optional(),
@@ -417,6 +423,8 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/create-account', requireOpera
 
     const parsed = createBody.safeParse(req.body);
     if (!parsed.success || !deriveStateCodeFromInput(parsed.data.state)) return res.status(400).json({ error: 'Choose the state of their head office.', code: 'STATE_REQUIRED' });
+    const ownerEmail = r.email || parsed.data.ownerEmail;
+    if (!ownerEmail) return res.status(400).json({ error: 'Enter the owner’s email to create the account.', code: 'EMAIL_REQUIRED' });
     const apps = parsed.data.apps ? [...new Set(parsed.data.apps.map((a) => APP_OF[String(a).toLowerCase()]).filter(Boolean))] : r.apps;
     if (!apps.length) return res.status(400).json({ error: 'Choose at least one app.', code: 'NO_APPS' });
 
@@ -438,7 +446,7 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/create-account', requireOpera
     try {
       result = await provisionAccount({
         ownerName: r.name,
-        ownerEmail: r.email,
+        ownerEmail,
         companyName: r.company,
         state: parsed.data.state,
         plan: { apps, status: 'trialing', trialEndsAt },
@@ -454,7 +462,7 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/create-account', requireOpera
     }
     await platformPrisma.demoRequest.update({
       where: { id },
-      data: { accountId: result.account.id, ownerUserId: result.user.id, status: 'ACCOUNT_CREATED', statusChangedAt: new Date(), statusChangedByUserId: req.auth!.userId, provisioningAt: null },
+      data: { email: ownerEmail, accountId: result.account.id, ownerUserId: result.user.id, status: 'ACCOUNT_CREATED', statusChangedAt: new Date(), statusChangedByUserId: req.auth!.userId, provisioningAt: null },
     });
     await audit(req, 'DEMO_ACCOUNT_CREATED', { accountId: result.account.id, userId: result.user.id }, { demoRequestId: id, apps, trialDays, state: parsed.data.state });
     res.status(201).json({ created: true, ...(await made({ accountId: result.account.id, ownerUserId: result.user.id })) });
@@ -475,6 +483,7 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/explore/resend', requireOpera
     const id = String(req.params.id);
     const r = await platformPrisma.demoRequest.findUnique({ where: { id } });
     if (!r) return res.status(404).json({ error: 'No such request' });
+    if (!r.email) return res.status(400).json({ error: 'An email is needed to send an Explore link.' });
     const existing = await platformPrisma.explorePass.findFirst({ where: { demoRequestId: id }, orderBy: { createdAt: 'desc' }, select: { id: true } });
     let pass;
     let reopened = false;

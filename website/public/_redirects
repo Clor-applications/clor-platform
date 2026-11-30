@@ -12,3 +12,6 @@
 /refund         /legal/refund   301
 /refund.html    /legal/refund   301
 /dpa            /legal/dpa      301
+
+/classic / 301
+/solutions/businesses / 301

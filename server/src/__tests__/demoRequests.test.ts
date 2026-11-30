@@ -76,6 +76,30 @@ describe('the public form', () => {
     expect(mail.bodyText).toContain('Apps: Books, People');
   });
 
+  it('accepts the short email form and records a CA walkthrough for sales', async () => {
+    const email = good().email;
+    await submit({ name: 'Mira Rao', company: 'Rao Partners', email, apps: ['books'], audience: 'firm' }).expect(201);
+    const lead = await platformPrisma.demoRequest.findFirstOrThrow({ where: { email } });
+    expect(lead).toMatchObject({ phone: null, users: null, city: null, companySize: null, sourceDetail: { audience: 'firm' } });
+    const mail = await platformPrisma.emailOutbox.findFirstOrThrow({ where: { relatedId: lead.id, templateKey: 'sales.demo_requested' } });
+    expect(mail.bodyText).toContain('CA firm walkthrough');
+  });
+
+  it('accepts callback-only leads and collects the owner email at provisioning', async () => {
+    const lead = { name: 'Asha Rao', company: good().company, apps: ['books'] };
+    await submit(lead).expect(400);
+    const response = await submit({ ...lead, phone: '9845012345' }).expect(201);
+    expect(response.body.explore).toBeNull();
+    const row = await platformPrisma.demoRequest.findFirstOrThrow({ where: { company: lead.company } });
+    expect(row.email).toBeNull();
+    const { h } = await operator();
+    const path = `/api/ops/demo-requests/${row.id}/create-account`;
+    await request(app).post(path).set(h).send({ state: 'Karnataka' }).expect(400);
+    const ownerEmail = good().email;
+    const result = await request(app).post(path).set(h).send({ state: 'Karnataka', ownerEmail }).expect(201);
+    expect(result.body.owner.email).toBe(ownerEmail);
+  });
+
   it('answers each wrong field by name, and keeps nothing', async () => {
     const r = await submit({ name: 'A', company: '', email: 'not-an-email', phone: '12345', city: '', companySize: 'lots', users: 0, apps: ['projects'] }).expect(400);
     expect(Object.keys(r.body.fields).sort()).toEqual(['apps', 'city', 'company', 'companySize', 'email', 'name', 'phone', 'users']);

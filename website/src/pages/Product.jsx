@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { ArrowUpRight } from 'lucide-react';
 import { Link } from '../router.jsx';
 import { CONNECTIONS, SITE, demoFor, productBySlug } from '../site.js';
 import { useProducts } from '../catalogue.js';
 import { PRODUCT_CONTENT } from '../content.js';
 import { Mark, ProductName, Status } from '../components/Brand.jsx';
-import { Closing, Faq, SectionHead, Steps } from '../components/Blocks.jsx';
+import { Closing, Faq, Steps } from '../components/Blocks.jsx';
 import { Head } from '../components/Sections.jsx';
 
 /*
@@ -24,19 +25,48 @@ const PHOTOS = {
   timesheet: { src: ['/people/timesheet-360.webp', '/people/timesheet-720.webp'], w: [372, 744], h: 720, alt: 'A consultant logging time at his laptop' },
 };
 
+function BooksHero() {
+  return (
+    <section className="books-product-hero" aria-labelledby="books-heading">
+      <div className="books-product-copy">
+        <h1 id="books-heading">What’s been paid, <em>and what’s still owed?</em></h1>
+        <p>Follow a sale from invoice to payment. See exactly how much your customer still owes.</p>
+        <dl className="books-review-amounts" aria-label="Sample customer balance">
+          <div><dt>Invoiced</dt><dd>₹11,800</dd></div>
+          <div><dt>Received</dt><dd>₹5,000</dd></div>
+          <div><dt>Outstanding</dt><dd>₹6,800</dd></div>
+        </dl>
+        <div className="books-product-actions">
+          <Link href={demoFor('books')}>Request a demo</Link>
+          <a href={SITE.startUrl+'?app=books'}>Start free trial <ArrowUpRight size={16}/></a>
+        </div>
+        <Link className="books-existing" href="/solutions/accounting-firms">Review books for a client →</Link>{' · '}
+        <a className="books-existing" href={SITE.appHomeFor('books')}>Sign in to Books</a>
+      </div>
+      <figure className="books-product-proof">
+        <img className="books-client-photo" src="/art/showroom.webp" width="1280" height="720" alt="A hardware shop owner handing a purchase to a customer"/>
+        <a className="books-invoice-link" href="/art/books-tax-invoice.webp" target="_blank" rel="noopener noreferrer" aria-label="Open full-size invoice INV-0412 in a new tab">
+          <img src="/art/books-tax-invoice.webp" width="1480" height="875" alt="Deccan Hardware tax invoice for Mehta Interiors, totalling ₹11,800"/>
+        </a>
+        <figcaption><span>Mehta Interiors · INV-0412</span><a href="/art/books-tax-invoice.webp" target="_blank" rel="noopener noreferrer">View invoice <ArrowUpRight size={15}/></a></figcaption>
+      </figure>
+    </section>
+  );
+}
+
 function Hero({ p, c, soon }) {
   const ph = PHOTOS[p.slug];
   return (
     <section className="hero p-hero" aria-labelledby="p-title">
       <div className={`wrap${ph ? ' p-hero-grid' : ''}`}>
         <div className="hero-copy">
-          <p className="fx-eyebrow">{p.category}</p>
+          <p className="fx-eyebrow"><ProductName name={p.name} /></p>
           <h1 id="p-title" className="h-hero">
-            <ProductName name={p.name} />
+            {c.title || p.name}
           </h1>
           {soon ? <Status product={p} /> : null}
           <p className="lede">
-            {c.title} {c.intro}
+            {c.intro}
           </p>
           <div className="actions">
             {soon ? (
@@ -110,8 +140,11 @@ export default function Product({ slug }) {
   const links = CONNECTIONS.filter((x) => x.from === slug || x.to === slug);
   return (
     <>
-      <Hero p={p} c={c} />
+      {slug === 'books' ? <BooksHero/> : <Hero p={p} c={c} />}
 
+      {slug !== 'books' && <nav className="product-chapters" aria-label="Product sections">
+        <a href="#fixes-title">What it fixes</a><a href="#inside-title">Features</a><a href="#flow-title">Workflow</a><a href="#roles-title">Access</a>
+      </nav>}
       <section className="section" aria-labelledby="fixes-title">
         <div className="wrap">
           <Head id="fixes-title" eyebrow="Why teams switch" title="What it fixes" />
@@ -199,56 +232,18 @@ export default function Product({ slug }) {
 }
 
 export function Products() {
-  const PRODUCTS = useProducts();
-  return (
-    <>
-      <section className="hero hero--product">
-        <div className="wrap stack" style={{ '--stack': '1.25rem' }}>
-          <p className="fx-eyebrow">Products</p>
-          <h1 className="h-1">The CLOR products</h1>
-          <p className="lede">Each one does a job on its own. Bought together, they share one sign-in and the same records.</p>
-        </div>
-      </section>
-      <section className="section section--flush">
-        <div className="wrap">
-          {['Finance', 'HR', 'Operations'].map((cat) => (
-            <div key={cat} className="cat">
-              <h2 className="h-2">{cat}</h2>
-              <div className="cat-list">
-                {PRODUCTS.filter((p) => p.category === cat).map((p) => (
-                  <Link key={p.slug} href={`/products/${p.slug}`} className="cat-item" data-p={p.slug}>
-                    <Mark product={p} size={44} />
-                    <span className="stack" style={{ '--stack': '0.4rem' }}>
-                      <span className="cat-name">
-                        <ProductName name={p.name} /> <Status product={p} />
-                      </span>
-                      <span className="body">{p.line}</span>
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-      <section className="section">
-        <div className="wrap split">
-          <SectionHead title="Better together, never required" intro="Links between products appear only when you have both. Nothing in one product stops working without another." />
-          <ul className="links">
-            {CONNECTIONS.map((x) => (
-              <li key={x.from + x.to}>
-                <span className="links-pair">
-                  <Mark product={productBySlug(x.from)} size={26} />
-                  <span className="links-wire" aria-hidden="true" />
-                  <Mark product={productBySlug(x.to)} size={26} />
-                </span>
-                <p className="body">{x.text}</p>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-      <Closing />
-    </>
-  );
+  const products = useProducts();
+  const [category, setCategory] = useState('All products');
+  const visible = products.filter(p => category === 'All products' || category === p.category);
+  return <section className="directory">
+    <header><h1>Product directory</h1><p>Find the right software for your team.</p></header>
+    <div className="directory-filters" role="group" aria-label="Product category">
+      {['All products', ...new Set(products.map(p => p.category))].map(name =>
+        <button type="button" key={name} aria-pressed={category === name} onClick={() => setCategory(name)}>{name}</button>)}
+    </div>
+    <div className="directory-grid">{visible.map(p => <Link key={p.slug} href={'/products/'+p.slug}>
+      {p.status === 'available' ? <div className="directory-picture"><img src={PHOTOS[p.slug].src[0]} alt="" loading="lazy"/></div> : <div className="directory-planned"><Mark product={p} size={52}/></div>}
+      <div className="directory-body"><Status product={p}/><h2><ProductName name={p.name}/><ArrowUpRight size={20}/></h2><p>{p.line}</p></div>
+    </Link>)}</div>
+  </section>;
 }

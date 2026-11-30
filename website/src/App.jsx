@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Router, usePath } from './router.jsx';
-import { routeFor, titleFor, usesEditorialNav } from './routes.jsx';
+import { routeFor, titleFor } from './routes.jsx';
 import Nav from './components/Nav.jsx';
 import Footer from './components/Footer.jsx';
 import './styles/site.css';
 import './styles/bands.css';
 import './styles/darwin.css';
 import './styles/editorial.css';
+import './styles/public-pages.css';
 
 /* Blocks that fade up as they reach the screen. Only ones below the first screen are hidden, so nothing visible on load ever blinks. */
 const REVEAL =
@@ -109,8 +110,8 @@ function Page() {
       <a className="skip" href="#main">
         Skip to content
       </a>
-      {route.ownNav ? null : <Nav editorial={usesEditorialNav(route)} />}
-      <main id="main" tabIndex={-1} className={route.path === '/' || route.path === '/classic' ? undefined : 'pg'} data-p={route.product}>
+      <Nav key={path} />
+      <main id="main" tabIndex={-1} className={route.path === '/' ? undefined : 'pg'} data-p={route.product} data-route={route.path}>
         {route.page()}
       </main>
       <Footer />

@@ -1,211 +1,118 @@
-/*
- * clor.in home (owner, 29 Nov 2026): centred hero, product bento, pinned hand-off section, slices, closing call.
- * It carries its own floating nav; the site Footer follows it (App.jsx, `ownNav`). DESIGN.md "clor.in" has the rules.
- * Motion is GSAP, loaded after first paint and skipped under reduced motion; the page reads the same without it.
- */
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, List, X } from '@phosphor-icons/react';
-import '@fontsource-variable/geist';
+import React, { useRef, useState } from 'react';
+import { ArrowRight, ArrowUpRight, Play, X } from 'lucide-react';
 import { Link } from '../router.jsx';
-import { Logo } from '../components/Brand.jsx';
-import { CONNECTIONS, SITE } from '../site.js';
-import { FAQ } from './Home.jsx';
-import '../styles/landing.css';
+import { useProducts } from '../catalogue.js';
+import { demoFor } from '../site.js';
+import { Mark } from '../components/Brand.jsx';
+import '../styles/books-home.css';
 
-const PRODUCTS = [
-  { slug: 'books', name: 'Books', line: 'GST invoicing, accounting and inventory, built for Indian businesses.', img: '/people/books-invoice-980.webp', span: 'tr-cell--hero' },
-  { slug: 'payroll', name: 'Payroll', line: 'Salaries with PF, ESI, PT and TDS, payslips, and postings into your books.', img: '/people/payroll-payslip-1120.webp', span: 'tr-cell--wide' },
-  { slug: 'people', name: 'People', line: 'Employee records, documents, onboarding and an app for every employee.', img: '/people/people-720.webp', span: '' },
-  { slug: 'attendance', name: 'Attendance', line: 'Biometric readers, phone punches with location, shifts, leave and month close.', img: '/people/attendance-720.webp', span: '' },
+const sale = { customer: 'Mehta Interiors', invoice: 'INV-0412', receipt: 'RCPT-0186', qty: 100, rate: 100, paid: 5000 };
+const taxable = sale.qty * sale.rate;
+const tax = taxable * 0.09;
+const total = taxable + 2 * tax;
+const due = total - sale.paid;
+const money = amount => '₹' + amount.toLocaleString('en-IN');
+const steps = [
+  ['Invoice', 'Raise a GST invoice', 'A hardware distributor sells 100 brass hinges to Mehta Interiors. The invoice records the sale, tax and amount owed.'],
+  ['Receipt', 'Apply a part-payment', 'A bank transfer comes in from Mehta Interiors. Allocating it to the invoice reduces the outstanding balance.'],
+  ['Ledger', 'Trace the balance', 'The customer ledger brings the invoice and receipt together. The closing debit balance is the amount still due.'],
 ];
 
-const PROOF = [
-  { title: 'Google Cloud, Mumbai', text: 'Each company walled off from every other, in the database itself.', img: '/people/business-workspace-1400.webp' },
-  { title: 'Built for Indian rules', text: 'GST, PF, ESI, professional tax and TDS, with the returns and challans.', img: '/people/hero-books-soft-1400.webp' },
-  { title: 'Moves from Tally', text: 'Bring masters and opening balances across instead of typing them again.', img: '/people/books-invoice-980.webp' },
-  { title: 'Works with the reader at the gate', text: 'ZKTeco, eSSL, Hikvision and Matrix readers send punches straight in.', img: '/people/attendance-reader-1400.webp' },
-];
+function DocumentPreview({ step }) {
+  if (step === 0) {
+    return <figure className="books-invoice-print">
+      <a href="/art/books-tax-invoice.webp" target="_blank" rel="noopener noreferrer" aria-label="Open the full-size CLOR Books invoice in a new tab">
+        <img src="/art/books-tax-invoice.webp" width="1480" height="875" loading="lazy" alt="Deccan Hardware invoice INV-0412 for Mehta Interiors. 100 brass hinges, ₹10,000 before GST, ₹11,800 total."/>
+      </a>
+      <figcaption><span>Invoice from CLOR Books</span><a href="/art/books-tax-invoice.webp" target="_blank" rel="noopener noreferrer">View full size <ArrowUpRight size={15}/></a></figcaption>
+    </figure>;
+  }
+  const rows = [
+    [['Invoice amount', total], ['Bank transfer received', sale.paid]],
+    [[sale.invoice + ' · Debit', total], [sale.receipt + ' · Credit', sale.paid]],
+  ][step - 1];
+  return <div className="sale-paper" aria-live="polite">
+    <div className="paper-head"><span>Sample transaction</span><span>{step === 1 ? sale.receipt : sale.invoice}</span></div>
+    <h3>{['Tax invoice', 'Payment receipt', 'Customer ledger'][step]}</h3>
+    <p>{sale.customer}</p>
+    <dl>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}
+      <div className="paper-total"><dt>{['Invoice total', 'Outstanding', 'Closing balance'][step]}</dt><dd>{money(step === 0 ? total : due)}</dd></div>
+    </dl>
+  </div>;
+}
 
-const FLOW_IMG = { people: '/people/people-hr-1400.webp', attendance: '/people/attendance-reader-1400.webp', payroll: '/people/payroll-payslip-1120.webp' };
-const NAMES = { people: 'People', attendance: 'Attendance', payroll: 'Payroll', books: 'Books' };
-
-const MARQUEE = ['GST', 'ZKTeco', 'PF', 'eSSL', 'ESI', 'Hikvision', 'Professional tax', 'Matrix', 'TDS', 'Tally'];
-
-const LEDE = 'Most growing companies keep accounts in Tally, attendance in the reader’s software or Excel, salaries in a spreadsheet and staff files in folders. CLOR keeps one list of employees and one set of books, and each product reads from the one before it.';
-
-const LINKS = [
-  ['/products', 'Products'],
-  ['/solutions/businesses', 'Solutions'],
-  ['/pricing', 'Pricing'],
-  ['/resources', 'Resources'],
-  ['/company/about', 'Company'],
-];
+function MonthEndFilm({player, jumpTo}) {
+  return <figure className="books-ad">
+    <video ref={player} controls muted playsInline preload="metadata" width="1280" height="720"
+      poster="/films/books-sale-poster.webp?v=month-end" aria-label="Month-end with CLOR. A business owner checks collections and payroll. A CA reviews client access and a bank receipt.">
+      <source src="/films/books-sale.mp4?v=month-end" type="video/mp4"/>
+      <track kind="chapters" src="/films/books-sale-chapters.vtt?v=month-end" srcLang="en" label="Month-end with CLOR" default/>
+      <a href="/films/books-sale.mp4?v=month-end">Watch the CLOR Books film</a>
+    </video>
+    <figcaption className="film-chapters">
+      <span>Jump to</span>
+      <button type="button" onClick={() => jumpTo(3.5)}>Small business <span>0:03</span></button>
+      <button type="button" onClick={() => jumpTo(16.6)}>CA firm <span>0:16</span></button>
+      <details className="film-notes">
+        <summary>Read the walkthrough</summary>
+        <p><strong>Small business.</strong> Mehta Interiors still owes ₹6,800 after a part-payment. In Payroll, the owner checks ₹4,43,440 gross pay less ₹21,760 in deductions before approving ₹4,21,680 for 12 people.</p>
+        <p><strong>CA firm.</strong> The client chooses the company, apps and end date for accountant access. When reviewing a ₹5,000 receipt, the accountant can compare the allocation, TDS and net amount with the bank statement.</p>
+      </details>
+    </figcaption>
+  </figure>;
+}
 
 export default function Landing() {
-  const root = useRef(null);
-  const [open, setOpen] = useState(0);
-  const [menu, setMenu] = useState(false);
-
-  useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
-    let ctx;
-    let dead = false;
-    Promise.all([import('gsap'), import('gsap/ScrollTrigger')]).then(([{ gsap }, { ScrollTrigger }]) => {
-      if (dead) return;
-      gsap.registerPlugin(ScrollTrigger);
-      ctx = gsap.context(() => {
-        gsap.from('.tr-hero [data-rise]', { y: 28, opacity: 0, duration: 0.9, ease: 'power3.out', stagger: 0.09 });
-        gsap.from('.tr-hero-art', { scale: 0.86, opacity: 0, duration: 1.2, ease: 'power3.out', delay: 0.15 });
-
-        /* Scrubbing text reveal: each word comes up from 0.12 to 1 as the paragraph crosses the screen. */
-        gsap.fromTo('.tr-lede span', { opacity: 0.12 }, {
-          opacity: 1, stagger: 0.06, ease: 'none',
-          scrollTrigger: { trigger: '.tr-lede', start: 'top 78%', end: 'bottom 45%', scrub: true },
-        });
-
-        /* Images start small, grow in, then dim as they leave. */
-        gsap.utils.toArray('.tr-grow').forEach((el) => {
-          gsap.fromTo(el, { scale: 0.8, opacity: 0.3 }, { scale: 1, opacity: 1, ease: 'none', scrollTrigger: { trigger: el, start: 'top 92%', end: 'top 45%', scrub: true } });
-          gsap.to(el, { opacity: 0.2, ease: 'none', scrollTrigger: { trigger: el, start: 'bottom 30%', end: 'bottom top', scrub: true } });
-        });
-
-        /* Pinned split: the statement holds on the left while the three hand-offs scroll past on the right. */
-        const mm = gsap.matchMedia();
-        mm.add('(min-width: 900px)', () => {
-          ScrollTrigger.create({ trigger: '.tr-flow', start: 'top top', end: 'bottom bottom', pin: '.tr-flow-title', pinSpacing: false });
-        });
-
-        gsap.from('.tr-bento .tr-cell', { y: 40, opacity: 0, duration: 0.8, ease: 'power3.out', stagger: 0.1, scrollTrigger: { trigger: '.tr-bento', start: 'top 80%' } });
-      }, root);
-    });
-    return () => {
-      dead = true;
-      ctx?.revert();
-    };
-  }, []);
-
-  return (
-    <div className="tr" ref={root}>
-      <div className="tr-ambient" aria-hidden="true" />
-
-      <header className="tr-nav" data-open={menu || undefined}>
-        <Logo height={24} className="tr-logo" />
-        <nav aria-label="Site" id="tr-links">
-          {LINKS.map(([href, name]) => <Link key={href} href={href} onClick={() => setMenu(false)}>{name}</Link>)}
-          <a href={SITE.signInUrl} className="tr-nav-phone">Sign in</a>
-        </nav>
-        <div className="tr-nav-end">
-          <a href={SITE.signInUrl}>Sign in</a>
-          <Link href={SITE.demoUrl} className="tr-btn tr-btn--light tr-btn--sm">Request a demo</Link>
-          <button type="button" className="tr-menu" aria-expanded={menu} aria-controls="tr-links" aria-label={menu ? 'Close menu' : 'Open menu'} onClick={() => setMenu((v) => !v)}>
-            {menu ? <X weight="bold" aria-hidden="true" /> : <List weight="bold" aria-hidden="true" />}
-          </button>
-        </div>
-      </header>
-
-      <section className="tr-hero">
-        <div className="tr-hero-copy">
-          <h1 data-rise>Accounts, payroll and HR for growing Indian companies.</h1>
-          <p data-rise>GST accounting in Books, salaries with PF, ESI, PT and TDS in Payroll, every employee’s record in People, and punches from the gate in Attendance.</p>
-          <div className="tr-cta" data-rise>
-            <a href={SITE.startUrl} className="tr-btn tr-btn--light">Start free trial <ArrowRight weight="bold" aria-hidden="true" /></a>
-            <Link href={SITE.demoUrl} className="tr-btn tr-btn--ghost">Request a demo</Link>
-          </div>
-        </div>
-        <div className="tr-hero-art">
-          <img src="/people/business-workspace-1400.webp" alt="" width="1400" height="933" />
-        </div>
-      </section>
-
-      <div className="tr-marquee" aria-hidden="true">
-        <div className="tr-marquee-run">
-          {[...MARQUEE, ...MARQUEE].map((w, i) => <span key={i}>{w}</span>)}
-        </div>
+  const [step, setStep] = useState(0);
+  const products = useProducts();
+  const dialog = useRef(null);
+  const player = useRef(null);
+  function jumpTo(seconds) {
+    const video = player.current;
+    if (!video) return;
+    video.currentTime = seconds;
+    video.play().catch(() => {});
+  }
+  function openFilm() {
+    dialog.current.showModal();
+    player.current.play().catch(() => {});
+  }
+  return <div className="books-home">
+    <section className="showroom-hero">
+      <img className="showroom-photo" src="/art/showroom.webp" alt="" fetchPriority="high"/>
+      <div className="showroom-copy">
+        <Link href="/products/books" className="showroom-product">CLOR Books <ArrowUpRight size={16}/></Link>
+        <h1>The shop closes.<br/><em>The books add up.</em></h1>
+        <p>Track sales, stock and payments in one place. <Link href="/solutions/accounting-firms">Give your accountant access</Link> when it’s time to close the month.</p>
+        <div className="showroom-actions"><Link href={demoFor('books')}>Request a demo <ArrowRight size={17}/></Link><button onClick={openFilm} type="button"><Play size={16}/> Watch the film <small>0:33</small></button></div>
       </div>
-
-      <section className="tr-sec">
-        <h2 className="tr-h2 tr-h2--wide">
-          One employee,
-          <span className="tr-inline" style={{ backgroundImage: 'url(/people/people-360.webp)' }} aria-hidden="true" />
-          typed once. Not in
-          <span className="tr-inline" style={{ backgroundImage: 'url(/people/books-360.webp)' }} aria-hidden="true" />
-          four places.
-        </h2>
-        <p className="tr-lede">{LEDE.split(' ').map((w, i) => <span key={i}>{w} </span>)}</p>
-      </section>
-
-      <section className="tr-sec">
-        <div className="tr-sec-head">
-          <h2 className="tr-h2">Choose the products your company needs</h2>
-          <p>One sign-in for every product. Add products as you need them.</p>
-        </div>
-        <div className="tr-bento">
-          {PRODUCTS.map((p) => (
-            <Link key={p.slug} href={`/products/${p.slug}`} className={`tr-cell ${p.span}`}>
-              <img src={p.img} alt="" loading="lazy" />
-              <span className="tr-cell-shade" aria-hidden="true" />
-              <span className="tr-cell-text">
-                <strong>{p.name}</strong>
-                <span>{p.line}</span>
-              </span>
-              <ArrowUpRight className="tr-cell-go" weight="bold" aria-hidden="true" />
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      <section className="tr-flow">
-        <div className="tr-flow-title">
-          <h2 className="tr-h2">Attendance feeds Payroll. Payroll posts to Books.</h2>
-          <Link href="/products" className="tr-btn tr-btn--ghost">See all products</Link>
-        </div>
-        <div className="tr-flow-list">
-          {CONNECTIONS.map((c) => (
-            <article key={c.from} className="tr-flow-card">
-              <div className="tr-flow-img"><img className="tr-grow" src={FLOW_IMG[c.from]} alt="" loading="lazy" /></div>
-              <h3>{NAMES[c.from]} to {NAMES[c.to]}</h3>
-              <p>{c.text}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="tr-sec">
-        <div className="tr-acc">
-          {PROOF.map((p, i) => (
-            <button key={p.title} type="button" className="tr-slice" aria-expanded={open === i} onMouseEnter={() => setOpen(i)} onFocus={() => setOpen(i)} onClick={() => setOpen(i)}>
-              <img src={p.img} alt="" loading="lazy" />
-              <span className="tr-cell-shade" aria-hidden="true" />
-              <span className="tr-slice-text">
-                <strong>{p.title}</strong>
-                <span>{p.text}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section className="tr-sec tr-faq">
-        <h2 className="tr-h2">Questions people ask</h2>
-        <dl>
-          {FAQ.map(([q, a]) => (
-            <div key={q}>
-              <dt>{q}</dt>
-              <dd>{a}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      <section className="tr-end">
-        <h2>Try CLOR with your own company</h2>
-        <p>No card needed. Choose the products you need and add the rest later.</p>
-        <div className="tr-cta tr-cta--center">
-          <a href={SITE.startUrl} className="tr-btn tr-btn--light tr-btn--xl">Start free trial <ArrowRight weight="bold" aria-hidden="true" /></a>
-          <Link href={SITE.demoUrl} className="tr-btn tr-btn--ghost tr-btn--xl">Request a demo</Link>
-        </div>
-      </section>
-
-    </div>
-  );
+    </section>
+    <dialog className="overview-cinema" aria-label="Month-end with CLOR" ref={dialog} onClose={()=>player.current.pause()} onClick={e=>{if(e.target===dialog.current) dialog.current.close();}}>
+      <div className="cinema-tools"><strong>Month-end with CLOR</strong><button type="button" aria-label="Close film" onClick={()=>dialog.current.close()}><X size={20}/></button></div>
+      <MonthEndFilm player={player} jumpTo={jumpTo}/>
+    </dialog>
+    <nav className="overview-products" aria-label="Explore CLOR products">{['books','people','attendance','payroll'].map(slug=>{
+      const product=products.find(p=>p.slug===slug && p.status==='available');
+      return product && <Link key={slug} href={'/products/'+slug}><Mark product={product} size={30}/><span><strong>{product.name}</strong><small>{{books:'Sales, stock & accounts',people:'Employee records',attendance:'Shifts & paid days',payroll:'Pay runs & deductions'}[slug]}</small></span><ArrowUpRight size={16}/></Link>;
+    })}</nav>
+    <section className="sale-walk" id="walkthrough">
+      <div className="sale-story"><h2>From the first sale to the last rupee.</h2>
+        <div className="sale-switch" role="group" aria-label="Follow the sale">{steps.map(([name], index) => <button key={name} type="button" aria-pressed={index === step} onClick={() => setStep(index)}>{name}</button>)}</div>
+        <h3>{steps[step][1]}</h3><p>{steps[step][2]}</p><Link href="/products/books">Explore CLOR Books <ArrowRight size={16}/></Link>
+      </div>
+      <DocumentPreview key={step} step={step}/>
+    </section>
+    <section className="practice-spread">
+      <header><span>For CA firms</span><h2>Your clients’ books.<br/><em>Your own sign-in.</em></h2><Link href="/solutions/accounting-firms">Explore accountant access <ArrowRight size={17}/></Link></header>
+      <dl><div><dt>Company access</dt><dd>Each client chooses the company and apps you can open.</dd></div><div><dt>Review period</dt><dd>Set an end date for the engagement.</dd></div><div><dt>Audit history</dt><dd>Your work is recorded under your own name.</dd></div></dl>
+    </section>
+    <section className="buyer-guide"><h2>Moving your books to CLOR</h2><div>
+      {[
+        ['Bring your opening balances','See how the Tally connector and imports fit into a move.','/integrations'],
+        ['Connect attendance to payroll','Review paid days and deductions before posting the payroll journal.','/products/payroll'],
+        ['Check plans and pricing','Review pricing options or request a quote for your business.','/pricing'],
+      ].map(([title,copy,path]) => <Link href={path} key={path}><h3>{title} <ArrowUpRight size={18}/></h3><p>{copy}</p></Link>)}
+    </div></section>
+    <section className="home-close"><h2>See CLOR with your team.</h2><div className="edition-actions"><Link className="edition-primary" href={demoFor('books')}>Book a Books demo <ArrowRight size={18}/></Link><Link href="/contact">Contact sales <ArrowUpRight size={16}/></Link></div></section>
+  </div>;
 }

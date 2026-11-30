@@ -1,193 +1,45 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLeaveGuard, useSearch } from '../router.jsx';
-import { SITE, productBySlug } from '../site.js';
-import { Mark, Status } from '../components/Brand.jsx';
-import { Closing, Faq, SectionHead, Steps } from '../components/Blocks.jsx';
-import { Head } from '../components/Sections.jsx';
-import { ArrowsLeftRight, CaretRight, Fingerprint, Key, Plugs, TreeStructure, UsersThree } from '@phosphor-icons/react';
+import { SITE, firmDemoUrl, productBySlug } from '../site.js';
+import { Mark } from '../components/Brand.jsx';
+import { Closing, SectionHead } from '../components/Blocks.jsx';
+import '../styles/practice-guides.css';
+import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { TEAM } from '../team.js';
 import QuoteBand from '../components/Quotes.jsx';
 import { DOCUMENTS } from '../../../packages/shell/legal/documents.jsx';
 
 export function PageHead({ title, intro, eyebrow, children }) {
   return (
-    <section className="hero hero--product">
-      <div className="wrap stack" style={{ '--stack': '1.25rem' }}>
-        {eyebrow ? <p className="fx-eyebrow">{eyebrow}</p> : null}
-        <h1 className="h-1">{title}</h1>
-        {intro ? <p className="lede">{intro}</p> : null}
-        {children}
-      </div>
+    <section className="public-masthead">
+      <div>{eyebrow && eyebrow !== title && <p>{eyebrow}</p>}<h1>{title}</h1></div>
+      <div>{intro && <p>{intro}</p>}{children}</div>
     </section>
-  );
-}
-
-/* ------------------------------------------------------------- solutions
- * Businesses and accounting firms: a title, what is true today as plain
- * lists on the page ground, and the shared Setting up and data sections.
- * What is planned is marked planned.
- */
-function SolutionHero({ title, intro, pic, children }) {
-  const copy = (
-    <div className="hero-copy">
-      <p className="fx-eyebrow">Solutions</p>
-      <h1 id="sol-title" className="h-hero">
-        {title}
-      </h1>
-      <p className="lede">{intro}</p>
-      <div className="actions">{children}</div>
-    </div>
-  );
-  return (
-    <section className="hero sol-hero" aria-labelledby="sol-title">
-      {pic ? (
-        <div className="wrap sol-hero-split">
-          {copy}
-          <figure className="sol-hero-photo">
-            <img src={pic.src[1]} srcSet={`${pic.src[0]} ${pic.w[0]}w, ${pic.src[1]} ${pic.w[1]}w`} sizes="(max-width: 900px) 100vw, 640px" width={pic.w[1]} height={pic.h} fetchPriority="high" alt={pic.alt} />
-          </figure>
-        </div>
-      ) : (
-        <div className="wrap">{copy}</div>
-      )}
-    </section>
-  );
-}
-
-export function Businesses() {
-  const stages = [
-    ['Just starting', 'Begin with Books for GST invoices and accounts. Add the rest as people join.', ['books']],
-    ['A growing team', 'Add People and Attendance when you hire, and Payroll when salaries need to be right every month.', ['people', 'attendance', 'payroll']],
-    ['Several companies or branches', 'One sign-in holds all your companies; each branch keeps its own GSTIN, stock and books.', ['books', 'payroll']],
-  ];
-  const changes = [
-    ['Added once', 'A new employee is added once, and appears on the readers, in payroll and in the employee app.'],
-    ['Payroll in the books', 'Payroll posts its own journal, so the books show salary cost the day the run is locked.'],
-    ['One sign-in', 'Everyone signs in once and sees only the companies, branches and products you gave them.'],
-    ['One audit trail', 'Every change, from an edited invoice to a role given to someone, is written to one audit trail you can read.'],
-  ];
-  return (
-    <>
-      <SolutionHero
-        title="CLOR for businesses"
-        pic={{ src: ['/people/business-workspace-700.webp', '/people/business-workspace-1400.webp'], w: [700, 1400], h: 788, alt: 'A manager at her laptop on the CLOR home screen, with Books, People, Payroll and Attendance' }}
-        intro="Growing Indian companies use CLOR to raise GST invoices, keep each employee’s record, take attendance from the reader at the gate and pay salaries, without copying figures from one tool into the next."
-      >
-        <Link className="btn btn--primary btn--lg" href={SITE.demoUrl}>
-          Request a demo
-        </Link>
-        <Link className="btn btn--text" href="/contact">
-          Write to us
-        </Link>
-      </SolutionHero>
-
-      <section className="section" aria-labelledby="stages-title">
-        <div className="wrap">
-          <Head id="stages-title" title="Pick the product for today’s problem" intro="You don’t have to buy a bundle. Each product works on its own; add the others when you need them." />
-          <ul className="groups">
-            {stages.map(([t, d, ps]) => (
-              <li key={t}>
-                <h3 className="h-3">{t}</h3>
-                <p className="body">{d}</p>
-                <p className="stage-products">
-                  {ps.map((sl) => (
-                    <Link key={sl} href={`/products/${sl}`}>
-                      <Mark product={productBySlug(sl)} size={22} /> {productBySlug(sl).name}
-                    </Link>
-                  ))}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-
-      <section className="section" aria-labelledby="change-title">
-        <div className="wrap split">
-          <Head id="change-title" title="What changes when the products share records" />
-          <dl className="steps">
-            {changes.map(([t, d]) => (
-              <div key={t}>
-                <dt className="h-3">{t}</dt>
-                <dd className="body">{d}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      </section>
-
-      <Closing />
-    </>
   );
 }
 
 export function Firms() {
-  const today = [
-    ['Your client invites you', 'The client invites your email address. You join with your own sign-in, never theirs.'],
-    ['Every client, one sign-in', 'Accept invitations from as many clients as you work for, and switch between their companies from the company menu without signing out.'],
-    ['The client controls your access', 'The client chooses your role, for example posting entries but not approving payments, and can change it or end it at any time.'],
-    ['Time-limited if they prefer', 'A client can give you outside access that ends on a date they choose (Access, then Outside access), for an audit or a filing season.'],
-    ['Everything recorded', 'Every change you make is in the client’s own audit trail, in plain words, with your name on it.'],
-    ['GST and TDS where the work is', 'Returns come from the client’s own invoices and bills, so the month’s work is review, not re-entry.'],
-  ];
-  const steps = [
-    ['Your client invites you', 'From their Admin center, under Access and then Invitations, with your email and the role you need.'],
-    ['You accept with your sign-in', 'One CLOR sign-in for you, however many clients you have.'],
-    ['Work in their books', 'Switch between clients from the company menu; each keeps its own records.'],
-    ['They stay in control', 'The client sees what you changed, and can change your role or end your access.'],
-  ];
-  return (
-    <>
-      <SolutionHero
-        title="CLOR for accounting firms"
-        intro="Each client invites you into their CLOR company with your own sign-in. You work in their books; they decide what you can see and change, and can end it at any time."
-      >
-        <Link className="btn btn--primary btn--lg" href={SITE.demoUrl}>
-          Request a demo
-        </Link>
-        <Link className="btn btn--text" href="/contact?about=firm">
-          Write to us
-        </Link>
-      </SolutionHero>
-
-      <section className="section" aria-labelledby="firm-today-title">
-        <div className="wrap">
-          <Head id="firm-today-title" title="How firms work with clients on CLOR today" />
-          <ul className="groups">
-            {today.map(([t, d]) => (
-              <li key={t}>
-                <h3 className="h-3">{t}</h3>
-                <p className="body">{d}</p>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-
-      <section className="section" aria-labelledby="firm-steps-title">
-        <div className="wrap split">
-          <Head id="firm-steps-title" title="From invitation to the month’s work" />
-          <Steps steps={steps} />
-        </div>
-      </section>
-
-      <section className="section" aria-labelledby="firm-planned-title">
-        <div className="wrap split">
-          <Head id="firm-planned-title" title="Planned: an account for the firm itself" intro="In development, not yet available. What we are building:" />
-          <div className="stack">
-            <ul className="facts-list">
-              <li>Your firm’s own account, with your staff and their roles.</li>
-              <li>Client engagements the client approves, with which products you may use and until when.</li>
-              <li>Assigning staff to clients, and one view of who can reach which client.</li>
-            </ul>
-            <p className="small">The direction may change before release.</p>
-          </div>
-        </div>
-      </section>
-
-      <Closing title="Working with clients on CLOR already?" text="Ask your client to invite you from their Admin center, under Access and then Invitations. Or ask us for a demo of how firms work in CLOR." />
-    </>
-  );
+  return <article className="practice-page">
+    <header className="practice-head">
+      <div><p className="practice-label">CLOR Books for CA firms</p>
+        <h1>Review your clients’ books <em>in their workspace.</em></h1>
+        <p>Work in each client’s books with your own credentials. Switch companies as you review entries, prepare returns and close the month.</p>
+        <div className="practice-actions"><Link href={firmDemoUrl}>Request a CA firm walkthrough <ArrowRight size={17}/></Link><Link href="/contact?about=firm">Talk to us <ArrowUpRight size={16}/></Link></div>
+      </div>
+      <figure className="firm-document">
+        <a href="/art/books-tax-invoice.webp" target="_blank" rel="noopener noreferrer"><img src="/art/books-tax-invoice.webp" width="1480" height="875" alt="Sample client invoice INV-0412 for Mehta Interiors. Open full size."/></a>
+        <figcaption><span>Mehta Interiors</span><strong>Quarter-end review</strong></figcaption>
+      </figure>
+    </header>
+    <section className="practice-work"><h2>Working in a client’s books</h2>
+      <ol>{[
+        ['Accept the invitation','Your client opens Access → Invitations in Admin Centre, selects a role and invites your email address. For a fixed engagement, they can set an end date under Outside access.'],
+        ['Open the right company','Choose the client from your company menu. Review their invoices, bills and tax records inside their own workspace.'],
+        ['Keep a clear audit trail','Changes carry your name in the client’s audit trail. The client can adjust permissions or end the engagement at any time.'],
+      ].map(([name,copy]) => <li key={name}><h3>{name}</h3><p>{copy}</p></li>)}</ol>
+    </section>
+    <aside className="practice-plans"><h2>Planned for firms</h2><p>A dedicated firm account, client-approved engagements and staff assignments are in development. Today, each accountant works through individual client invitations.</p></aside>
+  </article>;
 }
 
 /* ------------------------------------------------------------ integrations */
@@ -202,6 +54,10 @@ const INTEGRATIONS = [
   ['GST e-invoice and e-way bill', 'Generate the IRN and e-way bill from the invoice itself.', 'books'],
 ];
 
+const integrationGuides = {
+  'Biometric and face readers':'readers', 'Tally':'tally', 'HR tools':'hr-tools',
+  'Single sign-on':'sso', 'Directory sync (SCIM)':'scim',
+};
 export function Integrations() {
   return (
     <>
@@ -211,7 +67,7 @@ export function Integrations() {
           <ul className="integrations">
             {INTEGRATIONS.map(([name, text, product]) => (
               <li key={name}>
-                <h2 className="h-3">{name}</h2>
+                <h2 className="h-3">{name}</h2>{integrationGuides[name] && <Link className="integration-guide" href={'/resources/'+integrationGuides[name]}>Open guide <ArrowRight size={15}/></Link>}
                 <p className="body">{text}</p>
                 {product ? (
                   <Link className="small int-product" href={`/products/${product}`}>
@@ -232,89 +88,57 @@ export function Integrations() {
 
 /* --------------------------------------------------------------- resources */
 /* Guides in the three jobs they belong to. `for` names the products a guide is about; none means every product. */
-const GUIDE_GROUPS = [
+export const GUIDE_GROUPS = [
   {
     title: 'Attendance devices',
     text: 'Get punches from the reader at the gate into CLOR.',
     guides: [
-      { slug: 'readers', icon: Fingerprint, title: 'Connecting readers', text: 'Set up biometric and face readers, and enrol employees on them.', for: ['attendance'] },
-      { slug: 'connector', icon: Plugs, title: 'The on-site connector', text: 'Install the connector for readers on your network and for Tally.', for: ['attendance', 'books'] },
+      { slug: 'readers', title: 'Connecting readers', text: 'Set up biometric and face readers, and enrol employees on them.', for: ['attendance'] },
+      { slug: 'connector', title: 'The on-site connector', text: 'Install the connector for readers on your network and for Tally.', for: ['attendance', 'books'] },
     ],
   },
   {
     title: 'Bringing your data',
     text: 'Move from what you use today, or keep it in step while you do.',
     guides: [
-      { slug: 'tally', icon: ArrowsLeftRight, title: 'Tally', text: 'Move from Tally, or keep it in step while you do.', for: ['books'] },
-      { slug: 'hr-tools', icon: UsersThree, title: 'HR tools', text: 'Connect greytHR, Keka or Zoho People.', for: ['attendance'] },
+      { slug: 'tally', title: 'Payroll entries in Tally', text: 'Export a journal as XML or send it through the on-site connector.', for: ['payroll', 'books'] },
+      { slug: 'hr-tools', title: 'HR tools', text: 'Connect greytHR, Keka or Zoho People.', for: ['attendance'] },
     ],
   },
   {
     title: 'Sign-in and users',
     text: 'Let your identity provider decide who gets in.',
     guides: [
-      { slug: 'sso', icon: Key, title: 'Single sign-on', text: 'Sign in through Google Workspace, Microsoft Entra ID or another identity provider.', for: [] },
-      { slug: 'scim', icon: TreeStructure, title: 'Directory sync (SCIM)', text: 'Keep users in step with your identity provider.', for: [] },
+      { slug: 'sso', title: 'Single sign-on', text: 'Sign in through Google Workspace, Microsoft Entra ID or another identity provider.', for: [] },
+      { slug: 'scim', title: 'Directory sync (SCIM)', text: 'Keep users in step with your identity provider.', for: [] },
     ],
   },
 ];
 
 export function Resources() {
-  return (
-    <>
-      <PageHead eyebrow="Resources" title="Guides" intro="Help with setting up CLOR. More guides follow as the products grow." />
-      <section className="section">
-        <div className="wrap gd">
-          {GUIDE_GROUPS.map((g, i) => (
-            <div key={g.title} className="gd-group">
-              <div className="gd-head">
-                <p className="gd-no">{String(i + 1).padStart(2, '0')}</p>
-                <h2 className="h-2">{g.title}</h2>
-                <p className="body">{g.text}</p>
-              </div>
-              <ul className="gd-list">
-                {g.guides.map((x) => (
-                  <li key={x.slug}>
-                    <a href={`${SITE.appUrl}/docs/${x.slug}.html`} className="gd-card" data-p={x.for[0] || 'workspace'}>
-                      <span className="gd-icon" aria-hidden="true">
-                        <x.icon size={26} weight="duotone" />
-                      </span>
-                      <h3 className="h-3">{x.title}</h3>
-                      <p className="body">{x.text}</p>
-                      <span className="gd-foot">
-                        <span className="gd-for">
-                          {x.for.length ? (
-                            x.for.map((sl) => (
-                              <span key={sl} data-p={sl}>
-                                <Mark product={productBySlug(sl)} size={20} /> {productBySlug(sl).name}
-                              </span>
-                            ))
-                          ) : (
-                            <span>Every CLOR product</span>
-                          )}
-                        </span>
-                        <span className="gd-go">
-                          Read the guide
-                          <span className="fx-go-chip" aria-hidden="true">
-                            <CaretRight size={14} weight="bold" />
-                          </span>
-                        </span>
-                      </span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-          <p className="gd-help">
-            <strong>Can’t find what you need?</strong> Write to <a href={`mailto:${SITE.supportEmail}`}>{SITE.supportEmail}</a> and a person replies, or see{' '}
-            <Link href="/integrations">what connects to CLOR</Link>.
-          </p>
-        </div>
-      </section>
-      <Closing />
-    </>
-  );
+  const [topic, setTopic] = useState('All guides');
+  const [query,setQuery] = useState('');
+  const term = query.trim().toLowerCase();
+  const groups = GUIDE_GROUPS.filter(group => topic === 'All guides' || topic === group.title)
+    .map(group => ({...group, guides:group.guides.filter(item => [item.title,item.text,...item.for,group.title].join(' ').toLowerCase().includes(term))}))
+    .filter(group=>group.guides.length);
+  return <article className="guide-library">
+    <header><div><h1>Setup guides</h1><p>Connect devices, move records and manage access to CLOR.</p></div>
+      <label className="resource-search">Find a guide<input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search Tally, readers, sign-in…"/></label>
+    </header>
+    <div className="guide-layout">
+      <aside><h2>Browse by topic</h2><div className="guide-topics" role="group" aria-label="Guide topic">
+        {['All guides', ...GUIDE_GROUPS.map(group => group.title)].map(name => <button key={name} aria-pressed={topic === name} onClick={() => setTopic(name)}>{name}</button>)}
+      </div></aside>
+      <div className="guide-results">{!groups.length && <p role="status">No matching guides. <button type="button" onClick={()=>{setQuery('');setTopic('All guides')}}>Clear filters</button></p>}{groups.map(group => <section key={group.title}>
+        <h2>{group.title}</h2>
+        <ul>{group.guides.map(guide => <li key={guide.slug}><Link href={'/resources/'+guide.slug}>
+          <div><h3>{guide.title}</h3><p>{guide.text}</p></div><span>{guide.for.length ? guide.for.map(slug => productBySlug(slug).name).join(' · ') : 'All products'}</span><ArrowUpRight size={17} aria-hidden="true"/>
+        </Link></li>)}</ul>
+      </section>)}</div>
+    </div>
+    <footer><Link href="/integrations">Explore integrations <ArrowRight size={16}/></Link><a href={'mailto:'+SITE.supportEmail}>Contact support <ArrowUpRight size={16}/></a></footer>
+  </article>;
 }
 
 /* -------------------------------------------------------------------- team
@@ -380,45 +204,28 @@ export function Team() {
 /* ------------------------------------------------------------------- about */
 export function About() {
   return (
-    <>
-      <PageHead
-        eyebrow="Company"
-        title="About CLOR"
-        intro={`${SITE.company} makes CLOR: accounting, HR, payroll and attendance that read the same records, so an employee added in People is the same person on the attendance reader, in the pay run and in the books.`}
-      >
-        <p className="body">
-          We work from our office in {SITE.city}: {SITE.address}. You are welcome to visit; write to {SITE.contactEmail} first so someone is there to meet you.
-        </p>
-        <p className="body">
-          <Link href="/company/team">Meet the people behind CLOR</Link>
-        </p>
-      </PageHead>
-      <section className="section">
-        <div className="wrap split">
-          <SectionHead title="What we hold to" />
-          <ul className="problems">
-            <li>
-              <h3 className="h-3">One set of records</h3>
-              <p className="body">A person is entered once, a sale is recorded once. Everything else reads from that.</p>
-            </li>
-            <li>
-              <h3 className="h-3">Built for Indian law, not adapted to it</h3>
-              <p className="body">GST, TDS, PF, ESI and professional tax are designed in from the start.</p>
-            </li>
-            <li>
-              <h3 className="h-3">Your data, kept apart and portable</h3>
-              <p className="body">Each company’s records are separated in the database itself, and can be exported whenever you want.</p>
-            </li>
-            <li>
-              <h3 className="h-3">Say what is true</h3>
-              <p className="body">If a product or a feature isn’t ready, we say so, on this site and in CLOR itself.</p>
-            </li>
-          </ul>
+    <article className="company-profile">
+      <header className="company-intro">
+        <div>
+          <p className="company-label">About CLOR</p>
+          <h1>Business software,<br/>built in {SITE.city}.</h1>
+          <p>We build accounting, HR, attendance and payroll software for Indian businesses. Our team brings together experience in taxation, finance and IT.</p>
+          <Link href="/company/team">Meet the team <span aria-hidden="true">↗</span></Link>
+        </div>
+        <aside aria-label="Company contact details">
+          <h2>{SITE.company}</h2>
+          <dl><dt>Office</dt><dd>{SITE.address}</dd><dt>Enquiries and visits</dt><dd><a href={'mailto:'+SITE.contactEmail}>{SITE.contactEmail}</a></dd></dl>
+        </aside>
+      </header>
+      <section className="company-principles">
+        <h2>How we build CLOR</h2>
+        <div>
+          <section><h3>One employee record</h3><p>Add a person in People and the same employee record can be used for attendance and payroll.</p></section>
+          <section><h3>Indian accounting and payroll</h3><p>GST invoices, TDS, provident fund, ESI and professional tax are part of the workflows.</p></section>
+          <section><h3>Company control</h3><p>Each company’s records are kept separately. You choose who has access and can export your data.</p></section>
         </div>
       </section>
-      <QuoteBand />
-      <Closing title="Want to know more?" text="Tell us about your business and what you’d like CLOR to do for it." />
-    </>
+    </article>
   );
 }
 
@@ -967,7 +774,7 @@ export function Legal({ doc }) {
             ))}
           </nav>
           <article className="legal">
-            <Body />
+            <Body privacyHref="/legal/privacy" />
           </article>
         </div>
       </section>

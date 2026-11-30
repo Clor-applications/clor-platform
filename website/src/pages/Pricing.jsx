@@ -140,7 +140,7 @@ export default function Pricing() {
       {plans.length ? (
         <section className="section section--tight">
           <div className="wrap stack" style={{ '--stack': 'var(--s-6)' }}>
-            <div className="price-head">
+            <div className="price-head"><nav className="pricing-index" aria-label="Jump to product pricing">{groups.map(({product})=><a key={product.slug} href={'#price-'+product.slug}>{product.name}</a>)}</nav>
               {hasMonthly && hasYearly ? (
                 <div className="period" role="group" aria-label="Billing period">
                   {['monthly', 'yearly'].map((p) => (
