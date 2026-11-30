@@ -17,15 +17,17 @@ beforeEach(() => http.apiFetch.mockReset());
 
 /* Workspace plan P2: what connects the company to the outside, whether it works, where it is managed. */
 describe('Workspace Integrations', () => {
-  it('says what needs a look, lists each part, and sends Manage to the owning screen', async () => {
+  it('shows which connections need attention and opens the owning screen', async () => {
     http.apiFetch.mockResolvedValue({ integrations: ROWS });
     const openApp = vi.fn();
     const openScreen = vi.fn();
     render(<Integrations openApp={openApp} openScreen={openScreen} />);
-    const list = within(await screen.findByRole('table', { name: 'Connected' }));
-    expect(screen.getByText('1 needs a look')).toBeInTheDocument();
-    expect(list.getByText('Head office server')).toBeInTheDocument();
-    expect(list.getByText('Not connected yet')).toBeInTheDocument();
+    const list = within(await screen.findByRole('table', { name: 'Configured integrations' }));
+    expect(screen.getByLabelText('Figures')).toHaveTextContent('1 needs attention');
+    expect(list.getByText('Head office server')).not.toBeVisible();
+    fireEvent.click(list.getByLabelText('Connection details · 1 needs attention, On-site connectors'));
+    expect(list.getByText('Head office server')).toBeVisible();
+    expect(list.getByText('Not connected yet')).toBeVisible();
     expect(list.getByText('Your mail server is set in Books, under Settings.')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Manage On-site connectors in People' }));
@@ -38,6 +40,28 @@ describe('Workspace Integrations', () => {
   it('says so when nothing is connected', async () => {
     http.apiFetch.mockResolvedValue({ integrations: [] });
     render(<Integrations />);
-    expect(await screen.findByText(/Nothing outside CLOR is connected/)).toBeInTheDocument();
+    expect(await screen.findByText('No integrations are set up for this company yet.')).toBeVisible();
+    expect(screen.getByRole('table', { name: 'Available to set up' })).toBeVisible();
+  });
+
+  it('counts a configured but unused connection separately', async () => {
+    http.apiFetch.mockResolvedValue({ integrations: [{ key: 'scim', label: 'Directory sync', status: 'off', summary: '1 token' }] });
+    render(<Integrations />);
+    const list = within(await screen.findByRole('table', { name: 'Configured integrations' }));
+    expect(list.getByText('Not in use')).toBeVisible();
+    expect(screen.getByLabelText('Figures')).toHaveTextContent('1 not in use');
+    expect(screen.getByLabelText('Figures')).not.toHaveTextContent('needs attention');
+    expect(within(screen.getByRole('table', { name: 'Available to set up' })).queryByText('Directory sync')).toBeNull();
+  });
+
+  it('offers Retry when the integration request fails', async () => {
+    http.apiFetch.mockRejectedValueOnce(new Error('Connection check failed')).mockResolvedValueOnce({ integrations: ROWS });
+    render(<Integrations />);
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Connection check failed');
+    expect(screen.queryByRole('table')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('table', { name: 'Configured integrations' })).toBeVisible();
+    expect(http.apiFetch).toHaveBeenLastCalledWith('/orgs/org1/workspace/integrations', { skipWarehouseHeader: true });
   });
 });

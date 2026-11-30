@@ -1,203 +1,186 @@
-import { emoji } from '@ui/components/ui/emoji';
 import React, { useEffect, useState } from 'react';
-import { ArrowRight } from '@ui/components/ui/lineIcons';
+import { ArrowRight, ChevronDown } from '@ui/components/ui/lineIcons';
+import { emoji } from '@ui/components/ui/emoji';
+import { errorWords } from '@ui/utils/errorWords';
 
 import { hasApp, orgId } from '@platform/context';
 import { apiFetch } from '@platform/http';
-import { AppTag, Loading, PageHead, ago } from './wsKit';
+import { Loading, LoadError, PageHead, ago } from './wsKit';
 import './workspace.css';
 import './ws-security.css';
-import { errorWords } from '@ui/utils/errorWords';
 
-/* This page's colour icon, the one its menu item wears. */
 const PAGE_ICON = emoji('puzzle-piece');
-
-/**
- * Integrations (Workspace plan P2): everything connecting this company to the
- * outside, whether it works, and where it is managed. Read only: each line
- * opens the screen that owns it (services/workspace/integrations.ts).
- */
-const getIntegrations = () => apiFetch(`/orgs/${encodeURIComponent(orgId())}/workspace/integrations`, { skipWarehouseHeader: true });
-
-const STATUS = {
-  ok: ['Working', 'ok'],
-  attention: ['Needs a look', 'danger'],
-  off: ['Not in use', 'off'],
-};
 const WHERE = { people: 'People', attendance: 'Attendance', admin: 'Admin center' };
+const STATUS = {
+  attention: { label: 'Needs attention', tone: 'danger' },
+  off: { label: 'Not in use', tone: 'off' },
+};
+
+// The API returns configured connections. This list adds the options that can still be set up.
+const AVAILABLE = [
+  { key: 'readers', label: 'Attendance readers', about: 'Fingerprint and face readers that send punches to CLOR.', time: true, screen: 'readers' },
+  { key: 'connectors', label: 'On-site connector', about: 'Connects attendance readers and Tally on your office computer to CLOR.', time: true, screen: 'integrations' },
+  { key: 'webhooks', label: 'Webhooks', about: 'Notify other systems about events such as a punch or approved leave.', time: true, screen: 'integrations' },
+  { key: 'sso', label: 'Single sign-on', about: 'Lets people sign in with their company account.', app: 'admin', screen: 'sso' },
+  { key: 'scim', label: 'Directory sync', about: 'Adds and removes CLOR users when they change in your company directory.', app: 'admin', screen: 'sso' },
+  { key: 'apiKeys', label: 'API keys', about: 'Give other systems access to CLOR data.', app: 'admin', screen: 'credentials' },
+];
 
 function State({ status }) {
-  const [label, tone] = STATUS[status] || STATUS.off;
+  if (status === 'ok') return <span>Working</span>;
+  const { label, tone } = STATUS[status] || { label: 'Status unknown', tone: 'off' };
   return <span className="ws-state" data-tone={tone}>{label}</span>;
 }
 
-/* What can be connected and is not yet (owner, 19 Nov 2026: a page with one line looked empty). The server lists
-   only what is set up (services/workspace/integrations.ts); these say what else there is and where it is set up. */
-const AVAILABLE = [
-  { key: 'readers', label: 'Attendance readers', about: 'Fingerprint and face machines that send punches to CLOR.', time: true, screen: 'readers' },
-  { key: 'connectors', label: 'On-site connector', about: 'A small program on your office computer that links readers and Tally to CLOR.', time: true, screen: 'integrations' },
-  { key: 'webhooks', label: 'Webhooks', about: 'Addresses CLOR tells when something happens, such as a punch or approved leave.', time: true, screen: 'integrations' },
-  { key: 'sso', label: 'Single sign-on', about: 'People sign in with your company account instead of a CLOR password.', app: 'admin', screen: 'sso' },
-  { key: 'scim', label: 'Directory sync', about: 'Your directory (Microsoft Entra, Okta, Google) adds and removes CLOR users for you.', app: 'admin', screen: 'sso' },
-  { key: 'apiKeys', label: 'API keys', about: 'Keys other systems use to read from or send to CLOR.', app: 'admin', screen: 'credentials' },
-];
+function ConnectionDetails({ label, parts }) {
+  const attention = parts.filter((part) => part.status === 'attention').length;
+  const title = attention
+    ? `Connection details · ${attention} ${attention === 1 ? 'needs' : 'need'} attention`
+    : 'Connection details';
+  return (
+    <details className="ws-integration-parts">
+      <summary aria-label={`${title}, ${label}`}>
+        <ChevronDown size={14} aria-hidden="true" />
+        <span>{title}</span>
+      </summary>
+      <ul role="list">
+        {parts.map((part, index) => (
+          <li key={`${part.name}-${index}`}>
+            <div className="ws-integration-part-head">
+              <strong>{part.name}</strong>
+              <State status={part.status} />
+            </div>
+            {part.note ? <p className="ws-cell-sub">{part.note}</p> : null}
+            {part.lastSeenAt ? <p className="ws-cell-sub">Last activity <time dateTime={part.lastSeenAt}>{ago(part.lastSeenAt)}</time></p> : null}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function IntegrationTable({ title, rows, configured = false, openApp, openScreen }) {
+  const action = configured ? 'Manage' : 'Set up';
+  const infoLabel = configured ? 'Details' : 'Set up in';
+  return (
+    <div className="ws-table-wrap">
+      <table className="ws-table ws-integration-directory" role="table">
+        <caption className="sr-only">{title}</caption>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader" data-int-column="name">Integration</th>
+            {configured ? <th scope="col" role="columnheader" data-int-column="status">Status</th> : null}
+            <th scope="col" role="columnheader" data-int-column="info">{infoLabel}</th>
+            <th scope="col" role="columnheader" data-int-column="action"><span className="sr-only">Action</span></th>
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {rows.map(({ key, label, about, status, parts, summary, lastActivityAt, manage, manageNote }) => {
+            const where = manage ? WHERE[manage.app] || manage.app : null;
+            const go = manage?.app === 'admin'
+              ? openScreen && (() => openScreen(manage.screen))
+              : manage && openApp && (() => openApp(manage.app, manage.screen, {}));
+            return (
+              <tr key={key} role="row">
+                <td role="rowheader" data-int-column="name">
+                  <h3>{label}</h3>
+                  {about ? <p className="ws-cell-sub">{about}</p> : null}
+                  {parts?.length ? <ConnectionDetails label={label} parts={parts} /> : null}
+                </td>
+                {configured ? (
+                  <td role="cell" data-int-column="status">
+                    <span className="ws-integration-field" aria-hidden="true">Status</span>
+                    <State status={status} />
+                  </td>
+                ) : null}
+                <td role="cell" data-int-column="info">
+                  <span className="ws-integration-field" aria-hidden="true">{infoLabel}</span>
+                  {configured ? (
+                    <>
+                      <span className="ui-num">{summary}</span>
+                      {lastActivityAt ? <p className="ws-cell-sub">Last activity <time dateTime={lastActivityAt}>{ago(lastActivityAt)}</time></p> : null}
+                      {manageNote ? <p className="ws-cell-sub">{manageNote}</p> : null}
+                    </>
+                  ) : where}
+                </td>
+                <td role="cell" data-int-column="action">
+                  {go ? (
+                    <button type="button" className="ws-row-link" onClick={go} aria-label={`${action} ${label} in ${where}`}>
+                      {action} <ArrowRight size={14} aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 export default function Integrations({ openApp, openScreen }) {
-  const [rows, setRows] = useState(null);
-  const [error, setError] = useState('');
+  const [result, setResult] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const companyId = orgId();
+  const current = result?.companyId === companyId && result.attempt === attempt ? result : null;
 
   useEffect(() => {
     let live = true;
-    getIntegrations()
-      .then((r) => live && setRows(r?.integrations || []))
-      .catch((e) => live && setError(errorWords(e, 'load the integrations')));
+    apiFetch(`/orgs/${encodeURIComponent(companyId)}/workspace/integrations`, { skipWarehouseHeader: true })
+      .then(({ integrations }) => {
+        if (!Array.isArray(integrations)) throw new Error('Could not load connections for this company.');
+        if (live) setResult({ companyId, attempt, rows: integrations });
+      })
+      .catch((error) => {
+        if (live) setResult({ companyId, attempt, error: errorWords(error, 'load the integrations') });
+      });
     return () => { live = false; };
-  }, []);
+  }, [companyId, attempt]);
 
-  const manage = (m) => (m.app === 'admin' ? openScreen?.(m.screen) : openApp?.(m.app, m.screen, {}));
-  const list = rows || [];
-  const attention = list.filter((r) => r.status === 'attention').length;
-  const working = list.filter((r) => r.status === 'ok').length;
+  const rows = current?.rows || [];
+  const attention = rows.filter((row) => row.status === 'attention').length;
+  const inactive = rows.filter((row) => row.status === 'off').length;
+  const counts = [
+    { label: 'set up', value: rows.length },
+    { label: attention === 1 ? 'needs attention' : 'need attention', value: attention, tone: 'neg' },
+    { label: 'not in use', value: inactive },
+  ];
   const timeApp = hasApp('people') ? 'people' : hasApp('attendance') ? 'attendance' : null;
-  const have = new Set(list.map((r) => r.key));
-  const more = AVAILABLE.filter((a) => !have.has(a.key) && (!a.time || timeApp)).map((a) => ({ ...a, manage: { app: a.time ? timeApp : a.app, screen: a.screen } }));
+  const configured = new Set(rows.map((row) => row.key));
+  const available = AVAILABLE
+    .filter((option) => !configured.has(option.key) && (!option.time || timeApp))
+    .map((option) => ({ ...option, manage: { app: option.time ? timeApp : option.app, screen: option.screen } }));
 
   return (
-    <div className="ws">
+    <div className="ws ws-integrations-page">
       <div className="ws-inner">
         <PageHead
           crumbs={['Apps', 'Integrations']}
           icon={PAGE_ICON}
           title="Integrations"
-          description="What connects this company to machines and systems outside CLOR, and whether it is working. Each one is managed in its own place."
+          description="See which systems this company has connected and where to manage them."
+          counts={counts}
         />
 
-        {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--ws-danger))' }}>{error}</p> : null}
+        {!current ? <Loading shape="rows" label="Loading integrations…" /> : null}
+        {current?.error ? <LoadError onRetry={() => setAttempt((value) => value + 1)}>{current.error}</LoadError> : null}
 
-        {rows === null && !error ? (
-          <Loading shape="rows" label="Loading integrations…" />
-        ) : rows ? (
-          <div className="ws-activity-layout">
-            <div className="ws-activity-main">
-              <h2 className="ws-group-title">Connected <span className="ws-group-n">{list.length}</span></h2>
-              {list.length ? (
-                <div className="ws-table-wrap">
-                  <table className="ws-table ws-sec-table ws-activity-table ws-int-table">
-                    <caption className="sr-only">Connected</caption>
-                    <colgroup><col className="ws-int-what" /><col className="ws-int-detail" /><col className="ws-int-status" /><col className="ws-int-act" /></colgroup>
-                    <thead>
-                      <tr>
-                        <th scope="col">Integration</th>
-                        <th scope="col">Now</th>
-                        <th scope="col" className="ws-mid">Status</th>
-                        <th scope="col"><span className="sr-only">Manage</span></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {list.map((x) => (
-                        <tr key={x.key}>
-                          <td>
-                            <strong style={{ fontWeight: 600 }}>{x.label}</strong>
-                            <div className="ws-card-blurb">{x.about}</div>
-                            {x.parts?.length ? (
-                              <ul className="ws-int-parts" aria-label={`${x.label}, one by one`}>
-                                {x.parts.map((p, i) => (
-                                  <li key={`${p.name}-${i}`}>
-                                    <State status={p.status} />
-                                    <span style={{ fontWeight: 600 }}>{p.name}</span>
-                                    {p.note ? <span className="ws-card-blurb">{p.note}</span> : null}
-                                    {p.lastSeenAt ? <span className="ws-card-blurb">· {ago(p.lastSeenAt)}</span> : null}
-                                  </li>
-                                ))}
-                              </ul>
-                            ) : null}
-                          </td>
-                          <td>
-                            <span className="tabular-nums">{x.summary}</span>
-                            {x.lastActivityAt ? <div className="ws-card-blurb">Last heard {ago(x.lastActivityAt)}</div> : null}
-                            {x.manageNote ? <div className="ws-card-blurb">{x.manageNote}</div> : null}
-                          </td>
-                          <td className="ws-mid"><State status={x.status} /></td>
-                          <td className="num">
-                            {x.manage ? (
-                              <button type="button" className="ws-row-link" onClick={() => manage(x.manage)} aria-label={`Manage ${x.label} in ${WHERE[x.manage.app] || x.manage.app}`}>
-                                Manage <ArrowRight size={14} aria-hidden="true" />
-                              </button>
-                            ) : null}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="ws-card-blurb">Nothing outside CLOR is connected to this company yet.</p>
-              )}
-
-              {more.length ? (
-                <>
-                  <h2 className="ws-group-title">Can be connected <span className="ws-group-n">{more.length}</span></h2>
-                  <div className="ws-table-wrap">
-                    <table className="ws-table ws-sec-table ws-activity-table ws-int-table">
-                      <caption className="sr-only">Can be connected</caption>
-                      <colgroup><col className="ws-int-what" /><col className="ws-int-detail" /><col className="ws-int-status" /><col className="ws-int-act" /></colgroup>
-                      <thead>
-                        <tr>
-                          <th scope="col">Integration</th>
-                          <th scope="col">Set up in</th>
-                          <th scope="col" className="ws-mid">Status</th>
-                          <th scope="col"><span className="sr-only">Set up</span></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {more.map((a) => (
-                          <tr key={a.key}>
-                            <td>
-                              <strong style={{ fontWeight: 600 }}>{a.label}</strong>
-                              <div className="ws-card-blurb">{a.about}</div>
-                            </td>
-                            <td>{a.manage.app === 'admin' ? <span className="ws-tag ws-tag--workspace">Admin center</span> : <AppTag app={a.manage.app}>{WHERE[a.manage.app] || a.manage.app}</AppTag>}</td>
-                            <td className="ws-mid"><span className="ws-state" data-tone="off">Not set up</span></td>
-                            <td className="num">
-                              <button type="button" className="ws-row-link" onClick={() => manage(a.manage)} aria-label={`Set up ${a.label} in ${WHERE[a.manage.app] || a.manage.app}`}>
-                                Set up <ArrowRight size={14} aria-hidden="true" />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
-              ) : null}
-            </div>
-
-            <aside className="ws-activity-side" aria-label="Integrations summary">
-              <section className="ws-activity-box">
-                <p className="ws-activity-box-title">Connections</p>
-                <p className="ws-activity-big"><span className="ui-num">{list.length}</span> connected</p>
-                <p className="ws-activity-sub">{attention ? `${attention} need${attention === 1 ? 's' : ''} a look` : list.length ? 'All working' : 'Nothing connected yet'}</p>
-                {list.length ? (
-                  <ul className="ws-activity-bars" aria-label="By status">
-                    <li data-tone="ok">
-                      <span className="ws-activity-bar-label">Working</span>
-                      <span className="ws-activity-bar"><span style={{ width: `${Math.round((working / list.length) * 100)}%` }} /></span>
-                      <span className="ws-activity-bar-n ui-num">{working}</span>
-                    </li>
-                    <li data-tone="danger">
-                      <span className="ws-activity-bar-label">Needs a look</span>
-                      <span className="ws-activity-bar"><span style={{ width: `${Math.round((attention / list.length) * 100)}%` }} /></span>
-                      <span className="ws-activity-bar-n ui-num">{attention}</span>
-                    </li>
-                  </ul>
-                ) : null}
+        {current?.rows ? (
+          <>
+            <section className="ws-integration-section" aria-labelledby="configured-integrations">
+              <h2 id="configured-integrations">Configured integrations</h2>
+              {rows.length ? (
+                <IntegrationTable title="Configured integrations" rows={rows} configured openApp={openApp} openScreen={openScreen} />
+              ) : <p className="ws-integration-empty">No integrations are set up for this company yet.</p>}
+            </section>
+            {available.length ? (
+              <section className="ws-integration-section" aria-labelledby="available-integrations">
+                <h2 id="available-integrations">Available to set up</h2>
+                <IntegrationTable title="Available to set up" rows={available} openApp={openApp} openScreen={openScreen} />
               </section>
-              <section className="ws-activity-box">
-                <p className="ws-activity-box-title">Read only here</p>
-                <p className="ws-side-note">This page watches. Each connection is changed where it is managed, so its own rules and checks still apply.</p>
-              </section>
-            </aside>
-          </div>
+            ) : null}
+          </>
         ) : null}
       </div>
     </div>
