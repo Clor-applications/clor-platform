@@ -820,3 +820,20 @@
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-frame { grid-template-columns: 10.5rem 12.5rem minmax(0, 1fr); }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-rail { background: rgb(var(--surface)); }
 }
+
+/* Sign-in rules: a quiet form, compact device entries and a contained log. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-signin .ws-layout { gap: 24px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-signin .ws-sec-section > .ws-sec-body { border-top: 1px solid rgb(var(--border)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-signin-rules { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; min-width: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-signin-field { display: grid; gap: 4px; font-size: 0.8125rem; font-weight: 500; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-signin-short-field { max-width: 16rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-signin-error { font-size: 0.8125rem; font-weight: 400; color: rgb(var(--neg)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-signin-device { display: grid; gap: 8px; padding-block: 12px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-signin-device .ws-device { flex-wrap: wrap; justify-content: flex-start; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-signin-device-facts { display: grid; gap: 4px; font-size: 0.8125rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-signin-device-facts > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 8px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-signin-device-facts dt { color: rgb(var(--fg-muted)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-signin-device-facts dd { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-signin-device-action { justify-self: start; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-signin-log { max-inline-size: 100%; min-inline-size: 0; overflow-x: auto; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-signin-log table > :is(thead, tbody) > tr > :is(th, td) { text-align: start !important; }

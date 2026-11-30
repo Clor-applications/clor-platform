@@ -1,5 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PermissionContext } from '@ui/permissions/context';
+
+const confirm = vi.hoisted(() => vi.fn());
+vi.mock('@ui/components/ui/notify', async (load) => ({ ...(await load()), confirmDialog: confirm }));
 
 const api = vi.hoisted(() => ({
   getPolicy: vi.fn(), savePolicy: vi.fn(), getProviders: vi.fn(), getMySessions: vi.fn(), getAuthEvents: vi.fn(), revokeMySessions: vi.fn(), changePassword: vi.fn(),
@@ -19,7 +23,14 @@ import AuditTrail, { messageWords } from './AuditTrail';
 
 const POLICY = { maxFailedLogins: 5, lockoutMinutes: 15, sessionDays: 30, accessTokenMinutes: 15, passwordMinLength: 10, requireAdminTwoFactor: false, makerChecker: 'AUTO' };
 
+const renderRules = ({ canEdit = true, ...props } = {}) => render(
+  <PermissionContext.Provider value={{ loading: false, can: (key) => canEdit && key === 'SETTINGS::Users::EDIT' }}>
+    <SecuritySettings {...props} />
+  </PermissionContext.Provider>
+);
+
 beforeEach(() => {
+  confirm.mockReset();
   Object.values(api).forEach((f) => f.mockReset());
   api.getPolicy.mockResolvedValue({ policy: POLICY });
   api.savePolicy.mockImplementation(async (p) => ({ policy: p }));
@@ -33,7 +44,7 @@ beforeEach(() => {
 /* Redesign W-R7: the security pages, rebuilt on the Workspace kit, keep what they did. */
 describe('sign-in and sessions', () => {
   it('saves the rules only once something changed, and shows methods, sessions and the log', async () => {
-    render(<SecuritySettings openScreen={() => {}} />);
+    renderRules({ openScreen: () => {} });
     const save = await screen.findByRole('button', { name: /Save rules/ });
     expect(save).toBeDisabled();
     expect(await screen.findByText('Okta')).toBeInTheDocument();
@@ -48,15 +59,59 @@ describe('sign-in and sessions', () => {
 
   it('says after saving who the rules now keep out', async () => {
     api.savePolicy.mockImplementation(async (p) => ({ policy: p, keptOut: { unconfirmed: 2, outsideDomains: 1 } }));
-    render(<SecuritySettings />);
+    renderRules();
     const save = await screen.findByRole('button', { name: /Save rules/ });
     fireEvent.click(screen.getByLabelText(/Require a confirmed email address/));
     fireEvent.click(save);
     expect(await screen.findByRole('status')).toHaveTextContent('Sign-in rules saved. 2 people must confirm their email before they can open this company. 1 person with an address outside the allowed domains can no longer open it.');
   });
 
+  it('shows an inline range error and clears the draft after the server returns its saved values', async () => {
+    api.savePolicy.mockImplementation(async (p) => ({ policy: { ...p, allowedEmailDomains: 'example.test' } }));
+    renderRules();
+    const min = await screen.findByRole('spinbutton', { name: 'Minimum length' });
+    const save = screen.getByRole('button', { name: 'Save rules' });
+    fireEvent.change(min, { target: { value: '4' } });
+    expect(min).toHaveAccessibleDescription('Enter a whole number from 8 to 64.');
+    expect(save).toBeDisabled();
+    expect(api.savePolicy).not.toHaveBeenCalled();
+    fireEvent.change(min, { target: { value: '12' } });
+    const domain = screen.getByRole('textbox', { name: /Allowed email domains/ });
+    fireEvent.change(domain, { target: { value: ' EXAMPLE.TEST ' } });
+    fireEvent.click(save);
+    expect(await screen.findByText('Sign-in rules saved.')).toBeInTheDocument();
+    expect(domain).toHaveValue('example.test');
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+    expect(save).toBeDisabled();
+  });
+
+  it('keeps the rules view only for people without edit permission', async () => {
+    renderRules({ canEdit: false });
+    expect(await screen.findByText('View only')).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Minimum length' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Save rules' })).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Sign out other devices' })).toBeEnabled();
+  });
+
+  it('offers a device-list retry and signs out other devices only when confirmed', async () => {
+    api.getMySessions.mockRejectedValueOnce(new Error('down'));
+    api.revokeMySessions.mockResolvedValue({ ok: true });
+    renderRules();
+    const devices = within(await screen.findByRole('region', { name: 'Your devices' }));
+    fireEvent.click(await devices.findByRole('button', { name: 'Try again' }));
+    const signOut = await devices.findByRole('button', { name: 'Sign out other devices' });
+    confirm.mockResolvedValueOnce(false);
+    fireEvent.click(signOut);
+    await waitFor(() => expect(signOut).toBeEnabled());
+    expect(api.revokeMySessions).not.toHaveBeenCalled();
+    confirm.mockImplementationOnce(async ({ action }) => { await action(); return true; });
+    fireEvent.click(signOut);
+    expect(await devices.findByText('Signed out your other devices.')).toBeInTheDocument();
+    expect(api.revokeMySessions).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a password change whose two new passwords differ', async () => {
-    render(<SecuritySettings />);
+    renderRules();
     await screen.findByRole('button', { name: /Save rules/ });
     fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'old-pass-1' } });
     fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'new-pass-1' } });
@@ -73,7 +128,7 @@ describe('sign-in and sessions', () => {
 
   it('a failed read of the rules offers a retry', async () => {
     api.getPolicy.mockRejectedValueOnce(new Error('down'));
-    render(<SecuritySettings />);
+    renderRules();
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('button', { name: /Save rules/ })).toBeInTheDocument();
   });
