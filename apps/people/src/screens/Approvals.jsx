@@ -4,8 +4,7 @@ import { errorWords, enumWords } from '@ui/utils/errorWords';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import BulkOutcome from '@ui/components/list/BulkOutcome';
 import { bulkOutcome, waitingFirst } from '@ui/picks/round57';
-import { Check, X } from '@ui/components/ui/lineIcons';
-import { ScanSearch } from '@ui/components/ui/navEmoji';
+import { Check, Search, X } from '@ui/components/ui/lineIcons';
 import ApproveActions from '@ui/components/ui/ApproveActions';
 
 import { FilterTabs, ListEmpty as EmptyState } from '@ui/components/list/ListHeader';
@@ -87,6 +86,31 @@ const whatOf = (i) => {
 /* The reader's own leave, theirs to decide only because of the company's maker-checker setting (A-13): said on the row, never chosen in bulk. */
 const OWN_NOTE = { ONLY_APPROVER: 'Your own. You’re the only approver, so this is logged.', ALLOWED: 'Your own. Your company lets you decide it; this is logged.' };
 const kindText = (i) => (i.kind === 'APPROVAL' ? TYPE[i.subKind] || (String(i.subKind || '').startsWith('FORM:') ? 'Request' : INBOX_KIND.APPROVAL) : INBOX_KIND[i.kind]);
+
+function durationOf(item) {
+  if (item.fromTime && item.toTime) return hoursWords(hoursBetween(item.fromTime, item.toTime));
+  return item.days == null ? '' : `${item.days} ${Number(item.days) === 1 ? 'day' : 'days'}`;
+}
+
+function WaitingNotes({ item }) {
+  return (
+    <>
+      {OWN_NOTE[item.own] ? <small className="ui-caption">{OWN_NOTE[item.own]}</small> : null}
+      {item.cancelAsked ? <small className="ui-caption">Cancellation requested{item.reason ? `: “${item.reason}”` : ''}</small> : null}
+    </>
+  );
+}
+
+function WaitingAge({ item }) {
+  return (
+    <span className="inbox-waiting-age">
+      <span className="inbox-age" data-tone={item.overdue ? 'late' : waitedDays(item.since) > 2 ? 'aging' : 'normal'}>{waitedText(item.since)}</span>
+      {item.overdue ? <ExceptionTag label="Overdue" tone="neg" /> : item.managerApproved ? (
+        <small className="ui-caption">Manager approved</small>
+      ) : item.step > 1 ? <small className="ui-caption">Step {item.step}</small> : null}
+    </span>
+  );
+}
 
 function taskTiming(task, today) {
   if (!task.dueDate) return '';
@@ -295,6 +319,23 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
     }
   };
 
+  const waitingActions = (item, phone = false) => (
+    item.bulk || OWN_NOTE[item.own] ? (
+      <ApproveActions
+        what={`${whatOf(item)}${item.employeeName ? ` for ${item.employeeName}` : ''}`}
+        busy={rowBusy.has(item.key)}
+        onApprove={() => approveOne(item)}
+        onReject={() => openItem(item)}
+        rejectTitle="Reject (asks for a reason)"
+        showLabels={phone}
+        className={phone ? 'inbox-mobile-decisions' : ''}
+      />
+    ) : phone ? null : (
+      <button type="button" className="ui-link" aria-label={`Review ${whatOf(item)}${item.employeeName ? ` for ${item.employeeName}` : ''}`} onClick={() => openItem(item)}>
+        Review
+      </button>
+    )
+  );
   const waitingColumns = [
     { key: 'employee', label: 'Person', width: '23%', always: true, render: (i) => (
       <span className="inbox-person">
@@ -305,29 +346,17 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
         </span>
       </span>
     ) },
-    { key: 'kind', label: 'Kind', width: '15%', render: (i) => <span className="inbox-kind" data-kind={i.kind}>{kindText(i)}</span> },
-    { key: 'what', label: 'Request', width: '21%', render: (i) => (
+    { key: 'what', label: 'Request', width: '32%', render: (i) => (
       <span className="inbox-detail">
-        <span className="block">{whatOf(i)}</span>
-        {OWN_NOTE[i.own] ? <span className="block ui-caption whitespace-normal">{OWN_NOTE[i.own]}</span> : null}
-        {/* Round 47: approved leave the person asks to cancel; opened, it reads Approve cancellation or Keep leave. */}
-        {i.cancelAsked ? <span className="block ui-caption whitespace-normal">Asks to cancel approved leave{i.reason ? `: “${i.reason}”` : ''}. Open it to decide.</span> : null}
+        <span className="inbox-record-name">{whatOf(i)}</span>
+        {kindText(i) !== whatOf(i) ? <small className="ui-caption">{kindText(i)}</small> : null}
+        <WaitingNotes item={i} />
       </span>
     ) },
     { key: 'when', label: 'Dates', width: '17%', render: (i) => <span className="tabular-nums whitespace-nowrap">{range(i.fromDate, i.toDate)}{i.halfDay ? <span className="ui-caption block">{halfText(i.halfDay)}</span> : i.fromTime && i.toTime ? <span className="ui-caption block">{i.fromTime}–{i.toTime}</span> : null}</span> },
-    /* Hourly leave reads in hours (gap 23), not a fraction of a day. */
-    { key: 'days', label: 'Days', width: '1%', align: 'right', render: (i) => <span className="tabular-nums">{i.fromTime && i.toTime ? hoursWords(hoursBetween(i.fromTime, i.toTime)) : i.days ?? ''}</span> },
-    { key: 'since', label: 'Waiting since', width: '16%', render: (i) => (
-      <span className="inline-flex flex-col items-center gap-0.5 whitespace-nowrap">
-        <span className="inbox-age" data-tone={i.overdue ? 'late' : waitedDays(i.since) > 2 ? 'aging' : 'normal'}>{waitedText(i.since)}</span>
-        {i.overdue ? <ExceptionTag label="Overdue" tone="neg" /> : i.managerApproved ? <span className="ui-pill ui-pill-info">Manager approved</span> : i.step > 1 ? <span className="ui-caption">Step {i.step}</span> : null}
-      </span>
-    ) },
-    /* The header names the column for screen readers; sighted people read the buttons. */
-    /* Tick and cross (owner's style pick, 17 Nov 2026): the tick approves in place; the cross opens the request, where a reason is asked for. */
-    { key: 'act', label: <span className="sr-only">Actions</span>, width: '1%', align: 'right', always: true, render: (i) => (i.bulk || OWN_NOTE[i.own] ? (
-      <ApproveActions what={`${whatOf(i)}${i.employeeName ? ` for ${i.employeeName}` : ''}`} busy={rowBusy.has(i.key)} onApprove={() => approveOne(i)} onReject={() => openItem(i)} rejectTitle="Reject (asks for a reason)" />
-    ) : null) },
+    { key: 'days', label: 'Duration', width: '1%', align: 'right', render: (i) => <span className="tabular-nums">{durationOf(i)}</span> },
+    { key: 'since', label: 'Waiting since', width: '16%', render: (i) => <WaitingAge item={i} /> },
+    { key: 'act', label: 'Actions', width: '1%', align: 'right', always: true, render: waitingActions },
   ];
   const doneButton = (task) => (
     <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm inbox-complete" aria-disabled={rowBusy.has(task.id) || undefined} aria-busy={rowBusy.has(task.id) || undefined} onClick={(e) => { e.stopPropagation(); finishTask(task, e.currentTarget); }}>
@@ -367,7 +396,7 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
         <span className="inbox-sync" role="status" data-paused={!online || Boolean(req.error)}>
           {!online ? 'Offline' : req.error ? 'Update failed' : req.loading ? 'Loading' : activity ? <>
             <time dateTime={activity.at.toISOString()}>{activity.at.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</time> {activity.text}
-          </> : 'Auto-updating'}
+          </> : null}
         </span>
       </div>
       <div className="inbox-workarea">
@@ -381,10 +410,10 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
               label="Approvals"
             />
             <div className="inbox-filters">
-              <SearchField key={tab} icon={ScanSearch} value={q} onSearch={setQ} placeholder={tab === 'tasks' ? 'Search tasks' : 'Search requests'} label={tab === 'tasks' ? 'Search tasks' : 'Search approvals'} />
+              <SearchField key={tab} icon={Search} value={q} onSearch={setQ} placeholder={tab === 'tasks' ? 'Search tasks' : 'Search requests'} label={tab === 'tasks' ? 'Search tasks' : 'Search approvals'} />
               {tab === 'waiting' && (
                 <div className="inbox-type-filter" data-active={Boolean(kind)}>
-                  <PopupSelect icon={null} panelAlign="end" panelMinWidth={176} showValueSubtext={false} ariaLabel="Kind" value={kind} onChange={(v) => { setSelected(new Set()); set({ kind: v || null, page: null }); }} options={kindOptions} placeholder="All types" />
+                  <PopupSelect icon={null} panelAlign="end" panelMinWidth={176} showValueSubtext={false} ariaLabel="Request type" value={kind} onChange={(v) => { setSelected(new Set()); set({ kind: v || null, page: null }); }} options={kindOptions} placeholder="All types" />
                 </div>
               )}
               {columnsSlot && <span ref={columnsSlot} className="people-columns-slot" />}
@@ -410,10 +439,13 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
             </div>
           ) : null}
 
+          {req.error && list.length > 0 ? (
+            <ErrorState title="Couldn’t update this list" error={req.error} onRetry={reload} compact />
+          ) : null}
           <div ref={jkRef} className="inbox-records">
           <DataTable
             label={tab === 'waiting' ? 'To approve': tab === 'tasks' ? 'My tasks' : 'Asked by me'}
-            columns={tab === 'waiting' ? waitingColumns.filter((col) => col.key !== 'days' || shown.some((i) => i.days != null || (i.fromTime && i.toTime))) : tab === 'tasks' ? taskColumns : mineColumns}
+            columns={tab === 'waiting' ? waitingColumns.filter((col) => col.key !== 'days' || shown.some(durationOf)) : tab === 'tasks' ? taskColumns : mineColumns}
             rows={list}
             prefs={{ density: 'compact' }}
             rowKey={tab === 'waiting' ? (i) => i.key : (r) => r.id}
@@ -424,15 +456,17 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
             onRowClick={tab === 'waiting' ? openItem : tab === 'tasks' ? (t) => (t.employee?.id ? openScreen?.('employee', { id: t.employee.id }) : undefined) : openMine}
             loading={req.loading}
             refreshing={req.refreshing}
-            cardActions={tab === 'tasks' ? doneButton : null}
+            cardActions={tab === 'waiting' ? (item) => waitingActions(item, true) : tab === 'tasks' ? doneButton : null}
             card={tab === 'waiting' ? (i) => (
-              <span className="flex items-center gap-3 min-w-0">
-                <Avatar person={{ name: i.employeeName, photoUrl: i.photoUrl }} size={40} />
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center justify-between gap-2"><span className="truncate">{i.employeeName || '—'}</span><span className="ui-caption whitespace-nowrap">{waitedText(i.since)}</span></span>
-                  <span className="block truncate ui-caption">{kindText(i)} · {whatOf(i)}</span>
-                  {i.fromDate ? <span className="block truncate ui-caption tabular-nums">{range(i.fromDate, i.toDate)}{i.halfDay ? `, ${halfText(i.halfDay).toLowerCase()}` : i.fromTime && i.toTime ? `, ${i.fromTime}–${i.toTime}` : ''}</span> : null}
-                  {OWN_NOTE[i.own] ? <span className="block ui-caption">{OWN_NOTE[i.own]}</span> : null}
+              <span className="inbox-person">
+                <Avatar person={{ name: i.employeeName, photoUrl: i.photoUrl }} size={32} />
+                <span className="inbox-mobile-record">
+                  <strong className="inbox-record-name">{i.employeeName || '—'}</strong>
+                  <span>{whatOf(i)}</span>
+                  {kindText(i) !== whatOf(i) ? <small className="ui-caption">{kindText(i)}</small> : null}
+                  {i.fromDate ? <small className="ui-caption tabular-nums">{range(i.fromDate, i.toDate)}{i.halfDay ? `, ${halfText(i.halfDay).toLowerCase()}` : i.fromTime && i.toTime ? `, ${i.fromTime}–${i.toTime}` : ''}</small> : null}
+                  <WaitingAge item={i} />
+                  <WaitingNotes item={i} />
                 </span>
               </span>
             ) : tab === 'tasks' ? (t) => (
