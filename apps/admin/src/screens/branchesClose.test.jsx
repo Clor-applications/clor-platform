@@ -35,11 +35,25 @@ describe('Branches', () => {
   it('counts from the records and opens a branch in the drawer', async () => {
     render(<SettingsBranches orgId="org1" company={{ name: 'A' }} />);
     expect(await screen.findByText('Head Office')).toBeInTheDocument();
-    expect(screen.getByText('1 marked inactive')).toBeInTheDocument();
+    expect(screen.getByText(/1 marked inactive/)).toBeInTheDocument();
     expect(screen.getByText('Inactive')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Head Office' }));
     const drawer = within(screen.getByRole('dialog', { name: 'Head Office' }));
     expect(drawer.getByText('MG Road')).toBeInTheDocument();
+  });
+
+  it('lets the reader clear the search and state filter together', async () => {
+    api.listBranches.mockResolvedValue({ branches: [HO, { ...B2, state: 'Maharashtra' }] });
+    render(<SettingsBranches orgId="org1" company={{}} />);
+    const search = await screen.findByRole('searchbox', { name: 'Search branches' });
+    const state = screen.getByLabelText('State');
+    fireEvent.change(state, { target: { value: 'Maharashtra' } });
+    fireEvent.change(search, { target: { value: 'Head Office' } });
+    expect(screen.getByText('No branch matches these filters.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(search).toHaveValue('');
+    expect(state).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Head Office' })).toBeVisible();
   });
 
   it('refuses a branch without its state before calling the server', async () => {
