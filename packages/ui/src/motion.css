@@ -1535,10 +1535,6 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-billing-plan .ws-billing-amounts > div:last-child { padding-block-end: 0; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-billing-plan .ws-billing-amounts dd { max-width: 17ch; overflow-wrap: anywhere; text-align: end; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-billing-plan .ws-seat:has(.ws-seat-value[data-state='ok']) .ws-seat-state { display: none; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-billing-plan .ws-invoice-narrow { display: none; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-billing-plan .ws-invoices-compact :is(th, td) { text-align: start !important; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-billing-plan .ws-invoices-compact :is(th, td).num { text-align: end !important; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-billing-plan .ws-invoices-compact .ws-inv-number { padding-inline: 0; }
 @media (max-width: 900px) {
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-billing-plan .ws-seat-state { grid-column: 2; }
 }
@@ -1551,22 +1547,40 @@
     padding-block-start: 16px;
   }
 }
-@media (max-width: 760px) {
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-billing-plan .ws-invoices-compact .ws-invoice-wide { display: none; }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-billing-plan .ws-invoices-compact :is(th, td) { padding-inline: 12px; }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-billing-plan .ws-invoices-compact .ws-inv-number {
+
+/* Admin center · Invoices and the recent invoice list on Plan & seats */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-invoice-table .ws-invoice-narrow { display: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-invoice-table :is(th, td):not(.num) { text-align: start !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-invoice-table :is(th, td).num { text-align: end !important; font-variant-numeric: tabular-nums; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-invoice-table .ws-inv-number { padding-inline: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-billing-invoices .ws-invoice-hint { margin: 0; max-width: 68ch; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-billing-invoices .ws-invoice-hint > span { display: block; margin-top: 4px; }
+@media (max-width: 999px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-invoice-table .ws-invoice-wide { display: none; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-invoice-table :is(th, td) { padding-inline: 12px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] table.ws-invoice-table > tbody > tr > td { vertical-align: top; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-invoice-table tbody td.num { padding-block-start: 24px; white-space: nowrap; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-invoice-table .ws-inv-number {
     min-height: 48px;
     text-align: start;
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-billing-plan .ws-invoice-narrow {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-invoice-table .ws-invoice-narrow {
+    display: grid;
+    gap: 4px;
+    color: rgb(var(--fg-subtle));
+    font-size: 0.8125rem;
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-invoice-table .ws-invoice-meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 8px;
-    color: rgb(var(--fg-subtle));
-    font-size: 0.8125rem;
   }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-billing-plan :is(.ws-section-head .ws-link, .ws-btn, .ws-loaderror button) { min-height: 48px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-invoice-table .ws-invoice-tax { font-variant-numeric: tabular-nums; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-billing-plan, .ws-billing-invoices) :is(.ws-section-head .ws-link, .ws-btn, .ws-loaderror button),
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-drawer:has(.ws-invoice-document) .ws-drawer-foot .ws-btn { min-height: 48px; }
 }

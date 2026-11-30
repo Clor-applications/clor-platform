@@ -135,7 +135,7 @@ export function InvoiceDrawer({ viewer }) {
       }
     >
       {open.inv ? (
-        <div ref={paper}>
+        <div ref={paper} className="ws-invoice-document">
           <InvoiceDocument invoice={open.inv} />
         </div>
       ) : open.error ? <p role="alert">{open.error}</p> : <p className="ws-card-blurb">Opening…</p>}
@@ -178,20 +178,20 @@ export function invoicePeriod(inv) {
  * period billed, the money, the state and the PDF. `detail` adds the taxable
  * value and the GST before the total, as the Invoices page draws it.
  */
-export function InvoiceTable({ invoices, onOpen, caption = 'Invoices from CLOR', detail = false, compact = false }) {
+export function InvoiceTable({ invoices, onOpen, caption = 'Invoices from CLOR', detail = false }) {
   return (
     <div className="ws-table-wrap">
-      <table className={compact ? 'ws-table ws-invoices-compact' : 'ws-table'}>
+      <table className="ws-table ws-invoice-table">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
             <th>Invoice</th>
-            <th className={compact ? 'ws-invoice-wide' : undefined}>Period</th>
-            {detail ? <th className="num">Taxable</th> : null}
-            {detail ? <th className="num">GST</th> : null}
+            <th className="ws-invoice-wide">Period</th>
+            {detail ? <th className="num ws-invoice-wide">Taxable</th> : null}
+            {detail ? <th className="num ws-invoice-wide">GST</th> : null}
             <th className="num">{detail ? 'Total' : 'Amount'}</th>
-            <th className={compact ? 'ws-invoice-wide' : undefined}>Status</th>
-            <th className={compact ? 'ws-invoice-wide' : undefined}><span className="sr-only">Document</span></th>
+            <th className="ws-invoice-wide">Status</th>
+            <th className="ws-invoice-wide"><span className="sr-only">Document</span></th>
           </tr>
         </thead>
         <tbody>
@@ -201,20 +201,26 @@ export function InvoiceTable({ invoices, onOpen, caption = 'Invoices from CLOR',
                 <button type="button" className="ws-name-link ws-inv-number" onClick={() => onOpen(i.id)}>
                   {i.number}
                 </button>
-                {compact ? (
-                  <div className="ws-invoice-narrow">
+                <div className="ws-invoice-narrow">
+                  <div className="ws-invoice-meta">
                     <span>{invoicePeriod(i)}</span>
                     <InvoicePill inv={i} />
                   </div>
-                ) : null}
+                  {detail ? (
+                    <div className="ws-invoice-meta ws-invoice-tax">
+                      <span>Taxable {inr(i.subtotal)}</span>
+                      <span>GST {inr(i.taxTotal)}</span>
+                    </div>
+                  ) : null}
+                </div>
               </td>
-              <td className={compact ? 'ws-invoice-wide' : undefined}>{invoicePeriod(i)}</td>
-              {detail ? <td className="num">{i.subtotal == null ? '—' : inr(i.subtotal)}</td> : null}
-              {detail ? <td className="num">{i.taxTotal == null ? '—' : inr(i.taxTotal)}</td> : null}
+              <td className="ws-invoice-wide">{invoicePeriod(i)}</td>
+              {detail ? <td className="num ws-invoice-wide">{inr(i.subtotal)}</td> : null}
+              {detail ? <td className="num ws-invoice-wide">{inr(i.taxTotal)}</td> : null}
               <td className={`num${detail ? ' ws-inv-total' : ''}`}>{inr(i.total)}</td>
-              <td className={compact ? 'ws-invoice-wide' : undefined}><InvoicePill inv={i} /></td>
-              <td className={compact ? 'num ws-invoice-wide' : 'num'}>
-                <button type="button" className="ws-link" aria-label={`${i.number} as PDF`} onClick={() => onOpen(i.id)}>
+              <td className="ws-invoice-wide"><InvoicePill inv={i} /></td>
+              <td className="num ws-invoice-wide">
+                <button type="button" className="ws-link" aria-label={`PDF options for ${i.number}`} onClick={() => onOpen(i.id)}>
                   PDF
                 </button>
               </td>
