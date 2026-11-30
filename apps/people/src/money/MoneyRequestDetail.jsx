@@ -90,11 +90,11 @@ function ClaimDetail({ claim: c, advance, monthTotal, canCut, onSaved }) {
       </div>
       <div className="overflow-x-auto">
         <table className="ui-table w-full">
-          <thead>
+          <thead style={{ backgroundColor: 'rgb(var(--surface))' }}>
             <tr className="ui-t-label text-left">
-              <th className="py-1.5 pr-3 font-semibold">Bill</th>
-              <th className="py-1.5 pr-3 text-right font-semibold">Asked</th>
-              <th className="py-1.5 text-right font-semibold">Allowed</th>
+              <th scope="col" className="py-1.5 pr-3 font-semibold" style={{ color: 'rgb(var(--fg))' }}>Bill</th>
+              <th scope="col" className="py-1.5 pr-3 text-right font-semibold" style={{ color: 'rgb(var(--fg))' }}>Asked</th>
+              <th scope="col" className="py-1.5 text-right font-semibold" style={{ color: 'rgb(var(--fg))' }}>Allowed</th>
             </tr>
           </thead>
           <tbody>
