@@ -28,7 +28,7 @@ listed at the end of `DESIGN.md`. In short:
 
 - **Palette:** page `#FBFBFA`, white surfaces, hairline `#EAEAEA`, ink `#111111`,
   secondary `#37352F`, muted `#6F6E69`. One muted primary per app for the button and what is chosen
-  (Admin deep green, People terracotta, Payroll pine, Attendance umber, Ops teal); no
+  (Admin forest green, People terracotta, Payroll pine, Attendance umber, Ops teal); no
   gradients, no coloured section or card grounds. The logo orange is artwork only.
 - **Colour marks status and data:** tags use five pale tones with a word. Charts use a labelled legend
   or table. Use bars for comparisons, lines for trends, donuts for shares of a total, and heatmaps

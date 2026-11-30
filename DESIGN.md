@@ -233,14 +233,14 @@ grounds, cards, text and links stay neutral, and tags keep their five tones.
 
 | App | Primary | Hover | Selected fill | White text |
 |---|---|---|---|---|
-| Admin center | deep green `#00634F` | `#004E3F` | `#E1F0E9` | 7.3:1 |
+| Admin center | forest green `#235B4A` | `#194839` | `#E6F0EB` | 7.9:1 |
 | People | terracotta `#B4532A` | `#96421E` | `#FAF0EA` | 5.0:1 |
 | Payroll | pine `#2F6B4F` | `#24563E` | `#EAF3EE` | 6.3:1 |
 | Attendance | umber `#8A5A00` | `#704800` | `#F9F2E2` | 5.9:1 |
 | Ops | teal `#1F6F78` | `#165860` | `#E6F2F3` | 5.8:1 |
 | Console, clor.in, sign-in pages | ink `#111111` | `#333333` | `#EFEEEA` | 18.9:1 |
 
-Admin center uses a white workspace, `#E4E6D9` dividers and ivory `#FAF9F4` for table heading bands. Its top bar is `#F2F7F3` and the second sidebar is `#F7FAF7`. The 80 px first rail is a deeper sage `#E1EAE1` with labels below the icons. Deep green also marks action links. The darkest swatch `#10251F` is light-theme ink, and muted text `#4F6156` reaches 6.6:1 on white.
+Admin center uses a cool grey `#F3F5F7` workspace with white cards and `#DEE4E8` dividers. Its top bar is `#F8FAFB` and the second sidebar is `#FDFEFE`. The 80 px first rail is a deeper grey `#E9EEF0` with labels below the icons. Forest green marks action links. Muted text `#4B5B65` reaches 6.4:1 on the workspace.
 
 Admin center uses green `#228B45` for Owner and healthy status, amber `#D98A10` for waiting, red `#D93F4B` for errors, and blue `#1684B8` for information and audit accents. Status copy uses a darker ink on pale fills for contrast. Muted gold `#C5B68B` is the setup progress track.
 
@@ -248,7 +248,7 @@ Books keeps its own action colour until its developer agrees. No purple, violet 
 at 4.5:1 or better with white that is not already used. Code: `--act`, `--act-hover`, `--tint` per `data-app` in
 `packages/ui/src/motion.css`.
 
-**Links** are ink with an underline (offset 3px); hover turns them ink-3. Admin center uses its deep green for action links.
+**Links** are ink with an underline (offset 3px); hover turns them ink-3. Admin center uses its forest green for action links.
 
 **Light only.** No dark theme.
 
