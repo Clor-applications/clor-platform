@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Search } from '@ui/components/ui/lineIcons';
+import { AlertTriangle, ArrowLeft, ChevronRight, Search } from '@ui/components/ui/lineIcons';
 
 import { notify } from '@ui/components/ui/notify';
 import { exceptionsFirst } from '@ui/components/ui/ExceptionTag';
@@ -95,7 +95,7 @@ export function StatusPill({ status }) {
 /* An account that is paid up and running is the expected state: no tag on its row (DESIGN.md "Status tags"). */
 const isNormal = (status) => status === 'active' || status === 'legacy';
 function RowStatus({ status }) {
-  return isNormal(status) ? <span className="sr-only">{STATUS[status]}</span> : <StatusPill status={status} />;
+  return isNormal(status) ? <span className="ws-item-sub">{STATUS[status]}</span> : <StatusPill status={status} />;
 }
 
 const planWords = (a) => (a.plan === 'no-plan' || a.plan === 'legacy' ? '—' : a.interval === 'year' ? 'Yearly' : a.interval === 'month' ? 'Monthly' : a.byHand ? 'Set by hand' : 'Through payments');
@@ -108,7 +108,7 @@ const HEALTH_PART = { payment: 'Payment', support: 'Support', usage: 'Usage' };
 /** In a list: a tag only when something is wrong, with the worst reason under it. A customer doing well shows no tag. */
 function HealthCell({ health }) {
   if (!health) return <span className="ws-item-sub">—</span>;
-  if (health.level === 'good') return <span className="sr-only">Good</span>;
+  if (health.level === 'good') return <span className="ws-item-sub">Good</span>;
   const worst = health.reasons.find((r) => r.level === health.level);
   return (
     <>
@@ -143,26 +143,37 @@ function HealthPanel({ health }) {
 
 export function Customers({ initialStatus = 'all', initialTag = '', openCustomer }) {
   const [view, setView] = useState({ q: '', status: initialStatus, tag: initialTag, page: 0, sort: 'created' });
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
+  const [response, setResponse] = useState(null);
   const [tags, setTags] = useState([]);
+  const [tick, setTick] = useState(0);
+  const pending = response?.view !== view || response?.tick !== tick;
+  const data = pending ? null : response.data;
+  const error = pending ? '' : response.error;
+  const filtered = Boolean(view.q.trim() || view.status !== 'all' || view.tag);
+  const setFilter = (patch) => setView((current) => ({ ...current, ...patch, page: 0 }));
+
   useEffect(() => {
     opsTags().then((r) => setTags(r.tags || [])).catch(() => setTags([]));
   }, []);
-  const [tick, setTick] = useState(0);
+
   useEffect(() => {
     let live = true;
-    const t = setTimeout(() => {
-      opsAccounts(view.tag ? view : { q: view.q, status: view.status, page: view.page, sort: view.sort })
-        .then((r) => live && (setData(r), setError('')))
-        .catch((e) => live && setError(errorWords(e, 'load the accounts')));
-    }, 200);
+    const timer = setTimeout(() => {
+      const { q, status, page, sort, tag } = view;
+      opsAccounts({ q: q.trim(), status, page, sort, ...(tag ? { tag } : {}) })
+        .then((result) => { if (live) setResponse({ view, tick, data: result }); })
+        .catch((failure) => {
+          if (live) setResponse({ view, tick, error: errorWords(failure, 'load the accounts') });
+        });
+    }, view.q.trim() ? 200 : 0);
+
     return () => {
       live = false;
-      clearTimeout(t);
+      clearTimeout(timer);
     };
   }, [view, tick]);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  const accounts = data && (view.sort === 'health' ? data.accounts : exceptionsFirst(data.accounts, (a) => !isNormal(customerStatus(a.plan, a.trialEndsAt))));
   return (
     <>
       <PageHead
@@ -170,82 +181,109 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
         description="Every customer account. Open one to see its companies, subscription, users and support access."
         counts={data ? `${data.total.toLocaleString('en-IN')} ${data.total === 1 ? 'account' : 'accounts'}` : null}
       />
-      <div className="flex flex-wrap gap-2 items-center" role="search">
-        <label className="relative flex-1 min-w-[14rem]" style={{ maxWidth: 460 }}>
-          <span className="sr-only">Search customers</span>
-          <Search size={16} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 ui-muted" />
-          <input className="ui-input" style={{ paddingLeft: '2.25rem' }} value={view.q} onChange={(e) => setView((v) => ({ ...v, q: e.target.value, page: 0 }))} placeholder="Name, account ID or owner email" />
+      <div className="ops-account-toolbar" role="search" aria-label="Filter accounts">
+        <label className="ops-account-search">
+          <span className="ops-account-filter-label">Search customers</span>
+          <span className="ops-account-search-input">
+            <Search size={16} aria-hidden="true" />
+            <input
+              className="ui-input" type="search" value={view.q} maxLength={120}
+              onChange={(event) => setFilter({ q: event.target.value })}
+              placeholder="Name, account ID or owner email"
+            />
+          </span>
         </label>
-        <select className="ui-select" style={{ width: 'auto' }} aria-label="Status" value={view.status} onChange={(e) => setView((v) => ({ ...v, status: e.target.value, page: 0 }))}>
-          {FILTERS.map(([k, label]) => (
-            <option key={k} value={k}>{label}</option>
-          ))}
-        </select>
-        <select className="ui-select" style={{ width: 'auto' }} aria-label="Order" value={view.sort} onChange={(e) => setView((v) => ({ ...v, sort: e.target.value, page: 0 }))}>
-          <option value="created">Newest first</option>
-          <option value="health">Worst first</option>
-        </select>
-        {tags.length || view.tag ? (
-          <select className="ui-select" style={{ width: 'auto' }} aria-label="Tag" value={view.tag} onChange={(e) => setView((v) => ({ ...v, tag: e.target.value, page: 0 }))}>
-            <option value="">Any tag</option>
-            {tags.map((t) => (
-              <option key={t.tag} value={t.tag}>{`${t.tag} (${t.customers})`}</option>
-            ))}
+        <div className="ops-account-filter">
+          <label className="ops-account-filter-label" htmlFor="ops-account-status">Status</label>
+          <select id="ops-account-status" className="ui-select" value={view.status} onChange={(event) => setFilter({ status: event.target.value })}>
+            {FILTERS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
+        </div>
+        <div className="ops-account-filter">
+          <label className="ops-account-filter-label" htmlFor="ops-account-sort">Order</label>
+          <select id="ops-account-sort" className="ui-select" value={view.sort} onChange={(event) => setFilter({ sort: event.target.value })}>
+            <option value="created">Newest first</option>
+            <option value="health">Worst first</option>
+          </select>
+        </div>
+        {tags.length || view.tag ? (
+          <div className="ops-account-filter ops-account-tag">
+            <label className="ops-account-filter-label" htmlFor="ops-account-tag">Tag</label>
+            <select id="ops-account-tag" className="ui-select" value={view.tag} onChange={(event) => setFilter({ tag: event.target.value })}>
+              <option value="">Any tag</option>
+              {view.tag && !tags.some((t) => t.tag === view.tag) ? <option value={view.tag}>{view.tag}</option> : null}
+              {tags.map((t) => <option key={t.tag} value={t.tag}>{`${t.tag} (${t.customers})`}</option>)}
+            </select>
+          </div>
         ) : null}
       </div>
       <Err onRetry={() => setTick((n) => n + 1)}>{error}</Err>
-      {!data ? (
-        error ? null : <Loading />
-      ) : data.accounts.length === 0 ? (
-        <Empty>{view.q ? 'No customer matches that search.' : 'No customers with this status.'}</Empty>
+      {pending ? (
+        <Loading label="Loading accounts…" />
+      ) : !accounts ? null : accounts.length === 0 ? (
+        <div className="ws-empty">
+          <p>{filtered ? 'No accounts match these filters.' : 'No accounts yet.'}</p>
+          {filtered ? <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setFilter({ q: '', status: 'all', tag: '' })}>Clear filters</button> : null}
+        </div>
       ) : (
         <div className="ws-table-wrap">
-          <table className="ws-table">
+          <table className="ws-table ops-account-table" role="table">
             <caption className="sr-only">Customer accounts</caption>
-            <thead>
-              <tr>
-                <th>Account</th>
-                <th className="hidden md:table-cell">Owner</th>
-                <th className="hidden lg:table-cell">Plan and apps</th>
-                <th className="num hidden sm:table-cell">Companies</th>
-                <th className="num hidden sm:table-cell">Users</th>
-                <th className="hidden md:table-cell">Trial ends or renews</th>
-                <th>State</th>
-                <th className="hidden sm:table-cell">Health</th>
-                <th className="hidden xl:table-cell">Last sign-in</th>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col" data-account-col="account">Account</th>
+                <th role="columnheader" scope="col" data-account-col="state">Status</th>
+                <th role="columnheader" scope="col" data-account-col="health">Health</th>
+                <th role="columnheader" scope="col" data-account-col="owner">Owner</th>
+                <th role="columnheader" scope="col" data-account-col="plan">Plan and apps</th>
+                <th role="columnheader" scope="col" data-account-col="size" className="hidden md:table-cell">Size</th>
+                <th role="columnheader" scope="col" data-account-col="seen" className="hidden md:table-cell">Last sign-in</th>
               </tr>
             </thead>
-            <tbody>
-              {exceptionsFirst(data.accounts, (a) => !isNormal(customerStatus(a.plan, a.trialEndsAt))).map((a) => {
+            <tbody role="rowgroup">
+              {accounts.map((a) => {
                 const status = customerStatus(a.plan, a.trialEndsAt);
+                const trial = a.plan === 'trialing';
+                const periodEnd = trial ? a.trialEndsAt : a.renewsAt;
+                const periodLabel = trial ? (status === 'overdue' ? 'Trial ended' : 'Trial ends') : 'Period end';
                 return (
-                  <tr key={a.id}>
-                    <td>
-                      <button type="button" className="ws-name-link" onClick={() => openCustomer(a.id)}>{a.title || a.name}</button>
-                      <div className="ws-item-sub tabular-nums">{a.code || '—'}</div>
+                  <tr key={a.id} role="row" className="ops-account-row">
+                    <td role="cell" data-account-col="account">
+                      <button type="button" className="ws-link ops-account-open" onClick={() => openCustomer(a.id)}>
+                        {a.title || a.name}
+                        <ChevronRight size={16} aria-hidden="true" />
+                      </button>
+                      <div className="ws-item-sub ui-mono">{a.code || '—'}</div>
                       {a.tags?.length ? (
-                        <div className="flex flex-wrap gap-1 mt-1">
-                          {a.tags.map((t) => (
-                            <span key={t} className="ws-pill">{t}</span>
-                          ))}
+                        <div className="ops-account-tags">
+                          {a.tags.map((tag) => <span key={tag} className="ws-pill">{tag}</span>)}
                         </div>
                       ) : null}
                     </td>
-                    <td className="hidden md:table-cell">
+                    <td role="cell" data-account-col="state">
+                      <span className="ops-account-field-name" aria-hidden="true">Status</span>
+                      <RowStatus status={status} />
+                    </td>
+                    <td role="cell" data-account-col="health">
+                      <span className="ops-account-field-name" aria-hidden="true">Health</span>
+                      <HealthCell health={a.health} />
+                    </td>
+                    <td role="cell" data-account-col="owner">
+                      <span className="ops-account-field-name" aria-hidden="true">Owner</span>
                       <div>{a.owner?.name || '—'}</div>
                       <div className="ws-item-sub">{a.owner?.email || ''}</div>
                     </td>
-                    <td className="hidden lg:table-cell" style={{ whiteSpace: 'normal', minWidth: '12rem' }}>
+                    <td role="cell" data-account-col="plan">
+                      <span className="ops-account-field-name" aria-hidden="true">Plan and apps</span>
                       <div>{planWords(a)}</div>
                       <div className="ws-item-sub">{appsText(a.apps)}</div>
+                      {periodEnd ? <div className="ws-item-sub tabular-nums">{periodLabel} {day(periodEnd)}</div> : null}
                     </td>
-                    <td className="num hidden sm:table-cell">{a.companies}</td>
-                    <td className="num hidden sm:table-cell">{a.users}</td>
-                    <td className="hidden md:table-cell tabular-nums">{a.plan === 'trialing' ? day(a.trialEndsAt) : a.renewsAt ? day(a.renewsAt) : '—'}</td>
-                    <td><RowStatus status={status} /></td>
-                    <td className="hidden sm:table-cell" style={{ minWidth: '9rem' }}><HealthCell health={a.health} /></td>
-                    <td className="hidden xl:table-cell">{a.lastActiveAt ? ago(a.lastActiveAt) : 'Never'}</td>
+                    <td role="cell" data-account-col="size" className="hidden md:table-cell tabular-nums">
+                      <div>{a.companies} {a.companies === 1 ? 'company' : 'companies'}</div>
+                      <div className="ws-item-sub">{a.users} {a.users === 1 ? 'user' : 'users'}</div>
+                    </td>
+                    <td role="cell" data-account-col="seen" className="hidden md:table-cell">{a.lastActiveAt ? ago(a.lastActiveAt) : 'Never'}</td>
                   </tr>
                 );
               })}
@@ -253,7 +291,7 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
           </table>
         </div>
       )}
-      <Pager page={view.page} pages={pages} onPage={(page) => setView((v) => ({ ...v, page }))} />
+      {data ? <Pager page={view.page} pages={pages} onPage={(page) => setView((v) => ({ ...v, page }))} /> : null}
     </>
   );
 }
