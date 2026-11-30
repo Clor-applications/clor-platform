@@ -18,13 +18,8 @@
  * what it holds (the sales pair splits 588/436 at xl, both wider than their
  * content). Only the three-up row runs out of room.
  *
- * Updated 30 Oct 2026: the rule is now the width, not the breakpoint's name.
- * The running-book Home (in DashboardOverview since the import, 00f6a61a)
- * puts two three-up rows at xl — a chart, a donut and a bank list; two due
- * lists and recent transactions — and gives its narrow panels floors in rem
- * (`minmax(17rem,…)`). No table sits in them. So a three-up row may come
- * before 2xl when, in the room its breakpoint leaves beside the rail, every
- * panel still gets at least 15rem; a row that waits for 2xl passes as before.
+ * Books Home uses the width of its actual content column. Its chart and
+ * side panels share the row only once the narrower panel has room.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -119,9 +114,13 @@ describe('overview panel rows', () => {
     expect(narrowestAt(row)).toBeLessThan(MIN_PANEL_PX);
   });
 
-  /* Guards the rule above against passing because it found nothing to judge. */
-  it('has a three-up row to judge', () => {
-    const three = SCREENS.flatMap((f) => gridRows(read(f))).filter((r) => r.columns.length >= 3);
-    expect(three.length).toBeGreaterThan(0);
+  it('waits for room in the Books Home content column before splitting the chart and summary', () => {
+    const css = read('packages/ui/src/motion.css');
+    const split = css.match(/@container books-home \(min-width: (\d+)px\) \{\s*[^{}]*\.books-home-analysis \{ grid-template-columns: ([^;]+);/);
+    expect(split).not.toBeNull();
+    const [, minWidth, template] = split;
+    const columns = template.match(/minmax\([^)]+\)/g).map(parseColumn);
+    expect(columns).toHaveLength(2);
+    expect(Math.min(...resolveWidths(columns, Number(minWidth) - 16))).toBeGreaterThanOrEqual(MIN_PANEL_PX);
   });
 });
