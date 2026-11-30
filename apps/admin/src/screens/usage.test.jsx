@@ -40,6 +40,7 @@ describe('usage figures', () => {
 
   it('shows only the caps the plan sets', () => {
     expect(allowances({ plan: { limits: { maxUsers: 25 } }, usage: { users: 9, companies: 2 } })).toEqual([{ key: 'users', label: 'Users', used: 9, limit: 25 }]);
+    expect(allowances({ plan: { limits: { maxUsers: 25 } } })[0]).toMatchObject({ used: null, limit: 25 });
     expect(allowances({ plan: { limits: {} }, usage: {} })).toEqual([]);
   });
 });

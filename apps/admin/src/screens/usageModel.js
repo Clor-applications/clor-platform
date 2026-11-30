@@ -48,7 +48,7 @@ export function allowances(overview) {
   const limits = overview?.plan?.limits || {};
   const usage = overview?.usage || {};
   return [
-    limits.maxCompanies != null ? { key: 'companies', label: 'Companies', used: usage.companies ?? 0, limit: limits.maxCompanies } : null,
-    limits.maxUsers != null ? { key: 'users', label: 'Users', used: usage.users ?? 0, limit: limits.maxUsers } : null,
+    limits.maxCompanies != null ? { key: 'companies', label: 'Companies', used: usage.companies ?? null, limit: limits.maxCompanies } : null,
+    limits.maxUsers != null ? { key: 'users', label: 'Users', used: usage.users ?? null, limit: limits.maxUsers } : null,
   ].filter(Boolean);
 }
