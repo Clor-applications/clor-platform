@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-18559ae - 2026-11-30
+
+API revision `aws:18559ae`. Previous release `rel-afcbc79` (roll back there).
+
+- #498 Integrate Books PostgreSQL backend and document workflows
+
 ## rel-e2bbc92 - 2026-11-24
 
 API revision `aws:e2bbc92`. Previous release `rel-ad81ab7` (roll back there).
