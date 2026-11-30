@@ -10,49 +10,67 @@ import './FigureViews.css';
 const R = 48;
 const C = 2 * Math.PI * R;
 
-/**
- * The day as a ring (style E): each part an arc in its own status colour, the
- * whole in the middle, and the parts listed beside it. Pointing at a part, in
- * the ring or the list, lifts it. A part at nought is left out.
- */
-export function PartsRing({ parts, total, middle, middleWords, label }) {
+const formatCount = (value) => value.toLocaleString('en-IN');
+const shareFormat = new Intl.NumberFormat('en-IN', { style: 'percent', maximumFractionDigits: 1 });
+const shareWords = (fraction) => fraction < 0.001 ? '<0.1%' : shareFormat.format(fraction);
+
+/** Keep at most five slices. The remaining categories still count toward the total. */
+export function topParts(parts, otherLabel = 'Other') {
+  const ranked = parts.filter((part) => Number.isFinite(part.value) && part.value > 0).sort((a, b) => b.value - a.value);
+  if (ranked.length <= 5) return ranked;
+  const other = ranked.slice(4).reduce((sum, part) => sum + part.value, 0);
+  return [...ranked.slice(0, 4), { key: 'remaining-categories', label: otherLabel, value: other, tone: 'none' }];
+}
+
+/** A donut and its legend share the same parts. Supply a formatter for money. */
+export function PartsRing({ parts, total, middle, middleWords, label, formatValue = formatCount, showShares = false }) {
   const [lit, setLit] = useState(null);
-  const shown = parts.filter((p) => p.value > 0);
-  const sum = Math.max(1, total ?? shown.reduce((n, p) => n + p.value, 0));
-  const arcs = shown.reduce((list, p) => {
-    const at = list.length ? list[list.length - 1].end : 0;
-    const len = (p.value / sum) * C;
-    return [...list, { ...p, len, offset: -at, end: at + len }];
-  }, []);
+  const shown = parts.filter((part) => Number.isFinite(part.value) && part.value > 0);
+  const sum = Math.max(Number(total) || 0, shown.reduce((n, part) => n + part.value, 0));
+  let offset = 0;
+  const arcs = shown.map((part) => {
+    const length = (part.value / sum) * C;
+    const arc = { ...part, length, offset };
+    offset -= length;
+    return arc;
+  });
+  const active = shown.some((part) => part.key === lit) ? lit : null;
+  const imageLabel = [label, shown.map((part) => `${formatValue(part.value)} ${part.label.toLowerCase()}`).join(', ')].filter(Boolean).join(': ');
   return (
-    <div className="ui-ring" onPointerLeave={() => setLit(null)}>
-      <svg viewBox="0 0 120 120" className="ui-ring-svg" role="img" aria-label={`${label}: ${shown.map((p) => `${p.value} ${p.label.toLowerCase()}`).join(', ')}`}>
-        <circle cx="60" cy="60" r={R} className="ui-ring-track" />
-        {arcs.map((a) => (
-          <circle
-            key={a.key}
-            cx="60"
-            cy="60"
-            r={R}
-            className="ui-ring-arc"
-            data-tone={a.tone}
-            data-lit={lit === a.key || undefined}
-            data-dim={(lit && lit !== a.key) || undefined}
-            strokeDasharray={`${Math.max(0, a.len - (arcs.length > 1 ? 1.5 : 0))} ${C}`}
-            strokeDashoffset={a.offset}
-            onPointerEnter={() => setLit(a.key)}
-          />
-        ))}
-      </svg>
-      <div className="ui-ring-middle" aria-hidden="true">
-        <b className="tabular-nums">{middle}</b>
-        <span>{middleWords}</span>
+    <div className="ui-ring" role="group" aria-label={label} onPointerLeave={() => setLit(null)}>
+      <div className="ui-ring-plot">
+        <svg viewBox="0 0 120 120" className="ui-ring-svg" role="img" aria-label={imageLabel}>
+          <circle cx="60" cy="60" r={R} className="ui-ring-track" />
+          {arcs.map((arc, index) => (
+            <circle
+              key={arc.key}
+              cx="60"
+              cy="60"
+              r={R}
+              className="ui-ring-arc"
+              data-part={index}
+              data-tone={arc.tone}
+              data-lit={active === arc.key || undefined}
+              data-dim={(active && active !== arc.key) || undefined}
+              strokeDasharray={`${arc.length - (arcs.length > 1 ? Math.min(1.5, arc.length * 0.18) : 0)} ${C}`}
+              strokeDashoffset={arc.offset}
+              onPointerEnter={() => setLit(arc.key)}
+            />
+          ))}
+        </svg>
+        <div className="ui-ring-middle">
+          <b className="tabular-nums">{middle ?? formatValue(sum)}</b>
+          {middleWords ? <span>{middleWords}</span> : null}
+        </div>
       </div>
       <ul className="ui-ring-facts">
-        {shown.map((p) => (
-          <li key={p.key} data-tone={p.tone} data-lit={lit === p.key || undefined} onPointerEnter={() => setLit(p.key)}>
-            <span>{p.label}</span>
-            <b className="tabular-nums">{p.value}</b>
+        {shown.map((part, index) => (
+          <li key={part.key} data-part={index} data-tone={part.tone} data-lit={active === part.key || undefined} onPointerEnter={() => setLit(part.key)}>
+            <span>{part.label}</span>
+            <div className="ui-ring-value">
+              <b className="tabular-nums">{formatValue(part.value)}</b>
+              {showShares ? <span>{shareWords(part.value / sum)}</span> : null}
+            </div>
           </li>
         ))}
       </ul>

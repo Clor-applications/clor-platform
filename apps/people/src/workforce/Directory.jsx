@@ -1,3 +1,4 @@
+import { PartsRing, topParts } from '@ui/components/ui/FigureViews';
 import { errorWords, enumWords } from '@ui/utils/errorWords';
 import React, { useEffect, useState } from 'react';
 import { saveRecordList } from '@ui/picks/round62';
@@ -492,7 +493,9 @@ function MetricStrip({ counts, onPick }) {
  * and beside it the movements the tiles do not carry, each opening the list filtered to them.
  */
 function Breakdown({ overview, counts, everyone, types, onPick }) {
-  const depts = overview.data?.byDepartment || [];
+  const depts = topParts((overview.data?.byDepartment || []).map(({ name, count }) => ({
+    key: `department:${name}`, label: name, value: count,
+  })), 'Other departments');
   if (!overview.data && !counts) return null;
   /* By employment type: everyone working now, from the directory's own read of up to 500 people. */
   const today = todayIst();
@@ -513,7 +516,7 @@ function Breakdown({ overview, counts, everyone, types, onPick }) {
     <div className="pc-charts">
       <section aria-labelledby="by-dept-h">
         <h2 id="by-dept-h" className="pc-section-title">By department</h2>
-        {depts.length ? <BarPanel label="Working now by department" rows={depts} /> : <p className="pc-bars pc-note">{overview.loading ? 'Loading…' : 'No departments yet.'}</p>}
+        {depts.length ? <PartsRing label="Working now by department" parts={depts} middleWords="people" showShares /> : <p className="pc-bars pc-note">{overview.loading ? 'Loading…' : 'No departments yet.'}</p>}
       </section>
       <section aria-labelledby="by-type-h">
         <h2 id="by-type-h" className="pc-section-title">By employee type</h2>
