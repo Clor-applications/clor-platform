@@ -29,20 +29,6 @@
   align-items: center;
   gap: 8px;
 }
-.ws-sec-tagbtn {
-  border: 0;
-  font: inherit;
-  font-size: 0.75rem;
-  font-weight: 500;
-  cursor: pointer;
-}
-.ws-sec-tagbtn:hover {
-  background: rgb(var(--border, 228 230 225));
-}
-.ws-sec-tagbtn:focus-visible {
-  outline: 2px solid rgb(var(--act, 197 69 10));
-  outline-offset: 2px;
-}
 .ws-sec-what {
   display: inline-flex;
   flex-wrap: wrap;
@@ -492,9 +478,6 @@
 :root:not(#ux1):not(#ux2):not(#ux3) .ws.ws-flat .ws-list .ws-item { gap: 12px; min-height: 3.5rem; padding-block: 8px; }
 :root:not(#ux1):not(#ux2):not(#ux3) .ws.ws-flat .ws-panel-head .ws-row-link { font-size: 0.8125rem; }
 :root:not(#ux1):not(#ux2):not(#ux3) .ws.ws-flat .ws-item-end { font-size: 0.8125rem; color: rgb(74 72 66); }
-/* Audit log action: tinted in its kind's colour (owner, 19 Nov 2026). */
-.ws .ws-sec-tagbtn[style] { background: rgb(var(--tag) / 0.1); color: rgb(var(--tag)); font-weight: 600; }
-.ws .ws-sec-tagbtn[style]:hover { background: rgb(var(--tag) / 0.16); }
 
 /* ── Security + Settings tidy (19 Nov): one face, coloured marks, flat rows ── */
 /* DESIGN.md: one face app-wide. Addresses, GSTINs and URLs read in Inter, tabular. */
@@ -572,5 +555,4 @@
 :root:not(#ux1):not(#ux2):not(#ux3) .ws .ws-tone-tabs .ws-tab:is([aria-selected='true'], [aria-pressed='true']) { color: color-mix(in srgb, rgb(var(--tab)) 70%, black); }
 :root:not(#ux1):not(#ux2):not(#ux3) .ws .ws-tone-count { color: color-mix(in srgb, rgb(var(--tab)) 70%, black); }
 :root:not(#ux1):not(#ux2):not(#ux3) .ws .ws-tone-tabs .ws-tab:is([aria-selected='true'], [aria-pressed='true']) .ws-tone-count { background: color-mix(in srgb, rgb(var(--tab)) 70%, black); color: rgb(255 255 255); }
-:root:not(#ux1):not(#ux2):not(#ux3) .ws .ws-sec-tagbtn[style] { color: color-mix(in srgb, rgb(var(--tag)) 75%, black); }
 :root:not(#ux1):not(#ux2):not(#ux3) .ws .ws-inbox-link { color: rgb(29 100 196); }
