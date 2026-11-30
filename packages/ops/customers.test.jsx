@@ -48,21 +48,26 @@ describe('Customers', () => {
     await waitFor(() => expect(api.opsAccounts).toHaveBeenLastCalledWith({ q: '', status: 'overdue', page: 0, sort: 'created' }));
     fireEvent.change(screen.getByPlaceholderText('Name, account ID or owner email'), { target: { value: 'asha@' } });
     await waitFor(() => expect(api.opsAccounts).toHaveBeenLastCalledWith({ q: 'asha@', status: 'overdue', page: 0, sort: 'created' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Rao Textiles' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Rao Textiles' }));
     expect(open).toHaveBeenCalledWith('a1');
   });
 
   it('tags a customer only when something is wrong, with the reason, and lists the worst first on request', async () => {
     const risk = { level: 'risk', reasons: [{ key: 'payment', level: 'risk', text: '1 invoice is past the due date', action: 'Send the invoice again and call the owner' }, { key: 'support', level: 'good', text: 'No ticket waiting', action: null }, { key: 'usage', level: 'good', text: 'Used today', action: null }] };
     const good = { level: 'good', reasons: [{ key: 'payment', level: 'good', text: 'Nothing overdue', action: null }] };
-    api.opsAccounts.mockResolvedValue({ total: 2, page: 0, pageSize: 25, accounts: [{ ...row, id: 'a1', health: risk }, { ...row, id: 'a2', title: 'Well Co', name: 'Well Co', health: good }] });
+    api.opsAccounts.mockResolvedValue({ total: 2, page: 0, pageSize: 25, accounts: [
+      { ...row, plan: 'active', health: risk },
+      { ...row, id: 'a2', name: 'Well Co', health: good },
+    ] });
     render(<Customers openCustomer={() => {}} />);
     expect(await screen.findByText('At risk')).toBeInTheDocument();
     expect(screen.getByText('1 invoice is past the due date')).toBeInTheDocument();
-    /* Doing well: no tag, only a word for a screen reader. */
-    expect(screen.getByText('Good').className).toBe('sr-only');
+    expect(screen.getByText('Good')).toBeVisible();
+    expect(screen.getByText('Good')).not.toHaveClass('ws-pill');
+    expect(within(screen.getAllByRole('row')[1]).getByRole('button')).toHaveAccessibleName('Well Co');
     fireEvent.change(screen.getByLabelText('Order'), { target: { value: 'health' } });
-    await waitFor(() => expect(api.opsAccounts).toHaveBeenLastCalledWith({ q: '', status: 'all', page: 0, sort: 'health' }));
+    expect(within((await screen.findAllByRole('row'))[1]).getByRole('button')).toHaveAccessibleName('Rao Textiles');
+    expect(api.opsAccounts).toHaveBeenLastCalledWith({ q: '', status: 'all', page: 0, sort: 'health' });
   });
 
   it('calls a trial that has run out overdue', () => {

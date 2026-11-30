@@ -903,7 +903,7 @@
   }
 }
 
-/* Ops tickets: one list with a readable subject and labelled facts at phone widths. */
+/* Ops lists keep their own legible reading edges and stack labelled facts on phones. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -912,59 +912,117 @@
   gap: 12px;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-toolbar input[type='search'] { width: min(100%, 19rem); }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-table > :is(thead, tbody) > tr > :is(th, td):not(.num) { text-align: start !important; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-table thead th {
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-ticket-table, .ops-account-table) > :is(thead, tbody) > tr > :is(th, td):not(.num) { text-align: start !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-ticket-table, .ops-account-table) thead th {
   height: 40px;
   border-color: rgb(var(--border));
 }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-table td { height: 56px; overflow-wrap: anywhere; white-space: normal; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-open {
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-ticket-table, .ops-account-table) td { height: 56px; overflow-wrap: anywhere; white-space: normal; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-ticket-open, .ops-account-open) {
   gap: 4px;
   font-weight: 600;
   text-align: start;
 }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-open svg { flex: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-ticket-open, .ops-account-open) svg { flex: none; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-row { cursor: pointer; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-field-name { display: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-ticket-field-name, .ops-account-field-name) { display: none; }
 
 @media (max-width: 767px) {
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-toolbar .ws-tabs { flex-wrap: wrap; overflow: visible; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-toolbar :is(input[type='search'], .ws-tab) { min-height: 48px; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-toolbar input[type='search'] { width: 100%; }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-table,
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-table tbody { display: block; width: 100%; min-width: 0; }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-table thead {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-ticket-table, .ops-account-table),
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-ticket-table, .ops-account-table) tbody { display: block; width: 100%; min-width: 0; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-ticket-table, .ops-account-table) thead {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
   }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-table .ops-ticket-row {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-ticket-table, .ops-account-table) :is(.ops-ticket-row, .ops-account-row) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px 16px;
     padding: 12px 16px 16px;
     border-bottom: 1px solid rgb(var(--border));
   }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-table .ops-ticket-row:last-child { border-bottom: 0; }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main .ops-ticket-table .ops-ticket-row > td {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-ticket-table, .ops-account-table) :is(.ops-ticket-row, .ops-account-row):last-child { border-bottom: 0; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main :is(.ops-ticket-table, .ops-account-table) :is(.ops-ticket-row, .ops-account-row) > td {
     height: auto;
     padding: 0;
     border: 0;
     text-align: start !important;
   }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main .ops-ticket-table .ops-ticket-row > td.num { text-align: start !important; }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-table :is([data-ticket-col='ticket'], [data-ticket-col='customer']) { grid-column: 1 / -1; }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-table .ops-ticket-open {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main :is(.ops-ticket-table, .ops-account-table) :is(.ops-ticket-row, .ops-account-row) > td.num { text-align: start !important; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-ticket-table, .ops-account-table) :is([data-ticket-col='ticket'], [data-ticket-col='customer']) { grid-column: 1 / -1; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-ticket-table, .ops-account-table) :is(.ops-ticket-open, .ops-account-open) {
     min-height: 48px;
     width: 100%;
     justify-content: space-between;
   }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-ticket-field-name {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-ticket-field-name, .ops-account-field-name) {
     display: block;
     margin-bottom: 4px;
     color: rgb(var(--fg-muted));
     font-size: 0.8125rem;
   }
+}
+
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-toolbar > :is(label, .ops-account-filter) {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-search { flex: 1 1 15rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-search-input {
+  position: relative;
+  display: block;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-search-input > svg {
+  position: absolute;
+  top: 50%;
+  inset-inline-start: 12px;
+  transform: translateY(-50%);
+  color: rgb(var(--fg-muted));
+  pointer-events: none;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-search-input > input { width: 100%; padding-inline-start: 36px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-filter-label { color: rgb(var(--fg-muted)); font-size: 0.8125rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-toolbar .ui-select { max-width: 16rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-table .ws-pill {
+  height: auto;
+  min-height: 24px;
+  max-width: 100%;
+  white-space: normal;
+}
+
+@media (min-width: 768px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-table { table-layout: fixed; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-table th { white-space: normal; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main .ops-account-table :is(th, td) { padding-inline: 12px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main .ops-account-table td { padding-block: 12px; vertical-align: top; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-table th[data-account-col='account'] { width: 20%; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-table th[data-account-col='state'] { width: 12%; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-table th[data-account-col='health'] { width: 16%; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-table th[data-account-col='owner'] { width: 17%; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-table th[data-account-col='plan'] { width: 16%; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-table th[data-account-col='size'] { width: 10%; }
+}
+@media (max-width: 767px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-toolbar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-toolbar :is(.ops-account-search, .ops-account-tag) { grid-column: 1 / -1; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-toolbar :is(input, select) { min-height: 48px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-toolbar .ui-select { max-width: 100%; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-table [data-account-col='account'] { grid-column: 1 / -1; }
 }
