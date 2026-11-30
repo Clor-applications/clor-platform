@@ -88,22 +88,77 @@ describe('Branches', () => {
 
 /* Redesign W-R9: closing waits for a fresh export and the typed name. */
 describe('Close company', () => {
-  it('needs a fresh export and the name typed before asking', async () => {
-    api.apiFetch.mockResolvedValue({ canClose: true, noticeDays: 30, orgName: 'Anand Traders', lastFullExportAt: new Date().toISOString() });
+  const present = () => ({
+    canClose: true, noticeDays: 30, orgName: 'Anand Traders', lastFullExportAt: new Date().toISOString(),
+  });
+  const planned = () => ({
+    status: 'SCHEDULED', orgName: 'Anand Traders',
+    requestedAt: new Date().toISOString(), deleteAfter: new Date(Date.now() + 86400000).toISOString(),
+  });
+
+  it('needs a fresh export and the name typed before asking, then shows the confirmed date', async () => {
+    const closure = planned();
+    api.apiFetch.mockResolvedValueOnce(present()).mockResolvedValueOnce({ closure });
     render(<CloseCompanyPage companyName="Anand Traders" />);
     const go = await screen.findByRole('button', { name: 'Close company after 30 days' });
     expect(go).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Type Anand Traders to confirm'), { target: { value: 'anand traders' } });
     expect(go).toBeEnabled();
-    api.apiFetch.mockResolvedValueOnce({ ok: true });
     fireEvent.click(go);
-    await waitFor(() => expect(api.apiFetch).toHaveBeenCalledWith('/orgs/org1/closure', { method: 'POST', body: { confirmName: 'anand traders', reason: null } }));
+    expect(await screen.findByRole('heading', { name: 'Closure scheduled' })).toBeVisible();
+    expect(api.apiFetch).toHaveBeenLastCalledWith('/orgs/org1/closure', { method: 'POST', body: { confirmName: 'anand traders', reason: null } });
+    expect(api.apiFetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Deletion can begin')).toBeVisible();
+  });
+
+  it('keeps closure disabled when the typed name matches but the full export has expired', async () => {
+    api.apiFetch.mockResolvedValueOnce({ ...present(), lastFullExportAt: new Date(Date.now() - 86401000).toISOString() });
+    render(<CloseCompanyPage companyName="Anand Traders" />);
+    const go = await screen.findByRole('button', { name: 'Close company after 30 days' });
+    fireEvent.change(screen.getByLabelText('Type Anand Traders to confirm'), { target: { value: 'Anand Traders' } });
+    expect(go).toBeDisabled();
+    expect(screen.getByText('Download the full export first.')).toBeVisible();
+    expect(api.apiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains why a partial download does not meet the full export requirement', async () => {
+    const current = { ...present(), lastFullExportAt: null };
+    api.apiFetch.mockResolvedValueOnce(current)
+      .mockResolvedValueOnce({ export: { withheld: [{ domain: 'payroll', reason: 'Payroll needs an authenticator code.' }] } })
+      .mockResolvedValueOnce(current);
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+      createObjectURL: vi.fn(() => 'blob:export'),
+      revokeObjectURL: vi.fn(),
+    }));
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      render(<CloseCompanyPage companyName="Anand Traders" />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Download full export' }));
+      expect(await screen.findByText(/This file leaves out records/)).toBeVisible();
+      expect(screen.getByText(/Payroll needs an authenticator code/)).toBeVisible();
+      expect(screen.queryByText('Ready to use')).not.toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Type Anand Traders to confirm'), { target: { value: 'Anand Traders' } });
+      expect(screen.getByRole('button', { name: 'Close company after 30 days' })).toBeDisabled();
+    } finally {
+      download.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('a scheduled closure can be cancelled', async () => {
-    api.apiFetch.mockResolvedValue({ canClose: true, noticeDays: 30, closure: { status: 'SCHEDULED', orgName: 'Anand Traders', requestedAt: '2026-10-01', deleteAfter: '2026-10-31' } });
+    const closure = planned();
+    api.apiFetch.mockResolvedValueOnce({ ...present(), closure })
+      .mockResolvedValueOnce({ closure: { ...closure, status: 'CANCELLED' } });
     render(<CloseCompanyPage companyName="Anand Traders" />);
     fireEvent.click(await screen.findByRole('button', { name: /Cancel the closure/ }));
-    await waitFor(() => expect(api.apiFetch).toHaveBeenCalledWith('/orgs/org1/closure', { method: 'DELETE' }));
+    expect(await screen.findByRole('heading', { name: 'Ask to close' })).toBeVisible();
+    expect(api.apiFetch).toHaveBeenLastCalledWith('/orgs/org1/closure', { method: 'DELETE' });
+  });
+
+  it('shows the scheduled date without a cancellation action after the notice period ends', async () => {
+    api.apiFetch.mockResolvedValueOnce({ ...present(), closure: { ...planned(), deleteAfter: new Date(Date.now() - 86400000).toISOString() } });
+    render(<CloseCompanyPage companyName="Anand Traders" />);
+    expect(await screen.findByRole('heading', { name: 'Closure scheduled' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Cancel the closure/ })).not.toBeInTheDocument();
   });
 });

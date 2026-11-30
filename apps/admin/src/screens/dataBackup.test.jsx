@@ -2,12 +2,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 const exportCompanyData = vi.fn();
-const notifyError = vi.fn();
 const notifySuccess = vi.fn();
 
 vi.mock('@platform/admin/dataExport', () => ({ exportCompanyData: (...a) => exportCompanyData(...a) }));
 vi.mock('@ui/components/ui/notify', () => ({
-  notify: { error: (...a) => notifyError(...a), success: (...a) => notifySuccess(...a) },
+  notify: { success: (...a) => notifySuccess(...a) },
   confirmDialog: vi.fn(),
 }));
 
@@ -27,7 +26,6 @@ const PAYLOAD = {
 
 beforeEach(() => {
   exportCompanyData.mockReset().mockResolvedValue(PAYLOAD);
-  notifyError.mockClear();
   notifySuccess.mockClear();
   globalThis.URL.createObjectURL = vi.fn(() => 'blob:probe');
   globalThis.URL.revokeObjectURL = vi.fn();
@@ -67,16 +65,24 @@ describe('taking a copy of the company data', () => {
     // 8 + 15 + 4 across the counts the server reported.
     await waitFor(() => expect(notifySuccess).toHaveBeenCalled());
     expect(String(notifySuccess.mock.calls[0][0])).toContain('27');
-    expect(await screen.findByText('Last taken')).toBeInTheDocument();
+    expect(await screen.findByText('Last downloaded')).toBeInTheDocument();
   });
 
-  it('says so when it could not be taken', async () => {
-    exportCompanyData.mockRejectedValue(new Error('permission denied'));
+  it('keeps the previous download summary and offers a retry when the new download fails', async () => {
     render(<DataBackup currentCompany={COMPANY} />);
-    fireEvent.click(screen.getByRole('button', { name: /Download data/i }));
+    const download = screen.getByRole('button', { name: /Download data/i });
+    fireEvent.click(download);
+    await screen.findByText('Last downloaded');
 
-    await waitFor(() => expect(notifyError).toHaveBeenCalled());
-    expect(String(notifyError.mock.calls[0][0])).toMatch(/permission denied/i);
+    exportCompanyData.mockRejectedValueOnce(new Error('permission denied'));
+    fireEvent.click(download);
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getByRole('alert')).toHaveTextContent(/permission denied/i);
+    expect(screen.getByText('Last downloaded')).toBeInTheDocument();
+
+    fireEvent.click(retry);
+    await waitFor(() => expect(notifySuccess).toHaveBeenCalledTimes(2));
+    expect(exportCompanyData).toHaveBeenLastCalledWith('data');
   });
 
   /*
