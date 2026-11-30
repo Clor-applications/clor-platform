@@ -528,7 +528,6 @@
 /* Heads sit on white over a hairline, whatever an app stylesheet gave them. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) #main-content table:not(.ui-print-area table) > thead { background-color: transparent !important; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) #main-content table > thead > tr > th { background-color: transparent !important; color: rgb(var(--fg-subtle)); font-weight: 500; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content table.ui-table > thead > tr > th { color: rgb(var(--fg)); }
 
 /* Avatars: one neutral look for everyone. Colour is for tags. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-avatar-initials {
