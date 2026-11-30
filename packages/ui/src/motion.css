@@ -181,9 +181,6 @@
   --pos: 16 107 73;
   --pos-soft: 233 248 240;
   --warn-accent: 218 145 27;  /* #DA911B */
-  --warn: 133 75 9;
-  --warn-ink: var(--warn);
-  --warn-soft: 255 246 224;
   --neg-accent: 212 61 75;     /* #D43D4B */
   --neg: 171 38 52;
   --neg-hover: 151 32 44;
@@ -670,6 +667,9 @@
   --ws-stone: var(--band);
   --ws-ok: var(--pos);
   --ws-ok-soft: var(--pos-soft);
+  --warn: 133 75 9;
+  --warn-ink: var(--warn);
+  --warn-soft: 255 246 224;
   --ws-warn: var(--warn-ink);
   --ws-warn-soft: var(--warn-soft);
   --ws-danger: var(--neg);
@@ -677,14 +677,15 @@
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(a.ws-row-link, button.ws-row-link):not(.ws-row-link--danger) { color: rgb(var(--link)); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-pill.ws-pill--warn { color: rgb(var(--warn-ink)) !important; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-state, .ws-change-mark)[data-tone='ok'] { --st: var(--pos); background-color: rgb(var(--pos-soft)); }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-state, .ws-change-mark)[data-tone='warn'] { --st: var(--warn-ink); background-color: rgb(var(--warn-soft)); }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-state, .ws-change-mark)[data-tone='danger'] { --st: var(--neg); background-color: rgb(var(--neg-soft)); }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-state, .ws-change-mark)[data-tone='info'] { --st: var(--info); background-color: rgb(var(--info-soft)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sec-action--info { color: rgb(var(--info)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-state[data-tone='ok'], .ws-change-mark[data-tone='ok'], .ws-pill--ok) { color: rgb(var(--pos)); background-color: rgb(var(--pos-soft)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-state[data-tone='warn'], .ws-change-mark[data-tone='warn'], .ws-pill--warn) { color: rgb(var(--warn-ink)); background-color: rgb(var(--warn-soft)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-state[data-tone='danger'], .ws-change-mark[data-tone='danger'], .ws-pill--danger) { color: rgb(var(--neg)); background-color: rgb(var(--neg-soft)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-state[data-tone='info'], .ws-change-mark[data-tone='info'], .ws-pill--info) { color: rgb(var(--info)); background-color: rgb(var(--info-soft)); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-state[data-tone='ok'], .ws-pill--ok, .wsh .wsg-lede .ws-pill[data-role='OWNER'])::before { background-color: rgb(var(--pos-accent)); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-state[data-tone='warn'], .ws-pill--warn)::before { background-color: rgb(var(--warn-accent)); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-state[data-tone='danger'], .ws-pill--danger)::before { background-color: rgb(var(--neg-accent)); }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-state[data-tone='info']::before { background-color: rgb(var(--info-accent)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-state[data-tone='info'], .ws-pill--info)::before { background-color: rgb(var(--info-accent)); }
 
 /* Copper marks setup progress; the fraction also states progress in text. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail .ws-setup-ring > svg { width: 2.25rem; height: 2.25rem; }
