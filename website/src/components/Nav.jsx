@@ -1,295 +1,61 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CaretDown, List, X } from '@phosphor-icons/react';
-import { Link, usePath } from '../router.jsx';
-import { NAV, SITE } from '../site.js';
-import { Logo, Mark, ProductName, Status } from './Brand.jsx';
+import { ChevronDown, Menu, Search, X } from 'lucide-react';
+import { NAV, SITE, demoFor, firmDemoUrl, AVAILABLE } from '../site.js';
 import { useProducts } from '../catalogue.js';
+import { Link, usePath } from '../router.jsx';
+import { Logo } from './Brand.jsx';
 
-const CATEGORIES = ['Finance', 'HR', 'Operations'];
-
-/* Every product opens its page here first: a visitor reads about it before signing in.
-   The page itself links on to the product's own address (books.clor.in) for people who have an account. */
-function ProductLink({ product, className, onClick, children }) {
-  return (
-    <Link href={`/products/${product.slug}`} className={className} onClick={onClick}>
-      {children}
-    </Link>
-  );
-}
-
-function ProductsMenu({ onPick }) {
-  const PRODUCTS = useProducts();
-  return (
-    <div className="mega mega--products">
-      <div className="mega-body">
-        <div className="mega-grid">
-          {CATEGORIES.map((cat) => (
-            <div key={cat} className="mega-col">
-              <p className="mega-cat">{cat}</p>
-              <ul>
-                {PRODUCTS.filter((p) => p.category === cat).map((p) => (
-                  <li key={p.slug}>
-                    <ProductLink product={p} className="mega-item" onClick={onPick}>
-                      <Mark product={p} size={34} />
-                      <span className="mega-text">
-                        <span className="mega-name">
-                          <ProductName name={p.name} /> <Status product={p} />
-                        </span>
-                        <span className="mega-line">{p.line}</span>
-                      </span>
-                    </ProductLink>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-        <Link href="/solutions/businesses" className="mega-feature" onClick={onPick}>
-          <span className="mega-name">One sign-in for every product</span>
-          <span className="mega-line">Books, People, Payroll and Attendance work from the same employees.</span>
-        </Link>
-      </div>
-      <div className="mega-foot">
-        <p className="small">Choose the products you need and add the rest later.</p>
-        <Link href="/products" className="btn btn--text" onClick={onPick}>
-          See all products
-        </Link>
-      </div>
-    </div>
-  );
-}
-
-function ListMenu({ items, onPick }) {
-  return (
-    <div className="mega mega--list">
-      <ul>
-        {items.map((i) => (
-          <li key={i.href}>
-            <Link href={i.href} className="mega-item mega-item--plain" onClick={onPick}>
-              <span className="mega-text">
-                <span className="mega-name">{i.name}</span>
-                <span className="mega-line">{i.line}</span>
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/* Two doors: the company's own users, and staff who only punch, ask for leave and read payslips. */
-const DOORS = [
-  { href: SITE.signInUrl, name: 'Company sign-in', line: 'Owners, HR, managers and accountants.' },
-  { href: SITE.portalUrl, name: 'Employee app', line: 'Punch in, ask for leave, see your payslips.' },
-];
-
-const MENUS = [
-  { key: 'products', label: 'Products' },
-  { key: 'solutions', label: 'Solutions', items: NAV.solutions },
-  { key: 'pricing', label: 'Pricing', href: '/pricing' },
-  { key: 'resources', label: 'Resources', items: NAV.resources },
-  { key: 'company', label: 'Company', items: NAV.company },
-];
-
-export default function Nav({ editorial = false }) {
-  const PRODUCTS = useProducts();
+export default function Nav() {
+  const [open, setOpen] = useState(false);
+  const [panel, setPanel] = useState('');
+  const [query, setQuery] = useState('');
+  const header = useRef(null);
+  const toggle = useRef(null);
+  const trigger = useRef(null);
   const path = usePath();
-  const [open, setOpen] = useState(null);
-  const [mobile, setMobile] = useState(false);
-  const ref = useRef(null);
-  /* A mouse opens a menu on hover; the click that follows must not close it again. */
-  const hoveredAt = useRef(0);
-  const hover = (key) => ({
-    onMouseEnter: () => {
-      hoveredAt.current = Date.now();
-      setOpen(key);
-    },
-    onMouseLeave: () => setOpen(null),
-    /* Tab moving past the menu closes it: focus left the item and its panel. */
-    onBlur: (e) => {
-      if (!e.currentTarget.contains(e.relatedTarget)) setOpen((cur) => (cur === key ? null : cur));
-    },
-  });
-  /* The control that opened a menu, so Escape can hand focus back to it. */
-  const opener = useRef(null);
-  const burger = useRef(null);
-  const panel = useRef(null);
-  const toggle = (key) => (e) => {
-    opener.current = e.currentTarget;
-    setOpen((cur) => (cur === key && Date.now() - hoveredAt.current > 400 ? null : key));
+  const demoUrl = path === '/solutions/accounting-firms' ? firmDemoUrl
+    : path === '/' ? demoFor('books')
+    : AVAILABLE.some(p => path === '/products/' + p.slug) ? demoFor(path.split('/')[2]) : '/demo';
+  const products = useProducts();
+  const groups = {
+    Solutions: [{href:'/products/books', name:'Small businesses', line:'Manage billing, stock and customer balances.'}, ...NAV.solutions],
+    Products: [...products.filter(p => p.status === 'available').map(p => ({href:'/products/'+p.slug, name:p.name, line:p.line})), {href:'/products', name:'All products'}],
+    Resources: [...NAV.resources, ...NAV.company],
   };
-  const close = () => {
-    setOpen(null);
-    setMobile(false);
-  };
-
-  /* A new page closes the menus: reset while rendering, not in an effect after it. */
-  const [seenPath, setSeenPath] = useState(path);
-  if (seenPath !== path) {
-    setSeenPath(path);
-    setOpen(null);
-    setMobile(false);
+  const index = [...new Map([...Object.values(groups).flat(), {name:'Pricing',href:'/pricing'}, {name:'Request a demo',href:demoUrl}].map(item => [item.href,item])).values()];
+  const matches = index.filter(item => (item.name+' '+(item.line || '')).toLowerCase().includes(query.trim().toLowerCase()));
+  function close() { setOpen(false); setPanel(''); setQuery(''); }
+  useEffect(close, [path]);
+  useEffect(() => {
+    function outside(event) { if (!header.current?.contains(event.target)) close(); }
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, []);
+  function control(name, icon) {
+    return <button type="button" className="mast-control" aria-expanded={panel === name} aria-controls={panel === name ? 'mast-panel' : undefined} onClick={e => {
+      trigger.current = e.currentTarget; setPanel(panel === name ? '' : name); setQuery('');
+    }}>{icon}{name}{!icon && <ChevronDown size={14}/>}</button>;
   }
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key !== 'Escape') return;
-      if (mobile) {
-        setMobile(false);
-        burger.current?.focus();
-      } else if (open) {
-        setOpen(null);
-        opener.current?.focus();
-      }
-    };
-    const onClick = (e) => ref.current && !ref.current.contains(e.target) && setOpen(null);
-    window.addEventListener('keydown', onKey);
-    document.addEventListener('pointerdown', onClick);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onClick);
-    };
-  }, [open, mobile]);
-
-  /*
-   * The open phone menu is the whole page for the moment: the page behind is
-   * inert and does not scroll, and Tab circles between the close button and
-   * the menu's own links.
-   */
-  useEffect(() => {
-    if (!mobile) return undefined;
-    const behind = [document.getElementById('main'), document.querySelector('body > #root > footer, footer.footer')].filter(Boolean);
-    behind.forEach((el) => (el.inert = true));
-    /* iOS Safari ignores overflow on body: pin the body in place and put the reader back on close. */
-    const y = window.scrollY;
-    const body = document.body.style;
-    Object.assign(body, { position: 'fixed', top: `-${y}px`, left: '0', right: '0', overflow: 'hidden' });
-    const items = () => [burger.current, ...panel.current.querySelectorAll('a[href], button')].filter(Boolean);
-    items()[1]?.focus();
-    const onTab = (e) => {
-      if (e.key !== 'Tab') return;
-      const list = items();
-      const at = list.indexOf(document.activeElement);
-      const next = e.shiftKey ? (at <= 0 ? list.length - 1 : at - 1) : at === -1 || at === list.length - 1 ? 0 : at + 1;
-      e.preventDefault();
-      list[next].focus();
-    };
-    document.addEventListener('keydown', onTab);
-    return () => {
-      behind.forEach((el) => (el.inert = false));
-      Object.assign(body, { position: '', top: '', left: '', right: '', overflow: '' });
-      window.scrollTo({ top: y });
-      document.removeEventListener('keydown', onTab);
-    };
-  }, [mobile]);
-
-  const section = (key) => (key === 'products' ? path.startsWith('/products') : MENUS.find((m) => m.key === key)?.items?.some((i) => path.startsWith(i.href)));
-
-  return (
-    <>
-    <header className="nav" data-editorial={editorial || undefined} ref={ref}>
-      <div className="wrap nav-bar">
-        <Logo light={!editorial} />
-        <nav className="nav-main" aria-label="Main">
-          <ul>
-            {MENUS.map((m) =>
-              m.href ? (
-                <li key={m.key}>
-                  <Link href={m.href} className={`nav-trigger${path === m.href ? ' is-current' : ''}`} aria-current={path === m.href ? 'page' : undefined}>
-                    {m.label}
-                  </Link>
-                </li>
-              ) : (
-                <li key={m.key} {...hover(m.key)}>
-                  <button type="button" className={`nav-trigger${section(m.key) ? ' is-current' : ''}`} aria-expanded={open === m.key} aria-controls={`menu-${m.key}`} onClick={toggle(m.key)}>
-                    {m.label}
-                    <CaretDown size={14} weight="bold" aria-hidden="true" />
-                  </button>
-                  <div id={`menu-${m.key}`} className={`mega-wrap${open === m.key ? ' is-open' : ''}`}>{m.key === 'products' ? <ProductsMenu onPick={close} /> : <ListMenu items={m.items} onPick={close} />}</div>
-                </li>
-              )
-            )}
-          </ul>
-        </nav>
-        <div className="nav-end">
-          <a href={SITE.portalUrl} className="nav-quiet">
-            Employee app
-          </a>
-          <Link href="/contact" className="nav-quiet">
-            Contact sales
-          </Link>
-          <a href={SITE.signInUrl} className="nav-trigger nav-signin">
-            Sign in
-          </a>
-          <a href={SITE.startUrl} className="btn nav-trial">
-            Start free trial
-          </a>
-          <Link href={SITE.demoUrl} className="btn btn--primary nav-demo">
-            Request a demo
-          </Link>
-          <button type="button" ref={burger} className="nav-burger" aria-expanded={mobile} aria-controls="mobile-menu" onClick={() => setMobile(!mobile)}>
-            <span className="sr-only">{mobile ? 'Close menu' : 'Open menu'}</span>
-            {mobile ? <X size={20} aria-hidden="true" /> : <List size={20} aria-hidden="true" />}
-          </button>
-        </div>
-      </div>
-    </header>
-
-      {/* Outside the header: its backdrop blur would otherwise be the box this fixed panel is placed in. */}
-      <div id="mobile-menu" ref={panel} className={`mobile${mobile ? ' is-open' : ''}`} hidden={!mobile}>
-        <div className="wrap">
-          <p className="mega-cat">Products</p>
-          <ul className="mobile-products">
-            {PRODUCTS.map((p) => (
-              <li key={p.slug}>
-                <ProductLink product={p} className="mega-item" onClick={close}>
-                  <Mark product={p} size={32} />
-                  <span className="mega-text">
-                    <span className="mega-name">
-                      <ProductName name={p.name} /> <Status product={p} />
-                    </span>
-                  </span>
-                </ProductLink>
-              </li>
-            ))}
-          </ul>
-          {MENUS.filter((m) => m.items).map((m) => (
-            <div key={m.key}>
-              <p className="mega-cat">{m.label}</p>
-              <ul className="mobile-list">
-                {m.items.map((i) => (
-                  <li key={i.href}>
-                    <Link href={i.href} onClick={close}>
-                      {i.name}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-          <ul className="mobile-list">
-            <li>
-              <Link href="/pricing" onClick={close}>
-                Pricing
-              </Link>
-            </li>
-          </ul>
-          <p className="mega-cat">Sign in</p>
-          <ul className="mobile-list">
-            {DOORS.map((d) => (
-              <li key={d.name}>
-                <a href={d.href}>{d.name}</a>
-              </li>
-            ))}
-          </ul>
-          <Link href={SITE.demoUrl} className="btn btn--primary btn--lg mobile-demo" onClick={close}>
-            Request a demo
-          </Link>
-          <a href={SITE.startUrl} className="btn btn--trial btn--lg mobile-demo">
-            Start free trial
-          </a>
-        </div>
-      </div>
-    </>
-  );
+  return <header className="mast" ref={header} onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) close(); }} onKeyDown={e => {
+    if (e.key !== 'Escape') return;
+    if (panel) { setPanel(''); trigger.current?.focus(); }
+    else if (open) { close(); toggle.current?.focus(); }
+  }}>
+    <Logo height={25}/>
+    <button className="mast-toggle" ref={toggle} aria-expanded={open} aria-controls="mast-links" aria-label={open ? 'Close menu':'Open menu'} onClick={() => {setOpen(!open);setPanel('');}}>{open ? <X/>:<Menu/>}</button>
+    <nav aria-label="Main navigation" id="mast-links" data-open={open}>
+      <Link href="/" onClick={close}>Overview</Link>
+      {['Solutions','Products','Pricing','Resources','Search'].map(name => name === 'Pricing' ? <Link key={name} href="/pricing" onClick={close}>Pricing</Link> :
+        <div key={name} className={'mast-group'+(name === 'Search'?' mast-search':'')}>
+          {control(name, name === 'Search' && <Search size={16}/>)}
+          {panel === name && <div className="mast-panel" id="mast-panel">
+            {name === 'Search' && <input autoFocus type="search" aria-label="Search CLOR pages" placeholder="Search products and guides" value={query} onChange={e=>setQuery(e.target.value)}/>}
+            {(name === 'Search' ? matches : groups[name]).map(item => <Link key={item.href} href={item.href} onClick={close}><strong>{item.name}</strong>{item.line && <small>{item.line}</small>}</Link>)}
+            {name === 'Search' && !matches.length && <p>No matching pages. Try Books or payroll.</p>}
+          </div>}
+        </div>)}
+      <Link href="/resources" onClick={close}>Guides</Link><a href={'mailto:'+SITE.supportEmail}>Support</a>
+      <a href={SITE.signInUrl}>Sign in</a><Link className="mast-demo" href={demoUrl} onClick={close}>Request a demo</Link>
+    </nav>
+  </header>;
 }

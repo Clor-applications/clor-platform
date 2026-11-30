@@ -110,7 +110,6 @@ export const CONNECTIONS = [
 
 export const NAV = {
   solutions: [
-    { href: '/solutions/businesses', name: 'For businesses', line: 'GST invoices, staff records and salaries under one sign-in.' },
     { href: '/solutions/accounting-firms', name: 'For accounting firms', line: 'Work in clients’ books with the access they give you.' },
   ],
   resources: [
@@ -130,3 +129,5 @@ const APP_ID = { books: 'accounting' };
 /** A demo request for one product: the form reads ?app= and ticks it. */
 export const demoFor = (slug) => `${SITE.demoUrl}?app=${slug}`;
 export const appIdFor = (slug) => APP_ID[slug] || slug;
+
+export const firmDemoUrl = demoFor('books') + '&audience=firm';

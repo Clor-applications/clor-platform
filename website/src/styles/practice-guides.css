@@ -1,0 +1,48 @@
+.practice-page,.guide-library{--fg:#242642;--mute:#565867;--line:#d6d5cd;background:#fbfaf7;color:var(--fg)}
+.practice-page :is(h1,h2,h3,p,figure,dl,dd),.guide-library :is(h1,h2,h3,p,ul){margin:0;color:inherit}
+.practice-head,.practice-work,.practice-plans,.guide-library{padding:clamp(32px,5vw,80px) var(--page-pad)}
+.practice-head,.practice-work,.practice-plans,.guide-layout{display:grid;align-items:center;gap:clamp(28px,6vw,95px);grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)}
+.practice-head{color:#fff;background:#252744}
+.practice-label{color:#ead8b2!important;font-weight:620}
+.practice-head h1,.guide-library header h1{font-size:clamp(50px,5.8vw,90px);letter-spacing:-.065em;line-height:1.02;font-weight:550;margin:14px 0 18px}
+.practice-head em{font-family:Georgia,serif;font-weight:400;color:#efdebc}
+.practice-head h1+p,.practice-work li p,.practice-plans p,.guide-library header p{max-width:53ch;line-height:1.6;font-size:clamp(16px,1.25vw,20px)}
+.practice-actions,.guide-library footer{display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin-top:24px}
+.practice-actions a,.guide-library footer a{display:inline-flex;align-items:center;gap:8px;color:inherit;font-weight:600}
+.practice-actions a:first-child{background:#f1dfb8;color:#29273c;border-radius:5px;padding:12px 16px;text-decoration:none}
+.access-note{background:#fffcf2;color:#282940!important;border-radius:4px;border-top:4px solid #cba36a;padding:clamp(20px,2.8vw,44px)}
+.access-note figcaption,.access-note dl>div{display:flex;justify-content:space-between;align-items:baseline;gap:14px}
+.access-note figcaption{border-bottom:1px solid var(--line);padding-bottom:14px;font-weight:640}
+.access-note small,.access-note dt,.access-note-foot{color:var(--mute)}
+.access-note h2{font:normal clamp(28px,3vw,46px)/1.1 Georgia,serif;margin-top:24px}
+.access-note dl{margin:24px 0 15px}.access-note dl>div{padding:9px 0;border-bottom:1px solid var(--line)}.access-note dd{font-weight:600;text-align:right}.access-note-foot{font-size:14px}
+.practice-work,.practice-plans{align-items:start;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}
+.practice-work h2,.practice-plans h2{font-size:clamp(31px,3vw,48px);line-height:1.08;letter-spacing:-.045em}
+.practice-work ol{padding-left:24px;margin:0}.practice-work li{border-top:1px solid var(--line);padding:15px 0 20px 8px;list-style:decimal}.practice-work h3,.guide-results h3{font-size:20px}.practice-work li p{font-size:16px;color:var(--mute);margin-top:5px}.practice-plans{background:#efeee8}
+.guide-library header{border-bottom:1px solid var(--line);padding-bottom:28px}.guide-library header p,.guide-results p{color:var(--mute)}
+.guide-layout{align-items:start;grid-template-columns:minmax(180px,.6fr) minmax(0,2fr);padding-top:32px}
+.guide-layout aside h2{font-size:15px}.guide-topics{display:grid;gap:2px;margin-top:12px}
+.guide-topics button{border:0;border-left:3px solid transparent;text-align:left;background:none;padding:12px;font:inherit;cursor:pointer;color:var(--fg)}
+.guide-topics button[aria-pressed=true]{background:#ececf4;border-color:#393961;font-weight:650}
+.guide-results section+section{margin-top:28px}.guide-results h2{font-size:26px;letter-spacing:-.035em;margin-bottom:10px}
+.guide-results ul{list-style:none;padding:0;border-top:1px solid var(--line)}
+.guide-results li a{display:grid;grid-template-columns:1fr auto auto;gap:16px;align-items:center;padding:16px 4px;border-bottom:1px solid var(--line);color:inherit;text-decoration:none}
+.guide-results a:hover h3{text-decoration:underline}.guide-results li span{font-size:13px;color:var(--mute)}.guide-results p{margin-top:4px}
+.guide-library footer{border-top:1px solid var(--line);padding-top:22px;margin-top:36px}
+@media(max-width:760px){.practice-head,.practice-work,.practice-plans,.guide-layout{grid-template-columns:1fr}.guide-topics{grid-template-columns:1fr 1fr}.guide-results li a{grid-template-columns:1fr auto}.guide-results li span{grid-column:1;grid-row:2}.guide-results li svg{grid-column:2;grid-row:1}.access-note small{font-size:12px}}
+
+.practice-page,.guide-library,.guide-reader {--edge:var(--public-edge,var(--page-pad));--line:#d9d6cc;--fg:#20233f;--mute:#50525e}
+.practice-head,.practice-work,.practice-plans,.guide-library,.guide-reader {padding:clamp(32px,4vw,60px) var(--edge)}
+.practice-head {grid-template-columns:minmax(0,1fr) minmax(0,.9fr);gap:clamp(28px,5vw,72px)}
+.practice-head h1,.guide-library header h1,.guide-reader h1 {font-size:clamp(40px,4.5vw,70px);line-height:1.04;letter-spacing:-.04em}
+.practice-head h1+p,.practice-plans p {max-width:48ch}.access-note {width:100%;max-width:500px;justify-self:end;padding:clamp(18px,2.2vw,32px);border:0;border-radius:12px}
+.access-note h2 {margin-top:16px;font-size:clamp(28px,2.5vw,39px)}.access-note dl {margin:16px 0}.access-note dl>div {padding:8px 0}
+.practice-work,.practice-plans {gap:32px}.practice-work li {padding:12px 0 16px 8px}.practice-work h2,.practice-plans h2 {font-size:clamp(28px,3vw,42px);letter-spacing:-.035em}
+.guide-layout {grid-template-columns:minmax(175px,.55fr) minmax(0,2fr);gap:clamp(20px,4vw,64px)}
+.guide-library header h1 {margin:0 0 12px}.guide-topics button {border:0;border-radius:6px;min-height:44px}.guide-results li a {min-height:60px;padding:14px 4px;grid-template-columns:minmax(0,1fr) 130px 18px}.guide-results li span {text-align:right}
+.guide-reader {background:#fbfaf7;color:var(--fg)}.guide-back,.guide-reader aside a {display:inline-flex;align-items:center;gap:8px;min-height:44px;color:inherit}
+.guide-reader-grid {display:grid;align-items:start;grid-template-columns:minmax(0,74ch) minmax(180px,260px);justify-content:space-between;gap:clamp(24px,5vw,76px);margin-top:20px}
+.guide-reader h1 {margin:0 0 12px}.guide-reader article {min-width:0;overflow-wrap:anywhere}.guide-reader article h2 {font-size:clamp(22px,2vw,30px);margin:30px 0 10px;line-height:1.16}.guide-reader article :is(p,li) {font-size:16px;line-height:1.6}.guide-reader article .lead {font-size:19px;color:var(--mute)}
+.guide-reader :is(code,pre) {background:#eceae4}.guide-reader pre {overflow:auto;padding:14px}.guide-reader table {display:block;overflow:auto;border-collapse:collapse}.guide-reader :is(th,td){text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+.guide-reader aside {border-top:1px solid var(--line);display:grid;padding-top:12px}.guide-reader aside h2 {font-size:18px;margin:0}.guide-reader aside a[aria-current] {font-weight:700}
+@media(max-width:760px){.practice-head,.guide-layout,.guide-reader-grid {grid-template-columns:minmax(0,1fr)}.access-note{max-width:none}.guide-topics {display:flex;flex-wrap:wrap;gap:4px}.guide-results li a{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}.guide-results li span{text-align:left}.guide-reader aside{margin-top:8px}}

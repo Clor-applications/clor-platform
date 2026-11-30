@@ -147,15 +147,15 @@ export function DemoRequests({ openRequest }) {
                   </td>
                   <td>
                     <button type="button" className="ws-name-link" onClick={() => openRequest(r.id)}>{r.name}</button>
-                    <div className="ws-item-sub">{r.email}</div>
+                    <div className="ws-item-sub">{r.email || phone(r.phone)}</div>
                   </td>
                   <td>
                     <div>{r.company}</div>
-                    <div className="ws-item-sub">{r.city}{r.source ? ` · ${r.source}` : ''}</div>
+                    <div className="ws-item-sub">{[r.city, r.source].filter(Boolean).join(' · ')}</div>
                   </td>
                   <td>{appsText(r.apps)}</td>
-                  <td>{SIZE[r.companySize] || r.companySize}</td>
-                  <td className="num">{r.users}</td>
+                  <td>{SIZE[r.companySize] || r.companySize || '—'}</td>
+                  <td className="num">{r.users ?? '—'}</td>
                   <td>{r.assignedToName || <span className="ws-item-sub">Nobody yet</span>}</td>
                   <td>{r.followUpAt ? <span className={isDue(r.followUpAt) && !['ACCOUNT_CREATED', 'NOT_A_FIT'].includes(r.status) ? 'ws-pill ws-pill--warn' : undefined}>{day(r.followUpAt)}</span> : '—'}</td>
                   <td><DemoPill status={r.status} /></td>
@@ -268,18 +268,19 @@ export function DemoRequestDetail({ id, role, back, openAccount }) {
         <div className="ws-main">
           <Panel title="What they asked for">
             <dl className="ops-facts">
+              {r.sourceDetail?.audience === 'firm' && <><dt>Walkthrough</dt><dd>Accounting firm</dd></>}
               <dt>Name</dt>
               <dd>{r.name}</dd>
               <dt>Work email</dt>
-              <dd><a href={`mailto:${r.email}`}>{r.email}</a></dd>
+              <dd>{r.email ? <a href={`mailto:${r.email}`}>{r.email}</a> : '—'}</dd>
               <dt>Phone</dt>
-              <dd><a className="ui-num" href={`tel:${r.phone}`}>{phone(r.phone)}</a></dd>
+              <dd>{r.phone ? <a className="ui-num" href={`tel:${r.phone}`}>{phone(r.phone)}</a> : '—'}</dd>
               <dt>City</dt>
-              <dd>{r.city}</dd>
+              <dd>{r.city || '—'}</dd>
               <dt>People who work there</dt>
-              <dd>{SIZE[r.companySize] || r.companySize}</dd>
+              <dd>{SIZE[r.companySize] || r.companySize || '—'}</dd>
               <dt>Will sign in</dt>
-              <dd>{r.users}</dd>
+              <dd>{r.users ?? '—'}</dd>
               <dt>Apps</dt>
               <dd>{appsText(r.apps)}</dd>
               <dt>Message</dt>
@@ -336,7 +337,7 @@ export function DemoRequestDetail({ id, role, back, openAccount }) {
               </form>
             )}
           </Panel>
-          <ExplorePanel id={r.id} pass={d.explore} mayAct={mayMove} onChange={load} />
+          <ExplorePanel id={r.id} pass={d.explore} mayAct={mayMove && Boolean(r.email)} onChange={load} />
           <Panel title="What the team did">
             {d.history.length ? (
               <ul className="ws-list">
@@ -436,6 +437,7 @@ function ExplorePanel({ id, pass, mayAct, onChange }) {
 }
 
 function CreateAccount({ open, request, onClose, onDone }) {
+  const [ownerEmail, setOwnerEmail] = useState('');
   const [state, setState] = useState('');
   const [apps, setApps] = useState(() => new Set(request.apps));
   const [trialDays, setTrialDays] = useState(30);
@@ -443,12 +445,13 @@ function CreateAccount({ open, request, onClose, onDone }) {
   const [error, setError] = useState('');
   useEffect(() => {
     if (!open) return;
+    setOwnerEmail('');
     setApps(new Set(request.apps));
     setError('');
   }, [open, request.apps]);
   const days = Number(trialDays);
   const daysOk = Number.isInteger(days) && days >= 1 && days <= 90;
-  const dirty = Boolean(state) || String(trialDays) !== '30' || apps.size !== request.apps.length || request.apps.some((k) => !apps.has(k));
+  const dirty = Boolean(state || ownerEmail) || String(trialDays) !== '30' || apps.size !== request.apps.length || request.apps.some((k) => !apps.has(k));
   const close = () => { if (!busy) onClose(); };
   const submit = async (e) => {
     e.preventDefault();
@@ -456,7 +459,7 @@ function CreateAccount({ open, request, onClose, onDone }) {
     setBusy(true);
     setError('');
     try {
-      const r = await opsCreateDemoAccount(request.id, { state, apps: APPS.map(([k]) => k).filter((k) => apps.has(k)), trialDays: Number(trialDays) });
+      const r = await opsCreateDemoAccount(request.id, { ...(request.email ? {} : { ownerEmail }), state, apps: APPS.map(([k]) => k).filter((k) => apps.has(k)), trialDays: Number(trialDays) });
       notify.success(r.created ? `Account made. ${r.owner?.email} has the set-password email.` : 'This account was already made.');
       onDone();
     } catch (err) {
@@ -471,7 +474,7 @@ function CreateAccount({ open, request, onClose, onDone }) {
       onClose={close}
       dirty={dirty || busy}
       title="Create account"
-      description={`${request.company}, owned by ${request.name} (${request.email}). They get an email with a link to set their password. You will be asked for an authenticator code.`}
+      description={`${request.company}, owned by ${request.name} ${request.email ? '(' + request.email + ')' : ''}. They get an email with a link to set their password. You will be asked for an authenticator code.`}
       actions={
         <>
           <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={close}>Cancel</button>
@@ -482,6 +485,7 @@ function CreateAccount({ open, request, onClose, onDone }) {
       }
     >
       <form id="ops-demo-create" className="grid gap-5" onSubmit={submit}>
+        {!request.email && <label>Owner email<input required type="email" value={ownerEmail} onChange={e => setOwnerEmail(e.target.value)} /></label>}
         <Err>{error}</Err>
         <div className="grid gap-1">
           <label htmlFor="ops-demo-state" className="text-sm font-semibold">State of the head office</label>
