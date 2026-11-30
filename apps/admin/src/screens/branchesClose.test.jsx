@@ -121,6 +121,30 @@ describe('Close company', () => {
     expect(api.apiFetch).toHaveBeenCalledTimes(1);
   });
 
+  it('explains why a partial download does not meet the full export requirement', async () => {
+    const current = { ...present(), lastFullExportAt: null };
+    api.apiFetch.mockResolvedValueOnce(current)
+      .mockResolvedValueOnce({ export: { withheld: [{ domain: 'payroll', reason: 'Payroll needs an authenticator code.' }] } })
+      .mockResolvedValueOnce(current);
+    vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+      createObjectURL: vi.fn(() => 'blob:export'),
+      revokeObjectURL: vi.fn(),
+    }));
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      render(<CloseCompanyPage companyName="Anand Traders" />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Download full export' }));
+      expect(await screen.findByText(/This file leaves out records/)).toBeVisible();
+      expect(screen.getByText(/Payroll needs an authenticator code/)).toBeVisible();
+      expect(screen.queryByText('Ready to use')).not.toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Type Anand Traders to confirm'), { target: { value: 'Anand Traders' } });
+      expect(screen.getByRole('button', { name: 'Close company after 30 days' })).toBeDisabled();
+    } finally {
+      download.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('a scheduled closure can be cancelled', async () => {
     const closure = planned();
     api.apiFetch.mockResolvedValueOnce({ ...present(), closure })

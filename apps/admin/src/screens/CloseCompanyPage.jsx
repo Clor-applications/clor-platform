@@ -19,6 +19,7 @@ export default function CloseCompanyPage({ companyName = '' }) {
   const [busy, setBusy] = useState('');
   const [typed, setTyped] = useState('');
   const [reason, setReason] = useState('');
+  const [withheld, setWithheld] = useState([]);
   const [now, setNow] = useState(0);
 
   const load = useCallback(() => (
@@ -77,7 +78,9 @@ export default function CloseCompanyPage({ companyName = '' }) {
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      notify.success('Full export downloaded. Keep it somewhere safe.');
+      const omitted = Array.isArray(payload?.export?.withheld) ? payload.export.withheld : [];
+      setWithheld(omitted);
+      if (!omitted.length) notify.success('Full export downloaded. Keep it somewhere safe.');
       await load();
     } catch (error) {
       setActionError({ action: 'export', message: errorWords(error, 'download the export') });
@@ -175,6 +178,16 @@ export default function CloseCompanyPage({ companyName = '' }) {
                       {exportFresh ? <span className="ws-state" data-tone="ok">Ready to use</span> : null}
                       <span>{exportedAt ? `Last full export on ${inIndia(exportedAt)}` : 'No full export yet.'}</span>
                     </p>
+                    {withheld.length ? (
+                      <div className="ws-data-result ws-data-partial" role="status">
+                        <p>This file leaves out records and does not count as a full export.</p>
+                        <ul className="ws-data-exclusions">
+                          {withheld.map(({ domain, reason: why }) => (
+                            <li key={domain}><strong className="capitalize">{domain}</strong> · {why}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
                     {actionError?.action === 'export' ? <LoadError onRetry={exportAll}>{actionError.message}</LoadError> : null}
                   </section>
 

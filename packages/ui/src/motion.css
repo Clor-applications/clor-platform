@@ -2036,6 +2036,10 @@
   border-top: 1px solid rgb(var(--border));
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-data-closing-page .ws-data-result > div { min-width: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-data-closing-page .ws-data-partial {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-data-closing-page .ws-data-subhead {
   margin: 0 0 8px;
   font-size: 0.875rem;
