@@ -51,8 +51,10 @@ describe('operator console: tickets', () => {
     expect(within(row).getByText('Urgent')).toBeInTheDocument();
     expect(within(row).getByText('Nobody yet')).toBeInTheDocument();
     expect(screen.getByText('1 needs an answer')).toBeInTheDocument();
-    fireEvent.click(within(row).getByRole('button', { name: 'T-1001' }));
+    fireEvent.click(within(row).getByRole('button', { description: 'T-1001' }));
     expect(open).toHaveBeenCalledWith('t1');
+    fireEvent.click(screen.getByRole('tab', { name: 'Active' }));
+    expect(screen.getByText('Rao Textiles')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: /Mine/ }));
     await waitFor(() => expect(api.opsTickets).toHaveBeenLastCalledWith({ status: 'active', mine: '1', q: undefined }));
   });
@@ -115,8 +117,10 @@ describe('operator console: tickets', () => {
     expect(screen.queryByText('Old answer')).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'Solved' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('No solved tickets yet.')).toBeInTheDocument();
+    expect(await screen.findByText('No tickets match your search.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(await screen.findByText('No solved tickets yet.')).toBeInTheDocument();
   });
 
   it('shows who is asking: plan, apps, unpaid invoices and the account’s other open tickets', async () => {

@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ChevronRight } from '@ui/components/ui/lineIcons';
 import { confirmDialog } from '@ui/components/ui/notify';
 
 import { PageHead, Panel, ago } from '../../apps/admin/src/screens/wsKit';
@@ -28,11 +29,11 @@ const PRIORITY = { NORMAL: ['Normal', 'ws-pill'], HIGH: ['High', 'ws-pill--warn'
 const isOpen = (t) => t.status === 'OPEN' || t.status === 'WAITING';
 function RowStatus({ status }) {
   const [word, pill] = STATUS[status] || [status, ''];
-  return status === 'OPEN' || status === 'WAITING' ? <span className={`ws-pill ${pill}`}>{word}</span> : <span className="sr-only">{word}</span>;
+  return status === 'OPEN' || status === 'WAITING' ? <span className={`ws-pill ${pill}`}>{word}</span> : <span className="ws-item-sub">{word}</span>;
 }
 function RowPriority({ priority }) {
   const [word, pill] = PRIORITY[priority] || [priority, ''];
-  return priority === 'HIGH' || priority === 'URGENT' ? <span className={`ws-pill ${pill}`}>{word}</span> : <span className="sr-only">{word || 'Normal'}</span>;
+  return priority === 'HIGH' || priority === 'URGENT' ? <span className={`ws-pill ${pill}`}>{word}</span> : <span className="ws-item-sub">{word || 'Normal'}</span>;
 }
 const CATEGORY = { QUESTION: 'Question', PROBLEM: 'Problem', BILLING: 'Plan or billing', DATA: 'Data', OTHER: 'Other' };
 const appName = (a) => (a === 'workspace' ? 'Admin center' : APP_NAMES[a] || a);
@@ -41,31 +42,39 @@ const PAGE = 50;
 
 export function Tickets({ initialStatus = 'active', openTicket, me }) {
   const [status, setStatus] = useState(initialStatus);
-  const [d, setD] = useState(null);
+  const [response, setResponse] = useState(null);
   const [q, setQ] = useState('');
-  const [error, setError] = useState('');
   const [page, setPage] = useState(0);
-  /* Only the newest request may set the list: a slow answer for an older search or tab is dropped. */
-  const ask = useRef(0);
-  const load = useCallback(() => {
-    const n = ++ask.current;
-    const params = status === 'mine' ? { status: 'active', mine: '1' } : { status };
-    opsTickets({ ...params, q: q.trim() || undefined })
-      .then((r) => {
-        if (n !== ask.current) return;
-        setD(r);
-        setError('');
-        setPage(0);
-      })
-      .catch((e) => n === ask.current && setError(errorWords(e, 'load the tickets')));
-  }, [status, q]);
+  const [retry, setRetry] = useState(0);
+  const needle = q.trim();
+  const query = JSON.stringify([status, needle, retry]);
+  const pending = response?.query !== query;
+  const d = pending ? null : response.data;
+  const error = pending ? '' : response.error;
+
   useEffect(() => {
-    const t = setTimeout(load, q ? 250 : 0);
-    return () => clearTimeout(t);
-  }, [load, q]);
+    let live = true;
+    const params = status === 'mine' ? { status: 'active', mine: '1' } : { status };
+    const timer = setTimeout(() => {
+      opsTickets({ ...params, q: needle || undefined })
+        .then((data) => {
+          if (!live) return;
+          setResponse({ query, data });
+          setPage(0);
+        })
+        .catch((failure) => {
+          if (live) setResponse({ query, error: errorWords(failure, 'load the tickets') });
+        });
+    }, needle ? 250 : 0);
+
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [needle, status, query]);
 
   return (
-    <div className="ws">
+    <div className="ws ops-ticket-list">
       <div className="ws-inner">
         <PageHead
           crumbs={['Customers and sales']}
@@ -73,11 +82,11 @@ export function Tickets({ initialStatus = 'active', openTicket, me }) {
           description="Questions and problems customers sent from their Admin center. The one waiting longest is at the top."
           counts={d ? countLine([[d.counts.open, (k) => `${k} ${k === 1 ? 'needs' : 'need'} an answer`], [d.counts.waiting, 'waiting on customers']], 'No open tickets') : null}
         />
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="ops-ticket-toolbar">
           <Tabs
             label="Which tickets"
             value={status}
-            onChange={(k) => { setD(null); setStatus(k); }}
+            onChange={setStatus}
             tabs={[
               ['active', 'Active'],
               ['mine', `Mine${d?.counts?.mine ? ` (${d.counts.mine})` : ''}`],
@@ -85,44 +94,74 @@ export function Tickets({ initialStatus = 'active', openTicket, me }) {
               ['CLOSED', 'Closed'],
             ]}
           />
-          <input className="ui-input" style={{ maxWidth: 280 }} type="search" aria-label="Find a ticket" placeholder="T-1042 or words in the subject" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="ui-input" type="search" aria-label="Find a ticket" placeholder="Search by ticket number or subject" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <Err onRetry={load}>{error}</Err>
-        {!d && !error ? (
-          <Loading />
+        <Err onRetry={() => setRetry((attempt) => attempt + 1)}>{error}</Err>
+        {pending ? (
+          <Loading label="Loading tickets…" />
         ) : d && d.tickets.length === 0 ? (
           <div className="ws-empty">
-            <p>{status === 'active' ? 'No customer is waiting on CLOR.' : status === 'mine' ? 'You have no active tickets.' : status === 'SOLVED' ? 'No solved tickets yet.' : 'No closed tickets yet.'}</p>
+            {needle ? (
+              <>
+                <p>No tickets match your search.</p>
+                <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setQ('')}>Clear search</button>
+              </>
+            ) : (
+              <p>{status === 'active' ? 'No customer is waiting on CLOR.' : status === 'mine' ? 'You have no active tickets.' : status === 'SOLVED' ? 'No solved tickets yet.' : 'No closed tickets yet.'}</p>
+            )}
           </div>
         ) : d ? (
           <div className="ws-table-wrap">
-            <table className="ws-table">
+            <table className="ws-table ops-ticket-table" role="table">
               <caption className="sr-only">Tickets</caption>
-              <thead>
-                <tr>
-                  <th>Ticket</th>
-                  <th>Customer</th>
-                  <th>Status</th>
-                  <th>Priority</th>
-                  <th>Looked after by</th>
-                  <th className="num">Last change</th>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">Ticket</th>
+                  <th scope="col" role="columnheader">Customer</th>
+                  <th scope="col" role="columnheader">Status</th>
+                  <th scope="col" role="columnheader">Priority</th>
+                  <th scope="col" role="columnheader">Assigned to</th>
+                  <th scope="col" role="columnheader" className="num">Last change</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {exceptionsFirst(d.tickets, isOpen).slice(page * PAGE, (page + 1) * PAGE).map((t) => (
-                  <tr key={t.id} className="ws-row-link" onClick={() => openTicket(t.id)}>
-                    <td>
-                      <button type="button" className="ws-link" onClick={(e) => { e.stopPropagation(); openTicket(t.id); }}>
-                        <span className="ui-num">{t.code}</span>
-                      </button>{' '}
-                      <strong style={{ fontWeight: 600 }}>{t.subject}</strong>
-                      <div className="ws-item-sub">{[CATEGORY[t.category], t.app ? appName(t.app) : null].filter(Boolean).join(' · ')}</div>
+                  <tr key={t.id} role="row" className="ops-ticket-row" onClick={() => openTicket(t.id)}>
+                    <td role="cell" data-ticket-col="ticket">
+                      <button
+                        type="button" className="ws-link ops-ticket-open"
+                        aria-describedby={`ops-ticket-code-${t.id}`}
+                        onClick={(event) => { event.stopPropagation(); openTicket(t.id); }}
+                      >
+                        {t.subject}
+                        <ChevronRight size={16} aria-hidden="true" />
+                      </button>
+                      <div className="ws-item-sub">
+                        <span id={`ops-ticket-code-${t.id}`} className="ui-mono">{t.code}</span>
+                        {[CATEGORY[t.category], t.app ? appName(t.app) : null].filter(Boolean).map((label) => <React.Fragment key={label}> · {label}</React.Fragment>)}
+                      </div>
                     </td>
-                    <td>{t.account.name}<div className="ws-item-sub">{t.openedBy.name}</div></td>
-                    <td><RowStatus status={t.status} /></td>
-                    <td><RowPriority priority={t.priority} /></td>
-                    <td>{t.assignedTo ? (t.assignedTo.id === me?.user?.id ? 'You' : t.assignedTo.name) : <span className="ws-item-sub">Nobody yet</span>}</td>
-                    <td className="num">{ago(t.updatedAt)}</td>
+                    <td role="cell" data-ticket-col="customer">
+                      <span className="ops-ticket-field-name" aria-hidden="true">Customer</span>
+                      {t.account?.name || '—'}
+                      {t.openedBy?.name ? <div className="ws-item-sub">{t.openedBy.name}</div> : null}
+                    </td>
+                    <td role="cell" data-ticket-col="status">
+                      <span className="ops-ticket-field-name" aria-hidden="true">Status</span>
+                      <RowStatus status={t.status} />
+                    </td>
+                    <td role="cell" data-ticket-col="priority">
+                      <span className="ops-ticket-field-name" aria-hidden="true">Priority</span>
+                      <RowPriority priority={t.priority} />
+                    </td>
+                    <td role="cell" data-ticket-col="assignee">
+                      <span className="ops-ticket-field-name" aria-hidden="true">Assigned to</span>
+                      {t.assignedTo ? (t.assignedTo.id === me?.user?.id ? 'You' : t.assignedTo.name) : <span className="ws-item-sub">Nobody yet</span>}
+                    </td>
+                    <td role="cell" data-ticket-col="updated" className="num">
+                      <span className="ops-ticket-field-name" aria-hidden="true">Last change</span>
+                      {ago(t.updatedAt)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
