@@ -1853,3 +1853,129 @@
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-filters :is(.ui-input, .ui-chip),
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page :is(.ws-audit-event, .ws-btn, .ws-link, .ws-audit-more summary) { min-height: 48px; }
 }
+
+/* Admin center · Account settings */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-head > div:first-child {
+  flex: 1 1 auto;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-title:has(> .ws-title-ico) {
+  white-space: normal;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-account-general {
+  width: 100%;
+  max-width: 720px;
+  padding: 28px;
+  border: 1px solid rgb(var(--border));
+  border-radius: 12px;
+  background: rgb(var(--surface));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-account-general-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 24px 32px;
+  margin-block-start: 16px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page :is(.ws-account-name-form, .ws-account-owners) {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 8px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-account-name-form .ws-field {
+  gap: 8px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page :is(.ws-account-name-form label, .ws-account-owner-label) {
+  margin: 0;
+  color: rgb(var(--fg));
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.5;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-account-name-form .ui-input {
+  width: 100%;
+  min-width: 0;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-account-name-form .ui-input[readonly] {
+  background: rgb(var(--band));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page :is(.ws-field-help, .ws-account-owner-list) {
+  margin: 0;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page :is(.ws-field [role='alert'], .ws-account-name-actions [role='status']):empty {
+  position: absolute;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-account-name-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-block-start: 4px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-account-owner-list {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-account-owner-list .ws-who-cell {
+  min-height: 36px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-account-overview:not([open]) {
+  max-width: 720px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-account-overview > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding-inline: 8px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-account-overview > summary::-webkit-details-marker { display: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-account-overview > summary:hover {
+  background: rgb(var(--band));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page :is(.ws-account-overview > summary, .ws-table-wrap):focus-visible {
+  outline: 2px solid rgb(var(--act));
+  outline-offset: 2px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-account-overview[open] > summary svg {
+  transform: rotate(180deg);
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-settings {
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: 16px 28px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-settings > aside {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  align-items: start;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-stats {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-stat :is(.ws-stat-value, .ws-stat-note) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-stat-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-acct-co :is(th, td):first-child {
+  min-width: 12rem;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page .ws-account-general { padding: 16px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-account-settings-page :is(.ws-btn, .ws-account-name-form .ui-input) { min-height: 48px; }
+}
+@media (max-width: 480px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-account-settings-page .ws-title:has(> .ws-title-ico) { font-size: 2rem !important; line-height: 1.125 !important; }
+}

@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 
+import { ChevronDown } from 'lucide-react';
 import { emoji } from '@ui/components/ui/emoji';
-import { notify } from '@ui/components/ui/notify';
-import { memberDirectory, renameAccount } from '@platform/admin/account';
+import { getAccountMe, memberDirectory, renameAccount } from '@platform/admin/account';
 import { formatMoney } from '@ui/utils/money';
 import { formatDateIn, localDateIso } from '@ui/utils/dates';
 import NotConnected from '@ui/components/ui/NotConnected';
@@ -14,24 +14,12 @@ import './workspace.css';
 import './ws-plan.css';
 import { planWord } from './planWords';
 import { errorWords } from '@ui/utils/errorWords';
-import { Button } from '@ui/components/ui/Primitives';
+import { Button, FieldError } from '@ui/components/ui/Primitives';
 
 /* The colour icons the empty lists show. */
 const SYNC_ICON = emoji('link');
 const COMPANY_ICON = emoji('classical-building');
 const PEOPLE_ICON = emoji('busts-in-silhouette');
-
-/**
- * Workspace → Settings → Workspace settings (redesign W-R8, R&D hand-off
- * WS-14): the account, above any one company — its name, its companies and
- * people, the plan, and the way to its data and to closing a company.
- *
- * Everything else in this product is scoped to a company — right for doing the
- * work, wrong for running the business that does it. This page answers "how
- * many companies do we have, who has access, and how close are we to the
- * plan's limits" without opening each company in turn. Every figure is the
- * server's (/account/overview); nothing here is a placeholder.
- */
 
 /**
  * How much of a limit is used, as words and a bar. The words carry the
@@ -67,71 +55,102 @@ const LimitMeter = ({ label, used, limit }) => {
   );
 };
 
-/**
- * W-7.3: rename the account (it starts as the name of whoever signed up).
- * The server lets owners and administrators do it, and records it in the
- * account's activity; anyone else is told so. The field is the General
- * section's; the page's one primary action, Save changes, submits it.
- */
-function AccountName({ name, owners = null, onRenamed, onDirty, saving = false, onSaving = () => {} }) {
+function AccountName({ name, canRename, onRenamed }) {
   const [value, setValue] = useState(name);
   const [error, setError] = useState('');
+  const [invalid, setInvalid] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const nextName = value.trim();
+
+  async function save(event) {
+    event.preventDefault();
+    if (!canRename || nextName === name || saving) return;
+    if (nextName.length < 2 || nextName.length > 120) {
+      setInvalid(true);
+      setError(nextName.length < 2
+        ? 'Enter at least 2 characters for the account name.'
+        : 'Use 120 characters or fewer for the account name.');
+      event.currentTarget.elements.namedItem('accountName').focus();
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const result = await renameAccount(nextName);
+      const confirmed = result?.account?.name || nextName;
+      setValue(confirmed);
+      onRenamed(confirmed);
+      setSaved(true);
+    } catch (err) {
+      setError(errorWords(err, 'rename the account'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <form
-      id="ws-settings-form"
-      className="ws-form-grid"
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (value.trim() === name || saving) return;
-        onSaving(true);
-        try {
-          const r = await renameAccount(value.trim());
-          const next = r?.account?.name || value.trim();
-          onRenamed(next);
-          onDirty(false);
-          setError('');
-          notify.success(`The account is now called ${next}.`);
-        } catch (err) {
-          setError(errorWords(err, 'rename the account'));
-        } finally {
-          onSaving(false);
-        }
-      }}
-    >
-      <label className="ws-field">
-        <span>Account name</span>
+    <form id="ws-settings-form" className="ws-account-name-form" onSubmit={save} noValidate>
+      <div className="ws-field">
+        <label htmlFor="ws-account-name">Account name</label>
         <input
+          id="ws-account-name"
+          name="accountName"
           className="ui-input"
           value={value}
-          readOnly={saving}
-          onChange={(e) => {
-            setValue(e.target.value);
-            onDirty(e.target.value.trim() !== name);
+          readOnly={!canRename || saving}
+          onChange={(event) => {
+            setValue(event.target.value);
+            setError('');
+            setInvalid(false);
+            setSaved(false);
           }}
-          minLength={2}
           maxLength={120}
           required
-          aria-describedby="ws-name-help"
+          aria-invalid={invalid || undefined}
+          aria-describedby={error ? 'ws-name-help ws-account-name-error' : 'ws-name-help'}
         />
-        <span id="ws-name-help" className="ws-field-help">The account’s name on invoices, invitations and the company switcher.</span>
-      </label>
-      {/* WS-14's Owner: the account stores owners as member roles, so this names them and Members changes them. */}
-      {owners ? (
-        <div className="ws-field">
-          <span id="ws-owner-label">Owner</span>
-          <p className="ws-field-value ws-owner-value" aria-labelledby="ws-owner-label">
-            {owners.length ? owners.map((o) => (
-              <span key={o} className="ws-who-cell"><Avatar name={o} />{o}</span>
-            )) : 'No owner on record'}
-          </p>
-          <span className="ws-field-help">
-            Change who owns the workspace in{' '}
-            <button type="button" className="ws-link" onClick={() => requestOpenScreen('members')}>Members</button>.
-          </span>
+        <p id="ws-name-help" className="ws-field-help">
+          {canRename
+            ? 'The account’s name on invoices, invitations and the company switcher.'
+            : 'Only the account owner and administrators can edit the name.'}
+        </p>
+        <div role="alert"><FieldError id="ws-account-name-error" error={error} /></div>
+      </div>
+      {canRename ? (
+        <div className="ws-account-name-actions">
+          <Button plain className="ws-btn ws-btn--primary" loading={saving} disabled={nextName === name} type="submit">
+            Save changes
+          </Button>
+          <p role="status" className="ws-field-help">{saved ? 'Account name updated.' : ''}</p>
         </div>
       ) : null}
-      {error ? <p role="alert" className="text-sm" style={{ gridColumn: '1 / -1', color: 'rgb(var(--neg))' }}>{error}</p> : null}
     </form>
+  );
+}
+
+function AccountOwners({ owners }) {
+  return (
+    <div className="ws-account-owners" role="group" aria-labelledby="ws-account-owner-label">
+      <span id="ws-account-owner-label" className="ws-account-owner-label">{owners?.length > 1 ? 'Account owners' : 'Account owner'}</span>
+      {owners == null ? (
+        <p className="ws-field-help" role="status">Loading account owners…</p>
+      ) : owners === false ? (
+        <p className="ws-field-help">Could not load account owners.</p>
+      ) : owners.length ? (
+        <ul className="ws-account-owner-list">
+          {owners.map(({ id, name }) => (
+            <li key={id} className="ws-who-cell"><Avatar name={name} /><span>{name}</span></li>
+          ))}
+        </ul>
+      ) : <p className="ws-field-help">No owner on record.</p>}
+      {owners != null ? (
+        <p className="ws-field-help">
+          Manage account ownership in{' '}
+          <button type="button" className="ws-link" onClick={() => requestOpenScreen('members')}>Members</button>.
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -228,31 +247,36 @@ export default function AccountOverview({ currentCompany, onOpenCompany = null }
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState('');
   const [loading, setLoading] = useState(true);
-  const [dirty, setDirty] = useState(false);
-  /* The rename is out: Save changes waits and says so, so it is not sent twice. */
-  const [saving, setSaving] = useState(false);
+  const [canRename, setCanRename] = useState(false);
   const [owners, setOwners] = useState(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    getAccountOverview()
-      .then((res) => {
-        if (!cancelled) setData(res);
+    Promise.all([getAccountOverview(), getAccountMe()])
+      .then(([overview, me]) => {
+        if (cancelled) return;
+        const admin = me?.role === 'OWNER' || me?.role === 'ADMIN';
+        setCanRename(admin);
+        setData(overview);
+        if (admin) {
+          memberDirectory()
+            .then((directory) => {
+              if (cancelled) return;
+              const rows = directory?.members;
+              setOwners(Array.isArray(rows) ? rows
+                .filter((member) => member.accountRole === 'OWNER' && member.status !== 'SUSPENDED')
+                .map((member) => ({ id: member.userId, name: member.name || member.email || 'Unnamed owner' })) : false);
+            })
+            .catch(() => { if (!cancelled) setOwners(false); });
+        }
       })
-      .catch((e) => {
-        if (!cancelled) setFailed(errorWords(e, 'load Account settings'));
+      .catch((error) => {
+        if (!cancelled) setFailed(errorWords(error, 'load Account settings'));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
-    /* Who owns the account (owners and administrators may read the directory; anyone else simply does not see the line). */
-    Promise.resolve()
-      .then(memberDirectory)
-      .then((d) => {
-        if (!cancelled && Array.isArray(d?.members)) setOwners(d.members.filter((m) => m.accountRole === 'OWNER' && m.status !== 'SUSPENDED').map((m) => m.name || m.email));
-      })
-      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -282,7 +306,7 @@ export default function AccountOverview({ currentCompany, onOpenCompany = null }
   const since = data?.account?.since ? new Date(data.account.since).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
 
   return (
-    <div className="ws">
+    <div className="ws ws-account-settings-page">
       <div className="ws-inner">
         <PageHead
           crumbs={['Settings', 'Account settings']} scope="account"
@@ -297,205 +321,202 @@ export default function AccountOverview({ currentCompany, onOpenCompany = null }
               </>
             ) : null
           }
-          actions={
-            data ? (
-              <Button plain className="ws-btn ws-btn--primary" loading={saving} disabled={!dirty} type="submit" form="ws-settings-form">
-                Save changes
-              </Button>
-            ) : null
-          }
         />
 
         {loading ? <Loading shape="card" rows={3} label="Loading Account settings…" /> : null}
         {failed ? <LoadError onRetry={() => { setFailed(''); setLoading(true); setAttempt((n) => n + 1); }}>{failed}</LoadError> : null}
 
         {data ? (
-          <div className="ws-settings">
-            <div>
-              <section className="ws-section" aria-labelledby="ws-general">
-                <h2 id="ws-general" className="ws-h2">General</h2>
+          <>
+            <section className="ws-account-general" aria-labelledby="ws-general">
+              <h2 id="ws-general" className="ws-h2">General</h2>
+              <div className="ws-account-general-grid">
                 <AccountName
-                  key={name}
                   name={name}
-                  owners={owners}
-                  onDirty={setDirty}
-                  saving={saving}
-                  onSaving={setSaving}
-                  onRenamed={(n) => setData((d) => (d ? { ...d, account: { ...d.account, name: n } } : d))}
+                  canRename={canRename}
+                  onRenamed={(next) => setData((previous) => ({ ...previous, account: { ...previous.account, name: next } }))}
                 />
-              </section>
-
-              <div className="ws-stats">
-                <Stat icon={ICON.people} label="People" value={active} note="Active sign-ins" />
-                <Stat icon={ICON.plan} label="Billed across all companies" value={money(totals.billed)} note={totals.invoices === 1 ? '1 invoice' : `${totals.invoices} invoices`} />
-                <Stat icon={ICON.warning} label="Outstanding" value={money(totals.outstanding)} note="Still owed by customers" />
+                {canRename ? <AccountOwners owners={owners} /> : null}
               </div>
+            </section>
 
-              <section className="ws-section" aria-labelledby="ws-companies">
-                <div className="ws-section-head">
-                  <h2 id="ws-companies" className="ws-h2">Companies</h2>
-                  <span className="ws-head-meta">{companies.length}</span>
-                </div>
-                {companies.length === 0 ? (
-                  <Empty icon={COMPANY_ICON} compact action={{ label: 'Add company', onClick: () => requestOpenScreen('companies') }}>Every business in this account will be listed here.</Empty>
-                ) : (
-                  <div className="ws-table-wrap">
-                    <table className="ws-table ws-acct-co">
-                      <caption className="sr-only">Companies in this account</caption>
-                      <thead>
-                        <tr>
-                          <th>Company</th>
-                          <th>State</th>
-                          <th>GSTIN</th>
-                          <th className="num">People</th>
-                          <th className="num">Invoices</th>
-                          <th className="num">Billed</th>
-                          <th className="num">Due</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {companies.map((c) => (
-                          <tr key={c.orgId}>
-                            <td>
-                              {onOpenCompany ? (
-                                <button type="button" onClick={() => onOpenCompany(c)} className="ws-name-link">
-                                  {c.name}
-                                </button>
-                              ) : (
-                                <span className="ws-cell-main">{c.name}</span>
-                              )}
-                              {c.slug ? <span className="ws-cell-sub">{c.slug}.clor.in</span> : null}
-                            </td>
-                            <td>{c.state || '—'}</td>
-                            <td style={{ fontVariantNumeric: 'tabular-nums' }}>{c.gstin || '—'}</td>
-                            <td className="num">{c.people}</td>
-                            <td className="num">{c.invoices}</td>
-                            <td className="num">{money(c.billed)}</td>
-                            <td className="num">{money(c.outstanding)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+            <details className="ws-account-overview">
+              <summary><span>Account overview</span><ChevronDown size={18} aria-hidden="true" /></summary>
+              <div className="ws-settings">
+                <div>
+                  <div className="ws-stats">
+                    <Stat icon={ICON.people} label="People" value={active} note="Active sign-ins" />
+                    <Stat icon={ICON.plan} label="Billed across all companies" value={money(totals.billed)} note={totals.invoices === 1 ? '1 invoice' : `${totals.invoices} invoices`} />
+                    <Stat icon={ICON.warning} label="Outstanding" value={money(totals.outstanding)} note="Still owed by customers" />
                   </div>
-                )}
-                {/*
-                  The address each company would answer on (shown under its name above).
-                  The handle is real — stored on the company and unique — so these are
-                  the addresses that will exist. What does not exist yet is the routing
-                  that makes them resolve, and saying so is cheaper than somebody
-                  sending one to a client.
-                */}
-                {companies.some((c) => c.slug) ? (
-                  <NotConnected what="company subdomains">
-                    The addresses under each company are reserved but do not open yet.
-                  </NotConnected>
-                ) : null}
-              </section>
 
-              <section className="ws-section" aria-labelledby="ws-people">
-                <div className="ws-section-head">
-                  <h2 id="ws-people" className="ws-h2">People</h2>
-                  <span className="ws-head-meta">{users.length}</span>
-                </div>
-                {users.length === 0 ? (
-                  <Empty icon={PEOPLE_ICON} compact>Nobody else yet.</Empty>
-                ) : (
-                  <ul className="ws-list ws-flat-list">
-                    {users.map((u) => (
-                      <li key={u.id}>
-                        <div className="ws-item">
-                          <Avatar name={u.name || u.email} />
-                          <span className="ws-item-text">
-                            <span className="ws-item-title">{u.name || u.email}</span>
-                            <span className="ws-item-sub truncate">{u.email}</span>
-                          </span>
-                          <span className="ws-item-end">
-                            {!u.active ? (
-                              <span className="ws-state" data-tone="off">Inactive</span>
-                            ) : u.lastLoginAt ? (
-                              `Last signed in ${formatDateIn(localDateIso(u.lastLoginAt))}`
-                            ) : (
-                              <span className="ws-state" data-tone="warn">Never signed in</span>
-                            )}
-                          </span>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-
-              <section className="ws-section" aria-labelledby="ws-danger-zone">
-                <h2 id="ws-danger-zone" className="ws-h2">Danger zone</h2>
-                <div className="ws-danger">
-                  <div className="ws-danger-row" style={{ borderTop: 0, paddingTop: 0 }}>
-                    <div>
-                      <strong>Close {currentCompany?.name || 'this company'}</strong>
-                      <span>Stops its apps. Every record is deleted after a notice period; export first.</span>
+                  <section className="ws-section" aria-labelledby="ws-companies">
+                    <div className="ws-section-head">
+                      <h2 id="ws-companies" className="ws-h2">Companies</h2>
+                      <span className="ws-head-meta">{companies.length}</span>
                     </div>
-                    <button type="button" className="ws-btn ws-btn--danger-quiet" onClick={() => requestOpenScreen('close')}>
-                      Close company
-                    </button>
-                  </div>
+                    {companies.length === 0 ? (
+                      <Empty icon={COMPANY_ICON} compact action={{ label: 'Add company', onClick: () => requestOpenScreen('companies') }}>Every business in this account will be listed here.</Empty>
+                    ) : (
+                      <div className="ws-table-wrap" role="region" aria-label="Company details" tabIndex={0}>
+                        <table className="ws-table ws-acct-co">
+                          <caption className="sr-only">Companies in this account</caption>
+                          <thead>
+                            <tr>
+                              <th>Company</th>
+                              <th>State</th>
+                              <th>GSTIN</th>
+                              <th className="num">People</th>
+                              <th className="num">Invoices</th>
+                              <th className="num">Billed</th>
+                              <th className="num">Due</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {companies.map((c) => (
+                              <tr key={c.orgId}>
+                                <td>
+                                  {onOpenCompany ? (
+                                    <button type="button" onClick={() => onOpenCompany(c)} className="ws-name-link">
+                                      {c.name}
+                                    </button>
+                                  ) : (
+                                    <span className="ws-cell-main">{c.name}</span>
+                                  )}
+                                  {c.slug ? <span className="ws-cell-sub">{c.slug}.clor.in</span> : null}
+                                </td>
+                                <td>{c.state || '—'}</td>
+                                <td style={{ fontVariantNumeric: 'tabular-nums' }}>{c.gstin || '—'}</td>
+                                <td className="num">{c.people}</td>
+                                <td className="num">{c.invoices}</td>
+                                <td className="num">{money(c.billed)}</td>
+                                <td className="num">{money(c.outstanding)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    {/*
+                      The address each company would answer on (shown under its name above).
+                      The handle is real — stored on the company and unique — so these are
+                      the addresses that will exist. What does not exist yet is the routing
+                      that makes them resolve, and saying so is cheaper than somebody
+                      sending one to a client.
+                    */}
+                    {companies.some((c) => c.slug) ? (
+                      <NotConnected what="company subdomains">
+                        The addresses under each company are reserved but do not open yet.
+                      </NotConnected>
+                    ) : null}
+                  </section>
+
+                  <section className="ws-section" aria-labelledby="ws-people">
+                    <div className="ws-section-head">
+                      <h2 id="ws-people" className="ws-h2">People</h2>
+                      <span className="ws-head-meta">{users.length}</span>
+                    </div>
+                    {users.length === 0 ? (
+                      <Empty icon={PEOPLE_ICON} compact>Nobody else yet.</Empty>
+                    ) : (
+                      <ul className="ws-list ws-flat-list">
+                        {users.map((u) => (
+                          <li key={u.id}>
+                            <div className="ws-item">
+                              <Avatar name={u.name || u.email} />
+                              <span className="ws-item-text">
+                                <span className="ws-item-title">{u.name || u.email}</span>
+                                <span className="ws-item-sub truncate">{u.email}</span>
+                              </span>
+                              <span className="ws-item-end">
+                                {!u.active ? (
+                                  <span className="ws-state" data-tone="off">Inactive</span>
+                                ) : u.lastLoginAt ? (
+                                  `Last signed in ${formatDateIn(localDateIso(u.lastLoginAt))}`
+                                ) : (
+                                  <span className="ws-state" data-tone="warn">Never signed in</span>
+                                )}
+                              </span>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+
+                  <section className="ws-section" aria-labelledby="ws-danger-zone">
+                    <h2 id="ws-danger-zone" className="ws-h2">Danger zone</h2>
+                    <div className="ws-danger">
+                      <div className="ws-danger-row" style={{ borderTop: 0, paddingTop: 0 }}>
+                        <div>
+                          <strong>Close {currentCompany?.name || 'this company'}</strong>
+                          <span>Stops its apps. Every record is deleted after a notice period; export first.</span>
+                        </div>
+                        <button type="button" className="ws-btn ws-btn--danger-quiet" onClick={() => requestOpenScreen('close')}>
+                          Close company
+                        </button>
+                      </div>
+                    </div>
+                  </section>
                 </div>
-              </section>
-            </div>
 
-            <aside>
-              <Panel title="Plan">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="ws-stat-value">{plan?.name || 'Plan not loaded'}</span>
-                  {plan?.inGoodStanding ? (
-                    <span className="ws-pill ws-pill--ok">Active</span>
-                  ) : (
-                    <span className="ws-pill ws-pill--neutral">{plan ? planWord(plan.status) : 'Not loaded yet'}</span>
-                  )}
-                </div>
-                <LimitMeter label="Companies" used={companies.length} limit={limits.maxCompanies ?? null} />
-                <LimitMeter label="Users" used={active} limit={limits.maxUsers ?? null} />
-                <RunRate rate={runRate} />
-              </Panel>
+                <aside>
+                  <Panel title="Plan">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="ws-stat-value">{plan?.name || 'Plan not loaded'}</span>
+                      {plan?.inGoodStanding ? (
+                        <span className="ws-pill ws-pill--ok">Active</span>
+                      ) : (
+                        <span className="ws-pill ws-pill--neutral">{plan ? planWord(plan.status) : 'Not loaded yet'}</span>
+                      )}
+                    </div>
+                    <LimitMeter label="Companies" used={companies.length} limit={limits.maxCompanies ?? null} />
+                    <LimitMeter label="Users" used={active} limit={limits.maxUsers ?? null} />
+                    <RunRate rate={runRate} />
+                  </Panel>
 
-              <section className="ws-section" aria-labelledby="ws-data">
-                <h2 id="ws-data" className="ws-h2">Data</h2>
-                <dl className="ws-kv">
-                  <div>
-                    <dt>Export everything</dt>
-                    <dd>
-                      <button type="button" className="ws-link" onClick={() => requestOpenScreen('export')}>Export</button>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Where it is kept, for how long</dt>
-                    <dd>
-                      <button type="button" className="ws-link" onClick={() => requestOpenScreen('export')}>Data</button>
-                    </dd>
-                  </div>
-                </dl>
-              </section>
+                  <section className="ws-section" aria-labelledby="ws-data">
+                    <h2 id="ws-data" className="ws-h2">Data</h2>
+                    <dl className="ws-kv">
+                      <div>
+                        <dt>Export everything</dt>
+                        <dd>
+                          <button type="button" className="ws-link" onClick={() => requestOpenScreen('export')}>Export</button>
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Where it is kept, for how long</dt>
+                        <dd>
+                          <button type="button" className="ws-link" onClick={() => requestOpenScreen('export')}>Data</button>
+                        </dd>
+                      </div>
+                    </dl>
+                  </section>
 
-              {entities ? (
-                <section className="ws-section" aria-labelledby="ws-made-of">
-                  <h2 id="ws-made-of" className="ws-h2">What the account is made of</h2>
-                  <dl className="ws-kv">
-                    <div><dt>Branches</dt><dd className="num">{entities.branches}</dd></div>
-                    <div><dt>GST registrations</dt><dd className="num">{entities.taxProfiles}</dd></div>
-                    <div><dt>Cost centres</dt><dd className="num">{entities.costCentres}</dd></div>
-                  </dl>
-                  {entities.companiesWithoutGstin > 0 ? (
-                    <p className="ws-card-blurb">
-                      {entities.companiesWithoutGstin === 1
-                        ? 'One company has no GSTIN on record.'
-                        : `${entities.companiesWithoutGstin} companies have no GSTIN on record.`}
-                    </p>
+                  {entities ? (
+                    <section className="ws-section" aria-labelledby="ws-made-of">
+                      <h2 id="ws-made-of" className="ws-h2">What the account is made of</h2>
+                      <dl className="ws-kv">
+                        <div><dt>Branches</dt><dd className="num">{entities.branches}</dd></div>
+                        <div><dt>GST registrations</dt><dd className="num">{entities.taxProfiles}</dd></div>
+                        <div><dt>Cost centres</dt><dd className="num">{entities.costCentres}</dd></div>
+                      </dl>
+                      {entities.companiesWithoutGstin > 0 ? (
+                        <p className="ws-card-blurb">
+                          {entities.companiesWithoutGstin === 1
+                            ? 'One company has no GSTIN on record.'
+                            : `${entities.companiesWithoutGstin} companies have no GSTIN on record.`}
+                        </p>
+                      ) : null}
+                    </section>
                   ) : null}
-                </section>
-              ) : null}
 
-              <DataHealth health={health} />
-              <Security security={security} />
-            </aside>
-          </div>
+                  <DataHealth health={health} />
+                  <Security security={security} />
+                </aside>
+              </div>
+            </details>
+          </>
         ) : null}
       </div>
     </div>

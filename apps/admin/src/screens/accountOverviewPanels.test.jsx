@@ -1,10 +1,15 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const http = vi.hoisted(() => ({ apiFetch: vi.fn() }));
+const account = vi.hoisted(() => ({
+  getAccountMe: vi.fn(),
+  memberDirectory: vi.fn(),
+  renameAccount: vi.fn(),
+}));
 vi.mock('@platform/http', () => ({ apiFetch: (...a) => http.apiFetch(...a) }));
 vi.mock('@platform/context', () => ({ orgId: () => 'org1', requestOpenScreen: vi.fn() }));
-vi.mock('@platform/admin/account', () => ({ renameAccount: vi.fn(), memberDirectory: vi.fn(() => Promise.resolve({ members: [{ name: 'Asha Rao', accountRole: 'OWNER', status: 'ACTIVE' }, { name: 'B', accountRole: 'MEMBER', status: 'ACTIVE' }] })) }));
+vi.mock('@platform/admin/account', () => account);
 
 import AccountOverview from './AccountOverview';
 
@@ -32,9 +37,62 @@ const show = (extra) => {
   render(<AccountOverview currentCompany={{ name: 'Anand Traders', profile: {} }} />);
 };
 
-beforeEach(() => http.apiFetch.mockReset());
+beforeEach(() => {
+  http.apiFetch.mockReset();
+  account.getAccountMe.mockReset().mockResolvedValue({ role: 'OWNER' });
+  account.renameAccount.mockReset();
+  account.memberDirectory.mockReset().mockResolvedValue({
+    members: [
+      { userId: 'owner', name: 'Asha Rao', accountRole: 'OWNER', status: 'ACTIVE' },
+      { userId: 'member', name: 'B', accountRole: 'MEMBER', status: 'ACTIVE' },
+    ],
+  });
+});
 
-describe('Workspace Overview panels', () => {
+describe('Account settings', () => {
+  it('keeps the account overview closed by default', async () => {
+    show({});
+    await screen.findByLabelText('Account name');
+    expect(screen.getByText('Account overview').closest('details')).not.toHaveAttribute('open');
+  });
+
+  it('shows billing administrators a read-only name without reading owners', async () => {
+    account.getAccountMe.mockResolvedValueOnce({ role: 'BILLING_ADMIN' });
+    show({});
+    expect(await screen.findByLabelText('Account name')).toHaveAttribute('readonly');
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(account.memberDirectory).not.toHaveBeenCalled();
+  });
+
+  it('validates the trimmed name and retains an edit when saving fails', async () => {
+    account.renameAccount.mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ account: { name: 'New name' } });
+    show({});
+    const field = await screen.findByLabelText('Account name');
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    expect(save).toBeDisabled();
+
+    fireEvent.change(field, { target: { value: '  A  ' } });
+    fireEvent.click(save);
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('Enter at least 2 characters for the account name.')).toBeInTheDocument();
+    expect(account.renameAccount).not.toHaveBeenCalled();
+
+    fireEvent.change(field, { target: { value: '  New name  ' } });
+    fireEvent.click(save);
+    expect(await screen.findByText('Could not rename the account. Try again.')).toBeInTheDocument();
+    expect(field).toHaveValue('  New name  ');
+
+    fireEvent.click(save);
+    expect(await screen.findByText('Account name updated.')).toBeInTheDocument();
+    expect(account.renameAccount).toHaveBeenCalledTimes(2);
+    expect(account.renameAccount).toHaveBeenLastCalledWith('New name');
+    expect(field).toHaveValue('New name');
+    expect(save).toBeDisabled();
+  });
+});
+
+describe('Account overview panels', () => {
   it('counts what the account is made of, and says when a company has no GSTIN', async () => {
     show({ entities: { companies: 2, branches: 5, taxProfiles: 3, costCentres: 7, companiesWithoutGstin: 1 } });
     expect(await screen.findByText('What the account is made of')).toBeInTheDocument();
@@ -47,7 +105,7 @@ describe('Workspace Overview panels', () => {
   it('names the account owner from the member directory (WS-14)', async () => {
     show({});
     expect(await screen.findByText('Asha Rao')).toBeInTheDocument();
-    expect(screen.getByText('Owner')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Account owner' })).toBeInTheDocument();
   });
 
   it('never shows a run rate that looks like an answer when a line has no price', async () => {

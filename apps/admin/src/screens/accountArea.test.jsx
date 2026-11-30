@@ -11,6 +11,7 @@ vi.mock('@platform/context', () => ({ orgId: () => 'o1', requestOpenApp: vi.fn()
 vi.mock('@platform/http', async (original) => ({
   ...(await original()),
   apiFetch: async (path) => {
+    if (path === '/account/me') return { role: 'BILLING_ADMIN' };
     if (path === '/billing/invoices') return { invoices: [] };
     throw new Error('not mocked');
   },

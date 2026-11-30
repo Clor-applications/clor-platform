@@ -14,6 +14,8 @@ vi.mock('@platform/admin/admin', () => ({
   })),
 }));
 
+vi.mock('@platform/admin/account', () => ({ getAccountMe: async () => ({ role: 'BILLING_ADMIN' }) }));
+
 import AccountOverview from './AccountOverview';
 import { formatDateIn, localDateIso } from '@ui/utils/dates';
 
