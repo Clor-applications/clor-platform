@@ -240,7 +240,7 @@ grounds, cards, text and links stay neutral, and tags keep their five tones.
 | Ops | teal `#1F6F78` | `#165860` | `#E6F2F3` | 5.8:1 |
 | Console, clor.in, sign-in pages | ink `#111111` | `#333333` | `#EFEEEA` | 18.9:1 |
 
-Admin center uses an ivory `#FAF9F4` workspace, `#E4E6D9` dividers, a pale sage first rail and a lighter top bar. The 80 px first rail labels sit below their icons. The second rail and cards are white. Deep green also marks action links. The darkest swatch `#10251F` is light-theme ink, and muted text `#4F6156` reaches 6.3:1 on the workspace.
+Admin center uses a white workspace, `#E4E6D9` dividers and ivory `#FAF9F4` for table heading bands. Its top bar is `#F2F7F3` and the second sidebar is `#F7FAF7`. The 80 px first rail is a deeper sage `#E1EAE1` with labels below the icons. Deep green also marks action links. The darkest swatch `#10251F` is light-theme ink, and muted text `#4F6156` reaches 6.6:1 on white.
 
 Admin center uses green `#228B45` for Owner and healthy status, amber `#D98A10` for waiting, red `#D93F4B` for errors, and blue `#1684B8` for information and audit accents. Status copy uses a darker ink on pale fills for contrast. Muted gold `#C5B68B` is the setup progress track.
 

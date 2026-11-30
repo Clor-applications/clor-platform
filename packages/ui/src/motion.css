@@ -158,11 +158,11 @@
   --link: var(--act);
   --link-hover: var(--act-hover);
   --ring: var(--act);
-  --app-bg: 250 249 244;       /* #FAF9F4 */
-  --app-deep: 231 239 231;     /* #E7EFE7 */
+  --app-bg: var(--surface);
+  --app-deep: 225 234 225;     /* #E1EAE1 */
   --app-deepest: var(--border);
-  --band: 240 243 235;
-  --hover: var(--band);
+  --band: 250 249 244;         /* #FAF9F4 */
+  --hover: 239 244 238;
   --fg: 16 37 31;              /* #10251F */
   --fg-heading: var(--fg);
   --fg-muted: 59 81 72;
@@ -271,13 +271,16 @@
   background: rgb(var(--surface));
 }
 
-/* The first Admin Centre rail and top bar use different strengths of the same tint. */
+/* Admin Centre navigation uses three strengths of sage around the white workspace. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar {
-  background: color-mix(in srgb, rgb(var(--app-deep)) 70%, rgb(var(--surface))) !important;
+  background-color: rgb(242 247 243) !important;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail {
   background: rgb(var(--app-deep)) !important;
   border-inline-end-color: rgb(var(--app-deepest)) !important;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-panel {
+  background-color: rgb(247 250 247);
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail .ui-split-mod:hover {
   background: color-mix(in srgb, rgb(var(--act)) 6%, rgb(var(--app-deep)));
@@ -287,6 +290,7 @@
 }
 
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] main.ui-content {
+  max-width: none;
   margin-inline: 0;
   background-color: rgb(var(--app-bg));
 }
