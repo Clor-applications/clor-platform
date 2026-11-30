@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 /*
  * Batch 5, U7: Workspace → Credentials shows each credential's state in
@@ -110,9 +110,39 @@ describe('what may be done', () => {
     api.listCredentials.mockResolvedValue({ credentials: [row({ status: 'SUSPENDED', effective: 'SUSPENDED' })], links: null, mayCreateApiKey: true });
     api.resumeCredential.mockImplementation(() => new Promise(() => {}));
     render(<Credentials />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume Tally bridge' }));
+    fireEvent.keyDown(await screen.findByRole('button', { name: 'Actions for Tally bridge' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Resume' }));
     expect(await screen.findByRole('button', { name: 'Resuming… Tally bridge' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Revoke Tally bridge' })).toBeDisabled();
+    expect(screen.queryByRole('menuitem', { name: 'Revoke' })).toBeNull();
+  });
+
+  it('clears a review filter that matched no credentials', async () => {
+    api.listCredentials.mockResolvedValue({ credentials: [row()], links: null, mayCreateApiKey: true });
+    render(<Credentials />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Needs review only' }));
+    expect(screen.getByText('Nothing matches these filters.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('Tally bridge')).toBeInTheDocument();
+  });
+
+  it('keeps the current filter result when an older read returns last', async () => {
+    let finishOlderRead;
+    const current = { credentials: [row()], links: null, mayCreateApiKey: true };
+    api.listCredentials
+      .mockResolvedValueOnce(current)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishOlderRead = resolve; }))
+      .mockResolvedValueOnce(current);
+    render(<Credentials />);
+    const revoked = await screen.findByRole('button', { name: 'Show revoked' });
+    fireEvent.click(revoked);
+    fireEvent.click(revoked);
+    expect(api.listCredentials.mock.lastCall[0]).toEqual({ revoked: false });
+    await act(async () => finishOlderRead({
+      ...current,
+      credentials: [row({ label: 'Former key', status: 'REVOKED', effective: 'REVOKED' })],
+    }));
+    expect(screen.getByText('Tally bridge')).toBeInTheDocument();
+    expect(screen.queryByText('Former key')).toBeNull();
   });
 });
 
