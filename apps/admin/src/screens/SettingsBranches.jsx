@@ -11,7 +11,7 @@ import { PermissionButton } from '@ui/permissions/ActionGuard';
 import { listBranches, createBranch, updateBranch, deleteBranch } from '@platform/admin/admin';
 import { hasApp, platformContext } from '@platform/context';
 import { exceptionsFirst } from '@ui/components/ui/ExceptionTag';
-import { Empty, FilterSelect, LoadError, Loading, PageHead, WsDrawer, askDiscard } from './wsKit';
+import { Empty, LoadError, Loading, PageHead, WsDrawer, askDiscard } from './wsKit';
 import './workspace.css';
 import './ws-home.css';
 import './ws-security.css';
@@ -134,7 +134,7 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
   );
   const statesHere = useMemo(() => [...new Set(all.map((b) => b.state).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [all]);
   const active = all.filter((b) => b.isActive !== false).length;
-  const noGstin = all.filter((b) => !b.gstin).length;
+  const filtered = Boolean(view.q.trim() || stateFilter);
   const selected = drawer?.id ? all.find((b) => String(b.id) === String(drawer.id)) || null : null;
 
   const replace = (updated) => setBranches((prev) => (prev || []).map((b) => (String(b.id) === String(updated.id) ? updated : b)));
@@ -216,7 +216,7 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
 
   const sortBy = (key) => setView((v) => ({ ...v, sort: key, dir: v.sort === key ? -v.dir : 1 }));
   const th = (key, label) => (
-    <th aria-sort={view.sort === key ? (view.dir > 0 ? 'ascending' : 'descending') : 'none'}>
+    <th scope="col" role="columnheader" aria-label={label} data-branch-column={key} aria-sort={view.sort === key ? (view.dir > 0 ? 'ascending' : 'descending') : 'none'}>
       <button type="button" onClick={() => sortBy(key)}>
         {label} <ArrowDownUp size={12} aria-hidden="true" />
       </button>
@@ -224,31 +224,16 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
   );
 
   return (
-    <div className="ws">
+    <div className="ws ws-branches">
       <div className="ws-inner">
         <PageHead
           crumbs={['Companies', 'Branches']}
           icon={PAGE_ICON}
-          /* Search and the count sit on the title's row: a row of their own under it left the page top half empty (owner, 17 Nov 2026). */
-          tools={
-            <div className="ws-filters ws-head-tools" role="search">
-              <label className="ws-search">
-                <span className="sr-only">Search branches</span>
-                <Search size={16} aria-hidden="true" />
-                <input className="ui-input" value={view.q} onChange={(e) => setView((v) => ({ ...v, q: e.target.value }))} placeholder="Search by name, code, city or GSTIN" />
-              </label>
-              {statesHere.length > 1 ? (
-                <FilterSelect label="State" value={stateFilter} options={[['', 'All'], ...statesHere.map((st) => [st, st])]} onChange={setStateFilter} />
-              ) : null}
-              {branches ? (
-                <span className="ws-list-meta">
-                  {rows.length} {rows.length === 1 ? 'branch' : 'branches'}
-                  {all.length - active ? <> · <span>{all.length - active} marked inactive</span></> : null}
-                  {noGstin ? ` · ${noGstin} without a GSTIN${gstEnabled ? ' (GST is on: add each one)' : ''}` : ''}
-                </span>
-              ) : null}
-            </div>
-          }
+          counts={branches ? [
+            filtered ? `${rows.length} of ${all.length} branches` : `${all.length} ${all.length === 1 ? 'branch' : 'branches'}`,
+            all.length - active ? `${all.length - active} marked inactive` : '',
+            gstEnabled && missingGstin.length ? `${missingGstin.length} without a GSTIN` : '',
+          ].filter(Boolean).join(' · ') : null}
           title="Branches"
           actions={
             <>
@@ -261,6 +246,39 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
             </>
           }
         />
+
+        {all.length ? (
+          <div className="ws-br-tools" role="search" aria-label="Find a branch">
+            <label className="ws-search">
+              <span className="sr-only">Search branches</span>
+              <Search size={16} aria-hidden="true" />
+              <input type="search" className="ui-input" value={view.q} onChange={(event) => setView((v) => ({ ...v, q: event.target.value }))} placeholder="Search by name, code, city or GSTIN" />
+            </label>
+            {statesHere.length > 1 ? (
+              <div className="ws-br-region">
+                <label htmlFor="branch-state">State</label>
+                <select id="branch-state" className="ui-select" value={stateFilter} onChange={(event) => setStateFilter(event.target.value)}>
+                  <option value="">All states</option>
+                  {statesHere.map((st) => <option key={st}>{st}</option>)}
+                </select>
+              </div>
+            ) : null}
+            <div className="ws-br-sort">
+              <label htmlFor="branch-sort">Sort by</label>
+              <select id="branch-sort" className="ui-select" value={`${view.sort}:${view.dir}`} onChange={(event) => {
+                const [sort, dir] = event.target.value.split(':');
+                setView((v) => ({ ...v, sort, dir: Number(dir) }));
+              }}>
+                <option value="branchCode:1">Code A–Z</option>
+                <option value="branchCode:-1">Code Z–A</option>
+                <option value="branchName:1">Name A–Z</option>
+                <option value="branchName:-1">Name Z–A</option>
+                <option value="state:1">State A–Z</option>
+                <option value="state:-1">State Z–A</option>
+              </select>
+            </div>
+          </div>
+        ) : null}
 
         {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
         {headFill ? (
@@ -277,44 +295,52 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
         ) : branches === null ? (
           <Loading shape="rows" rows={3} label="Loading branches…" />
         ) : rows.length === 0 ? (
-          <Empty icon={PAGE_ICON} compact actionNode={all.length ? null : <PermissionButton permission="MASTERS::Company/Branch setup::CREATE" type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setDrawer({ mode: 'create' })}>Add branch</PermissionButton>}>{all.length ? 'No branch matches this search.' : 'Each office, shop or warehouse of this company will be listed here.'}</Empty>
+          <Empty icon={PAGE_ICON} compact action={filtered ? {
+            label: 'Clear filters',
+            onClick: () => {
+              setView((v) => ({ ...v, q: '' }));
+              setStateFilter('');
+            },
+          } : null} actionNode={all.length ? null : (
+            <PermissionButton permission="MASTERS::Company/Branch setup::CREATE" type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setDrawer({ mode: 'create' })}>Add branch</PermissionButton>
+          )}>
+            {all.length ? 'No branch matches these filters.' : 'Each office, shop or warehouse of this company will be listed here.'}
+          </Empty>
         ) : (
-          <div className="ws-activity-layout">
-          <div className="ws-activity-main">
           <div className="ws-table-wrap">
-            <table className="ws-table ws-sec-table ws-activity-table ws-br-table">
+            <table className="ws-table ws-br-table" role="table">
               <caption className="sr-only">Branches of this company</caption>
-              <colgroup>
-                <col className="ws-br-name" />
-                {showType ? <col className="ws-br-type" /> : null}
-                <col className="ws-br-state" />
-                <col className="ws-br-gstin" />
-                <col className="ws-br-status" />
-                <col className="ws-br-act" />
-              </colgroup>
-              <thead>
-                <tr>
+              <thead role="rowgroup">
+                <tr role="row">
                   {th('branchName', 'Branch')}
-                  {showType ? <th>Type</th> : null}
-                  {th('state', 'State')}
-                  <th>GSTIN</th>
-                  <th className="ws-mid">Status</th>
-                  <th className="ws-th-menu"><span className="sr-only">Actions</span></th>
+                  {showType ? <th scope="col" role="columnheader" data-branch-column="type">Type</th> : null}
+                  {th('state', 'Location')}
+                  <th scope="col" role="columnheader" data-branch-column="gstin">GSTIN</th>
+                  <th scope="col" role="columnheader" data-branch-column="status">Status</th>
+                  <th scope="col" role="columnheader" data-branch-column="actions"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {rows.map((b) => (
-                  <tr key={b.id}>
-                    <td>
+                  <tr key={b.id} role="row">
+                    <td role="cell" data-branch-column="branchName">
                       <button type="button" className="ws-name-link" onClick={() => setDrawer({ mode: 'view', id: String(b.id) })}>
                         {b.branchName || b.branchCode}
                       </button>
-                      <span className="ws-cell-sub">{[b.branchCode, b.city].filter(Boolean).join(' · ') || '—'}</span>
+                      <span className="ws-cell-sub ws-mono">{b.branchCode || '—'}</span>
                     </td>
-                    {showType ? <td>{branchTypeLabel(b.branchType)}</td> : null}
-                    <td>{b.state || '—'}</td>
-                    <td className="ws-mono">{b.gstin || <span className="ws-missing">{gstEnabled ? 'Not added' : '—'}</span>}</td>
-                    <td className="ws-mid">
+                    {showType ? <td role="cell" data-branch-column="type"><span className="ws-br-field" aria-hidden="true">Type</span>{branchTypeLabel(b.branchType)}</td> : null}
+                    <td role="cell" data-branch-column="state">
+                      <span className="ws-br-field" aria-hidden="true">Location</span>
+                      {b.city || b.state || '—'}
+                      {b.city && b.state ? <span className="ws-cell-sub">{b.state}</span> : null}
+                    </td>
+                    <td role="cell" data-branch-column="gstin">
+                      <span className="ws-br-field" aria-hidden="true">GSTIN</span>
+                      {b.gstin ? <span className="ws-mono">{b.gstin}</span> : <span className="ws-cell-sub">{gstEnabled ? 'Not added' : '—'}</span>}
+                    </td>
+                    <td role="cell" data-branch-column="status">
+                      <span className="ws-br-field" aria-hidden="true">Status</span>
                       {rowBusy === b.id ? (
                         <span className="ws-cell-sub" role="status">Saving…</span>
                       ) : b.isActive === false ? (
@@ -322,11 +348,10 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
                       ) : !b.gstin && gstEnabled ? (
                         <span className="ws-state" data-tone="warn">Needs GSTIN</span>
                       ) : (
-                        /* The expected state wears no tag (DESIGN.md "Status tags"); a screen reader still hears it. */
-                        <span className="sr-only">Active</span>
+                        <span className="ws-cell-sub">Active</span>
                       )}
                     </td>
-                    <td className="ws-td-menu">
+                    <td role="cell" className="ws-td-menu" data-branch-column="actions">
                       <button
                         type="button"
                         className="ws-rowmenu"
@@ -363,12 +388,12 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
               </tbody>
             </table>
           </div>
-          </div>
+        )}
 
-          {/* The right side (owner, 19 Nov 2026): where the branches are, and what is left to set up. */}
-          <aside className="ws-activity-side" aria-label="Branches summary">
+        {all.length ? (
+          <aside className="ws-activity-side ws-br-summary" aria-label="Branches summary">
             <section className="ws-activity-box">
-              <p className="ws-activity-box-title">Branches</p>
+              <h2 className="ws-activity-box-title">Active branches by state</h2>
               <p className="ws-activity-big"><span className="ui-num">{active}</span> active</p>
               <p className="ws-activity-sub">{all.length - active ? `${all.length - active} inactive` : 'None marked inactive'}</p>
               {byState.length ? (
@@ -376,7 +401,7 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
                   {byState.map(([st, n]) => (
                     <li key={st}>
                       <span className="ws-activity-bar-label">{st}</span>
-                      <span className="ws-activity-bar"><span style={{ width: `${Math.max(6, Math.round((n / all.length) * 100))}%` }} /></span>
+                      <span className="ws-activity-bar"><span style={{ width: `${(n / byState[0][1]) * 100}%` }} /></span>
                       <span className="ws-activity-bar-n ui-num">{n}</span>
                     </li>
                   ))}
@@ -384,7 +409,7 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
               ) : null}
             </section>
             <section className="ws-activity-box">
-              <p className="ws-activity-box-title">To finish</p>
+              <h2 className="ws-activity-box-title">To finish</h2>
               {gstEnabled && missingGstin.length ? (
                 <ul className="ws-activity-list">
                   {missingGstin.map((b) => (
@@ -395,13 +420,14 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
                 </ul>
               ) : <p className="ws-side-note">{gstEnabled ? 'Every branch has its GSTIN.' : 'GST is off for this company, so branches need no GSTIN.'}</p>}
             </section>
-            <section className="ws-activity-box">
-              <p className="ws-activity-box-title">One GSTIN per state</p>
-              <p className="ws-side-note">A branch in another state needs its own GST registration. Branches in the same state can share the company's GSTIN.</p>
-            </section>
+            {gstEnabled ? (
+              <section className="ws-activity-box">
+                <h2 className="ws-activity-box-title">One GSTIN per state</h2>
+                <p className="ws-side-note">A branch in another state needs its own GST registration. Branches in the same state can share the company's GSTIN.</p>
+              </section>
+            ) : null}
           </aside>
-          </div>
-        )}
+        ) : null}
       </div>
 
       <WsDrawer

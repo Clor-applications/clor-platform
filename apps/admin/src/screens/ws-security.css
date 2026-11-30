@@ -473,17 +473,6 @@
 /* One unbroken rule under the headings: separate cell borders left hairline seams at fractional widths. */
 .ws .ws-activity-table { border-collapse: collapse; }
 
-/* Branches (owner, 19 Nov 2026): the same spread columns and soft states as Companies. */
-.ws .ws-br-table .ws-br-name { width: 26%; }
-.ws .ws-br-table .ws-br-type { width: 13%; }
-.ws .ws-br-table .ws-br-state { width: 16%; }
-.ws .ws-br-table .ws-br-gstin { width: 22%; }
-/* Wide enough for the longest tag, "Needs GSTIN", at any width (it was cut at 15%). */
-.ws .ws-br-table .ws-br-status { width: 9rem; }
-.ws .ws-br-table .ws-state { white-space: nowrap; }
-.ws .ws-br-table .ws-br-act { width: 3.5rem; }
-.ws .ws-br-table tbody td { vertical-align: middle; }
-.ws .ws-br-table td.ws-td-menu { overflow: visible; text-align: right; }
 :root:not(#pk):not(#pk2) .ws .ws-activity-table thead th { border-bottom-width: 0; }
 .ws .ws-activity-table thead { border-bottom: 2px solid rgb(var(--fg, 28 27 24)); }
 
