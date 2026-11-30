@@ -16,7 +16,7 @@ import { exceptionsFirst } from '@ui/components/ui/ExceptionTag';
 import useRequest from '@ui/components/ui/useRequest';
 import { usePermissions } from '@ui/permissions/usePermissions';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
-import { Avatar, DeviceMark, Empty, ICON, LoadError, Loading, PageHead, Panel, StatusPill, ago, device, ipText } from './wsKit';
+import { Avatar, DeviceMark, Empty, ICON, LoadError, Loading, PageHead, StatusPill, ago, device, ipText } from './wsKit';
 import './workspace.css';
 import './ws-security.css';
 import { enumWords, errorWords } from '@ui/utils/errorWords';
@@ -313,8 +313,9 @@ export const SecuritySettings = ({ openScreen }) => {
               {signedOut ? <p className="ws-head-meta" role="status">Signed out your other devices.</p> : null}
             </Section>
 
-            <Panel
+            <Section
               title="Sign-in methods"
+              id="ws-signin-methods"
               action={openScreen ? <button type="button" className="ws-link" onClick={() => openScreen('sso')}>Single sign-on <ChevronRight size={16} aria-hidden="true" /></button> : null}
             >
               {providers.loading ? <Loading shape="rows" rows={2} label="Loading sign-in methods…" /> : providers.error ? (
@@ -346,25 +347,32 @@ export const SecuritySettings = ({ openScreen }) => {
                   ))}
                 </ul>
               )}
-            </Panel>
+            </Section>
 
-            <Panel title="Your password">
-              <div className="grid gap-2">
-                <input type="password" className="ui-input" aria-label="Current password" placeholder="Current password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" />
-                <input type="password" className="ui-input" aria-label="New password" placeholder="New password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" />
-                <input
-                  ref={confirmRef}
-                  type="password"
-                  className="ui-input"
-                  aria-label="Confirm new password"
-                  placeholder="Confirm new password"
-                  value={pw.confirm}
-                  onChange={(e) => { setPw({ ...pw, confirm: e.target.value }); setPwMismatch(false); }}
-                  autoComplete="new-password"
-                  aria-invalid={pwMismatch || undefined}
-                  aria-describedby={pwMismatch ? 'ws-pw-mismatch' : undefined}
-                />
-                {pwMismatch ? <p id="ws-pw-mismatch" role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>The new passwords do not match.</p> : null}
+            <Section title="Your password" id="ws-signin-password">
+              <div className="grid gap-3">
+                <label className="ws-signin-field">
+                  <span>Current password</span>
+                  <input type="password" className="ui-input" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" />
+                </label>
+                <label className="ws-signin-field">
+                  <span>New password</span>
+                  <input type="password" className="ui-input" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" />
+                </label>
+                <label className="ws-signin-field">
+                  <span>Confirm new password</span>
+                  <input
+                    ref={confirmRef}
+                    type="password"
+                    className="ui-input"
+                    value={pw.confirm}
+                    onChange={(e) => { setPw({ ...pw, confirm: e.target.value }); setPwMismatch(false); }}
+                    autoComplete="new-password"
+                    aria-invalid={pwMismatch || undefined}
+                    aria-describedby={pwMismatch ? 'ws-pw-mismatch' : undefined}
+                  />
+                </label>
+                {pwMismatch ? <p id="ws-pw-mismatch" role="alert" className="ws-signin-error">The new passwords do not match.</p> : null}
               </div>
               {feedback?.key === 'pw' ? (
                 <p className={feedback.error ? 'ws-signin-error' : 'ws-head-meta'} role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>
@@ -374,7 +382,7 @@ export const SecuritySettings = ({ openScreen }) => {
                   <KeyRound size={16} aria-hidden="true" /> {busy === 'pw' ? 'Changing…' : 'Change password'}
                 </button>
               </div>
-            </Panel>
+            </Section>
 
             {/* Its own card: the authenticator set-up carries its own surface. */}
             <AuthenticatorCard />
