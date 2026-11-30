@@ -2119,3 +2119,177 @@
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-data-closing-page .ws-data-notes dl > div { gap: 4px; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-data-closing-page .ws-title:has(> .ws-title-ico) { font-size: 2rem !important; line-height: 1.125 !important; }
 }
+
+/* Admin center · Inbox */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox :is(.ws-inbox-views, .ws-inbox-tools) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-tools {
+  margin-inline-start: auto;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-views .ui-chip[aria-pressed='true'] {
+  color: rgb(var(--act));
+  border-color: rgb(var(--act));
+  background: rgb(var(--tint));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: rgb(var(--fg-muted));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-source-notice {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid rgb(var(--border));
+  border-radius: 12px;
+  font-size: 0.875rem;
+  color: rgb(var(--fg-muted));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-list-only {
+  grid-template-columns: minmax(0, 1fr);
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-empty {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-empty-title {
+  font-size: 0.875rem;
+  margin: 0;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-table .ws-col-what { width: 36%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-table .ws-col-who { width: 27%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-table .ws-col-app { width: 13%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-table .ws-col-when { width: 13%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-table .ws-col-open { width: 11%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-table[data-updates] .ws-col-what { width: 63%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-table > :is(thead, tbody) > tr > :is(:first-child, .ws-inbox-who) {
+  text-align: start !important;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-table tbody td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-table td .ws-avatar {
+  margin-block: 0;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-item-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-item-title strong {
+  min-width: 0;
+  font-weight: 600;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-item .ws-card-blurb {
+  margin-block: 4px 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-due-prefix { display: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-timing {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox :is(.ws-row-link, .ws-inbox-link) {
+  color: rgb(var(--link));
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-activity-side {
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-activity-side .ws-activity-box-title {
+  font-size: 1rem !important;
+  font-weight: 600;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-activity-bar > span {
+  background: rgb(var(--act));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-activity-bars li {
+  grid-template-columns: minmax(max-content, 6rem) minmax(0, 1fr) 1.75rem;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-activity-person {
+  box-sizing: border-box;
+  margin: 0;
+  border-radius: 6px;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox :is(.ws-btn, .ui-chip, .ws-row-link, .ws-inbox-link, .ws-activity-person) {
+    min-height: 48px;
+  }
+}
+@media (max-width: 760px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-tools {
+    flex: 1 1 100%;
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-tools > .ws-btn {
+    margin-inline-start: auto;
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-views .ui-chip {
+    padding-inline: 8px;
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-table-wrap { overflow: visible; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox :is(.ws-inbox-table, .ws-inbox-table tbody) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-table colgroup { display: none; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-table tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "item item item" "who who who" "app when action";
+    gap: 4px 12px;
+    padding-block: 12px;
+    border-top: 1px solid rgb(var(--border));
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-table tbody tr:last-child {
+    border-bottom: 1px solid rgb(var(--border));
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-table[data-updates] tbody tr {
+    grid-template-areas: "item item item" "app when action";
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-table tbody td {
+    display: block;
+    align-self: center;
+    min-width: 0;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    text-align: start !important;
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-item { grid-area: item; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-who { grid-area: who; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-app { grid-area: app; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-when { grid-area: when; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-action { grid-area: action; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-timing { justify-items: start; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-due-prefix { display: inline; }
+}

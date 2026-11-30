@@ -262,15 +262,6 @@
 /* Inbox (owner, 19 Nov 2026): Activity's layout, so the two read alike: tabs and filters in one row,
    a flush list, the summary at the right. */
 .ws .ws-filters--one-row:has(.ws-tabs) { align-items: center; }
-/* Shares, not fixed widths (owner, 19 Nov 2026: even gaps between What, Who, App): What keeps the most room,
-   the rest spread across the row instead of bunching at its right end. */
-.ws .ws-inbox-table .ws-col-what { width: 38%; }
-.ws .ws-inbox-table .ws-col-who { width: 22%; }
-.ws .ws-inbox-table .ws-col-app { width: 14%; }
-.ws .ws-inbox-table .ws-col-when { width: 14%; }
-.ws .ws-inbox-table .ws-col-open { width: 12%; }
-.ws .ws-inbox-table[data-updates] .ws-col-what { width: 60%; }
-.ws-inbox-table td:first-child strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws .ws-inbox-table tbody td { vertical-align: middle; }
 .ws-inbox-table .ws-sec-who { display: inline-flex; align-items: center; gap: 8px; }
 .ws .ws-row-link {
@@ -290,14 +281,6 @@
 /* A link whose action is out, or another action in the same panel is: it waits, and says so in its words. */
 .ws .ws-row-link:disabled { cursor: default; opacity: 0.55; text-decoration: none; }
 .ws .ws-row-link:focus-visible { outline: 2px solid rgb(var(--act, 201 80 0)); outline-offset: 2px; border-radius: 4px; }
-.ws-inbox-what { display: inline-flex; align-items: center; gap: 8px; }
-.ws-inbox-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 9999px;
-  background: rgb(var(--act, 201 80 0));
-  flex: none;
-}
 /* Empty: a quiet line on the page ground, not a dashed card. */
 .ws-inbox-empty {
   display: flex;

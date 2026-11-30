@@ -59,6 +59,36 @@ describe('Workspace Inbox', () => {
     expect(openApp).toHaveBeenCalledWith('payroll', 'bankChanges', {});
   });
 
+  it('keeps the last rows through a failed refresh and lets a disappearing app filter be cleared', async () => {
+    http.apiFetch.mockResolvedValueOnce(DATA)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ ...DATA, rows: DATA.rows.filter((row) => row.app !== 'people') });
+    render(<Inbox />);
+    await screen.findByText('Casual leave');
+    fireEvent.click(screen.getByRole('button', { name: /People/, pressed: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Showing the last loaded items.');
+    expect(screen.getByText('Casual leave')).toBeInTheDocument();
+    expect(screen.queryByText('Invoice to approve')).toBeNull();
+
+    fireEvent.click(retry);
+    const clear = await screen.findByRole('button', { name: 'Clear app filter' });
+    expect(screen.getByRole('button', { name: /App: People/ })).toBeInTheDocument();
+    fireEvent.click(clear);
+    expect(screen.getByText('Invoice to approve')).toBeInTheDocument();
+  });
+
+  it('retries a failed first load without showing an empty inbox', async () => {
+    http.apiFetch.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(DATA);
+    render(<Inbox />);
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.queryByText('Nothing waits for your decision.')).toBeNull();
+    fireEvent.click(retry);
+    expect(await screen.findByText('Invoice to approve')).toBeInTheDocument();
+  });
+
   it('says so when nothing waits', async () => {
     http.apiFetch.mockResolvedValue({ rows: [], updates: [], unanswered: [] });
     render(<Inbox />);
