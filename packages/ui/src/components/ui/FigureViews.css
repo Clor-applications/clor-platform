@@ -21,10 +21,11 @@
 .ui-ring-middle b { display: block; overflow-wrap: anywhere; font-size: 1.25rem; line-height: 1.15; font-weight: 600; color: rgb(var(--fg)); }
 .ui-ring-middle span { display: block; margin-top: 3px; font-size: 0.6875rem; line-height: 1.3; color: rgb(var(--fg-muted)); }
 .ui-ring-facts { flex: 1 1 10rem; min-width: 0; max-width: 26rem; width: 100%; list-style: none; margin: 0; padding: 0; }
+.ui-ring[data-show-shares] .ui-ring-facts { flex-basis: 13rem; }
 .ui-ring-facts li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 0 6px 8px; border-inline-start: 3px solid rgb(var(--ring-ink)); font-size: 0.8125rem; line-height: 1.4; color: rgb(var(--fg-muted)); }
 .ui-ring-facts li + li { border-top: 1px solid rgb(var(--border)); }
 .ui-ring-facts li > span, .ui-ring-value { min-width: 0; overflow-wrap: anywhere; }
-.ui-ring-value { text-align: end; }
+.ui-ring-value { flex: 0 0 auto; max-width: 55%; text-align: end; }
 .ui-ring-value b, .ui-ring-value span { display: block; }
 .ui-ring-value b { color: rgb(var(--fg)); font-weight: 600; }
 .ui-ring-value span { font-size: 0.75rem; font-variant-numeric: tabular-nums; }
