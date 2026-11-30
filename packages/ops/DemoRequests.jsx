@@ -485,7 +485,7 @@ function CreateAccount({ open, request, onClose, onDone }) {
       }
     >
       <form id="ops-demo-create" className="grid gap-5" onSubmit={submit}>
-        {!request.email && <label>Owner email<input required type="email" value={ownerEmail} onChange={e => setOwnerEmail(e.target.value)} /></label>}
+        {!request.email && <label className="grid gap-1"><span className="text-sm font-semibold">Owner email</span><input className="ui-input" required type="email" value={ownerEmail} onChange={e => setOwnerEmail(e.target.value)} /></label>}
         <Err>{error}</Err>
         <div className="grid gap-1">
           <label htmlFor="ops-demo-state" className="text-sm font-semibold">State of the head office</label>
@@ -493,7 +493,7 @@ function CreateAccount({ open, request, onClose, onDone }) {
             <option value="">Choose</option>
             {STATES.map((s) => <option key={s} value={s}>{s}</option>)}
           </SelectField>
-          <span id="ops-demo-state-hint" className="ws-card-blurb">They said {request.city}. The state decides CGST and SGST or IGST on every invoice.</span>
+          <span id="ops-demo-state-hint" className="ws-card-blurb">{request.city ? `They said ${request.city}. ` : ''}The state decides CGST and SGST or IGST on every invoice.</span>
         </div>
         <fieldset className="grid gap-2">
           <legend className="text-sm font-semibold" style={{ marginBottom: 6 }}>Apps</legend>
