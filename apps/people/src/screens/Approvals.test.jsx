@@ -122,7 +122,7 @@ it('shows the full queue even when an older bookmark specifies a page and page s
   await queue.findByText('Employee 31');
   expect(queue.getAllByRole('row')).toHaveLength(32);
   expect(queue.getByText('Employee 1')).toBeTruthy();
-  expect(queue.getByRole('columnheader', { name: 'Days' })).toBeTruthy();
+  expect(queue.getByRole('columnheader', { name: 'Duration' })).toBeTruthy();
 });
 
 it('updates the queue and announces the change after a successful write for this company', async () => {
@@ -140,6 +140,26 @@ it('updates the queue and announces the change after a successful write for this
     expect(queue.queryByText('Ravi Das')).toBeNull();
     expect(screen.getByRole('tab', { name: /To approve/ })).toHaveTextContent('1');
     expect(queue.getByText('Priya Kumar')).toBeTruthy();
+  } finally {
+    localStorage.removeItem('activeOrgId');
+  }
+});
+
+it('keeps the last loaded requests and offers a retry when a refresh fails', async () => {
+  const { getInbox } = await import('../api/approvals');
+  const { publishPeopleChange } = await import('@platform/peopleChanges');
+  localStorage.setItem('activeOrgId', 'company-a');
+  try {
+    mount();
+    const queue = within(screen.getByRole('table', { name: 'To approve' }));
+    await queue.findByText('Ravi Das');
+    getInbox.mockRejectedValueOnce(new Error('Unavailable'));
+    publishPeopleChange('company-a');
+    expect(await screen.findByText('Couldn’t update this list')).toBeInTheDocument();
+    expect(queue.getByText('Ravi Das')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText('Couldn’t update this list')).toBeNull());
+    expect(queue.getByText('Ravi Das')).toBeInTheDocument();
   } finally {
     localStorage.removeItem('activeOrgId');
   }
