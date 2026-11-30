@@ -508,7 +508,7 @@
 .ws .ws-cp-logo-box img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .ws .ws-cp-logo-text { display: grid; gap: 2px; }
 
-/* Integrations (owner, 19 Nov 2026): connected first, then what can be connected, both as flush tables. */
+/* Group heading used by Email notifications. */
 .ws .ws-group-title {
   display: flex;
   align-items: center;
@@ -519,24 +519,6 @@
   font-weight: 700;
   color: rgb(var(--fg, 28 27 24));
 }
-.ws-group-n {
-  min-width: 1.5rem;
-  padding: 0 6px;
-  border-radius: 9999px;
-  background: rgb(var(--fg, 28 27 24) / 0.07);
-  font-size: 0.75rem;
-  line-height: 1.25rem;
-  font-weight: 600;
-  text-align: center;
-}
-.ws .ws-int-table .ws-int-what { width: 46%; }
-.ws .ws-int-table .ws-int-detail { width: 26%; }
-.ws .ws-int-table .ws-int-status { width: 16%; }
-.ws .ws-int-table .ws-int-act { width: 7rem; }
-.ws .ws-int-table td { white-space: normal; }
-.ws .ws-int-table td.num { overflow: visible; }
-.ws-int-parts { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
-.ws-int-parts li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.875rem; }
 
 /* Automations (owner, 19 Nov 2026): rows divided by a hairline, a switch you can see when it is off. */
 .ws .ws-autos li { border-bottom: 1px solid rgb(var(--border, 229 229 229)); }
