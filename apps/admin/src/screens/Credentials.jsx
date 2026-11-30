@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus } from '@ui/components/ui/lineIcons';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { MoreHorizontal, Plus } from '@ui/components/ui/lineIcons';
 import { emoji } from '@ui/components/ui/emoji';
 
 import ShownOnce from '@ui/components/ui/ShownOnce';
@@ -19,6 +19,7 @@ import { KIND, STATUS, actionsFor } from './credentialsModel';
 import { Empty, FilterSelect, LoadError, Loading, PageHead, WsDrawer, askDiscard } from './wsKit';
 import { exceptionsFirst } from '@ui/components/ui/ExceptionTag';
 import { CountLine } from '@ui/components/ui/CountLine';
+import { Menu, MenuItem, MenuPanel, MenuTrigger } from '@ui/components/ui/Menu';
 import './workspace.css';
 import './ws-security.css';
 import { errorWords } from '@ui/utils/errorWords';
@@ -57,14 +58,12 @@ const agoOf = (v) => (v ? new Date(v).toLocaleString('en-IN', { dateStyle: 'medi
 
 /* The model's pill tones, in the Workspace's pills. */
 const TONE = { 'ui-pill-pos': 'ws-pill ws-pill--ok', 'ui-pill-neutral': 'ws-pill ws-pill--neutral', 'ui-pill-warn': 'ws-pill ws-pill--warn' };
-/* The drawers are portalled out of the page: `.ws` brings the tokens without the page padding and ground. */
-const DRAWER_WS = { padding: 0, background: 'none', minHeight: 0 };
-
 const ACTION_LABEL = { review: 'Mark reviewed', resume: 'Resume', suspend: 'Pause', extend: 'Extend', rotate: 'Rotate', revoke: 'Revoke' };
 
 const NEW_KEY = { name: '', scopes: ['attendance:read'], allowedIps: '', expiry: '365' };
 
 function NewKey({ scopes, onDone, onClose }) {
+  const formId = useId();
   const [form, setForm] = useState(NEW_KEY);
   const [busy, setBusy] = useState(false);
   /* Anything typed or ticked: closing asks before it is lost. */
@@ -84,41 +83,46 @@ function NewKey({ scopes, onDone, onClose }) {
     }
   };
   return (
-    <WsDrawer open onClose={onClose} dirty={dirty} title="New API key" description="Shown once, when made.">
-      <div className="ws" style={DRAWER_WS}>
-        <form onSubmit={submit} className="grid gap-4">
-          <label className="grid gap-1"><span className="text-sm font-semibold">Name <span className="ui-required" aria-hidden="true">*</span></span><input className="ui-input w-full" required maxLength={80} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="What uses it, e.g. greytHR sync" /></label>
-          <fieldset className="grid gap-1" aria-describedby={noScope ? 'ws-newkey-rule' : undefined}>
-            <legend className="text-sm font-semibold mb-1">It may</legend>
-            {(scopes || Object.keys(SCOPE_LABEL)).map((k) => (
-              <label key={k} className="flex items-center gap-2 py-0.5 text-sm">
-                <input type="checkbox" className="ui-checkbox" checked={form.scopes.includes(k)} onChange={() => toggle(k)} /> {SCOPE_LABEL[k] || k}
-              </label>
-            ))}
-            {noScope ? <span id="ws-newkey-rule" className="ui-caption">Tick at least one thing the key may do to make it.</span> : null}
-          </fieldset>
-          <label className="grid gap-1"><span className="text-sm font-semibold">Only from these addresses</span><input className="ui-input w-full" value={form.allowedIps} onChange={(e) => setForm({ ...form, allowedIps: e.target.value })} placeholder="203.0.113.10" /><span className="ui-caption">Leave it empty to allow any address.</span></label>
-          <label className="grid gap-1"><span className="text-sm font-semibold">Expires</span>
-            <select className="ui-select" value={form.expiry} onChange={(e) => setForm({ ...form, expiry: e.target.value })}>
-              <option value="365">In a year</option>
-              <option value="180">In 6 months</option>
-              <option value="90">In 3 months</option>
-              <option value="none">Never</option>
-            </select>
-          </label>
-          <p className="ui-caption">You can extend it later.</p>
-          <div className="flex gap-2">
-            <button type="button" className="ws-btn ws-btn--quiet" onClick={async () => { if (await askDiscard(dirty)) onClose(); }}>Cancel</button>
-            <Button plain className="ws-btn ws-btn--primary" loading={busy} disabled={noScope} type="submit" aria-describedby={noScope ? 'ws-newkey-rule' : undefined}>Make the key</Button>
-          </div>
-        </form>
-      </div>
+    <WsDrawer
+      open onClose={onClose} dirty={dirty}
+      widthClass="w-[min(34rem,100vw)]"
+      title="New API key" description="You’ll see the key once, after you create it."
+      actions={(
+        <>
+          <button type="button" className="ws-btn ws-btn--quiet" onClick={async () => { if (await askDiscard(dirty)) onClose(); }}>Cancel</button>
+          <Button plain className="ws-btn ws-btn--primary" loading={busy} disabled={noScope} type="submit" form={formId} aria-describedby={noScope ? 'ws-newkey-rule' : undefined}>Make the key</Button>
+        </>
+      )}
+    >
+      <form id={formId} onSubmit={submit} className="ws-credential-form grid gap-4">
+        <label className="grid gap-1"><span className="text-sm font-semibold">Name <span className="ui-required" aria-hidden="true">*</span></span><input className="ui-input w-full" required maxLength={80} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="What uses it, e.g. greytHR sync" /></label>
+        <fieldset className="grid gap-1" aria-describedby={noScope ? 'ws-newkey-rule' : undefined}>
+          <legend className="text-sm font-semibold mb-1">Allowed actions</legend>
+          {(scopes || Object.keys(SCOPE_LABEL)).map((k) => (
+            <label key={k} className="flex items-center gap-2 py-0.5 text-sm">
+              <input type="checkbox" className="ui-checkbox" checked={form.scopes.includes(k)} onChange={() => toggle(k)} /> {SCOPE_LABEL[k] || k}
+            </label>
+          ))}
+          {noScope ? <span id="ws-newkey-rule" className="ui-caption">Tick at least one thing the key may do to make it.</span> : null}
+        </fieldset>
+        <label className="grid gap-1"><span className="text-sm font-semibold">Only from these addresses</span><input className="ui-input w-full" value={form.allowedIps} onChange={(e) => setForm({ ...form, allowedIps: e.target.value })} placeholder="203.0.113.10" /><span className="ui-caption">Leave it empty to allow any address.</span></label>
+        <label className="grid gap-1"><span className="text-sm font-semibold">Expires</span>
+          <select className="ui-select" value={form.expiry} onChange={(e) => setForm({ ...form, expiry: e.target.value })}>
+            <option value="365">In a year</option>
+            <option value="180">In 6 months</option>
+            <option value="90">In 3 months</option>
+            <option value="none">Never</option>
+          </select>
+        </label>
+        <p className="ui-caption">You can extend it later.</p>
+      </form>
     </WsDrawer>
   );
 }
 
 /** Asks why (recorded with the change) and, for an extension, until when. */
 function Change({ action, credential, onDone, onClose }) {
+  const formId = useId();
   const [reason, setReason] = useState(REASONS[0]);
   const [note, setNote] = useState('');
   const [months, setMonths] = useState('12');
@@ -154,34 +158,39 @@ function Change({ action, credential, onDone, onClose }) {
     }
   };
   return (
-    <WsDrawer open onClose={onClose} dirty={dirty} title={`${ACTION_LABEL[action]} ${KIND[credential.kind].toLowerCase()} ${credential.tokenPrefix}…`} description={credential.label || credential.owner?.name || ''}>
-      <div className="ws" style={DRAWER_WS}>
-        <form onSubmit={submit} className="grid gap-4">
-          <p className="text-sm">{words}</p>
-          {action === 'extend' ? (
-            <label className="grid gap-1"><span className="text-sm font-semibold">Keep it working for</span>
-              <select className="ui-select" value={months} onChange={(e) => setMonths(e.target.value)}>
-                <option value="3">3 more months from today</option>
-                <option value="6">6 more months from today</option>
-                <option value="12">A year from today</option>
+    <WsDrawer
+      open onClose={onClose} dirty={dirty}
+      widthClass="w-[min(34rem,100vw)]"
+      title={`${ACTION_LABEL[action]} ${KIND[credential.kind].toLowerCase()} ${credential.tokenPrefix}…`}
+      description={credential.label || credential.owner?.name || ''}
+      actions={(
+        <>
+          <button type="button" className="ws-btn ws-btn--quiet" onClick={async () => { if (await askDiscard(dirty)) onClose(); }}>Cancel</button>
+          <Button plain className={`ws-btn ${action === 'revoke' ? 'ws-btn--danger' : 'ws-btn--primary'}`} loading={busy} type="submit" form={formId}>{ACTION_LABEL[action]}</Button>
+        </>
+      )}
+    >
+      <form id={formId} onSubmit={submit} className="ws-credential-form grid gap-4">
+        <p className="text-sm">{words}</p>
+        {action === 'extend' ? (
+          <label className="grid gap-1"><span className="text-sm font-semibold">Keep it working for</span>
+            <select className="ui-select" value={months} onChange={(e) => setMonths(e.target.value)}>
+              <option value="3">3 more months from today</option>
+              <option value="6">6 more months from today</option>
+              <option value="12">A year from today</option>
+            </select>
+          </label>
+        ) : (
+          <>
+            <label className="grid gap-1"><span className="text-sm font-semibold">Why</span>
+              <select className="ui-select" value={reason} onChange={(e) => setReason(e.target.value)}>
+                {REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
               </select>
             </label>
-          ) : (
-            <>
-              <label className="grid gap-1"><span className="text-sm font-semibold">Why</span>
-                <select className="ui-select" value={reason} onChange={(e) => setReason(e.target.value)}>
-                  {REASONS.map((r) => <option key={r} value={r}>{r}</option>)}
-                </select>
-              </label>
-              <label className="grid gap-1"><span className="text-sm font-semibold">Note <span className="ui-caption">(optional)</span></span><input className="ui-input w-full" maxLength={150} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Kept in the history" /></label>
-            </>
-          )}
-          <div className="flex gap-2">
-            <button type="button" className="ws-btn ws-btn--quiet" onClick={async () => { if (await askDiscard(dirty)) onClose(); }}>Cancel</button>
-            <Button plain className={`ws-btn ${action === 'revoke' ? 'ws-btn--danger' : 'ws-btn--primary'}`} loading={busy} type="submit">{ACTION_LABEL[action]}</Button>
-          </div>
-        </form>
-      </div>
+            <label className="grid gap-1"><span className="text-sm font-semibold">Note <span className="ui-caption">(optional)</span></span><input className="ui-input w-full" maxLength={150} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Kept in the history" /></label>
+          </>
+        )}
+      </form>
     </WsDrawer>
   );
 }
@@ -199,19 +208,27 @@ export default function Credentials() {
   const [readAt, setReadAt] = useState(0);
   /* A one-click row action that is out, as `${id}:review` or `${id}:resume`: that row waits, nothing is sent twice. */
   const [rowBusy, setRowBusy] = useState('');
+  const revokedFilter = useRef(false);
+  const latestRead = useRef(0);
 
   const load = useCallback(() => {
-    listCredentials({ revoked: showRevoked })
+    const read = ++latestRead.current;
+    return listCredentials({ revoked: revokedFilter.current })
       .then((r) => {
+        if (read !== latestRead.current) return;
         setData(r);
         setReadAt(Date.now());
         setFailed('');
       })
-      .catch((e) => setFailed(errorWords(e, 'load the credentials')));
-  }, [showRevoked]);
+      .catch((e) => {
+        if (read === latestRead.current) setFailed(errorWords(e, 'load the credentials'));
+      });
+  }, []);
   useEffect(() => {
+    revokedFilter.current = showRevoked;
     load();
-  }, [load]);
+    return () => { latestRead.current += 1; };
+  }, [load, showRevoked]);
 
   /* Credentials that are not working, or need a review, come first (DESIGN.md "Status tags"). */
   const rows = useMemo(
@@ -240,6 +257,7 @@ export default function Credentials() {
   };
 
   const all = data?.credentials || [];
+  const filtered = Boolean(kind || onlyReview);
   const soon = readAt + 30 * DAY;
   const counts = {
     working: all.filter((c) => c.effective === 'ACTIVE').length,
@@ -249,92 +267,100 @@ export default function Credentials() {
   };
 
   return (
-    <div className="ws">
+    <div className="ws ws-credentials-page">
       <div className="ws-inner">
         <PageHead
           crumbs={['Security', 'Keys & tokens']}
           title="Keys & tokens"
-          description="Every key and token this company has given to another system: API keys, connectors, readers and directory sync, and whether each works right now."
+          description="See which keys and tokens your company uses and whether each one works."
           actions={
             <button type="button" className="ws-btn ws-btn--primary" disabled={!data?.mayCreateApiKey} title={data?.createBlockedReason || ''} onClick={() => setCreating(true)}>
               <Plus size={16} aria-hidden="true" /> New API key
             </button>
           }
         />
-        {data?.createBlockedReason ? <p className="ws-card-blurb" style={{ marginTop: -16 }}>{data.createBlockedReason}</p> : null}
-        {data?.closing ? <p className="ws-band" data-tone="warn" role="status">Closure scheduled: all credentials are paused.</p> : null}
+        {data?.createBlockedReason ? <p className="ws-card-blurb">{data.createBlockedReason}</p> : null}
+        {data?.closing ? <p className="ws-credential-notice" role="status"><span className="ws-pill ws-pill--warn">Closure scheduled</span> All credentials are paused.</p> : null}
         {shown ? <ShownOnce label={shown.label} value={shown.value} hint={shown.hint} onDone={() => setShown(null)} /> : null}
 
         {data ? (
           <CountLine label="Credential figures" items={[
             { key: 'working', label: 'working', value: counts.working },
             { key: 'stopped', label: 'paused, blocked or expired', value: counts.stopped, tone: 'warn' },
-            { key: 'review', label: 'to review', value: counts.review, tone: 'warn', onClick: () => setOnlyReview(true), active: onlyReview },
+            { key: 'review', label: 'to review', value: counts.review, tone: 'warn', onClick: () => setOnlyReview((v) => !v), active: onlyReview },
             { key: 'expiring', label: 'expire within 30 days', value: counts.expiring },
           ]} />
         ) : null}
 
-        <div className="ws-filters ws-filters--one-row" role="search">
-          <FilterSelect label="Kind" value={kind} onChange={setKind} options={[['', 'All'], ...Object.entries(KIND)]} />
-          {/* Two switches as coloured toggles, like the tabs elsewhere; the boxes drew as tall empty frames. */}
-          <div className="ws-tabs ws-tone-tabs">
-            <button type="button" className="ws-tab" style={{ '--tab': 'var(--cat-3)' }} aria-pressed={onlyReview} onClick={() => setOnlyReview((v) => !v)}>Needs review only</button>
-            <button type="button" className="ws-tab" style={{ '--tab': 'var(--cat-1)' }} aria-pressed={showRevoked} onClick={() => setShowRevoked((v) => !v)}>Show revoked</button>
+        {data ? (
+          <div className="ws-credential-filters" role="group" aria-label="Credential filters">
+            <FilterSelect label="Type" value={kind} onChange={setKind} options={[['', 'All'], ...Object.entries(KIND)]} />
+            <button type="button" className="ui-chip" aria-pressed={onlyReview} onClick={() => setOnlyReview((v) => !v)}>Needs review only</button>
+            <button type="button" className="ui-chip" aria-pressed={showRevoked} onClick={() => setShowRevoked((v) => !v)}>Show revoked</button>
+            {filtered || showRevoked ? <span className="ws-head-meta">{rows.length} shown</span> : null}
           </div>
-          {data && (kind || onlyReview || showRevoked) ? <span className="ws-head-meta ws-filters-end">{rows.length} shown</span> : null}
-        </div>
+        ) : null}
 
-        {failed ? (
-          <LoadError onRetry={load}>{failed}</LoadError>
-        ) : !data ? (
-          <Loading shape="rows" rows={3} label="Loading credentials…" />
+        {failed ? <LoadError onRetry={load}>{failed}</LoadError> : null}
+        {!data ? (
+          failed ? null : <Loading shape="rows" rows={3} label="Loading keys and tokens…" />
         ) : rows.length ? (
           <div className="ws-table-wrap">
-            <table className="ws-table">
+            <table className="ws-table ws-credential-table">
               <caption className="sr-only">Credentials</caption>
               <thead>
                 <tr>
                   <th scope="col">Name</th>
-                  <th scope="col">Key</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Expires</th>
-                  <th scope="col">Last used</th>
-                  <th scope="col">Made by</th>
-                  <th scope="col"><span className="sr-only">Actions</span></th>
+                  <th scope="col" className="ws-credential-wide">Expires</th>
+                  <th scope="col" className="ws-credential-wide">Last used</th>
+                  <th scope="col" className="ws-credential-wide">Made by</th>
+                  <th scope="col" className="ws-credential-actions"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((c) => {
                   const [word, tone, why] = STATUS[c.effective] || STATUS[c.status] || ['—', 'ui-pill-neutral', ''];
+                  const name = c.label || c.owner?.name || KIND[c.kind];
+                  const actions = actionsFor(c);
+                  const busy = rowBusy.startsWith(`${c.id}:`);
+                  const progress = rowBusy.endsWith(':review') ? 'Marking reviewed…' : 'Resuming…';
+                  const expires = c.expiresAt ? dateOf(c.expiresAt) : 'Never';
+                  const lastUsed = agoOf(c.lastUsedAt);
                   return (
                     <tr key={c.id}>
-                      <td style={{ whiteSpace: 'normal', minWidth: 220 }}>
-                        <div>{c.label || c.owner?.name || KIND[c.kind]}</div>
-                        <div className="ws-head-meta">{KIND[c.kind]}{c.owner?.name && c.owner.name !== c.label ? ` · ${c.owner.name}` : ''}{c.scopes ? ` · ${c.scopes.map((x) => SCOPE_LABEL[x] || x).join(', ')}` : ''}</div>
-                      </td>
-                      <td className="tabular-nums" style={{ fontSize: '0.8125rem' }}>{c.tokenPrefix}…</td>
-                      <td style={{ whiteSpace: 'normal', minWidth: 160 }}>
-                        <span className="inline-flex flex-wrap gap-1">
+                      <td>
+                        <div className="ws-credential-name">
+                          <strong>{name}</strong>
                           {/* A working credential wears no tag; a screen reader still hears it. */}
                           {c.effective === 'ACTIVE' ? <span className="sr-only">{word}</span> : <span className={TONE[tone] || 'ws-pill ws-pill--neutral'}>{word}</span>}
                           {c.needsReviewReason ? <span className="ws-pill ws-pill--warn">Needs review</span> : null}
-                        </span>
+                        </div>
+                        <p className="ws-credential-meta">{KIND[c.kind]} · <code className="ui-mono">{c.tokenPrefix}…</code></p>
+                        {c.owner?.name && c.owner.name !== name ? <p className="ws-credential-meta">Owner · {c.owner.name}</p> : null}
+                        {c.scopes?.length ? <p className="ws-credential-meta">{c.scopes.map((x) => SCOPE_LABEL[x] || x).join(', ')}</p> : null}
                         {why && c.effective !== 'COMPANY_CLOSING' ? <div className="ws-head-meta">{why}</div> : null}
                         {c.needsReviewReason ? <div className="ws-head-meta">{c.needsReviewReason}</div> : null}
+                        {busy ? <p className="ws-credential-meta" role="status">{progress}</p> : null}
+                        <dl className="ws-credential-narrow">
+                          <div><dt>Expires</dt><dd>{expires}</dd></div>
+                          <div><dt>Last used</dt><dd>{lastUsed}</dd></div>
+                          <div><dt>Made by</dt><dd>{c.createdBy || '—'}</dd></div>
+                        </dl>
                       </td>
-                      <td>{c.expiresAt ? dateOf(c.expiresAt) : 'Never'}</td>
-                      <td>{agoOf(c.lastUsedAt)}</td>
-                      <td>{c.createdBy || '—'}</td>
-                      <td className="num">
-                        <span className="inline-flex justify-end gap-1">
-                          {actionsFor(c).map((a) => {
-                            const out = rowBusy === `${c.id}:${a}`;
-                            const word = out ? (a === 'review' ? 'Marking…' : 'Resuming…') : ACTION_LABEL[a];
-                            return (
-                              <button key={a} type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={rowBusy.startsWith(`${c.id}:`)} aria-busy={out || undefined} aria-label={`${word} ${c.label || KIND[c.kind]}`} onClick={() => act(c, a)}>{word}</button>
-                            );
-                          })}
-                        </span>
+                      <td className="ws-credential-wide">{expires}</td>
+                      <td className="ws-credential-wide">{lastUsed}</td>
+                      <td className="ws-credential-wide">{c.createdBy || '—'}</td>
+                      <td className="ws-credential-actions">
+                        {actions.length ? (
+                          <Menu>
+                            <MenuTrigger className="ws-btn ws-btn--quiet ws-credential-menu" disabled={busy} aria-busy={busy || undefined} aria-label={busy ? `${progress} ${name}` : `Actions for ${name}`}>
+                              <MoreHorizontal size={18} aria-hidden="true" />
+                            </MenuTrigger>
+                            <MenuPanel align="end" className="ws-credential-menu-panel" aria-label={`Actions for ${name}`}>
+                              {actions.map((a) => <MenuItem key={a} className={a === 'revoke' ? 'is-danger' : undefined} onSelect={() => act(c, a)}>{ACTION_LABEL[a]}</MenuItem>)}
+                            </MenuPanel>
+                          </Menu>
+                        ) : null}
                       </td>
                     </tr>
                   );
@@ -343,7 +369,12 @@ export default function Credentials() {
             </table>
           </div>
         ) : (
-          <Empty icon={EMPTY_ICON} compact action={!data.credentials.length && data.mayCreateApiKey ? { label: 'Create an API key', onClick: () => setCreating(true) } : null}>{data.credentials.length ? 'Nothing matches these filters.' : 'Keys and tokens you give other systems will be listed here.'}</Empty>
+          <Empty
+            icon={EMPTY_ICON}
+            compact
+            action={filtered ? { label: 'Clear filters', onClick: () => { setKind(''); setOnlyReview(false); setShowRevoked(false); } }
+              : !all.length && data.mayCreateApiKey ? { label: 'Create an API key', onClick: () => setCreating(true) } : null}
+          >{filtered ? 'Nothing matches these filters.' : 'Keys and tokens you give other systems will be listed here.'}</Empty>
         )}
 
         {data?.links ? (
