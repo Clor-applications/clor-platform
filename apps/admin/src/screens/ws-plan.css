@@ -1,42 +1,7 @@
 /*
- * Plan pages (Billing & seats, Invoices, Workspace settings): the R&D
- * hand-off's plan summary card and settings layout. Tokens only.
+ * Plan pages (Billing & seats, Invoices, Workspace settings): tables and
+ * settings layout.
  */
-.ws-plan-summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 16px 24px;
-  padding: 20px 24px;
-  border: 1px solid rgb(var(--border-field, 220 223 217));
-  border-radius: 12px;
-  background: rgb(var(--surface, 255 255 255));
-}
-.ws-plan-summary > div {
-  display: grid;
-  align-content: start;
-  gap: 4px;
-  min-width: 0;
-}
-.ws-plan-label {
-  font-size: 0.75rem;
-  line-height: 1rem;
-  font-weight: 600;
-  color: rgb(var(--fg-muted, 58 63 71));
-}
-.ws-plan-value {
-  font-size: 1.0625rem;
-  line-height: 1.5rem;
-  font-weight: 700;
-  color: rgb(var(--fg, 32 35 41));
-  overflow-wrap: anywhere;
-}
-.ws-plan-money {
-  font-variant-numeric: tabular-nums;
-}
-.ws-plan-sub {
-  font-size: 0.8125rem;
-  color: rgb(var(--fg-muted, 58 63 71));
-}
 .ws-inv-number {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;

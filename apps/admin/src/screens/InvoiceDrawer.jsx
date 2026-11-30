@@ -178,20 +178,20 @@ export function invoicePeriod(inv) {
  * period billed, the money, the state and the PDF. `detail` adds the taxable
  * value and the GST before the total, as the Invoices page draws it.
  */
-export function InvoiceTable({ invoices, onOpen, caption = 'Invoices from CLOR', detail = false }) {
+export function InvoiceTable({ invoices, onOpen, caption = 'Invoices from CLOR', detail = false, compact = false }) {
   return (
     <div className="ws-table-wrap">
-      <table className="ws-table">
+      <table className={compact ? 'ws-table ws-invoices-compact' : 'ws-table'}>
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
             <th>Invoice</th>
-            <th>Period</th>
+            <th className={compact ? 'ws-invoice-wide' : undefined}>Period</th>
             {detail ? <th className="num">Taxable</th> : null}
             {detail ? <th className="num">GST</th> : null}
             <th className="num">{detail ? 'Total' : 'Amount'}</th>
-            <th>Status</th>
-            <th><span className="sr-only">Document</span></th>
+            <th className={compact ? 'ws-invoice-wide' : undefined}>Status</th>
+            <th className={compact ? 'ws-invoice-wide' : undefined}><span className="sr-only">Document</span></th>
           </tr>
         </thead>
         <tbody>
@@ -201,13 +201,19 @@ export function InvoiceTable({ invoices, onOpen, caption = 'Invoices from CLOR',
                 <button type="button" className="ws-name-link ws-inv-number" onClick={() => onOpen(i.id)}>
                   {i.number}
                 </button>
+                {compact ? (
+                  <div className="ws-invoice-narrow">
+                    <span>{invoicePeriod(i)}</span>
+                    <InvoicePill inv={i} />
+                  </div>
+                ) : null}
               </td>
-              <td>{invoicePeriod(i)}</td>
+              <td className={compact ? 'ws-invoice-wide' : undefined}>{invoicePeriod(i)}</td>
               {detail ? <td className="num">{i.subtotal == null ? '—' : inr(i.subtotal)}</td> : null}
               {detail ? <td className="num">{i.taxTotal == null ? '—' : inr(i.taxTotal)}</td> : null}
               <td className={`num${detail ? ' ws-inv-total' : ''}`}>{inr(i.total)}</td>
-              <td><InvoicePill inv={i} /></td>
-              <td className="num">
+              <td className={compact ? 'ws-invoice-wide' : undefined}><InvoicePill inv={i} /></td>
+              <td className={compact ? 'num ws-invoice-wide' : 'num'}>
                 <button type="button" className="ws-link" aria-label={`${i.number} as PDF`} onClick={() => onOpen(i.id)}>
                   PDF
                 </button>
