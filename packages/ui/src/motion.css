@@ -1138,3 +1138,167 @@
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-co-tools { grid-template-columns: minmax(0, 1fr); }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-companies .ws-co-summary { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Books Home keeps its action colour and gives the figures a quiet layout. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home {
+  display: grid;
+  min-width: 0;
+  gap: 24px;
+  width: 100%;
+  max-width: 67.5rem;
+  margin-inline: auto;
+  padding: 24px 16px 32px;
+  container: books-home / inline-size;
+  color: #111111;
+  font-family: 'Geist Variable', Geist, system-ui, sans-serif;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home .books-home-title,
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-setup h1 {
+  font-family: 'Newsreader Variable', Newsreader, Georgia, serif;
+  font-size: clamp(2rem, 3.5vw, 2.75rem) !important;
+  font-weight: 400 !important;
+  line-height: 1.1 !important;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-note {
+  color: #6F6E69;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-head .books-home-note { margin-top: 4px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-period {
+  display: grid;
+  min-width: 10rem;
+  gap: 4px;
+  font-size: 0.8125rem;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] :is(.books-home-period, .books-home-period-form) label { font-weight: 500; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-period .ui-select { min-height: 36px; border-radius: 6px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-period-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 12px;
+  font-size: 0.875rem;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-period-form label { display: grid; gap: 4px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-period-form input { width: 100%; min-width: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-period-form > div { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-metrics {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid #EAEAEA;
+  border-radius: 12px;
+  background: #EAEAEA;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-metric { padding: 16px; background: #fff; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-metric h2 { font-size: 0.8125rem; font-weight: 500; color: #37352F; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-figure {
+  margin: 4px 0;
+  font-size: clamp(1.125rem, 2vw, 1.625rem);
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] :is(.books-home-analysis, .books-home-balances) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-side { display: grid; min-width: 0; gap: 16px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home .ck-plot { max-inline-size: 100%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home .ck-tip { left: auto !important; right: 0; transform: none !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-panel {
+  min-width: 0;
+  padding: 20px;
+  background: #fff;
+  border: 1px solid #EAEAEA;
+  border-radius: 12px;
+  font-size: 0.875rem;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-panel-head h2 { font-size: 1rem; font-weight: 600; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  color: #111111;
+  font-size: 0.8125rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-ledger > :is(div, li) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+  align-items: baseline;
+  gap: 4px 12px;
+  padding-block: 10px;
+  border-top: 1px solid #EAEAEA;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-ledger .ui-money {
+  text-align: end;
+  white-space: normal;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-total { font-weight: 600; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-overdue { color: #9F2F2D; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-chart-values summary {
+  width: fit-content;
+  cursor: pointer;
+  padding-block: 8px;
+  font-size: 0.8125rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-chart-values table { width: 100%; table-layout: fixed; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-chart-values :is(th, td) {
+  padding: 8px 4px;
+  border-top: 1px solid #EAEAEA;
+  text-align: end;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-chart-values th:first-child { text-align: start; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-checklist { max-width: 44rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-checklist .truncate { white-space: normal; overflow-wrap: anywhere; }
+
+@container books-home (min-width: 330px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container books-home (min-width: 680px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-analysis { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container books-home (min-width: 600px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-balances { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home { padding: 16px 12px 24px; gap: 16px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-period .ui-select { min-height: 48px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-panel { padding: 16px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-checklist li button { min-height: 48px; }
+}
+@media (max-width: 420px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='accounting'] .books-home-period-form { grid-template-columns: minmax(0, 1fr); }
+}

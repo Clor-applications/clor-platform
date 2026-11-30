@@ -5,9 +5,7 @@ import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
-  BarChart3,
   Check,
-  Clock,
   CircleSlash,
   FileText,
   Landmark,
@@ -20,6 +18,9 @@ import {
   Wallet,
 } from 'lucide-react';
 
+import { addDaysIso, formatDateIn, istDay } from '@ui/utils/dates';
+import { BarChart } from '@ui/components/charts/kit';
+import Modal from '@ui/components/ui/Modal';
 import { formatMoney, formatMoneyCompact } from '@ui/utils/money';
 import { bookState, setupSteps, BOOK_NEW, BOOK_SETUP } from './bookState';
 import { usePermissions } from '@ui/permissions/usePermissions';
@@ -145,23 +146,7 @@ function PointsChip({ value, invert = false }) {
   );
 }
 
-function MiniSpark({ series = [] }) {
-  const path = useMemo(() => {
-    if (series.length < 2) return '';
-    const max = Math.max(...series, 1);
-    const step = 100 / (series.length - 1);
-    return series
-      .map((v, i) => `${i === 0 ? 'M' : 'L'} ${(i * step).toFixed(2)} ${(20 - (v / max) * 18).toFixed(2)}`)
-      .join(' ');
-  }, [series]);
 
-  if (!path) return null;
-  return (
-    <svg viewBox="0 0 100 20" preserveAspectRatio="none" className="h-5 w-full" aria-hidden="true">
-      <path d={path} fill="none" stroke="rgb(var(--brand))" strokeWidth="1.75" vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
-}
 
 function DeltaChip({ value, invert = false }) {
   if (value === null) {
@@ -514,7 +499,7 @@ function SetupChecklist({ steps, onGo }) {
   const nextKey = steps.find((s) => !s.done && !s.optional)?.key;
 
   return (
-    <section className="ui-card p-4" aria-label="Set up">
+    <section className="ui-card p-4 books-home-checklist" aria-label="Set up">
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
         <h2 className="ui-t-sec">Finish setting up</h2>
         <span className="ui-caption">
@@ -545,7 +530,7 @@ function SetupChecklist({ steps, onGo }) {
                 style={
                   isNext
                     ? {
-                        backgroundColor: 'rgb(var(--accent-soft))',
+                        backgroundColor: 'rgb(var(--band, 247 246 243))',
                         boxShadow: 'inset 3px 0 0 0 rgb(var(--brand))',
                       }
                     : undefined
@@ -740,115 +725,99 @@ function QuietTiles({ tiles, company }) {
   );
 }
 
-const HOME_TONES = {
-  green: { ink: '#10b981', wash: '#ecfdf5' },
-  blue: { ink: '#3b82f6', wash: '#eff6ff' },
-  red: { ink: '#fb7185', wash: '#fff1f2' },
-  violet: { ink: '#8b5cf6', wash: '#f5f3ff' },
-};
-
-function HomeMetric({ label, value, company, Icon, tone, change, series }) {
-  const palette = HOME_TONES[tone] || HOME_TONES.blue;
+function HomeMetric({ label, value, company, change }) {
+  const comparison = change === null ? 'No prior amount' : change === 0
+    ? 'No change from previous period'
+    : `${Math.abs(change)}% ${change > 0 ? 'higher' : 'lower'} than previous period`;
   return (
-    <section className="ui-card min-w-0 p-3.5" aria-label={label}>
-      <div className="flex items-center gap-2">
-        <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md" style={{ color: palette.ink, background: palette.wash }}>
-          <Icon size={15} aria-hidden="true" />
-        </span>
-        <span className="ui-card-label truncate">{label}</span>
-      </div>
-      <div className="mt-2 grid grid-cols-[minmax(0,1fr)_4.5rem] items-end gap-2">
-        <div className="min-w-0">
-          <div className="ui-money truncate text-lg font-medium" title={formatMoney(value, company)}>{formatMoney(value, company)}</div>
-          <div className="mt-1 flex items-center gap-1 text-xs" style={{ color: change >= 0 ? 'rgb(var(--pos))' : 'rgb(var(--neg))' }}>
-            {change >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
-            <span>{Math.abs(change || 0)}%</span>
-            <span className="ui-subtle">vs last month</span>
-          </div>
-        </div>
-        <div style={{ color: palette.ink }}><MiniSpark series={series} /></div>
-      </div>
+    <section className="books-home-metric" aria-label={label}>
+      <h2>{label}</h2>
+      <p className="ui-money books-home-figure">{formatMoney(value, company)}</p>
+      <p className="books-home-note">{comparison}</p>
     </section>
   );
 }
 
-function HomePanel({ title, action, children, className = '' }) {
+function HomePanel({ title, action, children }) {
   return (
-    <section className={`ui-card min-w-0 p-3.5 ${className}`} aria-label={title}>
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="ui-t-sec">{title}</h2>
-        {action || null}
+    <section className="books-home-panel" aria-label={title}>
+      <div className="books-home-panel-head">
+        <h2>{title}</h2>
+        {action}
       </div>
       {children}
     </section>
   );
 }
 
-function HomeBars({ rows, peak, company }) {
+function HomeBars({ rows, company }) {
+  if (!rows.some((row) => row.inAmt || row.outAmt)) {
+    return <p className="books-home-note">No sales or costs posted in this period.</p>;
+  }
+  const full = (value) => formatMoney(value, company);
   return (
-    <div>
-      <div className="mb-2 flex justify-end gap-3 text-xs">
-        <span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-sm bg-[rgb(var(--brand))]" />Income</span>
-        <span className="inline-flex items-center gap-1.5"><i className="h-2 w-2 rounded-sm bg-[rgb(var(--warn))]" />Expense</span>
-      </div>
-      <div className="flex h-32 items-end gap-2">
-        {rows.map((row) => (
-          <div key={row.key} className="flex h-full min-w-0 flex-1 flex-col justify-end">
-            <div className="flex flex-1 items-end justify-center gap-1">
-              <span className="w-[34%] rounded-t-sm bg-[rgb(var(--brand))]" style={{ height: `${Math.max(row.inAmt ? 3 : 0, row.inAmt / peak * 100)}%` }} title={`Income ${formatMoney(row.inAmt, company)}`} />
-              <span className="w-[34%] rounded-t-sm bg-[rgb(var(--warn))]" style={{ height: `${Math.max(row.outAmt ? 3 : 0, row.outAmt / peak * 100)}%` }} title={`Expense ${formatMoney(row.outAmt, company)}`} />
-            </div>
-            <span className="ui-caption mt-1 text-center">{row.label}</span>
-          </div>
-        ))}
-      </div>
-    </div>
+    <>
+      <BarChart
+        label="Income and expenses by date"
+        categories={rows.map((row) => row.label)}
+        series={[
+          { name: 'Income', values: rows.map((row) => row.inAmt), color: 'rgb(var(--fg))' },
+          { name: 'Expenses', values: rows.map((row) => row.outAmt), color: '#1F6C9F' },
+        ]}
+        height={224}
+        format={full}
+        axisFormat={(value) => formatMoneyCompact(value, company)}
+      />
+      <details className="books-home-chart-values">
+        <summary>View figures</summary>
+        <table>
+          <caption className="sr-only">Income and expenses by date</caption>
+          <thead><tr><th scope="col">From</th><th scope="col">Income</th><th scope="col">Expenses</th></tr></thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.key}>
+                <th scope="row">{formatDateIn(row.key, company)}</th>
+                <td className="ui-money">{full(row.inAmt)}</td>
+                <td className="ui-money">{full(row.outAmt)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    </>
   );
 }
 
-function HomeDoughnut({ rows, total, company }) {
-  const colours = ['rgb(var(--brand))', 'rgb(var(--ov-green))', 'rgb(var(--warn))', 'rgb(var(--ov-violet))', 'rgb(var(--fg-subtle))'];
-  let cursor = 0;
-  const stops = rows.map((row, index) => {
-    const start = cursor;
-    cursor += total ? row.value / total * 100 : 0;
-    return `${colours[index % colours.length]} ${start}% ${cursor}%`;
-  });
+function HomeCategories({ rows, total, company }) {
+  if (!rows.length) return <p className="books-home-note">No item sales in this period.</p>;
   return (
-    <div className="grid grid-cols-[8.5rem_minmax(0,1fr)] items-center gap-3">
-      <div className="relative mx-auto h-28 w-28 rounded-full" style={{ background: rows.length ? `conic-gradient(${stops.join(',')})` : 'rgb(var(--surface-sunken))' }}>
-        <div className="absolute inset-[20%] flex flex-col items-center justify-center rounded-full bg-[rgb(var(--surface))] text-center">
-          <strong className="ui-money text-sm">{formatMoneyCompact(total, company)}</strong>
-          <span className="ui-caption">Total Sales</span>
-        </div>
-      </div>
-      <div className="min-w-0 space-y-2">
-        {(rows.length ? rows : [{ label: 'No sales yet', value: 0 }]).map((row, index) => (
-          <div key={row.label} className="flex items-center gap-2 text-xs">
-            <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: colours[index % colours.length] }} />
-            <span className="min-w-0 flex-1 truncate">{row.label}</span>
-            <span className="ui-money">{total ? Math.round(row.value / total * 100) : 0}%</span>
+    <ul className="books-home-ledger">
+      {rows.map((row) => (
+        <li key={row.label}>
+          <div>
+            <div>{row.label}</div>
+            {total > 0 ? <p className="books-home-note">{Math.round(row.value / total * 100)}%</p> : null}
           </div>
-        ))}
-      </div>
-    </div>
+          <span className="ui-money">{formatMoney(row.value, company)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
 function HomeDueList({ rows, company, empty }) {
-  if (!rows.length) return <p className="ui-muted py-6 text-center text-sm">{empty}</p>;
+  if (!rows.length) return <p className="books-home-note">{empty}</p>;
   return (
-    <ul className="divide-y" style={{ borderColor: 'rgb(var(--border))' }}>
+    <ul className="books-home-ledger">
       {rows.slice(0, 4).map((row, index) => (
-        <li key={`${row.name || row.vendorName}-${index}`} className="flex items-center gap-2 py-2">
-          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[rgb(var(--surface-sunken))] text-[10px] font-medium">
-            {String(row.name || row.vendorName || 'NA').split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase()}
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-medium">{row.name || row.vendorName}</div>
-            <div className="ui-caption truncate">{row.oldest ? `Overdue ${row.oldest} days` : row.due ? `Due ${row.due}` : 'Open balance'}</div>
+        <li key={`${row.name || row.vendorName}-${index}`}>
+          <div>
+            <div>{row.name || row.vendorName}</div>
+            <p className={`books-home-note${row.oldest ? ' books-home-overdue' : ''}`}>
+              {row.oldest ? `Overdue ${row.oldest} days` : row.due ? `Due ${formatDateIn(row.due, company)}` : 'Open balance'}
+            </p>
           </div>
-          <span className="ui-money text-sm">{formatMoney(row.amount ?? row.balance, company)}</span>
+          <span className="ui-money">{formatMoney(row.amount ?? row.balance, company)}</span>
         </li>
       ))}
     </ul>
@@ -955,7 +924,7 @@ export default function DashboardOverview({
   // Pinned once per mount rather than read during render: "now" moving between
   // renders makes the bucketing impure, and every memo below depends on it.
   const [now] = useState(() => Date.now());
-  const today = new Date(now).toISOString().slice(0, 10);
+  const today = istDay(now);
   const monthStart = `${today.slice(0, 7)}-01`;
   const [homePeriod, setHomePeriod] = useState('month');
   const [customFrom, setCustomFrom] = useState(monthStart);
@@ -965,17 +934,17 @@ export default function DashboardOverview({
   const [draftCustomTo, setDraftCustomTo] = useState(today);
 
   const homeRange = useMemo(() => {
-    const end = new Date(`${today}T00:00:00`);
-    let start;
-    if (homePeriod === 'year') start = new Date(end.getFullYear(), 0, 1);
-    else if (homePeriod === '30days') start = new Date(end.getTime() - 29 * DAY);
-    else if (homePeriod === 'custom') {
-      const from = String(customFrom || today).slice(0, 10);
-      const to = String(customTo || today).slice(0, 10);
-      return from <= to ? { from, to } : { from: to, to: from };
-    } else start = new Date(end.getFullYear(), end.getMonth(), 1);
-    return { from: start.toISOString().slice(0, 10), to: today };
-  }, [homePeriod, customFrom, customTo, today]);
+    if (homePeriod === 'year') return { from: `${today.slice(0, 4)}-01-01`, to: today };
+    if (homePeriod === '30days') return { from: addDaysIso(today, -29), to: today };
+    if (homePeriod === 'custom') return { from: customFrom, to: customTo };
+    return { from: monthStart, to: today };
+  }, [homePeriod, customFrom, customTo, monthStart, today]);
+
+  const openCustomPeriod = () => {
+    setDraftCustomFrom(customFrom);
+    setDraftCustomTo(customTo);
+    setCustomPeriodOpen(true);
+  };
 
   /*
    * Home reads the book before it draws. One layout for every state is what
@@ -1240,8 +1209,8 @@ export default function DashboardOverview({
     const invoices = Array.isArray(db?.invoices) ? db.invoices : [];
     const bills = Array.isArray(db?.bills) ? db.bills : [];
     const expenses = Array.isArray(db?.expenses) ? db.expenses : [];
-    const fromDate = new Date(`${homeRange.from}T00:00:00`);
-    const toDate = new Date(`${homeRange.to}T00:00:00`);
+    const fromDate = new Date(`${homeRange.from}T00:00:00Z`);
+    const toDate = new Date(`${homeRange.to}T00:00:00Z`);
     const span = Math.max(1, Math.round((toDate - fromDate) / DAY) + 1);
     const previousTo = new Date(fromDate.getTime() - DAY);
     const previousFrom = new Date(previousTo.getTime() - (span - 1) * DAY);
@@ -1256,7 +1225,7 @@ export default function DashboardOverview({
     };
     amount.profit = amount.sales - amount.purchases - amount.expenses;
     amount.previousProfit = amount.previousSales - amount.previousPurchases - amount.previousExpenses;
-    const delta = (value, prior) => prior ? Math.round((value - prior) / Math.abs(prior) * 100) : value ? 100 : 0;
+    const delta = (value, prior) => prior ? Math.round((value - prior) / Math.abs(prior) * 100) : null;
     amount.deltas = {
       sales: delta(amount.sales, amount.previousSales),
       purchases: delta(amount.purchases, amount.previousPurchases),
@@ -1274,6 +1243,7 @@ export default function DashboardOverview({
         categories.set(label, (categories.get(label) || 0) + value);
       });
     });
+    amount.categoryTotal = [...categories.values()].reduce((sum, value) => sum + value, 0);
     amount.categories = [...categories.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value).slice(0, 5);
 
     const bucketCount = span <= 45 ? Math.min(6, span) : Math.min(12, Math.max(1, Math.ceil(span / 30)));
@@ -1284,12 +1254,11 @@ export default function DashboardOverview({
       const range = { from: start.toISOString().slice(0, 10), to: end.toISOString().slice(0, 10) };
       return {
         key: range.from,
-        label: span <= 45 ? start.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : start.toLocaleDateString(undefined, { month: 'short' }),
+        label: span <= 45 ? start.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : start.toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' }),
         inAmt: sumRange(invoices, range),
         outAmt: sumRange(bills, range) + sumRange(expenses, range),
       };
     }).filter((row) => row.key <= homeRange.to);
-    amount.chartPeak = Math.max(1, ...amount.chart.map((row) => Math.max(row.inAmt, row.outAmt)));
     return amount;
   }, [db, currentCompany, homeRange]);
 
@@ -1344,116 +1313,125 @@ export default function DashboardOverview({
   // made the redesigned dashboard disappear until the first sales invoice.
   if (state !== BOOK_NEW) {
     const nav = (key) => (onNavigate ? () => onNavigate(key) : null);
-    const viewAll = (onClick) => onClick ? (
-      <button type="button" onClick={onClick} className="ui-link inline-flex items-center gap-1 text-xs">View all <ArrowRight size={12} /></button>
+    const viewAll = (onClick, label) => onClick ? (
+      <button type="button" onClick={onClick} className="books-home-link" aria-label={`View all ${label}`}>
+        View all <ArrowRight size={14} aria-hidden="true" />
+      </button>
     ) : null;
-    const flowIncome = homePerformance.chart.map((row) => row.inAmt);
-    const flowOut = homePerformance.chart.map((row) => row.outAmt);
-    const profitSeries = homePerformance.chart.map((row) => row.inAmt - row.outAmt);
+    const canApply = draftCustomFrom && draftCustomTo && draftCustomFrom <= draftCustomTo && draftCustomTo <= today;
 
     return (
-      <div className="space-y-3 max-md:px-3">
-        <header className="flex flex-wrap items-start justify-between gap-3 px-0.5">
+      <div className="books-home">
+        <header className="books-home-head">
           <div>
-            <h1 className="ui-t-page">{greetingFor(new Date(now).getHours())}{heroName ? `, ${heroName}` : ''}</h1>
-            <p className="ui-muted mt-0.5 text-sm">Here&apos;s what&apos;s happening with your business today.</p>
+            <h1 className="books-home-title">{greetingFor(new Date(now).getHours())}{heroName ? `, ${heroName}` : ''}</h1>
+            {currentCompany?.name ? <p className="books-home-note">{currentCompany.name}</p> : null}
           </div>
-          <div className="flex items-center gap-2">
-            <Clock size={14} className="ui-subtle" aria-hidden="true" />
-            <div className="relative">
-              <select
-                className="ui-select ui-control-sm min-w-[9.5rem]"
-                aria-label="Dashboard period"
-                value={homePeriod}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setHomePeriod(value);
-                  setCustomPeriodOpen(value === 'custom');
-                  if (value === 'custom') {
-                    setDraftCustomFrom(customFrom);
-                    setDraftCustomTo(customTo);
-                  }
-                }}
-                onClick={() => {
-                  if (homePeriod === 'custom') setCustomPeriodOpen(true);
-                }}
-              >
-                <option value="month">This Month</option>
-                <option value="year">This Year</option>
-                <option value="30days">Last 30 Days</option>
-                <option value="custom">Custom Period</option>
-              </select>
-              {customPeriodOpen ? (
-                <div className="absolute right-0 top-[calc(100%+0.4rem)] z-30 w-72 rounded-xl border bg-[rgb(var(--surface))] p-3 shadow-xl" style={{ borderColor: 'rgb(var(--border))' }} role="dialog" aria-label="Select custom period">
-                  <h2 className="ui-t-sec">Custom Period</h2>
-                  <div className="mt-3 grid grid-cols-2 gap-2">
-                    <label className="ui-label">From<input type="date" className="ui-input mt-1 w-full text-sm" aria-label="Custom period start" value={draftCustomFrom} max={draftCustomTo || today} onChange={(event) => setDraftCustomFrom(event.target.value)} /></label>
-                    <label className="ui-label">To<input type="date" className="ui-input mt-1 w-full text-sm" aria-label="Custom period end" value={draftCustomTo} min={draftCustomFrom || ''} max={today} onChange={(event) => setDraftCustomTo(event.target.value)} /></label>
-                  </div>
-                  <div className="mt-3 flex justify-end gap-2">
-                    <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setCustomPeriodOpen(false)}>Cancel</button>
-                    <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={() => { setCustomFrom(draftCustomFrom); setCustomTo(draftCustomTo); setCustomPeriodOpen(false); }}>Apply</button>
-                  </div>
-                </div>
-              ) : null}
-            </div>
+          <div className="books-home-period">
+            <label htmlFor="books-home-period">Dashboard period</label>
+            <select
+              id="books-home-period"
+              className="ui-select"
+              value={homePeriod}
+              onChange={(event) => {
+                if (event.target.value === 'custom') openCustomPeriod();
+                else setHomePeriod(event.target.value);
+              }}
+            >
+              <option value="month">This month</option>
+              <option value="year">This year</option>
+              <option value="30days">Last 30 days</option>
+              <option value="custom">Custom period</option>
+            </select>
+            {homePeriod === 'custom' ? (
+              <button type="button" className="books-home-link" onClick={openCustomPeriod}>
+                {formatDateIn(customFrom, currentCompany)} – {formatDateIn(customTo, currentCompany)}
+              </button>
+            ) : null}
           </div>
         </header>
 
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <HomeMetric label="Total Sales" value={homePerformance.sales} company={currentCompany} Icon={TrendingUp} tone="green" change={homePerformance.deltas.sales} series={flowIncome} />
-          <HomeMetric label="Total Purchases" value={homePerformance.purchases} company={currentCompany} Icon={Wallet} tone="blue" change={homePerformance.deltas.purchases} series={flowOut} />
-          <HomeMetric label="Total Expenses" value={homePerformance.expenses} company={currentCompany} Icon={Receipt} tone="red" change={homePerformance.deltas.expenses} series={[homePerformance.previousExpenses, homePerformance.expenses]} />
-          <HomeMetric label="Net Profit" value={homePerformance.profit} company={currentCompany} Icon={BarChart3} tone="violet" change={homePerformance.deltas.profit} series={profitSeries} />
+        {customPeriodOpen ? (
+          <Modal title="Select custom period" maxWidthClass="max-w-[27.5rem]" onClose={() => setCustomPeriodOpen(false)}>
+            <form className="books-home-period-form" onSubmit={(event) => {
+              event.preventDefault();
+              if (!canApply) return;
+              setCustomFrom(draftCustomFrom);
+              setCustomTo(draftCustomTo);
+              setHomePeriod('custom');
+              setCustomPeriodOpen(false);
+            }}>
+              <label>From<input type="date" className="ui-input" aria-label="Custom period start" value={draftCustomFrom} max={draftCustomTo || today} onChange={(event) => setDraftCustomFrom(event.target.value)} required /></label>
+              <label>To<input type="date" className="ui-input" aria-label="Custom period end" value={draftCustomTo} min={draftCustomFrom || undefined} max={today} onChange={(event) => setDraftCustomTo(event.target.value)} required /></label>
+              <div>
+                <button type="button" className="ui-btn ui-btn-secondary" onClick={() => setCustomPeriodOpen(false)}>Cancel</button>
+                <button type="submit" className="ui-btn ui-btn-primary" disabled={!canApply}>Apply</button>
+              </div>
+            </form>
+          </Modal>
+        ) : null}
+
+        <div className="books-home-metrics">
+          <HomeMetric label="Total sales" value={homePerformance.sales} company={currentCompany} change={homePerformance.deltas.sales} />
+          <HomeMetric label="Total purchases" value={homePerformance.purchases} company={currentCompany} change={homePerformance.deltas.purchases} />
+          <HomeMetric label="Total expenses" value={homePerformance.expenses} company={currentCompany} change={homePerformance.deltas.expenses} />
+          <HomeMetric label="Net profit" value={homePerformance.profit} company={currentCompany} change={homePerformance.deltas.profit} />
         </div>
 
-        <div className="grid gap-3 xl:grid-cols-[minmax(0,1.45fr)_minmax(16rem,.8fr)_minmax(17rem,.8fr)]">
-          <HomePanel title="Income vs Expense"><HomeBars rows={homePerformance.chart} peak={homePerformance.chartPeak} company={currentCompany} /></HomePanel>
-          <HomePanel title="Sales by Category"><HomeDoughnut rows={homePerformance.categories} total={homePerformance.categories.reduce((sum, row) => sum + row.value, 0)} company={currentCompany} /></HomePanel>
-          <HomePanel title="Bank & Cash Balance" action={viewAll(onOpenCashBank || nav('cashBank'))}>
-            <ul className="divide-y" style={{ borderColor: 'rgb(var(--border))' }}>
-              {cash.accounts.slice(0, 4).map((account) => (
-                <li key={account.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                  <span className="min-w-0 truncate">{account.bank || account.name}</span>
-                  <span className="ui-money shrink-0">{formatMoney(account.opening, currentCompany)}</span>
-                </li>
-              ))}
-              {!cash.accounts.length ? <li className="ui-muted py-5 text-center text-sm">No bank or cash ledger yet.</li> : null}
-            </ul>
-            <div className="mt-2 flex items-center justify-between border-t pt-2 text-sm font-semibold" style={{ borderColor: 'rgb(var(--border))' }}>
-              <span>Total Balance</span><span className="ui-money">{formatMoney(cash.total, currentCompany)}</span>
-            </div>
+        <div className="books-home-analysis">
+          <HomePanel title="Income and expenses">
+            <HomeBars rows={homePerformance.chart} company={currentCompany} />
           </HomePanel>
+          <div className="books-home-side">
+            <HomePanel title="Sales by category">
+              <HomeCategories rows={homePerformance.categories} total={homePerformance.categoryTotal} company={currentCompany} />
+            </HomePanel>
+            <HomePanel title="Bank and cash balance" action={viewAll(onOpenCashBank || nav('cashBank'), 'bank and cash accounts')}>
+              {cash.accounts.length ? <p className="books-home-note">Opening balances by ledger</p> : null}
+              {cash.accounts.length || cash.total !== 0 ? (
+                <dl className="books-home-ledger">
+                  {cash.accounts.slice(0, 4).map((account) => (
+                    <div key={account.id}>
+                      <dt>{account.bank || account.name}</dt>
+                      <dd className="ui-money">{formatMoney(account.opening, currentCompany)}</dd>
+                    </div>
+                  ))}
+                  <div className="books-home-total">
+                    <dt>Total balance</dt><dd className="ui-money">{formatMoney(cash.total, currentCompany)}</dd>
+                  </div>
+                </dl>
+              ) : <p className="books-home-note">No bank or cash ledger yet.</p>}
+            </HomePanel>
+          </div>
         </div>
 
-        <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(19rem,1.08fr)]">
-          <HomePanel title="Receivables (Customers)" action={viewAll(can('SALES::Invoices::VIEW') ? onOpenInvoices || nav('invoices') : null)}>
+        <div className="books-home-balances">
+          <HomePanel title="Receivables (customers)" action={viewAll(can('SALES::Invoices::VIEW') ? onOpenInvoices || nav('invoices') : null, 'receivables')}>
             <HomeDueList rows={recv.byCustomer || []} company={currentCompany} empty="No customer balance is outstanding." />
           </HomePanel>
-          <HomePanel title="Payables (Vendors)" action={viewAll(can('PURCHASE::Bills::VIEW') ? nav('bills') : null)}>
+          <HomePanel title="Payables (vendors)" action={viewAll(can('PURCHASE::Bills::VIEW') ? nav('bills') : null, 'payables')}>
             <HomeDueList rows={pay.rows || []} company={currentCompany} empty="No vendor balance is outstanding." />
           </HomePanel>
-          <HomePanel title="Recent Transactions" action={viewAll(can('REPORTS::Trial Balance::VIEW') ? onOpenReports || nav('reports') : null)}>
-            {activity.length ? (
-              <ul className="divide-y" style={{ borderColor: 'rgb(var(--border))' }}>
-                {activity.slice(0, 5).map((row) => (
-                  <li key={row.key} className="flex items-center gap-2 py-2">
-                    <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[rgb(var(--surface-sunken))]"><FileText size={13} /></span>
-                    <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{row.kind}</div><div className="ui-caption truncate">{row.number} · {row.party}</div></div>
-                    <span className="ui-money text-sm">{formatMoney(row.amount, currentCompany)}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : <p className="ui-muted py-6 text-center text-sm">No transactions recorded yet.</p>}
-          </HomePanel>
         </div>
+        <HomePanel title="Recent transactions" action={viewAll(can('REPORTS::Trial Balance::VIEW') ? onOpenReports || nav('reports') : null, 'transactions')}>
+          {activity.length ? (
+            <ul className="books-home-ledger">
+              {activity.slice(0, 5).map((row) => (
+                <li key={row.key}>
+                  <div><div>{row.kind}</div><p className="books-home-note">{row.number} · {row.party}</p></div>
+                  <span className="ui-money">{formatMoney(row.amount, currentCompany)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="books-home-note">No transactions recorded yet.</p>}
+        </HomePanel>
       </div>
     );
   }
 
   return (
     /* The shell gives Home no side padding; on a phone the greeting would touch the glass. */
-    <div className="space-y-6 max-md:px-3">
+    <div className="books-home books-home-setup">
       {/*
         The opening composition, in place of a page header and four cards.
 

@@ -86,7 +86,7 @@ describe('the screen follows the state of the books', () => {
   it('shows what is happening once a book is running', () => {
     renderHome(running);
     expect(screen.queryByText('Finish setting up')).toBeNull();
-    for (const panel of ['Total Sales', 'Total Purchases', 'Total Expenses', 'Net Profit', 'Income vs Expense', 'Sales by Category', 'Bank & Cash Balance', 'Receivables (Customers)', 'Payables (Vendors)', 'Recent Transactions']) {
+    for (const panel of ['Total sales', 'Total purchases', 'Total expenses', 'Net profit', 'Income and expenses', 'Sales by category', 'Bank and cash balance', 'Receivables (customers)', 'Payables (vendors)', 'Recent transactions']) {
       expect(screen.getByRole('region', { name: panel })).toBeInTheDocument();
     }
   });
@@ -94,8 +94,8 @@ describe('the screen follows the state of the books', () => {
   it('shows the same dashboard when purchases exist before the first sale', () => {
     renderHome({ ...running, invoices: [] });
     expect(screen.queryByText('Finish setting up')).toBeNull();
-    expect(screen.getByRole('region', { name: 'Total Purchases' })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Recent Transactions' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Total purchases' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Recent transactions' })).toBeInTheDocument();
   });
 
   it('changes the dashboard period and exposes custom dates without a settings button', () => {
@@ -107,7 +107,11 @@ describe('the screen follows the state of the books', () => {
     expect(screen.getByRole('dialog', { name: 'Select custom period' })).toBeInTheDocument();
     expect(screen.getByLabelText('Custom period start')).toBeInTheDocument();
     expect(screen.getByLabelText('Custom period end')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(period).toHaveValue('month');
+    fireEvent.change(period, { target: { value: 'custom' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(period).toHaveValue('custom');
     expect(screen.queryByRole('dialog', { name: 'Select custom period' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull();
   });
@@ -116,7 +120,7 @@ describe('the screen follows the state of the books', () => {
 describe('the figures are the ones the books hold', () => {
   it('lists the customers who owe money with their balances', () => {
     renderHome(running);
-    const panel = screen.getByRole('region', { name: 'Receivables (Customers)' });
+    const panel = screen.getByRole('region', { name: 'Receivables (customers)' });
     expect(within(panel).getByText('Acme Pvt Ltd').closest('li').textContent).toContain('48,500');
     expect(within(panel).getByText('Kumar Traders').closest('li').textContent).toContain('18,900');
     expect(within(panel).getByText('Fresh Farms').closest('li').textContent).toContain('2,73,750');
@@ -124,19 +128,19 @@ describe('the figures are the ones the books hold', () => {
 
   it('lists the vendors who are owed money', () => {
     renderHome(running);
-    const panel = screen.getByRole('region', { name: 'Payables (Vendors)' });
+    const panel = screen.getByRole('region', { name: 'Payables (vendors)' });
     expect(within(panel).getByText('ABC Supplies').closest('li').textContent).toContain('22,400');
   });
 
   it('shows overdue days beside the customer who needs follow-up', () => {
     renderHome(running);
-    const receivables = screen.getByRole('region', { name: 'Receivables (Customers)' });
+    const receivables = screen.getByRole('region', { name: 'Receivables (customers)' });
     expect(within(receivables).getByText(/Overdue 9 days/)).toBeInTheDocument();
   });
 
   it('names the last documents raised, newest first', () => {
     renderHome(running);
-    const rows = within(screen.getByRole('region', { name: 'Recent Transactions' })).getAllByRole('listitem');
+    const rows = within(screen.getByRole('region', { name: 'Recent transactions' })).getAllByRole('listitem');
     const numbers = rows.map((r) => r.textContent);
     expect(numbers[0]).toContain('BILL-019');
     expect(numbers[1]).toContain('INV-0041');
@@ -146,7 +150,7 @@ describe('the figures are the ones the books hold', () => {
 describe('a panel with nothing in it says so', () => {
   it('does not print a zero where there is no answer', () => {
     renderHome({ ...running, invoices: running.invoices.slice(0, 1), bills: [] });
-    const payables = screen.getByRole('region', { name: 'Payables (Vendors)' });
+    const payables = screen.getByRole('region', { name: 'Payables (vendors)' });
     expect(within(payables).getByText('No vendor balance is outstanding.')).toBeInTheDocument();
     expect(within(payables).queryByText(/₹0/)).toBeNull();
   });
@@ -163,9 +167,9 @@ describe('the screen offers only what the person may do', () => {
     // The running-books home (Oct 2026 layout) has no shortcut row; its only
     // ways out are the panels' "View all" links, gated the same way.
     const viewAll = (panel) => within(screen.getByRole('region', { name: panel })).queryByRole('button', { name: /View all/ });
-    expect(viewAll('Receivables (Customers)')).toBeInTheDocument();
-    expect(viewAll('Payables (Vendors)')).toBeNull();
-    expect(viewAll('Recent Transactions')).toBeNull();
+    expect(viewAll('Receivables (customers)')).toBeInTheDocument();
+    expect(viewAll('Payables (vendors)')).toBeNull();
+    expect(viewAll('Recent transactions')).toBeNull();
   });
 
   it('keeps a setup step the person cannot do on the list, marked for an administrator', () => {
