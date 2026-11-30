@@ -27,13 +27,11 @@ export function PartsRing({ parts, total, middle, middleWords, label, formatValu
   const [lit, setLit] = useState(null);
   const shown = parts.filter((part) => Number.isFinite(part.value) && part.value > 0);
   const sum = Math.max(Number(total) || 0, shown.reduce((n, part) => n + part.value, 0));
-  let offset = 0;
-  const arcs = shown.map((part) => {
-    const length = (part.value / sum) * C;
-    const arc = { ...part, length, offset };
-    offset -= length;
-    return arc;
-  });
+  const arcs = shown.reduce((list, part) => {
+    const last = list.at(-1);
+    const offset = last ? last.offset - last.length : 0;
+    return [...list, { ...part, length: (part.value / sum) * C, offset }];
+  }, []);
   const active = shown.some((part) => part.key === lit) ? lit : null;
   const imageLabel = [label, shown.map((part) => `${formatValue(part.value)} ${part.label.toLowerCase()}`).join(', ')].filter(Boolean).join(': ');
   return (
