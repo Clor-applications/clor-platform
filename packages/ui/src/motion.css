@@ -148,7 +148,30 @@
 
 /* Each app has its own primary: the button, the open tab, the current place, the checked box and the focus ring.
    Muted, one per app, white text at 4.5:1 or better. Everything else stays neutral. */
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] { --act: 51 65 85; --act-hover: 30 41 59; --brand-pressed: 15 23 42; --tint: 238 240 244; --ring: 51 65 85; }        /* slate #334155 */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] {
+  --act: 113 56 82;            /* #713852 */
+  --act-hover: 91 41 65;
+  --brand-pressed: 72 31 50;
+  --tint: 241 230 237;         /* #F1E6ED */
+  --brand-subtle: 249 244 247;
+  --brand-border: 226 211 220;
+  --ring: var(--act);
+  --app-bg: 246 244 247;       /* #F6F4F7 */
+  --app-deep: 241 232 238;     /* #F1E8EE */
+  --app-deepest: 226 211 220;
+  --band: 246 239 243;
+  --hover: var(--band);
+  --fg: 29 23 32;
+  --fg-heading: var(--fg);
+  --fg-muted: 75 64 74;
+  --fg-subtle: 97 84 96;
+  --nav-fg: var(--fg);
+  --nav-fg-muted: var(--fg-muted);
+  --nav-fg-subtle: var(--fg-subtle);
+  --border-input: 136 124 134;
+  --pos: 29 105 73;
+}
+
 
 /* Members uses the design-system drawer width over the older half-screen rule. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-scrim > .ws-member-drawer {
@@ -227,6 +250,37 @@
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) .ui-topbar :is(.ui-global-search input, input[type='search']) {
   background: rgb(var(--surface));
+}
+
+/* The first Admin Centre rail and top bar use different strengths of the same tint. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar {
+  background: color-mix(in srgb, rgb(var(--app-deep)) 70%, rgb(var(--surface))) !important;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail {
+  background: rgb(var(--app-deep)) !important;
+  border-inline-end-color: rgb(var(--app-deepest)) !important;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail .ui-split-mod:hover {
+  background: color-mix(in srgb, rgb(var(--act)) 6%, rgb(var(--app-deep)));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail .ui-split-mod:is([data-current], [aria-pressed='true']) {
+  background: color-mix(in srgb, rgb(var(--act)) 12%, rgb(var(--app-deep)));
+}
+
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] main.ui-content {
+  margin-inline: 0;
+  background-color: rgb(var(--app-bg));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws:not(.ws-drawer) {
+  background-color: rgb(var(--app-bg));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsg-lede .ws-pill[data-role='OWNER'] {
+  color: rgb(var(--pos)) !important;
+  background: rgb(230 245 237);
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsg-lede .ws-pill[data-role='ADMIN'] {
+  color: rgb(var(--act)) !important;
+  background: rgb(var(--tint));
 }
 
 /* The shell owns the inset for these screens, including their headings. */
@@ -619,7 +673,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: 12px;
   flex-shrink: 0;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh-header-actions .ui-screen-help { margin: 0; }
@@ -689,13 +743,77 @@
   color: rgb(var(--fg-muted));
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-glance-link:hover { background: rgb(var(--band)); }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-today {
-  padding: 0;
-  border: 0;
-  border-top: 1px solid rgb(var(--border));
-  border-radius: 0;
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-snapshot {
+  display: grid;
+  gap: 8px;
 }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-today .wsg-list-row { padding-inline: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-snapshot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-snapshot-card {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 16px 36px 16px 16px;
+  border: 1px solid rgb(var(--border));
+  border-radius: 12px;
+  background: rgb(var(--surface));
+  color: rgb(var(--fg));
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh button.wsh-snapshot-card:hover { background: rgb(var(--band)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-snapshot-app {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-snapshot-value {
+  margin-block-start: 4px;
+  font-size: 1.5rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh :is(.wsh-snapshot-value small, .wsh-snapshot-label, .wsh-snapshot-note) {
+  color: rgb(var(--fg-muted));
+  font-size: 0.8125rem;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-snapshot-arrow {
+  position: absolute;
+  inset-block-start: 18px;
+  inset-inline-end: 16px;
+  color: rgb(var(--fg-muted));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-snapshot-grid > li:only-child .wsh-snapshot-card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "app value" "label value" "note value";
+  align-items: center;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-snapshot-grid > li:only-child .wsh-snapshot-app { grid-area: app; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-snapshot-grid > li:only-child .wsh-snapshot-value { grid-area: value; margin-inline-end: 8px; text-align: end; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-snapshot-grid > li:only-child .wsh-snapshot-label { grid-area: label; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-snapshot-grid > li:only-child .wsh-snapshot-note { grid-area: note; }
+@media (min-width: 768px) and (max-width: 1320px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-snapshot-grid:has(> li:nth-child(4)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 767px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-snapshot-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  }
+}
 @media (min-width: 1040px) {
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-workboard { grid-template-columns: minmax(0, 1.6fr) minmax(18rem, 1fr); }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-summary { position: sticky; top: 16px; }
@@ -704,7 +822,7 @@
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsg-head { flex-direction: column; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-header-actions { align-items: flex-start; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-panel { padding: 16px; }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh :is(.wsh-glance-link, .wsh-header-actions .ws-btn, .wsh-header-actions .ui-screen-help, .wsg-chip, .wsh-panel .ws-link, .wsh-today .wsg-list-row) { min-height: 48px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh :is(.wsh-glance-link, .wsh-header-actions .ws-btn, .wsh-header-actions .ui-screen-help, .wsg-chip, .wsh-panel .ws-link) { min-height: 48px; }
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsg-head .wsh-count { margin-top: 12px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-glance-static { padding-inline-end: 24px; }
@@ -771,11 +889,16 @@
 /* Keep the breadcrumb and the page on the same reading edge. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content:has(:is(.people-home--overview, .people-directory, .people-register)) .people-screen-top,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content :is(.people-home--overview, .people-directory, .people-register),
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws:not(.ws-drawer) > .ws-inner,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main > .ws-inner {
   width: 100%;
   max-width: 67.5rem;
   margin-inline: auto;
+}
+/* Keep the Admin centre on the sidebar's reading edge on wide displays. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws:not(.ws-drawer) > .ws-inner {
+  width: 100%;
+  max-width: 67.5rem;
+  margin-inline: 0 auto;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .people-documents .ui-table :is([data-column='kind'], [data-column='status'], [data-column='who']) {
   text-align: start !important;
@@ -2292,4 +2415,125 @@
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-action { grid-area: action; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-timing { justify-items: start; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-admin-inbox .ws-inbox-due-prefix { display: inline; }
+}
+
+/* Admin center · Support */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-head > div:first-child { flex: 1 1 auto; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-support-notice {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid rgb(var(--border));
+  border-radius: 12px;
+  color: rgb(var(--fg-muted));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-support-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ui-chip[aria-pressed='true'] {
+  color: rgb(var(--act));
+  border-color: rgb(var(--act));
+  background: rgb(var(--tint));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-support-filter-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-activity-side {
+  min-width: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-activity-box > .ws-h2 { margin-block-end: 8px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-activity-bars li { grid-template-columns: minmax(0, 7rem) minmax(0, 1fr) 2ch; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-row-link {
+  color: rgb(var(--link));
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page col.ws-ticket-subject { width: 35%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page col.ws-ticket-person { width: 24%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page col.ws-ticket-status { width: 18%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page col.ws-ticket-updated { width: 12%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page col.ws-ticket-action { width: 11%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-ticket-table > :is(thead, tbody) > tr > :is(.ws-ticket-subject, .ws-ticket-person) {
+  text-align: start !important;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-ticket-table tbody td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-ticket-person .ws-avatar { margin: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-ticket-subject strong { font-weight: 600; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-support-ticket:not(.ws-drawer) > .ws-inner { max-width: 56rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-ticket .ws-lede {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-ticket .ws-msg { background: rgb(var(--surface)); border-color: rgb(var(--border)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-ticket .ws-msg-head {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-support-reply, .ws-support-ticket-form) {
+  display: grid;
+  gap: 16px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-support-reply, .ws-support-ticket-form) > .grid {
+  gap: 4px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-support-reply, .ws-support-ticket-form) :is(.ui-input,.ui-select) {
+  width: 100%;
+  min-width: 0;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-ticket-form label { font-size: 0.875rem; font-weight: 500; }
+@media (max-width: 760px), (pointer: coarse) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page :is(.ws-btn, .ui-chip, .ws-row-link),
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-ticket-form :is(input.ui-input, .ui-select),
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-drawer:has(.ws-support-ticket-form) .ws-drawer-foot .ws-btn { min-height: 48px; }
+}
+@media (max-width: 760px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-support-ticket .ws-title {
+    font-size: 2rem !important;
+    line-height: 1.125 !important;
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-table-wrap { overflow: visible; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page :is(.ws-ticket-table, .ws-ticket-table tbody) { display: block; width: 100%; min-width: 0; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-ticket-table colgroup { display: none; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-ticket-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-ticket-table tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "subject subject subject" "person person person" "status updated action";
+    gap: 4px 12px;
+    padding: 12px 4px 12px 0;
+    border-top: 1px solid rgb(var(--border));
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-ticket-table tbody td {
+    display: block;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    border: 0;
+    align-self: center;
+    text-align: start !important;
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page td.ws-ticket-subject { grid-area: subject; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page td.ws-ticket-person { grid-area: person; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page td.ws-ticket-status { grid-area: status; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page td.ws-ticket-updated { grid-area: updated; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page td.ws-ticket-action { grid-area: action; overflow: visible; }
 }

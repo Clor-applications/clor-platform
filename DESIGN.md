@@ -233,12 +233,14 @@ grounds, cards, text and links stay neutral, and tags keep their five tones.
 
 | App | Primary | Hover | Selected fill | White text |
 |---|---|---|---|---|
-| Admin center | slate `#334155` | `#1E293B` | `#EEF0F4` | 10.3:1 |
+| Admin center | plum `#713852` | `#5B2941` | `#F1E6ED` | 8.8:1 |
 | People | terracotta `#B4532A` | `#96421E` | `#FAF0EA` | 5.0:1 |
 | Payroll | pine `#2F6B4F` | `#24563E` | `#EAF3EE` | 6.3:1 |
 | Attendance | umber `#8A5A00` | `#704800` | `#F9F2E2` | 5.9:1 |
 | Ops | teal `#1F6F78` | `#165860` | `#E6F2F3` | 5.8:1 |
 | Console, clor.in, sign-in pages | ink `#111111` | `#333333` | `#EFEEEA` | 18.9:1 |
+
+Admin center uses a cool `#F6F4F7` workspace, a pale `#F1E8EE` first rail, and a lighter plum top bar. The second rail and cards are white. Muted text `#615460` reaches 6.5:1 on the workspace and 5.9:1 on the rail. Its Owner badge uses `#1D6949` on `#E6F5ED` (5.9:1).
 
 Books keeps its own action colour until its developer agrees. No purple, violet or neon; a new app takes a muted hue
 at 4.5:1 or better with white that is not already used. Code: `--act`, `--act-hover`, `--tint` per `data-app` in

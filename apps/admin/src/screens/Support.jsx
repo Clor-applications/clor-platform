@@ -1,16 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { emoji } from '@ui/components/ui/emoji';
-import { ArrowLeft, ArrowRight, ChevronRight, Plus, Send } from '@ui/components/ui/lineIcons';
+import { ArrowLeft, ArrowRight, ExternalLink, Plus, Send } from '@ui/components/ui/lineIcons';
 
 import { getTicket, listTickets, openTicket, replyTicket, ticketSolved } from '@platform/admin/account';
 import { lastErrorRef } from '@platform/http';
 import { hasApp, requestOpenHelp } from '@platform/context';
 import { INCLUDED_IN } from '@platform/includedApps';
-import { Avatar, ICON, LoadError, Loading, PageHead, WsDrawer, ago, askDiscard } from './wsKit';
+import { Avatar, LoadError, Loading, PageHead, WsDrawer, ago, askDiscard } from './wsKit';
 import './workspace.css';
 import './ws-security.css';
 import { errorWords } from '@ui/utils/errorWords';
 import { Button } from '@ui/components/ui/Primitives';
+import { STATUS_URL } from '../../../../packages/shell/AskSupport';
 
 /* This page's colour icon, the one its menu item wears. */
 const PAGE_ICON = emoji('red-question-mark');
@@ -47,12 +48,13 @@ const APP = [
   ['workspace', 'Admin center'],
 ];
 const APP_NAME = Object.fromEntries(APP.filter(([k]) => k));
-/* Coloured tabs, as on the Inbox (owner, 19 Nov 2026). */
 const SHOW = [
-  { key: 'all', label: 'All', tone: '--cat-1' },
-  { key: 'open', label: 'Open', tone: '--cat-2' },
-  { key: 'done', label: 'Solved', tone: '--cat-3' },
+  { key: 'all', label: 'All' },
+  { key: 'open', label: 'Open' },
+  { key: 'done', label: 'Resolved' },
 ];
+
+const emptyTicket = { subject: '', body: '', category: 'QUESTION', app: '', requestId: '', urgent: false };
 
 const ticketFromUrl = () => {
   try {
@@ -87,40 +89,49 @@ export default function Support() {
   const waiting = all.filter((t) => t.status === 'WAITING').length;
   const shown = all.filter((t) => show === 'all' || (show === 'open' ? t.status === 'OPEN' || t.status === 'WAITING' : t.status === 'SOLVED' || t.status === 'CLOSED'));
   const n = (k) => all.filter((t) => (k === 'open' ? t.status === 'OPEN' || t.status === 'WAITING' : k === 'done' ? t.status === 'SOLVED' || t.status === 'CLOSED' : true)).length;
+  const counts = [
+    { label: all.length === 1 ? 'ticket' : 'tickets', value: all.length },
+    { label: 'open', value: n('open') },
+  ];
   const byStatus = Object.keys(STATUS).map((k) => ({ k, n: all.filter((t) => t.status === k).length })).filter((x) => x.n);
 
   return (
-    <div className="ws">
+    <div className="ws ws-support-page">
       <div className="ws-inner">
         <PageHead
           crumbs={['Home', 'Support']}
           icon={PAGE_ICON}
           title="Support"
+          counts={counts}
           actions={
-            <button type="button" className="ws-btn ws-btn--primary" onClick={() => setAsking(true)}>
-              <Plus size={16} aria-hidden="true" /> New ticket
-            </button>
+            <>
+              <a className="ws-btn ws-btn--quiet" href={STATUS_URL} target="_blank" rel="noopener">
+                Service status <ExternalLink size={14} aria-hidden="true" />
+              </a>
+              <button type="button" className="ws-btn ws-btn--primary" onClick={() => setAsking(true)}>
+                <Plus size={16} aria-hidden="true" /> New ticket
+              </button>
+            </>
           }
         />
 
         {waiting ? (
-          <p role="status" className="ws-notice">
+          <p role="status" className="ws-support-notice">
             CLOR replied to {waiting === 1 ? 'one ticket' : `${waiting} tickets`} and is waiting for you.
           </p>
         ) : null}
-        {rows === null && error ? (
-          <LoadError onRetry={() => { setError(''); load(); }}>{error}</LoadError>
-        ) : rows === null ? (
+        {error ? <LoadError onRetry={() => { setError(''); load(); }}>{error}{rows ? ' Showing the last loaded tickets.' : ''}</LoadError> : null}
+        {rows === null && !error ? (
           <Loading shape="rows" rows={3} label="Loading your tickets…" />
         ) : rows ? (
           <div className="ws-activity-layout">
             <div className="ws-activity-main">
               {/* Filter chips that say which is on (aria-pressed): they filter one list, they are not tabs with panels. */}
-              <div className="ws-tabs ws-tone-tabs" role="group" aria-label="Show tickets">
+              <div className="ws-support-filters" role="group" aria-label="Show tickets">
                 {SHOW.map((s) => (
-                  <button key={s.key} type="button" aria-pressed={show === s.key} className="ws-tab" style={{ '--tab': `var(${s.tone})` }} onClick={() => setShow(s.key)}>
+                  <button key={s.key} type="button" aria-pressed={show === s.key} className="ui-chip" onClick={() => setShow(s.key)}>
                     {s.label}
-                    <span className="ws-tone-count">{n(s.key)}</span>
+                    {n(s.key) ? <span className="ws-support-filter-count">{n(s.key)}</span> : null}
                   </button>
                 ))}
               </div>
@@ -134,42 +145,42 @@ export default function Support() {
                 </div>
               ) : (
                 <div className="ws-table-wrap">
-                  <table className="ws-table ws-sec-table ws-activity-table ws-inbox-table ws-ticket-table">
+                  <table className="ws-table ws-sec-table ws-activity-table ws-ticket-table" role="table">
                     <caption className="sr-only">Tickets</caption>
                     <colgroup>
-                      <col className="ws-col-what" />
-                      <col className="ws-col-who" />
-                      <col className="ws-col-app" />
-                      <col className="ws-col-when" />
-                      <col className="ws-col-open" />
+                      <col className="ws-ticket-subject" />
+                      <col className="ws-ticket-person" />
+                      <col className="ws-ticket-status" />
+                      <col className="ws-ticket-updated" />
+                      <col className="ws-ticket-action" />
                     </colgroup>
-                    <thead>
-                      <tr>
-                        <th scope="col">Ticket</th>
-                        <th scope="col">{whole ? 'Opened by' : 'App'}</th>
-                        <th scope="col" className="ws-mid">Status</th>
-                        <th scope="col" className="ws-mid">Updated</th>
-                        <th scope="col"><span className="sr-only">Open</span></th>
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        <th role="columnheader" scope="col" className="ws-ticket-subject">Ticket</th>
+                        <th role="columnheader" scope="col" className="ws-ticket-person">{whole ? 'Opened by' : 'App'}</th>
+                        <th role="columnheader" scope="col" className="ws-mid">Status</th>
+                        <th role="columnheader" scope="col" className="ws-mid">Updated</th>
+                        <th role="columnheader" scope="col"><span className="sr-only">Open</span></th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup">
                       {shown.map((t) => (
-                        <tr key={t.id}>
-                          <td>
-                            <strong style={{ fontWeight: 600 }}>{t.subject}</strong>
+                        <tr key={t.id} role="row">
+                          <td className="ws-ticket-subject" role="cell">
+                            <strong>{t.subject}</strong>
                             <div className="ws-card-blurb">
                               <span className="ui-num">{t.code}</span>
                               {t.app && whole ? ` · ${APP_NAME[t.app]}` : ''}
                             </div>
                           </td>
-                          <td>
+                          <td className="ws-ticket-person" role="cell">
                             {whole ? (
                               t.openedBy ? <span className="ws-sec-who"><Avatar name={t.openedBy} /><span>{t.openedBy}</span></span> : '—'
                             ) : (t.app ? APP_NAME[t.app] : 'Not about one app')}
                           </td>
-                          <td className="ws-mid">{t.status === 'SOLVED' ? <span className="sr-only">Solved</span> : <span className="ws-state" data-tone={STATUS[t.status]?.tone}>{STATUS[t.status]?.label || t.status}</span>}</td>
-                          <td className="ws-mid ws-sec-when">{ago(t.updatedAt)}</td>
-                          <td className="num">
+                          <td className="ws-mid ws-ticket-status" role="cell"><span className="ws-state" data-tone={STATUS[t.status]?.tone}>{STATUS[t.status]?.label || t.status}</span></td>
+                          <td className="ws-mid ws-sec-when ws-ticket-updated" role="cell">{ago(t.updatedAt)}</td>
+                          <td className="num ws-ticket-action" role="cell">
                             <button type="button" className="ws-row-link" onClick={() => setOpenId(t.id)} aria-label={`Open ${t.code} ${t.subject}`}>
                               Open <ArrowRight size={14} aria-hidden="true" />
                             </button>
@@ -183,12 +194,9 @@ export default function Support() {
             </div>
 
             <aside className="ws-activity-side" aria-label="Support summary">
-              <section className="ws-activity-box">
-                <p className="ws-activity-box-title">Your tickets</p>
-                <p className="ws-activity-big"><span className="ui-num">{all.length}</span> {all.length === 1 ? 'ticket' : 'tickets'}</p>
-                <p className="ws-activity-sub">{n('open') ? `${n('open')} still open` : 'Nothing open'}</p>
-                {byStatus.length ? (
-                  <ul className="ws-activity-bars ws-activity-bars--wide" aria-label="By status">
+              {byStatus.length ? <section className="ws-activity-box">
+                <h2 className="ws-h2">Tickets by status</h2>
+                <ul className="ws-activity-bars ws-activity-bars--wide" aria-label="By status">
                     {byStatus.map((x) => (
                       <li key={x.k} data-tone={x.k === 'WAITING' ? 'danger' : x.k === 'SOLVED' ? 'ok' : undefined}>
                         <span className="ws-activity-bar-label">{STATUS[x.k].label}</span>
@@ -196,19 +204,14 @@ export default function Support() {
                         <span className="ws-activity-bar-n ui-num">{x.n}</span>
                       </li>
                     ))}
-                  </ul>
-                ) : null}
-              </section>
+                </ul>
+              </section> : null}
               <section className="ws-activity-box">
-                <p className="ws-activity-box-title">Before you ask</p>
+                <h2 className="ws-h2">Help centre</h2>
                 <p className="ws-side-note">Most answers are already in the help centre, with steps for every app.</p>
                 <button type="button" className="ws-row-link" onClick={() => requestOpenHelp('welcome')}>
                   Open the help centre <ArrowRight size={14} aria-hidden="true" />
                 </button>
-              </section>
-              <section className="ws-activity-box">
-                <p className="ws-activity-box-title">How CLOR answers</p>
-                <p className="ws-side-note">A person at CLOR replies, not a bot. You get an email, and the whole conversation stays here.</p>
               </section>
             </aside>
           </div>
@@ -220,7 +223,7 @@ export default function Support() {
 }
 
 function NewTicket({ open, onClose, onOpened }) {
-  const [form, setForm] = useState({ subject: '', body: '', category: 'QUESTION', app: '', requestId: '', urgent: false });
+  const [form, setForm] = useState(emptyTicket);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const lastCode = open ? lastErrorRef() : null;
@@ -238,7 +241,7 @@ function NewTicket({ open, onClose, onOpened }) {
     setError('');
     try {
       const t = await openTicket({ ...form, app: form.app || null, requestId: form.requestId.trim() || null });
-      setForm({ subject: '', body: '', category: 'QUESTION', app: '', requestId: '', urgent: false });
+      setForm(emptyTicket);
       onOpened(t);
     } catch (err) {
       setError(errorWords(err, 'send the ticket'));
@@ -247,24 +250,32 @@ function NewTicket({ open, onClose, onOpened }) {
     }
   };
 
+  function discardTicket() {
+    setForm(emptyTicket);
+    setError('');
+    onClose();
+  }
+
   return (
     <WsDrawer
       open={open}
-      onClose={onClose}
+      onClose={discardTicket}
+      busy={busy}
       dirty={dirty}
+      widthClass="w-[min(36rem,100vw)]"
       title="New ticket"
       description="CLOR support answers by email, usually within one working day."
       actions={
         <>
-          <button type="button" className="ws-btn ws-btn--quiet" onClick={async () => { if (await askDiscard(dirty)) onClose(); }}>Cancel</button>
+          <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={async () => { if (await askDiscard(dirty)) discardTicket(); }}>Cancel</button>
           <button type="submit" form="ws-ticket" className="ws-btn ws-btn--primary" disabled={!valid || busy} aria-describedby={sendRule ? 'ws-ticket-rule' : undefined}>
             <Send size={16} aria-hidden="true" /> {busy ? 'Sending…' : 'Send to CLOR'}
           </button>
         </>
       }
     >
-      <form id="ws-ticket" className="grid gap-5" onSubmit={send}>
-        {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--ws-danger))' }}>{error}</p> : null}
+      <form id="ws-ticket" className="ws-support-ticket-form" onSubmit={send}>
+        {error ? <LoadError>{error}</LoadError> : null}
         <div className="grid">
           <label htmlFor="ws-ticket-category" className="text-sm">What is it?</label>
           <select id="ws-ticket-category" className="ui-select" value={form.category} onChange={set('category')} aria-describedby="ws-ticket-category-help">
@@ -322,7 +333,6 @@ function TicketView({ id, onBack }) {
   const [loadError, setLoadError] = useState('');
 
   const loadTicket = useCallback(() => {
-    setLoadError('');
     getTicket(id).then(setT).catch((e) => setLoadError(e.status === 404 ? 'This ticket is not yours to see, or no longer exists.' : errorWords(e, 'load the ticket')));
   }, [id]);
   useEffect(loadTicket, [loadTicket]);
@@ -343,26 +353,24 @@ function TicketView({ id, onBack }) {
   };
 
   const closed = t?.status === 'CLOSED';
+
+  async function backToTickets() {
+    if (!busy && await askDiscard(Boolean(reply.trim()))) onBack();
+  }
+
   return (
-    <div className="ws">
+    <div className="ws ws-support-page ws-support-ticket">
       <div className="ws-inner">
         <header className="ws-head">
           <div style={{ minWidth: 0 }}>
-            <div className="ws-crumbs-row">
-              <button type="button" className="ws-back" onClick={onBack} aria-label="Back to tickets" title="Back">
-                <ArrowLeft size={16} aria-hidden="true" />
-              </button>
-              <nav className="ws-crumbs" aria-label="Breadcrumb">
-                <button type="button" className="ws-crumb-link" onClick={onBack}>Support</button>
-                <ChevronRight size={14} aria-hidden="true" />
-                <span aria-current="page">{t?.code || 'Ticket'}</span>
-              </nav>
-            </div>
-            <h1 className="ws-title">{t?.subject || ' '}</h1>
+            <button type="button" className="ws-row-link ws-support-back" onClick={backToTickets} disabled={Boolean(busy)}>
+              <ArrowLeft size={16} aria-hidden="true" /> Back to tickets
+            </button>
+            <h1 className="ws-title">{t?.subject || 'Ticket'}</h1>
             {t ? (
               <p className="ws-lede">
                 <span className={STATUS[t.status]?.pill}>{STATUS[t.status]?.label}</span>{' '}
-                {[t.app ? APP_NAME[t.app] : null, `opened by ${t.openedBy} ${ago(t.createdAt)}`, t.requestId ? `error code ${t.requestId}` : null].filter(Boolean).join(' · ')}
+                {[t.code, t.app ? APP_NAME[t.app] : null, `opened by ${t.openedBy} ${ago(t.createdAt)}`, t.requestId ? `error code ${t.requestId}` : null].filter(Boolean).join(' · ')}
               </p>
             ) : null}
           </div>
@@ -373,8 +381,8 @@ function TicketView({ id, onBack }) {
           ) : null}
         </header>
 
-        {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--ws-danger))' }}>{error}</p> : null}
-        {!t && loadError ? <LoadError onRetry={loadTicket}>{loadError}</LoadError> : null}
+        {error ? <LoadError>{error}</LoadError> : null}
+        {!t && loadError ? <LoadError onRetry={() => { setLoadError(''); loadTicket(); }}>{loadError}</LoadError> : null}
         {!t && !loadError ? <Loading shape="card" label="Loading the ticket…" /> : null}
 
         {t ? (
@@ -390,19 +398,19 @@ function TicketView({ id, onBack }) {
               ))}
             </ol>
             {closed ? (
-              <p className="ws-notice">This ticket is closed. If you need more help, open a new ticket and mention {t.code}.</p>
+              <p className="ws-support-notice">This ticket is closed. If you need more help, open a new ticket and mention {t.code}.</p>
             ) : (
               <form
-                className="grid gap-3"
+                className="ws-support-reply"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (reply.trim()) act('reply', () => replyTicket(t.id, reply.trim()), 'send the reply');
                 }}
               >
-                <label className="grid">
-                  <span>{t.status === 'SOLVED' ? 'Still not right? Reply and the ticket opens again' : 'Reply'}</span>
-                  <textarea className="ui-input" rows={4} value={reply} onChange={(e) => setReply(e.target.value)} maxLength={8000} />
-                </label>
+                <div className="grid">
+                  <label htmlFor="ws-support-reply">{t.status === 'SOLVED' ? 'Still not right? Reply and the ticket opens again' : 'Reply'}</label>
+                  <textarea id="ws-support-reply" className="ui-input" rows={4} value={reply} onChange={(e) => setReply(e.target.value)} maxLength={8000} />
+                </div>
                 <div>
                   <button type="submit" className="ws-btn ws-btn--primary" disabled={!reply.trim() || Boolean(busy)}>
                     <Send size={16} aria-hidden="true" /> {busy === 'reply' ? 'Sending…' : 'Send reply'}

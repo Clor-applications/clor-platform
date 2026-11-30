@@ -99,12 +99,12 @@ describe('Home', () => {
     expect(members.queryByText(/invitation not accepted/)).toBeNull();
     /* Seats by app live on Plan & seats, not here. */
     expect(members.queryByText('2 / 5')).toBeNull();
-    fireEvent.click(members.getByRole('button', { name: 'Manage members' }));
+    fireEvent.click(members.getByRole('button', { name: 'Manage members: 2' }));
     expect(openScreen).toHaveBeenCalledWith('members');
     const apps = within(screen.getByRole('region', { name: 'Apps' }));
     expect(apps.getByText('Active apps')).toBeInTheDocument();
     /* No Apps screen in this person's menu: no button to it. */
-    expect(apps.queryByRole('button', { name: 'Manage apps' })).toBeNull();
+    expect(apps.queryByRole('button')).toBeNull();
     const plan = within(screen.getByRole('region', { name: 'Plan' }));
     expect(plan.getByText('₹2,499.00')).toBeInTheDocument();
     expect(plan.getByText(/renews .* · nothing to pay$/)).toBeInTheDocument();
@@ -139,6 +139,25 @@ describe('Home', () => {
     expect(screen.queryByText('Invitation sent')).toBeNull();
     expect(screen.queryByRole('region', { name: 'Help and support' })).toBeNull();
     expect(screen.queryByText('Recent activity')).toBeNull();
+  });
+
+  it('shows current company figures for available apps and opens the related app', async () => {
+    api.getAccountMe.mockResolvedValue({ role: 'OWNER', apps: ['accounting', 'payroll', 'people'] });
+    http.apiFetch.mockImplementation(async (path) => {
+      if (path.endsWith('/workspace/waiting')) return { sources: [{ key: 'books.approvals', app: 'accounting', label: 'documents to approve', count: 8, open: { app: 'accounting', screen: 'approvals' } }] };
+      if (path.endsWith('/payroll/overview')) return { overview: { currentPeriod: { name: 'November 2026' }, currentRun: { net: 250000, stage: 'Approved', employeeCount: 16 } } };
+      if (path.endsWith('/people/overview')) return { headcount: 16, joinedThisMonth: [{ name: 'Example employee' }] };
+      return {};
+    });
+    const openApp = vi.fn();
+    render(<AdminHome tenant={{ ...tenant, subscriptions: ['accounting', 'payroll', 'people'] }} catalog={CATALOG} navItems={NAV} openApp={openApp} />);
+    const snapshot = within(await screen.findByRole('region', { name: 'Company snapshot' }));
+    const payroll = await snapshot.findByRole('button', { name: /November 2026 payroll/ });
+    expect(payroll).toHaveTextContent('Approved · 16 people');
+    expect(snapshot.getByText('1 joined this month')).toBeVisible();
+    expect(snapshot.getByRole('button', { name: /Books.*8 documents to approve/ })).toBeVisible();
+    fireEvent.click(payroll);
+    expect(openApp).toHaveBeenCalledWith('payroll', 'overview');
   });
 
   it('leaves the list of companies to the Companies page, however many there are', async () => {
