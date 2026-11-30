@@ -95,9 +95,7 @@ export default function AccountActivity() {
   const [events, setEvents] = useState(null);
   const [next, setNext] = useState(null);
   const [error, setError] = useState('');
-  /* The first page did not load: said with a retry, never as "Nothing here yet". */
-  const [loadError, setLoadError] = useState('');
-  const [refreshing, setRefreshing] = useState(true);
+  const [lastRead, setLastRead] = useState(null);
   /* "Show older" is out: the button waits, so the same page is not asked for twice. */
   const [older, setOlder] = useState(false);
   /* Search filters what is loaded, 250ms after the last key (PlanChange's pattern), not on every key. */
@@ -114,12 +112,6 @@ export default function AccountActivity() {
 
   const load = useCallback((f, cursor) => {
     const mine = cursor ? seq.current : ++seq.current;
-    setError('');
-    if (!cursor) {
-      setRefreshing(true);
-      setLoadError('');
-      setOlder(false);
-    }
     accountAudit({ ...f, cursor: cursor || '' })
       .then((r) => {
         if (mine !== seq.current) return;
@@ -136,17 +128,17 @@ export default function AccountActivity() {
         });
         setNext(r?.next || null);
         setError('');
-        setLoadError('');
+        if (!cursor) setLastRead({ filters: f, error: '' });
         setOlder(false);
       })
       .catch((e) => {
         if (mine !== seq.current) return;
         setOlder(false);
         if (cursor) setError(errorWords(e, 'load older events'));
-        else setLoadError(errorWords(e, 'load the audit log'));
-      })
-      .finally(() => {
-        if (!cursor && mine === seq.current) setRefreshing(false);
+        else {
+          setError('');
+          setLastRead({ filters: f, error: errorWords(e, 'load the audit log') });
+        }
       });
   }, []);
   useEffect(() => load(filters), [filters, load]);
@@ -163,11 +155,23 @@ export default function AccountActivity() {
     return events.filter((e) => [actionText(e.action), e.actor?.name, e.targetName, e.message, scopeOf(e)].join(' ').toLowerCase().includes(needle));
   }, [events, needle]);
   const filtered = Boolean(filters.action || filters.result || filters.from || filters.to || filters.actor || q);
+  const refreshing = lastRead?.filters !== filters;
+  const loadError = refreshing ? '' : lastRead.error;
   const clearFilters = () => {
     setFilters(INITIAL_FILTERS);
     setSpan('');
     setQ('');
     setNeedle('');
+  };
+  const showOlder = () => {
+    if (older || refreshing) return;
+    setError('');
+    setOlder(true);
+    load(filters, next);
+  };
+  const retry = () => {
+    setLastRead(null);
+    load(filters);
   };
 
   const download = () =>
@@ -221,8 +225,8 @@ export default function AccountActivity() {
           {filtered && shown?.length ? <button type="button" className="ws-link" onClick={clearFilters}>Clear filters</button> : null}
         </div>
 
-        {error ? <LoadError onRetry={() => { setOlder(true); load(filters, next); }}>{error}</LoadError> : null}
-        {loadError ? <LoadError onRetry={() => load(filters)}>{loadError}{shown?.length ? ' Showing the previous results.' : ''}</LoadError> : null}
+        {error && !refreshing ? <LoadError onRetry={showOlder}>{error}</LoadError> : null}
+        {loadError ? <LoadError onRetry={retry}>{loadError}{shown?.length ? ' Showing the previous results.' : ''}</LoadError> : null}
         {refreshing && shown?.length ? <p className="ws-head-meta" role="status">Updating audit log…</p> : null}
 
         {shown === null ? (
@@ -292,7 +296,7 @@ export default function AccountActivity() {
           </div>
         )}
         {next && !loadError && !error ? (
-          <Button plain className="ws-btn ws-btn--quiet ws-audit-older" loading={older} disabled={refreshing} onClick={() => { if (older) return; setOlder(true); load(filters, next); }}>
+          <Button plain className="ws-btn ws-btn--quiet ws-audit-older" loading={older} disabled={refreshing} onClick={showOlder}>
             Show older
           </Button>
         ) : null}
