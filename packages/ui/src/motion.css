@@ -1769,3 +1769,87 @@
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-drawer:has(.ws-credential-form) .ws-drawer-foot .ws-btn { min-height: 48px; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-credentials-page .ws-credential-menu { width: 48px; }
 }
+
+/* Admin center · Audit log and company activity */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-filters .ws-search { flex: 1 1 224px; min-width: 0; max-width: 336px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-filters .ui-chip { max-width: 100%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page :is(.ws-audit-date, .ws-audit-tools) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-date { font-size: 0.8125rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-date input { min-width: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-tools { margin-inline-start: auto; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-older { justify-self: start; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-table { width: 100%; table-layout: fixed; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-table :is(th, td) {
+  text-align: start !important;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-table thead { border-bottom: 1px solid rgb(var(--border)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-table th { background: rgb(var(--surface)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-table td.ws-sec-wrap { min-width: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-table .ws-sec-who { min-width: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-account-table th:nth-child(-n + 2) { width: 16%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-account-table th:last-child { width: 17%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-activity-table .ws-col-when { width: 18%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-activity-table .ws-col-who { width: 23%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-activity-table .ws-col-app { width: 16%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page :is(.ws-sec-action, .ws-sec-what, .ws-sec-line) { flex-wrap: wrap; min-width: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-event {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding-block: 4px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-event > svg { flex: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-event[aria-expanded='true'] > svg { transform: rotate(180deg); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-table .ws-sec-detail > td { background: rgb(var(--surface)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-sec-detail dl { grid-template-columns: minmax(0, 8rem) minmax(0, 1fr); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-sec-detail dd { min-width: 0; margin: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-compact { display: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-diffs { background: rgb(var(--surface)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-diffs li > span { max-width: 100%; min-width: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-activity-side { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page :is(.ws-activity-box, .ws-activity-people, .ws-activity-person) { min-width: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-activity-person { box-sizing: border-box; margin: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page :is(.ws-activity-person .truncate, .ws-activity-bar-label) { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 1200px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-activity-layout { grid-template-columns: minmax(0, 1fr); }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-activity-side { position: static; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+}
+@media (max-width: 860px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-table :is(.ws-audit-wide, colgroup) { display: none; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-table { table-layout: auto; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-account-table th:last-child { width: auto; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-table :is(th, td) { padding-inline: 12px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-compact {
+    display: grid;
+    flex-basis: 100%;
+    gap: 4px;
+    min-width: 0;
+    color: rgb(var(--fg-muted));
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25rem;
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-compact p { margin: 0; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-sec-detail dl { grid-template-columns: minmax(0, 5.5rem) minmax(0, 1fr); }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-tools { margin-inline-start: 0; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-filters .ws-search { flex-basis: 100%; max-width: 100%; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page .ws-audit-filters :is(.ui-input, .ui-chip),
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-audit-page :is(.ws-audit-event, .ws-btn, .ws-link, .ws-audit-more summary) { min-height: 48px; }
+}

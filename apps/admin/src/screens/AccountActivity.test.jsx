@@ -55,6 +55,18 @@ describe('Workspace → Audit log', () => {
     expect(await screen.findByText('Suspended in the account')).toBeInTheDocument();
   });
 
+  it('keeps previous results visible when a new filter fails and pauses export', async () => {
+    render(<AccountActivity />);
+    await screen.findByText('Suspended in the account');
+    accountAudit.mockRejectedValueOnce(new Error('down'));
+    fireEvent.click(screen.getByRole('button', { name: /^Result:/ }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Refused' }));
+    expect(await screen.findByText(/Showing the previous results/)).toBeInTheDocument();
+    expect(screen.getByText('Suspended in the account')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull();
+  });
+
   it('holds Show older while the older page is out', async () => {
     render(<AccountActivity />);
     await screen.findByText('Suspended in the account');
@@ -66,7 +78,7 @@ describe('Workspace → Audit log', () => {
   it('searches 250ms after the last key', async () => {
     render(<AccountActivity />);
     await screen.findByText('Suspended in the account');
-    fireEvent.change(screen.getByPlaceholderText('Search by person, action or detail'), { target: { value: 'refused' } });
+    fireEvent.change(screen.getByPlaceholderText('Search loaded events'), { target: { value: 'refused' } });
     expect(screen.getByText('Suspended in the account')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('Suspended in the account')).toBeNull());
     expect(screen.getByText('Refused: needs an account role')).toBeInTheDocument();

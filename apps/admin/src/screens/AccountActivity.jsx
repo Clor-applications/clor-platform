@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Search, ShieldAlert } from '@ui/components/ui/lineIcons';
+import { ChevronDown, Download, Search } from '@ui/components/ui/lineIcons';
 import { emoji } from '@ui/components/ui/emoji';
 
 import { exportRows } from '@ui/components/ListToolbar';
@@ -64,29 +64,14 @@ export function DateFilter({ span, from, to, onSpan, onFrom, onTo }) {
       <FilterSelect label="Date" value={span} options={DATE_SPANS} onChange={onSpan} />
       {span === 'custom' ? (
         <>
-          <input type="date" className="ui-input" aria-label="From" value={from} onChange={onFrom} />
-          <input type="date" className="ui-input" aria-label="To" value={to} onChange={onTo} />
+          <label className="ws-audit-date"><span>From</span><input type="date" className="ui-input" value={from} onChange={onFrom} /></label>
+          <label className="ws-audit-date"><span>To</span><input type="date" className="ui-input" value={to} onChange={onTo} /></label>
         </>
       ) : null}
     </>
   );
 }
 
-/** Which company an event was about, when it says; otherwise it was the workspace itself. */
-/* Each kind of change in its own colour, as on Access overview: sent blue, joined or put back green,
-   changed amber, taken away or refused red. */
-export const ACTION_TONE = {
-  INVITATION_SENT: '28 84 160',
-  INVITATION_RESENT: '28 84 160',
-  INVITATION_ACCEPTED: '21 128 61',
-  MEMBER_REINSTATED: '21 128 61',
-  ACCOUNT_ROLE_CHANGE: '180 83 9',
-  MEMBER_SIGNED_OUT: '180 83 9',
-  ACCOUNT_RENAMED: '180 83 9',
-  MEMBER_SUSPENDED: '185 28 28',
-  MEMBER_REMOVED_FROM_COMPANY: '185 28 28',
-  ACCESS_DENIED: '185 28 28',
-};
 /* The metadata keys a person can read, in words; anything else stays out of the page. */
 const META_LABELS = { orgName: 'Company', companyName: 'Company', company: 'Company', email: 'Email', role: 'Role', roleName: 'Role', from: 'From', to: 'To', previousRole: 'Was', newRole: 'Now', name: 'Name', reason: 'Reason', app: 'App', plan: 'Plan' };
 export const metaRows = (meta) => {
@@ -101,16 +86,16 @@ export const actionText = (a) => ACTION_WORDS[a] || (a ? enumWords(a) : 'Made a 
 
 const scopeOf = (e) => e?.metadata?.orgName || e?.metadata?.companyName || e?.metadata?.company || 'Admin center';
 const detailOf = (e) => [e.targetName, e.message && e.message !== ACTION_WORDS[e.action] ? e.message : ''].filter(Boolean).join(' · ') || '—';
+const INITIAL_FILTERS = { action: '', result: '', from: '', to: '', actor: '' };
 
 export default function AccountActivity() {
-  const [filters, setFilters] = useState({ action: '', result: '', from: '', to: '', actor: '' });
+  const [filters, setFilters] = useState(INITIAL_FILTERS);
   const [span, setSpan] = useState('');
   const [q, setQ] = useState('');
   const [events, setEvents] = useState(null);
   const [next, setNext] = useState(null);
   const [error, setError] = useState('');
-  /* The first page did not load: said with a retry, never as "Nothing here yet". */
-  const [loadError, setLoadError] = useState('');
+  const [lastRead, setLastRead] = useState(null);
   /* "Show older" is out: the button waits, so the same page is not asked for twice. */
   const [older, setOlder] = useState(false);
   /* Search filters what is loaded, 250ms after the last key (PlanChange's pattern), not on every key. */
@@ -143,7 +128,7 @@ export default function AccountActivity() {
         });
         setNext(r?.next || null);
         setError('');
-        setLoadError('');
+        if (!cursor) setLastRead({ filters: f, error: '' });
         setOlder(false);
       })
       .catch((e) => {
@@ -151,8 +136,8 @@ export default function AccountActivity() {
         setOlder(false);
         if (cursor) setError(errorWords(e, 'load older events'));
         else {
-          setEvents(null);
-          setLoadError(errorWords(e, 'load the audit log'));
+          setError('');
+          setLastRead({ filters: f, error: errorWords(e, 'load the audit log') });
         }
       });
   }, []);
@@ -170,6 +155,24 @@ export default function AccountActivity() {
     return events.filter((e) => [actionText(e.action), e.actor?.name, e.targetName, e.message, scopeOf(e)].join(' ').toLowerCase().includes(needle));
   }, [events, needle]);
   const filtered = Boolean(filters.action || filters.result || filters.from || filters.to || filters.actor || q);
+  const refreshing = lastRead?.filters !== filters;
+  const loadError = refreshing ? '' : lastRead.error;
+  const clearFilters = () => {
+    setFilters(INITIAL_FILTERS);
+    setSpan('');
+    setQ('');
+    setNeedle('');
+  };
+  const showOlder = () => {
+    if (older || refreshing) return;
+    setError('');
+    setOlder(true);
+    load(filters, next);
+  };
+  const retry = () => {
+    setLastRead(null);
+    load(filters);
+  };
 
   const download = () =>
     exportRows({
@@ -194,7 +197,7 @@ export default function AccountActivity() {
     });
 
   return (
-    <div className="ws">
+    <div className="ws ws-audit-page">
       <div className="ws-inner">
         <PageHead
           crumbs={['Security', 'Audit log']}
@@ -202,53 +205,56 @@ export default function AccountActivity() {
           title="Audit log"
           description="Changes to members, roles, plan and security, and every change that was refused. Each app also keeps its own detailed log under Activity."
           actions={
-            <button type="button" className="ws-btn ws-btn--quiet" onClick={download} disabled={!shown?.length}>
+            <button type="button" className="ws-btn ws-btn--quiet" onClick={download} disabled={!shown?.length || refreshing || Boolean(loadError) || needle !== q.trim().toLowerCase()}>
               <Download size={16} aria-hidden="true" /> Export
             </button>
           }
         />
 
-        <div className="ws-filters" role="search">
+        <div className="ws-filters ws-audit-filters" role="search" aria-label="Audit log filters">
           <label className="ws-search">
             <Search size={16} aria-hidden="true" />
-            <span className="sr-only">Search</span>
-            <input type="search" className="ui-input" placeholder="Search by person, action or detail" value={q} onChange={(e) => setQ(e.target.value)} />
+            <span className="sr-only">Search loaded events</span>
+            <input type="search" className="ui-input" placeholder="Search loaded events" value={q} onChange={(e) => setQ(e.target.value)} />
           </label>
           {/* Menus, not native selects (owner, 19 Nov 2026). */}
           <FilterSelect label="Person" value={filters.actor} onChange={pick('actor')} options={[['', 'Anyone'], ...people.map((p) => [p.id, p.name])]} />
           <FilterSelect label="Action" ariaLabel="What happened" value={filters.action} onChange={pick('action')} width="16rem" options={[['', 'All'], ...Object.entries(ACTION_WORDS)]} />
           <FilterSelect label="Result" value={filters.result} onChange={pick('result')} width="12rem" options={[['', 'Done or refused'], ['OK', 'Done'], ['DENIED', 'Refused']]} />
           <DateFilter span={span} from={filters.from} to={filters.to} onSpan={chooseSpan} onFrom={set('from')} onTo={set('to')} />
+          {filtered && shown?.length ? <button type="button" className="ws-link" onClick={clearFilters}>Clear filters</button> : null}
         </div>
 
-        {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
+        {error && !refreshing ? <LoadError onRetry={showOlder}>{error}</LoadError> : null}
+        {loadError ? <LoadError onRetry={retry}>{loadError}{shown?.length ? ' Showing the previous results.' : ''}</LoadError> : null}
+        {refreshing && shown?.length ? <p className="ws-head-meta" role="status">Updating audit log…</p> : null}
 
-        {shown === null && loadError ? (
-          <LoadError onRetry={() => { setLoadError(''); load(filters); }}>{loadError}</LoadError>
-        ) : shown === null ? (
-          <Loading shape="rows" label="Loading the audit log…" />
+        {shown === null ? (
+          loadError ? null : <Loading shape="rows" label="Loading the audit log…" />
         ) : shown.length === 0 ? (
-          <Empty icon={EMPTY_ICON} compact>Nothing here{filtered ? ' for these filters' : ' yet'}.</Empty>
+          loadError ? null : refreshing ? <Loading shape="rows" label="Loading the audit log…" /> : (
+            <Empty icon={EMPTY_ICON} compact action={filtered ? { label: 'Clear filters', onClick: clearFilters } : null}>Nothing here{filtered ? ' for these filters' : ' yet'}.</Empty>
+          )
         ) : (
           <div className="ws-table-wrap">
-            <table className="ws-table ws-sec-table" aria-label="Audit log, newest first">
+            <table className="ws-table ws-sec-table ws-audit-table ws-audit-account-table" aria-label="Audit log, newest first">
               <thead>
                 <tr>
-                  <th scope="col">When</th>
-                  <th scope="col">Who</th>
-                  <th scope="col">Action</th>
-                  <th scope="col">Detail</th>
-                  <th scope="col">Scope</th>
+                  <th scope="col" className="ws-audit-wide">When</th>
+                  <th scope="col" className="ws-audit-wide">Who</th>
+                  <th scope="col">Event</th>
+                  <th scope="col" className="ws-audit-wide">Detail</th>
+                  <th scope="col" className="ws-audit-wide">Scope</th>
                 </tr>
               </thead>
               <tbody>
                 {shown.map((e) => (
                   <React.Fragment key={e.id}>
                     <tr data-selected={open === e.id || undefined}>
-                      <td className="ws-sec-when">
+                      <td className="ws-sec-when ws-audit-wide">
                         <time dateTime={e.at} title={when(e.at)}>{shortWhen(e.at)}</time>
                       </td>
-                      <td>
+                      <td className="ws-audit-wide">
                         <span className="ws-sec-who">
                           <Avatar name={e.actor?.name || 'Someone'} />
                           <strong>{e.actor?.name || 'Someone'}</strong>
@@ -256,25 +262,29 @@ export default function AccountActivity() {
                       </td>
                       <td>
                         <span className="ws-sec-action">
-                          <button type="button" className="ws-tag ws-sec-tagbtn" style={{ '--tag': ACTION_TONE[e.result === 'DENIED' ? 'ACCESS_DENIED' : e.action] || '92 90 84' }} aria-expanded={open === e.id} onClick={() => setOpen(open === e.id ? '' : e.id)}>
-                            {e.result === 'DENIED' ? <ShieldAlert size={14} aria-hidden="true" /> : null}
-                            {actionText(e.action)}
+                          <button type="button" className="ws-audit-event" aria-expanded={open === e.id} aria-controls={open === e.id ? `ws-event-${e.id}` : undefined} onClick={() => setOpen(open === e.id ? '' : e.id)}>
+                            <span>{actionText(e.action)}</span><ChevronDown size={16} aria-hidden="true" />
                           </button>
                           {e.result === 'DENIED' ? <StatusPill tone="danger">Refused</StatusPill> : null}
                         </span>
+                        <div className="ws-audit-compact">
+                          <p>By {e.actor?.name || 'Someone'} · <time dateTime={e.at} title={when(e.at)}>{shortWhen(e.at)}</time></p>
+                          <p>{scopeOf(e)}</p>
+                          {detailOf(e) !== '—' ? <p>{detailOf(e)}</p> : null}
+                        </div>
                       </td>
-                      <td className="ws-sec-wrap">{detailOf(e)}</td>
-                      <td>{scopeOf(e) === 'Admin center' ? <span className="ws-tag ws-tag--workspace">Admin center</span> : scopeOf(e)}</td>
+                      <td className="ws-sec-wrap ws-audit-wide">{detailOf(e)}</td>
+                      <td className="ws-audit-wide">{scopeOf(e)}</td>
                     </tr>
                     {open === e.id ? (
-                      <tr className="ws-sec-detail">
+                      <tr className="ws-sec-detail" id={`ws-event-${e.id}`}>
                         <td colSpan={5}>
                           <dl>
                             <dt>When</dt>
                             <dd>{when(e.at)}</dd>
                             {e.message ? (<><dt>What</dt><dd>{e.message}</dd></>) : null}
                             {metaRows(e.metadata).map(([label, v]) => (<React.Fragment key={`${label}:${v}`}><dt>{label}</dt><dd>{v}</dd></React.Fragment>))}
-                            {e.requestId ? (<><dt>Error code</dt><dd className="ui-mono">{e.requestId}</dd></>) : null}
+                            {e.requestId ? (<><dt>Request reference</dt><dd className="ui-mono">{e.requestId}</dd></>) : null}
                           </dl>
                         </td>
                       </tr>
@@ -285,8 +295,8 @@ export default function AccountActivity() {
             </table>
           </div>
         )}
-        {next ? (
-          <Button plain className="ws-btn ws-btn--quiet" loading={older} style={{ justifySelf: 'start' }} onClick={() => { if (older) return; setOlder(true); load(filters, next); }}>
+        {next && !loadError && !error ? (
+          <Button plain className="ws-btn ws-btn--quiet ws-audit-older" loading={older} disabled={refreshing} onClick={showOlder}>
             Show older
           </Button>
         ) : null}

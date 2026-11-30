@@ -5,7 +5,7 @@ import { Download, RefreshCw, Search } from '@ui/components/ui/lineIcons';
 import { exportRows } from '@ui/components/ListToolbar';
 import { listAudit, listAuditFacets } from '@platform/admin/audit';
 import { hasApp } from '@platform/context';
-import { AppTag, Avatar, FilterSelect, LoadError, Loading, PageHead } from './wsKit';
+import { AppTag, Avatar, Empty, FilterSelect, LoadError, Loading, PageHead } from './wsKit';
 import { DateFilter, shortWhen, spanFrom } from './AccountActivity';
 import './workspace.css';
 import './ws-security.css';
@@ -253,7 +253,7 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
   const [span, setSpan] = useState('');
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState('');
+  const [failed, setFailed] = useState(null);
   /* The search box as typed; the server is asked 250ms after the last key (PlanChange's pattern), not on every key. */
   const [qText, setQText] = useState('');
   useEffect(() => {
@@ -267,7 +267,7 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
     async (opts = {}) => {
       const mine = ++seq.current;
       setLoading(true);
-      setFailed('');
+      setFailed(null);
       try {
         const res = await listAudit({ ...filters, limit: 50, ...(opts.cursor ? { cursor: opts.cursor } : {}) });
         if (mine !== seq.current) return;
@@ -276,7 +276,7 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
         setCursor(res?.nextCursor || null);
       } catch (e) {
         if (mine !== seq.current) return;
-        setFailed(errorWords(e, 'load the activity'));
+        setFailed({ message: errorWords(e, 'load the activity'), cursor: opts.cursor });
       } finally {
         if (mine === seq.current) setLoading(false);
       }
@@ -310,6 +310,12 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
     return [...m.entries()];
   }, [entries, filters.userId]);
   const company = tenant?.name || '';
+  const filtered = Object.values(filters).some(Boolean) || Boolean(qText);
+  const clearFilters = () => {
+    setQText('');
+    setSpan('');
+    setFilters({ app: '', entity: '', action: '', from: '', to: '', q: '', userId: '' });
+  };
 
   /* The side summary (owner, 19 Nov 2026: use the empty right side): what the loaded entries add up to. */
   const summary = useMemo(() => {
@@ -361,7 +367,7 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
     });
 
   return (
-    <div className="ws">
+    <div className="ws ws-audit-page">
       <div className="ws-inner">
         <PageHead
           crumbs={['Security', 'Company activity']}
@@ -369,7 +375,7 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
           title={menuLabel || 'Company activity'}
         />
 
-        <div className="ws-filters ws-filters--one-row" role="search">
+        <div className="ws-filters ws-audit-filters" role="search" aria-label="Company activity filters">
           <label className="ws-search">
             <Search size={16} aria-hidden="true" />
             <span className="sr-only">Search activity</span>
@@ -381,47 +387,44 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
           <FilterSelect label="Record" value={filters.entity} options={[['', 'All'], ...facets.entities.map((e) => [e, entityLabel(e)])]} onChange={(v) => setFilters((p) => ({ ...p, entity: v }))} />
           <FilterSelect label="Action" value={filters.action} options={[['', 'All'], ...facets.actions.map((a) => [a, ACTION_DONE[a] || actionWords(a)])]} onChange={(v) => setFilters((p) => ({ ...p, action: v }))} />
           <DateFilter span={span} from={filters.from} to={filters.to} onSpan={chooseSpan} onFrom={set('from')} onTo={set('to')} />
-          {/* Refresh and Export close the filter row, at its right end (owner, 19 Nov 2026: use the full width). */}
-          <span className="ws-filters-end">
+          {filtered && entries.length ? <button type="button" className="ws-link" onClick={clearFilters}>Clear filters</button> : null}
+          <span className="ws-audit-tools">
             <button type="button" onClick={() => load()} className="ws-btn ws-btn--quiet" disabled={loading}>
               <RefreshCw size={16} aria-hidden="true" /> {loading ? 'Loading…' : 'Refresh'}
             </button>
-            <button type="button" onClick={download} className="ws-btn ws-btn--quiet" disabled={!entries.length}>
+            <button type="button" onClick={download} className="ws-btn ws-btn--quiet" disabled={!entries.length || loading || Boolean(failed) || qText !== filters.q}>
               <Download size={16} aria-hidden="true" /> Export
             </button>
           </span>
         </div>
 
-        {failed && entries.length ? (
-          <p className="text-sm" role="alert" style={{ color: 'rgb(var(--neg))' }}>The activity could not be read: {failed}</p>
-        ) : null}
+        {failed ? <LoadError onRetry={() => load({ cursor: failed.cursor })}>{failed.message}{entries.length ? ' Showing the previous results.' : ''}</LoadError> : null}
 
-        {failed && !entries.length && !loading ? (
-          /* A failed read is not "Nothing matches": said where the list would be, with a retry. */
-          <LoadError onRetry={() => load()}>The activity could not be read: {failed}</LoadError>
-        ) : !entries.length && !loading ? (
-          <p className="ws-card-blurb">Nothing matches these filters.</p>
-        ) : !entries.length ? (
-          <Loading shape="rows" rows={3} label="Loading activity…" />
+        {!entries.length ? (
+          failed ? null : loading ? <Loading shape="rows" rows={3} label="Loading activity…" /> : (
+            <Empty compact action={filtered ? { label: 'Clear filters', onClick: clearFilters } : null}>
+              {filtered ? 'Nothing matches these filters.' : 'No company activity yet.'}
+            </Empty>
+          )
         ) : (
           <div className="ws-activity-layout">
           <div className="ws-activity-main">
             <div className="ws-table-wrap">
-              <table className="ws-table ws-sec-table ws-activity-table" aria-label="Activity, newest first">
+              <table className="ws-table ws-sec-table ws-activity-table ws-audit-table" aria-label="Activity, newest first">
                 <colgroup>
-                  <col className="ws-col-when" />
-                  <col className="ws-col-who" />
-                  <col className="ws-col-app" />
+                  <col className="ws-col-when ws-audit-wide" />
+                  <col className="ws-col-who ws-audit-wide" />
+                  <col className="ws-col-app ws-audit-wide" />
                   <col />
                 </colgroup>
                 <thead>
                   <tr>
                     {/* No Company column: the trail is one company's, and the bar above names it. The same
                         name on every row was the widest thing on the page (owner, 17 Nov 2026). */}
-                    <th scope="col" className="ws-mid">When</th>
-                    <th scope="col" className="ws-mid">Who</th>
+                    <th scope="col" className="ws-audit-wide">When</th>
+                    <th scope="col" className="ws-audit-wide">Who</th>
                     {/* App beside Who, What happened last: its words take the rest of the row, so no gap opens before App (owner, 19 Nov 2026). */}
-                    <th scope="col" className="ws-mid">App</th>
+                    <th scope="col" className="ws-audit-wide">App</th>
                     <th scope="col">What happened</th>
                   </tr>
                 </thead>
@@ -431,17 +434,17 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
                     const who = e.by?.name || 'Unknown user';
                     return (
                       <tr key={e.id} data-action={e.action}>
-                        <td className="ws-sec-when ws-mid">
+                        <td className="ws-sec-when ws-audit-wide">
                           <time dateTime={e.at} title={when(e.at)}>{shortWhen(e.at)}</time>
                         </td>
-                        <td className="ws-mid">
+                        <td className="ws-audit-wide">
                           <span className="ws-sec-who" title={e.by?.email || undefined}>
                             <Avatar name={who} hue="blue" />
                             <strong>{who}</strong>
                             {e.entity === 'SupportGrant' ? <span className="ws-tag">Staff</span> : null}
                           </span>
                         </td>
-                        <td className="ws-mid">
+                        <td className="ws-audit-wide">
                           {app === 'workspace' ? <span className="ws-tag ws-tag--workspace">Admin center</span> : <AppTag app={app} />}
                         </td>
                         <td className="ws-sec-wrap">
@@ -452,6 +455,10 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
                               <ActionPill action={e.action} />
                               {e.entity ? <span className="ws-sec-record">{entityLabel(e.entity)}</span> : null}
                             </span>
+                            <div className="ws-audit-compact ws-audit-company-meta">
+                              <p>By {who}{e.entity === 'SupportGrant' ? ' (staff)' : ''} · <time dateTime={e.at} title={when(e.at)}>{shortWhen(e.at)}</time></p>
+                              <p>{app === 'workspace' ? 'Admin center' : APP_WORDS[app]}</p>
+                            </div>
                             <FieldChanges changes={e.changes} />
                             <Changes metadata={e.metadata} />
                           </div>
@@ -465,7 +472,7 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
 
             <nav className="flex items-center gap-3" aria-label="Pages">
               <span className="ws-head-meta">{entries.length} {entries.length === 1 ? 'entry' : 'entries'} shown</span>
-              {cursor ? (
+              {cursor && !failed ? (
                 <Button plain className="ws-btn ws-btn--quiet ws-btn--small" loading={loading} onClick={() => load({ cursor })}>
                   Load older entries
                 </Button>

@@ -44,4 +44,17 @@ describe('Audit trail search', () => {
     fireEvent.click(retry);
     expect(await screen.findByText('Invoice INV-7 edited')).toBeInTheDocument();
   });
+
+  it('retries the same older page after a failed read', async () => {
+    api.listAudit
+      .mockResolvedValueOnce({ entries: [entry('a1', 'Invoice INV-7 edited')], nextCursor: 'older' })
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValueOnce({ entries: [entry('a2', 'Invoice INV-6 edited')] });
+    render(<AuditTrail />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Load older entries' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Invoice INV-6 edited')).toBeInTheDocument();
+    expect(screen.getByText('Invoice INV-7 edited')).toBeInTheDocument();
+    expect(api.listAudit).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'older' }));
+  });
 });
