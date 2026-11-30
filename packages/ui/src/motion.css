@@ -149,12 +149,14 @@
 /* Each app has its own primary: the button, the open tab, the current place, the checked box and the focus ring.
    Muted, one per app, white text at 4.5:1 or better. Everything else stays neutral. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] {
-  --act: 35 91 74;             /* #235B4A */
-  --act-hover: 25 72 57;
-  --brand-pressed: 18 54 43;
-  --tint: 230 240 235;         /* #E6F0EB */
-  --brand-subtle: 244 248 246;
-  --brand-border: 207 223 215;
+  --act: 0 99 120;             /* Dark cyan for action text and focus */
+  --act-hover: 0 77 94;
+  --btn: 0 180 216;            /* #00B4D8 */
+  --btn-hover: 44 192 220;
+  --brand-pressed: 0 67 82;
+  --tint: 225 245 249;         /* #E1F5F9 */
+  --brand-subtle: 242 250 251;
+  --brand-border: 192 222 228;
   --link: var(--act);
   --link-hover: var(--act-hover);
   --ring: var(--act);
@@ -163,7 +165,7 @@
   --app-deepest: var(--border);
   --band: 248 250 251;
   --hover: 239 243 245;
-  --fg: 26 35 40;
+  --fg: 40 54 24;              /* #283618 */
   --fg-heading: var(--fg);
   --fg-muted: 55 69 77;
   --fg-subtle: 75 91 101;
@@ -188,7 +190,9 @@
   --info-accent: 22 132 184;   /* #1684B8 */
   --info: 18 93 134;
   --info-soft: 232 245 251;
-  --setup-track: 197 182 139; /* #C5B68B */
+  --setup-highlight: 254 250 224; /* #FEFAE0 */
+  --setup-badge: 221 161 94;      /* #DDA15E */
+  --setup-progress: 188 108 37;   /* #BC6C25 */
 }
 
 
@@ -377,6 +381,10 @@
   background-color: rgb(var(--neg)) !important;
   border-color: rgb(var(--neg)) !important;
   color: rgb(255 255 255) !important;
+}
+
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ui-btn-primary, .ui-btn-brand, .ws-btn--primary) {
+  color: rgb(var(--fg)) !important;
 }
 
 /* Admin center draws its controls with its own classes (apps/admin/src/screens/workspace.css). Same rules. */
@@ -691,10 +699,20 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-state[data-tone='danger'], .ws-pill--danger)::before { background-color: rgb(var(--neg-accent)); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-state[data-tone='info'], .ws-pill--info)::before { background-color: rgb(var(--info-accent)); }
 
-/* The gold setup track holds a dark green progress arc and a text fraction. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsg-act[data-setup] .wsh-action-topic {
+  padding-inline: 0.5rem;
+  border-radius: var(--radius-sm);
+  background-color: rgb(var(--setup-badge));
+  color: rgb(var(--fg));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsg-act[data-setup] .wsg-act-sub span {
+  background-color: rgb(var(--setup-highlight));
+  color: rgb(var(--fg));
+}
+
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail .ws-setup-ring > svg { width: 2.25rem; height: 2.25rem; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail .ws-setup-ring-track { stroke: rgb(var(--setup-track)); }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail .ws-setup-ring-fill { stroke: rgb(var(--act)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail .ws-setup-ring-track { stroke: rgb(var(--setup-highlight)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail .ws-setup-ring-fill { stroke: rgb(var(--setup-progress)); }
 
 /* Corners: 6 on controls, 12 on cards, 4 on a chart bar. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops']) :is(.ui-global-search, .ui-split-mod, .ui-split-item, .ui-search-field .ui-input, .wsg-card-ico, .people-work-count) { border-radius: 0.375rem !important; }

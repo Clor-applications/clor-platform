@@ -84,7 +84,7 @@ describe('Design system layer', () => {
   });
 
   it('gives each app its own primary', () => {
-    const primaries = { admin: '35 91 74', people: '180 83 42', payroll: '47 107 79', attendance: '138 90 0' };
+    const primaries = { admin: '0 99 120', people: '180 83 42', payroll: '47 107 79', attendance: '138 90 0' };
     for (const [app, rgb] of Object.entries(primaries)) expect(css).toMatch(new RegExp(`\\[data-app='${app}'\\] \\{\\s*--act: ${rgb};`));
     expect(css).toContain("[data-portal='ops'] { --act: 31 111 120;");
     expect(new Set([...Object.values(primaries), '31 111 120', '21 81 150']).size).toBe(6);
