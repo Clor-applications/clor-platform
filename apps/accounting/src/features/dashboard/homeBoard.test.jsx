@@ -118,6 +118,17 @@ describe('the screen follows the state of the books', () => {
 });
 
 describe('the figures are the ones the books hold', () => {
+  it('shows the share of item sales with exact category amounts', () => {
+    const invoices = running.invoices.slice(0, 2).map((invoice, i) => ({
+      ...invoice, date: iso(0), items: [{ itemId: i + 1, taxableAmount: i === 0 ? 21000 : 9000 }],
+    }));
+    renderHome({ ...running, invoices, items: [{ id: 1, category: 'Equipment' }, { id: 2, category: 'Packaging' }] });
+    const chart = within(screen.getByRole('group', { name: 'Item sales by category' }));
+    expect(chart.getByText('Equipment')).toBeVisible();
+    expect(chart.getByText('₹21,000.00')).toBeVisible();
+    expect(chart.getByText('70%')).toBeVisible();
+  });
+
   it('lists the customers who owe money with their balances', () => {
     renderHome(running);
     const panel = screen.getByRole('region', { name: 'Receivables (customers)' });

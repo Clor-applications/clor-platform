@@ -21,6 +21,7 @@ import {
 import { addDaysIso, formatDateIn, istDay } from '@ui/utils/dates';
 import { BarChart } from '@ui/components/charts/kit';
 import Modal from '@ui/components/ui/Modal';
+import { PartsRing, topParts } from '@ui/components/ui/FigureViews';
 import { formatMoney, formatMoneyCompact } from '@ui/utils/money';
 import { bookState, setupSteps, BOOK_NEW, BOOK_SETUP } from './bookState';
 import { usePermissions } from '@ui/permissions/usePermissions';
@@ -790,14 +791,24 @@ function HomeBars({ rows, company }) {
 
 function HomeCategories({ rows, total, company }) {
   if (!rows.length) return <p className="books-home-note">No item sales in this period.</p>;
+  if (total > 0 && rows.every((row) => row.value >= 0)) {
+    const parts = topParts(rows.map(({ label, value }) => ({ key: `category:${label}`, label, value })), 'Other categories');
+    return (
+      <PartsRing
+        label="Item sales by category"
+        parts={parts}
+        middle={formatMoneyCompact(total, company)}
+        middleWords="item sales"
+        formatValue={(value) => formatMoney(value, company)}
+        showShares
+      />
+    );
+  }
   return (
     <ul className="books-home-ledger">
       {rows.map((row) => (
         <li key={row.label}>
-          <div>
-            <div>{row.label}</div>
-            {total > 0 ? <p className="books-home-note">{Math.round(row.value / total * 100)}%</p> : null}
-          </div>
+          <span>{row.label}</span>
           <span className="ui-money">{formatMoney(row.value, company)}</span>
         </li>
       ))}
@@ -1244,7 +1255,7 @@ export default function DashboardOverview({
       });
     });
     amount.categoryTotal = [...categories.values()].reduce((sum, value) => sum + value, 0);
-    amount.categories = [...categories.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value).slice(0, 5);
+    amount.categories = [...categories.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
 
     const bucketCount = span <= 45 ? Math.min(6, span) : Math.min(12, Math.max(1, Math.ceil(span / 30)));
     const bucketDays = Math.max(1, Math.ceil(span / bucketCount));
