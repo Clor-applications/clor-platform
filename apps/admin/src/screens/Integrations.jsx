@@ -34,12 +34,14 @@ function State({ status }) {
 
 function ConnectionDetails({ label, parts }) {
   const attention = parts.filter((part) => part.status === 'attention').length;
-  const attentionText = attention ? `${attention} ${attention === 1 ? 'needs' : 'need'} attention` : '';
+  const title = attention
+    ? `Connection details · ${attention} ${attention === 1 ? 'needs' : 'need'} attention`
+    : 'Connection details';
   return (
     <details className="ws-integration-parts">
-      <summary aria-label={`Connection details for ${label}${attentionText ? `, ${attentionText}` : ''}`}>
+      <summary aria-label={`${title}, ${label}`}>
         <ChevronDown size={14} aria-hidden="true" />
-        <span>Connection details{attentionText ? ` · ${attentionText}` : ''}</span>
+        <span>{title}</span>
       </summary>
       <ul role="list">
         {parts.map((part, index) => (
@@ -59,6 +61,7 @@ function ConnectionDetails({ label, parts }) {
 
 function IntegrationTable({ title, rows, configured = false, openApp, openScreen }) {
   const action = configured ? 'Manage' : 'Set up';
+  const infoLabel = configured ? 'Details' : 'Set up in';
   return (
     <div className="ws-table-wrap">
       <table className="ws-table ws-integration-directory" role="table">
@@ -67,7 +70,7 @@ function IntegrationTable({ title, rows, configured = false, openApp, openScreen
           <tr role="row">
             <th scope="col" role="columnheader" data-int-column="name">Integration</th>
             {configured ? <th scope="col" role="columnheader" data-int-column="status">Status</th> : null}
-            <th scope="col" role="columnheader" data-int-column="info">{configured ? 'Activity' : 'Set up in'}</th>
+            <th scope="col" role="columnheader" data-int-column="info">{infoLabel}</th>
             <th scope="col" role="columnheader" data-int-column="action"><span className="sr-only">Action</span></th>
           </tr>
         </thead>
@@ -91,7 +94,7 @@ function IntegrationTable({ title, rows, configured = false, openApp, openScreen
                   </td>
                 ) : null}
                 <td role="cell" data-int-column="info">
-                  <span className="ws-integration-field" aria-hidden="true">{configured ? 'Activity' : 'Set up in'}</span>
+                  <span className="ws-integration-field" aria-hidden="true">{infoLabel}</span>
                   {configured ? (
                     <>
                       <span className="ui-num">{summary}</span>

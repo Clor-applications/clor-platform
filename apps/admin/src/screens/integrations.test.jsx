@@ -25,7 +25,7 @@ describe('Workspace Integrations', () => {
     const list = within(await screen.findByRole('table', { name: 'Configured integrations' }));
     expect(screen.getByLabelText('Figures')).toHaveTextContent('1 needs attention');
     expect(list.getByText('Head office server')).not.toBeVisible();
-    fireEvent.click(list.getByLabelText('Connection details for On-site connectors, 1 needs attention'));
+    fireEvent.click(list.getByLabelText('Connection details · 1 needs attention, On-site connectors'));
     expect(list.getByText('Head office server')).toBeVisible();
     expect(list.getByText('Not connected yet')).toBeVisible();
     expect(list.getByText('Your mail server is set in Books, under Settings.')).toBeInTheDocument();
