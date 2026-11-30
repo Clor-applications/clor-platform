@@ -25,7 +25,6 @@ export default function Nav() {
   const index = [...new Map([...Object.values(groups).flat(), {name:'Pricing',href:'/pricing'}, {name:'Request a demo',href:demoUrl}].map(item => [item.href,item])).values()];
   const matches = index.filter(item => (item.name+' '+(item.line || '')).toLowerCase().includes(query.trim().toLowerCase()));
   function close() { setOpen(false); setPanel(''); setQuery(''); }
-  useEffect(close, [path]);
   useEffect(() => {
     function outside(event) { if (!header.current?.contains(event.target)) close(); }
     document.addEventListener('pointerdown', outside);

@@ -211,7 +211,7 @@ export default function Demo() {
             <fieldset className="field field-set">
               <legend>How should we reach you?</legend>
               <div className="field-checks">
-                {['email', 'phone'].map(value => <label className="check" key={value}><input type="radio" name="contactMethod" checked={method === value} onChange={() => { setEdited(true); setMethod(value); setErrors(({email, phone, ...rest}) => rest); }} />{value === 'email' ? 'Email me' : 'Call me'}</label>)}
+                {['email', 'phone'].map(value => <label className="check" key={value}><input type="radio" name="contactMethod" checked={method === value} onChange={() => { setEdited(true); setMethod(value); setErrors(({email: _email, phone: _phone, ...rest}) => rest); }} />{value === 'email' ? 'Email me' : 'Call me'}</label>)}
               </div>
             </fieldset>
             {method === 'email' ? (<Field id="demo-email" label="Work email" error={errors.email}>

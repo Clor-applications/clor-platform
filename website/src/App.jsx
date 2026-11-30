@@ -110,7 +110,7 @@ function Page() {
       <a className="skip" href="#main">
         Skip to content
       </a>
-      <Nav />
+      <Nav key={path} />
       <main id="main" tabIndex={-1} className={route.path === '/' ? undefined : 'pg'} data-p={route.product} data-route={route.path}>
         {route.page()}
       </main>

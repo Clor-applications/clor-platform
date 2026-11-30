@@ -41,12 +41,7 @@ function DocumentPreview({ step }) {
   </div>;
 }
 
-function MonthEndFilm({player}) {
-  function jumpTo(seconds) {
-    const video = player.current;
-    video.currentTime = seconds;
-    video.play().catch(() => {});
-  }
+function MonthEndFilm({player, jumpTo}) {
   return <figure className="books-ad">
     <video ref={player} controls muted playsInline preload="metadata" width="1280" height="720"
       poster="/films/books-sale-poster.webp?v=month-end" aria-label="Month-end with CLOR. A business owner checks collections and payroll. A CA reviews client access and a bank receipt.">
@@ -72,6 +67,12 @@ export default function Landing() {
   const products = useProducts();
   const dialog = useRef(null);
   const player = useRef(null);
+  function jumpTo(seconds) {
+    const video = player.current;
+    if (!video) return;
+    video.currentTime = seconds;
+    video.play().catch(() => {});
+  }
   function openFilm() {
     dialog.current.showModal();
     player.current.play().catch(() => {});
@@ -88,7 +89,7 @@ export default function Landing() {
     </section>
     <dialog className="overview-cinema" aria-label="Month-end with CLOR" ref={dialog} onClose={()=>player.current.pause()} onClick={e=>{if(e.target===dialog.current) dialog.current.close();}}>
       <div className="cinema-tools"><strong>Month-end with CLOR</strong><button type="button" aria-label="Close film" onClick={()=>dialog.current.close()}><X size={20}/></button></div>
-      <MonthEndFilm player={player}/>
+      <MonthEndFilm player={player} jumpTo={jumpTo}/>
     </dialog>
     <nav className="overview-products" aria-label="Explore CLOR products">{['books','people','attendance','payroll'].map(slug=>{
       const product=products.find(p=>p.slug===slug && p.status==='available');
