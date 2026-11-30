@@ -29,7 +29,7 @@ vi.mock('@platform/admin/security', () => ({
 import AccountOverview from './AccountOverview';
 import BillingPreview from './BillingPreview';
 import SsoSettings from './SsoSettings';
-import { getProviders, updateProvider } from '@platform/admin/security';
+import { getProviders, getScim, updateProvider } from '@platform/admin/security';
 
 const COMPANY = { id: 1, name: 'Neev Steels' };
 
@@ -151,6 +151,7 @@ describe('single sign-on', () => {
     expect(screen.getByText('Okta')).toBeInTheDocument();
     expect(screen.getByText(/okta\.example\.in — not verified/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Verify domains' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Switch on' })).toBeDisabled();
   });
 
   it('adds a provider switched off, to be verified first', async () => {
@@ -165,6 +166,16 @@ describe('single sign-on', () => {
     render(<SsoSettings />);
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Okta')).toBeInTheDocument();
+  });
+
+  it('offers a directory sync retry before enabling token setup', async () => {
+    getScim.mockRejectedValueOnce(new Error('down'));
+    render(<SsoSettings />);
+    expect(await screen.findByText('Directory sync could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Make a token' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No directory sync tokens yet.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Make a token' })).toBeEnabled();
   });
 
   it('asks before switching a provider off, and holds the button while it switches', async () => {

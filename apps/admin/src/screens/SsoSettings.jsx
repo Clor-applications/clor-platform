@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useId, useState } from 'react';
 import { Copy, Plus, Trash2 } from '@ui/components/ui/lineIcons';
 
 import { confirmDialog, notify } from '@ui/components/ui/notify';
@@ -6,10 +6,9 @@ import { orgId as platformOrgId, requestOpenApp } from '@platform/context';
 import { STATUS as CREDENTIAL_STATUS } from './credentialsModel';
 import { createProvider, createScimToken, deleteProvider, getProviders, getScim, revokeScimToken, updateProvider, verifyProviderDomains } from '@platform/admin/security';
 import { listRoles } from '@platform/admin/admin';
-import { Globe, Lock, LockKeyhole } from 'lucide-react';
-import { FilterSelect, LoadError, Loading, PageHead, StatusPill, WsDrawer, askDiscard } from './wsKit';
+import { ChevronDown, LockKeyhole } from 'lucide-react';
+import { LoadError, Loading, PageHead, StatusPill, WsDrawer, askDiscard } from './wsKit';
 import { exceptionsFirst } from '@ui/components/ui/ExceptionTag';
-import './ws-security.css';
 import './workspace.css';
 import './ws-security.css';
 import { errorWords } from '@ui/utils/errorWords';
@@ -36,19 +35,11 @@ const STATUS = {
   CONFIGURED_NOT_ACTIVE: ['Not switched on', 'warn'],
 };
 const CRED_TONE = { 'ui-pill-pos': 'ok', 'ui-pill-neutral': 'neutral', 'ui-pill-warn': 'warn' };
-const GLOBE = Globe;
-const LOCK = LockKeyhole;
-const KEY = Lock;
-/* The two providers most companies use, offered as a card until one is set up; Connect opens the form filled in. */
+/* Shortcuts for two common providers. */
 const SUGGESTED = [
-  { match: /google/i, name: 'Google Workspace', line: 'Use if your email is on Google Workspace.', Icon: GLOBE, preset: { kind: 'OIDC', name: 'Google Workspace', discoveryUrl: 'https://accounts.google.com/.well-known/openid-configuration' } },
-  { match: /microsoft|entra|azure/i, name: 'Microsoft Entra ID', line: 'Use if your email is on Microsoft 365.', Icon: LOCK, preset: { kind: 'OIDC', name: 'Microsoft Entra ID', discoveryUrl: '' } },
+  { match: /google/i, preset: { kind: 'OIDC', name: 'Google Workspace', discoveryUrl: 'https://accounts.google.com/.well-known/openid-configuration' } },
+  { match: /microsoft|entra|azure/i, preset: { kind: 'OIDC', name: 'Microsoft Entra ID', discoveryUrl: '' } },
 ];
-/* Google blue, Microsoft green, anything else violet: the provider's own hue, softly. */
-const hueFor = (name = '') => (/google/i.test(name) ? 'var(--cat-1)' : /microsoft|entra|azure/i.test(name) ? 'var(--cat-3)' : 'var(--cat-5)');
-const iconFor = (p) => (/google/i.test(`${p.name} ${p.discoveryUrl || ''}`) ? GLOBE : LOCK);
-/* `.ws` outside the page: its tokens without its page padding and ground. */
-const DRAWER_WS = { padding: 0, background: 'none', minHeight: 0 };
 const day = (d) => new Date(d).toLocaleDateString('en-IN', { dateStyle: 'medium' });
 const stamp = (d) => new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -88,8 +79,8 @@ function Address({ label, value }) {
   return (
     <div className="grid gap-1">
       <span className="ui-label">{label}</span>
-      <div className="ws-copy-box">
-        <span>{value}</span>
+      <div className="ws-sso-copy">
+        <code className="ui-mono">{value}</code>
         <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={copy} aria-label={`Copy ${label.toLowerCase()}`}><Copy size={14} aria-hidden="true" /> Copy</button>
       </div>
     </div>
@@ -97,6 +88,7 @@ function Address({ label, value }) {
 }
 
 export default function SsoSettings() {
+  const formId = useId();
   const [data, setData] = useState(null);
   const [roles, setRoles] = useState([]);
   const [form, setFormState] = useState(null);
@@ -113,6 +105,7 @@ export default function SsoSettings() {
   const [rowBusy, setRowBusy] = useState('');
   const [tokenBusy, setTokenBusy] = useState(false);
   const [scim, setScim] = useState(null);
+  const [scimError, setScimError] = useState(false);
   const [scimRole, setScimRole] = useState('');
   const [newToken, setNewToken] = useState('');
 
@@ -123,7 +116,15 @@ export default function SsoSettings() {
       setLoadError('');
     })
     .catch((e) => setLoadError(errorWords(e, 'load the sign-in methods'))), []);
-  const loadScim = useCallback(() => getScim().then(setScim).catch(() => setScim({ baseUrl: '', tokens: [] })), []);
+  const loadScim = useCallback(() => {
+    setScimError(false);
+    return getScim()
+      .then((d) => {
+        if (!Array.isArray(d?.tokens)) throw new Error('Directory sync is unavailable.');
+        setScim(d);
+      })
+      .catch(() => setScimError(true));
+  }, []);
   useEffect(() => {
     load();
     loadScim();
@@ -218,7 +219,7 @@ export default function SsoSettings() {
   const suggested = data ? SUGGESTED.filter((x) => !data.providers.some((p) => x.match.test(`${p.name} ${p.discoveryUrl || ''} ${p.issuer || ''} ${p.entryPoint || ''}`))) : [];
 
   return (
-    <div className="ws">
+    <div className="ws ws-sso-page">
       <div className="ws-inner">
         <PageHead
           crumbs={['Security', 'Single sign-on']}
@@ -239,99 +240,104 @@ export default function SsoSettings() {
           <Loading shape="rows" rows={3} label="Loading sign-in methods…" />
         ) : (
           <>
-            <div className="ws-sec-section-head">
-              <h2 className="ws-h2">Sign-in methods</h2>
-            </div>
-            <ul className="ws-sso-grid" aria-label="Sign-in methods">
-              {/* A connected provider wears no tag; one switched off or never switched on says so and comes first. */}
-              {exceptionsFirst(data.providers, (p) => p.status !== 'ACTIVE').map((p) => {
-                const [label, tone] = STATUS[p.status] || [p.status, 'neutral'];
-                const unverified = p.domainVerification?.domains?.some((d) => !d.verified);
-                const Icon = iconFor(p);
-                return (
-                  <li key={p.id} className="ws-sso-card">
-                    <div className="ws-sso-head">
-                      <span className="ws-sso-chip" style={{ '--sso': hueFor(p.name) }} aria-hidden="true"><Icon size={18} /></span>
-                      <span className="ws-sso-name">{p.name}</span>
-                      {p.status === 'ACTIVE' ? <span className="sr-only">{label}</span> : <StatusPill tone={tone}>{label}</StatusPill>}
-                      <span className="ws-tag">{p.kind === 'SAML' ? 'SAML 2.0' : 'OpenID Connect'}</span>
-                    </div>
-                    <p className="ws-sso-line">
-                      {p.emailDomains ? p.emailDomains : 'No domains named, so nobody is offered it'}
-                      {p.autoProvision ? ' · new people are added automatically' : ''}
-                      {p.lastUsedAt ? ` · last used ${stamp(p.lastUsedAt)}` : ''}
-                    </p>
-                    {p.lastError ? <p className="ws-sso-small" data-tone="neg">Last problem: {p.lastError}</p> : null}
-                    {p.domainVerification?.domains?.length ? (
-                      <p className="ws-sso-small">Domains: {p.domainVerification.domains.map((d) => `${d.domain} ${d.verified ? '✓ verified' : '— not verified'}`).join(' · ')}</p>
-                    ) : null}
-                    {unverified && p.domainVerification.record ? (
-                      <p className="ws-sso-small">
-                        Prove you own them: add a DNS TXT record on each domain with the value <code className="ui-mono break-all">{p.domainVerification.record}</code>, then choose Verify. It cannot be switched on until every domain is verified.
-                      </p>
-                    ) : null}
-                    {p.saml ? (
-                      <p className="ws-sso-small">
-                        At the provider: Reply URL / ACS <code className="ui-mono break-all">{p.saml.acsUrl}</code> · Identifier / Audience <code className="ui-mono break-all">{p.saml.spEntityId}</code> · metadata at the same address as the identifier. NameID as email.
-                      </p>
-                    ) : null}
-                    <div className="ws-sso-actions">
-                      {unverified ? (
-                        <Button plain className="ws-btn ws-btn--quiet" loading={rowBusy === `${p.id}:verify`} disabled={Boolean(rowBusy)} onClick={() => verify(p)}>
-                          Verify domains
-                        </Button>
-                      ) : null}
-                      <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(rowBusy)} aria-busy={rowBusy === `${p.id}:switch` || undefined} onClick={() => toggle(p)}>
-                        {rowBusy === `${p.id}:switch` ? (p.enabled ? 'Switching off…' : 'Switching on…') : p.enabled ? 'Switch off' : 'Switch on'}
-                      </button>
-                      <button type="button" className="ws-btn ws-btn--quiet" onClick={() => edit(p)}>Edit</button>
-                      <button type="button" className="ws-btn ws-btn--danger-quiet" aria-label={`Remove ${p.name}`} onClick={() => remove(p)}><Trash2 size={16} aria-hidden="true" /> Remove</button>
-                    </div>
-                  </li>
-                );
-              })}
-              {suggested.map((x) => (
-                <li key={x.name} className="ws-sso-card">
-                  <div className="ws-sso-head">
-                    <span className="ws-sso-chip" style={{ '--sso': hueFor(x.name) }} aria-hidden="true"><x.Icon size={18} /></span>
-                    <span className="ws-sso-name">{x.name}</span>
-                    <StatusPill tone="neutral">Not set up</StatusPill>
+            <Section title="Sign-in methods" id="ws-sso-methods">
+              <ul className="ws-sso-list" aria-label="Sign-in methods">
+                {exceptionsFirst(data.providers, (p) => p.status !== 'ACTIVE').map((p) => {
+                  const [label, tone] = STATUS[p.status] || [p.status, 'neutral'];
+                  const domains = p.domainVerification?.domains || [];
+                  const unverified = domains.some((domain) => !domain.verified);
+                  return (
+                    <li key={p.id} className="ws-sso-method">
+                      <div className="ws-sso-method-head">
+                        <h3>{p.name}</h3>
+                        {p.status === 'ACTIVE' ? <span className="sr-only">{label}</span> : <StatusPill tone={tone}>{label}</StatusPill>}
+                        <span className="ws-sso-note">{p.kind === 'SAML' ? 'SAML 2.0' : 'OpenID Connect'}</span>
+                      </div>
+                      <div className="ws-sso-method-body">
+                        {domains.length ? (
+                          <ul className="ws-sso-domains" aria-label={`Email domains for ${p.name}`}>
+                            {domains.map((d) => <li key={d.domain}>{`${d.domain} — ${d.verified ? 'verified' : 'not verified'}`}</li>)}
+                          </ul>
+                        ) : (
+                          <p className="ws-sso-note">{p.emailDomains || 'No email domains configured.'}</p>
+                        )}
+                        {p.autoProvision || p.lastUsedAt ? (
+                          <p className="ws-sso-note">
+                            {[p.autoProvision ? 'Adds new people on first sign-in' : null, p.lastUsedAt ? `Last used ${stamp(p.lastUsedAt)}` : null].filter(Boolean).join(' · ')}
+                          </p>
+                        ) : null}
+                        {p.lastError ? <p className="ws-sso-problem">Last problem · {p.lastError}</p> : null}
+                        {unverified ? (
+                          <>
+                            <p className="ws-sso-note">{p.domainVerification.record ? 'Add this TXT record to each domain, then select Verify domains.' : 'Verify every email domain before switching on.'}</p>
+                            {p.domainVerification.record ? <Address label="DNS TXT record value" value={p.domainVerification.record} /> : null}
+                          </>
+                        ) : null}
+                        {p.saml ? (
+                          <details className="ws-sso-details">
+                            <summary><ChevronDown size={16} aria-hidden="true" /> SAML setup details</summary>
+                            <div className="ws-sso-setup">
+                              <Address label="Reply URL (ACS)" value={p.saml.acsUrl} />
+                              <Address label="Identifier (Audience)" value={p.saml.spEntityId} />
+                              <p className="ws-sso-note">The identifier also provides metadata. Set NameID to the email address.</p>
+                            </div>
+                          </details>
+                        ) : null}
+                      </div>
+                      <div className="ws-sso-actions">
+                        {unverified ? (
+                          <Button plain className="ws-btn ws-btn--quiet" loading={rowBusy === `${p.id}:verify`} disabled={Boolean(rowBusy)} onClick={() => verify(p)}>
+                            Verify domains
+                          </Button>
+                        ) : null}
+                        <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(rowBusy) || (!p.enabled && unverified)} aria-busy={rowBusy === `${p.id}:switch` || undefined} onClick={() => toggle(p)}>
+                          {rowBusy === `${p.id}:switch` ? (p.enabled ? 'Switching off…' : 'Switching on…') : p.enabled ? 'Switch off' : 'Switch on'}
+                        </button>
+                        <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(rowBusy)} onClick={() => edit(p)}>Edit</button>
+                        <button type="button" className="ws-btn ws-btn--danger-quiet" disabled={Boolean(rowBusy)} aria-label={`Remove ${p.name}`} onClick={() => remove(p)}><Trash2 size={16} aria-hidden="true" /> Remove</button>
+                      </div>
+                    </li>
+                  );
+                })}
+                <li className="ws-sso-method">
+                  <div className="ws-sso-method-head">
+                    <LockKeyhole size={16} aria-hidden="true" />
+                    <h3>{data.local.name}</h3>
+                    <span className="ws-sso-note">Always on</span>
                   </div>
-                  <p className="ws-sso-line">{x.line}</p>
-                  <div className="ws-sso-actions">
-                    <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setForm({ ...EMPTY, ...x.preset })}>Connect</button>
-                  </div>
+                  <p className="ws-sso-note">Fallback for people outside the configured email domains.</p>
                 </li>
-              ))}
-              <li className="ws-sso-card">
-                <div className="ws-sso-head">
-                  <span className="ws-sso-chip" style={{ '--sso': 'var(--cat-4)' }} aria-hidden="true"><KEY size={18} /></span>
-                  <span className="ws-sso-name">{data.local.name}</span>
-                  <span className="sr-only">Active</span>
+              </ul>
+              {suggested.length ? (
+                <div className="ws-sso-actions">
+                  {suggested.map(({ preset }) => (
+                    <button key={preset.name} type="button" className="ws-btn ws-btn--quiet" onClick={() => setForm({ ...EMPTY, ...preset })}>Set up {preset.name}</button>
+                  ))}
                 </div>
-                <p className="ws-sso-line">Always on. Passwords keep working for anyone a provider does not cover.</p>
-              </li>
-            </ul>
+              ) : null}
+            </Section>
 
             <Section
               title="Directory sync (SCIM 2.0)"
               id="ws-sso-scim"
               action={<a className="ws-link" href="/docs/scim.html" target="_blank" rel="noreferrer">Guide</a>}
-              lede="Let Microsoft Entra, Okta, JumpCloud or Google add, update and remove people here automatically. Roles stay in CLOR; groups are not synced."
+              lede="Sync people from your identity provider automatically. Manage roles in CLOR."
             >
+              {scimError ? <LoadError onRetry={loadScim}>Directory sync could not be loaded.</LoadError> : null}
+              {!scim && !scimError ? <Loading shape="rows" rows={1} label="Loading directory sync…" /> : null}
               {scim?.baseUrl ? <Address label="Tenant URL to give the provider" value={scim.baseUrl} /> : null}
               {newToken ? (
-                <div className="ws-band" data-tone="warn" role="status" style={{ display: 'grid', gap: 8 }}>
-                  <span className="text-sm font-semibold">Secret token: shown once</span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <code className="ui-mono text-sm break-all min-w-0 flex-1">{newToken}</code>
-                    <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={copyToken}><Copy size={14} aria-hidden="true" /> Copy</button>
+                <div className="ws-sso-secret" role="status">
+                  <span className="ui-label">Secret token shown once</span>
+                  <div className="ws-sso-copy">
+                    <code className="ui-mono">{newToken}</code>
+                    <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={copyToken} aria-label="Copy directory sync token"><Copy size={14} aria-hidden="true" /> Copy</button>
                   </div>
                   <span className="ui-caption">Paste it into your provider with the tenant URL.</span>
                 </div>
               ) : null}
-              {(scim?.tokens || []).length ? (
-                <ul className="ws-list">
+              {scim?.tokens.length ? (
+                <ul className="ws-list ws-sso-tokens">
                   {exceptionsFirst(scim.tokens, (t) => t.status !== 'ACTIVE').map((t) => {
                     const [word, tone, why] = CREDENTIAL_STATUS[t.status] || CREDENTIAL_STATUS.OWNER_OFF;
                     return (
@@ -345,107 +351,107 @@ export default function SsoSettings() {
                             </span>
                           </span>
                           {t.status === 'ACTIVE' ? <span className="sr-only">{word}</span> : <StatusPill tone={CRED_TONE[tone] || 'neutral'}>{word}</StatusPill>}
-                          <span className="ws-item-actions flex flex-wrap gap-2">
-                            <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => requestOpenApp('admin', 'credentials')}>Manage in Credentials</button>
-                            <button type="button" className="ws-btn ws-btn--danger-quiet ws-btn--small" onClick={() => revoke(t)}>Revoke</button>
-                          </span>
+                          <button type="button" className="ws-btn ws-btn--danger-quiet ws-btn--small" onClick={() => revoke(t)}>Revoke</button>
                         </div>
                       </li>
                     );
                   })}
                 </ul>
+              ) : scim && !scimError ? <p className="ws-sso-note">No directory sync tokens yet.</p> : null}
+              {scim ? (
+                <div className="ws-sso-actions ws-sso-token-tools">
+                  <Field label="Role for new people">
+                    <select className="ui-select w-full" value={scimRole} onChange={(e) => setScimRole(e.target.value)}>
+                      <option value="">No role until assigned</option>
+                      {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                    </select>
+                  </Field>
+                  <Button plain className="ws-btn ws-btn--quiet" loading={tokenBusy} disabled={scimError} onClick={makeToken}>Make a token</Button>
+                  {scim.tokens.length ? <button type="button" className="ws-link" onClick={() => requestOpenApp('admin', 'credentials')}>Manage in Keys &amp; tokens</button> : null}
+                </div>
               ) : null}
-              <div className="flex flex-wrap items-center gap-2">
-                <FilterSelect
-                  label="Role for people it adds"
-                  ariaLabel="Role for people the provider adds"
-                  value={scimRole}
-                  options={[['', 'No role until assigned'], ...roles.map((r) => [r.id, r.name])]}
-                  onChange={setScimRole}
-                />
-                <Button plain className="ws-btn ws-btn--quiet" loading={tokenBusy} onClick={makeToken}>Make a token</Button>
-              </div>
             </Section>
 
             <Section
-              title="At your provider"
+              title="OpenID Connect setup"
               id="ws-sso-provider"
               action={<a className="ws-link" href="/docs/sso.html" target="_blank" rel="noreferrer">Set-up guide</a>}
-              lede="Register this as the redirect URI. Scopes: openid, email, profile. Only verified emails at your domains are trusted; passwords keep working."
+              lede="Register the redirect address with your provider and include the openid, email and profile scopes."
             >
               <Address label="Redirect address to register" value={data.redirectUri} />
             </Section>
           </>
         )}
+        {data && loadError ? <LoadError onRetry={load}>{loadError}</LoadError> : null}
       </div>
 
       <WsDrawer
         open={Boolean(form)}
         onClose={() => setForm(null)}
         dirty={formDirty}
+        widthClass="w-[min(36rem,100vw)]"
         title={form?.id ? `Edit ${form.name || 'provider'}` : 'Add a provider'}
+        actions={form ? (
+          <>
+            <button type="button" className="ws-btn ws-btn--quiet" onClick={async () => { if (await askDiscard(formDirty)) setForm(null); }}>Cancel</button>
+            <Button plain className="ws-btn ws-btn--primary" loading={busy} type="submit" form={formId}>{form.id ? 'Save' : 'Add provider'}</Button>
+          </>
+        ) : null}
       >
-        {/* The drawer is portalled out of the page, so it carries the Admin center tokens with it. */}
         {form ? (
-          <div className="ws" style={DRAWER_WS}>
-            <form onSubmit={save} className="grid gap-4" aria-label={form.id ? 'Edit provider' : 'New provider'}>
-              <div className="grid gap-4 md:grid-cols-2">
-                <Field label="Kind" wide>
-                  <select className="ui-select w-full" value={form.kind} onChange={set('kind')} disabled={Boolean(form.id)}>
-                    <option value="OIDC">OpenID Connect (Google, Microsoft, Okta, Keycloak)</option>
-                    <option value="SAML">SAML 2.0 (Entra enterprise app, Okta, ADFS, Google)</option>
-                  </select>
-                </Field>
-                <Field label="Name shown on the sign-in button" wide>
-                  <input className="ui-input w-full" required maxLength={60} value={form.name} onChange={set('name')} placeholder="e.g. Google Workspace" />
-                </Field>
-                {form.kind === 'OIDC' ? (
-                  <>
-                    <Field label="Discovery URL (or issuer)" wide hint="Google: accounts.google.com · Microsoft: login.microsoftonline.com/<tenant>/v2.0 · Okta: your-org.okta.com">
-                      <input className="ui-input w-full" value={form.discoveryUrl} onChange={set('discoveryUrl')} placeholder="https://accounts.google.com/.well-known/openid-configuration" />
-                    </Field>
-                    <Field label="Client ID">
-                      <input className="ui-input w-full" required value={form.clientId} onChange={set('clientId')} />
-                    </Field>
-                    <Field label="Client secret">
-                      <input type="password" className="ui-input w-full" value={form.clientSecret} onChange={set('clientSecret')} placeholder={form.id ? 'Leave blank to keep the stored one' : ''} autoComplete="new-password" />
-                    </Field>
-                  </>
-                ) : (
-                  <>
-                    <Field label="IdP sign-in URL (entry point)" wide hint="The provider’s sign-on URL.">
-                      <input className="ui-input w-full" value={form.entryPoint || ''} onChange={set('entryPoint')} placeholder="https://login.microsoftonline.com/<tenant>/saml2" />
-                    </Field>
-                    <Field label="Entity ID" wide>
-                      <input className="ui-input w-full" value={form.entityId || ''} onChange={set('entityId')} />
-                    </Field>
-                    <Field label="IdP certificate (PEM)" wide>
-                      <textarea className="ui-input w-full" rows={3} value={form.certificate || ''} onChange={set('certificate')} />
-                    </Field>
-                  </>
-                )}
-                <Field label="Email domains this provider owns" wide>
-                  <input className="ui-input w-full" required value={form.emailDomains} onChange={set('emailDomains')} placeholder="yourcompany.com, yourcompany.in" />
-                </Field>
-                <Field label="Role for people added automatically" wide>
-                  <select className="ui-select w-full" value={form.defaultRoleId} onChange={set('defaultRoleId')}>
-                    <option value="">No role (view nothing until assigned)</option>
-                    {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                  </select>
-                </Field>
-              </div>
-              <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="ui-checkbox mt-0.5" checked={form.autoProvision} onChange={set('autoProvision')} /> Add new people automatically on first sign-in</label>
-              {form.id ? (
-                <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="ui-checkbox mt-0.5" checked={form.enabled} onChange={set('enabled')} /> Switched on (needs every domain verified)</label>
+          <form id={formId} onSubmit={save} className="ws-sso-form grid gap-4" aria-label={form.id ? 'Edit provider' : 'New provider'}>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label="Kind" wide>
+                <select className="ui-select w-full" value={form.kind} onChange={set('kind')} disabled={Boolean(form.id)}>
+                  <option value="OIDC">OpenID Connect (Google, Microsoft, Okta, Keycloak)</option>
+                  <option value="SAML">SAML 2.0 (Entra enterprise app, Okta, ADFS, Google)</option>
+                </select>
+              </Field>
+              <Field label="Name shown on the sign-in button" wide>
+                <input className="ui-input w-full" required maxLength={60} value={form.name} onChange={set('name')} placeholder="e.g. Google Workspace" />
+              </Field>
+              {form.kind === 'OIDC' ? (
+                <>
+                  <Field label="Discovery URL (or issuer)" wide hint="Google: accounts.google.com · Microsoft: login.microsoftonline.com/<tenant>/v2.0 · Okta: your-org.okta.com">
+                    <input className="ui-input w-full" value={form.discoveryUrl} onChange={set('discoveryUrl')} placeholder="https://accounts.google.com/.well-known/openid-configuration" />
+                  </Field>
+                  <Field label="Client ID">
+                    <input className="ui-input w-full" required value={form.clientId} onChange={set('clientId')} />
+                  </Field>
+                  <Field label="Client secret">
+                    <input type="password" className="ui-input w-full" value={form.clientSecret} onChange={set('clientSecret')} placeholder={form.id ? 'Leave blank to keep the stored one' : ''} autoComplete="new-password" />
+                  </Field>
+                </>
               ) : (
-                <p className="ui-caption">Added switched off until its domains are verified.</p>
+                <>
+                  <Field label="IdP sign-in URL (entry point)" wide hint="The provider’s sign-on URL.">
+                    <input className="ui-input w-full" value={form.entryPoint || ''} onChange={set('entryPoint')} placeholder="https://login.microsoftonline.com/<tenant>/saml2" />
+                  </Field>
+                  <Field label="Entity ID" wide>
+                    <input className="ui-input w-full" value={form.entityId || ''} onChange={set('entityId')} />
+                  </Field>
+                  <Field label="IdP certificate (PEM)" wide>
+                    <textarea className="ui-input w-full" rows={3} value={form.certificate || ''} onChange={set('certificate')} />
+                  </Field>
+                </>
               )}
-              <div className="flex gap-2">
-                <button type="button" className="ws-btn ws-btn--quiet" onClick={async () => { if (await askDiscard(formDirty)) setForm(null); }}>Cancel</button>
-                <Button plain className="ws-btn ws-btn--primary" loading={busy} type="submit">{form.id ? 'Save' : 'Add provider'}</Button>
-              </div>
-            </form>
-          </div>
+              <Field label="Email domains this provider owns" wide>
+                <input className="ui-input w-full" required value={form.emailDomains} onChange={set('emailDomains')} placeholder="yourcompany.com, yourcompany.in" />
+              </Field>
+              <Field label="Role for people added automatically" wide>
+                <select className="ui-select w-full" value={form.defaultRoleId} onChange={set('defaultRoleId')}>
+                  <option value="">No role (view nothing until assigned)</option>
+                  {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+              </Field>
+            </div>
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="ui-checkbox mt-0.5" checked={form.autoProvision} onChange={set('autoProvision')} /> Add new people automatically on first sign-in</label>
+            {form.id ? (
+              <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="ui-checkbox mt-0.5" checked={form.enabled} onChange={set('enabled')} /> Switched on (needs every domain verified)</label>
+            ) : (
+              <p className="ui-caption">Added switched off until its domains are verified.</p>
+            )}
+          </form>
         ) : null}
       </WsDrawer>
     </div>

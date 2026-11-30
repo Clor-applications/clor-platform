@@ -1632,3 +1632,79 @@
 @media (max-width: 760px), (pointer: coarse) {
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage :is(.ws-btn, .ws-row-link, .ws-loaderror button) { min-height: 48px; }
 }
+
+/* Admin center · Single sign-on */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sec-section > .ws-sec-section-head {
+  padding-block-end: 8px;
+  border-bottom: 1px solid rgb(var(--border));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sec-section > .ws-sec-body { min-width: 0; padding-block-start: 0; border-top: 0; gap: 12px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page :is(.ws-sso-list, .ws-sso-domains) { margin: 0; padding: 0; list-style: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-method {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-block: 12px;
+  border-bottom: 1px solid rgb(var(--border));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-method-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-method-head h3 { margin: 0; font-size: 0.9375rem; font-weight: 600; overflow-wrap: anywhere; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-method-head > svg { flex: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page :is(.ws-sso-method-body, .ws-sso-setup, .ws-sso-secret) { display: grid; gap: 8px; min-width: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page :is(.ws-sso-note, .ws-sso-domains, .ws-sso-problem) {
+  margin: 0;
+  color: rgb(var(--fg-muted));
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-domains { display: grid; gap: 4px; color: rgb(var(--fg)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-problem { color: rgb(var(--neg)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-details summary {
+  display: flex;
+  width: fit-content;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-details summary::-webkit-details-marker { display: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-details[open] summary > svg { transform: rotate(180deg); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-setup { padding-block: 4px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-copy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  max-width: 44rem;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid rgb(var(--border));
+  border-radius: 6px;
+  background: rgb(var(--surface));
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-copy code { min-width: 0; overflow-wrap: anywhere; font-size: 0.8125rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-copy button { flex: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-token-tools { align-items: flex-end; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-token-tools label { min-width: 0; max-width: 100%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-token-tools select { max-width: 100%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-tokens :is(.ws-item-text, .ws-item-sub) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-secret { max-width: 44rem; padding: 12px; border: 1px solid rgb(var(--border)); border-radius: 12px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-form :is(label, .ui-caption) { min-width: 0; overflow-wrap: anywhere; }
+@media (min-width: 1100px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-method:has(> .ws-sso-actions) { grid-template-columns: minmax(0, 1fr) auto; column-gap: 20px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page .ws-sso-method > .ws-sso-actions { grid-column: 2; grid-row: 1; justify-content: flex-end; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-sso-page :is(.ws-btn, .ws-link, .ws-sso-details summary),
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-drawer:has(.ws-sso-form) .ws-drawer-foot .ws-btn { min-height: 48px; }
+}
