@@ -170,7 +170,8 @@ function Row({ a, canEdit, busy, error, showState, users, api, onSave, openScree
     const v = Number(draft);
     if (!draft.trim() || !Number.isInteger(v) || v < a.range.min || v > a.range.max) {
       setDraft(null);
-      setInvalidDays(`Enter a whole number from ${a.range.min} to ${a.range.max} days.`);
+      if (showState) setInvalidDays(`Enter a whole number from ${a.range.min} to ${a.range.max} days.`);
+      else notify.error(`Choose ${a.range.min} to ${a.range.max} days.`);
       return;
     }
     if (v !== a.n) await onSave(a.key, { n: v });
@@ -266,7 +267,7 @@ export default function AutomationsList({ module = 'people', title = 'Automation
       return false;
     } finally {
       writing.current.delete(key);
-      setWrites((state) => ({ ...state, [key]: error ? { error } : undefined }));
+      setWrites((state) => ({ ...state, [key]: showState && error ? { error } : undefined }));
     }
   };
   return shell(
