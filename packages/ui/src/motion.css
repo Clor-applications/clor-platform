@@ -1338,3 +1338,71 @@
   }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-integrations-page :is(.ws-row-link, .ws-integration-parts summary, .ws-loaderror button) { min-height: 48px; }
 }
+
+/* Admin Centre reminders follow the company settings rows, with status alongside each switch. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-list { max-width: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ws-head .ws-btn--quiet > svg { color: inherit; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page :is(.ui-automation-help, .ui-automation-line .ui-caption) { font-weight: 400 !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-groups {
+  display: grid;
+  gap: 24px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-groups > section { margin: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-groups h2 {
+  margin: 0 0 8px;
+  color: rgb(var(--fg));
+  font-size: 1rem;
+  font-weight: 600;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-rule {
+  padding-block: 16px;
+  overflow-wrap: anywhere;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-sentence {
+  margin-bottom: 4px;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-days { white-space: nowrap; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-days input {
+  display: inline-block !important;
+  width: 4rem !important;
+  margin: 0 4px;
+  padding-inline: 8px;
+  vertical-align: baseline;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-toggle {
+  min-width: 76px;
+  justify-content: flex-end;
+  gap: 8px;
+  color: rgb(var(--fg));
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-toggle .ui-switch-track {
+  width: 32px;
+  height: 18px;
+  border-radius: 999px;
+  background: rgb(var(--fg) / 0.45);
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-toggle[aria-checked='true'] .ui-switch-track { background: rgb(var(--act)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-toggle .ui-switch-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  translate: none;
+  transform: translateX(2px);
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-toggle[aria-checked='true'] .ui-switch-thumb { transform: translateX(16px); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-feedback { margin-top: 8px; }
+@media (max-width: 849px), (pointer: coarse) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-toggle {
+    min-width: 48px;
+    min-height: 48px;
+    flex-direction: column-reverse;
+    justify-content: center;
+    gap: 4px;
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page :is(.ui-automation-days input, .ui-automation-rule .ui-link, .ui-automation-rule .ui-btn, .ui-automation-rule select, .ui-error-state button, .ws-head-side .ws-btn) { min-height: 48px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-automations-page .ui-automation-rule fieldset label { min-height: 48px; }
+}

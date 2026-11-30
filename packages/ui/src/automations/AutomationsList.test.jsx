@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import AutomationsList from './AutomationsList';
@@ -91,6 +91,59 @@ it('with no api given, reads and saves its module on the shared endpoint', async
   fireEvent.click(await screen.findByRole('switch', { name: 'Remind the owner 3 days before the pay run' }));
   await waitFor(() => expect(http.apiFetch).toHaveBeenCalledWith('/orgs/org1/automations?module=payroll', expect.objectContaining({ method: 'PUT', body: { automations: { 'payroll.runDue': { on: true } } } })));
   expect(http.apiFetch.mock.calls[0][0]).toBe('/orgs/org1/automations?module=payroll');
+});
+
+it('keeps both rules current when overlapping saves return out of order', async () => {
+  const api = makeApi();
+  let finishFirst;
+  let finishSecond;
+  api.save.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+  api.save.mockImplementationOnce(() => new Promise((resolve) => { finishSecond = resolve; }));
+  render(<AutomationsList module="workspace" api={api} />);
+  const first = await screen.findByRole('switch', { name: /payslip is ready/ });
+  const second = screen.getByRole('switch', { name: /before the pay run/ });
+  fireEvent.click(first);
+  fireEvent.click(first);
+  fireEvent.click(second);
+  expect(api.save).toHaveBeenCalledTimes(2);
+  expect(first).toHaveAttribute('aria-disabled', 'true');
+  expect(second).toHaveAttribute('aria-disabled', 'true');
+
+  await act(async () => { finishSecond({ automations: [ROWS[0], { ...ROWS[1], on: true }] }); });
+  expect(second).toHaveAttribute('aria-checked', 'true');
+  expect(first).toHaveAttribute('aria-disabled', 'true');
+  await act(async () => { finishFirst({ automations: [{ ...ROWS[0], on: false }, ROWS[1]] }); });
+
+  expect(first).toHaveAttribute('aria-checked', 'false');
+  expect(second).toHaveAttribute('aria-checked', 'true');
+  expect(first).not.toHaveAttribute('aria-disabled');
+  expect(second).not.toHaveAttribute('aria-disabled');
+});
+
+it('keeps the saved day count after invalid input or a failed save and allows another attempt', async () => {
+  const api = makeApi();
+  api.save.mockRejectedValueOnce(new Error('Connection interrupted'));
+  render(<AutomationsList module="workspace" api={api} />);
+  const days = await screen.findByRole('spinbutton', { name: /before the pay run/ });
+  days.focus();
+  fireEvent.change(days, { target: { value: '4.5' } });
+  fireEvent.keyDown(days, { key: 'Enter' });
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter a whole number from 1 to 10 days.');
+  expect(days).toHaveValue(3);
+  expect(api.save).not.toHaveBeenCalled();
+  expect(days).toHaveFocus();
+
+  fireEvent.change(days, { target: { value: '4' } });
+  fireEvent.keyDown(days, { key: 'Enter' });
+  expect(await screen.findByRole('alert')).toHaveTextContent('Connection interrupted.');
+  expect(days).toHaveValue(3);
+  expect(days).toHaveFocus();
+
+  fireEvent.change(days, { target: { value: '5' } });
+  fireEvent.blur(days);
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(api.save).toHaveBeenLastCalledWith({ 'payroll.runDue': { n: 5 } });
+  expect(days).toHaveValue(5);
 });
 
 it('a reader sees "a named person"; a named user who left shows, with who hears instead', async () => {
