@@ -1,4 +1,8 @@
-import React, { useMemo, useRef, useState } from 'react';
+import { hasApiSession as hasDocsApiSession } from '@ui/api/purchaseDocs';
+import { applyInvoiceLineProfitCentre, applyInvoiceProfitCentre } from './invoiceProfitCentre';
+import CentrePicker from '../../components/pickers/CentrePicker';
+import { listDimensionOptions as listDimensions } from '../../api/dimensions';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getInvoicePrefs, getVisibleCustomFields, isInvoicePrefOn } from '@ui/utils/invoicePrefs';
 import { invoiceChangeBlockReason } from './invoiceChangeGuard';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
@@ -57,6 +61,15 @@ import Modal from '@ui/components/ui/Modal';
  * about what the next invoice is called.
  */
 export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onClose, warehouses = [], defaultWarehouseId = '', branches = [], onOpenInvoiceSettings = null, onDuplicateInvoice = null, screenTitle = '', screenSubtitle = '', onBack = null }) => {
+  const [dimensionData, setDimensionData] = useState({});
+  useEffect(() => {
+    if (!hasDocsApiSession()) return;
+    let live = true;
+    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind)]))
+      .then((rows) => { if (live) setDimensionData(Object.fromEntries(rows)); })
+      .catch((error) => notify.error(`Could not load centre settings: ${String(error?.message || error)}`));
+    return () => { live = false; };
+  }, [currentCompany.id]);
   const isEdit = Boolean(initialData && (initialData.id !== undefined && initialData.id !== null));
   const gstEnabled = isCompanyGstEnabled(currentCompany);
 
@@ -295,6 +308,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
             hsnSac: it.hsnSac || '',
             discountPct: Number(it.discountPct) || 0,
             amount: Number.isFinite(amount) ? amount : 0,
+            dimensions: Array.isArray(it.dimensions) ? it.dimensions : [],
           };
         })
       : null;
@@ -330,6 +344,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
       otherCharges: Array.isArray(initialData?.otherCharges) ? initialData.otherCharges : [],
       salesmanId: initialData?.salesmanId ?? '',
       costCenterId: initialData?.costCenterId ?? '',
+      dimensions: Array.isArray(initialData?.dimensions) ? initialData.dimensions : [],
       reverseCharge: !!initialData?.reverseCharge,
       shipToCode: initialData?.shipToCode || '',
       shipToAddress: initialData?.shipToAddress || null,
@@ -531,9 +546,12 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
     setFocusRowIndex(formData.items.length);
     setFormData((prev) => ({
       ...prev,
-      items: [...prev.items, { itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0 }],
+      items: [...prev.items, { itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0, dimensions: prev.dimensions || [] }],
     }));
   };
+
+  const setHeaderCentre = (id) => setFormData((previous) => applyInvoiceProfitCentre(previous, id));
+  const setLineProfitCentre = (index, id) => setFormData((previous) => applyInvoiceLineProfitCentre(previous, index, id));
 
   /**
    * What is actually on the shelf, per item, for the warehouse this invoice
@@ -1178,6 +1196,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
           paidAmount: Number(updatedInvoice.paidAmount ?? 0),
           status: String(updatedInvoice.status || 'Draft').trim(),
           sourceEstimateId: updatedInvoice.sourceEstimateId ? String(updatedInvoice.sourceEstimateId) : '',
+          dimensions: updatedInvoice.dimensions || [],
           shipToAddressId: updatedInvoice.shipToAddressId || undefined,
           items: Array.isArray(updatedInvoice.items) ? updatedInvoice.items : [],
         };
@@ -1248,6 +1267,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
         // its salesman, cost centre, discounts, charges or source document.
         salesmanId: newInvoice.salesmanId ?? undefined,
         costCenterId: newInvoice.costCenterId ?? undefined,
+        dimensions: newInvoice.dimensions || [],
         invoiceDiscountType: newInvoice.invoiceDiscountType ?? undefined,
         invoiceDiscountValue: newInvoice.invoiceDiscountValue ?? undefined,
         invoiceDiscountApplied: Number.isFinite(Number(newInvoice.invoiceDiscountApplied))
@@ -1881,24 +1901,6 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
             </label>
           </div>
         ) : null}
-        {prefOn('costCenter') && (db.costCenters || []).some((c) => c.companyId === currentCompany.id) ? (
-          <div>
-            <label className="ui-label" htmlFor="index-cost-center">Cost Center</label>
-            <select id="index-cost-center"
-              value={formData.costCenterId || ''}
-              onChange={(e) => setFormData({ ...formData, costCenterId: e.target.value ? Number(e.target.value) : '' })}
-              className="ui-select"
-            >
-              <option value="">— none —</option>
-              {(db.costCenters || [])
-                /* A switched-off centre is not offered, but one this document already carries stays. */
-                .filter((c) => c.companyId === currentCompany.id && (c.active !== false || String(c.id) === String(formData.costCenterId)))
-                .map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-            </select>
-          </div>
-        ) : null}
         {prefOn('salesman') && (db.salesmen || []).some((s) => s.companyId === currentCompany.id) ? (
           <div>
             <label className="ui-label" htmlFor="index-salesman">Salesman</label>
@@ -2129,7 +2131,13 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
 
       <div className="invoice-lines">
         <div className="ui-sec-head invoice-lines-head">
-          <h3>Line Items</h3>
+          <div className="flex min-w-0 items-center gap-3">
+            <h3 className="shrink-0">Line Items</h3>
+            {dimensionData.PROFIT_CENTRE?.settings?.enabled && <div className="invoice-profit-centre-heading flex min-w-0 items-center gap-2">
+              <label className="shrink-0" htmlFor="invoice-profit-centre">Profit Centre</label>
+              <div className="w-52 min-w-0"><CentrePicker disabled={financialLocked} id="invoice-profit-centre" centres={dimensionData.PROFIT_CENTRE?.centres || []} value={(formData.dimensions || []).find((group) => group.kind === 'PROFIT_CENTRE')?.allocations?.[0]?.dimensionId || ''} onChange={setHeaderCentre} ariaLabel="Profit centre for all invoice lines" /></div>
+            </div>}
+          </div>
           <div className="invoice-discount-control">
             <label className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs font-medium">
               <input
@@ -2152,7 +2160,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
                   value={formData.invoiceDiscountType}
                   onChange={(event) => setFormData((previous) => ({ ...previous, invoiceDiscountType: event.target.value }))}
                   disabled={financialLocked}
-                  className="ui-select ui-ctl-compact w-[5.25rem]"
+                  className="ui-select ui-ctl-compact invoice-discount-type"
                   aria-label="Invoice discount type"
                 >
                   <option value="pct">Percent</option>
@@ -2165,7 +2173,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
                   value={formData.invoiceDiscountValue}
                   onChange={(event) => setFormData((previous) => ({ ...previous, invoiceDiscountValue: event.target.value }))}
                   disabled={financialLocked}
-                  className="ui-input ui-ctl-compact w-24 text-right"
+                  className="ui-input ui-ctl-compact invoice-discount-amount text-right"
                   placeholder={formData.invoiceDiscountType === 'pct' ? '0%' : '₹0'}
                   aria-label="Invoice discount value"
                 />
@@ -2200,18 +2208,19 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
                   made the item column look padded while the description ran
                   out of room.
                 */}
-                <th className="ui-th text-left w-[28%]">Item</th>
-                <th className="ui-th text-left w-[20%]">Description</th>
-                <th className="ui-th ui-num w-[7%]">
+                <th className="ui-th text-left w-[23%]">Item</th>
+                <th className="ui-th text-left w-[18%]">Description</th>
+                {dimensionData.PROFIT_CENTRE?.settings?.enabled && <th className="ui-th text-left w-[15%]">Profit Centre</th>}
+                <th className="ui-th ui-num w-[6%]">
                   Qty <span className="text-[rgb(var(--neg-ink))]">*</span>
                 </th>
-                <th className="ui-th text-left w-[6%]">Unit</th>
-                <th className="ui-th ui-num w-[11%]">
+                <th className="ui-th text-left w-[5%]">Unit</th>
+                <th className="ui-th ui-num w-[9%]">
                   Rate (₹) <span className="text-[rgb(var(--neg-ink))]">*</span>
                 </th>
-                <th className="ui-th ui-num w-[7%]">Disc %</th>
-                {gstEnabled ? <th className="ui-th ui-num w-[8%]">Tax %</th> : null}
-                <th className="ui-th ui-num w-[13%]">Amount (₹)</th>
+                <th className="ui-th ui-num w-[6%]">Disc %</th>
+                {gstEnabled ? <th className="ui-th ui-num w-[7%]">Tax %</th> : null}
+                <th className="ui-th ui-num w-[9%]">Amount (₹)</th>
                 <th className="px-2 py-1.5 w-9"></th>
               </tr>
             </thead>
@@ -2265,6 +2274,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
                       aria-label={`Description for line ${idx + 1}`}
                     />
                   </td>
+                  {dimensionData.PROFIT_CENTRE?.settings?.enabled && <td className="px-2 py-1.5"><CentrePicker disabled={financialLocked} centres={dimensionData.PROFIT_CENTRE?.centres || []} value={(item.dimensions || []).find((group) => group.kind === 'PROFIT_CENTRE')?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setLineProfitCentre(idx, id)} ariaLabel={`Profit centre for line ${idx + 1}`} placeholder="Use header" emptyLabel="Use header / rule" /></td>}
                   <td className="px-2 py-1.5">
                     <input
                       type="number"

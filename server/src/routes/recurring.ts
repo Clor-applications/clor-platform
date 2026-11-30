@@ -9,6 +9,7 @@ import { PermissionAction } from '../constants/enums.js';
 import { runDueSchedules } from '../services/recurring.js';
 import { refuseUnknownLineItems } from '../services/lineItems.js';
 import { sentOnly } from '../utils/sentOnly.js';
+import { validateDraftDimensions } from './quoteDocs.js';
 
 /**
  * Recurring invoice schedules.
@@ -73,6 +74,9 @@ recurringRouter.post('/orgs/:orgId/recurring', EDIT, async (req, res) => {
   const { accountId, orgId, branchId } = req.tenant!;
   const body = scheduleSchema.parse(req.body);
   if (await refuseUnknownLineItems(res, req.tenant!.accountId, req.tenant!.orgId, (body.template as any)?.items)) return;
+  if (body.branchId && !req.tenant!.allowedBranchIds.includes(body.branchId)) return res.status(403).json({ error: 'No access to schedule branch' });
+  const dimensionError = await validateDraftDimensions(body.template, Array.isArray(body.template.items) ? body.template.items : [], { accountId, orgId, branchId: body.branchId || branchId });
+  if (dimensionError) return res.status(400).json({ error: dimensionError });
 
   const row = await prisma.recurringSchedule.create({
     data: {
@@ -108,6 +112,11 @@ recurringRouter.patch('/orgs/:orgId/recurring/:id', EDIT, async (req, res) => {
 
   const body = sentOnly(scheduleSchema.partial().parse(req.body), req.body);
   if (body.template !== undefined && (await refuseUnknownLineItems(res, req.tenant!.accountId, req.tenant!.orgId, (body.template as any)?.items))) return;
+  if (body.branchId && !req.tenant!.allowedBranchIds.includes(body.branchId)) return res.status(403).json({ error: 'No access to schedule branch' });
+  if (body.template) {
+    const dimensionError = await validateDraftDimensions(body.template, Array.isArray(body.template.items) ? body.template.items : [], { accountId, orgId, branchId: body.branchId || existing.branchId || req.tenant!.branchId });
+    if (dimensionError) return res.status(400).json({ error: dimensionError });
+  }
   const row = await prisma.recurringSchedule.update({
     where: { id: existing.id },
     data: {

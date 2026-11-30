@@ -3,6 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@ui/permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: () => true }) }));
+vi.mock('../payments/usePaymentModes', () => ({ default: () => ({ modes: [
+  { id: 'bank', localId: 11, name: 'HDFC Bank - Current A/c', controlKind: 'BANK' },
+  { id: 'cash', localId: 12, name: 'Petty Cash', controlKind: 'CASH' },
+  { id: 'credit', localId: 15, name: 'SBI Cash Credit', controlKind: 'BANK' },
+], loading: false, error: '' }) }));
 
 import BankCashAccounts, { cashBankAccounts } from './BankCashAccounts';
 

@@ -123,7 +123,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
     otherCharges: initialData?.otherCharges ? String(initialData.otherCharges) : '',
   }));
 
-  const { modes, loading: modesLoading, error: modesError } = usePaymentModes(db, companyId);
+  const { modes, loading: modesLoading, error: modesError, retry: retryModes } = usePaymentModes(db, companyId);
   const [saving, setSaving] = useState(false);
 
   // With exactly one cash/bank ledger there is no choice to make, so treat it
@@ -212,7 +212,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
    */
   const [ledgerRows, setLedgerRows] = useState(() => {
     if (editing && safeArray(initialData.ledgerAllocations).length) return initialData.ledgerAllocations.map((row) => ({
-      ...emptyAllocationRow(), ledgerId: String(row.ledgerId || ''), amount: String(row.amount || ''), description: row.description || '',
+      ...emptyAllocationRow(), ledgerId: String(row.ledgerId || ''), amount: String(row.amount || ''), description: row.description || '', dimensions: Array.isArray(row.dimensions) ? row.dimensions : [],
     }));
     const seededCustomer = safeArray(db?.customers).find((c) => {
       if (Number(c?.companyId) !== companyId) return false;
@@ -529,9 +529,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
     /* Not every receipt has a customer. A refund from a supplier, interest
        credited by the bank, an employee returning an advance — all money in,
        none of them on the customer master. */
-    if (!hideMode) {
-      fieldErrors.require('ledgerAccountId', ledgerAccountId, 'Choose where the money was received');
-    }
+    fieldErrors.require('ledgerAccountId', ledgerAccountId, modesError || 'Choose where the money was received');
     if (fieldErrors.failed()) return;
 
     // 269ST is not a warning the user can accept: the penalty is the full
@@ -567,7 +565,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
 
     // Validate allocations are within invoice balances
     for (const line of computed.lines) {
-      const inv = safeArray(db.invoices).find((i) => i.companyId === companyId && Number(i.id) === Number(line.invoiceId));
+      const inv = safeArray(db.invoices).find((i) => i.companyId === companyId && String(i.id) === String(line.invoiceId));
       if (!inv) {
         notify.error('One of the selected invoices was not found. Please refresh and try again.');
         return;
@@ -612,10 +610,10 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
     // just unallocated, so the cash is never lost from the books.
     let posted = null;
     if ((!editing || initialData.backendPaymentId) && String(ledgerAccountId || "").trim()) {
-      const invoiceById = new Map(safeArray(db.invoices).map((i) => [Number(i.id), i]));
+      const invoiceById = new Map(safeArray(db.invoices).map((i) => [String(i.id), i]));
       const serverAllocations = computed.lines
         .map((l) => {
-          const backendId = String(invoiceById.get(Number(l.invoiceId))?.backendInvoiceId || '').trim();
+          const backendId = String(invoiceById.get(String(l.invoiceId))?.backendInvoiceId || '').trim();
           return backendId ? { docType: 'INVOICE', docId: backendId, amount: round2(l.amount) } : null;
         })
         .filter(Boolean);
@@ -692,6 +690,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
         ledgerId: String(r.ledgerId),
         amount: round2(r.amount),
         description: String(r.description || '').trim() || undefined,
+        dimensions: Array.isArray(r.dimensions) ? r.dimensions : [],
       })),
       amount: round2(amount),
       allocatedAmount: round2(computed.allocated),
@@ -937,7 +936,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
             <FieldError error={fieldErrors.error('ledgerAccountId')} id={fieldErrors.errorId('ledgerAccountId')} />
 
             {modesError ? (
-              <p className="mt-1 text-sm text-[rgb(var(--neg))]">{modesError}</p>
+              <div className="mt-1 flex items-center gap-2"><p className="text-sm text-[rgb(var(--neg))]">{modesError}</p><button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={retryModes}>Retry</button></div>
             ) : !modesLoading && modes.length === 0 ? (
               <p className="mt-1 text-sm text-[rgb(var(--warn-ink))]">
                 No cash or bank accounts yet. Add one under Master Data → Chart of Accounts, under the Bank

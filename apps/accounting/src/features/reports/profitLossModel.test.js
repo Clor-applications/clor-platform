@@ -30,4 +30,24 @@ describe('Profit & Loss grouping and comparison', () => {
     expect(offsetMonth('2026-01', -1)).toBe('2025-12');
     expect(previousPeriod({ start: '2026-10-01', end: '2026-10-31' })).toEqual({ start: '2026-08-31', end: '2026-09-30' });
   });
+
+  it('limits ledger postings and stock values to the chosen branch', () => {
+    const db = {
+      accountTypes: [{ id: 1, companyId: 1, main: 'P&L', accountClass: 'Income' }],
+      accountGroups: [{ id: 1, companyId: 1, typeId: 1, name: 'Sales Accounts' }],
+      chartOfAccounts: [{ id: 1, companyId: 1, groupId: 1, type: 'Income', name: 'Sales Revenue' }],
+      warehouses: [{ id: 'wh-a', branchId: 'a' }, { id: 'wh-b', branchId: 'b' }],
+      items: [{ id: 1, companyId: 1, type: 'goods', openingQty: 10, openingWarehouseId: 'wh-a', purchasePrice: 20 }, { id: 2, companyId: 1, type: 'goods', openingQty: 5, purchasePrice: 20 }],
+      journalEntries: [
+        { id: 'j-a', companyId: 1, branchId: 'a', date: '2026-10-12', lines: [{ accountId: 1, credit: 100 }] },
+        { id: 'j-b', companyId: 1, branchId: 'b', date: '2026-10-12', lines: [{ accountId: 1, credit: 300 }] },
+        { id: 'j-c', companyId: 1, branchId: 'c', date: '2026-10-12', lines: [{ accountId: 1, credit: 500 }] },
+      ],
+    };
+    const range = monthBounds('2026-10');
+    expect(buildProfitLoss(db, 1, range, range, 'a').current).toMatchObject({ sales: 100, openingStock: 200, closingStock: 200 });
+    expect(buildProfitLoss(db, 1, range, range, 'b').current).toMatchObject({ sales: 300, openingStock: 0, closingStock: 0 });
+    expect(buildProfitLoss(db, 1, range, range, ['a', 'b']).current.sales).toBe(400);
+    expect(buildProfitLoss(db, 1, range, range).current.sales).toBe(900);
+  });
 });

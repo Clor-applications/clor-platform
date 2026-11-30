@@ -1,4 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { listDimensionOptions as listDimensions } from '../../api/dimensions';
+import DimensionLineAllocation from '../../components/DimensionLineAllocation';
+import CentrePicker from '../../components/pickers/CentrePicker';
 import { CalendarClock, Download, FileText, MoreVertical, Pause, PauseCircle, Play, Plus, Receipt, RefreshCw, Settings, Trash2 } from 'lucide-react';
 import { EmptyState, StatusPill } from '@ui/components/ui/Primitives';
 import { useDismissable } from '@ui/components/ui/useDismissable';
@@ -43,6 +46,17 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
   const invoices = useMemo(() => (db.invoices || []).filter((i) => i.companyId === companyId), [db.invoices, companyId]);
 
   const [creatorOpen, setCreatorOpen] = useState(false);
+  const [profitData, setProfitData] = useState(null);
+  const profitCentres = profitData?.companyId === companyId ? profitData.centres : [];
+  const profitSetting = profitData?.companyId === companyId ? profitData.settings : null;
+  useEffect(() => {
+    let live = true;
+    listDimensions('PROFIT_CENTRE').then((result) => {
+      if (!live) return;
+      setProfitData({ companyId, centres: result.centres || [], settings: result.settings || null });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [companyId]);
   const [rowMenu, setRowMenu] = useState(null);
   /* One row's menu is open at a time, so one ref is enough — it is attached to
      whichever row that is. Without it the menu stayed open over the rows below
@@ -53,7 +67,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
   const [mode, setMode] = useState('NEW');
   const [sourceInvoiceId, setSourceInvoiceId] = useState('');
   const emptyLine = { itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0 };
-  const [draft, setDraft] = useState({ customerId: '', notes: '', items: [{ ...emptyLine }] });
+  const [draft, setDraft] = useState({ customerId: '', notes: '', dimensions: [], items: [{ ...emptyLine }] });
   /*
    * What this schedule is called.
    *
@@ -188,6 +202,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
         dueDays,
         notes: draft.notes || '',
         items: draftTotals.lines,
+        dimensions: draft.dimensions,
         subtotal: draftTotals.subtotal,
         cgstTotal: draftTotals.cgstTotal,
         sgstTotal: draftTotals.sgstTotal,
@@ -195,6 +210,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
         gstTotal: draftTotals.gstTotal,
         total: draftTotals.total,
       });
+      if (scheduleServerPatch.serverError) { notify.error(`Schedule was not saved: ${scheduleServerPatch.serverError}`); return; }
       setDb((prev) => ({
         ...prev,
         recurringTemplates: [
@@ -207,6 +223,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
             customerId: draft.customerId,
             customerName,
             items: draftTotals.lines,
+            dimensions: draft.dimensions,
             subtotal: draftTotals.subtotal,
             cgstTotal: draftTotals.cgstTotal,
             sgstTotal: draftTotals.sgstTotal,
@@ -231,7 +248,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
         ],
       }));
       setCreatorOpen(false);
-      setDraft({ customerId: '', notes: '', items: [{ ...emptyLine }] });
+      setDraft({ customerId: '', notes: '', dimensions: [], items: [{ ...emptyLine }] });
       setScheduleName('');
       notify.success(`${customerName || 'This schedule'} will repeat ${FREQ_LABEL[frequency].toLowerCase()} from ${startDate}.`);
       return;
@@ -256,6 +273,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
       maxOccurrences: endMode === 'COUNT' ? maxOccurrences : null,
       dueDays,
       items: src.items || [],
+      dimensions: src.dimensions || [],
       subtotal: src.subtotal,
       cgstTotal: src.cgstTotal,
       sgstTotal: src.sgstTotal,
@@ -263,6 +281,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
       gstTotal: src.gstTotal,
       total: src.total,
     });
+    if (scheduleServerPatch.serverError) { notify.error(`Schedule was not saved: ${scheduleServerPatch.serverError}`); return; }
     setDb((prev) => ({
       ...prev,
       recurringTemplates: [
@@ -282,6 +301,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
           generatedCount: 0,
           dueDays: Number(dueDays) >= 0 ? Number(dueDays) : 30,
           items: src.items || [],
+          dimensions: src.dimensions || [],
           subtotal: src.subtotal,
           cgstTotal: src.cgstTotal,
           sgstTotal: src.sgstTotal,
@@ -343,6 +363,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
           customerId: t.customerId,
           customerName: t.customerName,
           items: t.items || [],
+          dimensions: t.dimensions || [],
           subtotal: t.subtotal,
           cgstTotal: t.cgstTotal,
           sgstTotal: t.sgstTotal,
@@ -627,6 +648,10 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
                 </div>
               </div>
 
+              {profitSetting?.enabled && profitSetting.headerAllocation && <div className="sm:max-w-xs"><label className="ui-label block mb-1">Profit Centre</label>
+                <CentrePicker centres={profitCentres} value={draft.dimensions?.[0]?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setDraft((previous) => ({ ...previous, dimensions: id ? [{ kind: 'PROFIT_CENTRE', mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' }] : [] }))} ariaLabel="Recurring invoice profit centre" placeholder="Use default / rule" emptyLabel="Use default / rule" />
+              </div>}
+
               <div className="border rounded-xl overflow-hidden">
                 <table className="ui-table w-full">
                   <thead className="ui-sunken border-b">
@@ -665,6 +690,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
                             className="ui-input w-full min-w-0 px-2 py-1"
                             aria-label={`Description, line ${idx + 1}`}
                           />
+                          <DimensionLineAllocation kind="PROFIT_CENTRE" title="Profit" setting={profitSetting} centres={profitCentres} group={(l.dimensions || []).find((group) => group.kind === 'PROFIT_CENTRE')} amount={(Number(l.quantity) || 0) * (Number(l.rate) || 0)} onChange={(next) => setLine(idx, { dimensions: next ? [next] : [] })} />
                         </td>
                         <td className="px-3 py-2">
                           <input

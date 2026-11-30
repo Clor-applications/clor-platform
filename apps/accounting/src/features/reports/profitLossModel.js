@@ -1,5 +1,5 @@
 import { buildLedgerStatement } from '../../data/db';
-import { computeInventorySummaryByItemId, isStockItem } from '@ui/utils/inventory';
+import { computeInventorySummaryByItemId, getItemOpeningQty, isStockItem } from '@ui/utils/inventory';
 
 const lower = value => String(value || '').trim().toLowerCase();
 const round = value => Math.round((Number(value) || 0) * 100) / 100;
@@ -31,7 +31,7 @@ export const priorYearPeriod = range => {
 
 const emptySections = () => ({ sales: [], openingStock: [], purchases: [], directExpenses: [], closingStock: [], indirectIncome: [], indirectExpenses: [] });
 
-const classify = (account, groupNames) => {
+export const classifyProfitLossAccount = (account, groupNames) => {
   const chain = groupNames.map(lower);
   const belongs = pattern => chain.some(name => pattern.test(name));
   const name = lower(account.name);
@@ -48,20 +48,39 @@ const classify = (account, groupNames) => {
   return /purchase/.test(name) ? 'purchases' : 'indirectExpenses';
 };
 
-const stockValues = (db, companyId, range) => {
-  const stock = computeInventorySummaryByItemId({ db, companyId, fromDate: range.start, toDate: range.end });
+const stockValues = (db, companyId, range, branchIds = []) => {
+  const selectedBranches = new Set(branchIds.map(String));
+  const warehouseIds = selectedBranches.size ? (db.warehouses || []).filter((warehouse) => selectedBranches.has(String(warehouse.branchId))).map((warehouse) => String(warehouse.id)) : db.pnlWarehouseIds || null;
+  const stock = computeInventorySummaryByItemId({ db, companyId, fromDate: range.start, toDate: range.end, warehouseIds });
   let opening = 0; let closing = 0;
   for (const item of db.items || []) {
     if (String(item.companyId) !== String(companyId) || !isStockItem(item)) continue;
     const rate = Number(item.purchasePrice || 0);
     const row = stock.get(String(item.id));
-    opening += Number(row?.openingQty || 0) * rate;
-    closing += Number(row?.closingQty || 0) * rate;
+    const unassignedOpening = warehouseIds && !item.openingWarehouseId ? getItemOpeningQty(item) : 0;
+    opening += (Number(row?.openingQty || 0) - unassignedOpening) * rate;
+    closing += (Number(row?.closingQty || 0) - unassignedOpening) * rate;
   }
   return { opening: round(opening), closing: round(closing) };
 };
 
-export const buildProfitLoss = (db, companyId, currentRange, comparisonRange) => {
+export const profitLossPostingBranch = (db, companyId) => {
+  const sourceCollections = { journalEntry: 'journalEntries', invoice: 'invoices', creditNote: 'creditNotes', bill: 'bills', debitNote: 'debitNotes', expense: 'expenses', receipt: 'payments', payment: 'payments', cashBank: 'bankTransactions' };
+  const sourceBranches = new Map();
+  const warehouseBranches = new Map((db.warehouses || []).map((warehouse) => [String(warehouse.id), String(warehouse.branchId || '')]));
+  for (const [key, collection] of Object.entries(sourceCollections)) for (const document of db[collection] || []) {
+    if (String(document.companyId) !== String(companyId)) continue;
+    const docBranch = String(document.branchId || warehouseBranches.get(String(document.warehouseId)) || '');
+    if (document.id != null) sourceBranches.set(`${key}:${document.id}`, docBranch);
+    const number = document.number || document.voucherNo || document.entryNo || document.reference;
+    if (number) sourceBranches.set(`${key}:number:${number}`, docBranch);
+  }
+  return (row) => String(row.branchId || sourceBranches.get(`${row.voucherKey}:${row.voucherId}`) || sourceBranches.get(`${row.voucherKey}:number:${row.voucherNo}`) || '');
+};
+
+export const buildProfitLoss = (db, companyId, currentRange, comparisonRange, branchIds = []) => {
+  const selectedBranches = new Set((Array.isArray(branchIds) ? branchIds : branchIds ? [branchIds] : []).map(String));
+  const postingBranch = profitLossPostingBranch(db, companyId);
   const groups = new Map((db.accountGroups || []).filter(group => String(group.companyId) === String(companyId)).map(group => [String(group.id), group]));
   const types = new Map((db.accountTypes || []).filter(type => String(type.companyId) === String(companyId)).map(type => [String(type.id), type]));
   const sections = emptySections();
@@ -77,18 +96,19 @@ export const buildProfitLoss = (db, companyId, currentRange, comparisonRange) =>
     const accountClass = lower(type?.accountClass || account.type);
     const main = lower(type?.main || account.main);
     if (!['income', 'expense'].includes(accountClass) || main && main !== 'p&l') continue;
-    const key = classify({ ...account, _class: accountClass }, groupChain(account.groupId));
+    const key = classifyProfitLossAccount({ ...account, _class: accountClass }, groupChain(account.groupId));
     const postings = buildLedgerStatement(db, companyId, account.id).rows;
     const value = range => round(postings.reduce((sum, row) => {
       const date = String(row.date || '').slice(0, 10);
       if (date < range.start || date > range.end) return sum;
+      if (selectedBranches.size && !selectedBranches.has(postingBranch(row))) return sum;
       const debit = Number(row.debit || 0); const credit = Number(row.credit || 0);
       return sum + (accountClass === 'income' || key === 'closingStock' ? credit - debit : debit - credit);
     }, 0));
     sections[key].push({ id: account.id, code: account.code || '', name: account.name, current: value(currentRange), previous: value(comparisonRange), source: 'ledger' });
   }
-  const currentStock = stockValues(db, companyId, currentRange);
-  const previousStock = stockValues(db, companyId, comparisonRange);
+  const currentStock = stockValues(db, companyId, currentRange, [...selectedBranches]);
+  const previousStock = stockValues(db, companyId, comparisonRange, [...selectedBranches]);
   if (currentStock.opening || previousStock.opening) sections.openingStock.unshift({ id: 'stock-opening', name: 'Inventory at start of period', current: currentStock.opening, previous: previousStock.opening, source: 'stock' });
   if (currentStock.closing || previousStock.closing) sections.closingStock.unshift({ id: 'stock-closing', name: 'Inventory at end of period', current: currentStock.closing, previous: previousStock.closing, source: 'stock' });
   for (const rows of Object.values(sections)) rows.sort((a, b) => a.name.localeCompare(b.name));

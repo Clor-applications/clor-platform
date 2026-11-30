@@ -354,7 +354,11 @@ describe('the migration brings unchanged roles to the new templates and leaves c
      existing roles, so this one is compared with the catalogue without them. */
   const SPLIT_GROUPS = ['Purchase Reports', 'Inventory Reports', 'Expense Reports', 'Receipt Reports', 'Payment Reports', 'Ledger Reports', 'Outstanding Registers', 'GST Reports', 'TDS Reports', 'TCS Reports'];
   const isSplit = (k: string) => SPLIT_GROUPS.some((g) => k.startsWith(`REPORTS::${g}::`));
-  const templateThen = (preset: string) => keysOf(preset).filter((k) => !isSplit(k));
+  // Books centre resources were added after this immutable migration. Its SQL
+  // must still reproduce the catalogue at the time, without granting new access.
+  const BOOKS_CENTRE_RESOURCES = ['MASTERS::Cost Centers', 'MASTERS::Centre Rules', 'REPORTS::Centre Analysis', 'SETTINGS::Centre Settings'];
+  const templateThen = (preset: string) => keysOf(preset).filter((k) => !isSplit(k)
+    && !BOOKS_CENTRE_RESOURCES.some((resource) => k.startsWith(`${resource}::`)));
 
   const run = () => outsideTenant('test: the role template migration', () => platformPrisma.$transaction(async (tx) => {
     for (const st of statements) await tx.$executeRawUnsafe(st);

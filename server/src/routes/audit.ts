@@ -33,6 +33,7 @@ const AUDIT_VIEW = requirePermission('SETTINGS', PermissionAction.VIEW, 'Audit t
 const querySchema = z.object({
   entity: z.string().max(40).optional(),
   entityId: z.string().max(60).optional(),
+  documentOnly: z.enum(['true']).optional(),
   action: z.string().max(40).optional(),
   userId: z.string().max(60).optional(),
   /** ISO dates, inclusive. `to` covers the whole day, not midnight. */
@@ -71,6 +72,14 @@ auditRouter.get('/orgs/:orgId/audit', AUDIT_VIEW, async (req, res) => {
   }
   const { accountId, orgId } = req.tenant!;
   const q = querySchema.parse(req.query);
+  const documentEntities: Record<string, string[]> = {
+    INVOICE: ['INVOICE', 'ACCOUNTING_INVOICE'], BILL: ['BILL', 'ACCOUNTING_BILL'],
+    EXPENSE: ['EXPENSE', 'ACCOUNTING_EXPENSE'], JOURNAL: ['JOURNAL', 'ACCOUNTING_LEDGER'],
+    PAYMENT: ['PAYMENT', 'ACCOUNTING_PAYMENT'], RECEIPT: ['RECEIPT', 'PAYMENT', 'ACCOUNTING_PAYMENT'],
+    CREDIT_NOTE: ['CREDIT_NOTE', 'ACCOUNTING_CREDIT_NOTE'], DEBIT_NOTE: ['DEBIT_NOTE', 'ACCOUNTING_DEBIT_NOTE'],
+    SALES_ORDER: ['SALES_ORDER', 'ACCOUNTING_SALES_ORDER'], PURCHASE_ORDER: ['PURCHASE_ORDER', 'ACCOUNTING_PURCHASE_ORDER'],
+    DELIVERY_CHALLAN: ['DELIVERY_CHALLAN', 'ACCOUNTING_DELIVERY_CHALLAN'], STOCK_TRANSFER: ['STOCK_TRANSFER', 'ACCOUNTING_STOCK_TRANSFER'],
+  };
   const limit = q.limit ?? 50;
 
   const createdAt: { gte?: Date; lte?: Date } = {};
@@ -88,7 +97,8 @@ auditRouter.get('/orgs/:orgId/audit', AUDIT_VIEW, async (req, res) => {
   const where = {
     accountId,
     orgId,
-    ...(q.entity ? { entity: q.entity } : {}),
+    ...(q.documentOnly ? { branchId: { in: req.tenant!.allowedBranchIds } } : {}),
+    ...(q.entity ? { entity: q.documentOnly ? { in: documentEntities[q.entity] || [q.entity] } : q.entity } : {}),
     ...(q.entityId ? { entityId: q.entityId } : {}),
     ...(q.action ? { action: q.action } : {}),
     ...(q.userId ? { createdByUserId: q.userId } : {}),

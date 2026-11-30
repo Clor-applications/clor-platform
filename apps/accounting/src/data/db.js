@@ -1740,6 +1740,7 @@ export const normalizeDB = (db) => {
       // Journal Entries (direct postings)
       for (const j of allJournals) {
         if (Number(j?.companyId) !== companyId) continue;
+        if (['cancelled', 'rejected', 'pending', 'pending approval', 'reversed'].includes(lower(j?.status))) continue;
         const lines = safeArray(j?.lines);
         let totalDebit = 0;
         let totalCredit = 0;
@@ -2426,7 +2427,7 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
   for (const j of safeArray(db?.journalEntries)) {
     if (Number(j?.companyId) !== cid) continue;
     const st = lower(j?.status);
-    if (st === 'cancelled') continue;
+    if (['cancelled', 'rejected', 'pending', 'pending approval', 'reversed'].includes(st)) continue;
     const date = j?.date || j?.createdAt || '';
     const voucherNo = j?.number || j?.voucherNo || String(j?.id || '');
     const narration = j?.narration || j?.notes || '';

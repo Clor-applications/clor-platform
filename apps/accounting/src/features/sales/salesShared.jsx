@@ -1,3 +1,8 @@
+import PopupSelect from '../../components/pickers/PopupSelect';
+import { DocDate } from '@ui/components/docs';
+import { listDimensionOptions as listDimensions } from '../../api/dimensions';
+import CentrePicker from '../../components/pickers/CentrePicker';
+import { setDocumentCentre, setDocumentLineCentre } from '../../utils/centreSelection';
 /** Helpers the Accounting app's screens share, moved out of App.jsx (behaviour unchanged). */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { canDetermineSupplyType, computeGstForLine, computeGstForLines, getCompanyGstProfile, getPartyGstProfile, isIntraStateSupply } from '@ui/utils/gst';
@@ -42,6 +47,14 @@ export const CREDIT_NOTE_REASONS = [
 ];
 
 export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoiceId, onClose, warehouses = [], branches = [], defaultWarehouseId = '', screenTitle = '', onBack = null }) => {
+  const [returnCentres, setReturnCentres] = useState({});
+  useEffect(() => {
+    if (!hasDocsApiSession()) return;
+    let live = true;
+    listDimensions('PROFIT_CENTRE').then((data) => { if (live) setReturnCentres(data); })
+      .catch((error) => notify.error(`Could not load centre settings: ${String(error?.message || error)}`));
+    return () => { live = false; };
+  }, [currentCompany.id]);
   const formRef = useRef(null);
   const companyInvoices = db.invoices.filter((i) => i.companyId === currentCompany.id);
   const customers = db.customers.filter((c) => c.companyId === currentCompany.id);
@@ -78,7 +91,8 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
     reasonCode: '01',
     refNo: '',
     refDate: '',
-    items: [{ itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0 }],
+    dimensions: [],
+    items: [{ itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0, dimensions: [] }],
   });
 
   /*
@@ -145,7 +159,6 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
     }));
   };
 
-  const [originalInvoiceQuery, setOriginalInvoiceQuery] = useState('');
 
   const selectedCustomer = formData.customerId ? customers.find((c) => c.id === parseInt(formData.customerId)) : null;
   const { state: customerState, gstin: customerGstin } = getPartyGstProfile(selectedCustomer);
@@ -155,7 +168,7 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
   const addItem = () => {
     setFormData({
       ...formData,
-      items: [...formData.items, { itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0 }],
+      items: [...formData.items, { itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0, dimensions: formData.dimensions || [] }],
     });
   };
 
@@ -218,7 +231,7 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
         originalInvoiceId: '',
         customerId: '',
         warehouseId: String(defaultWarehouseId || '').trim(),
-        items: [{ itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0 }],
+        items: [{ itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0, dimensions: [] }],
       });
       return;
     }
@@ -245,6 +258,7 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
         gstRate: Number.isFinite(gstRate) ? gstRate : 0,
         hsnSac: line.hsnSac || '',
         amount: qty * rate,
+        dimensions: [],
       };
     });
 
@@ -257,12 +271,12 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
       originalInvoiceId: invoiceIdValue,
       customerId: String(inv.customerId || ''),
       warehouseId: String(inv?.warehouseId || formData.warehouseId || defaultWarehouseId || '').trim(),
+      dimensions: [],
       items: copiedItems.length
         ? copiedItems
-        : [{ itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0 }],
+        : [{ itemId: '', description: '', quantity: 1, rate: 0, gstRate: 0, hsnSac: '', amount: 0, dimensions: [] }],
     });
 
-    setOriginalInvoiceQuery(String(inv.number || ''));
   };
 
   useEffect(() => {
@@ -272,24 +286,6 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
     onSelectOriginalInvoice(nextId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialOriginalInvoiceId, companyInvoices.length]);
-
-  const onOriginalInvoiceQueryChange = (nextQuery) => {
-    const cleaned = String(nextQuery || '').trim();
-    setOriginalInvoiceQuery(cleaned);
-
-    const matched = companyInvoices.find(
-      (inv) => String(inv.number || '').trim().toLowerCase() === cleaned.toLowerCase()
-    );
-
-    if (matched) {
-      onSelectOriginalInvoice(String(matched.id));
-      return;
-    }
-
-    if (String(formData.originalInvoiceId || '').trim()) {
-      setFormData((prev) => ({ ...prev, originalInvoiceId: '' }));
-    }
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -396,6 +392,7 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
     // the books. The local copy mirrors it for the UI.
     let backendDocId = null;
     let serverNumber = '';
+    let postedCreditNote = null;
     if (hasDocsApiSession()) {
       try {
         const saved = await createDocApi('creditNote', {
@@ -416,9 +413,11 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
           total: computed.total,
           status: 'Open',
           items: computed.lines,
+          dimensions: formData.dimensions,
         });
         backendDocId = saved?.id || null;
         serverNumber = String(saved?.number || '');
+        postedCreditNote = saved;
       } catch (err) {
         notify.error(String(err?.message || 'Credit note not saved to the server.'));
         return;
@@ -451,7 +450,8 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
       placeOfSupplyState: customerState,
       taxType: isIntra ? 'CGST_SGST' : 'IGST',
       customFields: { ...(formData.customFields || {}) },
-      items: computed.lines,
+      items: postedCreditNote?.items || computed.lines,
+      dimensions: postedCreditNote?.dimensions || formData.dimensions,
       subtotal: computed.subtotal,
       cgstTotal: computed.cgstTotal,
       sgstTotal: computed.sgstTotal,
@@ -642,28 +642,7 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
             </div>
           ) : (
             <>
-              <input
-                type="text"
-                value={originalInvoiceQuery}
-                onChange={(e) => onOriginalInvoiceQueryChange(e.target.value)}
-                onPaste={(e) => {
-                  const pasted = e.clipboardData?.getData('text');
-                  if (typeof pasted === 'string') onOriginalInvoiceQueryChange(pasted);
-                }}
-                onBlur={() => {
-                  // Normalize any pasted value and try one more exact match on blur.
-                  onOriginalInvoiceQueryChange(originalInvoiceQuery);
-                }}
-                list="creditnote-original-invoice-options"
-                className="ui-input"
-                placeholder="Search / paste invoice number"
-                required
-              />
-              <datalist id="creditnote-original-invoice-options">
-                {companyInvoices.map((inv) => (
-                  <option key={inv.id} value={String(inv.number || '')} />
-                ))}
-              </datalist>
+              <PopupSelect label={null} ariaLabel="Original invoice" value={String(formData.originalInvoiceId || '')} onChange={onSelectOriginalInvoice} options={companyInvoices.map((inv) => ({ value: String(inv.id), label: String(inv.number || '') }))} placeholder="Type or paste invoice number" title="Original invoice" icon={null} showValueSubtext={false} alwaysSearch />
               <p className="mt-1 text-xs ui-muted">
                 Enter the invoice number to fetch its details. Items, customer and tax are loaded from it.
               </p>
@@ -696,8 +675,9 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
       </div>
 
       <div>
-        <div className="ui-sec-head">
+        <div className="ui-sec-head flex items-center gap-3">
           <h3>Line Items</h3>
+          {returnCentres?.settings?.enabled && returnCentres.settings.headerAllocation && <div className="flex items-center gap-2"><label className="ui-label" htmlFor="credit-note-centre">Profit Centre</label><div className="w-52"><CentrePicker id="credit-note-centre" centres={returnCentres.centres || []} value={(formData.dimensions || []).find((group) => group.kind === 'PROFIT_CENTRE')?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setFormData((previous) => setDocumentCentre(previous, 'PROFIT_CENTRE', id))} ariaLabel="Profit centre for all return lines" /></div></div>}
         </div>
 
         <div className="border rounded-lg overflow-hidden">
@@ -706,6 +686,7 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
               <tr>
                 <th className="ui-th text-left w-[28%]">Item</th>
                 <th className="ui-th text-left w-[20%]">Description</th>
+                {returnCentres?.settings?.enabled && returnCentres.settings.lineAllocation && <th className="ui-th text-left w-[15%]">Profit Centre</th>}
                 <th className="ui-th ui-num w-[7%]">
                   Qty <span className="text-[rgb(var(--neg-ink))]">*</span>
                 </th>
@@ -742,6 +723,7 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
                       className="ui-input w-full min-w-0 px-2 py-1"
                     />
                   </td>
+                  {returnCentres?.settings?.enabled && returnCentres.settings.lineAllocation && <td className="px-2 py-1.5"><CentrePicker centres={returnCentres.centres || []} value={(item.dimensions || []).find((group) => group.kind === 'PROFIT_CENTRE')?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setFormData((previous) => setDocumentLineCentre(previous, 'PROFIT_CENTRE', idx, id))} ariaLabel={`Profit centre for return line ${idx + 1}`} placeholder="Use header" emptyLabel="Use header / rule" /></td>}
                   <td className="px-3 py-2">
                     <input
                       type="number"

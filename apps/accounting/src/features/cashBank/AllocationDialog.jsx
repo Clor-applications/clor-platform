@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, FileText, Plus, Trash2 } from 'lucide-react';
 
 import Modal from '@ui/components/ui/Modal';
@@ -9,6 +9,10 @@ import { formatDateIn } from '@ui/utils/dates';
 import RecordReceiptForm from '../payments/RecordReceiptForm';
 import { applyVendorPayments, buildVendorPayment, outstandingDocsForVendor } from '../payments/paymentService';
 import { allocationJournalLines, allocationSummary, partyForLedger, validateAllocation } from './allocations';
+import DimensionLineAllocation from '../../components/DimensionLineAllocation';
+import { listDimensions } from '../../api/dimensions';
+import { hasApiSession } from '@ui/api/purchaseDocs';
+import { centreKindForLedger } from '../payments/centreForLedger';
 
 /**
  * One bank line, split across the book.
@@ -42,6 +46,15 @@ import { allocationJournalLines, allocationSummary, partyForLedger, validateAllo
 const AllocationDialog = ({ db, setDb, currentCompany, txn, onClose }) => {
   const companyId = currentCompany?.id;
   const out = String(txn?.direction || '').toUpperCase() === 'OUT';
+  const [centreData, setCentreData] = useState({});
+  useEffect(() => {
+    if (!hasApiSession() || !companyId) return;
+    let live = true;
+    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind)]))
+      .then((results) => { if (live) setCentreData(Object.fromEntries(results)); })
+      .catch(() => { if (live) setCentreData({}); });
+    return () => { live = false; };
+  }, [companyId]);
 
   const ledgers = useMemo(
     () =>
@@ -65,6 +78,7 @@ const AllocationDialog = ({ db, setDb, currentCompany, txn, onClose }) => {
     ledgerId: '',
     amount: '',
     narration: '',
+    dimensions: [],
     /* Bill picks for a vendor row: `${voucherType}:${id}` → amount string. */
     bills: {},
     open: false,
@@ -81,6 +95,7 @@ const AllocationDialog = ({ db, setDb, currentCompany, txn, onClose }) => {
           ledgerId: String(a.ledgerId || ''),
           amount: String(a.amount ?? ''),
           narration: String(a.narration || ''),
+          dimensions: Array.isArray(a.dimensions) ? a.dimensions : [],
           paymentId: a.paymentId ?? null,
           paymentNumber: String(a.paymentNumber || ''),
           partyKind: String(a.partyKind || ''),
@@ -192,6 +207,7 @@ const AllocationDialog = ({ db, setDb, currentCompany, txn, onClose }) => {
         ledgerId: String(r.ledgerId || '').trim(),
         amount: round2(Math.abs(Number(r.amount || 0))),
         narration: String(r.narration || '').trim(),
+        dimensions: Array.isArray(r.dimensions) ? r.dimensions : [],
         bills: r.bills || {},
         party: rowParty(r),
         paymentId: r.paymentId ?? null,
@@ -299,6 +315,7 @@ const AllocationDialog = ({ db, setDb, currentCompany, txn, onClose }) => {
         ledgerId: r.ledgerId,
         amount: r.amount,
         narration: r.narration,
+        dimensions: r.dimensions,
         paymentId: r.paymentId,
         paymentNumber: r.paymentNumber || undefined,
         partyKind: r.partyKind || undefined,
@@ -431,6 +448,8 @@ const AllocationDialog = ({ db, setDb, currentCompany, txn, onClose }) => {
             const queue = isVendor ? outstandingDocsForVendor(db, companyId, hit.party.id) : [];
             const sum = billsSum(r);
             const advance = round2(Math.max(0, Number(r.amount || 0) - sum));
+            const centreKind = centreKindForLedger(ledgers.find((ledger) => String(ledger.id) === String(r.ledgerId)), db);
+            const centreSetting = centreKind && centreData[centreKind];
 
             return (
               <div key={i} className={isVendor && r.open ? 'rounded-lg border p-2' : undefined}>
@@ -441,7 +460,7 @@ const AllocationDialog = ({ db, setDb, currentCompany, txn, onClose }) => {
                       id={`alloc-ledger-${i}`}
                       className="ui-select w-full"
                       value={r.ledgerId}
-                      onChange={(e) => setRow(i, { ledgerId: e.target.value, bills: {}, open: false })}
+                      onChange={(e) => setRow(i, { ledgerId: e.target.value, dimensions: [], bills: {}, open: false })}
                     >
                       <option value="">Select ledger</option>
                       {ledgers.map((l) => (
@@ -502,6 +521,8 @@ const AllocationDialog = ({ db, setDb, currentCompany, txn, onClose }) => {
                     <Trash2 size={16} aria-hidden="true" className="text-[rgb(var(--neg))]" />
                   </button>
                 </div>
+
+                <div className="mt-2 max-w-xs"><label className="ui-label">Cost / Profit Centre</label>{centreSetting?.settings?.enabled && centreSetting.settings.lineAllocation ? <DimensionLineAllocation inline kind={centreKind} title="Centre" setting={centreSetting.settings} centres={centreSetting.centres || []} group={(r.dimensions || []).find((group) => group.kind === centreKind)} amount={Number(r.amount || 0)} onChange={(next) => setRow(i, { dimensions: next ? [next] : [] })} /> : <input className="ui-input ui-sunken w-full text-xs" disabled value="" placeholder={!r.ledgerId ? 'Select ledger first' : centreKind ? 'Centres disabled' : 'Not applicable'} aria-label={`Cost or profit centre, allocation row ${i + 1}`} />}</div>
 
                 {/* The vendor's queue, unfolded in place: tick a bill, part-pay
                     it, and the row's amount follows. No payment form. */}

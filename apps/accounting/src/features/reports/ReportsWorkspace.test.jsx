@@ -97,7 +97,9 @@ describe('ReportsWorkspace', () => {
     const items = reportSidebarItems();
     const labels = items.map(item => item.label);
     expect(labels).toEqual(expect.arrayContaining(['Business Reports', 'Ledger Statement', 'Outstanding Registers', 'Statutory Reports', 'GST', 'TDS', 'TCS']));
-    for (const removed of ['Accounting Reports', 'Journal & Voucher Reports', 'Cash & Bank', 'Cash & Bank Reports', 'Analysis', 'Branch Reports', 'Cost Centre Reports']) {
+    expect(labels).toContain('Cost Centre Reports');
+    expect(reportSidebarItems(key => key !== 'costCenters').map(item => item.label)).not.toContain('Cost Centre Reports');
+    for (const removed of ['Accounting Reports', 'Journal & Voucher Reports', 'Cash & Bank', 'Cash & Bank Reports', 'Analysis', 'Branch Reports']) {
       expect(labels).not.toContain(removed);
     }
     render(<ReportsWorkspace db={{}} currentCompany={company} />);

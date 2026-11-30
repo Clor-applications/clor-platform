@@ -588,7 +588,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
     if (String(ledgerAccountId || "").trim()) {
       setSaving(true);
       try {
-        const billById = new Map(safeArray(db.bills).map((b) => [Number(b.id), b]));
+        const billById = new Map(safeArray(db.bills).map((b) => [String(b.id), b]));
         posted = await createPayment({
           direction: 'PAYMENT',
           number: String(formData.number || '').trim() || undefined,
@@ -606,7 +606,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
           allocations: computed.lines
             .filter((l) => l.voucherType === 'bill')
             .map((l) => {
-              const backendId = String(billById.get(Number(l.voucherId))?.backendDocId || '').trim();
+              const backendId = String(billById.get(String(l.voucherId))?.backendDocId || '').trim();
               return backendId ? { docType: 'BILL', docId: backendId, amount: round2(l.amount) } : null;
             })
             .filter(Boolean),
@@ -688,6 +688,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
         ledgerId: String(r.ledgerId),
         amount: round2(r.amount),
         description: String(r.description || '').trim() || undefined,
+        dimensions: Array.isArray(r.dimensions) ? r.dimensions : [],
       })),
       notes: formData.notes,
       createdAt: new Date().toISOString(),

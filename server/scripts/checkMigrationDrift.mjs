@@ -64,8 +64,8 @@ const withSchema = (url, schema) => {
 let failed = false;
 for (const s of schemas) {
   const run = spawnSync(
-    resolve(server, 'node_modules/.bin/prisma'),
-    ['migrate', 'diff', '--from-migrations', s.migrations, '--to-schema-datamodel', s.schema, '--shadow-database-url', withSchema(base, s.name), '--script', '--exit-code'],
+    process.execPath,
+    [resolve(server, 'node_modules/prisma/build/index.js'), 'migrate', 'diff', '--from-migrations', s.migrations, '--to-schema-datamodel', s.schema, '--shadow-database-url', withSchema(base, s.name), '--script', '--exit-code'],
     { cwd: server, encoding: 'utf8' }
   );
   if (run.status === 0) {
