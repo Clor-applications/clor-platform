@@ -17,7 +17,8 @@ import './workspace.css';
 import './ws-home.css';
 import './ws-overview.css';
 import './ws-glance.css';
-import HomeReports from './HomeReports';
+import HomeReports, { HomeShortcuts, SignIns } from './HomeReports';
+import HomeKpis from './HomeKpis';
 
 /**
  * Workspace → Overview (redesign W-R4; Workspace plan 11 Nov 2026, P0).
@@ -355,7 +356,6 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
     ? setupSteps({ tenantId: tenant?.id, overview, profile: setupFacts.profile, directory: { members: directory }, invitations: invites || [], policy: setupFacts.policy })
     : null;
   const stepsDone = steps ? steps.filter((x) => x.done).length : 0;
-  const here = (overview?.companies || []).find((company) => company.orgId === tenant?.id) || (overview?.companies || [])[0] || null;
 
   const actionChecks = Object.entries(checks);
   const settled = !loading && actionChecks.every(([, status]) => status !== 'loading');
@@ -365,20 +365,8 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
     else failedChecks.forEach((label) => sources.current.get(label)?.());
   };
 
-  /* Setup that is not finished is one action among the others, opening the next step (the full list is the rail's Setup guide). */
+  /* The setup card opens the first unfinished step. */
   const nextStep = steps ? steps.find((x) => !x.done) : null;
-  if (nextStep) {
-    const firstCalmAt = attention.findIndex((a) => a.tone !== 'danger' && a.tone !== 'warn');
-    attention.splice(firstCalmAt < 0 ? attention.length : firstCalmAt, 0, {
-      key: 'setup',
-      tone: null,
-      action: 'Continue setup',
-      title: `Finish setting up ${here?.name || 'your company'}`,
-      sub: <span>Next: {nextStep.title}.</span>,
-      meter: { used: stepsDone, limit: steps.length },
-      go: go(nextStep.screen),
-    });
-  }
   const priority = { danger: 0, warn: 1 };
   const actions = attention
     .map((a) => ({ ...a, area: areaOf(a.key) }))
@@ -404,6 +392,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   });
   const showAccess = isAdmin && checks['member access'] === 'ready' && checks['plan and companies'] === 'ready' && seats?.length > 0;
   const hasSummary = !loading && !meFailed && ((isAdmin && memberCount != null) || built.length > 0 || plan || security);
+  const workCount = actions.length + (nextStep ? 1 : 0);
   const invite = isAdmin ? go('invitations') : null;
 
   return (
@@ -419,7 +408,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
             </p>
             {settled && !meFailed && !failedChecks.length ? (
               <CountLine label="Home summary" className="wsh-count" items={[
-                { key: 'actions', label: actions.length === 1 ? 'thing to do' : 'things to do', value: actions.length },
+                { key: 'actions', label: workCount === 1 ? 'thing to do' : 'things to do', value: workCount },
                 { key: 'urgent', label: 'urgent', value: urgent },
               ]} />
             ) : null}
@@ -434,32 +423,95 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
           ) : null}
         </header>
 
-        {showAccess || companySnapshot.length > 0 ? (
-          <div className="wsh-insights">
-            {showAccess ? (
-              <section className="wsh-panel wsh-access" aria-labelledby="wsh-access-title">
-                <h2 id="wsh-access-title" className="wsg-band-title">App access</h2>
-                <div className="wsh-access-layout">
-                  <div className="wsh-access-total">
-                    <strong>{security.active.toLocaleString('en-IN')}</strong>
-                    <span>{security.active === 1 ? 'active member' : 'active members'} across your companies</span>
-                  </div>
-                  <ul>
-                    {seats.map(({ app, used }) => (
-                      <li key={app}>
-                        <span>{APP_NAME[app] || app}</span>
-                        <strong>{used.toLocaleString('en-IN')}</strong>
-                        <span className="wsh-access-track" aria-hidden="true">
-                          <span style={{ width: `${security.active ? (100 * used) / security.active : 0}%` }} />
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+        {isAdmin || seesPlan ? <HomeKpis
+          directory={isAdmin && checks['member access'] === 'ready' ? directory : null}
+          bills={checks['plan and companies'] === 'ready' ? bills : null}
+          pending={pending} seesPlan={seesPlan} go={go}
+        /> : null}
+
+        <div className="wsh-workboard">
+          <div className="wsh-dashboard-main">
+            <section className="wsg-band wsh-panel wsh-queue" aria-labelledby="ws-attn-title" aria-busy={!settled}>
+              <div className="wsg-band-head">
+                <h2 id="ws-attn-title" className="wsg-band-title">Needs attention</h2>
+                {waitingLines.length && go('inbox') ? (
+                  <button type="button" className="ws-link" onClick={go('inbox')}>
+                    Open inbox <ChevronRight size={16} aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
+              {settled && areas.length > 1 ? (
+                <div className="wsg-chips" role="group" aria-label="Show actions about">
+                  {['All', ...areas].map((x) => {
+                    const n = x === 'All' ? null : actions.filter((a) => a.area === x).length;
+                    return (
+                      <button key={x} type="button" className="wsg-chip" aria-pressed={(currentArea || 'All') === x} onClick={() => setArea(x === 'All' ? null : x)}>
+                        {x} {n !== null ? <span className="ui-num">{n}</span> : null}
+                      </button>
+                    );
+                  })}
                 </div>
-              </section>
-            ) : null}
+              ) : null}
+              {!settled ? (
+                <ul className="wsg-acts" aria-hidden="true">
+                  {[0, 1, 2].map((i) => (
+                    <li key={i} className="wsg-act">
+                      <div className="wsg-act-body">
+                        <span className="ui-skel ui-skel-text" style={{ width: '40%' }} />
+                        <span className="ui-skel ui-skel-text" style={{ width: '80%' }} />
+                        <span className="ui-skel ui-skel-text" style={{ width: '60%' }} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : actions.length ? (
+                <ul className="wsg-acts" aria-label={urgent ? `${plural(urgent, 'urgent item')}` : 'Nothing urgent'}>
+                  {shownActions.map((a) => (
+                    <li key={a.key} className="wsg-act" data-setup={a.key === 'setup' || undefined} data-tone={a.tone || undefined}>
+                      <span className="wsh-queue-icon" aria-hidden="true">{React.createElement(a.icon || ICON.inbox, { size: 18 })}</span>
+                      <div className="wsg-act-body">
+                        <div className="wsg-act-head">
+                          <span className="wsh-action-topic">{a.area}</span>
+                          {/* Severity only, and only on what is urgent (DESIGN.md: tags on exceptions); the subject is said once, on the left. */}
+                          {a.tone === 'danger' ? <span className="ws-pill ws-pill--danger">{a.key === 'overdue' ? 'Overdue' : 'Urgent'}</span> : a.tone === 'warn' ? <span className="ws-pill ws-pill--warn">Needs action</span> : null}
+                        </div>
+                        <h3 className="wsg-act-title">{a.title}</h3>
+                        <p className="wsg-act-sub">{a.sub}</p>
+                        {a.meter ? <Meter coverage label="Steps done" used={a.meter.used} limit={a.meter.limit} /> : null}
+                      </div>
+                      {a.go ? (
+                        <div className="wsg-foot">
+                          <button type="button" className="ws-link" onClick={a.go} aria-label={`${a.action || 'Open'}: ${typeof a.title === 'string' ? a.title : textOf(a.title)}`}>
+                            {a.action || 'Open'} <ChevronRight size={16} aria-hidden="true" />
+                          </button>
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : settled && !meFailed && !failedChecks.length ? (
+                <p className="wsg-calm">{nextStep ? 'No other items need your attention.' : 'Nothing needs your action right now.'}</p>
+              ) : null}
+              {settled && (meFailed || failedChecks.length > 0) ? (
+                <LoadError onRetry={retry}>
+                  {meFailed ? 'What needs your action could not be loaded.' : `Could not check ${new Intl.ListFormat('en').format(failedChecks)}.`}
+                </LoadError>
+              ) : null}
+
+            </section>
+
+            {isAdmin && go('security') && <SignIns key={tenant?.id} />}
+          </div>
+          {nextStep || companySnapshot.length > 0 || isAdmin ? <div className="wsh-dashboard-aside">
+            {nextStep && <section className="wsh-panel" aria-label="Finish setting up">
+              <h2 className="wsg-band-title">Finish setting up</h2>
+              <Meter coverage label="Steps done" used={stepsDone} limit={steps.length} />
+              <p>Next: {nextStep.title}.</p>
+              {go(nextStep.screen) && <button type="button" className="ws-link" onClick={go(nextStep.screen)}>Continue setup <ChevronRight size={16} /></button>}
+              <div className="wsh-setup-help"><CallMe /></div>
+            </section>}
             {companySnapshot.length ? (
-              <section aria-labelledby="ws-company-snapshot" className="wsh-snapshot">
+              <section aria-labelledby="ws-company-snapshot" className="wsh-snapshot wsh-panel">
                 <h2 id="ws-company-snapshot" className="wsg-band-title">Company snapshot</h2>
                 <ul className="wsh-snapshot-grid">
                   {companySnapshot.map((item) => {
@@ -487,79 +539,33 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
                 </ul>
               </section>
             ) : null}
-          </div>
-        ) : null}
+            {isAdmin && <HomeShortcuts go={go} />}
+            {showAccess ? (
+            <section className="wsh-panel wsh-access" aria-labelledby="wsh-access-title">
+                <h2 id="wsh-access-title" className="wsg-band-title">App access</h2>
+                <div className="wsh-access-layout">
+                  <ul>
+                    {seats.map(({ app, used }) => (
+                      <li key={app} data-product={app}>
+                        <span>{APP_NAME[app] || app}</span>
+                        <strong>{used.toLocaleString('en-IN')}</strong>
+                        <span className="wsh-access-track" aria-hidden="true">
+                          <span style={{ width: `${security.active ? (100 * used) / security.active : 0}%` }} />
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </section>
+          ) : null}
+          </div> : null}
+        </div>
 
-        <div className="wsh-workboard">
-          <section className="wsg-band wsh-panel wsh-queue" aria-labelledby="ws-attn-title" aria-busy={!settled}>
-            <div className="wsg-band-head">
-              <h2 id="ws-attn-title" className="wsg-band-title">Needs attention</h2>
-              {waitingLines.length && go('inbox') ? (
-                <button type="button" className="ws-link" onClick={go('inbox')}>
-                  Open inbox <ChevronRight size={16} aria-hidden="true" />
-                </button>
-              ) : null}
-            </div>
-            {settled && areas.length > 1 ? (
-              <div className="wsg-chips" role="group" aria-label="Show actions about">
-                {['All', ...areas].map((x) => {
-                  const n = x === 'All' ? null : actions.filter((a) => a.area === x).length;
-                  return (
-                    <button key={x} type="button" className="wsg-chip" aria-pressed={(currentArea || 'All') === x} onClick={() => setArea(x === 'All' ? null : x)}>
-                      {x} {n !== null ? <span className="ui-num">{n}</span> : null}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-            {!settled ? (
-              <ul className="wsg-acts" aria-hidden="true">
-                {[0, 1, 2].map((i) => (
-                  <li key={i} className="wsg-act">
-                    <div className="wsg-act-body">
-                      <span className="ui-skel ui-skel-text" style={{ width: '40%' }} />
-                      <span className="ui-skel ui-skel-text" style={{ width: '80%' }} />
-                      <span className="ui-skel ui-skel-text" style={{ width: '60%' }} />
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : actions.length ? (
-              <ul className="wsg-acts" aria-label={urgent ? `${plural(urgent, 'urgent item')}` : 'Nothing urgent'}>
-                {shownActions.map((a) => (
-                  <li key={a.key} className="wsg-act" data-setup={a.key === 'setup' || undefined} data-tone={a.tone || undefined}>
-                    <div className="wsg-act-body">
-                      <div className="wsg-act-head">
-                        <span className="wsh-action-topic">{a.area}</span>
-                        {/* Severity only, and only on what is urgent (DESIGN.md: tags on exceptions); the subject is said once, on the left. */}
-                        {a.tone === 'danger' ? <span className="ws-pill ws-pill--danger">{a.key === 'overdue' ? 'Overdue' : 'Urgent'}</span> : a.tone === 'warn' ? <span className="ws-pill ws-pill--warn">Needs action</span> : null}
-                      </div>
-                      <h3 className="wsg-act-title">{a.title}</h3>
-                      <p className="wsg-act-sub">{a.sub}</p>
-                      {a.meter ? <Meter coverage label="Steps done" used={a.meter.used} limit={a.meter.limit} /> : null}
-                    </div>
-                    {a.go ? (
-                      <div className="wsg-foot">
-                        <button type="button" className="ws-link" onClick={a.go} aria-label={`${a.action || 'Open'}: ${typeof a.title === 'string' ? a.title : textOf(a.title)}`}>
-                          {a.action || 'Open'} <ChevronRight size={16} aria-hidden="true" />
-                        </button>
-                      </div>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            ) : settled && !meFailed && !failedChecks.length ? (
-              <p className="wsg-calm">Nothing needs your action right now.</p>
-            ) : null}
-            {settled && (meFailed || failedChecks.length > 0) ? (
-              <LoadError onRetry={retry}>
-                {meFailed ? 'What needs your action could not be loaded.' : `Could not check ${new Intl.ListFormat('en').format(failedChecks)}.`}
-              </LoadError>
-            ) : null}
-            {nextStep ? <div className="wsh-setup-help"><CallMe /></div> : null}
-          </section>
+        {isAdmin ? <HomeReports key={tenant?.id} go={go}
+          health={checks['plan and companies'] === 'ready' ? health : null}
+          outside={checks['outside access'] === 'ready' ? outside : null} /> : null}
 
-          {hasSummary ? (
+        {hasSummary ? (
             <div className="wsh-summary">
               <section className="wsg-band wsh-panel" aria-labelledby="wsg-glance-title">
                 <h2 id="wsg-glance-title" className="wsg-band-title">At a glance</h2>
@@ -614,11 +620,6 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
               </section>
             </div>
           ) : null}
-        </div>
-
-        {isAdmin ? <HomeReports key={tenant?.id} go={go} directory={checks['member access'] === 'ready' ? directory : null}
-          health={checks['plan and companies'] === 'ready' ? health : null}
-          outside={checks['outside access'] === 'ready' ? outside : null} /> : null}
 
         {myApps && myApps.length === 0 ? (
           <section className="wsg-card wsg-noaccess" role="status" aria-labelledby="ws-noaccess-title">

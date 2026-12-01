@@ -144,6 +144,24 @@ describe('Home', () => {
 
   });
 
+  it('leads with four account metrics and counts each seat holder once across apps', async () => {
+    api.memberDirectory.mockResolvedValue({ members: [
+      { status: 'ACTIVE', canSignIn: true, authenticator: true, lastSignInAt: new Date().toISOString(), companies: [{ apps: ['accounting', 'payroll'] }] },
+      { status: 'ACTIVE', canSignIn: true, authenticator: false, companies: [] },
+      { status: 'SUSPENDED', canSignIn: false, lastSignInAt: new Date().toISOString(), companies: [{ apps: ['people'] }] },
+    ] });
+    render(<AdminHome tenant={tenant} catalog={CATALOG} navItems={NAV} />);
+    const seats = await screen.findByRole('region', { name: 'Seats in use' });
+    expect(within(seats).getByText('1')).toBeVisible();
+    const week = await screen.findByRole('region', { name: 'Signed in this week' });
+    expect(week.querySelector('strong')).toHaveTextContent('1 of 2');
+    const security = within(screen.getByRole('region', { name: 'Two-step sign-in' }));
+    expect(security.getByRole('img', { name: '50% of active members have an authenticator' })).toBeVisible();
+    const balance = await screen.findByRole('region', { name: 'Invoice balance' });
+    expect(within(balance).getByText('₹0.00')).toBeVisible();
+    expect(balance.compareDocumentPosition(screen.getByRole('region', { name: 'Needs attention' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('shows current company figures for available apps and opens the related app', async () => {
     api.getAccountMe.mockResolvedValue({ role: 'OWNER', apps: ['accounting', 'payroll', 'people'] });
     http.apiFetch.mockImplementation(async (path) => {
