@@ -37,7 +37,7 @@ export function SignIns() {
   </section>;
 }
 
-function RecentActivity({ open }) {
+export function RecentActivity({ open }) {
   const audit = useRequest(() => accountAudit({ limit: 5 }), []);
   return <section className="wsh-panel" aria-label="Recent admin activity">
     <div className="wsg-band-head"><h2 className="wsg-band-title">Recent admin activity</h2><button className="ws-link" onClick={open}>View audit log</button></div>
@@ -59,10 +59,8 @@ export function HomeShortcuts({ go }) {
     </section>;
 }
 
-export default function HomeReports({ go, health, outside }) {
-  return <div className="wsh-report-grid">
-    {go('accountActivity') && <RecentActivity open={go('accountActivity')} />}
-    <div className="wsh-dashboard-aside">
+export function AccessReports({ go, health, outside }) {
+  return <>
     {health && go('integrations') && <section className="wsh-panel" aria-label="Connections">
       <h2 className="wsg-band-title">Connections across companies</h2>
       {health.sources?.length ? <ul className="wsh-report-list">{health.sources.map(source => <li key={source.key}>
@@ -75,6 +73,5 @@ export default function HomeReports({ go, health, outside }) {
       <button className="ws-link" onClick={go('outsideAccess')}>View outside access</button>
     </section>}
 
-    </div>
-  </div>;
+  </>;
 }

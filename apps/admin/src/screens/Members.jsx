@@ -335,7 +335,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
 
   return (
     <div className="ws">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Users & access', 'Members']}
           scope={accountReach ? 'account' : undefined}
@@ -375,111 +375,113 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
           })()
         ) : null}
 
-        <div className="ws-filters ws-member-filters" role="search">
-          <label className="ws-search">
-            <span className="sr-only">Search by name, email, username, employee code or role</span>
-            <Search size={16} aria-hidden="true" />
-            <input className="ui-input" value={filters.q} onChange={set('q')} placeholder="Search members" />
-          </label>
-          {/* Menus, not native selects: a native list opened as a tall sheet in the middle of the page. */}
-          {accountReach ? <FilterSelect label="Company" value={filters.companyId} onChange={pick('companyId')} options={[['', 'All'], ...data.companies.map((c) => [c.orgId, c.name])]} /> : null}
-          <FilterSelect label="App" value={filters.app} onChange={pick('app')} options={[['', 'All'], ...Object.entries(APP_LABEL)]} />
-          {accountReach ? <FilterSelect label="Access" value={filters.role} onChange={pick('role')} options={[['', 'All'], ...Object.entries(ROLE_LABEL), ['outside', 'Outside']]} /> : null}
-          <FilterSelect label="Status" value={filters.status} onChange={pick('status')} width="11rem" options={[['', 'All'], ...Object.entries(STATUS).map(([key, status]) => [key, status.label])]} />
-          {accountReach ? <FilterSelect label="Authenticator" value={filters.auth} onChange={pick('auth')} options={[['', 'All'], ['none', 'No authenticator'], ['on', 'Has authenticator']]} /> : null}
-          {hasFilters ? <button type="button" className="ws-link" onClick={clearFilters}>Clear filters</button> : null}
-        </div>
-
-        {data && hasFilters ? <p role="status" className="ui-caption">{rows.length.toLocaleString('en-IN')} of {data.people.length.toLocaleString('en-IN')} members match</p> : null}
-
-        {/* An action's result shows where it was taken: inside the panel while one is open, here otherwise. */}
-        {!openId && notice ? <p role="status" className="text-sm">{notice}</p> : null}
-        {!openId && error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
-
-        {loadError ? <LoadError onRetry={() => { setLoadError(''); load(); }}>{loadError}</LoadError> : null}
-        {data === null && !loadError ? (
-          <Loading shape="rows" rows={3} label="Loading members…" />
-        ) : !data ? null : rows.length === 0 ? (
-          <Empty icon={EMPTY_ICON} compact>
-            {data.people.length ? 'Nobody matches these filters.' : accountReach ? 'Nobody is in the account yet.' : 'Nobody is in this company yet.'}
-          </Empty>
-        ) : (
-          <div>
-            {phoneLayout ? (
-              <ul className="ws-member-list" role="list" aria-label={directoryLabel}>
-                {directoryRows.map(({ person, roles, status }) => (
-                  <MemberPhoneRow key={person.userId} person={person} roles={roles} status={status}
-                    accountReach={accountReach} companyId={directoryCompanyId} selected={openId === person.userId} onOpen={openMember} />
-                ))}
-              </ul>
-            ) : (
-              <div className="ws-table-wrap">
-                <table className="ws-table ws-members ws-people-table">
-                  <caption className="sr-only">{directoryLabel}</caption>
-                  <thead>
-                    <tr>
-                      <th>Person</th>
-                      <th>Access</th>
-                      <th>Roles</th>
-                      {accountReach ? <th>Sign-in</th> : null}
-                      <th>Status</th>
-                      <th><span className="sr-only">Open</span></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {directoryRows.map(({ person: m, roles, status: st }) => (
-                      <tr key={m.userId} data-selected={openId === m.userId || undefined} onClick={() => openMember(m)} style={{ cursor: 'pointer' }}>
-                        <td>
-                          <span className="flex items-center gap-3" style={{ minWidth: 0 }}>
-                            <Avatar name={m.name || m.email} size="lg" ink={m.accountRole === 'OWNER'} />
-                            <button type="button" className="ws-member-name" onClick={(e) => { e.stopPropagation(); openMember(m); }}>
-                              <span className="ws-cell-main">{m.name || m.email}</span>
-                              {m.code ? <span className="ws-cell-sub ui-mono">{m.code}</span> : m.name ? <span className="ws-cell-sub">{m.email}</span> : null}
-                            </button>
-                          </span>
-                        </td>
-                        <td>
-                          {m.home === 'outside' ? <StatusPill tone="neutral">Outside</StatusPill> : (
-                            <span className="ws-cell-main">{accountReach ? ROLE_LABEL[m.accountRole] || '—' : m.companies.some((c) => c.isAdmin) ? 'Company admin' : '—'}</span>
-                          )}
-                          {accountReach ? <span className="ws-cell-sub">
-                            {!m.companies.length ? 'In no company' : companyCount && m.companies.length >= companyCount ? (companyCount === 1 ? 'The company' : `All ${companyCount} companies`) : `${m.companies.length} of ${companyCount || m.companies.length} companies`}
-                          </span> : null}
-                        </td>
-                        <td style={{ whiteSpace: 'normal' }}>
-                          {m.accountRole === 'OWNER' && !roles.length ? (
-                            <span className="ws-tag ws-tag--workspace">Full access</span>
-                          ) : roles.length ? (
-                            <span className="ws-tags">
-                              {roles.slice(0, 3).map((r) => (r.app ? <AppTag key={r.name} app={r.app}>{r.name}</AppTag> : <span key={r.name} className="ws-tag ws-tag--workspace">{r.name}</span>))}
-                              {roles.length > 3 ? <span className="ws-cell-sub">+{roles.length - 3} more</span> : null}
-                            </span>
-                          ) : (
-                            /* This person can sign in and needs a role to open an app. */
-                            <span className="ws-state" data-tone="warn">No role</span>
-                          )}
-                        </td>
-                        {/* Who signs in with an authenticator and when they last did: it was only inside each person's panel. */}
-                        {accountReach ? <td>
-                          {m.authenticator == null ? '—' : <>
-                            <span className="ws-cell-main">{m.authenticator ? 'Authenticator on' : 'No authenticator'}</span>
-                            <span className="ws-cell-sub">{lastSignedInLine(m.lastSignInAt)}</span>
-                          </>}
-                        </td> : null}
-                        <td>{st ? <StatusPill tone={st.tone}>{st.label}</StatusPill> : '—'}</td>
-                        <td className="num"><ArrowUpRight size={16} aria-hidden="true" className="ws-chev" /></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            {rows.length > 25 ? (
-              <Pagination total={rows.length} page={safePage} perPage={perPage} pageCount={pageCount}
-                onPage={setPage} onPerPage={setPerPage} noun="members" pageSizes={[25, 50, 100]} />
-            ) : null}
+        <div className="ws-board-card">
+          <div className="ws-filters ws-member-filters" role="search">
+            <label className="ws-search">
+              <span className="sr-only">Search by name, email, username, employee code or role</span>
+              <Search size={16} aria-hidden="true" />
+              <input className="ui-input" value={filters.q} onChange={set('q')} placeholder="Search members" />
+            </label>
+            {/* Menus, not native selects: a native list opened as a tall sheet in the middle of the page. */}
+            {accountReach ? <FilterSelect label="Company" value={filters.companyId} onChange={pick('companyId')} options={[['', 'All'], ...data.companies.map((c) => [c.orgId, c.name])]} /> : null}
+            <FilterSelect label="App" value={filters.app} onChange={pick('app')} options={[['', 'All'], ...Object.entries(APP_LABEL)]} />
+            {accountReach ? <FilterSelect label="Access" value={filters.role} onChange={pick('role')} options={[['', 'All'], ...Object.entries(ROLE_LABEL), ['outside', 'Outside']]} /> : null}
+            <FilterSelect label="Status" value={filters.status} onChange={pick('status')} width="11rem" options={[['', 'All'], ...Object.entries(STATUS).map(([key, status]) => [key, status.label])]} />
+            {accountReach ? <FilterSelect label="Authenticator" value={filters.auth} onChange={pick('auth')} options={[['', 'All'], ['none', 'No authenticator'], ['on', 'Has authenticator']]} /> : null}
+            {hasFilters ? <button type="button" className="ws-link" onClick={clearFilters}>Clear filters</button> : null}
           </div>
-        )}
+
+          {data && hasFilters ? <p role="status" className="ui-caption">{rows.length.toLocaleString('en-IN')} of {data.people.length.toLocaleString('en-IN')} members match</p> : null}
+
+          {/* An action's result shows where it was taken: inside the panel while one is open, here otherwise. */}
+          {!openId && notice ? <p role="status" className="text-sm">{notice}</p> : null}
+          {!openId && error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
+
+          {loadError ? <LoadError onRetry={() => { setLoadError(''); load(); }}>{loadError}</LoadError> : null}
+          {data === null && !loadError ? (
+            <Loading shape="rows" rows={3} label="Loading members…" />
+          ) : !data ? null : rows.length === 0 ? (
+            <Empty icon={EMPTY_ICON} compact>
+              {data.people.length ? 'Nobody matches these filters.' : accountReach ? 'Nobody is in the account yet.' : 'Nobody is in this company yet.'}
+            </Empty>
+          ) : (
+            <div>
+              {phoneLayout ? (
+                <ul className="ws-member-list" role="list" aria-label={directoryLabel}>
+                  {directoryRows.map(({ person, roles, status }) => (
+                    <MemberPhoneRow key={person.userId} person={person} roles={roles} status={status}
+                      accountReach={accountReach} companyId={directoryCompanyId} selected={openId === person.userId} onOpen={openMember} />
+                  ))}
+                </ul>
+              ) : (
+                <div className="ws-table-wrap">
+                  <table className="ws-table ws-members ws-people-table">
+                    <caption className="sr-only">{directoryLabel}</caption>
+                    <thead>
+                      <tr>
+                        <th>Person</th>
+                        <th>Access</th>
+                        <th>Roles</th>
+                        {accountReach ? <th>Sign-in</th> : null}
+                        <th>Status</th>
+                        <th><span className="sr-only">Open</span></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {directoryRows.map(({ person: m, roles, status: st }) => (
+                        <tr key={m.userId} data-selected={openId === m.userId || undefined} onClick={() => openMember(m)} style={{ cursor: 'pointer' }}>
+                          <td>
+                            <span className="flex items-center gap-3" style={{ minWidth: 0 }}>
+                              <Avatar name={m.name || m.email} size="lg" ink={m.accountRole === 'OWNER'} />
+                              <button type="button" className="ws-member-name" onClick={(e) => { e.stopPropagation(); openMember(m); }}>
+                                <span className="ws-cell-main">{m.name || m.email}</span>
+                                {m.code ? <span className="ws-cell-sub ui-mono">{m.code}</span> : m.name ? <span className="ws-cell-sub">{m.email}</span> : null}
+                              </button>
+                            </span>
+                          </td>
+                          <td>
+                            {m.home === 'outside' ? <StatusPill tone="neutral">Outside</StatusPill> : (
+                              <span className="ws-cell-main">{accountReach ? ROLE_LABEL[m.accountRole] || '—' : m.companies.some((c) => c.isAdmin) ? 'Company admin' : '—'}</span>
+                            )}
+                            {accountReach ? <span className="ws-cell-sub">
+                              {!m.companies.length ? 'In no company' : companyCount && m.companies.length >= companyCount ? (companyCount === 1 ? 'The company' : `All ${companyCount} companies`) : `${m.companies.length} of ${companyCount || m.companies.length} companies`}
+                            </span> : null}
+                          </td>
+                          <td style={{ whiteSpace: 'normal' }}>
+                            {m.accountRole === 'OWNER' && !roles.length ? (
+                              <span className="ws-tag ws-tag--workspace">Full access</span>
+                            ) : roles.length ? (
+                              <span className="ws-tags">
+                                {roles.slice(0, 3).map((r) => (r.app ? <AppTag key={r.name} app={r.app}>{r.name}</AppTag> : <span key={r.name} className="ws-tag ws-tag--workspace">{r.name}</span>))}
+                                {roles.length > 3 ? <span className="ws-cell-sub">+{roles.length - 3} more</span> : null}
+                              </span>
+                            ) : (
+                              /* This person can sign in and needs a role to open an app. */
+                              <span className="ws-state" data-tone="warn">No role</span>
+                            )}
+                          </td>
+                          {/* Who signs in with an authenticator and when they last did: it was only inside each person's panel. */}
+                          {accountReach ? <td>
+                            {m.authenticator == null ? '—' : <>
+                              <span className="ws-cell-main">{m.authenticator ? 'Authenticator on' : 'No authenticator'}</span>
+                              <span className="ws-cell-sub">{lastSignedInLine(m.lastSignInAt)}</span>
+                            </>}
+                          </td> : null}
+                          <td>{st ? <StatusPill tone={st.tone}>{st.label}</StatusPill> : '—'}</td>
+                          <td className="num"><ArrowUpRight size={16} aria-hidden="true" className="ws-chev" /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {rows.length > 25 ? (
+                <Pagination total={rows.length} page={safePage} perPage={perPage} pageCount={pageCount}
+                  onPage={setPage} onPerPage={setPerPage} noun="members" pageSizes={[25, 50, 100]} />
+              ) : null}
+            </div>
+          )}
+        </div>
       </div>
 
       {adding ? (

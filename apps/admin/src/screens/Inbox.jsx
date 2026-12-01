@@ -29,7 +29,7 @@ function InboxApp({ app }) {
     : <AppTag app={app}>{label(app)}</AppTag>;
 }
 
-function InboxTable({ rows, view, title, onOpen }) {
+function InboxTable({ rows, view, title, onOpen, selected, onSelect }) {
   const updates = view === 'updates';
   const tasks = view === 'task';
   return (
@@ -57,10 +57,10 @@ function InboxTable({ rows, view, title, onOpen }) {
             const detail = updates ? row.body : tasks ? null : row.detail;
             const when = updates ? ago(row.at) : tasks ? row.detail?.replace(/^Due /, '') : ago(row.since);
             return (
-              <tr key={updates ? row.id : row.key} role="row">
+              <tr key={updates ? row.id : row.key} role="row" data-selected={selected === row || undefined}>
                 <td className="ws-inbox-item" role="cell">
                   <div className="ws-inbox-item-title">
-                    <strong>{row.title}</strong>
+                    <button type="button" className="ws-name-link" aria-pressed={selected === row} onClick={() => onSelect(row)}>{row.title}</button>
                     {updates && !row.read ? <span className="ws-state" data-tone="info">Unread</span> : null}
                   </div>
                   {detail ? <p className="ws-card-blurb">{detail}</p> : null}
@@ -100,6 +100,7 @@ export default function Inbox({ openApp, openScreen }) {
   const [attempt, setAttempt] = useState(0);
   const [tab, setTab] = useState('decide');
   const [app, setApp] = useState('');
+  const [selection, setSelection] = useState(null);
   const [now, setNow] = useState(0);
 
   useEffect(() => {
@@ -123,6 +124,7 @@ export default function Inbox({ openApp, openScreen }) {
   }
 
   function changeView(next) {
+    setSelection(null);
     setTab(next);
     setApp('');
   }
@@ -144,6 +146,7 @@ export default function Inbox({ openApp, openScreen }) {
   const apps = [...byApp].sort((a, b) => b[1] - a[1]);
   const appOptions = app && !byApp.has(app) ? [...byApp.keys(), app] : [...byApp.keys()];
   const rows = all.filter((row) => !app || row.app === app);
+  const selected = rows.find(row => (row.key ?? row.id) === selection) || rows[0];
   const missing = inbox.unanswered.map((source) => (source === 'updates' ? 'your updates' : label(source)));
   const overdue = inbox.rows.filter((row) => row.overdue).length;
   const oldest = decisions.reduce((first, row) => (!first || row.since < first ? row.since : first), null);
@@ -162,7 +165,7 @@ export default function Inbox({ openApp, openScreen }) {
 
   return (
     <div className="ws ws-admin-inbox">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead crumbs={['Home', 'Inbox']} icon={PAGE_ICON} title="Inbox" counts={counts} />
 
         <div className="ws-inbox-toolbar">
@@ -192,10 +195,10 @@ export default function Inbox({ openApp, openScreen }) {
         {loading && !data ? <Loading shape="rows" label="Loading the inbox…" /> : null}
 
         {data ? (
-          <div className={`ws-activity-layout${showSummary ? '' : ' ws-inbox-list-only'}`}>
+          <div className={`ws-activity-layout${showSummary || selected ? '' : ' ws-inbox-list-only'}`}>
             <div className="ws-activity-main" aria-busy={loading}>
               {rows.length ? (
-                <InboxTable rows={rows} view={tab} title={current.label} onOpen={open} />
+                <InboxTable selected={selected} onSelect={row => setSelection(row.key ?? row.id)} rows={rows} view={tab} title={current.label} onOpen={open} />
               ) : (
                 <div className="ws-inbox-empty">
                   {app ? (
@@ -210,8 +213,15 @@ export default function Inbox({ openApp, openScreen }) {
               )}
             </div>
 
-            {showSummary ? (
+            {showSummary || selected ? (
               <aside className="ws-activity-side" aria-label="Inbox summary">
+                {selected && <section className="ws-activity-box ws-inbox-detail" aria-label="Selected item">
+                  <InboxApp app={selected.app} />
+                  <h2 className="ws-h2">{selected.title}</h2>
+                  {selected.body || selected.detail ? <p>{selected.body || selected.detail}</p> : null}
+                  {selected.who && <p className="ws-cell-sub">{selected.who}</p>}
+                  {selected.open && <button type="button" className="ws-btn ws-btn--primary" onClick={() => open(selected.open)}>Open in {label(selected.open.app)}</button>}
+                </section>}
                 {oldest ? (
                   <section className="ws-activity-box">
                     <h2 className="ws-activity-box-title">Decisions by age</h2>

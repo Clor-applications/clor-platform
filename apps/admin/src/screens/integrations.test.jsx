@@ -17,6 +17,17 @@ beforeEach(() => http.apiFetch.mockReset());
 
 /* Workspace plan P2: what connects the company to the outside, whether it works, where it is managed. */
 describe('Workspace Integrations', () => {
+  it('searches both configured and available integrations', async () => {
+    http.apiFetch.mockResolvedValue({ integrations: ROWS });
+    render(<Integrations />);
+    const search = await screen.findByRole('searchbox', { name: 'Search integrations' });
+    fireEvent.change(search, { target: { value: 'directory' } });
+    expect(screen.getByRole('heading', { name: 'Directory sync' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'API keys' })).toBeNull();
+    fireEvent.change(search, { target: { value: '' } });
+    expect(screen.getByRole('heading', { name: 'API keys' })).toBeVisible();
+  });
+
   it('shows which connections need attention and opens the owning screen', async () => {
     http.apiFetch.mockResolvedValue({ integrations: ROWS });
     const openApp = vi.fn();

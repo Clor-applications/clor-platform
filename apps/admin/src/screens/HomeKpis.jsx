@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowRight } from 'lucide-react';
 import { rupees, securityOf } from './overviewFigures';
 import { seatHolders } from './usageModel';
+import CoverageRing from './CoverageRing';
 import { ICON } from './wsKit';
 
 function Metric({ title, icon: Icon, tone, value, total, detail, children, action, open }) {
@@ -46,11 +47,7 @@ export default function HomeKpis({ directory, bills, pending, seesPlan, go }) {
         </span>
       </Metric>
       <Metric title="Two-step sign-in" icon={ICON.secure} tone="green" value={coverage.withTotp} total={coverage.active} detail={coverage.active === 0 ? 'No active members yet' : coverage.privilegedNo2fa ? `${coverage.privilegedNo2fa} privileged ${coverage.privilegedNo2fa === 1 ? 'member needs' : 'members need'} an authenticator` : 'All administrators have an authenticator'} action="Sign-in rules" open={go('security')}>
-        {coverage.active > 0 && <svg className="wsh-coverage" role="img" viewBox="0 0 50 50" aria-label={`${coverage.pct}% of active members have an authenticator`}>
-          <circle cx="25" cy="25" r="21" fill="none" stroke="rgb(var(--border))" strokeWidth="5" />
-          <circle cx="25" cy="25" r="21" fill="none" stroke="rgb(var(--pos))" strokeWidth="5" pathLength="100" strokeDasharray={`${coverage.pct} 100`} transform="rotate(-90 25 25)" />
-          <text x="25" y="25" dy=".35em" textAnchor="middle">{coverage.pct}%</text>
-        </svg>}
+        {coverage.active > 0 && <CoverageRing percent={coverage.pct} />}
       </Metric>
     </>}
     {seesPlan && bills && <Metric title="Invoice balance" icon={ICON.plan} tone="plum" value={rupees(bills.due)} detail={bills.unpaid ? `${bills.unpaid} unpaid · ${bills.overdue} overdue` : 'No outstanding CLOR invoices'} action="Invoices" open={go('invoices') || go('billing')} />}

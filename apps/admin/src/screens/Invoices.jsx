@@ -67,7 +67,7 @@ export default function Invoices({ params }) {
 
   return (
     <div className="ws ws-billing-invoices">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Billing', 'Invoices']} scope="account"
           title="Invoices"

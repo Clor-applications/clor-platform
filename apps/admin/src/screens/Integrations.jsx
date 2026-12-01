@@ -120,6 +120,7 @@ function IntegrationTable({ title, rows, configured = false, openApp, openScreen
 }
 
 export default function Integrations({ openApp, openScreen }) {
+  const [query, setQuery] = useState('');
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const companyId = orgId();
@@ -152,9 +153,14 @@ export default function Integrations({ openApp, openScreen }) {
     .filter((option) => !configured.has(option.key) && (!option.time || timeApp))
     .map((option) => ({ ...option, manage: { app: option.time ? timeApp : option.app, screen: option.screen } }));
 
+  const needle = query.trim().toLocaleLowerCase();
+  const matches = row => [row.label, row.about].some(text => text?.toLocaleLowerCase().includes(needle));
+  const listed = rows.filter(matches);
+  const options = available.filter(matches);
+
   return (
     <div className="ws ws-integrations-page">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Apps', 'Integrations']}
           icon={PAGE_ICON}
@@ -168,16 +174,20 @@ export default function Integrations({ openApp, openScreen }) {
 
         {current?.rows ? (
           <>
+            <label className="ws-search ws-integration-search">
+              <span className="sr-only">Search integrations</span>
+              <input className="ui-input" type="search" value={query} placeholder="Search integrations" onChange={event => setQuery(event.target.value)} />
+            </label>
             <section className="ws-integration-section" aria-labelledby="configured-integrations">
               <h2 id="configured-integrations">Configured integrations</h2>
-              {rows.length ? (
-                <IntegrationTable title="Configured integrations" rows={rows} configured openApp={openApp} openScreen={openScreen} />
-              ) : <p className="ws-integration-empty">No integrations are set up for this company yet.</p>}
+              {listed.length ? (
+                <IntegrationTable title="Configured integrations" rows={listed} configured openApp={openApp} openScreen={openScreen} />
+              ) : <p className="ws-integration-empty">{needle ? 'No configured integrations match your search.' : 'No integrations are set up for this company yet.'}</p>}
             </section>
-            {available.length ? (
+            {options.length ? (
               <section className="ws-integration-section" aria-labelledby="available-integrations">
                 <h2 id="available-integrations">Available to set up</h2>
-                <IntegrationTable title="Available to set up" rows={available} openApp={openApp} openScreen={openScreen} />
+                <IntegrationTable title="Available to set up" rows={options} openApp={openApp} openScreen={openScreen} />
               </section>
             ) : null}
           </>

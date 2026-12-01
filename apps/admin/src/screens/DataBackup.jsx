@@ -111,7 +111,7 @@ export default function DataBackup({ currentCompany }) {
 
   return (
     <div className="ws ws-data-closing-page">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Settings', 'Data & closing']}
           title="Data & closing"

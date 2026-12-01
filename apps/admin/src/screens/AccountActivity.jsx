@@ -198,7 +198,7 @@ export default function AccountActivity() {
 
   return (
     <div className="ws ws-audit-page">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Security', 'Audit log']}
           scope="account"
@@ -211,96 +211,98 @@ export default function AccountActivity() {
           }
         />
 
-        <div className="ws-filters ws-audit-filters" role="search" aria-label="Audit log filters">
-          <label className="ws-search">
-            <Search size={16} aria-hidden="true" />
-            <span className="sr-only">Search loaded events</span>
-            <input type="search" className="ui-input" placeholder="Search loaded events" value={q} onChange={(e) => setQ(e.target.value)} />
-          </label>
-          {/* Menus, not native selects (owner, 19 Nov 2026). */}
-          <FilterSelect label="Person" value={filters.actor} onChange={pick('actor')} options={[['', 'Anyone'], ...people.map((p) => [p.id, p.name])]} />
-          <FilterSelect label="Action" ariaLabel="What happened" value={filters.action} onChange={pick('action')} width="16rem" options={[['', 'All'], ...Object.entries(ACTION_WORDS)]} />
-          <FilterSelect label="Result" value={filters.result} onChange={pick('result')} width="12rem" options={[['', 'Done or refused'], ['OK', 'Done'], ['DENIED', 'Refused']]} />
-          <DateFilter span={span} from={filters.from} to={filters.to} onSpan={chooseSpan} onFrom={set('from')} onTo={set('to')} />
-          {filtered && shown?.length ? <button type="button" className="ws-link" onClick={clearFilters}>Clear filters</button> : null}
-        </div>
-
-        {error && !refreshing ? <LoadError onRetry={showOlder}>{error}</LoadError> : null}
-        {loadError ? <LoadError onRetry={retry}>{loadError}{shown?.length ? ' Showing the previous results.' : ''}</LoadError> : null}
-        {refreshing && shown?.length ? <p className="ws-head-meta" role="status">Updating audit log…</p> : null}
-
-        {shown === null ? (
-          loadError ? null : <Loading shape="rows" label="Loading the audit log…" />
-        ) : shown.length === 0 ? (
-          loadError ? null : refreshing ? <Loading shape="rows" label="Loading the audit log…" /> : (
-            <Empty icon={EMPTY_ICON} compact action={filtered ? { label: 'Clear filters', onClick: clearFilters } : null}>Nothing here{filtered ? ' for these filters' : ' yet'}.</Empty>
-          )
-        ) : (
-          <div className="ws-table-wrap">
-            <table className="ws-table ws-sec-table ws-audit-table ws-audit-account-table" aria-label="Audit log, newest first">
-              <thead>
-                <tr>
-                  <th scope="col" className="ws-audit-wide">When</th>
-                  <th scope="col" className="ws-audit-wide">Who</th>
-                  <th scope="col">Event</th>
-                  <th scope="col" className="ws-audit-wide">Detail</th>
-                  <th scope="col" className="ws-audit-wide">Scope</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((e) => (
-                  <React.Fragment key={e.id}>
-                    <tr data-selected={open === e.id || undefined}>
-                      <td className="ws-sec-when ws-audit-wide">
-                        <time dateTime={e.at} title={when(e.at)}>{shortWhen(e.at)}</time>
-                      </td>
-                      <td className="ws-audit-wide">
-                        <span className="ws-sec-who">
-                          <Avatar name={e.actor?.name || 'Someone'} />
-                          <strong>{e.actor?.name || 'Someone'}</strong>
-                        </span>
-                      </td>
-                      <td>
-                        <span className="ws-sec-action">
-                          <button type="button" className="ws-audit-event" aria-expanded={open === e.id} aria-controls={open === e.id ? `ws-event-${e.id}` : undefined} onClick={() => setOpen(open === e.id ? '' : e.id)}>
-                            <span>{actionText(e.action)}</span><ChevronDown size={16} aria-hidden="true" />
-                          </button>
-                          {e.result === 'DENIED' ? <StatusPill tone="danger">Refused</StatusPill> : null}
-                        </span>
-                        <div className="ws-audit-compact">
-                          <p>By {e.actor?.name || 'Someone'} · <time dateTime={e.at} title={when(e.at)}>{shortWhen(e.at)}</time></p>
-                          <p>{scopeOf(e)}</p>
-                          {detailOf(e) !== '—' ? <p>{detailOf(e)}</p> : null}
-                        </div>
-                      </td>
-                      <td className="ws-sec-wrap ws-audit-wide">{detailOf(e)}</td>
-                      <td className="ws-audit-wide">{scopeOf(e)}</td>
-                    </tr>
-                    {open === e.id ? (
-                      <tr className="ws-sec-detail" id={`ws-event-${e.id}`}>
-                        <td colSpan={5}>
-                          <dl>
-                            <dt>When</dt>
-                            <dd>{when(e.at)}</dd>
-                            {e.message ? (<><dt>What</dt><dd>{e.message}</dd></>) : null}
-                            {metaRows(e.metadata).map(([label, v]) => (<React.Fragment key={`${label}:${v}`}><dt>{label}</dt><dd>{v}</dd></React.Fragment>))}
-                            {e.requestId ? (<><dt>Request reference</dt><dd className="ui-mono">{e.requestId}</dd></>) : null}
-                          </dl>
-                        </td>
-                      </tr>
-                    ) : null}
-                  </React.Fragment>
-                ))}
-              </tbody>
-            </table>
+        <div className="ws-board-card">
+          <div className="ws-filters ws-audit-filters" role="search" aria-label="Audit log filters">
+            <label className="ws-search">
+              <Search size={16} aria-hidden="true" />
+              <span className="sr-only">Search loaded events</span>
+              <input type="search" className="ui-input" placeholder="Search loaded events" value={q} onChange={(e) => setQ(e.target.value)} />
+            </label>
+            {/* Menus, not native selects (owner, 19 Nov 2026). */}
+            <FilterSelect label="Person" value={filters.actor} onChange={pick('actor')} options={[['', 'Anyone'], ...people.map((p) => [p.id, p.name])]} />
+            <FilterSelect label="Action" ariaLabel="What happened" value={filters.action} onChange={pick('action')} width="16rem" options={[['', 'All'], ...Object.entries(ACTION_WORDS)]} />
+            <FilterSelect label="Result" value={filters.result} onChange={pick('result')} width="12rem" options={[['', 'Done or refused'], ['OK', 'Done'], ['DENIED', 'Refused']]} />
+            <DateFilter span={span} from={filters.from} to={filters.to} onSpan={chooseSpan} onFrom={set('from')} onTo={set('to')} />
+            {filtered && shown?.length ? <button type="button" className="ws-link" onClick={clearFilters}>Clear filters</button> : null}
           </div>
-        )}
-        {next && !loadError && !error ? (
-          <Button plain className="ws-btn ws-btn--quiet ws-audit-older" loading={older} disabled={refreshing} onClick={showOlder}>
-            Show older
-          </Button>
-        ) : null}
-        <p className="ws-foot-note">What CLOR support asks to see, and every look it is let in for, is recorded under Activity with who approved it.</p>
+
+          {error && !refreshing ? <LoadError onRetry={showOlder}>{error}</LoadError> : null}
+          {loadError ? <LoadError onRetry={retry}>{loadError}{shown?.length ? ' Showing the previous results.' : ''}</LoadError> : null}
+          {refreshing && shown?.length ? <p className="ws-head-meta" role="status">Updating audit log…</p> : null}
+
+          {shown === null ? (
+            loadError ? null : <Loading shape="rows" label="Loading the audit log…" />
+          ) : shown.length === 0 ? (
+            loadError ? null : refreshing ? <Loading shape="rows" label="Loading the audit log…" /> : (
+              <Empty icon={EMPTY_ICON} compact action={filtered ? { label: 'Clear filters', onClick: clearFilters } : null}>Nothing here{filtered ? ' for these filters' : ' yet'}.</Empty>
+            )
+          ) : (
+            <div className="ws-table-wrap">
+              <table className="ws-table ws-sec-table ws-audit-table ws-audit-account-table" aria-label="Audit log, newest first">
+                <thead>
+                  <tr>
+                    <th scope="col" className="ws-audit-wide">When</th>
+                    <th scope="col" className="ws-audit-wide">Who</th>
+                    <th scope="col">Event</th>
+                    <th scope="col" className="ws-audit-wide">Detail</th>
+                    <th scope="col" className="ws-audit-wide">Scope</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((e) => (
+                    <React.Fragment key={e.id}>
+                      <tr data-selected={open === e.id || undefined}>
+                        <td className="ws-sec-when ws-audit-wide">
+                          <time dateTime={e.at} title={when(e.at)}>{shortWhen(e.at)}</time>
+                        </td>
+                        <td className="ws-audit-wide">
+                          <span className="ws-sec-who">
+                            <Avatar name={e.actor?.name || 'Someone'} />
+                            <strong>{e.actor?.name || 'Someone'}</strong>
+                          </span>
+                        </td>
+                        <td>
+                          <span className="ws-sec-action">
+                            <button type="button" className="ws-audit-event" aria-expanded={open === e.id} aria-controls={open === e.id ? `ws-event-${e.id}` : undefined} onClick={() => setOpen(open === e.id ? '' : e.id)}>
+                              <span>{actionText(e.action)}</span><ChevronDown size={16} aria-hidden="true" />
+                            </button>
+                            {e.result === 'DENIED' ? <StatusPill tone="danger">Refused</StatusPill> : null}
+                          </span>
+                          <div className="ws-audit-compact">
+                            <p>By {e.actor?.name || 'Someone'} · <time dateTime={e.at} title={when(e.at)}>{shortWhen(e.at)}</time></p>
+                            <p>{scopeOf(e)}</p>
+                            {detailOf(e) !== '—' ? <p>{detailOf(e)}</p> : null}
+                          </div>
+                        </td>
+                        <td className="ws-sec-wrap ws-audit-wide">{detailOf(e)}</td>
+                        <td className="ws-audit-wide">{scopeOf(e)}</td>
+                      </tr>
+                      {open === e.id ? (
+                        <tr className="ws-sec-detail" id={`ws-event-${e.id}`}>
+                          <td colSpan={5}>
+                            <dl>
+                              <dt>When</dt>
+                              <dd>{when(e.at)}</dd>
+                              {e.message ? (<><dt>What</dt><dd>{e.message}</dd></>) : null}
+                              {metaRows(e.metadata).map(([label, v]) => (<React.Fragment key={`${label}:${v}`}><dt>{label}</dt><dd>{v}</dd></React.Fragment>))}
+                              {e.requestId ? (<><dt>Request reference</dt><dd className="ui-mono">{e.requestId}</dd></>) : null}
+                            </dl>
+                          </td>
+                        </tr>
+                      ) : null}
+                    </React.Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {next && !loadError && !error ? (
+            <Button plain className="ws-btn ws-btn--quiet ws-audit-older" loading={older} disabled={refreshing} onClick={showOlder}>
+              Show older
+            </Button>
+          ) : null}
+          <p className="ws-foot-note">What CLOR support asks to see, and every look it is let in for, is recorded under Activity with who approved it.</p>
+        </div>
       </div>
     </div>
   );

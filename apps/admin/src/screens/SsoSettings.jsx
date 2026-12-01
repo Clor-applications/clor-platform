@@ -220,7 +220,7 @@ export default function SsoSettings() {
 
   return (
     <div className="ws ws-sso-page">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Security', 'Single sign-on']}
           title="Single sign-on"
@@ -316,6 +316,16 @@ export default function SsoSettings() {
                 </div>
               ) : null}
             </Section>
+            <Section title="Set-up steps" id="ws-sso-checklist">
+              <ol className="ws-provider-steps">
+                {[
+                  ['Add a provider', data.providers.length > 0],
+                  ['Verify a sign-in domain', data.providers.some(p => p.domainVerification?.domains?.some(d => d.verified))],
+                  ['Enable single sign-on', data.providers.some(p => p.status === 'ACTIVE')],
+                ].map(([step, done]) => <li key={step}><span>{step}</span><span className="ws-state" data-tone={done ? 'ok' : 'off'}>{done ? 'Done' : 'Pending'}</span></li>)}
+              </ol>
+            </Section>
+
 
             <Section
               title="Directory sync (SCIM 2.0)"

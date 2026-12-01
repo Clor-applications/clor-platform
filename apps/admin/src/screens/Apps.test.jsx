@@ -30,16 +30,16 @@ it('waits for access and offers Retry instead of guessing which apps are open', 
   api.getAccountMe.mockResolvedValueOnce({ role: 'OWNER' }).mockResolvedValueOnce({ role: 'OWNER', apps: ['accounting'] });
   const openApp = vi.fn();
   render(<Apps catalog={catalog} tenant={tenant} openApp={openApp} />);
-  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('list', { name: 'Available CLOR apps' })).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
-  const table = await screen.findByRole('table', { name: 'Available CLOR apps' });
+  const table = await screen.findByRole('list', { name: 'Available CLOR apps' });
   expect(within(table).getByText('Access not assigned')).toBeVisible();
   expect(within(table).getByText('Not switched on')).toBeVisible();
   expect(within(table).getByText('Not in plan')).toBeVisible();
   expect(within(table).queryByRole('button', { name: /Open People/ })).toBeNull();
   fireEvent.click(within(table).getByRole('button', { name: 'Open Books at books.clor.in' }));
   expect(openApp).toHaveBeenCalledWith('accounting');
-  expect(await screen.findByRole('columnheader', { name: 'Account seats' })).toBeVisible();
+  expect((await screen.findAllByText('Account seats')).length).toBeGreaterThan(0);
   expect(within(screen.getByRole('region', { name: 'Coming soon' })).getByText('Projects')).toBeVisible();
 });
 
@@ -50,11 +50,11 @@ it('clears the previous company’s app actions and seat figures while reading t
   const openApp = vi.fn();
   const { rerender } = render(<Apps catalog={catalog} tenant={tenant} openApp={openApp} />);
   expect(await screen.findByRole('button', { name: /Open Books/ })).toBeVisible();
-  expect(await screen.findByRole('columnheader', { name: 'Account seats' })).toBeVisible();
+  expect((await screen.findAllByText('Account seats')).length).toBeGreaterThan(0);
   rerender(<Apps catalog={catalog} tenant={{ ...tenant, id: 'b' }} openApp={openApp} />);
-  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByRole('list', { name: 'Available CLOR apps' })).toBeNull();
   finish({ role: 'MEMBER', apps: ['people'] });
   expect(await screen.findByRole('button', { name: /Open People/ })).toBeVisible();
   expect(screen.queryByRole('button', { name: /Open Books/ })).toBeNull();
-  expect(screen.queryByRole('columnheader', { name: 'Account seats' })).toBeNull();
+  expect(screen.queryByText('Account seats')).toBeNull();
 });

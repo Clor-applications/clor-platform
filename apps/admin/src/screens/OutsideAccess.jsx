@@ -143,7 +143,7 @@ export default function OutsideAccess() {
 
   return (
     <div className="ws">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Users & access', 'Accountants']}
           title="Accountants"
@@ -174,60 +174,28 @@ export default function OutsideAccess() {
         ) : !data ? (
           <Loading shape="rows" rows={3} label="Loading outside access…" />
         ) : rows.length ? (
-          <div className="ws-table-wrap">
-            <table className="ws-table">
-              <caption className="sr-only">People from other accounts with access to this company</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Firm</th>
-                  <th scope="col">Can use</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Approved by</th>
-                  <th scope="col" className="num">Ends</th>
-                  <th scope="col"><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => {
-                  const [word, tone] = STATUS[r.effective] || ['—', 'ui-pill-neutral'];
-                  const name = r.person.name || r.person.email;
-                  const sub = [r.person.email !== name ? r.person.email : null, r.from?.name ? `from ${r.from.name}` : null].filter(Boolean).join(' · ');
-                  return (
-                    <tr key={r.id}>
-                      <td>
-                        <span className="inline-flex items-center gap-3">
-                          <Avatar name={r.from?.name || name} />
-                          <span className="grid" style={{ minWidth: 0 }}>
-                            <span className="ws-cell-main">{name}</span>
-                            {sub ? <span className="ws-cell-sub">{sub}</span> : null}
-                          </span>
-                        </span>
-                      </td>
-                      <td style={{ whiteSpace: 'normal' }}>{appsText(r.apps)}</td>
-                      <td>
-                        <StatusPill tone={PILL[tone] || 'neutral'}>{word}</StatusPill>
-                        {r.endedAt && r.status !== 'ACTIVE' ? <div className="ws-item-sub" style={{ whiteSpace: 'normal' }}>{`${r.endedBy || 'Someone'}, ${dateOf(r.endedAt)}${r.reason ? ` — ${r.reason}` : ''}`}</div> : null}
-                      </td>
-                      <td>
-                        <span className="block">{r.grantedBy || 'Carried over'}</span>
-                        <span className="ws-cell-sub">{dateOf(r.grantedAt)}</span>
-                      </td>
-                      <td className="num">{r.expiresAt ? dateOf(r.expiresAt) : 'No end'}</td>
-                      <td className="num">
-                        <div className="inline-flex justify-end gap-4">
-                          {actionsFor(r).map((a) => (
-                            <button key={a} type="button" className={`ws-row-link${a === 'end' ? ' ws-row-link--danger' : ''}`} aria-label={`${ACTION_LABEL[a]} access for ${name}`} onClick={() => act(r, a)}>
-                              {ACTION_LABEL[a]}
-                            </button>
-                          ))}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <ul className="ws-grant-cards" aria-label="Outside access grants">
+            {rows.map(r => {
+              const [word, tone] = STATUS[r.effective] || ['—', 'ui-pill-neutral'];
+              const name = r.person.name || r.person.email;
+              return <li className="ws-grant-card" key={r.id}>
+                <header>
+                  <Avatar name={r.from?.name || name} />
+                  <div><h3>{name}</h3><p className="ws-cell-sub">{[r.person.email !== name && r.person.email, r.from?.name && 'from ' + r.from.name].filter(Boolean).join(' · ')}</p></div>
+                  <StatusPill tone={PILL[tone] || 'neutral'}>{word}</StatusPill>
+                </header>
+                <dl>
+                  <div><dt>Can use</dt><dd>{appsText(r.apps)}</dd></div>
+                  <div><dt>Approved by</dt><dd><span>{r.grantedBy || 'Carried over'}</span> · {dateOf(r.grantedAt)}</dd></div>
+                  <div><dt>Ends</dt><dd>{r.expiresAt ? dateOf(r.expiresAt) : 'No end'}</dd></div>
+                </dl>
+                {r.endedAt && r.status !== 'ACTIVE' && <p className="ws-cell-sub">{r.endedBy || 'Someone'}, {dateOf(r.endedAt)}{r.reason ? ' — ' + r.reason : ''}</p>}
+                <div className="ws-grant-actions">{actionsFor(r).map(a => (
+                  <button key={a} type="button" className={`ws-row-link${a === 'end' ? ' ws-row-link--danger' : ''}`} aria-label={`${ACTION_LABEL[a]} access for ${name}`} onClick={() => act(r, a)}>{ACTION_LABEL[a]}</button>
+                ))}</div>
+              </li>;
+            })}
+          </ul>
         ) : (
           <Empty compact action={{ label: 'Add accountant', onClick: () => requestOpenScreen('members', { add: 'people' }) }}>No accountant or auditor has access yet.</Empty>
         )}

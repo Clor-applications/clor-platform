@@ -225,7 +225,7 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
 
   return (
     <div className="ws ws-branches">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Companies', 'Branches']}
           icon={PAGE_ICON}
@@ -247,149 +247,150 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
           }
         />
 
-        {all.length ? (
-          <div className="ws-br-tools" role="search" aria-label="Find a branch">
-            <label className="ws-search">
-              <span className="sr-only">Search branches</span>
-              <Search size={16} aria-hidden="true" />
-              <input type="search" className="ui-input" value={view.q} onChange={(event) => setView((v) => ({ ...v, q: event.target.value }))} placeholder="Search by name, code, city or GSTIN" />
-            </label>
-            {statesHere.length > 1 ? (
-              <div className="ws-br-region">
-                <label htmlFor="branch-state">State</label>
-                <select id="branch-state" className="ui-select" value={stateFilter} onChange={(event) => setStateFilter(event.target.value)}>
-                  <option value="">All states</option>
-                  {statesHere.map((st) => <option key={st}>{st}</option>)}
+        <div className="ws-board-card">
+          {all.length ? (
+            <div className="ws-br-tools" role="search" aria-label="Find a branch">
+              <label className="ws-search">
+                <span className="sr-only">Search branches</span>
+                <Search size={16} aria-hidden="true" />
+                <input type="search" className="ui-input" value={view.q} onChange={(event) => setView((v) => ({ ...v, q: event.target.value }))} placeholder="Search by name, code, city or GSTIN" />
+              </label>
+              {statesHere.length > 1 ? (
+                <div className="ws-br-region">
+                  <label htmlFor="branch-state">State</label>
+                  <select id="branch-state" className="ui-select" value={stateFilter} onChange={(event) => setStateFilter(event.target.value)}>
+                    <option value="">All states</option>
+                    {statesHere.map((st) => <option key={st}>{st}</option>)}
+                  </select>
+                </div>
+              ) : null}
+              <div className="ws-br-sort">
+                <label htmlFor="branch-sort">Sort by</label>
+                <select id="branch-sort" className="ui-select" value={`${view.sort}:${view.dir}`} onChange={(event) => {
+                  const [sort, dir] = event.target.value.split(':');
+                  setView((v) => ({ ...v, sort, dir: Number(dir) }));
+                }}>
+                  <option value="branchCode:1">Code A–Z</option>
+                  <option value="branchCode:-1">Code Z–A</option>
+                  <option value="branchName:1">Name A–Z</option>
+                  <option value="branchName:-1">Name Z–A</option>
+                  <option value="state:1">State A–Z</option>
+                  <option value="state:-1">State Z–A</option>
                 </select>
               </div>
-            ) : null}
-            <div className="ws-br-sort">
-              <label htmlFor="branch-sort">Sort by</label>
-              <select id="branch-sort" className="ui-select" value={`${view.sort}:${view.dir}`} onChange={(event) => {
-                const [sort, dir] = event.target.value.split(':');
-                setView((v) => ({ ...v, sort, dir: Number(dir) }));
-              }}>
-                <option value="branchCode:1">Code A–Z</option>
-                <option value="branchCode:-1">Code Z–A</option>
-                <option value="branchName:1">Name A–Z</option>
-                <option value="branchName:-1">Name Z–A</option>
-                <option value="state:1">State A–Z</option>
-                <option value="state:-1">State Z–A</option>
-              </select>
             </div>
-          </div>
-        ) : null}
+          ) : null}
 
-        {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
-        {headFill ? (
-          <p className="ws-notice">
-            The head office is missing details the company profile has.{' '}
-            <button type="button" className="ws-row-link" disabled={filling} aria-busy={filling || undefined} onClick={fillHeadOffice}>
-              {filling ? 'Filling in…' : 'Fill in from the company profile'}
-            </button>
-          </p>
-        ) : null}
+          {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
+          {headFill ? (
+            <p className="ws-notice">
+              The head office is missing details the company profile has.{' '}
+              <button type="button" className="ws-row-link" disabled={filling} aria-busy={filling || undefined} onClick={fillHeadOffice}>
+                {filling ? 'Filling in…' : 'Fill in from the company profile'}
+              </button>
+            </p>
+          ) : null}
 
-        {branches === null && loadError ? (
-          <LoadError onRetry={load}>{loadError}</LoadError>
-        ) : branches === null ? (
-          <Loading shape="rows" rows={3} label="Loading branches…" />
-        ) : rows.length === 0 ? (
-          <Empty icon={PAGE_ICON} compact action={filtered ? {
-            label: 'Clear filters',
-            onClick: () => {
-              setView((v) => ({ ...v, q: '' }));
-              setStateFilter('');
-            },
-          } : null} actionNode={all.length ? null : (
-            <PermissionButton permission="MASTERS::Company/Branch setup::CREATE" type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setDrawer({ mode: 'create' })}>Add branch</PermissionButton>
-          )}>
-            {all.length ? 'No branch matches these filters.' : 'Each office, shop or warehouse of this company will be listed here.'}
-          </Empty>
-        ) : (
-          <div className="ws-table-wrap">
-            <table className="ws-table ws-br-table" role="table">
-              <caption className="sr-only">Branches of this company</caption>
-              <thead role="rowgroup">
-                <tr role="row">
-                  {th('branchName', 'Branch')}
-                  {showType ? <th scope="col" role="columnheader" data-branch-column="type">Type</th> : null}
-                  {th('state', 'Location')}
-                  <th scope="col" role="columnheader" data-branch-column="gstin">GSTIN</th>
-                  <th scope="col" role="columnheader" data-branch-column="status">Status</th>
-                  <th scope="col" role="columnheader" data-branch-column="actions"><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody role="rowgroup">
-                {rows.map((b) => (
-                  <tr key={b.id} role="row">
-                    <td role="cell" data-branch-column="branchName">
-                      <button type="button" className="ws-name-link" onClick={() => setDrawer({ mode: 'view', id: String(b.id) })}>
-                        {b.branchName || b.branchCode}
-                      </button>
-                      <span className="ws-cell-sub ws-mono">{b.branchCode || '—'}</span>
-                    </td>
-                    {showType ? <td role="cell" data-branch-column="type"><span className="ws-br-field" aria-hidden="true">Type</span>{branchTypeLabel(b.branchType)}</td> : null}
-                    <td role="cell" data-branch-column="state">
-                      <span className="ws-br-field" aria-hidden="true">Location</span>
-                      {b.city || b.state || '—'}
-                      {b.city && b.state ? <span className="ws-cell-sub">{b.state}</span> : null}
-                    </td>
-                    <td role="cell" data-branch-column="gstin">
-                      <span className="ws-br-field" aria-hidden="true">GSTIN</span>
-                      {b.gstin ? <span className="ws-mono">{b.gstin}</span> : <span className="ws-cell-sub">{gstEnabled ? 'Not added' : '—'}</span>}
-                    </td>
-                    <td role="cell" data-branch-column="status">
-                      <span className="ws-br-field" aria-hidden="true">Status</span>
-                      {rowBusy === b.id ? (
-                        <span className="ws-cell-sub" role="status">Saving…</span>
-                      ) : b.isActive === false ? (
-                        <span className="ws-state" data-tone="off">Inactive</span>
-                      ) : !b.gstin && gstEnabled ? (
-                        <span className="ws-state" data-tone="warn">Needs GSTIN</span>
-                      ) : (
-                        <span className="ws-cell-sub">Active</span>
-                      )}
-                    </td>
-                    <td role="cell" className="ws-td-menu" data-branch-column="actions">
-                      <button
-                        type="button"
-                        className="ws-rowmenu"
-                        ref={menuFor === b.id ? menuAnchorRef : null}
-                        aria-label={`Actions for ${b.branchName || b.branchCode}`}
-                        /* The actions open in a popover panel (role="dialog"), not a role="menu" list. */
-                        aria-haspopup="dialog"
-                        disabled={Boolean(rowBusy)}
-                        aria-busy={rowBusy === b.id || undefined}
-                        aria-expanded={menuFor === b.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setMenuFor((prev) => (prev === b.id ? null : b.id));
-                        }}
-                      >
-                        <MoreHorizontal size={16} aria-hidden="true" />
-                      </button>
-                      {menuFor === b.id ? (
-                        <Popover anchorRef={menuAnchorRef} onClose={() => setMenuFor(null)} minWidth={176} maxWidth={240}>
-                          <button type="button" className="report-menu-item flex items-center gap-2" onClick={() => { setMenuFor(null); setDrawer({ mode: 'edit', id: String(b.id) }); }}>
-                            <Pencil size={14} aria-hidden="true" /> Edit
-                          </button>
-                          <button type="button" className="report-menu-item flex items-center gap-2" onClick={() => toggleStatus(b)}>
-                            <Power size={14} aria-hidden="true" /> Mark {b.isActive !== false ? 'inactive' : 'active'}
-                          </button>
-                          <PermissionButton permission="MASTERS::Company/Branch setup::DELETE" className="report-menu-item flex items-center gap-2" style={{ color: 'rgb(var(--neg))' }} onClick={() => remove(b)}>
-                            <Trash2 size={14} aria-hidden="true" /> Delete
-                          </PermissionButton>
-                        </Popover>
-                      ) : null}
-                    </td>
+          {branches === null && loadError ? (
+            <LoadError onRetry={load}>{loadError}</LoadError>
+          ) : branches === null ? (
+            <Loading shape="rows" rows={3} label="Loading branches…" />
+          ) : rows.length === 0 ? (
+            <Empty icon={PAGE_ICON} compact action={filtered ? {
+              label: 'Clear filters',
+              onClick: () => {
+                setView((v) => ({ ...v, q: '' }));
+                setStateFilter('');
+              },
+            } : null} actionNode={all.length ? null : (
+              <PermissionButton permission="MASTERS::Company/Branch setup::CREATE" type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setDrawer({ mode: 'create' })}>Add branch</PermissionButton>
+            )}>
+              {all.length ? 'No branch matches these filters.' : 'Each office, shop or warehouse of this company will be listed here.'}
+            </Empty>
+          ) : (
+            <div className="ws-table-wrap">
+              <table className="ws-table ws-br-table" role="table">
+                <caption className="sr-only">Branches of this company</caption>
+                <thead role="rowgroup">
+                  <tr role="row">
+                    {th('branchName', 'Branch')}
+                    {showType ? <th scope="col" role="columnheader" data-branch-column="type">Type</th> : null}
+                    {th('state', 'Location')}
+                    <th scope="col" role="columnheader" data-branch-column="gstin">GSTIN</th>
+                    <th scope="col" role="columnheader" data-branch-column="status">Status</th>
+                    <th scope="col" role="columnheader" data-branch-column="actions"><span className="sr-only">Actions</span></th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
+                </thead>
+                <tbody role="rowgroup">
+                  {rows.map((b) => (
+                    <tr key={b.id} role="row">
+                      <td role="cell" data-branch-column="branchName">
+                        <button type="button" className="ws-name-link" onClick={() => setDrawer({ mode: 'view', id: String(b.id) })}>
+                          {b.branchName || b.branchCode}
+                        </button>
+                        <span className="ws-cell-sub ws-mono">{b.branchCode || '—'}</span>
+                      </td>
+                      {showType ? <td role="cell" data-branch-column="type"><span className="ws-br-field" aria-hidden="true">Type</span>{branchTypeLabel(b.branchType)}</td> : null}
+                      <td role="cell" data-branch-column="state">
+                        <span className="ws-br-field" aria-hidden="true">Location</span>
+                        {b.city || b.state || '—'}
+                        {b.city && b.state ? <span className="ws-cell-sub">{b.state}</span> : null}
+                      </td>
+                      <td role="cell" data-branch-column="gstin">
+                        <span className="ws-br-field" aria-hidden="true">GSTIN</span>
+                        {b.gstin ? <span className="ws-mono">{b.gstin}</span> : <span className="ws-cell-sub">{gstEnabled ? 'Not added' : '—'}</span>}
+                      </td>
+                      <td role="cell" data-branch-column="status">
+                        <span className="ws-br-field" aria-hidden="true">Status</span>
+                        {rowBusy === b.id ? (
+                          <span className="ws-cell-sub" role="status">Saving…</span>
+                        ) : b.isActive === false ? (
+                          <span className="ws-state" data-tone="off">Inactive</span>
+                        ) : !b.gstin && gstEnabled ? (
+                          <span className="ws-state" data-tone="warn">Needs GSTIN</span>
+                        ) : (
+                          <span className="ws-cell-sub">Active</span>
+                        )}
+                      </td>
+                      <td role="cell" className="ws-td-menu" data-branch-column="actions">
+                        <button
+                          type="button"
+                          className="ws-rowmenu"
+                          ref={menuFor === b.id ? menuAnchorRef : null}
+                          aria-label={`Actions for ${b.branchName || b.branchCode}`}
+                          /* The actions open in a popover panel (role="dialog"), not a role="menu" list. */
+                          aria-haspopup="dialog"
+                          disabled={Boolean(rowBusy)}
+                          aria-busy={rowBusy === b.id || undefined}
+                          aria-expanded={menuFor === b.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setMenuFor((prev) => (prev === b.id ? null : b.id));
+                          }}
+                        >
+                          <MoreHorizontal size={16} aria-hidden="true" />
+                        </button>
+                        {menuFor === b.id ? (
+                          <Popover anchorRef={menuAnchorRef} onClose={() => setMenuFor(null)} minWidth={176} maxWidth={240}>
+                            <button type="button" className="report-menu-item flex items-center gap-2" onClick={() => { setMenuFor(null); setDrawer({ mode: 'edit', id: String(b.id) }); }}>
+                              <Pencil size={14} aria-hidden="true" /> Edit
+                            </button>
+                            <button type="button" className="report-menu-item flex items-center gap-2" onClick={() => toggleStatus(b)}>
+                              <Power size={14} aria-hidden="true" /> Mark {b.isActive !== false ? 'inactive' : 'active'}
+                            </button>
+                            <PermissionButton permission="MASTERS::Company/Branch setup::DELETE" className="report-menu-item flex items-center gap-2" style={{ color: 'rgb(var(--neg))' }} onClick={() => remove(b)}>
+                              <Trash2 size={14} aria-hidden="true" /> Delete
+                            </PermissionButton>
+                          </Popover>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
         {all.length ? (
           <aside className="ws-activity-side ws-br-summary" aria-label="Branches summary">
             <section className="ws-activity-box">
