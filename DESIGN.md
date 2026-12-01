@@ -197,6 +197,8 @@ action that matters, and pale tags that say a state in a word.
 
 ## Colors
 
+Admin Centre Home uses a warm grey canvas (#EEECE9), white rounded cards, near-black actions (#1C1715), and orange (#FF701F) for selected filters and chart values. Status words keep their semantic colors.
+
 No colour outside the palette above. No gradients, no neon, no coloured section grounds. The logo orange `#FE6000`
 is artwork, not a UI colour.
 
