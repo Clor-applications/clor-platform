@@ -743,9 +743,6 @@
 }
 
 /* Admin Home: work queue, with account and app facts in a compact side column. */
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] main.ui-content:has(.wsh) {
-  --app-bg: 238 236 233;
-}
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh {
   --fg: 28 23 21;
   --fg-muted: 88 82 78;
@@ -2711,8 +2708,7 @@
   --ring: 232 89 12;            /* orange-500 #E8590C: focus ring, 3.6:1 on white */
   --marker: 232 89 12;
 
-  /* Graphite-50 separates the reference board's white work panels. */
-  --app-bg: 246 247 248;
+  --app-bg: 255 255 255;        /* page canvas */
   --app-deep: 246 247 248;      /* first rail */
   --app-deepest: 232 234 237;   /* graphite-150 #E8EAED */
   --surface: 255 255 255;
@@ -2819,7 +2815,6 @@
 }
 
 /* Admin Home: graphite and Ember instead of the warm grey, near-black and bright orange of 1 Dec morning. */
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] main.ui-content:has(.wsh) { --app-bg: 246 247 248; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh {
   --fg: 27 30 35;
   --fg-muted: 82 88 98;
