@@ -2691,3 +2691,160 @@
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page td.ws-ticket-updated { grid-area: updated; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page td.ws-ticket-action { grid-area: action; overflow: visible; }
 }
+
+/* ================================================================ Admin Centre: graphite and Ember
+ * Owner, 1 Dec 2026: graphite chrome with orange for action, picked from the page-by-page proposal (primary
+ * button A, "Ember" #CD450C, white words at 4.7:1). Replaces the cyan / Black Forest / warm-grey Admin palette above.
+ * Last in the file so it wins on order at the same specificity. Graphite 50–950 and orange 50–800 per DESIGN.md.
+ */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] {
+  /* Orange has four jobs: the primary button, links and action words, the open place, focus. */
+  --btn: 205 69 12;             /* orange-600 #CD450C: primary button, white words 4.7:1 */
+  --btn-hover: 169 58 13;       /* orange-700 #A93A0D */
+  --brand-pressed: 147 48 16;   /* orange-800 #933010 */
+  --act: 169 58 13;             /* orange-700: links, checked boxes, open tab, current place (6.4:1) */
+  --act-hover: 147 48 16;
+  --tint: 255 244 237;          /* orange-50 #FFF4ED: the open place, a chosen chip */
+  --brand-subtle: 255 244 237;
+  --brand-border: 255 201 168;  /* orange-200 #FFC9A8 */
+  --link: 169 58 13;
+  --link-hover: 147 48 16;
+  --ring: 232 89 12;            /* orange-500 #E8590C: focus ring, 3.6:1 on white */
+  --marker: 232 89 12;
+
+  /* Graphite neutrals: a cool grey page, white work surfaces, one hairline. */
+  --app-bg: 246 247 248;        /* graphite-50 #F6F7F8 */
+  --app-deep: 246 247 248;      /* first rail */
+  --app-deepest: 232 234 237;   /* graphite-150 #E8EAED */
+  --surface: 255 255 255;
+  --band: 246 247 248;
+  --hover: 241 242 244;         /* graphite-100 #F1F2F4 */
+  --edge: 223 226 230;          /* graphite-200 #DFE2E6: secondary button and chip edge */
+  --fg: 27 30 35;               /* graphite-900 #1B1E23, 16.7:1 */
+  --fg-heading: 27 30 35;
+  --fg-muted: 82 88 98;         /* graphite-600 #525862, 7.2:1 */
+  --fg-subtle: 107 113 123;     /* graphite-500 #6B717B, 4.9:1 */
+  --nav-fg: 27 30 35;
+  --nav-fg-muted: 82 88 98;
+  --nav-fg-subtle: 107 113 123;
+  --border: 232 234 237;
+  --panel-border: 232 234 237;
+  --rail-border: 232 234 237;
+  --kpi-line: 232 234 237;
+  --border-field: 232 234 237;
+  --border-input: 142 148 157;  /* #8E949D: a field is found without its label */
+  --border-strong: 27 30 35;
+
+  /* State colours: a pale ground, a darker word of the same hue, a dot. Always with a word. */
+  --pos: 22 121 74;  --pos-ink: 22 121 74;  --pos-soft: 231 245 238;  --pos-accent: 31 138 91;   /* green */
+  --warn: 138 90 0;  --warn-soft: 253 243 220; --warn-accent: 181 123 0;                        /* amber */
+  --neg: 180 35 24;  --neg-hover: 150 29 20; --neg-soft: 253 236 234; --neg-accent: 214 69 69;   /* red */
+  --info: 29 95 174; --info-soft: 232 240 251; --info-accent: 43 108 176;                        /* blue */
+  --setup-highlight: 255 244 237;
+  --setup-badge: 232 89 12;
+  --setup-progress: 205 69 12;
+
+  /* Shape: 8px on anything clickable, 12px on anything holding content. */
+  --radius-btn: 0.5rem; --radius-input: 0.5rem; --radius-sm: 0.5rem; --radius: 0.5rem;
+  --radius-lg: 0.75rem; --radius-xl: 0.75rem; --radius-kpi: 0.75rem;
+}
+
+/* Primary words are white on Ember (the cyan button had dark words). */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ui-btn-primary, .ui-btn-brand, .ws-btn--primary) {
+  color: rgb(255 255 255) !important;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ui-btn-primary, .ui-btn-brand, .ws-btn--primary):active:not(:disabled) {
+  background-color: rgb(var(--brand-pressed)) !important;
+  border-color: rgb(var(--brand-pressed)) !important;
+}
+
+/* Top bar: graphite-900 with the reverse logo (Shell passes tone="light"). Words and icons light grey. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar {
+  background: rgb(27 30 35) !important;
+  background-color: rgb(27 30 35) !important;
+  border-bottom: 1px solid rgb(17 19 23) !important;
+  color: rgb(223 226 230);
+  color-scheme: dark;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.clor-app-logo-name, .ui-app-switch, .ui-app-switch-name, .ui-company-pick, .ui-company-pick-icon) {
+  color: rgb(255 255 255) !important;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.ui-icon-btn, .ui-topbar-logo) {
+  color: rgb(197 201 207) !important;
+  background-color: transparent;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.ui-icon-btn, .ui-app-switch, .ui-company-pick):hover {
+  color: rgb(255 255 255) !important;
+  background-color: rgb(42 46 53) !important;   /* graphite-800 */
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar .ui-global-search,
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.ui-global-search input, input[type='search'], .ui-select) {
+  background: rgb(42 46 53) !important;
+  border-color: rgb(59 64 72) !important;       /* graphite-700 */
+  color: rgb(197 201 207) !important;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar .ui-global-search:hover { border-color: rgb(107 113 123) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar .ui-global-search :is(kbd, .ui-kbd) {
+  background: rgb(59 64 72) !important;
+  border-color: rgb(82 88 98) !important;
+  color: rgb(223 226 230) !important;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.ui-icon-btn, .ui-global-search, .ui-app-switch, .ui-company-pick):focus-visible {
+  outline: 2px solid rgb(255 160 107) !important; /* orange-300 on graphite */
+  outline-offset: 2px;
+}
+
+/* Rails: the first rail graphite-50, the open area orange-50 with an orange-100 edge; the second rail white. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail {
+  background: rgb(246 247 248) !important;
+  border-inline-end-color: rgb(232 234 237) !important;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-panel { background-color: rgb(255 255 255); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail .ui-split-mod:hover { background: rgb(241 242 244); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail .ui-split-mod:is([data-current], [aria-pressed='true']) {
+  background: rgb(255 244 237);
+  box-shadow: inset 0 0 0 1px rgb(255 230 213);
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ui-split-item[aria-current='page'], .ui-tabbar-item[aria-current='page']) {
+  background-color: rgb(255 244 237);
+}
+
+/* Focus: a solid orange-500 ring, 2px off the control. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline-color: rgb(232 89 12);
+}
+
+/* Admin Home: graphite and Ember instead of the warm grey, near-black and bright orange of 1 Dec morning. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] main.ui-content:has(.wsh) { --app-bg: 246 247 248; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh {
+  --fg: 27 30 35;
+  --fg-muted: 82 88 98;
+  --border: 232 234 237;
+  --btn: 205 69 12;
+  --btn-hover: 169 58 13;
+  --act: 169 58 13;
+  --home-orange: 232 89 12;     /* orange-500: chart values and meters */
+  --home-inset: 246 247 248;
+  --setup-highlight: 255 244 237;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-header-actions .ws-btn--primary { border-radius: var(--radius-btn) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-queue .wsg-chip[aria-pressed='true'] {
+  background: rgb(255 244 237);
+  border-color: rgb(255 201 168);
+  color: rgb(169 58 13);
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-insights button.wsh-snapshot-card:hover { background: rgb(241 242 244); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-access-track { background: rgb(241 242 244); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-insights .wsh-snapshot { border-radius: 0.75rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh :is(.wsh-access-total, .wsh-insights .wsh-snapshot-card) { border-radius: 0.5rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh :is(.wsh-panel, .wsg-band) { border-radius: 0.75rem; }
+
+/* Admin Centre titles are Geist, like the rest of its interface (the proposal's title 28/34 600). */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content :is(h1, h1[class], .ui-t-page, .ui-page-heading h1) {
+  font-family: var(--font-sans) !important;
+  font-size: 1.75rem !important;
+  line-height: 2.125rem !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.015em !important;
+  color: rgb(var(--fg-heading));
+}
