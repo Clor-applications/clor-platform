@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown } from '@ui/components/ui/lineIcons';
 import { emoji } from '@ui/components/ui/emoji';
 import { getAccountMe, memberDirectory, renameAccount } from '@platform/admin/account';
 import { formatMoney } from '@ui/utils/money';

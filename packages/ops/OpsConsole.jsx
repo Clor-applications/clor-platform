@@ -1,3 +1,4 @@
+import { ProductIconProvider } from '@ui/components/ui/product-icons/ProductIcons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, KeyRound, LogOut, Menu, X } from '@ui/components/ui/lineIcons';
 import QRCode from 'qrcode';
@@ -111,7 +112,7 @@ const askLeave = () =>
  */
 
 /* ------------------------------------------------------------- navigation */
-/* Rail and panel icons: Fluent Emoji (flat), as in every app (owner, 15 Nov 2026). Small controls stay line icons. */
+/* The Ops icon provider supplies Fluent System Color for destinations. */
 const NI = {
   overview: House,
   insights: BarChart3,
@@ -706,7 +707,9 @@ function Avatar({ name, role, signOut }) {
 
 export default function OpsConsole() {
   return (
-    <OpsScreens />
+    <ProductIconProvider appId="ops">
+      <OpsScreens />
+    </ProductIconProvider>
   );
 }
 

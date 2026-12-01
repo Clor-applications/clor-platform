@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pin } from 'lucide-react';
+import { Pin } from '@ui/components/ui/lineIcons';
 
 import { opsNotes } from './api';
 import { when } from './kit';

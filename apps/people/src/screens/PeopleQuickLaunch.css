@@ -45,7 +45,7 @@
 .people-arrow-link:focus-visible { outline: 2px solid rgb(var(--act)); outline-offset: 2px; border-radius: 4px; }
 .people-arrow-link:active { color: rgb(var(--act-hover)); }
 
-[dir='rtl'] .people-home--daily :is(.lucide-arrow-right, .lucide-arrow-up-right, .lucide-chevron-right) { scale: -1 1; }
+[dir='rtl'] .people-home--daily :is(.lucide-arrow-right, .lucide-arrow-up-right, .lucide-chevron-right, [data-glyph="arrow-right"], [data-glyph="arrow-up-right"], [data-glyph="chevron-right"]) { scale: -1 1; }
 
 .people-team-overview {
   border: 1px solid rgb(var(--people-rule));

@@ -1084,8 +1084,8 @@
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .ui-split-rail .ui-split-mod > svg,
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-rail-btn > svg {
     flex: none;
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
   }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .ui-split-rail .ui-split-mod-count {
     position: static;

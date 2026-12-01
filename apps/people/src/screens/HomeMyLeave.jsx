@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CalendarPlus } from 'lucide-react';
+import { CalendarPlus } from '@ui/components/ui/lineIcons';
 
 import { amountFigure, isHourly } from '@ui/timeOff/partOfDay';
 import { useCanActForSelf } from '@ui/timeOff/shared';

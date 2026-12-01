@@ -18,7 +18,8 @@ import PayrollSalaryRevisions from '../../../payroll/src/screens/SalaryRevisions
 import { ColumnHeader } from '@ui/components/ColumnFilters';
 import { wholeRupees as money, moneyCell } from '@ui/utils/money';
 import { Avatar } from '@ui/personnel/Employees';
-import { Clock, Coins, TrendingUp, Users } from 'lucide-react';
+import { Clock, Coins, TrendingUp } from 'lucide-react';
+import { Users } from '@ui/components/ui/lineIcons';
 import { CountLine } from '@ui/components/ui/CountLine';
 
 /**

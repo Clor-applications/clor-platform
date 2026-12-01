@@ -277,7 +277,7 @@ States always carry a word: green `#16794A` on `#E7F5EE` (dot `#1F8A5B`), amber 
 
 The top bar is graphite-900 with the owner's reverse logo (`docs/brand/clor-logo-light.svg`, `ClorLogo tone="light"`),
 near-white labels and icons, and a graphite-800 search field edged in light grey. On Home, Invite people and How this works share a row. Below it the two rails stay as they are: the 80px first rail on
-graphite-50 with labels under full-colour Fluent Emoji icons, and the white second rail. The open place is
+graphite-50 with labels under 24px Fluent System Color icons, and the white second rail. The open place is
 orange-50 with an orange-100 edge and orange-700 words. Controls are 36px with 8px corners; cards 12px.
 
 Reference boards: the private Admin Centre canvas (1 Dec 2026), every Admin page with its cards, buttons and colours.
@@ -627,8 +627,7 @@ same PR:
 4. **Admin center Home**, **People Home**, **Payroll Overview and Pay runs** to their boards (cards with serif
    figures and definition rows; action rows with tags).
 5. Remaining pages per app: Admin center, People, Payroll, Attendance, Ops, Console.
-6. **Icons:** navigation keeps the colour icon set (Fluent Emoji flat) in full colour; the owner found them dull in
-   grey (29 Nov 2026). Inside pages, one line set at 16px. Still open: pages mix two line sets; settle on one.
+6. **Icons:** Admin Centre, Ops, People, Attendance and Payroll use Fluent System Color for navigation and Heroicons Solid for action controls. Use 24px for primary destinations, 20px for standard actions and the inline control size for compact buttons. Keep the native gradient colours. Other products retain their existing icons.
 7. Books, after agreeing with its developer.
 8. Delete the old layers (`picks.css`, `legibility.css`, `rnd.css` colours, `darwin.css`) once every app has moved.
 

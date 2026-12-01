@@ -2,10 +2,11 @@ import { PartsRing, topParts } from '@ui/components/ui/FigureViews';
 import { errorWords, enumWords } from '@ui/utils/errorWords';
 import React, { useEffect, useState } from 'react';
 import { saveRecordList } from '@ui/picks/round62';
-import { CalendarClock, CalendarDays, Smartphone, UserPlus, Users } from 'lucide-react';
+import { CalendarClock, Smartphone } from 'lucide-react';
+import { CalendarDays, Download, Filter, Pencil, Plus, Trash2, Upload, UserPlus, Users, X } from '@ui/components/ui/lineIcons';
 import SuggestInput from '@ui/components/ui/SuggestInput';
 import { useSuggestions } from './suggestions';
-import { Download, Filter, Pencil, Plus, Trash2, Upload, X } from '@ui/components/ui/lineIcons';
+
 import { BarPanel } from '../components/Core';
 import { CountLine } from '@ui/components/ui/CountLine';
 import { getOverview, getPeopleHome } from '@ui/personnel/api';

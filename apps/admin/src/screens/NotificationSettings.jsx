@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Save } from 'lucide-react';
+import { Save } from '@ui/components/ui/lineIcons';
 
 import { getEmailSwitches, saveEmailSwitches } from '@ui/api/notifications';
 import { emoji } from '@ui/components/ui/emoji';

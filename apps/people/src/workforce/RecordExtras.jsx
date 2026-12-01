@@ -1,6 +1,7 @@
 import { errorWords, enumWords } from '@ui/utils/errorWords';
 import React, { useEffect, useState } from 'react';
-import { Armchair, Car, CreditCard, Headphones, IdCard, KeyRound, Laptop, Monitor, Package, Smartphone } from 'lucide-react';
+import { Armchair, Car, CreditCard, Headphones, IdCard, Laptop, Monitor, Package, Smartphone } from 'lucide-react';
+import { KeyRound } from '@ui/components/ui/lineIcons';
 
 import Drawer from '@ui/components/ui/Drawer';
 import DatePicker, { formatDate } from '@ui/components/ui/DatePicker';

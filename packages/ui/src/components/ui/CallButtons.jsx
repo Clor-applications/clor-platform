@@ -1,5 +1,5 @@
 import React from 'react';
-import { MessageCircle, Phone } from 'lucide-react';
+import { MessageCircle, Phone } from '@ui/components/ui/lineIcons';
 import { formatPhone } from '../../utils/phone';
 
 /**

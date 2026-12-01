@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Sparkles } from 'lucide-react';
-import { BookOpen, CircleHelp, Cpu, Keyboard, LifeBuoy, ListChecks, Mail, MessageCircle, Send } from '@ui/components/ui/lineIcons';
+import { BookOpen, CircleHelp, Cpu, Keyboard, LifeBuoy, ListChecks, Mail, MessageCircle, Send, Sparkles } from '@ui/components/ui/lineIcons';
+
 import { requestOpenHelp } from '@platform/context';
 
 import { Menu, MenuItem, MenuLink, MenuPanel, MenuSeparator, MenuTrigger } from '@ui/components/ui/Menu';

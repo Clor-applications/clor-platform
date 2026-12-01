@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link2 } from 'lucide-react';
+import { Link2 } from '@ui/components/ui/lineIcons';
 import { notify } from '@ui/components/ui/notify';
 
 /** Whether the address carries a list's own state (its filters, tab or search) as `s.<key>`. */

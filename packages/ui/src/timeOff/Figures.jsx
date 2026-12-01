@@ -1,9 +1,7 @@
 import { ResponsiveContainer, BarChart, Bar, XAxis, LabelList } from 'recharts';
 import React from 'react';
-import {
-  BookOpen, Briefcase, CalendarCheck, CalendarClock, CalendarDays, CheckCheck, Clock, Coins, Gift, MessagesSquare,
-  ShieldCheck, Trophy, UserPlus, UserRoundX, Users,
-} from 'lucide-react';
+import { BookOpen, Briefcase, CalendarCheck, CalendarClock, Clock, Coins, Gift, ShieldCheck, Trophy } from 'lucide-react';
+import { CalendarDays, CheckCheck, MessagesSquare, UserPlus, UserRoundX, Users } from '@ui/components/ui/lineIcons';
 import { swatchOf } from './api';
 /* People's R&D look for time, leave, hiring, growth and the HR checks (clor-rnd PEOPLE-11..27). The CSS is People's
    own file; these parts are shared with Attendance, so the import travels with them and both apps draw the same. */

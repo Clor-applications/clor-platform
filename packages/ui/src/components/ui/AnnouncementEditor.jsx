@@ -1,7 +1,7 @@
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Markdown } from '@tiptap/markdown';
-import { Bold, Italic, List } from 'lucide-react';
+import { Bold, Italic, List } from '@ui/components/ui/lineIcons';
 
 export default function AnnouncementEditor({ id, label, value, onChange }) {
   const editor = useEditor({
