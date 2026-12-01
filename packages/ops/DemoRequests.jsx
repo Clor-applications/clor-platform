@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Err, Loading, countsChanged, errorWords } from './kit';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft } from '@ui/components/ui/lineIcons';
 
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { GST_STATE_BY_CODE } from '@ui/utils/gst';

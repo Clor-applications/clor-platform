@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight } from '@ui/components/ui/lineIcons';
 import { ExceptionTag } from '@ui/components/ui/ExceptionTag';
 import './PeopleQuickLaunch.css';
 

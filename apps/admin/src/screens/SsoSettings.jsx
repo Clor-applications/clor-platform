@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useId, useState } from 'react';
-import { Copy, Plus, Trash2 } from '@ui/components/ui/lineIcons';
+import { ChevronDown, Copy, LockKeyhole, Plus, Trash2 } from '@ui/components/ui/lineIcons';
 
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { orgId as platformOrgId, requestOpenApp } from '@platform/context';
 import { STATUS as CREDENTIAL_STATUS } from './credentialsModel';
 import { createProvider, createScimToken, deleteProvider, getProviders, getScim, revokeScimToken, updateProvider, verifyProviderDomains } from '@platform/admin/security';
 import { listRoles } from '@platform/admin/admin';
-import { ChevronDown, LockKeyhole } from 'lucide-react';
+
 import { LoadError, Loading, PageHead, StatusPill, WsDrawer, askDiscard } from './wsKit';
 import { exceptionsFirst } from '@ui/components/ui/ExceptionTag';
 import './workspace.css';

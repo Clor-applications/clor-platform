@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Err, ErrorSummary, FieldMsg, HoldOpen, Loading, errorWords, fieldErr } from './kit';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft } from '@ui/components/ui/lineIcons';
 
 import Modal from '@ui/components/ui/Modal';
 import { notify } from '@ui/components/ui/notify';

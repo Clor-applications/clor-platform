@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Mail, Phone } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Mail, Phone } from '@ui/components/ui/lineIcons';
 import CopyWord from '@ui/components/ui/CopyWord';
 import Drawer from '@ui/components/ui/Drawer';
 import ErrorState from '@ui/components/ui/ErrorState';

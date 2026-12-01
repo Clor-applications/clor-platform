@@ -1,6 +1,6 @@
 import TimeRegisterTable from '@ui/components/list/TimeRegisterTable';
 import React, { useRef } from 'react';
-import { ArrowRight, Check, SlidersHorizontal } from 'lucide-react';
+import { ArrowRight, Check, SlidersHorizontal } from '@ui/components/ui/lineIcons';
 import { ColumnHeader } from '@ui/components/ColumnFilters';
 import { PageCheckbox, RowCheckbox } from '@ui/components/ui/ReviewTable';
 import { dateWords } from '@ui/utils/dates';

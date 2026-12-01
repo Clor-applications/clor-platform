@@ -1,5 +1,6 @@
 import React from 'react';
-import { ArrowRight, ArrowUpRight, CalendarClock, Files, Hourglass, LogOut, Plus, Users } from 'lucide-react';
+import { CalendarClock, Files, Hourglass } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, LogOut, Plus, Users } from '@ui/components/ui/lineIcons';
 import useRequest from '@ui/components/ui/useRequest';
 import { listCompanyDocuments } from '@ui/personnel/api';
 import { Avatar } from '@ui/personnel/Employees';

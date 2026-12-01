@@ -1,7 +1,9 @@
+import { ProductIconProvider, hasProductIcons } from '@ui/components/ui/product-icons/ProductIcons';
 import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { placeFor, rememberPlace, restorePlace } from './scrollMemory';
-import { ArrowLeft, Ban, Building2, Check, ChevronDown, ChevronRight, CircleHelp, LayoutGrid, LogOut, Menu, Plus, Search, Settings, UserRound, X } from '@ui/components/ui/lineIcons';
-import { Contrast, PanelLeftClose, Rows3 } from 'lucide-react';
+import { ArrowLeft, Ban, Building2, Check, ChevronDown, ChevronRight, CircleHelp, LayoutGrid, LogOut, Menu, PanelLeftClose, Plus, Rows3, Search, Settings, UserRound, X } from '@ui/components/ui/lineIcons';
+import { Contrast } from 'lucide-react';
+
 import { useDensity } from '@ui/components/ui/useDensity';
 import { TEXT_SIZES, useTextSize } from '@ui/components/ui/useTextSize';
 import { useStrongText } from '@ui/components/ui/useStrongText';
@@ -1111,6 +1113,7 @@ function ShellScreens() {
   ) : null;
   /* The rail of modules. On a desktop a tap opens the module's first screen; in the phone sheet it only
      switches the panel, so the person can pick a screen before the sheet closes (ClorTime's drawer). */
+  const productIcons = hasProductIcons(activeAppId);
   const moduleRail = (
     <nav className="ui-split-rail" data-app={app?.id || undefined} aria-label={`${app?.name || ''} modules`}>
       {/* No CLOR tile here: the logo is in the bar above, which runs the full width (owner, 17 Nov 2026). */}
@@ -1148,7 +1151,7 @@ function ShellScreens() {
               }
             }}
           >
-            {Icon ? <Icon size={18} aria-hidden="true" /> : null}
+            {Icon ? <Icon size={productIcons ? 24 : 18} aria-hidden="true" /> : null}
             {/* The rail is narrow: a module may give it a shorter name; the panel and the tooltip keep the full one. */}
             <span>{m.short || m.label}</span>
             {railCounts[m.key] > 0 ? <span className="ui-split-mod-count tabular-nums" aria-label={`${railCounts[m.key]} waiting`}>{railCounts[m.key] > 99 ? '99+' : railCounts[m.key]}</span> : null}
@@ -1289,6 +1292,7 @@ function ShellScreens() {
   const inWorkspace = app?.id === ADMIN_APP_ID;
 
   return (
+    <ProductIconProvider appId={activeAppId}>
       <div
         className="ui-min-h-viewport"
         /* Which app is open, for styling: People, Attendance and Payroll wear the
@@ -1341,7 +1345,7 @@ function ShellScreens() {
               </button>
             ) : (
               <button type="button" ref={searchRef} className="ui-global-search" onClick={() => setPaletteOpen(true)} aria-keyshortcuts="Meta+K Control+K">
-                <SearchGlass size={18} aria-hidden="true" />
+                {productIcons ? <Search size={20} aria-hidden="true" /> : <SearchGlass size={18} aria-hidden="true" />}
                 {/* Named by its visible words; the shortcut is announced through aria-keyshortcuts, so the keycap is hidden from it. */}
                 <span>{app?.searchLabel || (app?.searchRecords ? "Search people and screens" : "Search screens and apps")}</span>
                 <kbd aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘K' : 'Ctrl K'}</kbd>
@@ -1876,6 +1880,7 @@ function ShellScreens() {
           />
         ) : null}
       </div>
+    </ProductIconProvider>
   );
 }
 

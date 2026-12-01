@@ -1,9 +1,4 @@
-/* Navigation icons: Fluent Emoji (flat), owner 15 Nov 2026.
- *
- * Each export keeps the Lucide name the manifests used, so a manifest swaps one import line.
- * The pictures come from fluentEmoji.data.js, which scripts/build-emoji-icons.mjs writes from
- * @iconify-json/fluent-emoji-flat with only the names used here. Small controls (chevrons,
- * close, check, sort) stay Lucide: an emoji set has no such glyphs. */
+/* Manifest navigation icons resolve through the active product icon provider. */
 import { emoji } from './emoji';
 
 export const AlarmClock = emoji('alarm-clock');

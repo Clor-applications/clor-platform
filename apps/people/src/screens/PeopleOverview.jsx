@@ -1,7 +1,8 @@
 import '@ui/components/ui/DashboardBoard.css';
 import { errorWords } from '@ui/utils/errorWords';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Award, BookOpen, Cake, CalendarDays, ChevronRight, CircleAlert, Clock, Hourglass, LogOut, Megaphone, Mic, PartyPopper, Plus, UserRoundPlus, Users } from 'lucide-react';
+import { Award, BookOpen, Cake, Clock, Hourglass, Megaphone, Mic, PartyPopper } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, CalendarDays, ChevronRight, CircleAlert, LogOut, Plus, UserRoundPlus, Users } from '@ui/components/ui/lineIcons';
 import { DashboardHeader, DashboardBlock as Block, DashboardFigures } from './PeopleDashboard';
 import { useChangeMessage, usePeopleUpdates } from './usePeopleUpdates';
 

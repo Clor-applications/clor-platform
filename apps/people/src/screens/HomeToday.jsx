@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { CircleCheck, RotateCw, TriangleAlert } from 'lucide-react';
+import { CircleCheck, RotateCw, TriangleAlert } from '@ui/components/ui/lineIcons';
 
 import ApproveActions from '@ui/components/ui/ApproveActions';
 import { FigureLedger } from '@ui/components/ui/FigureViews';

@@ -1,14 +1,14 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ProductIconProvider } from '../packages/ui/src/components/ui/product-icons/ProductIcons';
+import { House } from '../packages/ui/src/components/ui/navEmoji';
+import { Search } from '../packages/ui/src/components/ui/lineIcons';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { APPS } from '../packages/shell/registry';
 
-/**
- * Two icon roles (owner, 15 Nov 2026): navigation (rails, panels, Settings rows, the command palette) draws in
- * Fluent Emoji flat from @ui/components/ui/navEmoji; small controls and in-page actions stay Lucide line icons,
- * which an emoji set has no glyphs for. App identity marks on their colour tiles stay Lucide. The Fluent line
- * set, Phosphor two-tone marks and Fluent Color icons stay retired. The marketing site (website/) is not covered.
- */
+// Navigation and action artwork follow the active product, including in shared components.
 const files = [];
 const walk = (dir) => {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -21,7 +21,21 @@ const walk = (dir) => {
 walk('apps');
 walk('packages');
 
-describe('one icon family', () => {
+describe('product icon families', () => {
+  it.each(['admin', 'ops', 'people', 'attendance', 'payroll', 'accounting'])('renders the intended icons in %s', (appId) => {
+    const html = renderToStaticMarkup(createElement(ProductIconProvider, { appId },
+      createElement(House, { size: 24 }), createElement(Search, { size: 20 })));
+    if (appId === 'accounting') {
+      expect(html).toContain('data-emoji="house"');
+      expect(html).toContain('lucide-search');
+    } else {
+      expect(html).toContain('data-icon-family="fluent"');
+      expect(html).toContain('#home');
+      expect(html).toContain('data-icon-family="hero"');
+      expect(html).toContain('#magnifying-glass');
+    }
+  });
+
   it('no app or package imports a retired icon set', () => {
     const offenders = files.filter((f) => /from ['"](@fluentui\/react-icons|@phosphor-icons\/react)['"]/.test(readFileSync(f, 'utf8')));
     expect(offenders).toEqual([]);
@@ -35,7 +49,7 @@ describe('one icon family', () => {
     expect(readFileSync('packages/ui/src/index.css', 'utf8')).toMatch(/svg\.lucide \{ stroke-width: 1\.75;/);
   });
 
-  it('every app navigates in Fluent Emoji: manifest nav icons come from navEmoji', () => {
+  it('manifest navigation uses the shared icon components, separately from app identity', () => {
     for (const a of APPS) {
       for (const i of a.nav || []) if (i.icon) expect(i.icon.displayName, `${a.id}:${i.label}`).toMatch(/^Emoji\(/);
       expect(a.icon?.displayName || '', `${a.id} identity mark`).not.toMatch(/^Emoji\(/);

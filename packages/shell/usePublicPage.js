@@ -1,5 +1,6 @@
 import { createElement, useEffect, useState } from 'react';
 
+import { ProductIconProvider } from '@ui/components/ui/product-icons/ProductIcons';
 import { APPS } from './registry';
 
 /**
@@ -7,7 +8,8 @@ import { APPS } from './registry';
  * employee portal at #/portal — named by the address, like the legal pages.
  * Apps declare them in their manifest (`publicPages`); the shell only routes.
  */
-const PAGES = Object.fromEntries(APPS.flatMap((a) => Object.entries(a.publicPages || {})));
+const PAGES = Object.fromEntries(APPS.flatMap((app) =>
+  Object.entries(app.publicPages || {}).map(([page, Screen]) => [page, { appId: app.id, Screen }])));
 
 const pageFrom = (hash) => {
   const m = /^#\/([a-z-]+)(?:[/?]|$)/.exec(String(hash || ''));
@@ -25,4 +27,7 @@ export function usePublicPage() {
   return page;
 }
 
-export const renderPublicPage = (page) => createElement(PAGES[page]);
+export function renderPublicPage(page) {
+  const { appId, Screen } = PAGES[page];
+  return createElement(ProductIconProvider, { appId }, createElement(Screen));
+}

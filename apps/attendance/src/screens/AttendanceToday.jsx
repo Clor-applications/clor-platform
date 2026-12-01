@@ -1,7 +1,8 @@
 import '@ui/components/ui/DashboardBoard.css';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronRight } from '@ui/components/ui/lineIcons';
-import { CalendarDays, Fingerprint, Inbox, ListChecks } from 'lucide-react';
+import { CalendarDays, ChevronRight, ListChecks } from '@ui/components/ui/lineIcons';
+import { Fingerprint, Inbox } from 'lucide-react';
+
 
 import { PageHeader, SkeletonCard } from '@ui/components/ui/Primitives';
 import { PartsRing } from '@ui/components/ui/FigureViews';

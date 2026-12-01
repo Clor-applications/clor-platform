@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Phone } from 'lucide-react';
+import { Phone } from '@ui/components/ui/lineIcons';
 
 import { openTicket } from '@platform/admin/account';
 import { errorWords } from '@ui/utils/errorWords';

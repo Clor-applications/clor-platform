@@ -1,5 +1,6 @@
 import React from 'react';
-import { ArrowRight, ArrowUpRight, CalendarDays, Clock, Inbox, Fingerprint, RefreshCw } from 'lucide-react';
+import { Clock, Inbox, Fingerprint } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, CalendarDays, RefreshCw } from '@ui/components/ui/lineIcons';
 import { DashboardHeader, DashboardBlock, DashboardFigures } from '../screens/PeopleDashboard';
 import { ExceptionTag } from '@ui/components/ui/ExceptionTag';
 import { Avatar } from '@ui/personnel/Employees';

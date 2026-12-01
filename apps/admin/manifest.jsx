@@ -5,7 +5,6 @@ import {
   Building,
   Building2,
   ChartBar,
-  CircleHelp,
   CircleX,
   Download,
   FileText,
@@ -67,7 +66,7 @@ const Apps = screen('Apps');
 const Invoices = screen('Invoices');
 const Usage = screen('Usage');
 
-/* Lucide, one family (redesign §7): rail and panel icons; the shell sets their size. */
+/* Navigation glyphs inherit the active product icon family from the shell. */
 const RAIL = {
   home: LayoutGrid,
   access: Users,
@@ -81,7 +80,7 @@ const NAV = {
   home: House,
   activity: History,
   inbox: InboxIcon,
-  support: CircleHelp,
+  support: Headset,
   companies: Building2,
   branches: Store,
   company: Building,

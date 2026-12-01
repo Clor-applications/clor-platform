@@ -1,6 +1,6 @@
 import { CountLine } from '@ui/components/ui/CountLine';
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight, Plus } from '@ui/components/ui/lineIcons';
+import { ChevronRight, UserPlus } from '@ui/components/ui/lineIcons';
 
 import { getAccountMe, listAccountMembers, listInvitations, listTickets, memberDirectory } from '@platform/admin/account';
 import { getAccountOverview } from '@platform/admin/admin';
@@ -416,7 +416,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
           {invite || pageHelp ? (
             <div className="wsh-header-actions">
               {invite ? <button type="button" className="ws-btn ws-btn--primary" onClick={invite}>
-                <Plus size={16} aria-hidden="true" /> Invite people
+                <UserPlus size={20} aria-hidden="true" /> Invite people
               </button> : null}
               {pageHelp}
             </div>

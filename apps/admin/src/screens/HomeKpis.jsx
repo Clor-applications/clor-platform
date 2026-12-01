@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight } from '@ui/components/ui/lineIcons';
 import { rupees, securityOf } from './overviewFigures';
 import { seatHolders } from './usageModel';
 import CoverageRing from './CoverageRing';

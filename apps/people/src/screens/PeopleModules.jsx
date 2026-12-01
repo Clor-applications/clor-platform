@@ -1,13 +1,14 @@
 import { errorWords } from '@ui/utils/errorWords';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Lock } from '@ui/components/ui/lineIcons';
+import { Lock, Users } from '@ui/components/ui/lineIcons';
 
 import { apiFetch } from '@platform/http';
 import { billingFor, setFeature } from '@platform/auth';
 import { branchId, orgId } from '@platform/context';
 import { PageHeader, SkeletonCard } from '@ui/components/ui/Primitives';
 import { notify } from '@ui/components/ui/notify';
-import { BookOpen, Briefcase, Clock, Gift, Megaphone, Trophy, Users } from 'lucide-react';
+import { BookOpen, Briefcase, Clock, Gift, Megaphone, Trophy } from 'lucide-react';
+
 import Toggle from '../components/Toggle';
 
 /**
