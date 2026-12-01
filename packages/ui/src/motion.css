@@ -1350,7 +1350,7 @@
   text-align: start;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-companies, .ws-branches) :is(.ws-name-link, .ws-row-link) {
-  color: rgb(var(--fg));
+  color: rgb(var(--link));
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -1483,7 +1483,7 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-app-identity :is(h2, h3) { margin: 0; font-size: 0.9375rem; line-height: 1.4; font-weight: 600; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-apps-page .ws-cell-sub { white-space: normal; overflow-wrap: anywhere; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ws-apps-page, .ws-integrations-page) .ws-row-link {
-  color: rgb(var(--fg));
+  color: rgb(var(--link));
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -1876,7 +1876,7 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-table td strong { font-weight: 600; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage :is(.ws-usage-note, .ws-usage-table .ws-item-sub) { white-space: normal; overflow-wrap: anywhere; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-usage .ws-usage-note .ws-row-link {
-  color: rgb(var(--fg));
+  color: rgb(var(--link));
   font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -2697,17 +2697,17 @@
  * Last in the file so it wins on order at the same specificity. Graphite 50–950 and orange 50–800 per DESIGN.md.
  */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] {
-  /* Orange has four jobs: the primary button, links and action words, the open place, focus. */
+  /* Blue text links navigate. Orange marks primary buttons, selections and focus. */
   --btn: 205 69 12;             /* orange-600 #CD450C: primary button, white words 4.7:1 */
   --btn-hover: 169 58 13;       /* orange-700 #A93A0D */
   --brand-pressed: 147 48 16;   /* orange-800 #933010 */
-  --act: 169 58 13;             /* orange-700: links, checked boxes, open tab, current place (6.4:1) */
+  --act: 169 58 13;             /* orange-700: checked boxes, open tab, current place (6.4:1) */
   --act-hover: 147 48 16;
   --tint: 255 244 237;          /* orange-50 #FFF4ED: the open place, a chosen chip */
   --brand-subtle: 255 244 237;
   --brand-border: 255 201 168;  /* orange-200 #FFC9A8 */
-  --link: 169 58 13;
-  --link-hover: 147 48 16;
+  --link: 29 95 174;            /* #1D5FAE */
+  --link-hover: 21 68 126;      /* #15447E */
   --ring: 232 89 12;            /* orange-500 #E8590C: focus ring, 3.6:1 on white */
   --marker: 232 89 12;
 
@@ -2921,7 +2921,7 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-head { padding-block-end: 0; border-block-end: 0; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-page-tabs { gap: 4px; align-self: start; width: fit-content; max-width: 100%; border: 0; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-page-tabs .ws-tab { padding: 6px 12px; border: 1px solid transparent; border-radius: 8px; min-height: 36px; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-tab:is([aria-current='page'], [aria-selected='true'], [data-active='true']) { background: rgb(255 244 237); color: rgb(var(--link)); border-color: rgb(var(--brand-border)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-tab:is([aria-current='page'], [aria-selected='true'], [data-active='true']) { background: rgb(255 244 237); color: rgb(var(--act)); border-color: rgb(var(--brand-border)); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board :is(.ws-table-wrap, .ws-board-card, .ws-activity-main, .ws-activity-box, .ws-flat, .ws-grant-card, .ws-product-card, .ws-usage-kpi, .ws-account-owner-card, .ws-account-overview, .ws-data-notes, .ws-sec-section, .ws-mail-group, .ws-mail-always, .ws-integration-section, .ws-usage-chart, .ui-automation-groups > section, .ws-billing-summary > div),
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content :is(.ws-usage, .ws-billing-plan, .ws-billing-invoices) > .ws-board > section:not(.ws-billing-summary),
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board > .ws-empty {

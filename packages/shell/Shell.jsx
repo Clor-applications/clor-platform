@@ -1330,8 +1330,13 @@ function ShellScreens() {
             </button>
           ) : null}
           <button type="button" className="ui-topbar-logo flex items-center gap-2" aria-label={app ? `CLOR ${app.name}, home` : 'CLOR home'} onClick={() => openApp(mine[0]?.id)}>
-            {/* Admin Centre's bar is graphite (owner, 1 Dec 2026), so it takes the reverse artwork. */}
-            {app ? <AppLogo name={app.name} size={phone ? 8 : 13} tone={app.id === 'admin' ? 'light' : 'dark'} /> : <ClorLogo variant={phone ? 'mark' : 'horizontal'} size={phone ? 24 : 13} />}
+            {inWorkspace ? (
+              <ClorLogo size={phone ? 8 : 13} tone="light" title="" />
+            ) : app ? (
+              <AppLogo name={app.name} size={phone ? 8 : 13} />
+            ) : (
+              <ClorLogo variant={phone ? 'mark' : 'horizontal'} size={phone ? 24 : 13} />
+            )}
           </button>
 
           {/* The app switcher stays in the bar (owner, 19 Nov 2026); with the screens panel open it lines up over that column. */}

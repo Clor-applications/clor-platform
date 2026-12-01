@@ -268,14 +268,16 @@ Graphite chrome, white work panels on a graphite-50 page, orange for action. Cod
 | 100 / 200 | `#FFE6D5` / `#FFC9A8` | Edge of the open place and of a chosen chip |
 | 500 | `#E8590C` | Focus ring, chart values and meters (3.6:1, not for words) |
 | 600 | `#CD450C` | **Ember**: the primary button, white words 4.7:1 |
-| 700 | `#A93A0D` | Links and action words, primary hover (6.4:1) |
+| 700 | `#A93A0D` | Selected labels and primary hover (6.4:1) |
 | 800 | `#933010` | Primary pressed |
 
 States always carry a word: green `#16794A` on `#E7F5EE` (dot `#1F8A5B`), amber `#8A5A00` on `#FDF3DC` (dot
 `#B57B00`), red `#B42318` on `#FDECEA` (dot `#D64545`), blue `#1D5FAE` on `#E8F0FB` (dot `#2B6CB0`), grey `#4A515B` on
 `#F1F2F4`. Field edge `#8E949D`. Chart order: orange-500, graphite-700, green, amber, blue, then graphite-300.
 
-The top bar is graphite-900 with the owner's reverse logo (`docs/brand/clor-logo-light.svg`, `ClorLogo tone="light"`),
+Text links use blue `#1D5FAE` and darken to `#15447E` on hover.
+
+The app switcher names Admin Centre. The top bar is graphite-900 with the standalone reverse CLOR logo (`docs/brand/clor-logo-light.svg`, `ClorLogo tone="light"`),
 near-white labels and icons, and a graphite-800 search field edged in light grey. On Home, Invite people and How this works share a row. Below it the two rails stay as they are: the 80px first rail on
 graphite-50 with labels under 24px Fluent System Color icons, and the white second rail. The open place is
 orange-50 with an orange-100 edge and orange-700 words. Controls are 36px with 8px corners; cards 12px.
@@ -286,7 +288,7 @@ Books keeps its own action colour until its developer agrees. No purple, violet 
 at 4.5:1 or better with white that is not already used. Code: `--act`, `--act-hover`, `--tint` per `data-app` in
 `packages/ui/src/motion.css`.
 
-**Links** are ink with an underline (offset 3px); hover turns them ink-3. Admin center uses orange-700 `#A93A0D` for links.
+**Links** are ink with an underline (offset 3px); hover turns them ink-3. Admin Centre uses blue links as specified above.
 
 **Light only.** No dark theme.
 
