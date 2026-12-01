@@ -197,7 +197,9 @@ action that matters, and pale tags that say a state in a word.
 
 ## Colors
 
-Admin Centre Home uses a warm grey canvas (#EEECE9), white rounded cards, near-black actions (#1C1715), and orange (#FF701F) for selected filters and chart values. Status words keep their semantic colors.
+**Admin Centre is graphite and Ember (owner, 1 Dec 2026).** The owner picked it from a page-by-page proposal
+(primary button option A). It replaces the cyan, Black Forest, olive and warm-grey Admin palette of 30 Nov–1 Dec.
+Its full palette is under "Admin Centre: graphite and Ember" below; the other apps keep this section.
 
 No colour outside the palette above. No gradients, no neon, no coloured section grounds. The logo orange `#FE6000`
 is artwork, not a UI colour.
@@ -235,22 +237,56 @@ grounds, cards, text and links stay neutral, and tags keep their five tones.
 
 | App | Primary | Hover | Selected fill | Button text contrast |
 |---|---|---|---|---|
-| Admin center | cyan `#00B4D8` | `#2CC0DC` | `#E1F5F9` | 5.2:1 with Black Forest |
+| Admin center | Ember `#CD450C` | `#A93A0D` | `#FFF4ED` | 4.7:1 |
 | People | terracotta `#B4532A` | `#96421E` | `#FAF0EA` | 5.0:1 |
 | Payroll | pine `#2F6B4F` | `#24563E` | `#EAF3EE` | 6.3:1 |
 | Attendance | umber `#8A5A00` | `#704800` | `#F9F2E2` | 5.9:1 |
 | Ops | teal `#1F6F78` | `#165860` | `#E6F2F3` | 5.8:1 |
 | Console, clor.in, sign-in pages | ink `#111111` | `#333333` | `#EFEEEA` | 18.9:1 |
 
-Admin center uses a cool grey `#F3F5F7` workspace with white cards and `#DEE4E8` dividers. Its top bar is `#F8FAFB` and the second sidebar is `#FDFEFE`. The 80 px first rail is a deeper grey `#E9EEF0` with labels below the icons. Dark cyan `#006378` marks action links and focus. Headings and figures use Black Forest `#283618`. Muted text `#4B5B65` reaches 6.4:1 on the workspace.
+### Admin Centre: graphite and Ember
 
-Admin center uses green `#228B45` for Owner and healthy status, amber `#D98A10` for waiting, red `#D93F4B` for errors, and blue `#1684B8` for information and audit accents. Status copy uses a darker ink on pale fills for contrast. The setup topic uses Sunlit Clay `#DDA15E`. Cornsilk `#FEFAE0` highlights the next step and forms the track behind the Copperwood `#BC6C25` progress arc.
+Graphite chrome, white work surfaces, orange for action. Code: the last block of `packages/ui/src/motion.css`.
+
+| Graphite | Value | Job |
+|---|---|---|
+| 950 | `#111317` | Top bar hairline |
+| 900 | `#1B1E23` | Top bar, text and figures (16.7:1) |
+| 800 | `#2A2E35` | Search field and hover on the top bar |
+| 700 | `#3B4048` | Edges on the top bar, second chart series |
+| 600 | `#525862` | Secondary text (7.2:1) |
+| 500 | `#6B717B` | Muted text, captions, column heads (4.9:1) |
+| 400 / 300 | `#9AA0A8` / `#C5C9CF` | Icons on the top bar, quiet chart series |
+| 200 | `#DFE2E6` | Secondary button and chip edge |
+| 150 | `#E8EAED` | Hairlines |
+| 100 | `#F1F2F4` | Hover |
+| 50 | `#F6F7F8` | The page and the first rail |
+
+| Orange | Value | Job |
+|---|---|---|
+| 50 | `#FFF4ED` | The open place in the rails, a chosen chip, the next setup step |
+| 100 / 200 | `#FFE6D5` / `#FFC9A8` | Edge of the open place and of a chosen chip |
+| 500 | `#E8590C` | Focus ring, chart values and meters (3.6:1, not for words) |
+| 600 | `#CD450C` | **Ember**: the primary button, white words 4.7:1 |
+| 700 | `#A93A0D` | Links and action words, primary hover (6.4:1) |
+| 800 | `#933010` | Primary pressed |
+
+States always carry a word: green `#16794A` on `#E7F5EE` (dot `#1F8A5B`), amber `#8A5A00` on `#FDF3DC` (dot
+`#B57B00`), red `#B42318` on `#FDECEA` (dot `#D64545`), blue `#1D5FAE` on `#E8F0FB` (dot `#2B6CB0`), grey `#4A515B` on
+`#F1F2F4`. Field edge `#8E949D`. Chart order: orange-500, graphite-700, green, amber, blue, then graphite-300.
+
+The top bar is graphite-900 with the owner's reverse logo (`docs/brand/clor-logo-light.svg`, `ClorLogo tone="light"`),
+light grey icons and a graphite-800 search field. Below it the two rails stay as they are: the 80px first rail on
+graphite-50 with labels under full-colour Fluent Emoji icons, and the white second rail. The open place is
+orange-50 with an orange-100 edge and orange-700 words. Controls are 36px with 8px corners; cards 12px.
+
+Reference boards: the private Admin Centre canvas (1 Dec 2026), every Admin page with its cards, buttons and colours.
 
 Books keeps its own action colour until its developer agrees. No purple, violet or neon; a new app takes a muted hue
 at 4.5:1 or better with white that is not already used. Code: `--act`, `--act-hover`, `--tint` per `data-app` in
 `packages/ui/src/motion.css`.
 
-**Links** are ink with an underline (offset 3px); hover turns them ink-3. Admin center uses dark cyan for action links.
+**Links** are ink with an underline (offset 3px); hover turns them ink-3. Admin center uses orange-700 `#A93A0D` for links.
 
 **Light only.** No dark theme.
 
