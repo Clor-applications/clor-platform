@@ -250,7 +250,7 @@ Graphite chrome, white work surfaces, orange for action. Code: the last block of
 
 | Graphite | Value | Job |
 |---|---|---|
-| 950 | `#111317` | Top bar hairline |
+| 950 | `#111317` | Deep graphite |
 | 900 | `#1B1E23` | Top bar, text and figures (16.7:1) |
 | 800 | `#2A2E35` | Search field and hover on the top bar |
 | 700 | `#3B4048` | Edges on the top bar, second chart series |
@@ -276,7 +276,7 @@ States always carry a word: green `#16794A` on `#E7F5EE` (dot `#1F8A5B`), amber 
 `#F1F2F4`. Field edge `#8E949D`. Chart order: orange-500, graphite-700, green, amber, blue, then graphite-300.
 
 The top bar is graphite-900 with the owner's reverse logo (`docs/brand/clor-logo-light.svg`, `ClorLogo tone="light"`),
-light grey icons and a graphite-800 search field. Below it the two rails stay as they are: the 80px first rail on
+near-white labels and icons, and a graphite-800 search field edged in light grey. On Home, Invite people and How this works share a row. Below it the two rails stay as they are: the 80px first rail on
 graphite-50 with labels under full-colour Fluent Emoji icons, and the white second rail. The open place is
 orange-50 with an orange-100 edge and orange-700 words. Controls are 36px with 8px corners; cards 12px.
 

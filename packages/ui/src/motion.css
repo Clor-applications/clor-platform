@@ -799,10 +799,9 @@
 
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh-header-actions {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 12px;
-  flex-shrink: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh-header-actions .ui-screen-help { margin: 0; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh :is(.wsh-workboard, .wsh-summary) {
@@ -949,7 +948,7 @@
 }
 @media (max-width: 767px) {
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsg-head { flex-direction: column; }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-header-actions { align-items: flex-start; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-header-actions .ws-btn { width: auto; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-panel { padding: 16px; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh :is(.wsh-glance-link, .wsh-header-actions .ws-btn, .wsh-header-actions .ui-screen-help, .wsg-chip, .wsh-panel .ws-link) { min-height: 48px; }
 }
@@ -2762,15 +2761,15 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar {
   background: rgb(27 30 35) !important;
   background-color: rgb(27 30 35) !important;
-  border-bottom: 1px solid rgb(17 19 23) !important;
-  color: rgb(223 226 230);
+  border-bottom: 1px solid rgb(145 152 161) !important;
+  color: rgb(246 247 248);
   color-scheme: dark;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.clor-app-logo-name, .ui-app-switch, .ui-app-switch-name, .ui-company-pick, .ui-company-pick-icon) {
   color: rgb(255 255 255) !important;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.ui-icon-btn, .ui-topbar-logo) {
-  color: rgb(197 201 207) !important;
+  color: rgb(246 247 248) !important;
   background-color: transparent;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.ui-icon-btn, .ui-app-switch, .ui-company-pick):hover {
@@ -2780,14 +2779,14 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar .ui-global-search,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.ui-global-search input, input[type='search'], .ui-select) {
   background: rgb(42 46 53) !important;
-  border-color: rgb(59 64 72) !important;       /* graphite-700 */
-  color: rgb(197 201 207) !important;
+  border-color: rgb(149 157 167) !important;
+  color: rgb(246 247 248) !important;
 }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar .ui-global-search:hover { border-color: rgb(107 113 123) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar .ui-global-search:hover { border-color: rgb(211 216 222) !important; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar .ui-global-search :is(kbd, .ui-kbd) {
   background: rgb(59 64 72) !important;
-  border-color: rgb(82 88 98) !important;
-  color: rgb(223 226 230) !important;
+  border-color: rgb(163 170 180) !important;
+  color: rgb(246 247 248) !important;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.ui-icon-btn, .ui-global-search, .ui-app-switch, .ui-company-pick):focus-visible {
   outline: 2px solid rgb(255 160 107) !important; /* orange-300 on graphite */
