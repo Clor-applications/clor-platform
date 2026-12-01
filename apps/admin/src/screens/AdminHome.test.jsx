@@ -19,7 +19,7 @@ vi.mock('@platform/admin/account', () => ({
   memberDirectory: (...a) => api.memberDirectory(...a),
   listTickets: (...a) => api.listTickets(...a),
 }));
-vi.mock('@platform/admin/security', () => ({ getPolicy: async () => ({}) }));
+vi.mock('@platform/admin/security', () => ({ getPolicy: async () => ({}), getAuthEvents: async () => ({ events: [] }) }));
 vi.mock('@platform/admin/outsideAccess', () => ({ listOutsideAccess: async () => ({ outsideAccess: [] }) }));
 vi.mock('@platform/admin/admin', () => ({ getAccountOverview: (...a) => api.getAccountOverview(...a) }));
 vi.mock('@platform/operator', () => ({ operator: { contactEmail: 'info@clor.in' } }));
@@ -138,10 +138,10 @@ describe('Home', () => {
 
     /* One company: no Companies table repeating it. */
     expect(screen.queryByRole('region', { name: 'Companies' })).toBeNull();
-    /* What other pages already hold is not repeated: the audit log's feed, and help (it is in the bar). */
-    expect(screen.queryByText('Invitation sent')).toBeNull();
+    const recent = within(await screen.findByRole('region', { name: 'Recent admin activity' }));
+    expect(await recent.findByText('Invitation sent')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Help and support' })).toBeNull();
-    expect(screen.queryByText('Recent activity')).toBeNull();
+
   });
 
   it('shows current company figures for available apps and opens the related app', async () => {

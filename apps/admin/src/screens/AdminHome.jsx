@@ -17,6 +17,7 @@ import './workspace.css';
 import './ws-home.css';
 import './ws-overview.css';
 import './ws-glance.css';
+import HomeReports from './HomeReports';
 
 /**
  * Workspace → Overview (redesign W-R4; Workspace plan 11 Nov 2026, P0).
@@ -614,6 +615,10 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
             </div>
           ) : null}
         </div>
+
+        {isAdmin ? <HomeReports key={tenant?.id} go={go} directory={checks['member access'] === 'ready' ? directory : null}
+          health={checks['plan and companies'] === 'ready' ? health : null}
+          outside={checks['outside access'] === 'ready' ? outside : null} /> : null}
 
         {myApps && myApps.length === 0 ? (
           <section className="wsg-card wsg-noaccess" role="status" aria-labelledby="ws-noaccess-title">
