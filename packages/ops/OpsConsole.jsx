@@ -46,7 +46,7 @@ import {
   Users as UsersIcon,
 } from '@ui/components/ui/navEmoji';
 
-import { ClorLogo } from '@ui/components/brand';
+import { AppLogo } from '@ui/components/brand';
 import Toaster from '@ui/components/ui/Toaster';
 import '../../apps/admin/src/screens/workspace.css';
 import './ops.css';
@@ -617,8 +617,7 @@ function Console() {
           {menuOpen ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
         </button>
         <button type="button" className="ops-brand" aria-label="CLOR Ops: open Overview" onClick={() => go('home')}>
-          <ClorLogo size={17} title="" />
-          <span className="ops-brand-app">Ops</span>
+          <AppLogo name="Ops" size={13} />
         </button>
         <OpsSearch go={go} />
         {has('alerts') ? (

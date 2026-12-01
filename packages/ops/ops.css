@@ -137,15 +137,6 @@ html[data-portal='ops'] .ops-bar-top {
 .ops-brand:hover {
   background: var(--ops-press);
 }
-/* Which console this is, beside the logo: the bar's one place for it. */
-.ops-brand-app {
-  padding-left: 10px;
-  border-left: 1px solid rgb(var(--border-field));
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  font-weight: 600;
-  color: rgb(var(--fg-muted));
-}
 html[data-portal='ops'] .ops-search {
   flex: 0 1 520px;
   min-width: 0;
@@ -525,8 +516,7 @@ html[data-portal='ops'] .ops-main .ws > .ws-inner {
   }
 }
 @media (max-width: 640px) {
-  .ops-search-kbd,
-  .ops-brand-app {
+  .ops-search-kbd {
     display: none;
   }
   html[data-portal='ops'] .ops-search-input {
