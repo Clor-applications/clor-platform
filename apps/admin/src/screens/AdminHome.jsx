@@ -17,7 +17,7 @@ import './workspace.css';
 import './ws-home.css';
 import './ws-overview.css';
 import './ws-glance.css';
-import HomeReports, { HomeShortcuts, SignIns } from './HomeReports';
+import { AccessReports, HomeShortcuts, RecentActivity, SignIns } from './HomeReports';
 import HomeKpis from './HomeKpis';
 
 /**
@@ -501,6 +501,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
             </section>
 
             {isAdmin && go('security') && <SignIns key={tenant?.id} />}
+            {isAdmin && go('accountActivity') && <RecentActivity key={`activity-${tenant?.id}`} open={go('accountActivity')} />}
           </div>
           {nextStep || companySnapshot.length > 0 || isAdmin ? <div className="wsh-dashboard-aside">
             {nextStep && <section className="wsh-panel" aria-label="Finish setting up">
@@ -558,12 +559,11 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
                 </div>
               </section>
           ) : null}
+            {isAdmin && <AccessReports go={go}
+              health={checks['plan and companies'] === 'ready' ? health : null}
+              outside={checks['outside access'] === 'ready' ? outside : null} />}
           </div> : null}
         </div>
-
-        {isAdmin ? <HomeReports key={tenant?.id} go={go}
-          health={checks['plan and companies'] === 'ready' ? health : null}
-          outside={checks['outside access'] === 'ready' ? outside : null} /> : null}
 
         {hasSummary ? (
             <div className="wsh-summary">

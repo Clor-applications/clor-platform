@@ -332,7 +332,7 @@ export function SettingsRoles({ orgId }) {
 
   return (
     <div className="ws">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Users & access', 'Roles']}
           title="Roles"
@@ -350,6 +350,47 @@ export function SettingsRoles({ orgId }) {
         {!showForm ? errorNote : null}
 
         <div className="ws-roles-layout">
+          <aside className="ws-flat" aria-labelledby="ws-roles-list-title">
+            <h2 id="ws-roles-list-title" className="ws-h2">Roles</h2>
+            <div className="ws-filters" role="search">
+              <label className="ws-search" style={{ flex: '1 1 auto' }}>
+                <span className="sr-only">Search roles</span>
+                <Search size={16} aria-hidden="true" />
+                <input className="ui-input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by role name" />
+              </label>
+            </div>
+            {groups.map(({ group, rows }) => (
+              <section key={group} className="grid gap-1" aria-labelledby={`roles-${group}`}>
+                <h3 id={`roles-${group}`} className="ws-role-group" style={{ '--tag': GROUP_COLOUR[group] || 'var(--ws-blue, 42 120 214)' }}><i aria-hidden="true" />{group}</h3>
+                <ul className="ws-role-list">
+                  {rows.map((r) => (
+                    <li key={r.id}>
+                      <button type="button" className="ws-role-pick" aria-current={shownRole?.id === r.id ? 'true' : undefined} onClick={() => openView(r.id)}>
+                        <span className="min-w-0 truncate">{r.name}</span>
+                        <span className="num" data-zero={peopleOf(r) ? undefined : ''} aria-label={`${peopleOf(r)} ${peopleOf(r) === 1 ? 'person' : 'people'}`}>{peopleOf(r)}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+            <section className="grid gap-1" aria-labelledby="ws-account-roles">
+              <h3 id="ws-account-roles" className="ws-role-group" style={{ '--tag': '42 120 214' }}><i aria-hidden="true" />Account roles</h3>
+              <p className="ws-foot-note" style={{ padding: '0 12px' }}>The level above these, given under Members.</p>
+              <ul className="ws-list">
+                {ACCOUNT_ROLES.map(([name, what]) => (
+                  <li key={name}>
+                    <div className="ws-item" style={{ minHeight: 48, padding: '8px 12px' }}>
+                      <span className="ws-item-text">
+                        <span className="ws-item-title">{name}</span>
+                        <span className="ws-item-sub" style={{ whiteSpace: 'normal' }}>{what}</span>
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </aside>
           <section className="ws-flat" aria-label={shownRole ? `${shownRole.name} permissions` : 'Role permissions'}>
             {loading && !roles.length ? (
               <Loading shape="rows" rows={3} label="Loading roles…" />
@@ -423,48 +464,6 @@ export function SettingsRoles({ orgId }) {
               </>
             )}
           </section>
-
-          <aside className="ws-flat" aria-labelledby="ws-roles-list-title">
-            <h2 id="ws-roles-list-title" className="ws-h2">Roles</h2>
-            <div className="ws-filters" role="search">
-              <label className="ws-search" style={{ flex: '1 1 auto' }}>
-                <span className="sr-only">Search roles</span>
-                <Search size={16} aria-hidden="true" />
-                <input className="ui-input" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by role name" />
-              </label>
-            </div>
-            {groups.map(({ group, rows }) => (
-              <section key={group} className="grid gap-1" aria-labelledby={`roles-${group}`}>
-                <h3 id={`roles-${group}`} className="ws-role-group" style={{ '--tag': GROUP_COLOUR[group] || 'var(--ws-blue, 42 120 214)' }}><i aria-hidden="true" />{group}</h3>
-                <ul className="ws-role-list">
-                  {rows.map((r) => (
-                    <li key={r.id}>
-                      <button type="button" className="ws-role-pick" aria-current={shownRole?.id === r.id ? 'true' : undefined} onClick={() => openView(r.id)}>
-                        <span className="min-w-0 truncate">{r.name}</span>
-                        <span className="num" data-zero={peopleOf(r) ? undefined : ''} aria-label={`${peopleOf(r)} ${peopleOf(r) === 1 ? 'person' : 'people'}`}>{peopleOf(r)}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
-            <section className="grid gap-1" aria-labelledby="ws-account-roles">
-              <h3 id="ws-account-roles" className="ws-role-group" style={{ '--tag': '42 120 214' }}><i aria-hidden="true" />Account roles</h3>
-              <p className="ws-foot-note" style={{ padding: '0 12px' }}>The level above these, given under Members.</p>
-              <ul className="ws-list">
-                {ACCOUNT_ROLES.map(([name, what]) => (
-                  <li key={name}>
-                    <div className="ws-item" style={{ minHeight: 48, padding: '8px 12px' }}>
-                      <span className="ws-item-text">
-                        <span className="ws-item-title">{name}</span>
-                        <span className="ws-item-sub" style={{ whiteSpace: 'normal' }}>{what}</span>
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          </aside>
         </div>
       </div>
 

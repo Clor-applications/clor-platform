@@ -71,6 +71,7 @@ export default function Support() {
   const [openId, setOpenId] = useState(ticketFromUrl);
   const [asking, setAsking] = useState(false);
   const [show, setShow] = useState('all');
+  const [query, setQuery] = useState('');
 
   const load = useCallback(() => {
     listTickets()
@@ -87,7 +88,9 @@ export default function Support() {
 
   const all = rows || [];
   const waiting = all.filter((t) => t.status === 'WAITING').length;
-  const shown = all.filter((t) => show === 'all' || (show === 'open' ? t.status === 'OPEN' || t.status === 'WAITING' : t.status === 'SOLVED' || t.status === 'CLOSED'));
+  const filteredStatus = all.filter((t) => show === 'all' || (show === 'open' ? t.status === 'OPEN' || t.status === 'WAITING' : t.status === 'SOLVED' || t.status === 'CLOSED'));
+  const needle = query.trim().toLowerCase();
+  const shown = filteredStatus.filter(ticket => [ticket.subject, ticket.code].some(value => value?.toLowerCase().includes(needle)));
   const n = (k) => all.filter((t) => (k === 'open' ? t.status === 'OPEN' || t.status === 'WAITING' : k === 'done' ? t.status === 'SOLVED' || t.status === 'CLOSED' : true)).length;
   const counts = [
     { label: all.length === 1 ? 'ticket' : 'tickets', value: all.length },
@@ -97,7 +100,7 @@ export default function Support() {
 
   return (
     <div className="ws ws-support-page">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Home', 'Support']}
           icon={PAGE_ICON}
@@ -127,6 +130,9 @@ export default function Support() {
           <div className="ws-activity-layout">
             <div className="ws-activity-main">
               {/* Filter chips that say which is on (aria-pressed): they filter one list, they are not tabs with panels. */}
+              {all.length > 0 && <label className="ws-search ws-ticket-search"><span className="sr-only">Search tickets</span>
+                <input type="search" className="ui-input" placeholder="Search by ticket or subject" value={query} onChange={event => setQuery(event.target.value)} />
+              </label>}
               <div className="ws-support-filters" role="group" aria-label="Show tickets">
                 {SHOW.map((s) => (
                   <button key={s.key} type="button" aria-pressed={show === s.key} className="ui-chip" onClick={() => setShow(s.key)}>
@@ -139,7 +145,7 @@ export default function Support() {
                 <div className="ws-inbox-empty">
                   <EMPTY_ICON size={28} aria-hidden="true" />
                   <div>
-                    <p className="ws-inbox-empty-title">{all.length ? 'No tickets here.' : 'No tickets yet.'}</p>
+                    <p className="ws-inbox-empty-title">{needle ? 'No tickets match your search.' : all.length ? 'No tickets here.' : 'No tickets yet.'}</p>
                     <p className="ws-card-blurb">Ask a question and CLOR answers here and by email.</p>
                   </div>
                 </div>
@@ -360,7 +366,7 @@ function TicketView({ id, onBack }) {
 
   return (
     <div className="ws ws-support-page ws-support-ticket">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <header className="ws-head">
           <div style={{ minWidth: 0 }}>
             <button type="button" className="ws-row-link ws-support-back" onClick={backToTickets} disabled={Boolean(busy)}>

@@ -11,7 +11,7 @@ const PAGE_ICON = emoji('robot');
 export default function Automations({ openScreen }) {
   return (
     <div className="ws ws-automations-page">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <AutomationsList
           module="workspace"
           openScreen={openScreen}

@@ -268,7 +268,7 @@ export default function Credentials() {
 
   return (
     <div className="ws ws-credentials-page">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Security', 'Keys & tokens']}
           title="Keys & tokens"
@@ -292,95 +292,99 @@ export default function Credentials() {
           ]} />
         ) : null}
 
-        {data ? (
-          <div className="ws-credential-filters" role="group" aria-label="Credential filters">
-            <FilterSelect label="Type" value={kind} onChange={setKind} options={[['', 'All'], ...Object.entries(KIND)]} />
-            <button type="button" className="ui-chip" aria-pressed={onlyReview} onClick={() => setOnlyReview((v) => !v)}>Needs review only</button>
-            <button type="button" className="ui-chip" aria-pressed={showRevoked} onClick={() => setShowRevoked((v) => !v)}>Show revoked</button>
-            {filtered || showRevoked ? <span className="ws-head-meta">{rows.length} shown</span> : null}
-          </div>
-        ) : null}
+        <div className="ws-board-card">
+          {data ? (
+            <div className="ws-credential-filters" role="group" aria-label="Credential filters">
+              <FilterSelect label="Type" value={kind} onChange={setKind} options={[['', 'All'], ...Object.entries(KIND)]} />
+              <button type="button" className="ui-chip" aria-pressed={onlyReview} onClick={() => setOnlyReview((v) => !v)}>Needs review only</button>
+              <button type="button" className="ui-chip" aria-pressed={showRevoked} onClick={() => setShowRevoked((v) => !v)}>Show revoked</button>
+              {filtered || showRevoked ? <span className="ws-head-meta">{rows.length} shown</span> : null}
+            </div>
+          ) : null}
 
-        {failed ? <LoadError onRetry={load}>{failed}</LoadError> : null}
-        {!data ? (
-          failed ? null : <Loading shape="rows" rows={3} label="Loading keys and tokens…" />
-        ) : rows.length ? (
-          <div className="ws-table-wrap">
-            <table className="ws-table ws-credential-table">
-              <caption className="sr-only">Credentials</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col" className="ws-credential-wide">Expires</th>
-                  <th scope="col" className="ws-credential-wide">Last used</th>
-                  <th scope="col" className="ws-credential-wide">Made by</th>
-                  <th scope="col" className="ws-credential-actions"><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((c) => {
-                  const [word, tone, why] = STATUS[c.effective] || STATUS[c.status] || ['—', 'ui-pill-neutral', ''];
-                  const name = c.label || c.owner?.name || KIND[c.kind];
-                  const actions = actionsFor(c);
-                  const busy = rowBusy.startsWith(`${c.id}:`);
-                  const progress = rowBusy.endsWith(':review') ? 'Marking reviewed…' : 'Resuming…';
-                  const expires = c.expiresAt ? dateOf(c.expiresAt) : 'Never';
-                  const lastUsed = agoOf(c.lastUsedAt);
-                  return (
-                    <tr key={c.id}>
-                      <td>
-                        <div className="ws-credential-name">
-                          <strong>{name}</strong>
-                          {/* A working credential wears no tag; a screen reader still hears it. */}
-                          {c.effective === 'ACTIVE' ? <span className="sr-only">{word}</span> : <span className={TONE[tone] || 'ws-pill ws-pill--neutral'}>{word}</span>}
-                          {c.needsReviewReason ? <span className="ws-pill ws-pill--warn">Needs review</span> : null}
-                        </div>
-                        <p className="ws-credential-meta">{KIND[c.kind]} · <code className="ui-mono">{c.tokenPrefix}…</code></p>
-                        {c.owner?.name && c.owner.name !== name ? <p className="ws-credential-meta">Owner · {c.owner.name}</p> : null}
-                        {c.scopes?.length ? <p className="ws-credential-meta">{c.scopes.map((x) => SCOPE_LABEL[x] || x).join(', ')}</p> : null}
-                        {why && c.effective !== 'COMPANY_CLOSING' ? <div className="ws-head-meta">{why}</div> : null}
-                        {c.needsReviewReason ? <div className="ws-head-meta">{c.needsReviewReason}</div> : null}
-                        {busy ? <p className="ws-credential-meta" role="status">{progress}</p> : null}
-                        <dl className="ws-credential-narrow">
-                          <div><dt>Expires</dt><dd>{expires}</dd></div>
-                          <div><dt>Last used</dt><dd>{lastUsed}</dd></div>
-                          <div><dt>Made by</dt><dd>{c.createdBy || '—'}</dd></div>
-                        </dl>
-                      </td>
-                      <td className="ws-credential-wide">{expires}</td>
-                      <td className="ws-credential-wide">{lastUsed}</td>
-                      <td className="ws-credential-wide">{c.createdBy || '—'}</td>
-                      <td className="ws-credential-actions">
-                        {actions.length ? (
-                          <Menu>
-                            <MenuTrigger className="ws-btn ws-btn--quiet ws-credential-menu" disabled={busy} aria-busy={busy || undefined} aria-label={busy ? `${progress} ${name}` : `Actions for ${name}`}>
-                              <MoreHorizontal size={18} aria-hidden="true" />
-                            </MenuTrigger>
-                            <MenuPanel align="end" className="ws-credential-menu-panel" aria-label={`Actions for ${name}`}>
-                              {actions.map((a) => <MenuItem key={a} className={a === 'revoke' ? 'is-danger' : undefined} onSelect={() => act(c, a)}>{ACTION_LABEL[a]}</MenuItem>)}
-                            </MenuPanel>
-                          </Menu>
-                        ) : null}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <Empty
-            icon={EMPTY_ICON}
-            compact
-            action={filtered ? { label: 'Clear filters', onClick: () => { setKind(''); setOnlyReview(false); setShowRevoked(false); } }
-              : !all.length && data.mayCreateApiKey ? { label: 'Create an API key', onClick: () => setCreating(true) } : null}
-          >{filtered ? 'Nothing matches these filters.' : 'Keys and tokens you give other systems will be listed here.'}</Empty>
-        )}
-
+          {failed ? <LoadError onRetry={load}>{failed}</LoadError> : null}
+          {!data ? (
+            failed ? null : <Loading shape="rows" rows={3} label="Loading keys and tokens…" />
+          ) : rows.length ? (
+            <div className="ws-table-wrap">
+              <table className="ws-table ws-credential-table">
+                <caption className="sr-only">Credentials</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col" className="ws-credential-wide">Expires</th>
+                    <th scope="col" className="ws-credential-wide">Last used</th>
+                    <th scope="col" className="ws-credential-wide">Made by</th>
+                    <th scope="col" className="ws-credential-actions"><span className="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((c) => {
+                    const [word, tone, why] = STATUS[c.effective] || STATUS[c.status] || ['—', 'ui-pill-neutral', ''];
+                    const name = c.label || c.owner?.name || KIND[c.kind];
+                    const actions = actionsFor(c);
+                    const busy = rowBusy.startsWith(`${c.id}:`);
+                    const progress = rowBusy.endsWith(':review') ? 'Marking reviewed…' : 'Resuming…';
+                    const expires = c.expiresAt ? dateOf(c.expiresAt) : 'Never';
+                    const lastUsed = agoOf(c.lastUsedAt);
+                    return (
+                      <tr key={c.id}>
+                        <td>
+                          <div className="ws-credential-name">
+                            <strong>{name}</strong>
+                            {/* A working credential wears no tag; a screen reader still hears it. */}
+                            {c.effective === 'ACTIVE' ? <span className="sr-only">{word}</span> : <span className={TONE[tone] || 'ws-pill ws-pill--neutral'}>{word}</span>}
+                            {c.needsReviewReason ? <span className="ws-pill ws-pill--warn">Needs review</span> : null}
+                          </div>
+                          <p className="ws-credential-meta">{KIND[c.kind]} · <code className="ui-mono">{c.tokenPrefix}…</code></p>
+                          {c.owner?.name && c.owner.name !== name ? <p className="ws-credential-meta">Owner · {c.owner.name}</p> : null}
+                          {c.scopes?.length ? <p className="ws-credential-meta">{c.scopes.map((x) => SCOPE_LABEL[x] || x).join(', ')}</p> : null}
+                          {why && c.effective !== 'COMPANY_CLOSING' ? <div className="ws-head-meta">{why}</div> : null}
+                          {c.needsReviewReason ? <div className="ws-head-meta">{c.needsReviewReason}</div> : null}
+                          {busy ? <p className="ws-credential-meta" role="status">{progress}</p> : null}
+                          <dl className="ws-credential-narrow">
+                            <div><dt>Expires</dt><dd>{expires}</dd></div>
+                            <div><dt>Last used</dt><dd>{lastUsed}</dd></div>
+                            <div><dt>Made by</dt><dd>{c.createdBy || '—'}</dd></div>
+                          </dl>
+                        </td>
+                        <td className="ws-credential-wide">{expires}</td>
+                        <td className="ws-credential-wide">{lastUsed}</td>
+                        <td className="ws-credential-wide">{c.createdBy || '—'}</td>
+                        <td className="ws-credential-actions">
+                          {actions.length ? (
+                            <Menu>
+                              <MenuTrigger className="ws-btn ws-btn--quiet ws-credential-menu" disabled={busy} aria-busy={busy || undefined} aria-label={busy ? `${progress} ${name}` : `Actions for ${name}`}>
+                                <MoreHorizontal size={18} aria-hidden="true" />
+                              </MenuTrigger>
+                              <MenuPanel align="end" className="ws-credential-menu-panel" aria-label={`Actions for ${name}`}>
+                                {actions.map((a) => <MenuItem key={a} className={a === 'revoke' ? 'is-danger' : undefined} onSelect={() => act(c, a)}>{ACTION_LABEL[a]}</MenuItem>)}
+                              </MenuPanel>
+                            </Menu>
+                          ) : null}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty
+              icon={EMPTY_ICON}
+              compact
+              action={filtered ? { label: 'Clear filters', onClick: () => { setKind(''); setOnlyReview(false); setShowRevoked(false); } }
+                : !all.length && data.mayCreateApiKey ? { label: 'Create an API key', onClick: () => setCreating(true) } : null}
+            >{filtered ? 'Nothing matches these filters.' : 'Keys and tokens you give other systems will be listed here.'}</Empty>
+          )}
+        </div>
         {data?.links ? (
-          <p className="ws-card-blurb">
+          <section className="ws-board-card" aria-labelledby="ws-key-links">
+            <h2 className="ws-h2" id="ws-key-links">Customer links</h2>
+            <p className="ws-card-blurb">
             Customer links: {data.links.shareLinks} invoice link{data.links.shareLinks === 1 ? '' : 's'} and {data.links.payLinks} open payment link{data.links.payLinks === 1 ? '' : 's'}. They are managed from each invoice; a link stops when its invoice is cancelled.
-          </p>
+            </p>
+          </section>
         ) : null}
       </div>
 

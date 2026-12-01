@@ -87,7 +87,7 @@ export default function Apps({ tenant, catalog = [], navItems = [], openScreen, 
 
   return (
     <div className="ws ws-apps-page">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           icon={PAGE_ICON}
           title="Apps"
@@ -107,43 +107,23 @@ export default function Apps({ tenant, catalog = [], navItems = [], openScreen, 
           <>
             {rows.length ? (
               <section aria-label="Available apps">
-                <div className="ws-table-wrap">
-                  <table className="ws-table ws-app-directory" role="table">
-                    <caption className="sr-only">Available CLOR apps</caption>
-                    <thead role="rowgroup">
-                      <tr role="row">
-                        <th scope="col" role="columnheader" data-app-column="name">App</th>
-                        <th scope="col" role="columnheader" data-app-column="status">Status</th>
-                        {seats ? <th scope="col" role="columnheader" data-app-column="usage">Account seats</th> : null}
-                        <th scope="col" role="columnheader" data-app-column="action"><span className="sr-only">Action</span></th>
-                      </tr>
-                    </thead>
-                    <tbody role="rowgroup">
-                      {rows.map(({ app, state }, index) => {
-                        const seat = seats?.[index];
-                        return (
-                          <tr key={app.id} role="row">
-                            <td role="cell" data-app-column="name"><AppIdentity app={app} level="h2" /></td>
-                            <td role="cell" data-app-column="status">
-                              <span className="ws-app-field" aria-hidden="true">Status</span>
-                              {state.key === 'open' ? <span className="ws-cell-sub">Active</span> : <span className="ws-state" data-tone="off">{state.label}</span>}
-                            </td>
-                            {seat ? (
-                              <td role="cell" data-app-column="usage">
-                                <span className="ws-app-field" aria-hidden="true">Account seats</span>
-                                <span className="ui-num">{seat.used.toLocaleString('en-IN')}</span>
-                                {seat.bought == null ? ` ${seat.used === 1 ? 'person' : 'people'}` : ` of ${seat.bought.toLocaleString('en-IN')}`}
-                              </td>
-                            ) : null}
-                            <td role="cell" data-app-column="action">
-                              <AppAction app={app} state={state.key} openApp={openApp} openMoreApps={openMoreApps} toBilling={toBilling} />
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                <ul className="ws-product-cards" aria-label="Available CLOR apps">
+                  {rows.map(({ app, state }, index) => {
+                    const seat = seats?.[index];
+                    return (
+                      <li key={app.id} className="ws-product-card">
+                        <AppIdentity app={app} level="h2" />
+                        <span className="ws-state" data-tone={state.key === 'open' ? 'ok' : 'off'}>{state.key === 'open' ? 'Active' : state.label}</span>
+                        {seat && <div className="ws-product-seats">
+                          <span>Account seats</span>
+                          <strong>{seat.used.toLocaleString('en-IN')}{seat.bought == null ? '' : ' of ' + seat.bought.toLocaleString('en-IN')}</strong>
+                          {seat.bought > 0 && <meter min="0" max={seat.bought} value={Math.min(seat.bought, seat.used)} aria-label={app.name + ' seats in use'} />}
+                        </div>}
+                        <div className="ws-product-actions"><AppAction app={app} state={state.key} openApp={openApp} openMoreApps={openMoreApps} toBilling={toBilling} /></div>
+                      </li>
+                    );
+                  })}
+                </ul>
                 {seats ? (
                   <div className="ws-app-usage-note">
                     <p className="ws-cell-sub">Usage counts people with access across all companies in this account.</p>

@@ -307,7 +307,7 @@ export default function AccountOverview({ currentCompany, onOpenCompany = null }
 
   return (
     <div className="ws ws-account-settings-page">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Settings', 'Account settings']} scope="account"
           title="Account settings"
@@ -328,17 +328,17 @@ export default function AccountOverview({ currentCompany, onOpenCompany = null }
 
         {data ? (
           <>
-            <section className="ws-account-general" aria-labelledby="ws-general">
-              <h2 id="ws-general" className="ws-h2">General</h2>
-              <div className="ws-account-general-grid">
+            <div className="ws-account-board">
+              <section className="ws-account-general" aria-labelledby="ws-general">
+                <h2 id="ws-general" className="ws-h2">General</h2>
                 <AccountName
                   name={name}
                   canRename={canRename}
                   onRenamed={(next) => setData((previous) => ({ ...previous, account: { ...previous.account, name: next } }))}
                 />
-                {canRename ? <AccountOwners owners={owners} /> : null}
-              </div>
-            </section>
+              </section>
+              {canRename ? <aside className="ws-account-owner-card"><AccountOwners owners={owners} /></aside> : null}
+            </div>
 
             <details className="ws-account-overview">
               <summary><span>Account overview</span><ChevronDown size={18} aria-hidden="true" /></summary>

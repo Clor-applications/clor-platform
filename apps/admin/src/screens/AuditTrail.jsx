@@ -368,7 +368,7 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
 
   return (
     <div className="ws ws-audit-page">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Security', 'Company activity']}
           icon={PAGE_ICON}

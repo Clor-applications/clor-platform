@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 
 import { getAccountMe, memberDirectory } from '@platform/admin/account';
 import { getAccountOverview } from '@platform/admin/admin';
-import { CountLine } from '@ui/components/ui/CountLine';
+import { getAuthEvents } from '@platform/admin/security';
+import useRequest from '@ui/components/ui/useRequest';
+import { BarChart } from '@ui/components/charts/kit';
 import { LoadError, Loading, PageHead } from './wsKit';
 import { IDLE_DAYS, allowances, idleMembers, seatHolders, seatRows } from './usageModel';
 import './workspace.css';
@@ -20,6 +22,31 @@ const APP_NAME = { accounting: 'Books', payroll: 'Payroll', people: 'People', at
 const appNames = (ids) => ids.map((a) => APP_NAME[a] || a).join(', ');
 const day = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 const people = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
+
+function WeeklySignIns() {
+  const history = useRequest(() => getAuthEvents('?type=LOGIN_SUCCESS&limit=200'), []);
+  const events = history.data?.events;
+  if (!Array.isArray(events)) return null;
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - 27);
+  const weeks = Array.from({ length: 4 }, (_, i) => {
+    const first = new Date(start);
+    first.setDate(first.getDate() + 7 * i);
+    const end = new Date(first);
+    end.setDate(end.getDate() + 7);
+    const users = new Set(events.filter(e => e.userId && Date.parse(e.createdAt) >= first && Date.parse(e.createdAt) < end).map(e => e.userId));
+    return { first, total: users.size };
+  });
+  const incomplete = events.length >= 200 && Date.parse(events.at(-1).createdAt) >= start;
+  return <section className="ws-usage-chart" aria-labelledby="us-weekly">
+    <h2 className="ws-h2" id="us-weekly">People signed in each week</h2>
+    {incomplete ? <p>The latest 200 sign-ins cover only part of the last four weeks.</p>
+      : <BarChart label="Distinct members by week starting" height={170}
+          categories={weeks.map(w => w.first.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}
+          series={[{ name: 'Members signed in', values: weeks.map(w => w.total), focus: true }]} />}
+  </section>;
+}
 
 export default function Usage({ tenant, catalog = [], navItems = [], openScreen }) {
   const [me, setMe] = useState(undefined);
@@ -73,7 +100,7 @@ export default function Usage({ tenant, catalog = [], navItems = [], openScreen 
 
   return (
     <div className="ws ws-usage">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Billing', 'Usage']}
           scope="account"
@@ -93,15 +120,23 @@ export default function Usage({ tenant, catalog = [], navItems = [], openScreen 
 
         {!loading && allowed && overview ? (
           <>
-            <CountLine
-              label="Usage figures"
-              items={[
-                { key: 'holders', label: holders === 1 ? 'person with a seat' : 'people with a seat', value: holders },
-                { key: 'companies', label: companies.length === 1 ? 'company' : 'companies', value: companies.length },
-                { key: 'short', label: short === 1 ? 'app out of seats' : 'apps out of seats', value: short, tone: 'warn' },
-                { key: 'idle', label: 'not signing in', value: idle?.length || 0, tone: 'warn' },
-              ]}
-            />
+            <div className="ws-usage-kpis" role="group" aria-label="Usage figures">
+              {[
+                [holders, holders === 1 ? 'person with a seat' : 'people with a seat'],
+                [companies.length, companies.length === 1 ? 'company' : 'companies'],
+                [seats && short, short === 1 ? 'app out of seats' : 'apps out of seats'],
+                [idle?.length, 'not signing in'],
+              ].filter(([value]) => value != null).map(([value, label]) => (
+                <div className="ws-usage-kpi" key={label}><strong>{value}</strong>{' '}<span>{label}</span></div>
+              ))}
+            </div>
+            <div className="ws-usage-charts">
+            {may.has('security') && <WeeklySignIns />}
+            {seats?.length > 0 && <section className="ws-usage-chart" aria-labelledby="us-app-access">
+              <h2 className="ws-h2" id="us-app-access">People with access by app</h2>
+              <BarChart categories={seats.map(s => APP_NAME[s.app] || s.app)} series={[{ name: 'People with access', values: seats.map(s => s.used), focus: true }]} height={170} label="People with access by app" />
+            </section>}
+            </div>
 
             <section aria-labelledby="us-seats" className="grid gap-2">
               <h2 id="us-seats" className="ws-h2">Seats by app</h2>

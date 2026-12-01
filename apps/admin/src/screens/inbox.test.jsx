@@ -23,6 +23,17 @@ beforeEach(() => http.apiFetch.mockReset());
 
 /* Workspace plan P1: one list of what waits on you in every app; each row opens the app that decides it. */
 describe('Workspace Inbox', () => {
+  it('shows the selected item beside the queue', async () => {
+    http.apiFetch.mockResolvedValue(DATA);
+    render(<Inbox />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Casual leave', exact: true }));
+    const detail = within(screen.getByRole('region', { name: 'Selected item' }));
+    expect(detail.getByRole('heading', { name: 'Casual leave' })).toBeVisible();
+    expect(detail.getByText('Asha Rao')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Your tasks/ }));
+    expect(detail.getByRole('heading', { name: 'Collect ID and address proof' })).toBeVisible();
+  });
+
   it('lists what waits to be decided, filters by app, and opens the owning app', async () => {
     http.apiFetch.mockResolvedValue(DATA);
     const openApp = vi.fn();
@@ -64,20 +75,20 @@ describe('Workspace Inbox', () => {
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce({ ...DATA, rows: DATA.rows.filter((row) => row.app !== 'people') });
     render(<Inbox />);
-    await screen.findByText('Casual leave');
+    await screen.findByRole('button', { name: 'Casual leave', exact: true });
     fireEvent.click(screen.getByRole('button', { name: /People/, pressed: false }));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
 
     const retry = await screen.findByRole('button', { name: 'Try again' });
     expect(screen.getByRole('alert')).toHaveTextContent('Showing the last loaded items.');
-    expect(screen.getByText('Casual leave')).toBeInTheDocument();
-    expect(screen.queryByText('Invoice to approve')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Casual leave', exact: true })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Invoice to approve', exact: true })).toBeNull();
 
     fireEvent.click(retry);
     const clear = await screen.findByRole('button', { name: 'Clear app filter' });
     expect(screen.getByRole('button', { name: /App: People/ })).toBeInTheDocument();
     fireEvent.click(clear);
-    expect(screen.getByText('Invoice to approve')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Invoice to approve', exact: true })).toBeInTheDocument();
   });
 
   it('retries a failed first load without showing an empty inbox', async () => {
@@ -86,7 +97,7 @@ describe('Workspace Inbox', () => {
     const retry = await screen.findByRole('button', { name: 'Try again' });
     expect(screen.queryByText('Nothing waits for your decision.')).toBeNull();
     fireEvent.click(retry);
-    expect(await screen.findByText('Invoice to approve')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Invoice to approve', exact: true })).toBeInTheDocument();
   });
 
   it('says so when nothing waits', async () => {

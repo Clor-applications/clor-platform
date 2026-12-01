@@ -6,7 +6,6 @@ import { emoji } from '@ui/components/ui/emoji';
 import { notify } from '@ui/components/ui/notify';
 import useRequest from '@ui/components/ui/useRequest';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
-import EmailSwitchList from '@ui/notifications/EmailSwitchList';
 import { emailGroups } from '@ui/notifications/emailApps';
 import { usePermissions } from '@ui/permissions/usePermissions';
 import { readOnlyFor } from '@ui/permissions/WriteGuard';
@@ -65,7 +64,7 @@ export default function NotificationSettings({ tenant }) {
 
   return (
     <div className="ws ws-email-preferences">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Apps', 'Email notifications']}
           icon={PAGE_ICON}
@@ -97,13 +96,17 @@ export default function NotificationSettings({ tenant }) {
                   {events.length ? <span className="ws-mail-count ui-num">{events.filter((event) => event.enabled).length} of {events.length} on</span> : null}
                 </div>
                 {events.length ? (
-                  <EmailSwitchList
-                    events={events}
-                    labelledBy={`email-app-${id}`}
-                    disabled={readOnly || saving}
-                    showStatus
-                    onToggle={(key, enabled) => setDraft((current) => ({ ...current, [key]: enabled }))}
-                  />
+                  <table className="ws-table ws-notification-matrix" aria-labelledby={`email-app-${id}`}>
+                    <thead><tr><th scope="col">Event</th><th scope="col">Email</th></tr></thead>
+                    <tbody>{events.map(event => <tr key={event.key}>
+                      <th scope="row"><span>{event.label}</span>{event.description && <p className="ws-cell-sub">{event.description}</p>}</th>
+                      <td><label>
+                        <input className="ui-checkbox" type="checkbox" checked={Boolean(event.enabled)} disabled={readOnly || saving}
+                          aria-label={event.label} onChange={e => { const enabled = e.target.checked; setDraft(current => ({ ...current, [event.key]: enabled })); }} />
+                        <span aria-hidden="true">{event.enabled ? 'On' : 'Off'}</span>
+                      </label></td>
+                    </tr>)}</tbody>
+                  </table>
                 ) : <p className="ws-mail-empty">Nothing to switch off for {label}.</p>}
               </section>
             )) : <Empty icon={PAGE_ICON} compact>No optional email notifications are available for this company.</Empty>}

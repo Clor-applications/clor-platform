@@ -246,7 +246,7 @@ grounds, cards, text and links stay neutral, and tags keep their five tones.
 
 ### Admin Centre: graphite and Ember
 
-Graphite chrome, white work surfaces, orange for action. Code: the last block of `packages/ui/src/motion.css`.
+Graphite chrome, white work panels on a graphite-50 page, orange for action. Code: the last block of `packages/ui/src/motion.css`.
 
 | Graphite | Value | Job |
 |---|---|---|

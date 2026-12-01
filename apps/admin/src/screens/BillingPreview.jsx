@@ -85,7 +85,7 @@ export default function BillingPreview() {
 
   return (
     <div className="ws ws-billing-plan">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Billing', 'Plan & seats']} scope="account"
           title="Plan & seats"

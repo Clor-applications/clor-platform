@@ -11,6 +11,9 @@ import {
   revokeMySessions,
   savePolicy,
 } from '@platform/admin/security';
+import { getAccountMe, memberDirectory } from '@platform/admin/account';
+import { securityOf } from './overviewFigures';
+import CoverageRing from './CoverageRing';
 import AuthenticatorCard from '@ui/profile/AuthenticatorCard';
 import { exceptionsFirst } from '@ui/components/ui/ExceptionTag';
 import useRequest from '@ui/components/ui/useRequest';
@@ -99,6 +102,23 @@ function Check({ checked, onChange, children }) {
       <span>{children}</span>
     </label>
   );
+}
+
+function AccountCoverage() {
+  const coverage = useRequest(async () => {
+    const me = await getAccountMe();
+    if (!['OWNER', 'ADMIN'].includes(me?.role)) return null;
+    const directory = await memberDirectory();
+    return Array.isArray(directory?.members) ? securityOf(directory.members) : null;
+  }, []);
+  if (!coverage.data) return null;
+  const { active, pct, withTotp } = coverage.data;
+  return <Section title="Two-step coverage" id="ws-security-coverage">
+    <div className="ws-security-coverage">
+      {pct != null && <CoverageRing percent={pct} />}
+      <p>{withTotp} of {active} active members have an authenticator.</p>
+    </div>
+  </Section>;
 }
 
 export const SecuritySettings = ({ openScreen }) => {
@@ -194,7 +214,7 @@ export const SecuritySettings = ({ openScreen }) => {
 
   return (
     <div className="ws ws-signin">
-      <div className="ws-inner">
+      <div className="ws-inner ws-board">
         <PageHead
           crumbs={['Security', 'Sign-in rules']}
           title="Sign-in rules"
@@ -278,6 +298,7 @@ export const SecuritySettings = ({ openScreen }) => {
           )}
 
           <aside className="ws-side">
+            <AccountCoverage />
             <Section title="Your devices" id="ws-sessions-title">
               {devices.loading ? (
                 <Loading shape="rows" rows={2} label="Loading your devices…" />
