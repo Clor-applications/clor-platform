@@ -3011,7 +3011,7 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-ticket-search { max-width: 30rem; margin-block-end: 12px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-notification-matrix { width: 100%; min-width: 0; table-layout: fixed; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-notification-matrix :is(th, td):last-child { width: 6rem; text-align: center; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-notification-matrix tbody th { text-align: start; padding: 10px 4px; font-weight: 500; overflow-wrap: anywhere; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-notification-matrix tbody th { white-space: normal; text-align: start; padding: 10px 4px; font-weight: 500; overflow-wrap: anywhere; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-notification-matrix td label { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-co-table th[data-company-column='name'] { width: 23%; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-co-table th[data-company-column='tax'] { width: 18%; }
