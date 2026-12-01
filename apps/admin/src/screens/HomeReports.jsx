@@ -1,7 +1,7 @@
 import React from 'react';
 import { accountAudit } from '@platform/admin/account';
 import { getAuthEvents } from '@platform/admin/security';
-import LineChart from '@ui/components/charts/kit/LineChart';
+import { LineChart } from '@ui/components/charts/kit';
 import useRequest from '@ui/components/ui/useRequest';
 import { actionText, shortWhen } from './AccountActivity';
 import { LoadError } from './wsKit';
