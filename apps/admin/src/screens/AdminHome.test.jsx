@@ -89,6 +89,9 @@ describe('Home', () => {
     fireEvent.click(screen.getByRole('button', { name: /Invite people/ }));
     expect(openScreen).toHaveBeenCalledWith('invitations');
 
+    const access = within(await screen.findByRole('region', { name: 'App access' }));
+    const accessRows = access.getAllByRole('listitem');
+    expect(accessRows.map((row) => row.textContent)).toEqual(['Books1', 'Payroll2']);
     const queue = screen.getByRole('region', { name: 'Needs attention' });
     const summary = await screen.findByRole('region', { name: 'At a glance' });
     expect(queue.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -237,6 +240,7 @@ describe('Home', () => {
     expect(await screen.findByRole('region', { name: 'Plan' })).toBeInTheDocument();
     expect(screen.queryByText('Team')).toBeNull();
     expect(screen.queryByRole('button', { name: /Invite people/ })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'App access' })).toBeNull();
     expect(api.memberDirectory).not.toHaveBeenCalled();
   });
 

@@ -401,6 +401,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
     if (!snapshot || state.key !== 'open') return [];
     return [{ ...snapshot, id: app.id, name: APP_NAME[app.id] || app.name }];
   });
+  const showAccess = isAdmin && checks['member access'] === 'ready' && checks['plan and companies'] === 'ready' && seats?.length > 0;
   const hasSummary = !loading && !meFailed && ((isAdmin && memberCount != null) || built.length > 0 || plan || security);
   const invite = isAdmin ? go('invitations') : null;
 
@@ -432,34 +433,60 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
           ) : null}
         </header>
 
-        {companySnapshot.length ? (
-          <section aria-labelledby="ws-company-snapshot" className="wsh-snapshot">
-            <h2 id="ws-company-snapshot" className="wsg-band-title">Company snapshot</h2>
-            <ul className="wsh-snapshot-grid">
-              {companySnapshot.map((item) => {
-                const value = item.value === '—' ? null : item.value;
-                const label = item.id === 'people' ? 'Employee headcount' : item.label;
-                const content = (
-                  <>
-                    <span className="wsh-snapshot-app"><span aria-hidden="true"><AppMark app={item.id} size={20} title="" /></span>{item.name}</span>{' '}
-                    {value == null ? null : <span className="wsh-snapshot-value">{value}{item.note ? <small> {item.note}</small> : null}</span>}{' '}
-                    {label === item.name ? null : <span className="wsh-snapshot-label">{label}</span>}{' '}
-                    {item.sub ? <span className="wsh-snapshot-note">{item.sub}</span> : null}
-                  </>
-                );
-                return (
-                  <li key={item.id}>
-                    {openApp ? (
-                      <button type="button" className="wsh-snapshot-card" onClick={() => openApp(item.id, item.screen)}>
-                        {content}
-                        <ChevronRight className="wsh-snapshot-arrow" size={16} aria-hidden="true" />
-                      </button>
-                    ) : <div className="wsh-snapshot-card">{content}</div>}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
+        {showAccess || companySnapshot.length > 0 ? (
+          <div className="wsh-insights">
+            {showAccess ? (
+              <section className="wsh-panel wsh-access" aria-labelledby="wsh-access-title">
+                <h2 id="wsh-access-title" className="wsg-band-title">App access</h2>
+                <div className="wsh-access-layout">
+                  <div className="wsh-access-total">
+                    <strong>{security.active.toLocaleString('en-IN')}</strong>
+                    <span>{security.active === 1 ? 'active member' : 'active members'} across your companies</span>
+                  </div>
+                  <ul>
+                    {seats.map(({ app, used }) => (
+                      <li key={app}>
+                        <span>{APP_NAME[app] || app}</span>
+                        <strong>{used.toLocaleString('en-IN')}</strong>
+                        <span className="wsh-access-track" aria-hidden="true">
+                          <span style={{ width: `${security.active ? (100 * used) / security.active : 0}%` }} />
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </section>
+            ) : null}
+            {companySnapshot.length ? (
+              <section aria-labelledby="ws-company-snapshot" className="wsh-snapshot">
+                <h2 id="ws-company-snapshot" className="wsg-band-title">Company snapshot</h2>
+                <ul className="wsh-snapshot-grid">
+                  {companySnapshot.map((item) => {
+                    const value = item.value === '—' ? null : item.value;
+                    const label = item.id === 'people' ? 'Employee headcount' : item.label;
+                    const content = (
+                      <>
+                        <span className="wsh-snapshot-app"><span aria-hidden="true"><AppMark app={item.id} size={20} title="" /></span>{item.name}</span>{' '}
+                        {value == null ? null : <span className="wsh-snapshot-value">{value}{item.note ? <small> {item.note}</small> : null}</span>}{' '}
+                        {label === item.name ? null : <span className="wsh-snapshot-label">{label}</span>}{' '}
+                        {item.sub ? <span className="wsh-snapshot-note">{item.sub}</span> : null}
+                      </>
+                    );
+                    return (
+                      <li key={item.id}>
+                        {openApp ? (
+                          <button type="button" className="wsh-snapshot-card" onClick={() => openApp(item.id, item.screen)}>
+                            {content}
+                            <ChevronRight className="wsh-snapshot-arrow" size={16} aria-hidden="true" />
+                          </button>
+                        ) : <div className="wsh-snapshot-card">{content}</div>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ) : null}
+          </div>
         ) : null}
 
         <div className="wsh-workboard">
@@ -624,6 +651,12 @@ function textOf(node) {
 function GlanceRow({ id, title, label, figure, of = null, emptyFigure = null, note = null, link }) {
   const value = (
     <span className={figure == null ? 'wsh-glance-words' : 'wsh-glance-figure ui-num'}>
+      {typeof figure === 'number' && of > 0 ? (
+        <svg className="wsh-share-ring" viewBox="0 0 36 36" aria-hidden="true">
+          <circle cx="18" cy="18" r="14" />
+          <circle cx="18" cy="18" r="14" pathLength="100" strokeDasharray={`${Math.min(100, 100 * figure / of)} 100`} transform="rotate(-90 18 18)" />
+        </svg>
+      ) : null}
       {figure ?? emptyFigure}{figure != null && of != null ? <small> of {of}</small> : null}
     </span>
   );
