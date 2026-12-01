@@ -40,7 +40,7 @@ import { createPortal } from 'react-dom';
 import { PeoplePageLayout, usePeoplePageLayout } from '@ui/components/list/PeoplePageLayout';
 import ScreenHelp, { guideForScreen } from './ScreenHelp';
 import { ExternalMarks, ScrollTop, TitleSync, useCtrlSave, useExternalLinksInNewTab } from '@ui/picks/round61';
-import { ClorLogo, ClorMark } from '@ui/components/brand';
+import { AppLogo, ClorLogo, ClorMark } from '@ui/components/brand';
 import { emoji } from '@ui/components/ui/emoji';
 
 /* The friendly face on the screens panel's help card (Fluent Emoji, local). */
@@ -1305,7 +1305,7 @@ function ShellScreens() {
         ) : null}
         <header
           /* Tighter on a phone: the bar carries menu, logo, switcher, alerts, help, profile and sign-out in 360 px. */
-          /* Narrower than 390 px (owner’s coordinator, 30 Oct 2026, said under 375; 375 itself still ran 9 px over): the CLOR mark alone, the app as its mark alone, tighter gaps; search stays. */
+          /* Keep the app lockup, launcher and search within the phone bar. */
           className={`ui-topbar sticky top-0 flex h-14 items-center ${phone ? 'gap-1 px-1.5 max-[389px]:gap-0.5' : 'gap-3 px-4'}`}
           /* A phone bar without an app menu (the Workspace) has room for 44px buttons, DESIGN.md's touch size (#80 QA). */
           data-touch={phone && !(app && !inWorkspace) ? '' : undefined}
@@ -1325,8 +1325,8 @@ function ShellScreens() {
               <Menu size={18} aria-hidden="true" />
             </button>
           ) : null}
-          <button type="button" className="ui-topbar-logo flex items-center gap-2" aria-label="CLOR home" onClick={() => openApp(mine[0]?.id)}>
-            {phone ? <ClorMark size={24} /> : <ClorLogo size={13} />}
+          <button type="button" className="ui-topbar-logo flex items-center gap-2" aria-label={app ? `CLOR ${app.name}, home` : 'CLOR home'} onClick={() => openApp(mine[0]?.id)}>
+            {app ? <AppLogo name={app.name} size={phone ? 8 : 13} /> : <ClorLogo variant={phone ? 'mark' : 'horizontal'} size={phone ? 24 : 13} />}
           </button>
 
           {/* The app switcher stays in the bar (owner, 19 Nov 2026); with the screens panel open it lines up over that column. */}

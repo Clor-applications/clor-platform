@@ -283,8 +283,8 @@ IDs, release tags, API keys. All three self-hosted.
 - **Spacing:** 4px grid. Everyday gaps: 4, 8, 12, 16, 24, 32, 40, 48, 56. Section gaps on clor.in: 96 and 128.
 - **Content width:** app pages hold their content to 1080px (1120px for a page without a rail), centred in the
   work area with a 24px gutter (16 on phones) and 48px above the title. clor.in holds prose to 880px and grids to
-  1120px.
-- **Top bar:** 56px, white, one hairline under it: CLOR wordmark, the app's name in ink-3, search (a band-coloured
+  1120px. Admin center page headers and data layouts fill the workspace between its gutters.
+- **Top bar:** 56px, white, one hairline under it: CLOR wordmark with the app’s name in small type underneath, search (a band-coloured
   field with a `⌘K` key), company, Help, account avatar.
 - **Navigation:** an app with more than six places keeps a left rail on the ground, one hairline on its right:
   places as plain words, the open place on a `selected` fill with 6px corners and 500 weight; under them the open

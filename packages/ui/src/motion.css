@@ -960,6 +960,24 @@
   font-variant-numeric: tabular-nums;
 }
 
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='accounting'], [data-app='people'], [data-app='attendance'], [data-app='payroll'], [data-app='projects'], [data-portal='ops']) .clor-app-logo {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='accounting'], [data-app='people'], [data-app='attendance'], [data-app='payroll'], [data-app='projects'], [data-portal='ops']) .clor-app-logo-name {
+  color: rgb(var(--fg-muted));
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 0.875rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 389px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='accounting'], [data-app='people'], [data-app='attendance'], [data-app='payroll'], [data-app='projects'], [data-portal='ops']) .ui-topbar { gap: 0.125rem; }
+}
+
 /* Keep the breadcrumb and the page on the same reading edge. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content:has(:is(.people-home--overview, .people-directory, .people-register)) .people-screen-top,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content :is(.people-home--overview, .people-directory, .people-register),
@@ -971,7 +989,7 @@
 /* Keep the Admin centre on the sidebar's reading edge on wide displays. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws:not(.ws-drawer) > .ws-inner {
   width: 100%;
-  max-width: 67.5rem;
+  max-width: none;
   margin-inline: 0 auto;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .people-documents .ui-table :is([data-column='kind'], [data-column='status'], [data-column='who']) {
