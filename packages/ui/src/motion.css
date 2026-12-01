@@ -2711,8 +2711,8 @@
   --ring: 232 89 12;            /* orange-500 #E8590C: focus ring, 3.6:1 on white */
   --marker: 232 89 12;
 
-  /* Graphite neutrals: a cool grey page, white work surfaces, one hairline. */
-  --app-bg: 246 247 248;        /* graphite-50 #F6F7F8 */
+  /* Graphite neutrals on a white page. */
+  --app-bg: 255 255 255;        /* white page, graphite cards and rails */
   --app-deep: 246 247 248;      /* first rail */
   --app-deepest: 232 234 237;   /* graphite-150 #E8EAED */
   --surface: 255 255 255;
@@ -2793,6 +2793,11 @@
   outline-offset: 2px;
 }
 
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar .ui-profile-trigger {
+  box-shadow: inset 0 0 0 1px rgb(163 170 180);
+  border-radius: 50%;
+}
+
 /* Rails: the first rail graphite-50, the open area orange-50 with an orange-100 edge; the second rail white. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail {
   background: rgb(246 247 248) !important;
@@ -2814,7 +2819,7 @@
 }
 
 /* Admin Home: graphite and Ember instead of the warm grey, near-black and bright orange of 1 Dec morning. */
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] main.ui-content:has(.wsh) { --app-bg: 246 247 248; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] main.ui-content:has(.wsh) { --app-bg: 255 255 255; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh {
   --fg: 27 30 35;
   --fg-muted: 82 88 98;
@@ -2847,3 +2852,9 @@
   letter-spacing: -0.015em !important;
   color: rgb(var(--fg-heading));
 }
+
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 16px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-report-grid .wsh-panel { min-width: 0; align-content: start; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-report-list { list-style: none; margin: 0; padding: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-report-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-block: 8px; border-bottom: 1px solid rgb(var(--border)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; }
