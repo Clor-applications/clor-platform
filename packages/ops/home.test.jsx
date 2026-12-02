@@ -28,6 +28,18 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('Overview', () => {
+  it('opens permitted work lists from the welcome card, including a queue at zero', async () => {
+    api.opsHome.mockResolvedValue({ ticketsOpen: 2, approvalsWaiting: 1, alertsOpen: 0 });
+    const go = vi.fn();
+    render(<Home go={go} has={key => key !== 'approvals'} me={{ role: 'SUPPORT', user: { fullName: 'Meera Rao' } }} />);
+    const welcome = within(screen.getByRole('region', { name: 'Welcome back, Meera.' }));
+    fireEvent.click(await welcome.findByRole('button', { name: 'Open tickets 2' }));
+    expect(go).toHaveBeenLastCalledWith('tickets');
+    fireEvent.click(welcome.getByRole('button', { name: 'Open alerts 0' }));
+    expect(go).toHaveBeenLastCalledWith('alerts');
+    expect(welcome.queryByText('Approvals waiting')).toBeNull();
+  });
+
   it('shows the four numbers, the services, what needs action and what staff did, each opening its place', async () => {
     api.opsHome.mockResolvedValue({ newDemos: 3, demosToday: 1, trialsEnding: 1, failedPayments: 0, failedEmails: 2, suspended: 0, overdue: 1 });
     const go = vi.fn();
