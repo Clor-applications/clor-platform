@@ -1,4 +1,4 @@
-import welcomeArt from '../assets/personnel-records.webp';
+import welcomeArt from '../assets/team-structure.webp';
 import '@ui/components/ui/DashboardBoard.css';
 import { errorWords } from '@ui/utils/errorWords';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -518,7 +518,7 @@ export default function PeopleOverview({ openScreen }) {
                 ))}
               </nav>
             </div>
-            <img className="people-brief-art" src={welcomeArt} width="512" height="384" alt="" />
+            <img className="people-brief-art" src={welcomeArt} width="680" height="501" alt="" />
           </section>
         )}
         <DashboardFigures id="team-overview-heading" title="Team overview" figures={figures} icons={TEAM_FIGURE_ICONS} />
