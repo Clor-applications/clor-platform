@@ -112,80 +112,82 @@ export function Organisations({ account = '', openAccount, clearAccount }) {
         description="Every company, across every account. Each company’s data is kept apart: nobody in one company can read another’s."
         counts={data ? `${data.total.toLocaleString('en-IN')} ${data.total === 1 ? 'company' : 'companies'}` : null}
       />
-      <div className="ops-filters" role="search">
-        <SearchBox label="Search companies" value={view.q} onChange={(q) => set({ q })} placeholder="Search company, company ID or GSTIN" />
-        <Filter
-          label="Status"
-          value={view.status}
-          onChange={(status) => set({ status })}
-          options={[
-            ['all', 'All'],
-            ['active', 'Active'],
-            ['archived', 'Archived'],
-            ['suspended', 'Account suspended'],
-          ]}
-        />
-        {view.account ? (
-          <Chip
-            onClear={() => {
-              set({ account: '' });
-              clearAccount?.();
-            }}
-          >
-            Account: {accountName || 'this one'}
-          </Chip>
-        ) : null}
-      </div>
-      <Err onRetry={retry}>{error}</Err>
-      {!data ? (
-        error ? null : <Loading />
-      ) : !data.organisations.length ? (
-        <Empty>{view.q ? 'No company matches that search.' : 'No company has this status.'}</Empty>
-      ) : (
-        <div className="ws-table-wrap">
-          <table className="ws-table">
-            <caption className="sr-only">Companies</caption>
-            <thead>
-              <tr>
-                <th>Company</th>
-                <th className="hidden md:table-cell">Account</th>
-                <th className="hidden lg:table-cell">GSTIN</th>
-                <th className="hidden xl:table-cell">Apps on</th>
-                <th className="num hidden sm:table-cell">Members</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.organisations.map((o) => {
-                const [word, cls] = ORG_STATUS[o.status] || [o.status, 'ws-pill'];
-                return (
-                  <tr key={o.id}>
-                    <td style={{ whiteSpace: 'normal' }}>
-                      <span className="ops-strong">{o.name}</span>
-                      <div className="ws-item-sub tabular-nums">{o.code || '—'}</div>
-                    </td>
-                    <td className="hidden md:table-cell">
-                      <button type="button" className="ops-row-link" onClick={() => openAccount(o.account.id)}>
-                        {o.account.name}
-                      </button>
-                    </td>
-                    <td className="hidden lg:table-cell tabular-nums">
-                      {o.gstin || '—'}
-                      {o.otherGstins ? <div className="ws-item-sub">and {o.otherGstins} more</div> : null}
-                    </td>
-                    <td className="hidden xl:table-cell" style={{ whiteSpace: 'normal' }}>{appList(o.apps)}</td>
-                    <td className="num hidden sm:table-cell">{o.members}</td>
-                    <td>
-                      <span className={cls}>{word}</span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+      <div className="ops-list-panel">
+        <div className="ops-filters" role="search">
+          <SearchBox label="Search companies" value={view.q} onChange={(q) => set({ q })} placeholder="Search company, company ID or GSTIN" />
+          <Filter
+            label="Status"
+            value={view.status}
+            onChange={(status) => set({ status })}
+            options={[
+              ['all', 'All'],
+              ['active', 'Active'],
+              ['archived', 'Archived'],
+              ['suspended', 'Account suspended'],
+            ]}
+          />
+          {view.account ? (
+            <Chip
+              onClear={() => {
+                set({ account: '' });
+                clearAccount?.();
+              }}
+            >
+              Account: {accountName || 'this one'}
+            </Chip>
+          ) : null}
         </div>
-      )}
-      <Pager page={view.page} pages={pages} onPage={(page) => setView((v) => ({ ...v, page }))} />
+        <Err onRetry={retry}>{error}</Err>
+        {!data ? (
+          error ? null : <Loading />
+        ) : !data.organisations.length ? (
+          <Empty>{view.q ? 'No company matches that search.' : 'No company has this status.'}</Empty>
+        ) : (
+          <div className="ws-table-wrap">
+            <table className="ws-table">
+              <caption className="sr-only">Companies</caption>
+              <thead>
+                <tr>
+                  <th>Company</th>
+                  <th className="hidden md:table-cell">Account</th>
+                  <th className="hidden lg:table-cell">GSTIN</th>
+                  <th className="hidden xl:table-cell">Apps on</th>
+                  <th className="num hidden sm:table-cell">Members</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.organisations.map((o) => {
+                  const [word, cls] = ORG_STATUS[o.status] || [o.status, 'ws-pill'];
+                  return (
+                    <tr key={o.id}>
+                      <td style={{ whiteSpace: 'normal' }}>
+                        <span className="ops-strong">{o.name}</span>
+                        <div className="ws-item-sub tabular-nums">{o.code || '—'}</div>
+                      </td>
+                      <td className="hidden md:table-cell">
+                        <button type="button" className="ops-row-link" onClick={() => openAccount(o.account.id)}>
+                          {o.account.name}
+                        </button>
+                      </td>
+                      <td className="hidden lg:table-cell tabular-nums">
+                        {o.gstin || '—'}
+                        {o.otherGstins ? <div className="ws-item-sub">and {o.otherGstins} more</div> : null}
+                      </td>
+                      <td className="hidden xl:table-cell" style={{ whiteSpace: 'normal' }}>{appList(o.apps)}</td>
+                      <td className="num hidden sm:table-cell">{o.members}</td>
+                      <td>
+                        <span className={cls}>{word}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <Pager page={view.page} pages={pages} onPage={(page) => setView((v) => ({ ...v, page }))} />
+      </div>
       <p className="ops-callout">
         <AlertTriangle size={16} aria-hidden="true" />
         Each company’s data is kept apart: nobody in one company can read another’s. Archived companies are read-only and do not count towards the plan.
@@ -256,94 +258,96 @@ export function Users({ openAccount }) {
           </Button>
         }
       />
-      <div className="ops-filters" role="search">
-        <SearchBox label="Search users" value={view.q} onChange={(q) => set({ q })} placeholder="Search name or email" />
-        <Filter
-          label="Sign-in"
-          value={view.signIn}
-          onChange={(signIn) => set({ signIn })}
-          options={[
-            ['all', 'All'],
-            ['twofactor', 'With an authenticator'],
-            ['password', 'Without an authenticator'],
-            ['sso', 'Single sign-on'],
-          ]}
-        />
-        <Filter
-          label="Status"
-          value={view.status}
-          onChange={(status) => set({ status })}
-          options={[
-            ['all', 'All'],
-            ['active', 'Active'],
-            ['locked', 'Locked'],
-            ['deactivated', 'Deactivated'],
-            ['never', 'Never signed in'],
-          ]}
-        />
-      </div>
-      <Err onRetry={retry}>{error}</Err>
-      {!data ? (
-        error ? null : <Loading />
-      ) : !data.users.length ? (
-        <Empty>{view.q ? 'Nobody matches that search.' : 'Nobody with this sign-in or status.'}</Empty>
-      ) : (
-        <div className="ws-table-wrap">
-          <table className="ws-table">
-            <caption className="sr-only">Users</caption>
-            <thead>
-              <tr>
-                <th>User</th>
-                <th className="hidden md:table-cell">Accounts</th>
-                <th className="hidden lg:table-cell">Highest role</th>
-                <th className="hidden lg:table-cell">Sign-in</th>
-                <th className="num hidden sm:table-cell">Last seen</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.users.map((u) => {
-                const [word, cls] = USER_STATUS[u.status] || [u.status, 'ws-pill'];
-                return (
-                  <tr key={u.id}>
-                    <td>
-                      <span className="ops-person">
-                        <Initials name={u.name || u.email} />
-                        <span style={{ minWidth: 0 }}>
-                          <span className="ops-strong">{u.name || u.email}</span>
-                          <span className="ws-item-sub ops-clip">{u.email}</span>
-                        </span>
-                      </span>
-                    </td>
-                    <td className="hidden md:table-cell">
-                      {u.accounts.length === 1 ? (
-                        <button type="button" className="ops-row-link" onClick={() => openAccount(u.accounts[0].id)}>
-                          {u.accounts[0].name}
-                        </button>
-                      ) : (
-                        <span title={u.accounts.map((a) => a.name).join(', ')}>{u.accounts.length} accounts</span>
-                      )}
-                      <div className="ws-item-sub">{u.companies === 1 ? '1 company' : `${u.companies} companies`}</div>
-                    </td>
-                    <td className="hidden lg:table-cell">
-                      <span className="ws-pill ws-pill--role">{u.role ? ROLE_WORD[u.role] || u.role : 'No membership'}</span>
-                      {u.staff ? <div className="ws-item-sub">CLOR staff</div> : null}
-                    </td>
-                    <td className="hidden lg:table-cell">{signInWords(u.signIn)}</td>
-                    <td className="num hidden sm:table-cell" title={u.lastLoginAt ? when(u.lastLoginAt) : undefined}>
-                      {u.lastLoginAt ? ago(u.lastLoginAt) : 'Never'}
-                    </td>
-                    <td>
-                      <span className={cls}>{word}</span>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+      <div className="ops-list-panel">
+        <div className="ops-filters" role="search">
+          <SearchBox label="Search users" value={view.q} onChange={(q) => set({ q })} placeholder="Search name or email" />
+          <Filter
+            label="Sign-in"
+            value={view.signIn}
+            onChange={(signIn) => set({ signIn })}
+            options={[
+              ['all', 'All'],
+              ['twofactor', 'With an authenticator'],
+              ['password', 'Without an authenticator'],
+              ['sso', 'Single sign-on'],
+            ]}
+          />
+          <Filter
+            label="Status"
+            value={view.status}
+            onChange={(status) => set({ status })}
+            options={[
+              ['all', 'All'],
+              ['active', 'Active'],
+              ['locked', 'Locked'],
+              ['deactivated', 'Deactivated'],
+              ['never', 'Never signed in'],
+            ]}
+          />
         </div>
-      )}
-      <Pager page={view.page} pages={pages} onPage={(page) => setView((v) => ({ ...v, page }))} />
+        <Err onRetry={retry}>{error}</Err>
+        {!data ? (
+          error ? null : <Loading />
+        ) : !data.users.length ? (
+          <Empty>{view.q ? 'Nobody matches that search.' : 'Nobody with this sign-in or status.'}</Empty>
+        ) : (
+          <div className="ws-table-wrap">
+            <table className="ws-table">
+              <caption className="sr-only">Users</caption>
+              <thead>
+                <tr>
+                  <th>User</th>
+                  <th className="hidden md:table-cell">Accounts</th>
+                  <th className="hidden lg:table-cell">Highest role</th>
+                  <th className="hidden lg:table-cell">Sign-in</th>
+                  <th className="num hidden sm:table-cell">Last seen</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.users.map((u) => {
+                  const [word, cls] = USER_STATUS[u.status] || [u.status, 'ws-pill'];
+                  return (
+                    <tr key={u.id}>
+                      <td>
+                        <span className="ops-person">
+                          <Initials name={u.name || u.email} />
+                          <span style={{ minWidth: 0 }}>
+                            <span className="ops-strong">{u.name || u.email}</span>
+                            <span className="ws-item-sub ops-clip">{u.email}</span>
+                          </span>
+                        </span>
+                      </td>
+                      <td className="hidden md:table-cell">
+                        {u.accounts.length === 1 ? (
+                          <button type="button" className="ops-row-link" onClick={() => openAccount(u.accounts[0].id)}>
+                            {u.accounts[0].name}
+                          </button>
+                        ) : (
+                          <span title={u.accounts.map((a) => a.name).join(', ')}>{u.accounts.length} accounts</span>
+                        )}
+                        <div className="ws-item-sub">{u.companies === 1 ? '1 company' : `${u.companies} companies`}</div>
+                      </td>
+                      <td className="hidden lg:table-cell">
+                        <span className="ws-pill ws-pill--role">{u.role ? ROLE_WORD[u.role] || u.role : 'No membership'}</span>
+                        {u.staff ? <div className="ws-item-sub">CLOR staff</div> : null}
+                      </td>
+                      <td className="hidden lg:table-cell">{signInWords(u.signIn)}</td>
+                      <td className="num hidden sm:table-cell" title={u.lastLoginAt ? when(u.lastLoginAt) : undefined}>
+                        {u.lastLoginAt ? ago(u.lastLoginAt) : 'Never'}
+                      </td>
+                      <td>
+                        <span className={cls}>{word}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <Pager page={view.page} pages={pages} onPage={(page) => setView((v) => ({ ...v, page }))} />
+      </div>
     </>
   );
 }
@@ -386,77 +390,79 @@ export function Denials({ account = '', openAccount, clearAccount }) {
           onClick: code ? () => set({ code: view.code === code ? '' : code, since: 'day' }) : undefined,
         })) : null}
       />
-      <div className="ops-filters" role="search">
-        <SearchBox label="Search refusals" value={view.q} onChange={(q) => set({ q })} placeholder="Search person, company or request ID" />
-        <Filter label="Reason" value={view.code} onChange={(code) => set({ code })} options={[['', 'All'], ...codes.map((c) => [c, reasonShort(c)])]} />
-        <Filter
-          label="App"
-          value={view.app}
-          onChange={(app) => set({ app })}
-          options={[['', 'All'], ...Object.entries(APP_NAMES)]}
-        />
-        <Filter label="When" value={view.since} onChange={(since) => set({ since })} options={SINCE} />
-        {view.account ? (
-          <Chip
-            onClear={() => {
-              set({ account: '' });
-              clearAccount?.();
-            }}
-          >
-            Account: {accountName || 'this one'}
-          </Chip>
-        ) : null}
-      </div>
-      <Err onRetry={retry}>{error}</Err>
-      {!data ? (
-        error ? null : <Loading />
-      ) : !data.denials.length ? (
-        <Empty>{view.q || view.code || view.app ? 'No refusal matches.' : 'Nobody was refused in this time.'}</Empty>
-      ) : (
-        <div className="ws-table-wrap">
-          <table className="ws-table">
-            <caption className="sr-only">Refusals</caption>
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Who</th>
-                <th className="hidden md:table-cell">Company</th>
-                <th>Reason</th>
-                <th className="hidden lg:table-cell">Request ID</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.denials.map((d) => (
-                <tr key={d.id}>
-                  <td className="tabular-nums" title={when(d.at)}>
-                    {view.since === 'hour' || view.since === 'day' ? clock(d.at) : when(d.at)}
-                  </td>
-                  <td>
-                    <span className="ops-strong">{d.who?.name || d.who?.email || 'Someone signed in'}</span>
-                    {d.account ? (
-                      <div className="ws-item-sub">
-                        <button type="button" className="ops-row-link" onClick={() => openAccount(d.account.id)}>
-                          {d.account.name}
-                        </button>
-                      </div>
-                    ) : null}
-                  </td>
-                  <td className="hidden md:table-cell">{d.org?.name || '—'}</td>
-                  <td style={{ whiteSpace: 'normal' }} title={REASON[d.code] || undefined}>
-                    <span className="ops-strong">{reasonShort(d.code)}</span>
-                    {d.app || d.feature ? <span className="ops-code-sub"> · {d.feature || APP_NAMES[d.app] || d.app}</span> : null}
-                    {REASON[d.code] ? <div className="ws-item-sub">{REASON[d.code]}</div> : null}
-                  </td>
-                  <td className="hidden lg:table-cell ui-mono" style={{ maxWidth: 220, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
-                    {d.requestId || '—'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="ops-list-panel">
+        <div className="ops-filters" role="search">
+          <SearchBox label="Search refusals" value={view.q} onChange={(q) => set({ q })} placeholder="Search person, company or request ID" />
+          <Filter label="Reason" value={view.code} onChange={(code) => set({ code })} options={[['', 'All'], ...codes.map((c) => [c, reasonShort(c)])]} />
+          <Filter
+            label="App"
+            value={view.app}
+            onChange={(app) => set({ app })}
+            options={[['', 'All'], ...Object.entries(APP_NAMES)]}
+          />
+          <Filter label="When" value={view.since} onChange={(since) => set({ since })} options={SINCE} />
+          {view.account ? (
+            <Chip
+              onClear={() => {
+                set({ account: '' });
+                clearAccount?.();
+              }}
+            >
+              Account: {accountName || 'this one'}
+            </Chip>
+          ) : null}
         </div>
-      )}
-      <Pager page={view.page} pages={pages} onPage={(page) => setView((v) => ({ ...v, page }))} />
+        <Err onRetry={retry}>{error}</Err>
+        {!data ? (
+          error ? null : <Loading />
+        ) : !data.denials.length ? (
+          <Empty>{view.q || view.code || view.app ? 'No refusal matches.' : 'Nobody was refused in this time.'}</Empty>
+        ) : (
+          <div className="ws-table-wrap">
+            <table className="ws-table">
+              <caption className="sr-only">Refusals</caption>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Who</th>
+                  <th className="hidden md:table-cell">Company</th>
+                  <th>Reason</th>
+                  <th className="hidden lg:table-cell">Request ID</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.denials.map((d) => (
+                  <tr key={d.id}>
+                    <td className="tabular-nums" title={when(d.at)}>
+                      {view.since === 'hour' || view.since === 'day' ? clock(d.at) : when(d.at)}
+                    </td>
+                    <td>
+                      <span className="ops-strong">{d.who?.name || d.who?.email || 'Someone signed in'}</span>
+                      {d.account ? (
+                        <div className="ws-item-sub">
+                          <button type="button" className="ops-row-link" onClick={() => openAccount(d.account.id)}>
+                            {d.account.name}
+                          </button>
+                        </div>
+                      ) : null}
+                    </td>
+                    <td className="hidden md:table-cell">{d.org?.name || '—'}</td>
+                    <td style={{ whiteSpace: 'normal' }} title={REASON[d.code] || undefined}>
+                      <span className="ops-strong">{reasonShort(d.code)}</span>
+                      {d.app || d.feature ? <span className="ops-code-sub"> · {d.feature || APP_NAMES[d.app] || d.app}</span> : null}
+                      {REASON[d.code] ? <div className="ws-item-sub">{REASON[d.code]}</div> : null}
+                    </td>
+                    <td className="hidden lg:table-cell ui-mono" style={{ maxWidth: 220, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                      {d.requestId || '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <Pager page={view.page} pages={pages} onPage={(page) => setView((v) => ({ ...v, page }))} />
+      </div>
       <p className="ops-callout">
         <AlertTriangle size={16} aria-hidden="true" />
         Kept for 30 days. A customer quotes the request ID from their error; paste it in the search to see who was refused, where, and why.
@@ -501,74 +507,76 @@ export function FeatureSwitches({ openAccount }) {
         description="Every feature, who gets it, and the accounts CLOR switched it for. Switch one for an account on that account’s Limits tab; every change needs a reason and is logged."
         counts={data ? `${data.accountsChanged} ${data.accountsChanged === 1 ? 'account has' : 'accounts have'} a switch set by CLOR` : null}
       />
-      <div className="ops-filters" role="search">
-        <SearchBox label="Search switches" value={view.q} onChange={(q) => set({ q })} placeholder="Search a feature" />
-        <Filter label="App" value={view.app} onChange={(app) => set({ app })} options={[['', 'All'], ...Object.entries(APP_NAMES)]} />
-        <Filter
-          label="Show"
-          value={view.changed}
-          onChange={(changed) => set({ changed })}
-          options={[
-            ['all', 'Every switch'],
-            ['changed', 'Set by CLOR somewhere'],
-          ]}
-        />
-      </div>
-      <Err onRetry={retry}>{error}</Err>
-      {!data ? (
-        error ? null : <Loading />
-      ) : !data.switches.length ? (
-        <Empty>{view.changed === 'changed' ? 'CLOR has not switched any feature for any account.' : 'No switch matches.'}</Empty>
-      ) : (
-        <div className="ws-table-wrap">
-          <table className="ws-table">
-            <caption className="sr-only">Feature switches</caption>
-            <thead>
-              <tr>
-                <th>Switch</th>
-                <th className="hidden md:table-cell">Who gets it</th>
-                <th>Set by CLOR</th>
-                <th className="hidden lg:table-cell">Companies’ own choice</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.switches.map((s) => (
-                <tr key={s.key}>
-                  <td style={{ whiteSpace: 'normal', minWidth: '14rem' }}>
-                    <span className="ops-strong">{s.label}</span>
-                    <div className="ws-item-sub">
-                      <span className="ops-key">{s.key}</span> · {APP_NAMES[s.app] || s.appName}
-                    </div>
-                  </td>
-                  <td className="hidden md:table-cell" style={{ whiteSpace: 'normal' }}>{who(s)}</td>
-                  <td style={{ whiteSpace: 'normal' }}>
-                    {!s.addedFor.count && !s.offFor.count ? (
-                      <span className="ws-item-sub">Nowhere</span>
-                    ) : (
-                      <div className="grid gap-1">
-                        {s.addedFor.count ? (
-                          <div>
-                            <span className="ws-pill ws-pill--ok">On for {s.addedFor.count}</span> <AccountLinks list={s.addedFor.accounts} count={s.addedFor.count} openAccount={openAccount} />
-                          </div>
-                        ) : null}
-                        {s.offFor.count ? (
-                          <div>
-                            <span className="ws-pill ws-pill--off">Off for {s.offFor.count}</span> <AccountLinks list={s.offFor.accounts} count={s.offFor.count} openAccount={openAccount} />
-                          </div>
-                        ) : null}
-                      </div>
-                    )}
-                  </td>
-                  <td className="hidden lg:table-cell tabular-nums">
-                    {s.companies.on || s.companies.off ? `On in ${s.companies.on.toLocaleString('en-IN')}, off in ${s.companies.off.toLocaleString('en-IN')}` : 'Default everywhere'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="ops-list-panel">
+        <div className="ops-filters" role="search">
+          <SearchBox label="Search switches" value={view.q} onChange={(q) => set({ q })} placeholder="Search a feature" />
+          <Filter label="App" value={view.app} onChange={(app) => set({ app })} options={[['', 'All'], ...Object.entries(APP_NAMES)]} />
+          <Filter
+            label="Show"
+            value={view.changed}
+            onChange={(changed) => set({ changed })}
+            options={[
+              ['all', 'Every switch'],
+              ['changed', 'Set by CLOR somewhere'],
+            ]}
+          />
         </div>
-      )}
-      <Pager page={view.page} pages={pages} onPage={(page) => setView((v) => ({ ...v, page }))} />
+        <Err onRetry={retry}>{error}</Err>
+        {!data ? (
+          error ? null : <Loading />
+        ) : !data.switches.length ? (
+          <Empty>{view.changed === 'changed' ? 'CLOR has not switched any feature for any account.' : 'No switch matches.'}</Empty>
+        ) : (
+          <div className="ws-table-wrap">
+            <table className="ws-table">
+              <caption className="sr-only">Feature switches</caption>
+              <thead>
+                <tr>
+                  <th>Switch</th>
+                  <th className="hidden md:table-cell">Who gets it</th>
+                  <th>Set by CLOR</th>
+                  <th className="hidden lg:table-cell">Companies’ own choice</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.switches.map((s) => (
+                  <tr key={s.key}>
+                    <td style={{ whiteSpace: 'normal', minWidth: '14rem' }}>
+                      <span className="ops-strong">{s.label}</span>
+                      <div className="ws-item-sub">
+                        <span className="ops-key">{s.key}</span> · {APP_NAMES[s.app] || s.appName}
+                      </div>
+                    </td>
+                    <td className="hidden md:table-cell" style={{ whiteSpace: 'normal' }}>{who(s)}</td>
+                    <td style={{ whiteSpace: 'normal' }}>
+                      {!s.addedFor.count && !s.offFor.count ? (
+                        <span className="ws-item-sub">Nowhere</span>
+                      ) : (
+                        <div className="grid gap-1">
+                          {s.addedFor.count ? (
+                            <div>
+                              <span className="ws-pill ws-pill--ok">On for {s.addedFor.count}</span> <AccountLinks list={s.addedFor.accounts} count={s.addedFor.count} openAccount={openAccount} />
+                            </div>
+                          ) : null}
+                          {s.offFor.count ? (
+                            <div>
+                              <span className="ws-pill ws-pill--off">Off for {s.offFor.count}</span> <AccountLinks list={s.offFor.accounts} count={s.offFor.count} openAccount={openAccount} />
+                            </div>
+                          ) : null}
+                        </div>
+                      )}
+                    </td>
+                    <td className="hidden lg:table-cell tabular-nums">
+                      {s.companies.on || s.companies.off ? `On in ${s.companies.on.toLocaleString('en-IN')}, off in ${s.companies.off.toLocaleString('en-IN')}` : 'Default everywhere'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <Pager page={view.page} pages={pages} onPage={(page) => setView((v) => ({ ...v, page }))} />
+      </div>
       <p className="ops-callout">
         <AlertTriangle size={16} aria-hidden="true" />
         A switch CLOR sets takes effect at once and survives a renewal. Customers never see these names. When a feature is off, the refusal is listed under Access refused as “Feature switched off”.

@@ -82,93 +82,95 @@ export function Tickets({ initialStatus = 'active', openTicket, me }) {
           description="Questions and problems customers sent from their Admin center. The one waiting longest is at the top."
           counts={d ? countLine([[d.counts.open, (k) => `${k} ${k === 1 ? 'needs' : 'need'} an answer`], [d.counts.waiting, 'waiting on customers']], 'No open tickets') : null}
         />
-        <div className="ops-ticket-toolbar">
-          <Tabs
-            label="Which tickets"
-            value={status}
-            onChange={setStatus}
-            tabs={[
-              ['active', 'Active'],
-              ['mine', `Mine${d?.counts?.mine ? ` (${d.counts.mine})` : ''}`],
-              ['SOLVED', 'Solved'],
-              ['CLOSED', 'Closed'],
-            ]}
-          />
-          <input className="ui-input" type="search" aria-label="Find a ticket" placeholder="Search by ticket number or subject" value={q} onChange={(e) => setQ(e.target.value)} />
-        </div>
-        <Err onRetry={() => setRetry((attempt) => attempt + 1)}>{error}</Err>
-        {pending ? (
-          <Loading label="Loading tickets…" />
-        ) : d && d.tickets.length === 0 ? (
-          <div className="ws-empty">
-            {needle ? (
-              <>
-                <p>No tickets match your search.</p>
-                <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setQ('')}>Clear search</button>
-              </>
-            ) : (
-              <p>{status === 'active' ? 'No customer is waiting on CLOR.' : status === 'mine' ? 'You have no active tickets.' : status === 'SOLVED' ? 'No solved tickets yet.' : 'No closed tickets yet.'}</p>
-            )}
+        <div className="ops-list-panel">
+          <div className="ops-ticket-toolbar">
+            <Tabs
+              label="Which tickets"
+              value={status}
+              onChange={setStatus}
+              tabs={[
+                ['active', 'Active'],
+                ['mine', `Mine${d?.counts?.mine ? ` (${d.counts.mine})` : ''}`],
+                ['SOLVED', 'Solved'],
+                ['CLOSED', 'Closed'],
+              ]}
+            />
+            <input className="ui-input" type="search" aria-label="Find a ticket" placeholder="Search by ticket number or subject" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
-        ) : d ? (
-          <div className="ws-table-wrap">
-            <table className="ws-table ops-ticket-table" role="table">
-              <caption className="sr-only">Tickets</caption>
-              <thead role="rowgroup">
-                <tr role="row">
-                  <th scope="col" role="columnheader">Ticket</th>
-                  <th scope="col" role="columnheader">Customer</th>
-                  <th scope="col" role="columnheader">Status</th>
-                  <th scope="col" role="columnheader">Priority</th>
-                  <th scope="col" role="columnheader">Assigned to</th>
-                  <th scope="col" role="columnheader" className="num">Last change</th>
-                </tr>
-              </thead>
-              <tbody role="rowgroup">
-                {exceptionsFirst(d.tickets, isOpen).slice(page * PAGE, (page + 1) * PAGE).map((t) => (
-                  <tr key={t.id} role="row" className="ops-ticket-row" onClick={() => openTicket(t.id)}>
-                    <td role="cell" data-ticket-col="ticket">
-                      <button
-                        type="button" className="ws-link ops-ticket-open"
-                        aria-describedby={`ops-ticket-code-${t.id}`}
-                        onClick={(event) => { event.stopPropagation(); openTicket(t.id); }}
-                      >
-                        {t.subject}
-                        <ChevronRight size={16} aria-hidden="true" />
-                      </button>
-                      <div className="ws-item-sub">
-                        <span id={`ops-ticket-code-${t.id}`} className="ui-mono">{t.code}</span>
-                        {[CATEGORY[t.category], t.app ? appName(t.app) : null].filter(Boolean).map((label) => <React.Fragment key={label}> · {label}</React.Fragment>)}
-                      </div>
-                    </td>
-                    <td role="cell" data-ticket-col="customer">
-                      <span className="ops-ticket-field-name" aria-hidden="true">Customer</span>
-                      {t.account?.name || '—'}
-                      {t.openedBy?.name ? <div className="ws-item-sub">{t.openedBy.name}</div> : null}
-                    </td>
-                    <td role="cell" data-ticket-col="status">
-                      <span className="ops-ticket-field-name" aria-hidden="true">Status</span>
-                      <RowStatus status={t.status} />
-                    </td>
-                    <td role="cell" data-ticket-col="priority">
-                      <span className="ops-ticket-field-name" aria-hidden="true">Priority</span>
-                      <RowPriority priority={t.priority} />
-                    </td>
-                    <td role="cell" data-ticket-col="assignee">
-                      <span className="ops-ticket-field-name" aria-hidden="true">Assigned to</span>
-                      {t.assignedTo ? (t.assignedTo.id === me?.user?.id ? 'You' : t.assignedTo.name) : <span className="ws-item-sub">Nobody yet</span>}
-                    </td>
-                    <td role="cell" data-ticket-col="updated" className="num">
-                      <span className="ops-ticket-field-name" aria-hidden="true">Last change</span>
-                      {ago(t.updatedAt)}
-                    </td>
+          <Err onRetry={() => setRetry((attempt) => attempt + 1)}>{error}</Err>
+          {pending ? (
+            <Loading label="Loading tickets…" />
+          ) : d && d.tickets.length === 0 ? (
+            <div className="ws-empty">
+              {needle ? (
+                <>
+                  <p>No tickets match your search.</p>
+                  <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setQ('')}>Clear search</button>
+                </>
+              ) : (
+                <p>{status === 'active' ? 'No customer is waiting on CLOR.' : status === 'mine' ? 'You have no active tickets.' : status === 'SOLVED' ? 'No solved tickets yet.' : 'No closed tickets yet.'}</p>
+              )}
+            </div>
+          ) : d ? (
+            <div className="ws-table-wrap">
+              <table className="ws-table ops-ticket-table" role="table">
+                <caption className="sr-only">Tickets</caption>
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th scope="col" role="columnheader">Ticket</th>
+                    <th scope="col" role="columnheader">Customer</th>
+                    <th scope="col" role="columnheader">Status</th>
+                    <th scope="col" role="columnheader">Priority</th>
+                    <th scope="col" role="columnheader">Assigned to</th>
+                    <th scope="col" role="columnheader" className="num">Last change</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-        {d ? <Pager page={page} pages={Math.ceil(d.tickets.length / PAGE)} onPage={setPage} /> : null}
+                </thead>
+                <tbody role="rowgroup">
+                  {exceptionsFirst(d.tickets, isOpen).slice(page * PAGE, (page + 1) * PAGE).map((t) => (
+                    <tr key={t.id} role="row" className="ops-ticket-row" onClick={() => openTicket(t.id)}>
+                      <td role="cell" data-ticket-col="ticket">
+                        <button
+                          type="button" className="ws-link ops-ticket-open"
+                          aria-describedby={`ops-ticket-code-${t.id}`}
+                          onClick={(event) => { event.stopPropagation(); openTicket(t.id); }}
+                        >
+                          {t.subject}
+                          <ChevronRight size={16} aria-hidden="true" />
+                        </button>
+                        <div className="ws-item-sub">
+                          <span id={`ops-ticket-code-${t.id}`} className="ui-mono">{t.code}</span>
+                          {[CATEGORY[t.category], t.app ? appName(t.app) : null].filter(Boolean).map((label) => <React.Fragment key={label}> · {label}</React.Fragment>)}
+                        </div>
+                      </td>
+                      <td role="cell" data-ticket-col="customer">
+                        <span className="ops-ticket-field-name" aria-hidden="true">Customer</span>
+                        {t.account?.name || '—'}
+                        {t.openedBy?.name ? <div className="ws-item-sub">{t.openedBy.name}</div> : null}
+                      </td>
+                      <td role="cell" data-ticket-col="status">
+                        <span className="ops-ticket-field-name" aria-hidden="true">Status</span>
+                        <RowStatus status={t.status} />
+                      </td>
+                      <td role="cell" data-ticket-col="priority">
+                        <span className="ops-ticket-field-name" aria-hidden="true">Priority</span>
+                        <RowPriority priority={t.priority} />
+                      </td>
+                      <td role="cell" data-ticket-col="assignee">
+                        <span className="ops-ticket-field-name" aria-hidden="true">Assigned to</span>
+                        {t.assignedTo ? (t.assignedTo.id === me?.user?.id ? 'You' : t.assignedTo.name) : <span className="ws-item-sub">Nobody yet</span>}
+                      </td>
+                      <td role="cell" data-ticket-col="updated" className="num">
+                        <span className="ops-ticket-field-name" aria-hidden="true">Last change</span>
+                        {ago(t.updatedAt)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+          {d ? <Pager page={page} pages={Math.ceil(d.tickets.length / PAGE)} onPage={setPage} /> : null}
+        </div>
       </div>
     </div>
   );
