@@ -3011,3 +3011,48 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-co-table th[data-company-column='name'] { width: 23%; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-co-table th[data-company-column='tax'] { width: 18%; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-co-table th[data-company-column='state'] { width: 12%; }
+
+/* Illustrated Admin Centre overview. Each highlight can stand alone when access differs. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights { display: flex; flex-wrap: wrap; gap: 16px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights > section { flex: 1 1 195px; min-width: 0; padding: 18px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights .wsh-welcome {
+  flex: 2 1 410px;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 12px;
+  border: 1px solid rgb(var(--edge));
+  border-radius: 10px;
+  background: linear-gradient(180deg, #e3f2fc, white 70%);
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-copy { min-width: 0; overflow-wrap: anywhere; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-company { color: rgb(var(--fg-muted)); text-transform: uppercase; font-size: .72rem; font-weight: 650; letter-spacing: .06em; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .wsh .wsh-welcome h2 { font-size: clamp(1.3rem, 2vw, 1.8rem) !important; line-height: 1.15; margin: 4px 0 8px; letter-spacing: -.035em; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-copy > p { margin: 8px 0; color: rgb(var(--fg-muted)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome img { width: 100%; height: auto; max-height: 180px; object-fit: contain; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome dl { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 16px 0 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome dt { font-size: .75rem; color: rgb(var(--fg-muted)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome .ws-pill[data-role='OWNER'] { background: rgb(var(--pos-soft)); color: rgb(var(--pos)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights .wsg-band-title { font-size: .875rem; margin: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights .wsh-signin-trend { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-setup-gauge { display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; text-align: center; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-setup-gauge h2 { align-self: flex-start; margin-bottom: auto; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-gauge-face { position: relative; width: min(155px, 100%); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-gauge-face svg { width: 100%; display: block; fill: none; stroke: rgb(var(--border)); stroke-width: 8; stroke-linecap: round; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-gauge-face path + path { stroke: rgb(var(--info)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-gauge-face strong { position: absolute; inset: auto 0 2%; font-size: 1.65rem; line-height: 1; font-variant-numeric: tabular-nums; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-setup-gauge p { color: rgb(var(--fg-muted)); margin: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-company-members .wsh-access-track > span { background: rgb(var(--info)); }
+@media (min-width: 1040px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-workboard { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights { gap: 10px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights > section { padding: 14px; flex-basis: 145px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights .wsh-welcome { flex-basis: 100%; }
+}
+
+@media (min-width: 601px) and (max-width: 1130px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights .wsh-welcome { flex-basis: 100%; }
+}

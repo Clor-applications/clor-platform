@@ -282,6 +282,8 @@ near-white labels and icons, and a graphite-800 search field edged in light grey
 graphite-50 with labels under 24px Fluent System Color icons, and the white second rail. The open place is
 orange-50 with an orange-100 edge and orange-700 words. Controls are 36px with 8px corners; cards 12px.
 
+Admin Home uses a pale blue to white fade behind its illustrated welcome card. The first row pairs it with the sign-in trend and a setup gauge where the viewer has access. Four compact KPI cards follow, then the work queue and members by company. The page background stays pure white.
+
 Reference boards: the private Admin Centre canvas (1 Dec 2026), every Admin page with its cards, buttons and colours.
 
 Books keeps its own action colour until its developer agrees. No purple, violet or neon; a new app takes a muted hue

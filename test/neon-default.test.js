@@ -47,9 +47,11 @@ describe('the neon default', () => {
     expect(auth).not.toMatch(/--red|165 13 38/);
   });
 
-  it('Workspace Overview carries no illustration', () => {
+  it('Workspace Overview uses the licensed welcome illustration', () => {
     const home = readFileSync('apps/admin/src/screens/AdminHome.jsx', 'utf8');
-    expect(home).not.toMatch(/\.webp|<img/);
+    expect(home).toContain("import welcomeArt from '../assets/welcome-checkmark.svg'");
+    expect(existsSync('apps/admin/src/assets/welcome-checkmark.svg')).toBe(true);
+    expect(existsSync('apps/admin/src/assets/Tabler-LICENSE.txt')).toBe(true);
     expect(existsSync('apps/admin/src/assets/clor-office.webp')).toBe(false);
   });
 });

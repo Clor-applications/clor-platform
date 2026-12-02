@@ -27,12 +27,16 @@ export function SignIns() {
   }
   const total = days.reduce((sum, day) => sum + day.count, 0);
   const capped = records.length >= EVENT_LIMIT && Date.parse(records[records.length - 1].createdAt) >= days[0].date.getTime();
-  return <section className="wsh-panel" aria-label="Sign-ins">
-    <h2 className="wsg-band-title">Sign-ins, last 30 days</h2>
+  return <section className="wsh-panel wsh-signin-trend" aria-label="Sign-ins">
+    <h2 className="wsg-band-title">{capped ? 'Latest sign-ins' : 'Sign-ins, last 30 days'}</h2>
     {events.error ? <LoadError onRetry={events.reload}>Sign-in history could not be loaded.</LoadError>
       : events.loading ? <p role="status">Loading sign-ins…</p>
-      : capped ? <p>At least {total} successful sign-ins. The latest {EVENT_LIMIT} records cover only part of this period.</p>
-      : total ? <LineChart categories={days.map(day => dayLabel(day.date))} series={[{ name: 'Successful sign-ins', values: days.map(day => day.count), focus: true, area: true }]} label="Successful sign-ins by day" figure={String(total)} height={174} />
+      : total ? <LineChart
+        categories={days.map(day => dayLabel(day.date))}
+        series={[{ name: capped ? 'Sign-ins in sample' : 'Successful sign-ins', values: days.map(day => day.count), color: 'rgb(var(--info))', area: true }]}
+        label={capped ? 'Latest recorded sign-ins by day' : 'Successful sign-ins by day'}
+        figure={String(total)} note={capped ? `Latest ${EVENT_LIMIT} events only` : undefined} height={115}
+      />
       : <p>No successful sign-ins recorded in this period.</p>}
   </section>;
 }
@@ -74,4 +78,24 @@ export function AccessReports({ go, health, outside }) {
     </section>}
 
   </>;
+}
+
+export function MembersByCompany({ companies, directory }) {
+  const counts = new Map(companies.filter(company => !company.archived).map(company => [company.orgId, { orgId: company.orgId, name: company.name, count: 0 }]));
+  for (const member of directory) {
+    if (member.status !== 'ACTIVE') continue;
+    for (const membership of member.companies) {
+      const company = counts.get(membership.orgId);
+      if (company) company.count += 1;
+    }
+  }
+  const rows = [...counts.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  if (!rows.length) return null;
+  return <section className="wsh-panel wsh-access wsh-company-members" aria-label="Members by company">
+    <h2 className="wsg-band-title">Members by company</h2>
+    <ul>{rows.map(({ name, count, orgId }) => <li key={orgId}>
+      <span>{name}</span><strong>{count}</strong>
+      <span className="wsh-access-track" aria-hidden="true"><span style={{ width: (rows[0].count ? count * 100 / rows[0].count : 0) + '%' }} /></span>
+    </li>)}</ul>
+  </section>;
 }
