@@ -1,3 +1,4 @@
+import { payrollScreenHref } from '@platform/appHosts';
 import { ExceptionTag, exceptionsFirst } from '@ui/components/ui/ExceptionTag';
 import { errorWords } from '@ui/utils/errorWords';
 import React, { useState } from 'react';
@@ -181,7 +182,7 @@ function Report({ data, loading, money }) {
 const SETTLEMENT = 'They have left: pay it in their final settlement or by hand, then mark it paid.';
 function BonusNote({ r }) {
   if (!r.bonusNote || !['DUE', 'WAITING'].includes(r.bonusStatus)) return null;
-  if (r.bonusNote === SETTLEMENT) return <span className="block ui-caption">They have left: pay it in their <a className="ui-link" href="?app=payroll&open=settlements" onClick={(e) => e.stopPropagation()}>final settlement</a> or by hand.</span>;
+  if (r.bonusNote === SETTLEMENT) return <span className="block ui-caption">They have left: pay it in their <a className="ui-link" href={payrollScreenHref('settlements')} onClick={(e) => e.stopPropagation()}>final settlement</a> or by hand.</span>;
   return <span className="block ui-caption">{r.bonusNote}</span>;
 }
 

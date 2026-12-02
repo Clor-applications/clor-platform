@@ -16,7 +16,7 @@ function Scene({ band = false }) {
   return (
     <div className={band ? 'ui-auth-scene-band lg:hidden' : 'ui-auth-scene'}>
       <img className="ui-auth-scene-fill" src={SRC} alt="" aria-hidden="true" decoding="async" />
-      <img className="ui-auth-scene-pic" src={SRC} srcSet={SRC_SET} sizes={band ? '100vw' : '70vw'} alt="" decoding="async" fetchpriority="high" />
+      <img width={960} height={960} className="ui-auth-scene-pic" src={SRC} srcSet={SRC_SET} sizes={band ? '100vw' : '70vw'} alt="" decoding="async" fetchPriority="high" />
       <p className="ui-auth-scene-title">
         <span>CLOR Applications Private Limited</span>
         <strong>Engineering Console</strong>

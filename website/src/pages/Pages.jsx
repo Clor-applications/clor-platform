@@ -706,11 +706,11 @@ const DPA = {
         More on <Link href="/security">the security page</Link>.
       </p>
       <h2>Where it is kept</h2>
-      <p>Servers and the database run in Google Cloud’s Mumbai region, in India.</p>
+      <p>The application servers and production database run in the AWS Mumbai region, in India.</p>
       <h2>Others who process it for us</h2>
       <ul>
         <li>
-          <strong>Google Cloud</strong> (India): servers, database and backups.
+          <strong>Amazon Web Services (AWS)</strong> hosts the application servers, database and database backups in India.
         </li>
         <li>
           <strong>Cloudflare</strong>: delivers the app and protects it from attacks. Traffic passes through its network.

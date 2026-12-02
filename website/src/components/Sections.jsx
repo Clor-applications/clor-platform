@@ -123,7 +123,7 @@ export function TrustBand() {
         <Head id="trust-title" title="Where your data lives" />
         <div className="stack">
           <p className="lede">
-            Your records are kept in Google Cloud’s Mumbai region. One company can never see another’s, and you can export everything at any time.
+            Your company records are stored in the AWS Mumbai region. One company can never see another’s, and you can export everything at any time.
           </p>
           <ul className="icon-facts">
             <li>

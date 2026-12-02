@@ -1,3 +1,4 @@
+import { payrollScreenHref } from '@platform/appHosts';
 import { errorWords, enumWords } from '@ui/utils/errorWords';
 import React, { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { rememberPerson } from '@ui/components/ui/recents';
@@ -258,7 +259,7 @@ export default function EmployeeRecord({ params = {}, updateParams, openScreen }
                     if (k === 'invite') { setMoreOpen(false); return setInviting(true); }
                     if (k === 'offer') { setMoreOpen(false); return setOffering(true); }
                     if (k === 'letter') { setMoreOpen(false); return setLettering(true); }
-                    if (k === 'salary') { setMoreOpen(false); return window.location.assign(`?app=payroll&open=revisions&s.new=${encodeURIComponent(person.id)}`); }
+                    if (k === 'salary') { setMoreOpen(false); return window.location.assign(payrollScreenHref('revisions', { 's.new': person.id })); }
                     /* Confirm, extend or end sit in the Probation section on Employment, with the manager's review beside them. */
                     if (k === 'probation') { setMoreOpen(false); return leaveTo({ tab: 'employment', edit: null, action: null }, true).then(() => setTimeout(() => document.getElementById('probation')?.scrollIntoView({ block: 'start' }), 150)); }
                     if (k === 'appAccess') { setMoreOpen(false); return setGivingAccess(true); }
@@ -472,7 +473,7 @@ function ReadinessSection({ person, go }) {
               </span>
               <span className="sr-only">{SEVERITY_WORD[c.severity]}</span>
               {here ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => go(here)}>Fix</button>
-                : c.area === 'Payroll' ? <a className="ui-btn ui-btn-secondary ui-btn-sm" href={`?app=payroll&open=${encodeURIComponent(c.screen)}`}>Fix in Payroll</a> : null}
+                : c.area === 'Payroll' ? <a className="ui-btn ui-btn-secondary ui-btn-sm" href={payrollScreenHref(c.screen)}>Fix in Payroll</a> : null}
             </li>
           );
         })}

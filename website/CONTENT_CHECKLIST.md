@@ -22,7 +22,7 @@ items a person must confirm or supply first. Most live in `src/site.js` or `src/
 - People: documents with expiry reminders; joining and leaving checklists; letters; org chart; employee app with payslips, leave and requests.
 - Integrations: greytHR, Keka and Zoho People sync; SAML and OpenID Connect single sign-on; SCIM; API keys and webhooks.
 - Security page: "the database itself refuses a query that does not name its company" and the credential pause/rotate/expiry rules are in the tenant-platform upgrade (PR #23) — publish that page after it is deployed.
-- Hosting: "Google Cloud, Mumbai region" comes from the Cloud Run service address; confirm the database is in the same region.
+- Hosting: Verify the production API and database region against `deploy/aws/README.md`.
 - Accounting firms: the firm workspace is described as planned (it is being built); today's description (client invites the accountant) is live.
 - Coming soon: what is listed for Projects and Timesheet is direction, labelled as such.
 

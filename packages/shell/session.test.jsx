@@ -7,7 +7,7 @@ vi.mock('@platform/auth', () => ({
   featuresFor: async () => ({ features: {} }), billingFor: async () => ({}),
   login: vi.fn(), loginTwoFactor: vi.fn(), logout: vi.fn(), me, setFeature: vi.fn(), setupCompany: vi.fn(), signup: vi.fn(),
 }));
-vi.mock('./appHosts', () => ({ appFromHost: () => null }));
+vi.mock('../platform/appHosts', () => ({ appFromHost: () => null }));
 import { SessionProvider, useSession } from './session';
 function Probe() {
   const session = useSession();
@@ -34,6 +34,13 @@ describe('company selection across reloads', () => {
 });
 
 describe('the company in the address (A-26)', () => {
+  it('restores an existing session on a company link from another app', async () => {
+    localStorage.removeItem('token');
+    window.history.replaceState(null, '', '/o/SCND-C100/?app=accounting');
+    render(<SessionProvider><Probe /></SessionProvider>);
+    await waitFor(() => expect(screen.getByTestId('company').textContent).toBe('second'));
+  });
+
   it('opens the company the address names, over the one this browser used last', async () => {
     localStorage.setItem('clor.tenant.qa-user', 'first');
     window.history.replaceState(null, '', '/o/scnd-c100/');

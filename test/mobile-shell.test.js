@@ -66,13 +66,13 @@ describe('a build pinned to one app', () => {
   it('opens that app on any hostname and never redirects to an app address', async () => {
     vi.stubEnv('VITE_MOBILE_APP', 'attendance');
     vi.resetModules();
-    const { appFromHost, hostForApp } = await import('../packages/shell/appHosts.js');
+    const { appFromHost, hostForApp } = await import('../packages/platform/appHosts.js');
     expect(appFromHost('localhost')).toBe('attendance');
     expect(appFromHost('app.clor.in')).toBe('attendance');
     expect(hostForApp('payroll', 'app.clor.in')).toBeNull();
     vi.unstubAllEnvs();
     vi.resetModules();
-    const fresh = await import('../packages/shell/appHosts.js');
+    const fresh = await import('../packages/platform/appHosts.js');
     expect(fresh.appFromHost('attendance.clor.in')).toBe('attendance');
     expect(fresh.appFromHost('localhost')).toBeNull();
   });

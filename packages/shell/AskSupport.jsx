@@ -4,7 +4,7 @@ import { Send } from "@ui/components/ui/lineIcons";
 import Modal from "@ui/components/ui/Modal";
 import { notify } from "@ui/components/ui/notify";
 import { openTicket } from "@platform/admin/account";
-import { appFromHost } from "./appHosts";
+import { appFromHost } from "../platform/appHosts";
 
 /*
  * Round 38 picks, from the Help menu every app shares (never Books):

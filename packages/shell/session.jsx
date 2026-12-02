@@ -17,7 +17,7 @@ import {
   visibleApps,
 } from '@platform/auth';
 
-import { appFromHost } from './appHosts';
+import { appFromHost } from '../platform/appHosts';
 import { chooseTenant, codeNames, lastUsedKey, orgCodeFromPath, tabChoiceKey, withOrgPath } from './orgUrl';
 import { isExplorePath } from './exploreLink';
 
@@ -66,6 +66,9 @@ const readToken = () => {
     return '';
   }
 };
+
+/* A company link can arrive from another app before this host has stored a token. */
+const shouldRestoreSession = () => Boolean(readToken() || appFromHost() || orgCodeFromPath(globalThis.location?.pathname));
 
 const writeToken = (token) => {
   try {
@@ -145,7 +148,7 @@ export function SessionProvider({ children }) {
   /* True until the token in this browser has been checked against the server.
      Rendering the public page first would flash it at somebody already signed
      in, on every reload. */
-  const [restoring, setRestoring] = useState(() => Boolean(readToken()) || Boolean(appFromHost()));
+  const [restoring, setRestoring] = useState(shouldRestoreSession);
 
   /* No silent fallback to the first company while the address names one this person cannot open (A-26). */
   const tenant = useMemo(
@@ -284,7 +287,7 @@ export function SessionProvider({ children }) {
     } catch {
       /* no window to read */
     }
-    if (!readToken() && !appFromHost() && !fromSso) return undefined;
+    if (!shouldRestoreSession() && !fromSso) return undefined;
     let cancelled = false;
     (async () => {
       try {

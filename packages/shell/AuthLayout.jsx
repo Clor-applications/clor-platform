@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, PauseCircle, Play } from '@ui/components/ui/lineIcons';
 import { ClorLogo } from '@ui/components/brand';
 import LegalLinks from './legal/LegalLinks';
-import { appFromHost } from './appHosts';
+import { appFromHost } from '../platform/appHosts';
 import { QUOTES, sceneFile, sceneRatio, sceneSrc, sceneTitle } from './authScenes';
 
 /**
@@ -111,7 +111,7 @@ function Scene({ file, band = false }) {
   return (
     <div className={band ? 'ui-auth-scene-band lg:hidden' : 'ui-auth-scene'}>
       <img className="ui-auth-scene-fill" src={src} alt="" aria-hidden="true" decoding="async" />
-      <img className="ui-auth-scene-pic" src={src} srcSet={srcSet} sizes={band ? '100vw' : '70vw'} alt="" decoding="async" fetchpriority="high" />
+      <img width={960} height={Math.round(960 / sceneRatio(file))} className="ui-auth-scene-pic" src={src} srcSet={srcSet} sizes={band ? '100vw' : '70vw'} alt="" decoding="async" fetchPriority="high" />
       {words ? (
         <p className="ui-auth-scene-title">
           <span>{words[0]}</span>
