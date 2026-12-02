@@ -3146,3 +3146,16 @@
   border-radius: 0;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ws-table :is(tr, th, td) { border-inline: 0; }
+
+/* The two corners facing the workspace follow the floating-layer radius. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops'], [data-app='accounting'], [data-app='projects']) :is(.ui-scrim.justify-end > .h-full, .settings-side-drawer, .receipt-template-drawer) {
+  border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops'], [data-app='accounting'], [data-app='projects']) :is(.ui-scrim.justify-end > .ui-surface.h-full, .receipt-template-drawer) {
+  overflow: clip;
+}
+@media (max-width: 639px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops'], [data-app='accounting'], [data-app='projects']) .ui-scrim.justify-end > .ui-drawer-sheet {
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+}
