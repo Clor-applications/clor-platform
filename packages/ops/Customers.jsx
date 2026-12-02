@@ -181,117 +181,119 @@ export function Customers({ initialStatus = 'all', initialTag = '', openCustomer
         description="Every customer account. Open one to see its companies, subscription, users and support access."
         counts={data ? `${data.total.toLocaleString('en-IN')} ${data.total === 1 ? 'account' : 'accounts'}` : null}
       />
-      <div className="ops-account-toolbar" role="search" aria-label="Filter accounts">
-        <label className="ops-account-search">
-          <span className="ops-account-filter-label">Search customers</span>
-          <span className="ops-account-search-input">
-            <Search size={16} aria-hidden="true" />
-            <input
-              className="ui-input" type="search" value={view.q} maxLength={120}
-              onChange={(event) => setFilter({ q: event.target.value })}
-              placeholder="Name, account ID or owner email"
-            />
-          </span>
-        </label>
-        <div className="ops-account-filter">
-          <label className="ops-account-filter-label" htmlFor="ops-account-status">Status</label>
-          <select id="ops-account-status" className="ui-select" value={view.status} onChange={(event) => setFilter({ status: event.target.value })}>
-            {FILTERS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </select>
-        </div>
-        <div className="ops-account-filter">
-          <label className="ops-account-filter-label" htmlFor="ops-account-sort">Order</label>
-          <select id="ops-account-sort" className="ui-select" value={view.sort} onChange={(event) => setFilter({ sort: event.target.value })}>
-            <option value="created">Newest first</option>
-            <option value="health">Worst first</option>
-          </select>
-        </div>
-        {tags.length || view.tag ? (
-          <div className="ops-account-filter ops-account-tag">
-            <label className="ops-account-filter-label" htmlFor="ops-account-tag">Tag</label>
-            <select id="ops-account-tag" className="ui-select" value={view.tag} onChange={(event) => setFilter({ tag: event.target.value })}>
-              <option value="">Any tag</option>
-              {view.tag && !tags.some((t) => t.tag === view.tag) ? <option value={view.tag}>{view.tag}</option> : null}
-              {tags.map((t) => <option key={t.tag} value={t.tag}>{`${t.tag} (${t.customers})`}</option>)}
+      <div className="ops-list-panel">
+        <div className="ops-account-toolbar" role="search" aria-label="Filter accounts">
+          <label className="ops-account-search">
+            <span className="ops-account-filter-label">Search customers</span>
+            <span className="ops-account-search-input">
+              <Search size={16} aria-hidden="true" />
+              <input
+                className="ui-input" type="search" value={view.q} maxLength={120}
+                onChange={(event) => setFilter({ q: event.target.value })}
+                placeholder="Name, account ID or owner email"
+              />
+            </span>
+          </label>
+          <div className="ops-account-filter">
+            <label className="ops-account-filter-label" htmlFor="ops-account-status">Status</label>
+            <select id="ops-account-status" className="ui-select" value={view.status} onChange={(event) => setFilter({ status: event.target.value })}>
+              {FILTERS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select>
           </div>
-        ) : null}
+          <div className="ops-account-filter">
+            <label className="ops-account-filter-label" htmlFor="ops-account-sort">Order</label>
+            <select id="ops-account-sort" className="ui-select" value={view.sort} onChange={(event) => setFilter({ sort: event.target.value })}>
+              <option value="created">Newest first</option>
+              <option value="health">Worst first</option>
+            </select>
+          </div>
+          {tags.length || view.tag ? (
+            <div className="ops-account-filter ops-account-tag">
+              <label className="ops-account-filter-label" htmlFor="ops-account-tag">Tag</label>
+              <select id="ops-account-tag" className="ui-select" value={view.tag} onChange={(event) => setFilter({ tag: event.target.value })}>
+                <option value="">Any tag</option>
+                {view.tag && !tags.some((t) => t.tag === view.tag) ? <option value={view.tag}>{view.tag}</option> : null}
+                {tags.map((t) => <option key={t.tag} value={t.tag}>{`${t.tag} (${t.customers})`}</option>)}
+              </select>
+            </div>
+          ) : null}
+        </div>
+        <Err onRetry={() => setTick((n) => n + 1)}>{error}</Err>
+        {pending ? (
+          <Loading label="Loading accounts…" />
+        ) : !accounts ? null : accounts.length === 0 ? (
+          <div className="ws-empty">
+            <p>{filtered ? 'No accounts match these filters.' : 'No accounts yet.'}</p>
+            {filtered ? <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setFilter({ q: '', status: 'all', tag: '' })}>Clear filters</button> : null}
+          </div>
+        ) : (
+          <div className="ws-table-wrap">
+            <table className="ws-table ops-account-table" role="table">
+              <caption className="sr-only">Customer accounts</caption>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col" data-account-col="account">Account</th>
+                  <th role="columnheader" scope="col" data-account-col="state">Status</th>
+                  <th role="columnheader" scope="col" data-account-col="health">Health</th>
+                  <th role="columnheader" scope="col" data-account-col="owner">Owner</th>
+                  <th role="columnheader" scope="col" data-account-col="plan">Plan and apps</th>
+                  <th role="columnheader" scope="col" data-account-col="size" className="hidden md:table-cell">Size</th>
+                  <th role="columnheader" scope="col" data-account-col="seen" className="hidden md:table-cell">Last sign-in</th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup">
+                {accounts.map((a) => {
+                  const status = customerStatus(a.plan, a.trialEndsAt);
+                  const trial = a.plan === 'trialing';
+                  const periodEnd = trial ? a.trialEndsAt : a.renewsAt;
+                  const periodLabel = trial ? (status === 'overdue' ? 'Trial ended' : 'Trial ends') : 'Period end';
+                  return (
+                    <tr key={a.id} role="row" className="ops-account-row">
+                      <td role="cell" data-account-col="account">
+                        <button type="button" className="ws-link ops-account-open" onClick={() => openCustomer(a.id)}>
+                          {a.title || a.name}
+                          <ChevronRight size={16} aria-hidden="true" />
+                        </button>
+                        <div className="ws-item-sub ui-mono">{a.code || '—'}</div>
+                        {a.tags?.length ? (
+                          <div className="ops-account-tags">
+                            {a.tags.map((tag) => <span key={tag} className="ws-pill">{tag}</span>)}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td role="cell" data-account-col="state">
+                        <span className="ops-account-field-name" aria-hidden="true">Status</span>
+                        <RowStatus status={status} />
+                      </td>
+                      <td role="cell" data-account-col="health">
+                        <span className="ops-account-field-name" aria-hidden="true">Health</span>
+                        <HealthCell health={a.health} />
+                      </td>
+                      <td role="cell" data-account-col="owner">
+                        <span className="ops-account-field-name" aria-hidden="true">Owner</span>
+                        <div>{a.owner?.name || '—'}</div>
+                        <div className="ws-item-sub">{a.owner?.email || ''}</div>
+                      </td>
+                      <td role="cell" data-account-col="plan">
+                        <span className="ops-account-field-name" aria-hidden="true">Plan and apps</span>
+                        <div>{planWords(a)}</div>
+                        <div className="ws-item-sub">{appsText(a.apps)}</div>
+                        {periodEnd ? <div className="ws-item-sub tabular-nums">{periodLabel} {day(periodEnd)}</div> : null}
+                      </td>
+                      <td role="cell" data-account-col="size" className="hidden md:table-cell tabular-nums">
+                        <div>{a.companies} {a.companies === 1 ? 'company' : 'companies'}</div>
+                        <div className="ws-item-sub">{a.users} {a.users === 1 ? 'user' : 'users'}</div>
+                      </td>
+                      <td role="cell" data-account-col="seen" className="hidden md:table-cell">{a.lastActiveAt ? ago(a.lastActiveAt) : 'Never'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {data ? <Pager page={view.page} pages={pages} onPage={(page) => setView((v) => ({ ...v, page }))} /> : null}
       </div>
-      <Err onRetry={() => setTick((n) => n + 1)}>{error}</Err>
-      {pending ? (
-        <Loading label="Loading accounts…" />
-      ) : !accounts ? null : accounts.length === 0 ? (
-        <div className="ws-empty">
-          <p>{filtered ? 'No accounts match these filters.' : 'No accounts yet.'}</p>
-          {filtered ? <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setFilter({ q: '', status: 'all', tag: '' })}>Clear filters</button> : null}
-        </div>
-      ) : (
-        <div className="ws-table-wrap">
-          <table className="ws-table ops-account-table" role="table">
-            <caption className="sr-only">Customer accounts</caption>
-            <thead role="rowgroup">
-              <tr role="row">
-                <th role="columnheader" scope="col" data-account-col="account">Account</th>
-                <th role="columnheader" scope="col" data-account-col="state">Status</th>
-                <th role="columnheader" scope="col" data-account-col="health">Health</th>
-                <th role="columnheader" scope="col" data-account-col="owner">Owner</th>
-                <th role="columnheader" scope="col" data-account-col="plan">Plan and apps</th>
-                <th role="columnheader" scope="col" data-account-col="size" className="hidden md:table-cell">Size</th>
-                <th role="columnheader" scope="col" data-account-col="seen" className="hidden md:table-cell">Last sign-in</th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup">
-              {accounts.map((a) => {
-                const status = customerStatus(a.plan, a.trialEndsAt);
-                const trial = a.plan === 'trialing';
-                const periodEnd = trial ? a.trialEndsAt : a.renewsAt;
-                const periodLabel = trial ? (status === 'overdue' ? 'Trial ended' : 'Trial ends') : 'Period end';
-                return (
-                  <tr key={a.id} role="row" className="ops-account-row">
-                    <td role="cell" data-account-col="account">
-                      <button type="button" className="ws-link ops-account-open" onClick={() => openCustomer(a.id)}>
-                        {a.title || a.name}
-                        <ChevronRight size={16} aria-hidden="true" />
-                      </button>
-                      <div className="ws-item-sub ui-mono">{a.code || '—'}</div>
-                      {a.tags?.length ? (
-                        <div className="ops-account-tags">
-                          {a.tags.map((tag) => <span key={tag} className="ws-pill">{tag}</span>)}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td role="cell" data-account-col="state">
-                      <span className="ops-account-field-name" aria-hidden="true">Status</span>
-                      <RowStatus status={status} />
-                    </td>
-                    <td role="cell" data-account-col="health">
-                      <span className="ops-account-field-name" aria-hidden="true">Health</span>
-                      <HealthCell health={a.health} />
-                    </td>
-                    <td role="cell" data-account-col="owner">
-                      <span className="ops-account-field-name" aria-hidden="true">Owner</span>
-                      <div>{a.owner?.name || '—'}</div>
-                      <div className="ws-item-sub">{a.owner?.email || ''}</div>
-                    </td>
-                    <td role="cell" data-account-col="plan">
-                      <span className="ops-account-field-name" aria-hidden="true">Plan and apps</span>
-                      <div>{planWords(a)}</div>
-                      <div className="ws-item-sub">{appsText(a.apps)}</div>
-                      {periodEnd ? <div className="ws-item-sub tabular-nums">{periodLabel} {day(periodEnd)}</div> : null}
-                    </td>
-                    <td role="cell" data-account-col="size" className="hidden md:table-cell tabular-nums">
-                      <div>{a.companies} {a.companies === 1 ? 'company' : 'companies'}</div>
-                      <div className="ws-item-sub">{a.users} {a.users === 1 ? 'user' : 'users'}</div>
-                    </td>
-                    <td role="cell" data-account-col="seen" className="hidden md:table-cell">{a.lastActiveAt ? ago(a.lastActiveAt) : 'Never'}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {data ? <Pager page={view.page} pages={pages} onPage={(page) => setView((v) => ({ ...v, page }))} /> : null}
     </>
   );
 }

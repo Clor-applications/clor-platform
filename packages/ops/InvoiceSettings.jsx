@@ -66,13 +66,13 @@ export function InvoiceSettings({ role, openTax, openPayments, openTemplates }) 
   return (
     <>
       <PageHead crumbs={['Billing and setup']} title="Invoice settings" counts={`Next invoice: ${s.nextNumber}`} />
-      <div className="grid gap-6" style={{ maxWidth: 820 }}>
+      <div className="ops-invoice-settings">
         <Numbering s={s} mayChange={mayChange} onSaved={load} />
         <Renewals s={s} mayChange={mayChange} onSaved={load} />
         <Reminders s={s} mayChange={mayChange} onSaved={load} openTemplates={openTemplates} />
         <SelfServeSeats s={s} mayChange={mayChange} onSaved={load} />
         <Panel title="Seller and how customers pay">
-          <dl className="grid gap-3" style={{ gridTemplateColumns: 'minmax(9rem, auto) 1fr' }}>
+          <dl className="ops-seller-details">
             <dt className="ws-item-sub">GST</dt>
             <dd>
               {s.gst.registered ? `Registered, GSTIN ${s.gst.gstin}, SAC ${s.gst.sac}, ${s.gst.ratePercent}%. Invoices are tax invoices.` : 'Not registered yet: invoices carry no GST.'}{' '}

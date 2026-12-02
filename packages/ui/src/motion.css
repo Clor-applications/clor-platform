@@ -1247,7 +1247,7 @@
   gap: 4px;
   min-width: 0;
 }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-search { flex: 1 1 15rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-search { flex: 0 1 20rem; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-search-input {
   position: relative;
   display: block;
@@ -1275,7 +1275,7 @@
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-table { table-layout: fixed; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-table th { white-space: normal; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main .ops-account-table :is(th, td) { padding-inline: 12px; }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main .ops-account-table td { padding-block: 12px; vertical-align: top; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main .ops-account-table td { vertical-align: top; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-table th[data-account-col='account'] { width: 20%; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-table th[data-account-col='state'] { width: 12%; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-account-table th[data-account-col='health'] { width: 16%; }
@@ -2918,12 +2918,15 @@
 }
 
 /* Admin Centre reference boards: white work panels, graphite type, orange selection. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board { --board-gap: 16px; --board-pad: clamp(16px, 1.45vw, 20px); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-title-ico { display: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ws-head,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-head { padding-block-end: 0; border-block-end: 0; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-page-tabs { gap: 4px; align-self: start; width: fit-content; max-width: 100%; border: 0; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-page-tabs .ws-tab { padding: 6px 12px; border: 1px solid transparent; border-radius: 8px; min-height: 36px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-tab:is([aria-current='page'], [aria-selected='true'], [data-active='true']) { background: rgb(255 244 237); color: rgb(var(--act)); border-color: rgb(var(--brand-border)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main :is(.ops-list-panel, .ops-invoice-settings > .ws-panel, .ws-inner > .ws-panel, .ws-inner > .ops-section, .ws-inner > .ws-empty),
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board :is(.ws-table-wrap, .ws-board-card, .ws-activity-main, .ws-activity-box, .ws-flat, .ws-grant-card, .ws-product-card, .ws-usage-kpi, .ws-account-owner-card, .ws-account-overview, .ws-data-notes, .ws-sec-section, .ws-mail-group, .ws-mail-always, .ws-integration-section, .ws-usage-chart, .ui-automation-groups > section, .ws-billing-summary > div),
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content :is(.ws-usage, .ws-billing-plan, .ws-billing-invoices) > .ws-board > section:not(.ws-billing-summary),
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board > .ws-empty {
@@ -2937,6 +2940,7 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-table-wrap { padding: 0; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board :is(.ws-board-card, .ws-flat, .ws-activity-main, .ws-integration-section, .ws-section, .ws-sec-section, .grid) > .ws-table-wrap { border: 0; border-radius: 0; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-board-card > :is(.ws-filters, [role='search'], .ws-credential-filters) { margin: 0 0 12px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ws-table thead th,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-table thead th { height: 40px; font-size: 12px; font-weight: 500; color: rgb(var(--fg-muted)); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-table tbody tr[data-selected='true'] td { background: rgb(255 244 237); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-board .ws-table tbody tr:last-child td { border-block-end: 0; }
@@ -3112,3 +3116,25 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-link, .ws-link, .ws-row-link, .ops-back):hover { color: rgb(var(--link-hover)); text-decoration: underline; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ws-drawer :is(.ui-input, .ui-select),
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main :is(.ui-input, .ui-select) { border-radius: var(--radius-input); border-color: rgb(var(--border-input)); }
+
+/* Keep the controls and results on the same sheet, including while a result is empty. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ops-list-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ops-list-panel > :is(.ws-table-wrap, .ws-empty) { min-width: 0; border: 0; border-radius: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ws-panel-head { padding: 0; border: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ops-invoice-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 31rem), 1fr)); align-items: start; gap: var(--board-gap); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ops-seller-details { display: grid; grid-template-columns: minmax(0, min(9rem, 34%)) minmax(0, 1fr); gap: 12px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ws-tabs { width: fit-content; max-width: 100%; gap: 4px; border: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ws-tab { padding: 6px 12px; min-height: 36px; border: 1px solid transparent; border-radius: 8px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ws-tab[aria-selected='true'] { background: rgb(var(--tint)); color: rgb(var(--act-hover)); border-color: rgb(var(--act) / .25); }
+@media (min-width: 901px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-frame { grid-template-columns: 80px 192px minmax(0, 1fr); }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main { padding: 32px 24px; }
+}
+@media (min-width: 768px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ws-table tbody td { height: 56px; padding: 8px 14px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ws-table thead th { padding-inline: 14px; }
+}
+@media (max-width: 767px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ops-list-panel { padding: 12px; }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ws-tab { min-height: 48px; }
+}
