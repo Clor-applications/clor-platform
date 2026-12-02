@@ -203,7 +203,16 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-member-drawer .ws-table {
   min-width: 40rem;
 }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] { --act: 180 83 42; --act-hover: 150 66 30; --brand-pressed: 122 52 22; --tint: 250 240 234; --ring: 180 83 42; }     /* terracotta #B4532A */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] {
+  --act: 122 62 134;                /* plum #7A3E86 */
+  --act-hover: 98 46 110;
+  --brand-pressed: 77 33 88;
+  --tint: 246 239 248;
+  --brand-subtle: var(--tint);
+  --brand-border: 223 202 229;
+  --ring: var(--act);
+  --topbar-focus: 225 184 235;
+}
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='payroll'] { --act: 47 107 79; --act-hover: 36 86 62; --brand-pressed: 26 66 47; --tint: 234 243 238; --ring: 47 107 79; }      /* pine #2F6B4F */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='attendance'] { --act: 138 90 0; --act-hover: 112 72 0; --brand-pressed: 88 56 0; --tint: 249 242 226; --ring: 138 90 0; }       /* umber #8A5A00 */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] { --act: 31 111 120; --act-hover: 22 88 96; --brand-pressed: 14 66 73; --tint: 230 242 243; --ring: 31 111 120; }      /* teal #1F6F78 */
@@ -2789,7 +2798,7 @@
   color: rgb(246 247 248) !important;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) .ui-topbar :is(.ui-icon-btn, .ui-global-search, .ui-app-switch, .ui-company-pick):focus-visible {
-  outline: 2px solid rgb(255 160 107) !important; /* orange-300 on graphite */
+  outline: 2px solid rgb(var(--topbar-focus, 255 160 107)) !important;
   outline-offset: 2px;
 }
 
