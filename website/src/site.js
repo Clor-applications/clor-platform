@@ -38,8 +38,8 @@ export const SITE = {
   salesEmail: 'sales@clor.in',
   supportEmail: 'support@clor.in',
   address: 'No. 8, Ground Floor, 5th Cross, Veerasagara Main Road, Meneshwara Layout, Attur, Yelahanka, Bengaluru 560064',
-  /* Verified from the deployment config (Cloud Run service URL). */
-  hosting: 'Google Cloud, Mumbai region',
+  /* Production API and database region (deploy/aws/README.md). */
+  hosting: 'AWS, Mumbai region',
 };
 
 /** status: 'available' | 'soon'. accent: the product's own colour, used only on its own marks. */

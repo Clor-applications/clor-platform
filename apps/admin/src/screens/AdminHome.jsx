@@ -1,3 +1,4 @@
+import { hostForApp } from '@platform/appHosts';
 import { CountLine } from '@ui/components/ui/CountLine';
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, UserPlus } from '@ui/components/ui/lineIcons';
@@ -61,9 +62,7 @@ const N = ({ children }) => <span className="ui-num">{children}</span>;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const APP_NAME = { accounting: 'Books', payroll: 'Payroll', people: 'People', attendance: 'Attendance', projects: 'Projects' };
 
-/* The address an app opens on (shell/appHosts.js: the accounting app lives at books). */
-const HOST_LABEL = { accounting: 'books' };
-export const hostLabel = (id) => `${HOST_LABEL[id] || id}.clor.in`;
+export const hostLabel = (id) => hostForApp(id, 'app.clor.in') || `${id}.clor.in`;
 
 const firstName = (user) => String(user?.firstName || user?.fullName || '').trim().split(/\s+/)[0] || '';
 

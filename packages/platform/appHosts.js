@@ -1,18 +1,4 @@
 /**
- * Each app on its own address: books.clor.in opens Books (the accounting
- * app; accounting.clor.in still opens it, for old links and bookmarks),
- * payroll.clor.in opens Payroll. app.clor.in stays the front door (sign-in,
- * sign-up, email links) and sends a signed-in visitor on to their app.
- *
- * All of them serve the same build. The address only decides which app opens;
- * the session carries across because the refresh cookie belongs to the API
- * host, which every one of these addresses calls as the same site.
- *
- * Anywhere else — localhost, a Pages preview — there are no app addresses and
- * switching apps happens in place, as before.
- */
-
-/**
  * Apps that have their own subdomain. attendance.clor.in used to serve the
  * old ClorTime cloud screen; from 16 Oct 2026 it opens CLOR Attendance (with
  * the employee portal at attendance.clor.in/#/portal).
@@ -60,9 +46,20 @@ export const hostForApp = (id, hostname = globalThis.location?.hostname) => {
   if (PINNED_APP) return null;
   /* Workspace is the front door's own workspace (ADR-010): from any app's address it opens on app.<domain>. */
   if (id !== ADMIN_APP_ID && !APP_HOST_IDS.includes(id)) return null;
-  const target = id === ADMIN_APP_ID ? FRONT_DOOR : HOST_OF[id] || id;
+  /* The standalone Books site has its own login. Platform Books runs on the shared app host. */
+  const target = id === ADMIN_APP_ID || id === 'accounting' ? FRONT_DOOR : id;
   const [first, ...rest] = labels(hostname);
   if (rest.length < 2) return null;
   if (first !== FRONT_DOOR && !APP_OF_LABEL[first]) return null;
   return [target, ...rest].join('.');
 };
+
+/** A normal hyperlink into Payroll, including when opened in a new tab. */
+export function payrollScreenHref(screen, params = {}, location = globalThis.location) {
+  const host = hostForApp('payroll', location?.hostname);
+  const query = new URLSearchParams();
+  if (!host) query.set('app', 'payroll');
+  query.set('open', screen);
+  for (const [key, value] of Object.entries(params)) query.set(key, value);
+  return host ? `${location.protocol}//${host}${location.pathname}?${query}` : `?${query}`;
+}

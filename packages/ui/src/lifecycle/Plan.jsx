@@ -1,3 +1,4 @@
+import { payrollScreenHref } from '@platform/appHosts';
 import React, { useState } from 'react';
 
 import Drawer from '@ui/components/ui/Drawer';
@@ -111,7 +112,7 @@ export default function PlanDrawer({ row, kind, canEdit, canAssign, openScreen, 
         {kind === 'LEAVING' && hasApp('payroll') && !extras.data?.finalPay && !row.lineOnly && !staying ? (
           <section aria-label="Final pay" className="space-y-1">
             <h3 className="ui-t-sec">Final pay</h3>
-            <p className="text-sm">Dues, recoveries and the final payslip are worked out in Payroll. <a className="ui-link" href="?app=payroll&open=settlements">Open full and final settlement</a></p>
+            <p className="text-sm">Dues, recoveries and the final payslip are worked out in Payroll. <a className="ui-link" href={payrollScreenHref('settlements')}>Open full and final settlement</a></p>
           </section>
         ) : null}
       </div>

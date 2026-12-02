@@ -1,3 +1,4 @@
+import { payrollScreenHref } from '@platform/appHosts';
 import React, { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Mail, Phone } from '@ui/components/ui/lineIcons';
 import CopyWord from '@ui/components/ui/CopyWord';
@@ -76,7 +77,7 @@ export function LeftBand({ person, leavingWord, payrollOn, openScreen }) {
     <section className="r62-left-band" aria-label="Has left">
       <p><b>Left{person.dateOfLeaving ? ` on ${day(person.dateOfLeaving)}` : ''}</b>{leavingWord ? ` · ${leavingWord}` : ''}{person.leavingReason ? ` · ${person.leavingReason}` : ''}</p>
       <p className="r62-left-links">
-        {payrollOn ? <a className="ui-link" href="?app=payroll&open=settlements">Final settlement</a> : null}
+        {payrollOn ? <a className="ui-link" href={payrollScreenHref('settlements')}>Final settlement</a> : null}
         <button type="button" className="ui-link" onClick={() => openScreen?.('leavers')}>Leaving list</button>
       </p>
     </section>
@@ -155,7 +156,7 @@ export function PayTab({ person, canChange }) {
       <section className="ui-record-section" aria-label="Salary">
         <h2 className="pc-section-title">Salary</h2>
         {req.loading ? <span className="ui-skel ui-skel-text" /> : req.error ? <ErrorState error={req.error} onRetry={req.reload} compact /> : !a ? (
-          <p className="ui-muted">No salary recorded yet.{canChange ? <> <a className="ui-link" href={`?app=payroll&open=assignments&s.new=${encodeURIComponent(person.id)}`}>Record a salary</a></> : null}</p>
+          <p className="ui-muted">No salary recorded yet.{canChange ? <> <a className="ui-link" href={payrollScreenHref('assignments', { 's.new': person.id })}>Record a salary</a></> : null}</p>
         ) : (
           <dl className="ui-field-grid">
             <div className="ui-field"><dt>Yearly CTC</dt><dd className="r62-money tabular-nums">{shown ? rupees(a.annualCtc) : '₹ ••••••'}</dd></div>
@@ -166,7 +167,7 @@ export function PayTab({ person, canChange }) {
         )}
         {a ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm mt-3" aria-pressed={shown} onClick={() => setShown((s) => !s)}>{shown ? 'Hide' : 'Show'}</button> : null}
       </section>
-      <p className="ui-caption">Payslips, revisions and tax are in Payroll. <a className="ui-link" href="?app=payroll&open=slips">Payslips</a> · <a className="ui-link" href="?app=payroll&open=revisions">Salary revisions</a></p>
+      <p className="ui-caption">Payslips, revisions and tax are in Payroll. <a className="ui-link" href={payrollScreenHref('slips')}>Payslips</a> · <a className="ui-link" href={payrollScreenHref('revisions')}>Salary revisions</a></p>
     </div>
   );
 }

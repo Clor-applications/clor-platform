@@ -1,4 +1,4 @@
-import { appFromHost, hostForApp } from './appHosts';
+import { appFromHost, hostForApp } from '../platform/appHosts';
 import { frontDoorForward } from './orgUrl';
 import { landingFor } from './registry';
 

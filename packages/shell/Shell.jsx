@@ -20,7 +20,7 @@ import { SkeletonCard } from '@ui/components/ui/Primitives';
 
 import { useAppCatalogue, listingFor } from './appCatalogue';
 import { APPS, appById, availableApps, catalogueFor, landingApp, landingFor, subscribedApps } from './registry';
-import { ADMIN_APP_ID, appFromHost, hostForApp, isFrontDoor } from './appHosts';
+import { ADMIN_APP_ID, appFromHost, hostForApp, isFrontDoor } from '../platform/appHosts';
 import { includedForward } from './includedForward';
 import { PHONE_QUERY, TABLET_QUERY, mobileTabsFor } from './mobileTabs';
 import { landingScreen, mergeParams, moduleForScreen, peopleBreadcrumbs, railAction, readScreenSearch, resolveModules, searchPages, screenSearch, withoutEmptyHubs } from './splitNav';
@@ -511,6 +511,7 @@ function ShellScreens() {
     const next = appById(id);
     const { open, params } = resolveScreenOpen(next, incomingScreen, askedParams);
     const query = new URLSearchParams();
+    if (id === 'accounting') query.set('app', id);
     if (open) query.set('open', open);
     for (const [k, v] of Object.entries(params || {})) {
       if (v != null && v !== '') query.set(open === incomingScreen ? k : `s.${k}`, String(v));
