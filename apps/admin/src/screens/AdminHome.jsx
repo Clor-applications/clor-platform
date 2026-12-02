@@ -17,8 +17,10 @@ import './workspace.css';
 import './ws-home.css';
 import './ws-overview.css';
 import './ws-glance.css';
-import { AccessReports, HomeShortcuts, RecentActivity, SignIns } from './HomeReports';
+import { AccessReports, HomeShortcuts, MembersByCompany, RecentActivity, SignIns } from './HomeReports';
 import HomeKpis from './HomeKpis';
+import HomeSetupGauge from './HomeSetupGauge';
+import welcomeArt from '../assets/welcome-checkmark.svg';
 
 /**
  * Workspace → Overview (redesign W-R4; Workspace plan 11 Nov 2026, P0).
@@ -352,7 +354,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
 
 
   /* Setup, from the same steps as the rail's Setup guide: owners and administrators only. */
-  const steps = isAdmin && overview && directory && setupFacts && checks.invitations === 'ready'
+  const steps = isAdmin && ['plan and companies', 'member access', 'setup checks'].every(key => checks[key] === 'ready') && overview && directory && setupFacts && checks.invitations === 'ready'
     ? setupSteps({ tenantId: tenant?.id, overview, profile: setupFacts.profile, directory: { members: directory }, invitations: invites || [], policy: setupFacts.policy })
     : null;
   const stepsDone = steps ? steps.filter((x) => x.done).length : 0;
@@ -401,11 +403,6 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
         <header className="wsg-head">
           <div>
             <h1 id="wsh-hello" className="wsg-title">Home</h1>
-            <p className="wsg-lede">
-              {name ? <span>Hello, {name}</span> : null}
-              {facts.length ? <span className="wsg-lede-facts">{facts.join(' · ')}</span> : null}
-              {role ? <span className="ws-pill" data-role={role}>{ROLE_LABEL[role] || role}</span> : null}
-            </p>
             {settled && !meFailed && !failedChecks.length ? (
               <CountLine label="Home summary" className="wsh-count" items={[
                 { key: 'actions', label: workCount === 1 ? 'thing to do' : 'things to do', value: workCount },
@@ -422,6 +419,26 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
             </div>
           ) : null}
         </header>
+
+        <div className="wsh-highlights">
+          <section className="wsh-welcome" aria-labelledby="wsh-welcome-title">
+            <div className="wsh-welcome-copy">
+              {facts.length > 0 && <span className="wsh-welcome-company">{facts.join(' · ')}</span>}
+              <h2 id="wsh-welcome-title">{name ? `Welcome back, ${name}.` : 'Welcome back.'}</h2>
+              {role && <span className="ws-pill" data-role={role}>{ROLE_LABEL[role] || role}</span>}
+              {nextStep && <p>Next step: {nextStep.title}.</p>}
+              {(steps || (isAdmin && checks.invitations === 'ready')) && (
+                <dl>
+                  {steps && <div><dt>Company setup</dt><dd>{stepsDone} of {steps.length} steps</dd></div>}
+                  {isAdmin && checks.invitations === 'ready' && <div><dt>Open invitations</dt><dd>{pending} pending</dd></div>}
+                </dl>
+              )}
+            </div>
+            <img src={welcomeArt} alt="" width="240" height="170" />
+          </section>
+          {isAdmin && go('security') && <SignIns key={tenant?.id} />}
+          {steps?.length > 0 && <HomeSetupGauge done={stepsDone} total={steps.length} onContinue={nextStep && go(nextStep.screen, nextStep.params)} />}
+        </div>
 
         {isAdmin || seesPlan ? <HomeKpis
           directory={isAdmin && checks['member access'] === 'ready' ? directory : null}
@@ -500,17 +517,11 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
 
             </section>
 
-            {isAdmin && go('security') && <SignIns key={tenant?.id} />}
             {isAdmin && go('accountActivity') && <RecentActivity key={`activity-${tenant?.id}`} open={go('accountActivity')} />}
           </div>
           {nextStep || companySnapshot.length > 0 || isAdmin ? <div className="wsh-dashboard-aside">
-            {nextStep && <section className="wsh-panel" aria-label="Finish setting up">
-              <h2 className="wsg-band-title">Finish setting up</h2>
-              <Meter coverage label="Steps done" used={stepsDone} limit={steps.length} />
-              <p>Next: {nextStep.title}.</p>
-              {go(nextStep.screen) && <button type="button" className="ws-link" onClick={go(nextStep.screen)}>Continue setup <ChevronRight size={16} /></button>}
-              <div className="wsh-setup-help"><CallMe /></div>
-            </section>}
+            {isAdmin && checks['member access'] === 'ready' && checks['plan and companies'] === 'ready' &&
+              <MembersByCompany companies={overview?.companies || []} directory={directory || []} />}
             {companySnapshot.length ? (
               <section aria-labelledby="ws-company-snapshot" className="wsh-snapshot wsh-panel">
                 <h2 id="ws-company-snapshot" className="wsg-band-title">Company snapshot</h2>
@@ -541,6 +552,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
               </section>
             ) : null}
             {isAdmin && <HomeShortcuts go={go} />}
+            {nextStep && <CallMe />}
             {showAccess ? (
             <section className="wsh-panel wsh-access" aria-labelledby="wsh-access-title">
                 <h2 id="wsh-access-title" className="wsg-band-title">App access</h2>

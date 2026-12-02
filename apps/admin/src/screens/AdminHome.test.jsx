@@ -82,7 +82,7 @@ describe('Home', () => {
     const openScreen = vi.fn();
     render(<AdminHome user={{ firstName: 'Kavya' }} tenant={tenant} catalog={CATALOG} navItems={NAV} openScreen={openScreen} openApp={() => {}} accountName="Neev Group" />);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Home$/);
-    expect(screen.getByText(/^Hello, Kavya/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Welcome back, Kavya.' })).toBeInTheDocument();
     expect(await screen.findByText('Owner')).toBeInTheDocument();
     expect(await screen.findByText('Neev Group')).toBeInTheDocument();
     /* One primary action, top right. */
@@ -181,14 +181,22 @@ describe('Home', () => {
     expect(openApp).toHaveBeenCalledWith('payroll', 'overview');
   });
 
-  it('leaves the list of companies to the Companies page, however many there are', async () => {
+  it('charts active members per company, including shared members and zero counts', async () => {
     const one = await api.getAccountOverview();
-    api.getAccountOverview.mockResolvedValue({ ...one, companies: [...one.companies, { orgId: 'c2', name: 'Neev Exports', gstin: '29ABCDE1234F1Z5' }] });
+    api.getAccountOverview.mockResolvedValue({ ...one, companies: [...one.companies, { orgId: 'c2', name: 'Neev Exports', gstin: '29ABCDE1234F1Z5' }, { orgId: 'c3', name: 'Empty Co' }] });
+    const { members } = await api.memberDirectory();
+    const place = (orgId) => ({ orgId, apps: [] });
+    api.memberDirectory.mockResolvedValue({ members: [
+      { ...members[0], companies: [place('c1'), place('c2')] },
+      { ...members[1], companies: [place('c1')] },
+      { ...members[2], companies: [place('c3')] },
+    ] });
     render(<AdminHome user={{ firstName: 'Kavya' }} tenant={tenant} catalog={CATALOG} navItems={NAV} openScreen={() => {}} openApp={() => {}} />);
     await screen.findByRole('region', { name: 'Needs attention' });
     await screen.findByRole('region', { name: 'Plan' });
     expect(screen.queryByRole('region', { name: 'Companies' })).toBeNull();
-    expect(screen.queryByText('Neev Exports')).toBeNull();
+    const chart = within(await screen.findByRole('region', { name: 'Members by company' }));
+    expect(chart.getAllByRole('listitem').map(row => row.textContent)).toEqual(['Neev Steels2', 'Neev Exports1', 'Empty Co0']);
   });
 
   it('puts a trial about to end and an overdue CLOR invoice at the top', async () => {

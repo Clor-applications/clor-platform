@@ -65,7 +65,9 @@ describe('Design system layer', () => {
     expect(css).toMatch(/@import '@fontsource-variable\/newsreader';/);
     expect(css).toMatch(/@import '@fontsource-variable\/geist-mono';/);
     expect(css).toMatch(/--font-brand: 'Newsreader Variable'/);
-    expect(css).not.toMatch(/gradient/);
+    const welcomeBackground = css.match(/\[data-app='admin'\] \.wsh \.wsh-highlights \.wsh-welcome \{[^}]+\}/)?.[0];
+    expect(welcomeBackground).toContain('linear-gradient');
+    expect(css.replace(welcomeBackground, '')).not.toMatch(/gradient/);
   });
 
   it('keeps Books and Projects on the earlier action colour until their developer agrees', () => {
