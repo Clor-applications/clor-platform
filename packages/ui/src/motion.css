@@ -2737,6 +2737,11 @@
   --radius-lg: 0.75rem; --radius-xl: 0.75rem; --radius-kpi: 0.75rem;
 }
 
+/* People filter placeholders also appear on tinted fields. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] {
+  --fg-subtle: 89 96 106;
+}
+
 /* Primary words are white on Ember (the cyan button had dark words). */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ui-btn-primary, .ui-btn-brand, .ws-btn--primary) {
   color: rgb(255 255 255) !important;
