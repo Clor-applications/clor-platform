@@ -221,7 +221,8 @@ export default function Invitations({ tenant, companies = [], params }) {
   /* From the search bar: one invited address, shown alone until "Show all". */
   const [onlyEmail, setOnlyEmail] = useState(() => (typeof params?.email === 'string' ? params.email.toLowerCase() : ''));
   const one = onlyEmail ? (rows || []).filter((r) => String(r.email || '').toLowerCase() === onlyEmail) : [];
-  const shown = one.length ? one : onlyWaiting ? notJoined : rows || [];
+  const [pendingOnly, setPendingOnly] = useState(params?.status === 'PENDING');
+  const shown = pendingOnly ? (rows || []).filter(row => row.status === 'PENDING') : one.length ? one : onlyWaiting ? notJoined : rows || [];
   const [sendingAll, setSendingAll] = useState(false);
   const sendAll = async () => {
     if (!notJoined.length || sendingAll) return;
@@ -266,7 +267,7 @@ export default function Invitations({ tenant, companies = [], params }) {
           ]} />
         ) : null}
 
-        {notJoined.length ? (
+        {!pendingOnly && notJoined.length ? (
           /* Tabs in their own colours, as on the Inbox (owner, 19 Nov 2026); the resend is a link at the end. */
           <div className="ws-filters ws-filters--one-row" role="group" aria-label="People who have not joined">
             <div className="ws-tabs ws-tone-tabs">
@@ -283,7 +284,11 @@ export default function Invitations({ tenant, companies = [], params }) {
           </div>
         ) : null}
 
-        {one.length ? (
+        {pendingOnly && rows && <p className="ws-item-sub" role="status">
+          {shown.length ? 'Showing pending invitations.' : 'No pending invitations.'}{' '}
+          <button type="button" className="ws-row-link" onClick={() => setPendingOnly(false)}>Show all invitations</button>
+        </p>}
+        {!pendingOnly && one.length ? (
           <p className="ws-item-sub" role="status">
             Showing {one[0].email} only. <button type="button" className="ws-row-link" onClick={() => setOnlyEmail('')}>Show all</button>
           </p>
@@ -296,7 +301,7 @@ export default function Invitations({ tenant, companies = [], params }) {
           <LoadError onRetry={() => { setLoadError(''); load(); }}>{loadError}</LoadError>
         ) : rows === null ? (
           <Loading shape="rows" label="Loading invitations…" />
-        ) : onlyWaiting && !one.length && notJoined.length === 0 ? (
+        ) : pendingOnly && !shown.length ? null : onlyWaiting && !one.length && notJoined.length === 0 ? (
           <p className="ws-item-sub">Everyone invited has joined. <button type="button" className="ws-row-link" onClick={() => setOnlyWaiting(false)}>Show all</button></p>
         ) : rows.length === 0 ? (
           <div className="ws-empty">

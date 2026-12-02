@@ -808,7 +808,7 @@
   gap: 16px;
   min-width: 0;
 }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh-workboard > :only-child { grid-column: 1 / -1; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh-workboard > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-panel {
   min-width: 0;
   padding: 28px;
@@ -2885,8 +2885,8 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-dashboard-aside .wsh-snapshot-value { grid-column: 2; grid-row: 1; font-size: 1.1rem; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-dashboard-aside :is(.wsh-snapshot-label,.wsh-snapshot-note) { grid-column: 1/-1; font-size: .8125rem; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-dashboard-aside .wsh-snapshot-arrow { display: none; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-dashboard-aside .wsh-shortcuts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-dashboard-aside .wsh-shortcuts button { justify-content: flex-start; white-space: normal; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-workboard .wsh-shortcuts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-workboard .wsh-shortcuts button { justify-content: flex-start; white-space: normal; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-queue .wsg-acts > .wsg-act { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 12px; padding: 12px 0; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-queue-icon { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: rgb(var(--info)); background: rgb(var(--info-soft)); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsg-act[data-tone='danger'] .wsh-queue-icon { color: rgb(var(--neg)); background: rgb(var(--neg-soft)); }
@@ -3030,9 +3030,12 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .wsh .wsh-welcome h2 { font-size: clamp(1.3rem, 2vw, 1.8rem) !important; line-height: 1.15; margin: 4px 0 8px; letter-spacing: -.035em; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-copy > p { margin: 8px 0; color: rgb(var(--fg-muted)); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome img { width: 100%; height: auto; max-height: 180px; object-fit: contain; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome dl { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 16px 0 0; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome dt { font-size: .75rem; color: rgb(var(--fg-muted)); }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-metrics { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 16px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-metric { display: grid; align-content: center; min-height: 44px; text-align: start; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-metric > span { font-size: .75rem; color: rgb(var(--fg-muted)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-metric strong { display: inline-flex; align-items: center; gap: 2px; font-weight: 650; font-variant-numeric: tabular-nums; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh button.wsh-welcome-metric strong { color: rgb(var(--link)); text-decoration: underline; text-underline-offset: 3px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh button.wsh-welcome-metric:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome .ws-pill[data-role='OWNER'] { background: rgb(var(--pos-soft)); color: rgb(var(--pos)); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights .wsg-band-title { font-size: .875rem; margin: 0; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights .wsh-signin-trend { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }

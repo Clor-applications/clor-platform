@@ -104,34 +104,42 @@ export default function SetupGuide({ tenant, goTo, screen }) {
         <span>Setup</span><span className="sr-only">: {done} of {steps.length} done</span>
       </button>
 
-      <WsDrawer open={open} onClose={() => setOpen(false)} title="Set up your workspace" description={`${done} of ${steps.length} done`}>
-        <div className="ws-meter-bar" role="meter" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done} aria-label="Setup progress">
-          <span style={{ width: `${Math.round(pct * 100)}%` }} />
-        </div>
-        <ol className="ws-setup-steps">
-          {steps.map((s) => (
-            <li key={s.key} data-done={s.done || undefined}>
-              <span className="ws-setup-step-mark" aria-hidden="true">{s.done ? <Check size={14} /> : null}</span>
-              <span className="ws-item-text">
-                <span className="ws-item-title">{s.title}</span>
-                <span className="ws-item-sub">{s.done ? 'Done' : s.text}</span>
-              </span>
-              {s.done ? null : (
-                <button
-                  type="button"
-                  className="ws-btn ws-btn--quiet ws-btn--small ws-btn--trail"
-                  onClick={() => {
-                    setOpen(false);
-                    goTo?.(s.screen, s.params);
-                  }}
-                >
-                  Go <ChevronRight size={14} aria-hidden="true" />
-                </button>
-              )}
-            </li>
-          ))}
-        </ol>
-      </WsDrawer>
+      <SetupChecklist steps={steps} open={open} onClose={() => setOpen(false)} goTo={goTo} />
     </>
+  );
+}
+
+export function SetupChecklist({ steps, open, onClose, goTo, canOpen = () => true }) {
+  const done = steps.filter(step => step.done).length;
+  const pct = done / steps.length;
+  return (
+    <WsDrawer open={open} onClose={onClose} title="Set up your workspace" description={`${done} of ${steps.length} done`}>
+      <div className="ws-meter-bar" role="meter" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done} aria-label="Setup progress">
+        <span style={{ width: `${Math.round(pct * 100)}%` }} />
+      </div>
+      <ol className="ws-setup-steps">
+        {steps.map((s) => (
+          <li key={s.key} data-done={s.done || undefined}>
+            <span className="ws-setup-step-mark" aria-hidden="true">{s.done ? <Check size={14} /> : null}</span>
+            <span className="ws-item-text">
+              <span className="ws-item-title">{s.title}</span>
+              <span className="ws-item-sub">{s.done ? 'Done' : s.text}</span>
+            </span>
+            {s.done || !canOpen(s.screen) ? null : (
+              <button
+                type="button"
+                className="ws-btn ws-btn--quiet ws-btn--small ws-btn--trail"
+                onClick={() => {
+                  onClose();
+                  goTo?.(s.screen, s.params);
+                }}
+              >
+                Go <ChevronRight size={14} aria-hidden="true" />
+              </button>
+            )}
+          </li>
+        ))}
+      </ol>
+    </WsDrawer>
   );
 }
