@@ -733,6 +733,8 @@ function ShellScreens() {
   /* The browser tab shows the open app: People wears the new mark (brand kit,
      28 Oct 2026); every other app the CLOR icon index.html starts with. */
   useEffect(() => {
+    /* Books draws its own screens and skips the shared screen-title component. */
+    if (activeAppId === 'accounting') document.title = 'Books · CLOR';
     const icon = document.querySelector('link[rel="icon"]');
     if (!icon) return undefined;
     const was = { href: icon.getAttribute('href'), type: icon.getAttribute('type') };
