@@ -1056,26 +1056,26 @@
 }
 
 
-/* The daily brief links directly to the HR work visible to the signed-in person. */
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home--overview .people-daily-brief {
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px 16px;
-  padding: 16px 20px;
-  border: 1px solid rgb(var(--brand-border, var(--edge)));
-  border-radius: var(--radius-lg);
-  background: rgb(var(--tint));
+/* People Home pairs the welcome card with live workforce figures on wide screens. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home-highlights { display: grid; gap: 16px; align-items: stretch; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home-highlights > * { min-width: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 12px;
+  align-items: center;
+  padding: 18px;
+  border: 1px solid rgb(var(--edge));
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgb(var(--tint)), rgb(var(--surface)) 72%);
 }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home--overview :is(.people-brief-title, .people-brief-links) { grid-column: 1; justify-content: flex-start; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home--overview .people-brief-art {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  width: clamp(76px, 9vw, 124px);
-  height: auto;
-}
-@media (max-width: 599px) {
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home--overview .people-daily-brief { padding: 12px; }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home--overview .people-brief-art { grid-row: 1; width: 56px; }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home--overview .people-brief-links { grid-column: 1 / -1; grid-row: 2; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome h2 { margin: 0 0 10px; font: 600 clamp(1.3rem, 2vw, 1.8rem)/1.15 var(--font-sans); letter-spacing: -.035em; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome .people-brief-links { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px 14px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome .people-arrow-link { white-space: normal; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome img { width: 100%; max-height: 152px; height: auto; object-fit: contain; }
+@container people-home (min-width: 800px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home-highlights { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home-highlights > :only-child { grid-column: 1 / -1; }
 }
 
 /* List records are separated by horizontal rules. */
