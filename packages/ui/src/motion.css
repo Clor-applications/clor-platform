@@ -1038,8 +1038,7 @@
 
 /* Keep the breadcrumb and the page on the same reading edge. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content:has(:is(.people-home--overview, .people-directory, .people-register)) .people-screen-top,
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content :is(.people-home--overview, .people-directory, .people-register),
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main > .ws-inner {
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content :is(.people-home--overview, .people-directory, .people-register) {
   width: 100%;
   max-width: 67.5rem;
   margin-inline: auto;
@@ -1061,8 +1060,7 @@
 /* At wide widths the existing module icons sit beside their labels. */
 @media (min-width: 1280px) {
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] { --workspace-rail-width: 10.5rem; }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .ui-split-rail .ui-split-mod,
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-rail .ops-rail-btn {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .ui-split-rail .ui-split-mod {
     flex-direction: row;
     justify-content: flex-start;
     gap: 8px;
@@ -1070,16 +1068,14 @@
     padding: 8px;
     text-align: start;
   }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .ui-split-rail .ui-split-mod > span:not(.sr-only, .ui-split-mod-count),
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-rail-btn > span {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .ui-split-rail .ui-split-mod > span:not(.sr-only, .ui-split-mod-count) {
     font-size: 0.8125rem;
     font-weight: 500;
     text-align: start;
     margin-inline: 0;
     overflow-wrap: anywhere;
   }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .ui-split-rail .ui-split-mod > svg,
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-rail-btn > svg {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .ui-split-rail .ui-split-mod > svg {
     flex: none;
     width: 24px;
     height: 24px;
@@ -1090,8 +1086,6 @@
     margin-inline-start: auto;
     color: rgb(var(--fg)) !important;
   }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-frame { grid-template-columns: 10.5rem 12.5rem minmax(0, 1fr); }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-rail { background: rgb(var(--surface)); }
 }
 
 /* Sign-in rules: a quiet form, compact device entries and a contained log. */
@@ -2708,6 +2702,14 @@
   --ring: 232 89 12;            /* orange-500 #E8590C: focus ring, 3.6:1 on white */
   --marker: 232 89 12;
 
+  --setup-highlight: 255 244 237;
+  --setup-badge: 232 89 12;
+  --setup-progress: 205 69 12;
+}
+
+/* Shared graphite surfaces and status colours. Each portal keeps its primary. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'],
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] {
   --app-bg: 255 255 255;        /* page canvas */
   --app-deep: 246 247 248;      /* first rail */
   --app-deepest: 232 234 237;   /* graphite-150 #E8EAED */
@@ -2735,9 +2737,6 @@
   --warn: 138 90 0;  --warn-soft: 253 243 220; --warn-accent: 181 123 0;                        /* amber */
   --neg: 180 35 24;  --neg-hover: 150 29 20; --neg-soft: 253 236 234; --neg-accent: 214 69 69;   /* red */
   --info: 29 95 174; --info-soft: 232 240 251; --info-accent: 43 108 176;                        /* blue */
-  --setup-highlight: 255 244 237;
-  --setup-badge: 232 89 12;
-  --setup-progress: 205 69 12;
 
   /* Shape: 8px on anything clickable, 12px on anything holding content. */
   --radius-btn: 0.5rem; --radius-input: 0.5rem; --radius-sm: 0.5rem; --radius: 0.5rem;
@@ -2754,6 +2753,7 @@
 }
 
 /* Top bar: graphite-900 with the reverse logo (Shell passes tone="light"). Words and icons light grey. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar {
   background: rgb(27 30 35) !important;
   background-color: rgb(27 30 35) !important;
@@ -2761,17 +2761,21 @@
   color: rgb(246 247 248);
   color-scheme: dark;
 }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-brand .clor-app-logo-name,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.clor-app-logo-name, .ui-app-switch, .ui-app-switch-name, .ui-company-pick, .ui-company-pick-icon) {
   color: rgb(255 255 255) !important;
 }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top :is(.ops-round-btn, .ops-menu-btn),
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.ui-icon-btn, .ui-topbar-logo) {
   color: rgb(246 247 248) !important;
   background-color: transparent;
 }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top :is(.ops-round-btn, .ops-menu-btn, .ops-brand):hover,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.ui-icon-btn, .ui-app-switch, .ui-company-pick):hover {
   color: rgb(255 255 255) !important;
   background-color: rgb(42 46 53) !important;   /* graphite-800 */
 }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top .ops-search-input,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar .ui-global-search,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.ui-global-search input, input[type='search'], .ui-select) {
   background: rgb(42 46 53) !important;
@@ -2779,6 +2783,7 @@
   color: rgb(246 247 248) !important;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar .ui-global-search:hover { border-color: rgb(211 216 222) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top .ops-search-kbd,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar .ui-global-search :is(kbd, .ui-kbd) {
   background: rgb(59 64 72) !important;
   border-color: rgb(163 170 180) !important;
@@ -2789,6 +2794,7 @@
   outline-offset: 2px;
 }
 
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top .ops-avatar,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar .ui-profile-trigger {
   box-shadow: inset 0 0 0 1px rgb(163 170 180);
   border-radius: 50%;
@@ -2839,6 +2845,7 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh :is(.wsh-panel, .wsg-band) { border-radius: 0.75rem; }
 
 /* Admin Centre titles are Geist, like the rest of its interface (the proposal's title 28/34 600). */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main h1,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content :is(h1, h1[class], .ui-t-page, .ui-page-heading h1) {
   font-family: var(--font-sans) !important;
   font-size: 1.75rem !important;
@@ -3073,15 +3080,35 @@
 
 /* Ops Overview keeps the live queue full width and pairs the shorter reports. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main:has(.ops-home-board) { background: rgb(var(--surface)); }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main > .ws-inner:has(.ops-home-board) { max-width: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main > .ws-inner { width: 100%; max-width: none; margin-inline: 0; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board > :is(.ops-home-highlights, .ops-home-wide, :last-child:nth-child(odd)) { grid-column: 1 / -1; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights > section { flex: 1 1 340px; min-width: 0; padding: clamp(16px, 2vw, 24px); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board > .dashboard-panel { border-radius: 10px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board .dashboard-panel > .ops-section { margin: 0; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights .wsh-welcome:only-child { grid-template-columns: minmax(0, 1fr) min(35%, 240px); }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights { --link: 29 95 174; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights .ui-views { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 8px 0 0; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights .ui-views-body { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights .ui-views-cols { height: 5rem; gap: 3px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights .ui-views-switch { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* Ops staff chrome and page kit. Teal marks primary actions and selection. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] { --font-brand: var(--font-sans); --link: 29 95 174; --link-hover: 21 68 126; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main { background: rgb(var(--surface)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-rail { background: rgb(var(--app-deep)); border-color: rgb(var(--rail-border)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-side { background: rgb(var(--surface)); border-color: rgb(var(--rail-border)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-rail-btn[data-current],
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-nav-item[aria-current="page"] { background-color: rgb(var(--tint)); color: rgb(var(--act-hover)); box-shadow: inset 0 0 0 1px rgb(var(--act) / .18); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-rail-btn[data-current]::before { display: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-side-title { font-size: 1rem; font-weight: 600; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top .ops-search-icon { color: rgb(211 216 222); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top .ops-search-input::placeholder { color: rgb(211 216 222); opacity: 1; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top :is(.ops-avatar-menu, .ops-search-list) { color-scheme: light; color: rgb(var(--fg)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top :is(button, input):focus-visible { outline: 2px solid #a6dedf !important; outline-offset: 2px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main :is(.ws-panel-title, .ops-h2),
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ws-drawer h2 { font-family: var(--font-sans); font-size: 1rem; line-height: 1.5; font-weight: 600; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main .ws-table th { background-color: rgb(var(--band)); color: rgb(var(--fg-muted)); font-size: .75rem; font-weight: 600; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-link, .ws-link, .ws-row-link, .ops-back) { color: rgb(var(--link)); text-underline-offset: 3px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] :is(.ops-link, .ws-link, .ws-row-link, .ops-back):hover { color: rgb(var(--link-hover)); text-decoration: underline; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ws-drawer :is(.ui-input, .ui-select),
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main :is(.ui-input, .ui-select) { border-radius: var(--radius-input); border-color: rgb(var(--border-input)); }
