@@ -238,7 +238,7 @@ grounds, cards, text and links stay neutral, and tags keep their five tones.
 | App | Primary | Hover | Selected fill | Button text contrast |
 |---|---|---|---|---|
 | Admin center | Ember `#CD450C` | `#A93A0D` | `#FFF4ED` | 4.7:1 |
-| People | terracotta `#B4532A` | `#96421E` | `#FAF0EA` | 5.0:1 |
+| People | plum `#7A3E86` | `#622E6E` | `#F6EFF8` | 7.3:1 |
 | Payroll | pine `#2F6B4F` | `#24563E` | `#EAF3EE` | 6.3:1 |
 | Attendance | umber `#8A5A00` | `#704800` | `#F9F2E2` | 5.9:1 |
 | Ops | teal `#1F6F78` | `#165860` | `#E6F2F3` | 5.8:1 |

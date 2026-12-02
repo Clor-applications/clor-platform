@@ -203,7 +203,16 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-member-drawer .ws-table {
   min-width: 40rem;
 }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] { --act: 180 83 42; --act-hover: 150 66 30; --brand-pressed: 122 52 22; --tint: 250 240 234; --ring: 180 83 42; }     /* terracotta #B4532A */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] {
+  --act: 122 62 134;                /* plum #7A3E86 */
+  --act-hover: 98 46 110;
+  --brand-pressed: 77 33 88;
+  --tint: 246 239 248;
+  --brand-subtle: var(--tint);
+  --brand-border: 223 202 229;
+  --ring: var(--act);
+  --topbar-focus: 225 184 235;
+}
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='payroll'] { --act: 47 107 79; --act-hover: 36 86 62; --brand-pressed: 26 66 47; --tint: 234 243 238; --ring: 47 107 79; }      /* pine #2F6B4F */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='attendance'] { --act: 138 90 0; --act-hover: 112 72 0; --brand-pressed: 88 56 0; --tint: 249 242 226; --ring: 138 90 0; }       /* umber #8A5A00 */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] { --act: 31 111 120; --act-hover: 22 88 96; --brand-pressed: 14 66 73; --tint: 230 242 243; --ring: 31 111 120; }      /* teal #1F6F78 */
@@ -1036,13 +1045,35 @@
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='accounting'], [data-app='people'], [data-app='attendance'], [data-app='payroll'], [data-app='projects'], [data-portal='ops']) .ui-topbar { gap: 0.1rem; }
 }
 
-/* Keep the breadcrumb and the page on the same reading edge. */
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content:has(:is(.people-home--overview, .people-directory, .people-register)) .people-screen-top,
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content :is(.people-home--overview, .people-directory, .people-register) {
+/* People pages share the shell gutter across dashboards, directories and registers. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content :is(.people-screen-top, .people-home--daily, .people-home--overview, .people-directory, .people-register, .people-inbox) {
   width: 100%;
-  max-width: 67.5rem;
-  margin-inline: auto;
+  max-width: none;
+  margin-inline: 0;
 }
+@media (min-width: 768px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content:has(.people-screen-top) { padding-inline: 24px; }
+}
+
+
+/* People Home pairs the welcome card with live workforce figures on wide screens. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home-highlights { display: grid; gap: 16px; align-items: stretch; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home-highlights > * { min-width: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome { --welcome-wash: rgb(var(--tint)); padding: 18px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome h2 { margin: 0 0 10px; font: 600 clamp(1.3rem, 2vw, 1.8rem)/1.15 var(--font-sans); letter-spacing: -.035em; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome .people-brief-links { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px 14px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome .people-arrow-link { white-space: normal; color: rgb(var(--info)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome img { width: 100%; max-height: 152px; height: auto; object-fit: contain; }
+@container people-home (min-width: 800px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home-highlights { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home-highlights > :only-child { grid-column: 1 / -1; }
+}
+
+/* List records are separated by horizontal rules. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content :is(.ui-datatable, .ui-datatable-card, .ui-table-scroll:has(> .ui-register-grid), .ui-register-grid, .ui-register-grid :is(th, td)) {
+  border-inline: 0;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .ui-datatable { border-radius: 0; }
 /* Keep the Admin centre on the sidebar's reading edge on wide displays. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws:not(.ws-drawer) > .ws-inner {
   width: 100%;
@@ -1055,37 +1086,6 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .people-documents .ui-table :is([data-column='added'], [data-column='expires']) {
   text-align: end !important;
   padding-inline-end: 1rem;
-}
-
-/* At wide widths the existing module icons sit beside their labels. */
-@media (min-width: 1280px) {
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] { --workspace-rail-width: 10.5rem; }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .ui-split-rail .ui-split-mod {
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: 8px;
-    min-height: 44px;
-    padding: 8px;
-    text-align: start;
-  }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .ui-split-rail .ui-split-mod > span:not(.sr-only, .ui-split-mod-count) {
-    font-size: 0.8125rem;
-    font-weight: 500;
-    text-align: start;
-    margin-inline: 0;
-    overflow-wrap: anywhere;
-  }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .ui-split-rail .ui-split-mod > svg {
-    flex: none;
-    width: 24px;
-    height: 24px;
-  }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .ui-split-rail .ui-split-mod-count {
-    position: static;
-    flex: none;
-    margin-inline-start: auto;
-    color: rgb(var(--fg)) !important;
-  }
 }
 
 /* Sign-in rules: a quiet form, compact device entries and a contained log. */
@@ -1106,12 +1106,6 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-signin-log table > :is(thead, tbody) > tr > :is(th, td) { text-align: start !important; }
 
 /* People Inbox: same reading edge for names, requests and their headings. */
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content:has(.people-inbox) .people-screen-top,
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .people-inbox {
-  width: 100%;
-  max-width: 67.5rem;
-  margin-inline: auto;
-}
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] #main-content .people-inbox .inbox-person {
   grid-template-columns: 2rem minmax(0, 1fr);
   text-align: start;
@@ -2708,7 +2702,7 @@
 }
 
 /* Shared graphite surfaces and status colours. Each portal keeps its primary. */
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'],
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']),
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] {
   --app-bg: 255 255 255;        /* page canvas */
   --app-deep: 246 247 248;      /* first rail */
@@ -2743,6 +2737,11 @@
   --radius-lg: 0.75rem; --radius-xl: 0.75rem; --radius-kpi: 0.75rem;
 }
 
+/* People filter placeholders also appear on tinted fields. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] {
+  --fg-subtle: 89 96 106;
+}
+
 /* Primary words are white on Ember (the cyan button had dark words). */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] :is(.ui-btn-primary, .ui-btn-brand, .ws-btn--primary) {
   color: rgb(255 255 255) !important;
@@ -2754,7 +2753,7 @@
 
 /* Top bar: graphite-900 with the reverse logo (Shell passes tone="light"). Words and icons light grey. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top,
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar {
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) .ui-topbar {
   background: rgb(27 30 35) !important;
   background-color: rgb(27 30 35) !important;
   border-bottom: 1px solid rgb(145 152 161) !important;
@@ -2762,51 +2761,51 @@
   color-scheme: dark;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-brand .clor-app-logo-name,
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.clor-app-logo-name, .ui-app-switch, .ui-app-switch-name, .ui-company-pick, .ui-company-pick-icon) {
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) .ui-topbar :is(.clor-app-logo-name, .ui-app-switch, .ui-app-switch-name, .ui-company-pick, .ui-company-pick-icon) {
   color: rgb(255 255 255) !important;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top :is(.ops-round-btn, .ops-menu-btn),
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.ui-icon-btn, .ui-topbar-logo) {
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) .ui-topbar :is(.ui-icon-btn, .ui-topbar-logo) {
   color: rgb(246 247 248) !important;
   background-color: transparent;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top :is(.ops-round-btn, .ops-menu-btn, .ops-brand):hover,
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.ui-icon-btn, .ui-app-switch, .ui-company-pick):hover {
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) .ui-topbar :is(.ui-icon-btn, .ui-app-switch, .ui-company-pick):hover {
   color: rgb(255 255 255) !important;
   background-color: rgb(42 46 53) !important;   /* graphite-800 */
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top .ops-search-input,
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar .ui-global-search,
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.ui-global-search input, input[type='search'], .ui-select) {
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) .ui-topbar .ui-global-search,
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) .ui-topbar :is(.ui-global-search input, input[type='search'], .ui-select) {
   background: rgb(42 46 53) !important;
   border-color: rgb(149 157 167) !important;
   color: rgb(246 247 248) !important;
 }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar .ui-global-search:hover { border-color: rgb(211 216 222) !important; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) .ui-topbar .ui-global-search:hover { border-color: rgb(211 216 222) !important; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top .ops-search-kbd,
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar .ui-global-search :is(kbd, .ui-kbd) {
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) .ui-topbar .ui-global-search :is(kbd, .ui-kbd) {
   background: rgb(59 64 72) !important;
   border-color: rgb(163 170 180) !important;
   color: rgb(246 247 248) !important;
 }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar :is(.ui-icon-btn, .ui-global-search, .ui-app-switch, .ui-company-pick):focus-visible {
-  outline: 2px solid rgb(255 160 107) !important; /* orange-300 on graphite */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) .ui-topbar :is(.ui-icon-btn, .ui-global-search, .ui-app-switch, .ui-company-pick):focus-visible {
+  outline: 2px solid rgb(var(--topbar-focus, 255 160 107)) !important;
   outline-offset: 2px;
 }
 
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top .ops-avatar,
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-topbar .ui-profile-trigger {
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) .ui-topbar .ui-profile-trigger {
   box-shadow: inset 0 0 0 1px rgb(163 170 180);
   border-radius: 50%;
 }
 
 /* Rails: the first rail graphite-50, the open area orange-50 with an orange-100 edge; the second rail white. */
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail {
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) .ui-split-rail {
   background: rgb(246 247 248) !important;
   border-inline-end-color: rgb(232 234 237) !important;
 }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-panel { background-color: rgb(255 255 255); }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail .ui-split-mod:hover { background: rgb(241 242 244); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) .ui-split-panel { background-color: rgb(255 255 255); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) .ui-split-rail .ui-split-mod:hover { background: rgb(241 242 244); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ui-split-rail .ui-split-mod:is([data-current], [aria-pressed='true']) {
   background: rgb(255 244 237);
   box-shadow: inset 0 0 0 1px rgb(255 230 213);
@@ -2844,9 +2843,9 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh :is(.wsh-access-total, .wsh-insights .wsh-snapshot-card) { border-radius: 0.5rem; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh :is(.wsh-panel, .wsg-band) { border-radius: 0.75rem; }
 
-/* Admin Centre titles are Geist, like the rest of its interface (the proposal's title 28/34 600). */
+/* Workspace page titles use Geist at 28/34. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main h1,
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content :is(h1, h1[class], .ui-t-page, .ui-page-heading h1) {
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) #main-content :is(h1, h1[class], .ui-t-page, .ui-page-heading h1) {
   font-family: var(--font-sans) !important;
   font-size: 1.75rem !important;
   line-height: 2.125rem !important;
@@ -3026,6 +3025,7 @@
 /* Illustrated Admin Centre overview. Each highlight can stand alone when access differs. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights { display: flex; flex-wrap: wrap; gap: 16px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights > section { flex: 1 1 195px; min-width: 0; padding: 18px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home-highlights .people-welcome,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights .wsh-welcome,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights .wsh-welcome {
   flex: 2 1 410px;
@@ -3035,7 +3035,7 @@
   gap: 12px;
   border: 1px solid rgb(var(--edge));
   border-radius: 10px;
-  background: linear-gradient(180deg, #e3f2fc, white 70%);
+  background: linear-gradient(180deg, var(--welcome-wash, #e3f2fc), white 70%);
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board .wsh-welcome-copy,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-copy { min-width: 0; overflow-wrap: anywhere; }

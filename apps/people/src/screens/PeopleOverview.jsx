@@ -1,3 +1,4 @@
+import welcomeArt from '../assets/team-structure.webp';
 import '@ui/components/ui/DashboardBoard.css';
 import { errorWords } from '@ui/utils/errorWords';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -484,21 +485,7 @@ export default function PeopleOverview({ openScreen }) {
   return (
     <div className="people-home people-home--daily people-home--overview">
       <DashboardHeader title={<time dateTime={today}>{dayDate(today)}</time>}
-        action={may('PEOPLE::Employees::CREATE') ? <button type="button" className="ui-btn ui-btn-primary" onClick={go('employeeNew')}><Plus size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" /> Add employee</button> : null}>
-        {destinations.length ? (
-          <nav className="people-brief-links" aria-label="People destinations">
-            {destinations.map(({ key, label, accessibleName }) => (
-              <a key={key} className="people-arrow-link" href={`?app=people&open=${key}`} aria-label={accessibleName} onClick={(event) => {
-                if (!openScreen || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-                event.preventDefault();
-                go(key)();
-              }}>
-                {label}<ArrowUpRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" />
-              </a>
-            ))}
-          </nav>
-        ) : null}
-      </DashboardHeader>
+        action={may('PEOPLE::Employees::CREATE') ? <button type="button" className="ui-btn ui-btn-primary" onClick={go('employeeNew')}><Plus size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" /> Add employee</button> : null} />
       {activity && conn.online && !failed.todos ? (
         <p className="people-home-change" role="status"><time dateTime={activity.at.toISOString()}>{clockWords(activity.at)}</time> {activity.text}</p>
       ) : null}
@@ -513,6 +500,29 @@ export default function PeopleOverview({ openScreen }) {
           <p className="ui-caption">Code on Wages 2019 s.17(2): wages within two working days of the last day. Clearance does not hold them up.</p>
         </section>
       ) : null}
+
+      <div className="people-home-highlights">
+        {destinations.length > 0 && (
+          <section className="people-welcome" aria-labelledby="people-welcome-heading">
+            <div>
+              <h2 id="people-welcome-heading">Welcome back</h2>
+              <nav className="people-brief-links" aria-label="People destinations">
+                {destinations.map(({ key, label, accessibleName }) => (
+                  <a key={key} className="people-arrow-link" href={`?app=people&open=${key}`} aria-label={accessibleName} onClick={(event) => {
+                    if (!openScreen || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                    event.preventDefault();
+                    go(key)();
+                  }}>
+                    {label}<ArrowUpRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" />
+                  </a>
+                ))}
+              </nav>
+            </div>
+            <img className="people-brief-art" src={welcomeArt} width="680" height="501" alt="" />
+          </section>
+        )}
+        <DashboardFigures id="team-overview-heading" title="Team overview" figures={figures} icons={TEAM_FIGURE_ICONS} />
+      </div>
 
       <section className="people-home-work" aria-label="Your work">
         <div className="people-home-queue">{waitingForYou}</div>
@@ -573,7 +583,6 @@ export default function PeopleOverview({ openScreen }) {
         </div>
       </section>
 
-      <DashboardFigures id="team-overview-heading" title="Team overview" figures={figures} icons={TEAM_FIGURE_ICONS} />
 
       <div className="people-home-layout">
         <div className="people-home-primary">
