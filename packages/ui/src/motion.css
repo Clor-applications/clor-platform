@@ -3138,3 +3138,11 @@
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ops-list-panel { padding: 12px; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ws-tab { min-height: 48px; }
 }
+
+/* Ops lists use horizontal dividers on desktop and when rows stack on phones. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main :is(.ops-list-panel, .ws-table-wrap, .ws-list, .ws-rows, .ws-empty,
+  :is(.ws-panel, .ops-section):has(> :is(.ws-table-wrap, .ws-list, .ws-rows, .ws-empty))) {
+  border-inline: 0;
+  border-radius: 0;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ws-table :is(tr, th, td) { border-inline: 0; }
