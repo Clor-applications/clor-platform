@@ -991,7 +991,7 @@
 }
 @media (min-width: 1240px) {
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board {
-    grid-template-columns: minmax(0, 1.8fr) minmax(16rem, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 640px) {
@@ -3015,6 +3015,7 @@
 /* Illustrated Admin Centre overview. Each highlight can stand alone when access differs. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights { display: flex; flex-wrap: wrap; gap: 16px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights > section { flex: 1 1 195px; min-width: 0; padding: 18px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights .wsh-welcome,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights .wsh-welcome {
   flex: 2 1 410px;
   display: grid;
@@ -3025,16 +3026,26 @@
   border-radius: 10px;
   background: linear-gradient(180deg, #e3f2fc, white 70%);
 }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board .wsh-welcome-copy,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-copy { min-width: 0; overflow-wrap: anywhere; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board .wsh-welcome-company,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-company { color: rgb(var(--fg-muted)); text-transform: uppercase; font-size: .72rem; font-weight: 650; letter-spacing: .06em; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] #ops-main .ops-home-board .wsh-welcome h2,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .wsh .wsh-welcome h2 { font-size: clamp(1.3rem, 2vw, 1.8rem) !important; line-height: 1.15; margin: 4px 0 8px; letter-spacing: -.035em; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-copy > p { margin: 8px 0; color: rgb(var(--fg-muted)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board .wsh-welcome img,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome img { width: 100%; height: auto; max-height: 180px; object-fit: contain; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board .wsh-welcome-metrics,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-metrics { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 16px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board .wsh-welcome-metric,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-metric { display: grid; align-content: center; min-height: 44px; text-align: start; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board .wsh-welcome-metric > span,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-metric > span { font-size: .75rem; color: rgb(var(--fg-muted)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board .wsh-welcome-metric strong,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-metric strong { display: inline-flex; align-items: center; gap: 2px; font-weight: 650; font-variant-numeric: tabular-nums; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board button.wsh-welcome-metric strong,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh button.wsh-welcome-metric strong { color: rgb(var(--link)); text-decoration: underline; text-underline-offset: 3px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board button.wsh-welcome-metric:focus-visible,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh button.wsh-welcome-metric:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome .ws-pill[data-role='OWNER'] { background: rgb(var(--pos-soft)); color: rgb(var(--pos)); }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights .wsg-band-title { font-size: .875rem; margin: 0; }
@@ -3059,3 +3070,18 @@
 @media (min-width: 601px) and (max-width: 1130px) {
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights .wsh-welcome { flex-basis: 100%; }
 }
+
+/* Ops Overview keeps the live queue full width and pairs the shorter reports. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main:has(.ops-home-board) { background: rgb(var(--surface)); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-main > .ws-inner:has(.ops-home-board) { max-width: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board > :is(.ops-home-highlights, .ops-home-wide, :last-child:nth-child(odd)) { grid-column: 1 / -1; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights > section { flex: 1 1 340px; min-width: 0; padding: clamp(16px, 2vw, 24px); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board > .dashboard-panel { border-radius: 10px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board .dashboard-panel > .ops-section { margin: 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights .wsh-welcome:only-child { grid-template-columns: minmax(0, 1fr) min(35%, 240px); }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights { --link: 29 95 174; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights .ui-views { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 8px 0 0; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights .ui-views-body { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights .ui-views-cols { height: 5rem; gap: 3px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights .ui-views-switch { grid-template-columns: repeat(2, minmax(0, 1fr)); }

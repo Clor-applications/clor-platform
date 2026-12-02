@@ -3,7 +3,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { confirmDialog } from '@ui/components/ui/notify';
 
 import { PageHead, ago } from '../../apps/admin/src/screens/wsKit';
-import { Err, Loading, Tabs, day, may, useRowBusy, errorWords } from './kit';
+import welcomeArt from './assets/welcome-service-desk.svg';
+import { ChevronRight } from '@ui/components/ui/lineIcons';
+import { Err, Loading, ROLE, Tabs, day, may, useRowBusy, errorWords } from './kit';
 import { workerName } from './Health';
 import { daysLeft } from './Trials';
 import { inr } from './money';
@@ -70,17 +72,17 @@ export function Home({ go, has, me }) {
     if (roleAction && has(roleAction[0])) go(roleAction[0]);
     else queueHeading.current?.focus();
   };
-  const queueCounts = today.d ? [
-    has('tickets') && { key: 'tickets', label: today.d.ticketsOpen === 1 ? 'Open ticket' : 'Open tickets', value: today.d.ticketsOpen, onClick: () => go('tickets') },
-    has('approvals') && { key: 'approvals', label: today.d.approvalsWaiting === 1 ? 'Approval waiting' : 'Approvals waiting', value: today.d.approvalsWaiting, onClick: () => go('approvals') },
-    has('alerts') && { key: 'alerts', label: today.d.alertsOpen === 1 ? 'Open alert' : 'Open alerts', value: today.d.alertsOpen, onClick: () => go('alerts'), tone: today.d.alertsCritical ? 'neg' : undefined },
-  ] : null;
+  const queues = [
+    ['tickets', 'Open tickets', today.d?.ticketsOpen],
+    ['approvals', 'Approvals waiting', today.d?.approvalsWaiting],
+    ['alerts', 'Open alerts', today.d?.alertsOpen],
+  ].filter(([page, , count]) => has(page) && count != null);
+  const name = me?.user?.fullName?.trim().split(/\s+/)[0];
+  const views = signupViews(ov.d?.signups);
   return (
     <>
       <PageHead
         title="Overview"
-        description="Platform health and the customer accounts that need staff attention today."
-        counts={queueCounts}
         actions={
           <>
             {has('health') ? (
@@ -102,12 +104,35 @@ export function Home({ go, has, me }) {
         }
       />
       <div className="dashboard-board ops-home-board">
-        <div className="dashboard-panel" data-featured><NeedsAction d={today.d} error={today.error} onRetry={today.reload} go={go} has={has} canMark={canTriage} headingRef={queueHeading} /></div>
+        <div className="ops-home-highlights">
+          <section className="wsh-welcome" aria-labelledby="ops-welcome-title">
+            <div className="wsh-welcome-copy">
+              <span className="wsh-welcome-company">CLOR Ops</span>
+              <h2 id="ops-welcome-title">{name ? `Welcome back, ${name}.` : 'Welcome back.'}</h2>
+              {ROLE[me?.role] && <span className="ws-pill">{ROLE[me.role]}</span>}
+              {queues.length > 0 && <div className="wsh-welcome-metrics">
+                {queues.map(([page, label, count]) => (
+                  <button key={page} type="button" className="wsh-welcome-metric" aria-label={`${label}: ${count.toLocaleString('en-IN')}`} onClick={() => go(page)}>
+                    <span>{label}</span><strong>{count.toLocaleString('en-IN')} <ChevronRight size={14} aria-hidden="true" /></strong>
+                  </button>
+                ))}
+              </div>}
+            </div>
+            <img src={welcomeArt} alt="" width="240" height="180" />
+          </section>
+          {views.length > 0 && views[0].points.some(point => point.value > 0) && (
+            <section className="dashboard-panel" aria-labelledby="ops-signups">
+              <h2 id="ops-signups" className="ops-h2">Sign-ups</h2>
+              <ViewSwitch views={views} label="Sign-ups, how to look" />
+            </section>
+          )}
+        </div>
+        <div className="dashboard-panel ops-home-wide"><NeedsAction d={today.d} error={today.error} onRetry={today.reload} go={go} has={has} canMark={canTriage} headingRef={queueHeading} /></div>
         <div className="dashboard-panel"><RecentActions d={audit.d} error={audit.error} onRetry={audit.reload} go={go} has={has} /></div>
+        <div className="dashboard-panel"><Handover canWrite={canTriage} /></div>
+        <Figures d={ov.d} error={ov.error} onRetry={ov.reload} go={go} has={has} />
+        <div className="dashboard-panel"><Services d={health.d} error={health.error} onRetry={health.reload} go={go} has={has} /></div>
       </div>
-      <Handover canWrite={canTriage} />
-      <Figures d={ov.d} error={ov.error} onRetry={ov.reload} go={go} has={has} />
-      <Services d={health.d} error={health.error} onRetry={health.reload} go={go} has={has} />
     </>
   );
 }
@@ -179,20 +204,7 @@ function Figures({ d, error, onRetry, go, has }) {
     { key: 'legacy', label: 'Older accounts with no plan', sub: 'Every app is open to them: move each to a plan', value: d.legacy ?? 0, share: share(d.legacy), tone: 'neg', onClick: () => go('customers') },
     { key: 'suspended', label: 'Suspended', sub: 'Signed out until staff bring them back', value: d.suspended ?? 0, share: share(d.suspended), onClick: () => go('customers', { status: 'suspended' }) },
   ];
-  const views = signupViews(d.signups);
-  return (
-    <>
-      <FigureLedger label="Customers in numbers" hero={hero} rows={rows} />
-      {views.length && views[0].points.some((p) => p.value > 0) ? (
-        <section className="ops-section" aria-labelledby="ops-signups">
-          <div className="ops-section-head">
-            <h2 id="ops-signups" className="ops-h2">Sign-ups</h2>
-          </div>
-          <ViewSwitch views={views} label="Sign-ups, how to look" />
-        </section>
-      ) : null}
-    </>
-  );
+  return <div className="dashboard-panel"><FigureLedger label="Customers in numbers" hero={hero} rows={rows} /></div>;
 }
 
 /* -------------------------------------------------------------- services */
