@@ -1,4 +1,4 @@
-import welcomeArt from '../assets/welcome-onboarding.webp';
+import welcomeArt from '../assets/personnel-records.webp';
 import '@ui/components/ui/DashboardBoard.css';
 import { errorWords } from '@ui/utils/errorWords';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
