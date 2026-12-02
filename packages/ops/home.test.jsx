@@ -33,9 +33,9 @@ describe('Overview', () => {
     const go = vi.fn();
     render(<Home go={go} has={key => key !== 'approvals'} me={{ role: 'SUPPORT', user: { fullName: 'Meera Rao' } }} />);
     const welcome = within(screen.getByRole('region', { name: 'Welcome back, Meera.' }));
-    fireEvent.click(await welcome.findByRole('button', { name: 'Open tickets 2' }));
+    fireEvent.click(await welcome.findByRole('button', { name: 'Open tickets: 2' }));
     expect(go).toHaveBeenLastCalledWith('tickets');
-    fireEvent.click(welcome.getByRole('button', { name: 'Open alerts 0' }));
+    fireEvent.click(welcome.getByRole('button', { name: 'Open alerts: 0' }));
     expect(go).toHaveBeenLastCalledWith('alerts');
     expect(welcome.queryByText('Approvals waiting')).toBeNull();
   });

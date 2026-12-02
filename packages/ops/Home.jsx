@@ -112,7 +112,7 @@ export function Home({ go, has, me }) {
               {ROLE[me?.role] && <span className="ws-pill">{ROLE[me.role]}</span>}
               {queues.length > 0 && <div className="wsh-welcome-metrics">
                 {queues.map(([page, label, count]) => (
-                  <button key={page} type="button" className="wsh-welcome-metric" onClick={() => go(page)}>
+                  <button key={page} type="button" className="wsh-welcome-metric" aria-label={`${label}: ${count.toLocaleString('en-IN')}`} onClick={() => go(page)}>
                     <span>{label}</span><strong>{count.toLocaleString('en-IN')} <ChevronRight size={14} aria-hidden="true" /></strong>
                   </button>
                 ))}
