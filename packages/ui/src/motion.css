@@ -1059,16 +1059,7 @@
 /* People Home pairs the welcome card with live workforce figures on wide screens. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home-highlights { display: grid; gap: 16px; align-items: stretch; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home-highlights > * { min-width: 0; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: 12px;
-  align-items: center;
-  padding: 18px;
-  border: 1px solid rgb(var(--edge));
-  border-radius: 10px;
-  background: linear-gradient(180deg, rgb(var(--tint)), rgb(var(--surface)) 72%);
-}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome { --welcome-wash: rgb(var(--tint)); padding: 18px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome h2 { margin: 0 0 10px; font: 600 clamp(1.3rem, 2vw, 1.8rem)/1.15 var(--font-sans); letter-spacing: -.035em; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome .people-brief-links { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px 14px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome .people-arrow-link { white-space: normal; }
@@ -3034,6 +3025,7 @@
 /* Illustrated Admin Centre overview. Each highlight can stand alone when access differs. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights { display: flex; flex-wrap: wrap; gap: 16px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights > section { flex: 1 1 195px; min-width: 0; padding: 18px; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home-highlights .people-welcome,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-highlights .wsh-welcome,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-highlights .wsh-welcome {
   flex: 2 1 410px;
@@ -3043,7 +3035,7 @@
   gap: 12px;
   border: 1px solid rgb(var(--edge));
   border-radius: 10px;
-  background: linear-gradient(180deg, #e3f2fc, white 70%);
+  background: linear-gradient(180deg, var(--welcome-wash, #e3f2fc), white 70%);
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board .wsh-welcome-copy,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-copy { min-width: 0; overflow-wrap: anywhere; }
