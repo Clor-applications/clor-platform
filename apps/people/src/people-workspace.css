@@ -16,14 +16,6 @@
 }
 
 @media (min-width: 768px) {
-  :root[data-app='people'] {
-    --workspace-rail-width: 4rem;
-    --workspace-rail-label-size: 0.65625rem;
-    --workspace-rail-gutter: 0.1875rem;
-    --workspace-rail-item-gutter: 0px;
-    --workspace-rail-label-bleed: 0.0625rem;
-  }
-
   :root[data-app='people'] .ui-topbar-logo :is(svg, img) { max-inline-size: 90%; height: auto; }
 }
 

@@ -1,3 +1,4 @@
+import teamArt from '../assets/team.svg';
 import '@ui/components/ui/DashboardBoard.css';
 import { errorWords } from '@ui/utils/errorWords';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -498,6 +499,7 @@ export default function PeopleOverview({ openScreen }) {
             ))}
           </nav>
         ) : null}
+        <img className="people-brief-art" src={teamArt} width="124" height="120" alt="" />
       </DashboardHeader>
       {activity && conn.online && !failed.todos ? (
         <p className="people-home-change" role="status"><time dateTime={activity.at.toISOString()}>{clockWords(activity.at)}</time> {activity.text}</p>

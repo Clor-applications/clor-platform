@@ -1333,7 +1333,7 @@ function ShellScreens() {
             {inWorkspace ? (
               <ClorLogo size={phone ? 8 : 13} tone="light" title="" />
             ) : app ? (
-              <AppLogo name={app.name} size={phone ? 8 : 13} />
+              <AppLogo name={app.name} size={phone ? 8 : 13} tone={app.id === 'people' ? 'light' : 'dark'} />
             ) : (
               <ClorLogo variant={phone ? 'mark' : 'horizontal'} size={phone ? 24 : 13} />
             )}
