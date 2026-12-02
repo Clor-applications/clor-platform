@@ -54,12 +54,13 @@ export function RecentActivity({ open }) {
   </section>;
 }
 
-export function HomeShortcuts({ go }) {
+export function HomeShortcuts({ go, children }) {
   const shortcuts = [['companies', 'Manage companies'], ['outsideAccess', 'Manage accountants'], ['invoices', 'View invoices'], ['export', 'Export data'], ['support', 'Contact support']]
     .map(([key, label]) => ({ label, open: go(key) })).filter(item => item.open);
-  if (!shortcuts.length) return null;
+  if (!shortcuts.length) return children || null;
   return <section className="wsh-panel" aria-label="Shortcuts"><h2 className="wsg-band-title">Shortcuts</h2>
       <div className="wsh-shortcuts">{shortcuts.map(item => <button key={item.label} className="ws-btn" type="button" onClick={item.open}>{item.label}</button>)}</div>
+      {children}
     </section>;
 }
 

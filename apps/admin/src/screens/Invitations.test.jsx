@@ -99,6 +99,18 @@ describe('Workspace → Invitations', () => {
     expect(await screen.findByText('Sent again to 2 people.')).toBeInTheDocument();
   });
 
+  it('opens the pending list from Home and can show the full invitation history', async () => {
+    api.listInvitations.mockResolvedValue({ invitations: [
+      { id: 'open', email: 'open@example.test', accountRole: 'MEMBER', status: 'PENDING' },
+      { id: 'old', email: 'expired@example.test', accountRole: 'MEMBER', status: 'EXPIRED' },
+    ] });
+    render(<Invitations tenant={tenant} companies={companies} params={{ status: 'PENDING' }} />);
+    expect(await screen.findByText('open@example.test')).toBeInTheDocument();
+    expect(screen.queryByText('expired@example.test')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all invitations' }));
+    expect(screen.getByText('expired@example.test')).toBeInTheDocument();
+  });
+
   it('opened from search on one address: shows that invitation alone until "Show all"', async () => {
     api.listInvitations.mockResolvedValue({ invitations: [
       { id: 'v1', email: 'meera@x.in', accountRole: 'MEMBER', status: 'PENDING', createdAt: '2026-11-18T06:00:00Z', expiresAt: '2026-11-25T06:00:00Z' },

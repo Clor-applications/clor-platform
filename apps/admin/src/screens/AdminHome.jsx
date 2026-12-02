@@ -11,7 +11,7 @@ import { rupees, seatsByApp, securityOf } from './overviewFigures';
 import { orgId } from '@platform/context';
 import { apiFetch } from '@platform/http';
 import { getPolicy } from '@platform/admin/security';
-import { setupSteps } from './SetupGuide';
+import { SetupChecklist, setupSteps } from './SetupGuide';
 import { CallMe } from './CallMe';
 import './workspace.css';
 import './ws-home.css';
@@ -151,6 +151,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const [setupFacts, setSetupFacts] = useState(null);
   const [today, setToday] = useState({});
   /* The queue can show one subject at a time. */
+  const [checklistOpen, setChecklistOpen] = useState(false);
   const [area, setArea] = useState(null);
   /* Who this is could not be read: the queue says so, with a retry, instead of "Nothing needs your action". */
   const [meFailed, setMeFailed] = useState(false);
@@ -428,10 +429,16 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
               {role && <span className="ws-pill" data-role={role}>{ROLE_LABEL[role] || role}</span>}
               {nextStep && <p>Next step: {nextStep.title}.</p>}
               {(steps || (isAdmin && checks.invitations === 'ready')) && (
-                <dl>
-                  {steps && <div><dt>Company setup</dt><dd>{stepsDone} of {steps.length} steps</dd></div>}
-                  {isAdmin && checks.invitations === 'ready' && <div><dt>Open invitations</dt><dd>{pending} pending</dd></div>}
-                </dl>
+                <div className="wsh-welcome-metrics">
+                  {steps && <button type="button" className="wsh-welcome-metric" aria-haspopup="dialog" onClick={() => setChecklistOpen(true)}>
+                    <span>Company setup</span><strong>{stepsDone} of {steps.length} steps <ChevronRight size={14} aria-hidden="true" /></strong>
+                  </button>}
+                  {isAdmin && checks.invitations === 'ready' && (invite ? (
+                    <button type="button" className="wsh-welcome-metric" onClick={go('invitations', { status: 'PENDING' })}>
+                      <span>Open invitations</span><strong>{pending} pending <ChevronRight size={14} aria-hidden="true" /></strong>
+                    </button>
+                  ) : <div className="wsh-welcome-metric"><span>Open invitations</span><strong>{pending} pending</strong></div>)}
+                </div>
               )}
             </div>
             <img src={welcomeArt} alt="" width="240" height="170" />
@@ -439,6 +446,9 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
           {isAdmin && go('security') && <SignIns key={tenant?.id} />}
           {steps?.length > 0 && <HomeSetupGauge done={stepsDone} total={steps.length} onContinue={nextStep && go(nextStep.screen, nextStep.params)} />}
         </div>
+
+        {steps && checklistOpen && <SetupChecklist steps={steps} open onClose={() => setChecklistOpen(false)}
+          goTo={openScreen} canOpen={key => may.has(key)} />}
 
         {isAdmin || seesPlan ? <HomeKpis
           directory={isAdmin && checks['member access'] === 'ready' ? directory : null}
@@ -519,7 +529,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
 
             {isAdmin && go('accountActivity') && <RecentActivity key={`activity-${tenant?.id}`} open={go('accountActivity')} />}
           </div>
-          {nextStep || companySnapshot.length > 0 || isAdmin ? <div className="wsh-dashboard-aside">
+          {companySnapshot.length > 0 || (isAdmin && overview?.companies?.some(company => !company.archived) && checks['member access'] === 'ready') ? <div className="wsh-dashboard-aside">
             {isAdmin && checks['member access'] === 'ready' && checks['plan and companies'] === 'ready' &&
               <MembersByCompany companies={overview?.companies || []} directory={directory || []} />}
             {companySnapshot.length ? (
@@ -551,8 +561,8 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
                 </ul>
               </section>
             ) : null}
-            {isAdmin && <HomeShortcuts go={go} />}
-            {nextStep && <CallMe />}
+          </div> : null}
+          {isAdmin && <HomeShortcuts go={go}>{nextStep && <CallMe />}</HomeShortcuts>}
             {showAccess ? (
             <section className="wsh-panel wsh-access" aria-labelledby="wsh-access-title">
                 <h2 id="wsh-access-title" className="wsg-band-title">App access</h2>
@@ -574,7 +584,6 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
             {isAdmin && <AccessReports go={go}
               health={checks['plan and companies'] === 'ready' ? health : null}
               outside={checks['outside access'] === 'ready' ? outside : null} />}
-          </div> : null}
         </div>
 
         {hasSummary ? (
