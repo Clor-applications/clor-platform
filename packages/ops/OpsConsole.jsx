@@ -2,7 +2,7 @@ import { ProductIconProvider } from '@ui/components/ui/product-icons/ProductIcon
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, KeyRound, LogOut, Menu, X } from '@ui/components/ui/lineIcons';
 import QRCode from 'qrcode';
-import { ShieldCheck as ShieldLine } from 'lucide-react';
+import { PageIconContext } from '../../apps/admin/src/screens/pageIcon';
 import {
   Banknote,
   BadgeCheck,
@@ -168,10 +168,10 @@ const NI = {
  */
 export const RAIL = [
   ['overview', 'Overview', NI.overview],
-  ['customers', 'Customers and sales', NI.accounts],
+  ['customers', 'Customers and sales', NI.accounts, 'Customers'],
   ['platform', 'Platform', NI.platform],
   ['trust', 'Trust', NI.trust],
-  ['setup', 'Billing and setup', NI.setup],
+  ['setup', 'Billing and setup', NI.setup, 'Billing'],
 ];
 
 /*
@@ -569,7 +569,7 @@ function Console() {
     /* A stop before the console is a gate page like every other (owner, 15 Nov 2026): GatePage's frame. */
     return (
       <GatePage
-        icon={ShieldLine}
+        icon={ShieldCheck}
         tone={needsCode ? undefined : 'alert'}
         title={needsCode ? 'Set up your authenticator' : failed ? 'The staff console did not open' : 'This page is for CLOR staff'}
         subtitle={needsCode ? undefined : refused.message}
@@ -599,7 +599,9 @@ function Console() {
   const has = (key) => groups.some((g) => g.items.some(([k]) => k === key));
   const page = has(route.page) ? route.page : 'home';
   const Screen = SCREENS[page];
-  const section = groups.find((g) => g.items.some(([k]) => k === page))?.rail || 'overview';
+  const group = groups.find(g => g.items.some(([key]) => key === page));
+  const section = group?.rail || 'overview';
+  const pageIcon = group?.items.find(([key]) => key === page)?.[2];
   const firstOf = (rail) => groups.find((g) => g.rail === rail)?.items[0]?.[0];
   const sectionName = RAIL.find(([k]) => k === section)?.[1] || 'Ops';
   const roleName = ROLE[me.role] || me.role;
@@ -618,7 +620,7 @@ function Console() {
           {menuOpen ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
         </button>
         <button type="button" className="ops-brand" aria-label="CLOR Ops: open Overview" onClick={() => go('home')}>
-          <AppLogo name="Ops" size={13} />
+          <AppLogo name="Ops" size={13} tone="light" />
         </button>
         <OpsSearch go={go} />
         {has('alerts') ? (
@@ -630,10 +632,10 @@ function Console() {
       </header>
       <div className="ops-frame">
         <nav className="ops-rail" aria-label="Sections">
-          {RAIL.filter(([k]) => firstOf(k)).map(([k, label, Icon]) => (
-            <button key={k} type="button" className="ops-rail-btn" title={label} data-current={section === k || undefined} aria-current={section === k ? 'true' : undefined} onClick={() => go(firstOf(k))}>
+          {RAIL.filter(([k]) => firstOf(k)).map(([k, label, Icon, shortLabel]) => (
+            <button key={k} type="button" className="ops-rail-btn" aria-label={label} title={label} data-current={section === k || undefined} aria-current={section === k ? 'true' : undefined} onClick={() => go(firstOf(k))}>
               <Icon size={24} aria-hidden="true" />
-              <span>{label}</span>
+              <span>{shortLabel || label}</span>
             </button>
           ))}
         </nav>
@@ -660,7 +662,9 @@ function Console() {
         {menuOpen ? <button type="button" className="ops-scrim" aria-label="Close menu" onClick={() => setMenuOpen(false)} /> : null}
         <main id="ops-main" ref={mainRef} tabIndex={-1} className="ws ops-main">
           <div className="ws-inner">
-            <Screen key={`${page}/${route.id}`} route={page === route.page ? route : { page, id: '', tab: '', params: {} }} go={go} has={has} me={me} />
+            <PageIconContext.Provider value={pageIcon}>
+              <Screen key={`${page}/${route.id}`} route={page === route.page ? route : { page, id: '', tab: '', params: {} }} go={go} has={has} me={me} />
+            </PageIconContext.Provider>
           </div>
         </main>
       </div>
