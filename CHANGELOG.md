@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-0afa225 - 2026-11-30
+
+API revision `aws:0afa225`. Previous release `rel-18559ae` (roll back there).
+
+- #520 Published the Books and accounting-firm website updates and the shorter demo request form. Visitors can request follow-up by email or phone.
+- #518 Deployed Admin Centre lockout reminders in the shared API.
+
+This release published the API and public website. The shared app had already been published separately.
+
 ## rel-18559ae - 2026-11-30
 
 API revision `aws:18559ae`. Previous release `rel-afcbc79` (roll back there).
