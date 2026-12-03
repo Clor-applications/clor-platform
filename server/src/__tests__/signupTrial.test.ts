@@ -29,4 +29,31 @@ describe('POST /api/auth/signup', () => {
     expect(days).toBeGreaterThan(trialDays - 1);
     expect(days).toBeLessThanOrEqual(trialDays);
   });
+
+  it('provisions all chosen apps and records the new owner sign-in through refresh', async () => {
+    const email = `trial.apps.${Date.now()}@example.com`;
+    const browser = request.agent(app);
+    const signup = await browser.post('/api/auth/signup').send({ email, password: 'Passw0rd!23', name: 'Trial owner' }).expect(200);
+    const signedIn = { Authorization: `Bearer ${signup.body.token}` };
+    const setup = await browser.post('/api/auth/setup-company').set(signedIn).send({
+      companyName: 'All product trial',
+      state: 'Karnataka',
+      apps: ['accounting', 'payroll', 'attendance', 'people'],
+    }).expect(200);
+    const company = { 'x-org-id': setup.body.company.orgId, 'x-branch-id': setup.body.branch.id };
+
+    const features = await browser.get(`/api/orgs/${setup.body.company.orgId}/features`).set({ ...signedIn, ...company }).expect(200);
+    expect(features.body.features).toMatchObject({ payroll: true, attendance: true, people: true });
+    const overview = await browser.get('/api/account/overview').set({ ...signedIn, ...company }).expect(200);
+    expect(overview.body.companies[0].apps.sort()).toEqual(['accounting', 'attendance', 'payroll', 'people']);
+
+    const list = () => browser.get('/api/account/members/directory').set(company);
+    const initial = await list().set(signedIn).expect(200);
+    const owner = initial.body.members.find((member: { userId: string }) => member.userId === signup.body.user.id);
+    expect(owner).toMatchObject({ accountRole: 'OWNER', lastSignInAt: expect.any(String) });
+    const cookie = (signup.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('neev_rt='))!.split(';')[0];
+    const refresh = await browser.post('/api/auth/refresh').set('Cookie', cookie).expect(200);
+    const later = await list().set('Authorization', `Bearer ${refresh.body.token}`).expect(200);
+    expect(later.body.members).toEqual(expect.arrayContaining([expect.objectContaining({ userId: owner.userId, lastSignInAt: owner.lastSignInAt })]));
+  });
 });

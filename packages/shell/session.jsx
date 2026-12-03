@@ -121,7 +121,7 @@ const forgetSelections = () => {
   }
 };
 
-export function SessionProvider({ children }) {
+export function SessionProvider({ children, companyAddress = true }) {
   const [user, setUser] = useState(null);
   const [tenants, setTenants] = useState([]);
   /* W-2.1: the accounts this person reaches (home first), with their account role in each. */
@@ -228,7 +228,7 @@ export function SessionProvider({ children }) {
    * where it is, under the "no access" screen, so they can see what they
    * followed.
    */
-  const tenantCode = user && tenant && !deniedCode ? tenant.code || '' : '';
+  const tenantCode = companyAddress && user && tenant && !deniedCode ? tenant.code || '' : '';
   const tenantLegacyCode = tenantCode ? tenant.legacyCode || '' : '';
   useEffect(() => {
     if (!tenantCode || typeof window === 'undefined') return;
@@ -294,7 +294,7 @@ export function SessionProvider({ children }) {
         const data = await apiMe();
         if (cancelled) return;
         const next = adopt(data);
-        if (next) loadApps(next.id, next.branchId);
+        if (next && !data.twoFactorSetupRequired) loadApps(next.id, next.branchId);
       } catch {
         if (!cancelled) {
           writeToken('');
@@ -310,8 +310,48 @@ export function SessionProvider({ children }) {
   }, [adopt, loadApps]);
 
   useEffect(() => {
-    if (tenant && tenant.subscriptions === null) loadApps(tenant.id, tenant.branchId);
-  }, [tenant, loadApps]);
+    if (!twoFactorSetupRequired && tenant && tenant.subscriptions === null) loadApps(tenant.id, tenant.branchId);
+  }, [tenant, twoFactorSetupRequired, loadApps]);
+
+  // A support tab may stay open while the customer or operator ends access elsewhere.
+  const supportOrgId = tenant?.supportGrant ? tenant.id : '';
+  const supportCode = supportOrgId ? tenant.code || tenant.legacyCode || supportOrgId : '';
+  const supportExpiresAt = tenant?.supportGrant?.expiresAt;
+  useEffect(() => {
+    if (!companyAddress || !supportOrgId) return undefined;
+    let stopped = false;
+    let checking = false;
+    const end = () => {
+      if (stopped) return;
+      stopped = true;
+      setTenants((list) => list.filter((company) => company.id !== supportOrgId));
+      setTenantIdState('');
+      setDeniedCode(supportCode);
+    };
+    const check = async () => {
+      if (stopped || checking || document.visibilityState === 'hidden') return;
+      checking = true;
+      try {
+        const data = await apiMe();
+        if (!data.orgs.some((company) => (company.orgId || company.org?.id) === supportOrgId)) end();
+      } catch {
+        // An unavailable status check does not confirm that the grant ended.
+      } finally {
+        checking = false;
+      }
+    };
+    const expiry = window.setTimeout(end, Math.max(0, new Date(supportExpiresAt).getTime() - Date.now()));
+    const interval = window.setInterval(check, 15_000);
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      stopped = true;
+      window.clearTimeout(expiry);
+      window.clearInterval(interval);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [companyAddress, supportOrgId, supportCode, supportExpiresAt]);
 
   /* A screen that changed the switches (People → Settings → Modules) asks for them again, so the menu follows at once. */
   useEffect(() => {
@@ -358,7 +398,7 @@ export function SessionProvider({ children }) {
       writeToken(res.token);
       const data = await apiMe();
       const next = adopt({ ...data, activeOrgId: res.activeOrgId });
-      if (next) loadApps(next.id, next.branchId);
+      if (next && !data.twoFactorSetupRequired) loadApps(next.id, next.branchId);
       return next;
     },
     [adopt, loadApps]
@@ -379,9 +419,11 @@ export function SessionProvider({ children }) {
   /* After setting up an authenticator: ask again whether anything still requires one. */
   const recheckTwoFactor = useCallback(async () => {
     const data = await apiMe();
-    setTwoFactorSetupRequired(Boolean(data?.twoFactorSetupRequired));
-    return Boolean(data?.twoFactorSetupRequired);
-  }, []);
+    const required = Boolean(data?.twoFactorSetupRequired);
+    if (!required && tenant) await loadApps(tenant.id, tenant.branchId);
+    setTwoFactorSetupRequired(required);
+    return required;
+  }, [tenant, loadApps]);
 
   /**
    * A new account. Only that.
@@ -423,7 +465,7 @@ export function SessionProvider({ children }) {
    */
   const createCompany = useCallback(
     async ({ name, gstin, state, apps = [] }) => {
-      await setupCompany({
+      const made = await setupCompany({
         companyName: name,
         ...(gstin ? { gstin } : {}),
         ...(state ? { state } : {}),
@@ -432,8 +474,7 @@ export function SessionProvider({ children }) {
 
       const data = await apiMe();
       /* The company just created, not whichever one sorts first. */
-      const made = (data?.orgs || []).find((m) => String(m.org?.name || '') === String(name));
-      const next = adopt({ ...data, activeOrgId: made?.orgId || data?.activeOrgId }, true);
+      const next = adopt({ ...data, activeOrgId: made?.company?.orgId || data?.activeOrgId }, true);
       /*
        * A new company asks its owner for an authenticator first (launch audit,
        * Stage 1): until then its routes refuse, and the shell shows the set-up.

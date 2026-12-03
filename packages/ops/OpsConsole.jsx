@@ -52,6 +52,7 @@ import Toaster from '@ui/components/ui/Toaster';
 import '../../apps/admin/src/screens/workspace.css';
 import './ops.css';
 import { useSession } from '../shell/session';
+import ForgotPassword from '../shell/ForgotPassword';
 import SignIn from '../shell/SignIn';
 import GatePage from '../shell/GatePage';
 import { DemoRequestDetail, DemoRequests } from './DemoRequests';
@@ -446,7 +447,7 @@ function EnrolAuthenticator({ onDone }) {
   );
 }
 
-function Console() {
+function Console({ onForgot }) {
   const { user, signOut } = useSession();
   const [me, setMe] = useState(null);
   const [refused, setRefused] = useState(null);
@@ -584,6 +585,7 @@ function Console() {
         ) : (
           <p>
             <a className="ui-link" href={WORKSPACE_URL}>Go to your workspace</a>
+            {refused.notStaff ? <button type="button" className="ui-link ml-3" onClick={onForgot}>Forgot staff password?</button> : null}
           </p>
         )}
       </GatePage>
@@ -719,16 +721,24 @@ export default function OpsConsole() {
 
 function OpsScreens() {
   const { user, restoring } = useSession();
+  const [recovering, setRecovering] = useState(() => /^\/ops\/forgot-password\/?$/.test(window.location.pathname));
+  const showRecovery = (show) => {
+    const path = show ? '/ops/forgot-password' : '/ops';
+    window.history.replaceState(null, '', path + window.location.search + window.location.hash);
+    setRecovering(show);
+  };
+  const goHome = () => (window.location.href = 'https://clor.in');
+  if (recovering) return <ForgotPassword onHome={goHome} onSignIn={() => showRecovery(false)} />;
   if (restoring) return null;
   if (!user) {
     return (
       <SignIn
         door="ops"
         subtitle="CLOR staff sign in here with an authenticator."
-        onHome={() => (window.location.href = 'https://clor.in')}
-        onForgot={() => (window.location.href = 'https://app.clor.in/forgot-password')}
+        onHome={goHome}
+        onForgot={() => showRecovery(true)}
       />
     );
   }
-  return <Console />;
+  return <Console onForgot={() => showRecovery(true)} />;
 }

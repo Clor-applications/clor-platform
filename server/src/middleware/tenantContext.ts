@@ -92,7 +92,7 @@ export async function requireTenantContext(req: Request, res: Response, next: Ne
     `tenant|${userId}|${orgId}|${branchId}|${warehouseId}`,
     /* Is this person a member of this company at all: asked before the company is in scope (A-35). */
     () => outsideTenant('tenant context: membership of the company asked for', () => resolveTenant(userId, orgId, branchId, warehouseId)),
-    (r) => 'tenant' in r // cache grants only; a denial is re-checked every time
+    (r) => 'tenant' in r && !r.tenant.supportGrant // Temporary support access is re-checked on every request.
   );
   if (!('tenant' in result)) return res.status(result.status).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
   req.tenant = { ...result.tenant }; // the cached object is shared between requests

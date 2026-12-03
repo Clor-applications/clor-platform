@@ -138,7 +138,7 @@ appRoot.render(
           <SharedInvoice token={shareToken} />
         </Suspense>
       ) : (
-        <SessionProvider>
+        <SessionProvider companyAddress={!isOps}>
           {isOps ? (
             <Suspense fallback={null}>
               <OpsConsole />
