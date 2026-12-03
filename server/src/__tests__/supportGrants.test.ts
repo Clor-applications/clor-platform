@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 
@@ -108,6 +108,8 @@ describe('a support grant', () => {
     await request(app).post(`/api/orgs/${c.orgId}/support-grants/${live.id}/end`).set(at(c)).send({}).expect(200);
     expect((await request(app).get(`/api/orgs/${c.orgId}/ledger/accounts`).set(at(staff))).status).toBe(403);
     expect((await customerGrants(c))[0].state).toBe('ENDED');
+    const after = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${op.token}`).expect(200);
+    expect(after.body.orgs).not.toEqual(expect.arrayContaining([expect.objectContaining({ orgId: c.orgId })]));
   }, 120_000);
 
   it('lets staff change things only where the customer agreed to it', async () => {
@@ -139,6 +141,24 @@ describe('a support grant', () => {
     const stranger = await company('stranger');
     const r = await request(app).post(`/api/ops/accounts/${c.accountId}/support-grants`).set('Authorization', `Bearer ${stranger.token}`).send({ orgId: c.orgId, reason: 'Let me in please, I am support' });
     expect(r.status).toBe(403);
+  }, 120_000);
+
+  it('denies an expired support grant even with production-style access caching', async () => {
+    const c = await company('customer');
+    const op = await operator();
+    await ask(op, c).expect(201);
+    const [g] = await customerGrants(c);
+    await request(app).post(`/api/orgs/${c.orgId}/support-grants/${g.id}/approve`).set(at(c)).send({}).expect(200);
+
+    vi.stubEnv('ACCESS_CACHE_TTL_MS', '30000');
+    try {
+      const open = () => request(app).get(`/api/orgs/${c.orgId}/ledger/accounts`).set(at(inside(op, c)));
+      await open().expect(200);
+      await platformPrisma.supportGrant.update({ where: { id: g.id }, data: { expiresAt: new Date(Date.now() - 1_000) } });
+      await open().expect(403);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   }, 120_000);
 
   it('stops opening the company once the person is no longer CLOR staff', async () => {

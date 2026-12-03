@@ -276,7 +276,7 @@ signupRouter.post('/public/signup/confirm', ...signupLinkLimiter, (req: Request,
     });
 
     /* Signed in at once, as a sign-in would: the refresh token only in the cookie. Their password is the way back in later. */
-    const { session, refreshToken } = await createSession({ accountId: made.account.id, userId: made.user.id, ip, userAgent });
+    const { session, refreshToken } = await createSession({ accountId: made.account.id, userId: made.user.id, ip, userAgent, recordSignIn: true });
     await recordAuthEvent({ accountId: made.account.id, userId: made.user.id, email: row.email, eventType: 'LOGIN_SUCCESS', ip, userAgent, detail: 'Trial confirmed' });
     setRefreshCookie(res, refreshToken, session.expiresAt);
     res.status(201).json({

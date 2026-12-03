@@ -50,11 +50,17 @@ describe('two-factor sign-in', () => {
   it('asks for a code after the password, and signs in only with a right one, once', async () => {
     const c = await makeOwner();
     const { secret, recovery } = await enable2fa(c);
+    const ownerHistory = async (token = c.token) => {
+      const directory = await request(app).get('/api/account/members/directory').set(at({ ...c, token })).expect(200);
+      return directory.body.members.find((member: { email: string }) => member.email === c.email).lastSignInAt;
+    };
+    const before = await ownerHistory();
 
     const first = await login(c.email).expect(200);
     expect(first.body.twoFactorRequired).toBe(true);
     expect(first.body.token).toBeUndefined();
     expect(first.headers['set-cookie']).toBeUndefined();
+    expect(await ownerHistory()).toBe(before);
 
     const wrong = await request(app).post('/api/auth/login/two-factor').send({ challenge: first.body.challenge, code: '000000' });
     expect(wrong.status).toBe(400);
@@ -64,6 +70,7 @@ describe('two-factor sign-in', () => {
     const ok = await request(app).post('/api/auth/login/two-factor').send({ challenge: first.body.challenge, code }).expect(200);
     expect(ok.body.token).toBeTruthy();
     expect(ok.headers['set-cookie']).toBeTruthy();
+    expect(Date.parse(await ownerHistory(ok.body.token))).toBeGreaterThan(Date.parse(before));
 
     /* The same code does not work twice, even with a fresh challenge. */
     const again = await login(c.email).expect(200);

@@ -1,10 +1,10 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-const { me } = vi.hoisted(() => ({ me: vi.fn() }));
-vi.mock('@platform/auth', () => ({
-  APP_FEATURE: {}, appsFromFeatures: () => ['people'], visibleApps: (apps) => apps,
-  featuresFor: async () => ({ features: {} }), billingFor: async () => ({}),
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+const { me, featuresFor } = vi.hoisted(() => ({ me: vi.fn(), featuresFor: vi.fn() }));
+vi.mock('@platform/auth', async (importOriginal) => ({
+  ...await importOriginal(),
+  featuresFor, billingFor: async () => ({}),
   login: vi.fn(), loginTwoFactor: vi.fn(), logout: vi.fn(), me, setFeature: vi.fn(), setupCompany: vi.fn(), signup: vi.fn(),
 }));
 vi.mock('../platform/appHosts', () => ({ appFromHost: () => null }));
@@ -15,7 +15,15 @@ function Probe() {
 }
 const payload = { user: { id: 'qa-user' }, activeOrgId: 'first', orgs: [{ orgId: 'first', org: { name: 'First', code: 'FRST-C100' } }, { orgId: 'second', org: { name: 'Second', code: 'SCND-C100' } }] };
 /* Each test is a fresh tab at a bare address: this tab's choice (sessionStorage) and the address both start empty. */
-beforeEach(() => { cleanup(); localStorage.clear(); sessionStorage.clear(); window.history.replaceState(null, '', '/'); localStorage.setItem('token', 'qa-token'); me.mockResolvedValue(payload); });
+beforeEach(() => {
+  cleanup();
+  localStorage.clear();
+  sessionStorage.clear();
+  window.history.replaceState(null, '', '/');
+  localStorage.setItem('token', 'qa-token');
+  me.mockReset().mockResolvedValue(payload);
+  featuresFor.mockReset().mockResolvedValue({ features: { people: true } });
+});
 describe('company selection across reloads', () => {
   it('restores a switched company after remount instead of jumping to the first', async () => {
     const view = render(<SessionProvider><Probe /></SessionProvider>);
@@ -94,4 +102,61 @@ describe('a new company starts with the apps picked (B2)', () => {
     expect(auth.setupCompany).toHaveBeenCalledWith(expect.objectContaining({ companyName: 'First', state: 'Karnataka', apps: ['attendance'] }));
     expect(auth.setFeature).not.toHaveBeenCalled();
   });
+});
+
+
+it('loads the selected products after the first company clears authenticator setup', async () => {
+  const gated = { ...payload, twoFactorSetupRequired: true };
+  me.mockResolvedValue(gated);
+  featuresFor.mockRejectedValue(Object.assign(new Error('Set up your authenticator'), { code: 'TWO_FACTOR_SETUP_REQUIRED' }));
+  function Launcher() {
+    const { tenant, twoFactorSetupRequired, recheckTwoFactor } = useSession();
+    return twoFactorSetupRequired
+      ? <button onClick={() => recheckTwoFactor()}>Continue after setup</button>
+      : <output data-testid="apps">{tenant?.subscriptions?.join(',')}</output>;
+  }
+  render(<SessionProvider><Launcher /></SessionProvider>);
+  const finish = await screen.findByRole('button', { name: 'Continue after setup' });
+  expect(featuresFor).not.toHaveBeenCalled();
+  me.mockResolvedValue(payload);
+  featuresFor.mockResolvedValue({ features: { people: true, attendance: true, payroll: true } });
+  fireEvent.click(finish);
+  expect(await screen.findByTestId('apps')).toHaveTextContent('accounting,people,attendance,payroll');
+});
+
+function openSupportCompany(expiresAt) {
+  window.history.replaceState(null, '', '/o/SCND-C100/');
+  me.mockResolvedValue({
+    ...payload,
+    orgs: [payload.orgs[0], { ...payload.orgs[1], supportGrant: { scope: 'READ_ONLY', expiresAt } }],
+  });
+  return render(<SessionProvider><Probe /></SessionProvider>);
+}
+
+it('closes a revoked support company when its tab regains focus and on reload', async () => {
+  const view = openSupportCompany(new Date(Date.now() + 60_000).toISOString());
+  await waitFor(() => expect(screen.getByTestId('company')).toHaveTextContent('second'));
+  me.mockResolvedValue({ ...payload, orgs: [payload.orgs[0]] });
+  fireEvent(window, new Event('focus'));
+  await waitFor(() => expect(screen.getByTestId('denied')).toHaveTextContent('SCND-C100'));
+  expect(screen.getByTestId('company')).toBeEmptyDOMElement();
+  view.unmount();
+  render(<SessionProvider><Probe /></SessionProvider>);
+  await waitFor(() => expect(screen.getByTestId('denied')).toHaveTextContent('SCND-C100'));
+  expect(screen.getByTestId('company')).toBeEmptyDOMElement();
+});
+
+it('closes support access when its expiry passes in an open tab', async () => {
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      openSupportCompany(new Date(Date.now() + 2_000).toISOString());
+    });
+    expect(screen.getByTestId('company')).toHaveTextContent('second');
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    expect(screen.getByTestId('denied')).toHaveTextContent('SCND-C100');
+    expect(screen.getByTestId('company')).toBeEmptyDOMElement();
+  } finally {
+    vi.useRealTimers();
+  }
 });

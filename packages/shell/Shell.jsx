@@ -1,5 +1,5 @@
 import { ProductIconProvider, hasProductIcons } from '@ui/components/ui/product-icons/ProductIcons';
-import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { placeFor, rememberPlace, restorePlace } from './scrollMemory';
 import { ArrowLeft, Ban, Building2, Check, ChevronDown, ChevronRight, CircleHelp, LayoutGrid, LogOut, Menu, PanelLeftClose, Plus, Rows3, Search, Settings, UserRound, X } from '@ui/components/ui/lineIcons';
 import { Contrast } from 'lucide-react';
@@ -589,17 +589,23 @@ function ShellScreens() {
   };
   /* Help (requestOpenHelp): the Help centre as a platform page, on the topic asked for. */
   const [helpTopic, setHelpTopic] = useState('welcome');
-  useEffect(() => {
-    const onHelp = (e) => {
-      setHelpTopic(e.detail?.topic || 'welcome');
+  const showHelp = useCallback((topic = 'welcome') => {
+    const open = () => {
+      setHelpTopic(topic);
       setPlatformScreen('help');
       setShowMoreApps(false);
       setNavOpen(false);
       window.scrollTo(0, 0);
     };
+    // Books stays mounted under Help, including the document the user is working on.
+    if (appById(activeAppId)?.Root) open();
+    else confirmLeave(askLeave).then((ok) => { if (ok) open(); });
+  }, [activeAppId]);
+  useEffect(() => {
+    const onHelp = (e) => showHelp(e.detail?.topic || 'welcome');
     window.addEventListener(OPEN_HELP_EVENT, onHelp);
     return () => window.removeEventListener(OPEN_HELP_EVENT, onHelp);
-  }, []);
+  }, [showHelp]);
   /* Signed in, the sign-in and sign-up addresses have done their job: drop them, keeping the company and the query. */
   useEffect(() => {
     if (!user) return;
@@ -733,8 +739,9 @@ function ShellScreens() {
   /* The browser tab shows the open app: People wears the new mark (brand kit,
      28 Oct 2026); every other app the CLOR icon index.html starts with. */
   useEffect(() => {
-    /* Books draws its own screens and skips the shared screen-title component. */
-    if (activeAppId === 'accounting') document.title = 'Books · CLOR';
+    if (activeAppId === 'accounting') document.title = platformScreen === 'help' ? 'Help centre · Books · CLOR' : 'Books · CLOR';
+  }, [activeAppId, platformScreen]);
+  useEffect(() => {
     const icon = document.querySelector('link[rel="icon"]');
     if (!icon) return undefined;
     const was = { href: icon.getAttribute('href'), type: icon.getAttribute('type') };
@@ -1006,16 +1013,30 @@ function ShellScreens() {
   const startParams = addressedScreen === screenKey ? screenParams : resolveScreenOpen(app, screenKey, screenParams).params;
   const screen = (addressedScreen && app?.screens?.[addressedScreen] && addressedScreen !== app?.home ? addressedScreen : landing) || null;
   const Screen = app?.screens?.[screen] || null;
+  const helpCentre = platformScreen === 'help' ? (
+    <ScreenBoundary appName="Help centre" resetKey={`help:${helpTopic}`}>
+      <div className={app?.id === ADMIN_APP_ID ? 'ws ws-legacy' : undefined}>
+        <div className={app?.id === ADMIN_APP_ID ? 'ws-inner' : undefined} style={app?.id === ADMIN_APP_ID ? { gap: 12 } : undefined}>
+          <div className={app?.id === ADMIN_APP_ID ? '' : app?.flush ? 'pt-3' : 'mb-3'}>
+            <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => setPlatformScreen(null)}>
+              <ArrowLeft size={16} aria-hidden="true" /> Back{app ? ` to ${app.name}` : ''}
+            </button>
+          </div>
+          <HelpCenter key={helpTopic} initialTopic={helpTopic} apps={mine.map((a) => a.id)} onOpen={(appId, screenKey) => openApp(appId, screenKey || '')} />
+        </div>
+      </div>
+    </ScreenBoundary>
+  ) : null;
+  const helpTarget = activeAppId === 'people' ? peopleLayout.helpTarget : null;
+  const helpInHomeHeader = activeAppId === 'admin' && screen === 'home';
+  const screenHelp = <ScreenHelp appId={app?.id} screen={screen}
+    onOpenHelpCentre={showHelp} />;
   /*
    * W-2.2: say why a screen is not shown instead of a blank or a wall of
    * refused requests. Denied: the screen's permission is not this person's
    * (the server refuses it too; this is the explanation). Not found: the
    * address the page opened with names a screen this app does not have.
    */
-  const helpTarget = activeAppId === 'people' ? peopleLayout.helpTarget : null;
-  const helpInHomeHeader = activeAppId === 'admin' && screen === 'home';
-  const screenHelp = <ScreenHelp appId={app?.id} screen={screen}
-    onOpenHelpCentre={(key) => { setHelpTopic(key); setPlatformScreen('help'); setShowMoreApps(false); window.scrollTo(0, 0); }} />;
   const screenItem = (app?.nav || []).find((n) => n.key === screen);
   /* An app whose own access is still being read is not refused yet. */
   const screenDenied = Boolean(screenItem?.overviewOf && !nav.includes(screenItem)) || Boolean(screenItem?.permission && !holds(screenItem.permission) && (extraAccess || !app?.access));
@@ -1221,7 +1242,7 @@ function ShellScreens() {
         <button
           type="button"
           className="ui-split-panel-foot"
-          onClick={() => { setHelpTopic('welcome'); setPlatformScreen('help'); setShowMoreApps(false); window.scrollTo(0, 0); }}
+          onClick={() => showHelp()}
         >
           <HelpFace size={26} aria-hidden="true" />
           <span className="ui-split-panel-foot-text">
@@ -1305,8 +1326,8 @@ function ShellScreens() {
         style={{ backgroundColor: 'rgb(var(--app-bg))' }}
       >
         {/* Keyboard users skip the bar and the rail. Accounting (a Root app) carries its own. */}
-        {!Root ? (
-          <a href="#main-content" className="ui-skip-link sr-only focus:not-sr-only focus:absolute focus:z-50 focus:top-2 focus:left-2 ui-btn ui-btn-primary">
+        {!Root || helpCentre ? (
+          <a href={Root ? '#books-help-content' : '#main-content'} className="ui-skip-link sr-only focus:not-sr-only focus:absolute focus:z-50 focus:top-2 focus:left-2 ui-btn ui-btn-primary">
             Skip to main content
           </a>
         ) : null}
@@ -1553,11 +1574,19 @@ function ShellScreens() {
                 <MoreApps tenant={tenant} catalog={catalog} onAdd={addApp} onOpen={openApp} />
               </main>
             ) : (
-              /* Keyed on the company: changing it has to remount the app, or the
-                 screens keep showing what they fetched for the last one. */
-              <Suspense fallback={<AppLoading />}>
-                <Root key={tenant.id} />
-              </Suspense>
+              <>
+                {helpCentre ? (
+                  <main id="books-help-content" tabIndex={-1} className="p-6">
+                    {helpCentre}
+                  </main>
+                ) : null}
+                <div hidden={Boolean(helpCentre)}>
+                  {/* Keyed on the company so a switch reloads the app's company data. */}
+                  <Suspense fallback={<AppLoading />}>
+                    <Root key={tenant.id} />
+                  </Suspense>
+                </div>
+              </>
             )}
           </ScreenBoundary>
         ) : (
@@ -1629,18 +1658,7 @@ function ShellScreens() {
             {showMoreApps ? (
               <MoreApps tenant={tenant} catalog={catalog} onAdd={addApp} onOpen={openApp} />
             ) : platformScreen === 'help' ? (
-              <ScreenBoundary appName="Help centre" resetKey={`help:${helpTopic}`}>
-                <div className={app?.id === ADMIN_APP_ID ? 'ws ws-legacy' : undefined}>
-                  <div className={app?.id === ADMIN_APP_ID ? 'ws-inner' : undefined} style={app?.id === ADMIN_APP_ID ? { gap: 12 } : undefined}>
-                    <div className={app?.id === ADMIN_APP_ID ? '' : app?.flush ? 'pt-3' : 'mb-3'}>
-                      <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => setPlatformScreen(null)}>
-                        <ArrowLeft size={16} aria-hidden="true" /> Back{app ? ` to ${app.name}` : ''}
-                      </button>
-                    </div>
-                    <HelpCenter key={helpTopic} initialTopic={helpTopic} apps={mine.map((a) => a.id)} onOpen={(appId, screenKey2) => { setPlatformScreen(null); openApp(appId, screenKey2 || ''); }} />
-                  </div>
-                </div>
-              </ScreenBoundary>
+              helpCentre
             ) : platformScreen === 'profile' ? (
               <ScreenBoundary appName="My profile" resetKey={`profile:${tenant.id}`}>
                 {/* The profile opens from the header, not the sidebar, so it needs
@@ -1789,7 +1807,7 @@ function ShellScreens() {
                           openApp={openApp}
                           openMoreApps={() => setShowMoreApps(true)}
                           /* W-R5: the Workspace's Companies page adds a company and switches to one. */
-                          addCompany={createCompany}
+                          addCompany={tenant.supportGrant ? undefined : createCompany}
                           switchCompany={(id) => { confirmLeave(askLeave).then((ok) => ok && setTenantId(id)); }}
                           openScreen={(requested, args) => {
                             const { open: key, params } = resolveScreenOpen(app, requested, args);
@@ -1883,11 +1901,7 @@ function ShellScreens() {
                 setPlatformScreen('profile');
                 setShowMoreApps(false);
               }
-              else if (item.key === 'help') {
-                setHelpTopic('welcome');
-                setPlatformScreen('help');
-                setShowMoreApps(false);
-              }
+              else if (item.key === 'help') showHelp();
             }}
           />
         ) : null}

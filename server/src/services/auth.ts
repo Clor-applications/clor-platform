@@ -69,13 +69,16 @@ export async function createSession(opts: {
   explorePassId?: string | null;
   /** A single sign-on session: the one company it opens, carried through every rotation. */
   ssoOrgId?: string | null;
+  /** A completed sign-in, including signup or SSO. Refresh and sample sessions leave this unset. */
+  recordSignIn?: boolean;
 }) {
   const refreshToken = randomBytes(48).toString('base64url');
   const days = opts.days && opts.days > 0 ? opts.days : REFRESH_TOKEN_DAYS;
   let expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
   if (opts.notAfter && opts.notAfter < expiresAt) expiresAt = opts.notAfter;
 
-  const session = await platformPrisma.session.create({
+  const createdAt = new Date();
+  const create = platformPrisma.session.create({
     data: {
       accountId: opts.accountId,
       userId: opts.userId,
@@ -83,11 +86,21 @@ export async function createSession(opts: {
       ip: opts.ip || null,
       userAgent: opts.userAgent ? String(opts.userAgent).slice(0, 300) : null,
       expiresAt,
+      createdAt,
       ...(opts.explorePassId ? { explorePassId: opts.explorePassId } : {}),
       ...(opts.ssoOrgId ? { ssoOrgId: opts.ssoOrgId } : {}),
     },
   });
 
+  if (!opts.recordSignIn) return { session: await create, refreshToken };
+
+  const [session] = await platformPrisma.$transaction([
+    create,
+    platformPrisma.user.updateMany({
+      where: { id: opts.userId, accountId: opts.accountId, OR: [{ lastLoginAt: null }, { lastLoginAt: { lt: createdAt } }] },
+      data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: createdAt },
+    }),
+  ]);
   return { session, refreshToken };
 }
 
@@ -338,13 +351,6 @@ export async function registerFailedLogin(
     return { locked: true };
   }
   return { locked: false, remaining: maxFailed - user.failedLoginCount };
-}
-
-export async function clearFailedLogins(userId: string) {
-  await platformPrisma.user.update({
-    where: { id: userId },
-    data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() },
-  });
 }
 
 // ---------------------------------------------------------------------------

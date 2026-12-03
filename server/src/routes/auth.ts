@@ -11,7 +11,6 @@ import { clearRefreshCookie, refreshTokenFrom, setRefreshCookie } from '../utils
 import { codeLimiter, loginLimiter, refreshLimiter, resetLimiter, signupLimiter } from '../middleware/rateLimit.js';
 import {
   AuthError,
-  clearFailedLogins,
   clientIp,
   consumePasswordResetToken,
   peekPasswordResetToken,
@@ -202,7 +201,6 @@ async function refuseEntry(res: Response, user: LoginUser, refusal: EntryRefusal
 async function completeLogin(req: Request, res: Response, user: LoginUser, identity: string, ip: ReturnType<typeof clientIp>, userAgent: string | undefined) {
   const entry = await signInEntry(user.id, user);
   if (entry.refusal) return refuseEntry(res, user, entry.refusal, identity, ip, userAgent);
-  await clearFailedLogins(user.id);
   /* #4: how long this sign-in lasts, and each access token, are the companies' rules (the strictest of them). */
   const policy = await sessionPolicyFor(user.id);
   const { session, refreshToken } = await createSession({
@@ -211,6 +209,7 @@ async function completeLogin(req: Request, res: Response, user: LoginUser, ident
     ip,
     userAgent,
     days: policy.sessionDays,
+    recordSignIn: true,
   });
   await recordAuthEvent({ accountId: user.accountId, userId: user.id, email: identity, eventType: 'LOGIN_SUCCESS', ip, userAgent });
 
@@ -728,6 +727,7 @@ authRouter.post('/signup', signupLimiter, async (req: Request, res: Response) =>
     userId: user.id,
     ip: clientIp(req),
     userAgent: req.headers['user-agent'] as string | undefined,
+    recordSignIn: true,
   });
   await recordAuthEvent({ accountId: user.accountId, userId: user.id, email, eventType: 'LOGIN_SUCCESS', ip: clientIp(req), detail: 'Signup' });
 

@@ -37,7 +37,9 @@ vi.mock('./OpsSearch', () => ({ OpsSearch: ({ go }) => <button type="button" onC
 const session = vi.hoisted(() => ({ value: { user: { id: 'u1' }, restoring: false, signOut: vi.fn() } }));
 vi.mock('../shell/session', () => ({ useSession: () => session.value }));
 vi.mock('qrcode', () => ({ default: { toDataURL: async () => 'data:image/png;base64,' } }));
-vi.mock('../shell/SignIn', () => ({ default: () => <p>Sign in form</p> }));
+vi.mock('../shell/SignIn', () => ({
+  default: ({ onForgot }) => <><p>Sign in form</p><button onClick={onForgot}>Forgot password?</button></>,
+}));
 
 import OpsConsole, { NAV, SCREENS, parseRoute, routeHash } from './OpsConsole';
 
@@ -61,6 +63,27 @@ describe('the operator console', () => {
     session.value = { user: null, restoring: false };
     render(<OpsConsole />);
     expect(screen.getByText('Sign in form')).toBeInTheDocument();
+  });
+
+  it('opens staff password recovery from sign-in and keeps it open on reload', () => {
+    session.value = { user: null, restoring: false };
+    const view = render(<OpsConsole />);
+    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }));
+    expect(screen.getByRole('button', { name: 'Email me a reset link' })).toBeEnabled();
+    expect(window.location.pathname).toBe('/ops/forgot-password');
+    view.unmount();
+    render(<OpsConsole />);
+    expect(screen.getByRole('textbox', { name: 'Email address' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(screen.getByText('Sign in form')).toBeInTheDocument();
+  });
+
+  it('opens staff recovery even when the current session belongs to a customer', async () => {
+    api.opsMe.mockRejectedValue(Object.assign(new Error('This is for CLOR staff only.'), { code: 'OPERATOR_ONLY' }));
+    render(<OpsConsole />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Forgot staff password?' }));
+    expect(screen.getByRole('button', { name: 'Email me a reset link' })).toBeEnabled();
+    expect(session.value.signOut).not.toHaveBeenCalled();
   });
 
   it('turns away a customer with a plain page', async () => {
