@@ -52,7 +52,7 @@ world through the API (setup only, never to check a result; TEAM.md):
 
 | Company | | People |
 |---|---|---|
-| Asha Textiles `<run>` | Karnataka | 12: Suresh (owner), Kavya (HR Manager role), Rahul (Team Manager role) with Priya, Imran, Lakshmi and Deepak, Neha with Arjun and Meena, Farah with Vikram |
+| Asha Textiles `<run>` | Karnataka | 12: Suresh (owner), Kavya (HR Manager role), Rahul (Team Manager role) with Priya, Imran, Lakshmi and Deepak, Neha (second Team Manager) with Arjun and Meena, Farah with Vikram |
 | Vels Traders `<run>` | Tamil Nadu, same account | 2 |
 | Other Co `<run>` | another account | 1 (Zubin) |
 
@@ -84,7 +84,7 @@ test('M2: reject with a reason', { tag: ['@M2', '@smoke'] }, async ({ asManager:
   create what a scenario needs (`support/seed.ts`: `appLeave`, `decideLeave`).
 - **Fixtures**: `asOwner`, `asHR`, `asManager` (web, `pages/people.ts`),
   `asEmployee` (Priya in the employee app, `pages/employeeApp.ts`),
-  `web('owner' | 'hr' | 'manager')` and `app('imran')` for a second person in
+  `web('owner' | 'hr' | 'manager' | 'otherManager')` and `app('imran')` for a second person in
   the same test, `guest` for a browser nobody is signed in on, `w` for the
   world (names, ids, codes).
 - **Navigation is by menu label**: `people.open('Leave requests')` presses the

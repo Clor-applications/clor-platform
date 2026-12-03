@@ -14,7 +14,7 @@ export type Device = 'desktop' | 'phone';
 const ROOT = fileURLToPath(new URL('../.state/', import.meta.url));
 export const stateDir = (device: Device) => `${ROOT}${device}/`;
 export const worldFile = (device: Device) => `${stateDir(device)}world.json`;
-/** A saved sign-in: owner, hr, manager (web) or app-<person> (employee app). */
+/** A saved sign-in: owner, hr, manager or otherManager (web) or app-<person> (employee app). */
 export const authFile = (device: Device, persona: string) => `${stateDir(device)}auth-${persona}.json`;
 
 /** setup-desktop → desktop, phone → phone. */
@@ -42,7 +42,7 @@ export type World = {
   vels: Company;
   other: Company;
   /** Web sign-ins (CLOR users). */
-  users: Record<'owner' | 'hr' | 'manager' | 'otherOwner', { email: string; name: string }>;
+  users: Record<'owner' | 'hr' | 'manager' | 'otherManager' | 'otherOwner', { email: string; name: string }>;
   /** Employee app sign-ins: company code + employee code + password. */
   appUsers: Record<string, { company: string; code: string; name: string }>;
   people: Record<string, Person>;

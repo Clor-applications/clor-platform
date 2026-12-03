@@ -8,7 +8,7 @@
  *   asHR         Kavya
  *   asManager    Rahul
  *   asEmployee   Priya in the employee app (EmployeeApp)
- *   persona(k)   anyone else: 'owner' | 'hr' | 'manager' (web) or an app user key ('arjun', 'meena', 'imran', …)
+ *   persona(k)   anyone else: 'owner' | 'hr' | 'manager' | 'otherManager' (web) or an app user key ('arjun', 'meena', 'imran', …)
  *   guest        a browser nobody is signed in on
  *
  * Every page any of these opens is watched (support/checks.ts): a console
@@ -34,7 +34,7 @@ export function allowNoise(testInfo: TestInfo, ...patterns: RegExp[]) {
   watches.get(testInfo)?.allowed.push(...patterns);
 }
 
-type Persona = 'owner' | 'hr' | 'manager';
+type Persona = 'owner' | 'hr' | 'manager' | 'otherManager';
 
 type Fixtures = {
   w: World;
@@ -126,7 +126,7 @@ export const test = base.extend<Fixtures>({
   },
 
   persona: async ({ web, app }, use) => {
-    await use((who) => (['owner', 'hr', 'manager'].includes(who) ? web(who as Persona) : app(who)));
+    await use((who) => (['owner', 'hr', 'manager', 'otherManager'].includes(who) ? web(who as Persona) : app(who)));
   },
 
   asOwner: async ({ web }, use) => use(await web('owner')),
