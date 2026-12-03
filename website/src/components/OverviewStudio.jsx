@@ -82,7 +82,7 @@ export default function OverviewStudio({ steps, money }) {
     intersection.observe(target);
     preference.addEventListener("change", syncPreference);
 
-    function useVideoFallback() {
+    function showVideoFallback() {
       cancel();
       resizeObserver?.disconnect();
       controls.current = null;
@@ -92,7 +92,7 @@ export default function OverviewStudio({ steps, money }) {
 
     function contextLost(event) {
       event.preventDefault();
-      useVideoFallback();
+      showVideoFallback();
     }
 
     async function load() {
@@ -137,7 +137,7 @@ export default function OverviewStudio({ steps, money }) {
         sync();
         setMode("scene");
       } catch {
-        if (current) useVideoFallback();
+        if (current) showVideoFallback();
       }
     }
     load();

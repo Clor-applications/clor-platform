@@ -11,7 +11,6 @@ import {
 } from "lucide-react";
 import { Link } from "../router.jsx";
 import { useProducts } from "../catalogue.js";
-import { demoFor } from "../site.js";
 import WorkstationView from "../components/WorkstationView.jsx";
 import OverviewStudio from "../components/OverviewStudio.jsx";
 import { Mark } from "../components/Brand.jsx";
