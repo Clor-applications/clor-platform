@@ -5,6 +5,8 @@ import { CONNECTIONS, SITE, demoFor, productBySlug } from '../site.js';
 import { useProducts } from '../catalogue.js';
 import { PRODUCT_CONTENT } from '../content.js';
 import { Mark, ProductName, Status } from '../components/Brand.jsx';
+import { BrandMotion, WorkflowGraphic, workStories } from '../components/MotionGraphics.jsx';
+import WorkMotionMedia from '../components/WorkMotionMedia.jsx';
 import { Closing, Faq, Steps } from '../components/Blocks.jsx';
 import { Head } from '../components/Sections.jsx';
 
@@ -14,16 +16,6 @@ import { Head } from '../components/Sections.jsx';
  * products. The demo request carries the product (?app=), so the contact
  * page names it in the message.
  */
-
-/* Each product's hero photo: a person at work with that product's real screen on the device. */
-const PHOTOS = {
-  books: { src: ['/people/books-invoice-560.webp', '/people/books-invoice-980.webp'], w: [560, 980], h: 620, alt: 'A tax invoice in CLOR Books on a laptop, with sample data', cut: true },
-  people: { src: ['/people/people-hr-700.webp', '/people/people-hr-1400.webp'], w: [700, 1400], h: 788, alt: 'An HR manager looking at an employee’s profile in CLOR People' },
-  payroll: { src: ['/people/payroll-payslip-560.webp', '/people/payroll-payslip-1120.webp'], w: [560, 1120], h: 1400, alt: 'An employee reading her October payslip from CLOR Payroll on her phone', tall: true },
-  attendance: { src: ['/people/attendance-reader-700.webp', '/people/attendance-reader-1400.webp'], w: [700, 1400], h: 1050, alt: 'An employee punching in on a biometric reader showing CLOR Attendance' },
-  projects: { src: ['/people/projects-360.webp', '/people/projects-720.webp'], w: [454, 909], h: 720, alt: 'Two colleagues planning project work at a desk' },
-  timesheet: { src: ['/people/timesheet-360.webp', '/people/timesheet-720.webp'], w: [372, 744], h: 720, alt: 'A consultant logging time at his laptop' },
-};
 
 function BooksHero() {
   return (
@@ -43,8 +35,11 @@ function BooksHero() {
         <Link className="books-existing" href="/solutions/accounting-firms">Review books for a client →</Link>{' · '}
         <a className="books-existing" href={SITE.appHomeFor('books')}>Sign in to Books</a>
       </div>
-      <figure className="books-product-proof">
-        <img className="books-client-photo" src="/art/showroom.webp" width="1280" height="720" alt="A hardware shop owner handing a purchase to a customer"/>
+      <figure className="books-product-proof motion-scene">
+        <div className="motion-photo-frame books-photo-frame">
+          <img className="books-client-photo" src={workStories.books.image} width="1536" height="1024" alt={workStories.books.alt} />
+        </div>
+        <WorkflowGraphic steps={workStories.books.steps} theme="books" compact />
         <a className="books-invoice-link" href="/art/books-tax-invoice.webp" target="_blank" rel="noopener noreferrer" aria-label="Open full-size invoice INV-0412 in a new tab">
           <img src="/art/books-tax-invoice.webp" width="1480" height="875" alt="Deccan Hardware tax invoice for Mehta Interiors, totalling ₹11,800"/>
         </a>
@@ -55,10 +50,10 @@ function BooksHero() {
 }
 
 function Hero({ p, c, soon }) {
-  const ph = PHOTOS[p.slug];
+  const story = workStories[p.slug];
   return (
     <section className="hero p-hero" aria-labelledby="p-title">
-      <div className={`wrap${ph ? ' p-hero-grid' : ''}`}>
+      <div className={`wrap${story ? ' p-hero-grid' : ''}`}>
         <div className="hero-copy">
           <p className="fx-eyebrow"><ProductName name={p.name} /></p>
           <h1 id="p-title" className="h-hero">
@@ -94,17 +89,10 @@ function Hero({ p, c, soon }) {
             </p>
           )}
         </div>
-        {ph ? (
-          <figure className={`p-photo${ph.cut ? ' p-photo--cut' : ''}${ph.tall ? ' p-photo--tall' : ''}`}>
-            <img
-              src={ph.src[1]}
-              srcSet={`${ph.src[0]} ${ph.w[0]}w, ${ph.src[1]} ${ph.w[1]}w`}
-              sizes="(max-width: 900px) 100vw, 560px"
-              width={ph.w[1]}
-              height={ph.h || undefined}
-              fetchPriority="high"
-              alt={ph.alt}
-            />
+        {story ? (
+          <figure key={p.slug} className="p-photo motion-product-media motion-scene">
+            <WorkMotionMedia key={p.slug} slug={p.slug} story={story} className="motion-photo-frame" eager />
+            <WorkflowGraphic steps={story.steps} theme={p.slug} compact />
           </figure>
         ) : null}
       </div>
@@ -236,13 +224,13 @@ export function Products() {
   const [category, setCategory] = useState('All products');
   const visible = products.filter(p => category === 'All products' || category === p.category);
   return <section className="directory">
-    <header><h1>Product directory</h1><p>Find the right software for your team.</p></header>
+    <header className="motion-directory-head"><h1>Product directory</h1><p>Find the right software for your team.</p><BrandMotion /></header>
     <div className="directory-filters" role="group" aria-label="Product category">
       {['All products', ...new Set(products.map(p => p.category))].map(name =>
         <button type="button" key={name} aria-pressed={category === name} onClick={() => setCategory(name)}>{name}</button>)}
     </div>
     <div className="directory-grid">{visible.map(p => <Link key={p.slug} href={'/products/'+p.slug}>
-      {p.status === 'available' ? <div className="directory-picture"><img src={PHOTOS[p.slug].src[0]} alt="" loading="lazy"/></div> : <div className="directory-planned"><Mark product={p} size={52}/></div>}
+      {p.status === 'available' ? <div className="directory-picture motion-photo-frame"><img src={workStories[p.slug].image} alt="" width="1536" height="1024" loading="lazy"/></div> : <div className="directory-planned"><Mark product={p} size={52}/></div>}
       <div className="directory-body"><Status product={p}/><h2><ProductName name={p.name}/><ArrowUpRight size={20}/></h2><p>{p.line}</p></div>
     </Link>)}</div>
   </section>;

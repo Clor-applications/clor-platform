@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useLeaveGuard, useSearch } from '../router.jsx';
+import { Link, useLeaveGuard, usePath, useSearch } from '../router.jsx';
 import { SITE, firmDemoUrl, productBySlug } from '../site.js';
 import { Mark } from '../components/Brand.jsx';
+import { accountantSteps, BrandMotion, MastheadMotion, WorkflowGraphic } from '../components/MotionGraphics.jsx';
 import { Closing, SectionHead } from '../components/Blocks.jsx';
 import '../styles/practice-guides.css';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
@@ -10,10 +11,11 @@ import QuoteBand from '../components/Quotes.jsx';
 import { DOCUMENTS } from '../../../packages/shell/legal/documents.jsx';
 
 export function PageHead({ title, intro, eyebrow, children }) {
+  const theme = usePath().slice(1);
   return (
     <section className="public-masthead">
       <div>{eyebrow && eyebrow !== title && <p>{eyebrow}</p>}<h1>{title}</h1></div>
-      <div>{intro && <p>{intro}</p>}{children}</div>
+      <div>{intro && <p>{intro}</p>}{children}<MastheadMotion theme={theme} /></div>
     </section>
   );
 }
@@ -26,9 +28,12 @@ export function Firms() {
         <p>Work in each client’s books with your own credentials. Switch companies as you review entries, prepare returns and close the month.</p>
         <div className="practice-actions"><Link href={firmDemoUrl}>Request a CA firm walkthrough <ArrowRight size={17}/></Link><Link href="/contact?about=firm">Talk to us <ArrowUpRight size={16}/></Link></div>
       </div>
-      <figure className="firm-document">
-        <a href="/art/books-tax-invoice.webp" target="_blank" rel="noopener noreferrer"><img src="/art/books-tax-invoice.webp" width="1480" height="875" alt="Sample client invoice INV-0412 for Mehta Interiors. Open full size."/></a>
-        <figcaption><span>Mehta Interiors</span><strong>Quarter-end review</strong></figcaption>
+      <figure className="firm-document motion-scene">
+        <div className="motion-photo-frame">
+          <img src="/films/workflows/accountant-work.webp" width="1536" height="1024" alt="A chartered accountant reviewing client records at his desk" />
+        </div>
+        <WorkflowGraphic steps={accountantSteps} theme="books" compact />
+        <figcaption><span>Mehta Interiors</span><a href="/art/books-tax-invoice.webp" target="_blank" rel="noopener noreferrer">View the sample GST invoice <ArrowUpRight size={15} aria-hidden="true" /></a></figcaption>
       </figure>
     </header>
     <section className="practice-work"><h2>Working in a client’s books</h2>
@@ -123,7 +128,7 @@ export function Resources() {
     .map(group => ({...group, guides:group.guides.filter(item => [item.title,item.text,...item.for,group.title].join(' ').toLowerCase().includes(term))}))
     .filter(group=>group.guides.length);
   return <article className="guide-library">
-    <header><div><h1>Setup guides</h1><p>Connect devices, move records and manage access to CLOR.</p></div>
+    <header className="motion-guide-head"><div><h1>Setup guides</h1><p>Connect devices, move records and manage access to CLOR.</p><BrandMotion /></div>
       <label className="resource-search">Find a guide<input type="search" value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search Tally, readers, sign-in…"/></label>
     </header>
     <div className="guide-layout">
@@ -213,6 +218,7 @@ export function About() {
           <Link href="/company/team">Meet the team <span aria-hidden="true">↗</span></Link>
         </div>
         <aside aria-label="Company contact details">
+          <BrandMotion light={false} />
           <h2>{SITE.company}</h2>
           <dl><dt>Office</dt><dd>{SITE.address}</dd><dt>Enquiries and visits</dt><dd><a href={'mailto:'+SITE.contactEmail}>{SITE.contactEmail}</a></dd></dl>
         </aside>
