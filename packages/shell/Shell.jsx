@@ -1476,7 +1476,11 @@ function ShellScreens() {
                   </div>
                 )}
                 <MenuSeparator />
-                <MenuItem className="min-h-11 gap-2 px-2" onClick={() => { setPlatformScreen('profile'); setShowMoreApps(false); }}>
+                <MenuItem className="min-h-11 gap-2 px-2" onSelect={() => {
+                  setMeOpen(false);
+                  setPlatformScreen('profile');
+                  setShowMoreApps(false);
+                }}>
                   <UserRound size={16} aria-hidden="true" /> My profile
                 </MenuItem>
                 {document.documentElement.dataset.palette === 'indigo' ? null : (

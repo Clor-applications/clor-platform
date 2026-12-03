@@ -191,6 +191,11 @@ test.describe('Rahul manages his team', () => {
     await ask.getByLabel('Reason').fill('School admission for my son');
     await ask.getByRole('button', { name: 'Send' }).click();
     await expect(ask).toBeHidden();
+    // The fixture uses calendar-year leave periods, and a retry can land in the next year.
+    const period = rahul.main.getByRole('group', { name: 'Leave period' });
+    const requestYear = period.getByText(from.slice(0, 4), { exact: true });
+    if (!(await requestYear.isVisible())) await period.getByRole('button', { name: 'Next leave period' }).click();
+    await expect(requestYear).toBeVisible();
     await expect(rahul.row('School admission for my son').or(rahul.row(webSpan(from, to)))).toContainText(/Waiting/);
 
     await rahul.open('Inbox');
