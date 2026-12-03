@@ -72,6 +72,23 @@ it('after the cutoff, says why instead of offering to confirm', async () => {
   expect(screen.queryByRole('button', { name: 'These days are right' })).toBeNull();
 });
 
+it('hides the previous month’s totals and actions while an out-of-employment month loads', async () => {
+  let finishReview;
+  getMonthReview.mockResolvedValueOnce({ month: '2026-10', summary, unresolved: [], pendingOvertime: 0, canConfirm: true, confirmation: null })
+    .mockImplementationOnce(() => new Promise((resolve) => { finishReview = resolve; }));
+  render(<MonthReview guard={guard} />);
+  await screen.findByRole('button', { name: 'These days are right' });
+
+  fireEvent.change(screen.getByLabelText('Month to check'), { target: { value: '2026-09' } });
+  expect(screen.queryByText('Payable days')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'These days are right' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Something is wrong' })).toBeNull();
+
+  finishReview({ month: '2026-09', outsideEmployment: true, why: 'You were not employed during this month.' });
+  expect(await screen.findByText('You were not employed during this month.')).toBeTruthy();
+  expect(screen.queryByText('Payable days')).toBeNull();
+});
+
 it('asks for overtime on a day that has it, and withdraws one still waiting', async () => {
   getOvertime.mockResolvedValue({ month: '2026-11', recordedMinutes: 160, approvedMinutes: 0, pendingMinutes: 40, policy: { overtimeRequests: true, compOff: false }, days: [
     { date: '2026-10-27', workedMinutes: 700, overtimeMinutes: 160, overtimeApproved: false, restDay: false, compOffDays: 0, overtimeRequest: null, compOffRequest: null, canAskOvertime: true, canAskCompOff: false },

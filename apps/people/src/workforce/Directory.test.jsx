@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { PermissionContext } from '@ui/permissions/context';
 
@@ -37,7 +37,7 @@ import Directory from './Directory';
 const KEY = 'people.workforce.columns';
 const OLD_HIDDEN = ['manager', 'type', 'location', 'department', 'code', 'languages'];
 const admin = { loading: false, error: '', isAdmin: true, permissions: new Set() };
-const mount = (params = {}) => render(<PermissionContext.Provider value={admin}><Directory params={params} updateParams={vi.fn()} openScreen={vi.fn()} /></PermissionContext.Provider>);
+const mount = (params = {}, updateParams = vi.fn()) => render(<PermissionContext.Provider value={admin}><Directory params={params} updateParams={updateParams} openScreen={vi.fn()} /></PermissionContext.Provider>);
 
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
@@ -87,4 +87,53 @@ it('keeps the profile link on the employee name after moving work email first', 
   const email = await screen.findByRole('link', { name: 'asha@meridian.test' });
   expect(email.parentElement.closest('a')).toBeNull();
   expect(within(screen.getByRole('table', { name: 'Employees' })).getByRole('link', { name: /Asha Rao/ }).closest('td')?.dataset.column).toBe('name');
+});
+
+it('keeps a reversed joining range visible until it is corrected or reset', async () => {
+  const updateParams = vi.fn();
+  mount({}, updateParams);
+  fireEvent.click(await screen.findByRole('button', { name: 'Filters', exact: true }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Filters' }));
+  const from = dialog.getByRole('textbox', { name: 'Joined from' });
+  const to = dialog.getByRole('textbox', { name: 'Joined to' });
+  const apply = dialog.getByRole('button', { name: 'Apply filters' });
+
+  fireEvent.change(from, { target: { value: '01/12/2026' } });
+  fireEvent.blur(from);
+  fireEvent.change(to, { target: { value: '01/10/2026' } });
+  fireEvent.blur(to);
+  expect(to.value).toBe('01/10/2026');
+  expect(dialog.getByText('On or after 1 Dec 2026.')).toBeTruthy();
+  expect(apply.disabled).toBe(true);
+  fireEvent.click(apply);
+  expect(updateParams).not.toHaveBeenCalled();
+
+  fireEvent.change(to, { target: { value: '02/12/2026' } });
+  fireEvent.blur(to);
+  fireEvent.click(apply);
+  expect(updateParams).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2026-12-01', to: '2026-12-02' }), { push: true });
+});
+
+it('applies a one-sided date filter and clears invalid text on reset', async () => {
+  const updateParams = vi.fn();
+  mount({ from: '2026-12-01' }, updateParams);
+  const open = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: /^Filters(?:\s*1)?$/ }));
+    return within(screen.getByRole('dialog', { name: 'Filters' }));
+  };
+  let dialog = await open();
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply filters' }));
+  expect(updateParams).toHaveBeenLastCalledWith(expect.objectContaining({ from: '2026-12-01', to: null }), { push: true });
+
+  dialog = await open();
+  const to = dialog.getByRole('textbox', { name: 'Joined to' });
+  fireEvent.change(to, { target: { value: '01/10/2026' } });
+  fireEvent.blur(to);
+  fireEvent.click(dialog.getByRole('button', { name: 'Reset' }));
+  const apply = dialog.getByRole('button', { name: 'Apply filters' });
+  await waitFor(() => expect(apply.disabled).toBe(false));
+  expect(dialog.getByRole('textbox', { name: 'Joined from' }).value).toBe('');
+  expect(dialog.getByRole('textbox', { name: 'Joined to' }).value).toBe('');
+  fireEvent.click(apply);
+  expect(updateParams).toHaveBeenLastCalledWith(expect.objectContaining({ from: null, to: null }), { push: true });
 });

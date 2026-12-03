@@ -7,6 +7,7 @@ const { buildApp } = await import('../app.js');
 const { peoplePrisma } = await import('../utils/peoplePrisma.js');
 const { platformPrisma } = await import('../utils/platformPrisma.js');
 const { purgeExpiredRecords } = await import('../services/retention.js');
+const { runInTenant } = await import('../utils/tenantScope.js');
 
 const app = buildApp().listen(0, '127.0.0.1');
 afterAll(async () => {
@@ -103,6 +104,52 @@ describe('employee self-service', () => {
     expect(a.items.every((i: any) => weekday(i.date) !== 0 || i.kind === 'FIX_WAITING')).toBe(true);
     expect(a.items.every((i: any) => i.date < ist())).toBe(true);
     expect(a.count).toBe(a.items.filter((i: any) => i.action === 'FIX').length);
+  });
+
+  it('excludes dates outside employment from the employee review and HR confirmation counts', async () => {
+    const c = await makeOwner();
+    const [year, month] = ist().split('-').map(Number);
+    const previous = new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
+    const older = new Date(Date.UTC(year, month - 3, 1)).toISOString().slice(0, 7);
+    const joined = `${previous}-16`;
+    const p = await person(c, { name: 'Midmonth joiner', code: 'J16', dateOfJoining: joined });
+    const me = await portalFor(c, p.id, 'J16');
+
+    const before = (await me.get(`/month-review?month=${older}`).expect(200)).body;
+    expect(before).toMatchObject({
+      outsideEmployment: true, canConfirm: false, cutoff: null, confirmation: null, unresolved: [],
+      summary: { absent: 0, payableDays: 0, lossOfPayDays: 0 },
+    });
+    await me.post(`/month-review/${older}/confirm`).expect(409);
+    await me.post(`/month-review/${older}/dispute`, { note: 'This month predates employment' }).expect(409);
+    const hr = (await api(c).get(`/months/${older}/readiness`).expect(200)).body;
+    expect(hr.confirmations).toMatchObject({ portalPeople: 0, notYet: 0 });
+
+    const partial = (await me.get(`/month-review?month=${previous}`).expect(200)).body;
+    const daysInMonth = new Date(Date.UTC(year, month - 1, 0)).getUTCDate();
+    expect(partial.outsideEmployment).toBe(false);
+    expect(partial.summary.payableDays + partial.summary.lossOfPayDays).toBe(daysInMonth - 15);
+    expect(partial.unresolved.length).toBeGreaterThan(0);
+    expect(partial.unresolved.every((item: { date: string }) => item.date >= joined)).toBe(true);
+
+    // The recorded last day is inclusive while an employee is on notice.
+    const lastDay = `${previous}-24`;
+    await runInTenant(c.orgId, () => peoplePrisma.employee.update({
+      where: { id: p.id }, data: { status: 'ON_NOTICE', dateOfLeaving: lastDay },
+    }));
+    try {
+      const leaving = (await me.get(`/month-review?month=${previous}`).expect(200)).body;
+      expect(leaving.summary.payableDays + leaving.summary.lossOfPayDays).toBe(9);
+      expect(leaving.unresolved.every((item: { date: string }) => item.date >= joined && item.date <= lastDay)).toBe(true);
+      const after = (await me.get(`/month-review?month=${ist().slice(0, 7)}`).expect(200)).body;
+      expect(after).toMatchObject({ outsideEmployment: true, canConfirm: false, cutoff: null, unresolved: [] });
+    } finally {
+      // This fixture keeps a past departure on notice to check portal access before the separation job.
+      // Clear it so the job does not pick it up when another test runs.
+      await runInTenant(c.orgId, () => peoplePrisma.employee.update({
+        where: { id: p.id }, data: { status: 'ACTIVE', dateOfLeaving: null },
+      }));
+    }
   });
 
   it('lets the employee confirm or dispute last month before the cutoff, and shows HR who did', async () => {

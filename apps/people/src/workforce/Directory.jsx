@@ -571,7 +571,11 @@ function Banners({ openScreen }) {
 function FiltersDrawer({ params, lists, managers, noticeHidden = false, onClose, onApply }) {
   const initial = Object.fromEntries(FILTER_KEYS.map((k) => [k, params[k] || '']));
   const [draft, setDraft] = useState(initial);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  const [fromValid, setFromValid] = useState(true);
+  const [toValid, setToValid] = useState(true);
+  const [dateReset, setDateReset] = useState(0);
+  const datesValid = fromValid && toValid;
+  const dirty = !datesValid || JSON.stringify(draft) !== JSON.stringify(initial);
   const opt = (arr) => [{ value: '', label: 'Any' }, ...arr.map((x) => ({ value: x.id, label: x.name }))];
   const field = (k, label, options, placeholder = 'Any') => (
     <div className="block">
@@ -581,9 +585,9 @@ function FiltersDrawer({ params, lists, managers, noticeHidden = false, onClose,
   return (
     <Drawer open onClose={onClose} widthClass="w-[min(40rem,96vw)] ui-drawer-sheet" title="Filters" dirty={dirty}
       footer={<>
-        <button type="button" className="ui-btn ui-btn-ghost mr-auto" onClick={() => setDraft(Object.fromEntries(FILTER_KEYS.map((k) => [k, ''])))}>Reset</button>
+        <button type="button" className="ui-btn ui-btn-ghost mr-auto" onClick={() => { setDraft(Object.fromEntries(FILTER_KEYS.map((k) => [k, '']))); setFromValid(true); setToValid(true); setDateReset((n) => n + 1); }}>Reset</button>
         <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button>
-        <button type="button" className="ui-btn ui-btn-primary" onClick={() => onApply(Object.fromEntries(FILTER_KEYS.map((k) => [k, draft[k] || null])))}>Apply filters</button>
+        <button type="button" className="ui-btn ui-btn-primary" disabled={!datesValid} onClick={() => onApply(Object.fromEntries(FILTER_KEYS.map((k) => [k, draft[k] || null])))}>Apply filters</button>
       </>}>
       {/* Grouped by what a person asks: who they are in the job, where they sit, who they report to, when they joined. */}
       <div className="ui-filter-groups">
@@ -618,8 +622,8 @@ function FiltersDrawer({ params, lists, managers, noticeHidden = false, onClose,
           <div className="ui-form-grid">
             {field('mgr', 'Manager', [...opt(managers), { value: 'none', label: 'No manager' }])}
             <div />
-            <div><label className="ui-label" htmlFor="wf-from">Joined from</label><DatePicker id="wf-from" value={draft.from} max={draft.to || ''} onChange={(v) => setDraft({ ...draft, from: v })} /></div>
-            <div><label className="ui-label" htmlFor="wf-to">Joined to</label><DatePicker id="wf-to" value={draft.to} min={draft.from || ''} onChange={(v) => setDraft({ ...draft, to: v })} /></div>
+            <div><label className="ui-label" htmlFor="wf-from">Joined from</label><DatePicker key={dateReset} id="wf-from" onValidityChange={setFromValid} value={draft.from} max={draft.to || ''} onChange={(v) => setDraft({ ...draft, from: v })} /></div>
+            <div><label className="ui-label" htmlFor="wf-to">Joined to</label><DatePicker key={dateReset} id="wf-to" onValidityChange={setToValid} value={draft.to} min={draft.from || ''} onChange={(v) => setDraft({ ...draft, to: v })} /></div>
           </div>
         </section>
       </div>

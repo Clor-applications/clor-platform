@@ -43,7 +43,8 @@ function useLoad(fn, key, guard) {
 
 export function MonthReview({ guard }) {
   const [month, setMonth] = useState(lastMonth);
-  const { data, error, load } = useLoad(getMonthReview, month, guard);
+  const { data: review, error, load } = useLoad(getMonthReview, month, guard);
+  const data = review?.month === month ? review : null;
   const [disputing, setDisputing] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -72,10 +73,10 @@ export function MonthReview({ guard }) {
     <section className="portal-sec space-y-3" aria-labelledby="month-review-h">
       <div className="flex items-center justify-between gap-2">
         <h2 id="month-review-h" className="ui-t-sec">Check my month</h2>
-        <input type="month" className="ui-input !w-auto" value={month} max={todayIst().slice(0, 7)} onChange={(e) => { setMonth(e.target.value || lastMonth()); setMessage(null); setDisputing(false); setAllShown(false); }} aria-label="Month to check" />
+        <input type="month" className="ui-input !w-auto" value={month} max={todayIst().slice(0, 7)} disabled={busy} onChange={(e) => { setMonth(e.target.value || lastMonth()); setMessage(null); setDisputing(false); setAllShown(false); }} aria-label="Month to check" />
       </div>
       <LoadFailed message={error} onRetry={load} />
-      {!data ? (error ? null : <PortalLoading label="Loading your month…" />) : !s ? <p className="ui-caption">Nothing recorded for this month yet.</p> : (
+      {!data ? (error ? null : <PortalLoading label="Loading your month…" />) : data.outsideEmployment ? <p className="ui-caption">{data.why}</p> : !s ? <p className="ui-caption">Nothing recorded for this month yet.</p> : (
         <>
           {/* The month as label-and-figure rows, not six tiles. */}
           <dl className="grid grid-cols-2 gap-x-6">

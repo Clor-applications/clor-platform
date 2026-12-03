@@ -153,6 +153,8 @@ const PORTAL_FIELDS = {
   mobilePunch: true,
   geofenceId: true,
   dateOfBirth: true,
+  dateOfJoining: true,
+  dateOfLeaving: true,
   phonePunchMode: true,
   selfieRequired: true,
   biometricOptOutAt: true,
@@ -1208,11 +1210,7 @@ async function attentionNow(e: Parameters<typeof attentionFor>[0]) {
   const t = today();
   const [y, m] = t.slice(0, 7).split('-').map(Number);
   const from = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
-  /* Not before they joined: a new joiner has no missing days from before. */
-  const joined = await peoplePrisma.employee.findFirst({ where: { id: e.id, orgId: e.orgId }, select: { dateOfJoining: true } });
-  const doj = /^\d{4}-\d{2}-\d{2}/.test(joined?.dateOfJoining || '') ? joined!.dateOfJoining!.slice(0, 10) : '';
-  const start = doj > from ? doj : from;
-  return attentionFor(e, start, plusDaysIso(t, -1));
+  return attentionFor(e, from, plusDaysIso(t, -1));
 }
 
 portalRouter.get('/attention', async (req, res) => {
