@@ -8,10 +8,11 @@ import './styles/bands.css';
 import './styles/darwin.css';
 import './styles/editorial.css';
 import './styles/public-pages.css';
+import './styles/site-motion.css';
 
 /* Blocks that fade up as they reach the screen. Only ones below the first screen are hidden, so nothing visible on load ever blinks. */
 const REVEAL =
-  'main .head, main .app-sec-copy, main .app-sec-photo, main .apps > li, main .groups > li, main .links > li, main .faq-item, main .split > .stack, main .p-feature, main .closing-band-inner, main .demo-pic, main .fx-card, main .fx-pcard, main .fx-next-grid > *, main .p-feature, main .cat-item, main .steps > div';
+  'main .head, main .app-sec-copy, main .app-sec-photo, main .apps > li, main .groups > li, main .links > li, main .faq-item, main .split > .stack, main .p-feature, main .closing-band-inner, main .demo-pic, main .fx-card, main .fx-pcard, main .fx-next-grid > *, main .p-feature, main .cat-item, main .steps > div, main .directory-grid > a, main .practice-work li, main .company-principles section, main .guide-results li, main .integrations li, main .price-group, main .team > li, main .status-list > li';
 
 function useReveal(route) {
   useEffect(() => {
@@ -59,11 +60,11 @@ function useReveal(route) {
 }
 
 /* Small pictures that play once: held (data-play="wait") while below the first screen, let go as they come into view. */
-const PLAY = 'main .setup, main .links-wire';
+const PLAY = 'main .setup, main .links-wire, main .motion-scene';
 
 function usePlayOnView(route) {
   useEffect(() => {
-    if (!('IntersectionObserver' in window)) return undefined;
+    if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
     const fold = window.innerHeight;
     const els = [...document.querySelectorAll(PLAY)].filter((el) => el.getBoundingClientRect().top > fold);
     const io = new IntersectionObserver(
