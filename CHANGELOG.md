@@ -2,6 +2,44 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-96a745d - 2026-12-03
+
+API revision `aws:96a745d`. Previous release `rel-0afa225` (roll back there).
+
+- #558 Fix Admin Centre and Ops Portal live QA regressions
+- #557 Close the account menu before opening My profile
+- #556 Fix People attendance and date validation regressions
+- #555 Give right-side forms softly rounded corners
+- #554 Fix cross-app navigation, mobile sign-in layout and hosting copy
+- #553 Align People workspace navigation and list layouts
+- #552 Use horizontal-only borders on Ops lists
+- #551 Match Ops page spacing to Admin Centre
+- #550 Unify Ops navigation and page typography
+- #549 Apply the illustrated Admin Centre Home layout to Ops
+- #548 Make Admin Home figures interactive and balance its cards
+- #547 Bring the illustrated dashboard into Admin Centre Home
+- #546 Use a pure white Admin Centre page background
+- #545 Use blue Admin Centre links and a standalone CLOR logo
+- #544 Apply Fluent colour icons and Heroicons across five apps
+- #543 Match the Admin Centre page layouts to the reference boards
+- #542 Load the sign-in chart styles on Admin Home
+- #541 Match Admin Home to the graphite and orange dashboard reference
+- #540 Admin Centre dashboard activity and white page canvas
+- #539 Improve Admin Centre header contrast and align Home actions
+- #538 Admin Centre: graphite and Ember
+- #536 Redesign Admin Centre Home with warm surfaces and app access figures
+- #535 Center app names beneath the CLOR lettering
+- #534 Show the app name below CLOR and use the full Admin Centre workspace
+- #533 Apply cyan actions and warm setup accents to Admin Centre
+- #532 Refine Admin Centre navigation, Home and Support
+- #531 Make the Admin Centre Inbox readable on phones
+- #530 Clarify Admin Centre data exports and company closure
+- #529 Simplify Admin Centre account settings
+- #528 Make Admin Centre audit logs easier to read
+- #527 Make Admin Centre keys and tokens usable on phones
+- #526 Make Admin Centre single sign-on easier to set up
+- #524 Make Admin Centre Usage readable on phones
+
 ## rel-18559ae - 2026-11-30
 
 API revision `aws:18559ae`. Previous release `rel-afcbc79` (roll back there).
