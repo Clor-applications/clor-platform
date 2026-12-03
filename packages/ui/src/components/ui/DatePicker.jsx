@@ -45,7 +45,7 @@ const addMonths = (v, n) => {
   return iso(t.getUTCFullYear(), t.getUTCMonth(), Math.min(d, last));
 };
 
-export default function DatePicker({ id, value = '', onChange, min = '', max = '', disabled = false, required = false, invalid = false, describedBy, placeholder = 'DD/MM/YYYY', label }) {
+export default function DatePicker({ id, value = '', onChange, min = '', max = '', disabled = false, required = false, invalid = false, describedBy, onValidityChange, placeholder = 'DD/MM/YYYY', label }) {
   const auto = useId();
   const inputId = id || auto;
   const gridId = `${inputId}-grid`;
@@ -63,6 +63,14 @@ export default function DatePicker({ id, value = '', onChange, min = '', max = '
     setTypedError('');
   }
   const allowed = (v) => (!min || v >= min) && (!max || v <= max);
+  const limitError = (v) => min && v < min ? `On or after ${formatDate(min)}.` : `On or before ${formatDate(max)}.`;
+  const parsed = onValidityChange ? parseDate(text) : null;
+  const committedError = parsed && parsed === value && !allowed(parsed) ? limitError(parsed) : '';
+  const dateError = typedError || committedError;
+  const isValid = !dateError && parsed !== null && (parsed ? allowed(parsed) : !required);
+  useEffect(() => {
+    onValidityChange?.(disabled || isValid);
+  }, [disabled, isValid, onValidityChange]);
   const commit = (v) => {
     setText(formatDate(v));
     setTypedError('');
@@ -108,9 +116,9 @@ export default function DatePicker({ id, value = '', onChange, min = '', max = '
           type="text"
           inputMode="numeric"
           autoComplete="off"
-          className={`ui-input w-full pr-9 ${invalid || typedError ? 'is-invalid' : ''}`}
-          aria-invalid={invalid || Boolean(typedError) || undefined}
-          aria-describedby={[describedBy, typedError ? `${inputId}-typed` : ''].filter(Boolean).join(' ') || undefined}
+          className={`ui-input w-full pr-9 ${invalid || dateError ? 'is-invalid' : ''}`}
+          aria-invalid={invalid || Boolean(dateError) || undefined}
+          aria-describedby={[describedBy, dateError ? `${inputId}-typed` : ''].filter(Boolean).join(' ') || undefined}
           aria-label={label}
           required={required}
           disabled={disabled}
@@ -121,7 +129,7 @@ export default function DatePicker({ id, value = '', onChange, min = '', max = '
             const v = parseDate(text);
             if (v === '') { setTypedError(''); if (value) onChange?.(''); return; }
             if (v === null) { setTypedError('Enter a date like 12/02/2026.'); return; }
-            if (!allowed(v)) { setTypedError(min && v < min ? `On or after ${formatDate(min)}.` : `On or before ${formatDate(max)}.`); return; }
+            if (!allowed(v)) { setTypedError(limitError(v)); return; }
             commit(v);
           }}
           onKeyDown={(e) => {
@@ -136,7 +144,7 @@ export default function DatePicker({ id, value = '', onChange, min = '', max = '
           <Calendar size={16} aria-hidden="true" />
         </button>
       </div>
-      {typedError ? <p id={`${inputId}-typed`} className="ui-field-error">{typedError}</p> : null}
+      {dateError ? <p id={`${inputId}-typed`} className="ui-field-error">{dateError}</p> : null}
       {open ? (
         <div role="dialog" aria-modal="false" aria-label="Choose a date" className="ui-datepicker-pop">
           <div className="flex items-center justify-between gap-2 mb-2">

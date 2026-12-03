@@ -25,7 +25,7 @@ export { todayIst };
  *  - where each request stands and who acts next.
  * The same rules as HR's screens; nothing here decides a day on its own.
  */
-export type Who = { id: string; accountId: string; orgId: string; name: string; code: string | null; areaId: string | null; branchId: string | null };
+export type Who = { id: string; accountId: string; orgId: string; name: string; code: string | null; areaId: string | null; branchId: string | null; dateOfJoining?: string | null; dateOfLeaving?: string | null };
 
 const monthDays = (month: string) => {
   const [y, m] = month.split('-').map(Number);
@@ -48,6 +48,10 @@ export type AttentionItem = {
 
 /** Past working days with something missing or waiting, newest first. */
 export async function attentionFor(e: Who, from: string, to: string): Promise<AttentionItem[]> {
+  const startDay = e.dateOfJoining?.slice(0, 10);
+  const endDay = e.dateOfLeaving?.slice(0, 10);
+  from = startDay && startDay > from ? startDay : from;
+  to = endDay && endDay < to ? endDay : to;
   if (from > to) return [];
   const [schedule, holidays, records, corrections, field, leave, settings] = await Promise.all([
     loadSchedule(e.orgId, [e.id], { from, to }),
@@ -100,24 +104,31 @@ export const cutoffOf = (month: string, day: number) => {
 export async function monthReview(e: Who, month: string) {
   const t = todayIst();
   const days = monthDays(month);
-  const upTo = days.filter((d) => d <= t);
+  const first = days[0];
+  const last = days[days.length - 1];
+  const joined = e.dateOfJoining?.slice(0, 10);
+  const left = e.dateOfLeaving?.slice(0, 10);
+  const from = joined && joined > first ? joined : first;
+  const to = left && left < last ? left : last;
+  const employed = days.filter((d) => d >= from && d <= to);
+  const outsideEmployment = employed.length === 0;
   const [schedule, holidays, records, settings, confirmation, overtime] = await Promise.all([
     loadSchedule(e.orgId, [e.id], { from: days[0], to: days[days.length - 1] }),
     loadHolidays(e.orgId, days[0], days[days.length - 1]),
-    peoplePrisma.attendanceRecord.findMany({ where: { orgId: e.orgId, employeeId: e.id, date: { gte: days[0], lte: days[days.length - 1] } } }),
+    peoplePrisma.attendanceRecord.findMany({ where: { orgId: e.orgId, employeeId: e.id, date: { gte: from, lte: to } } }),
     peoplePrisma.attendanceSettings.findUnique({ where: { orgId: e.orgId } }),
     peoplePrisma.attendanceMonthConfirmation.findUnique({ where: { orgId_employeeId_month: { orgId: e.orgId, employeeId: e.id, month } } }),
-    peoplePrisma.overtimeRequest.count({ where: { orgId: e.orgId, employeeId: e.id, status: 'PENDING', date: { gte: days[0], lte: days[days.length - 1] } } }),
+    peoplePrisma.overtimeRequest.count({ where: { orgId: e.orgId, employeeId: e.id, status: 'PENDING', date: { gte: from, lte: to } } }),
   ]);
   const mine = holidays.forArea(e.areaId, e.branchId);
   /* The late-mark penalty under the company's rules, as payroll will take it (markRules.ts). */
   const { penaltiesOver } = await import('./markRules.js');
-  const penalty = (await penaltiesOver(e.accountId, e.orgId, days, { employeeIds: [e.id] })).get(e.id);
+  const penalty = outsideEmployment ? undefined : (await penaltiesOver(e.accountId, e.orgId, days, { employeeIds: [e.id] })).get(e.id);
   /* Before the company's attendance start date a day with no record is not counted, as on the register (audit #5, days.ts periodContext). */
   const start = settings?.attendanceStartDate || null;
   const recorded = new Set(records.map((r) => r.date));
-  const counted = start ? days.filter((d) => d >= start || recorded.has(d)) : days;
-  const untrackedDays = days.length - counted.length;
+  const counted = start ? employed.filter((d) => d >= start || recorded.has(d)) : employed;
+  const untrackedDays = employed.length - counted.length;
   const summary = monthSummary({
     days: counted,
     records: new Map(records.map((r) => [r.date, { status: r.status as any, lateMinutes: r.lateMinutes, overtimeMinutes: r.overtimeMinutes, overtimeApproved: r.overtimeApproved, checkIn: r.checkIn, checkOut: r.checkOut }])),
@@ -126,11 +137,13 @@ export async function monthReview(e: Who, month: string) {
     today: t,
     penaltyDays: penalty?.lossOfPayDays ?? 0,
   });
-  const unresolved = upTo.length ? await attentionFor(e, days[0], upTo[upTo.length - 1] < t ? upTo[upTo.length - 1] : plusDays(t, -1)) : [];
-  const cutoff = cutoffOf(month, settings?.confirmCutoffDay ?? 3);
-  const ended = days[days.length - 1] < t || days[days.length - 1] === t;
+  const yesterday = plusDays(t, -1);
+  const unresolved = await attentionFor(e, from, to < yesterday ? to : yesterday);
+  const cutoff = outsideEmployment ? null : cutoffOf(month, settings?.confirmCutoffDay ?? 3);
+  const ended = last <= t;
   return {
     month,
+    outsideEmployment,
     summary: {
       present: summary.present,
       halfDays: summary.halfDays,
@@ -150,9 +163,9 @@ export async function monthReview(e: Who, month: string) {
     unresolved,
     pendingOvertime: overtime,
     cutoff,
-    canConfirm: ended && t <= cutoff,
-    why: !ended ? 'You can confirm the month once it has ended.' : t > cutoff ? `The cutoff (${cutoff}) has passed. Ask HR to change anything still wrong.` : null,
-    confirmation: confirmation
+    canConfirm: cutoff !== null && ended && t <= cutoff,
+    why: !cutoff ? 'You were not employed during this month.' : !ended ? 'You can confirm the month once it has ended.' : t > cutoff ? `The cutoff (${cutoff}) has passed. Ask HR to change anything still wrong.` : null,
+    confirmation: !outsideEmployment && confirmation
       ? {
           status: confirmation.status,
           note: confirmation.note,
@@ -198,14 +211,19 @@ export async function confirmMonth(e: Who, month: string, dispute: string | null
  */
 export async function confirmationsFor(orgId: string, month: string, employeeIds?: string[]) {
   const mine = employeeIds ? { id: { in: employeeIds } } : {};
+  const days = monthDays(month);
+  const employmentOverlap = [
+    { OR: [{ dateOfJoining: null }, { dateOfJoining: { lte: days[days.length - 1] } }] },
+    { OR: [{ dateOfLeaving: null }, { dateOfLeaving: { gte: days[0] } }] },
+  ];
   const [rows, people] = await Promise.all([
     peoplePrisma.attendanceMonthConfirmation.findMany({ where: { orgId, month, ...(employeeIds ? { employeeId: { in: employeeIds } } : {}) } }),
-    peoplePrisma.employee.findMany({ where: { orgId, status: { not: 'LEFT' }, portalEnabled: true, ...mine }, select: { id: true, name: true, code: true } }),
+    peoplePrisma.employee.findMany({ where: { orgId, status: { not: 'LEFT' }, portalEnabled: true, AND: employmentOverlap, ...mine }, select: { id: true, name: true, code: true } }),
   ]);
   const by = new Map(rows.map((r) => [r.employeeId, r]));
   const names = new Map(people.map((p) => [p.id, p]));
   const missing = rows.filter((r) => !names.has(r.employeeId)).map((r) => r.employeeId);
-  /* Someone who disputed and has since left, or lost the app: still named. */
+  /* Preserve existing confirmations and disputes, including after a person leaves. */
   for (const p of missing.length ? await peoplePrisma.employee.findMany({ where: { orgId, id: { in: missing } }, select: { id: true, name: true, code: true } }) : []) names.set(p.id, p);
   const disputed = rows
     .filter((r) => r.status === 'DISPUTED')
