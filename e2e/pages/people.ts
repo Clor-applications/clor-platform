@@ -175,7 +175,9 @@ export class PeopleWeb {
 
   /** My leave, My attendance, My requests: under My profile, not the admin menu. */
   async openMine(label: 'My leave' | 'My attendance' | 'My requests') {
-    await (await this.openYourMenu()).getByRole('menuitem', { name: 'My profile' }).click();
+    const menu = await this.openYourMenu();
+    await menu.getByRole('menuitem', { name: 'My profile' }).click();
+    await expect(menu).toBeHidden();
     await this.main.getByRole('navigation', { name: 'Your pages' }).getByRole('button', { name: label, exact: true }).click();
     await expect(this.title).toHaveText(titleLike(label));
     await this.settle();
