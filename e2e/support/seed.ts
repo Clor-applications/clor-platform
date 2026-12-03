@@ -9,6 +9,7 @@
  *   Suresh  owner          web     (account owner; also on the employee list)
  *   Kavya   HR             web     role "HR Manager" (People admin)
  *   Rahul   manager of 4   web     role "Team Manager" (own team only)
+ *   Neha    manager of 2   web     same role, separate team
  *   Priya   in Rahul's team         employee app
  *   Arjun   in Neha's team          employee app
  *   Meena   in Neha's team          employee app (H4 puts her on notice)
@@ -36,7 +37,7 @@ const ASHA: Spec[] = [
   { key: 'imran', first: 'Imran', last: 'Khan', dept: 'Production', designation: 'Weaver', manager: 'rahul', app: true },
   { key: 'lakshmi', first: 'Lakshmi', last: 'Patil', dept: 'Production', designation: 'Dyer', manager: 'rahul', app: true },
   { key: 'deepak', first: 'Deepak', last: 'Verma', dept: 'Production', designation: 'Dyer', manager: 'rahul', app: true },
-  { key: 'neha', first: 'Neha', last: 'Joshi', dept: 'Sales', designation: 'Sales lead', manager: 'suresh' },
+  { key: 'neha', first: 'Neha', last: 'Joshi', dept: 'Sales', designation: 'Sales lead', manager: 'suresh', web: true },
   { key: 'arjun', first: 'Arjun', last: 'Das', dept: 'Sales', designation: 'Sales executive', manager: 'neha', app: true },
   { key: 'meena', first: 'Meena', last: 'Iyer', dept: 'Sales', designation: 'Sales executive', manager: 'neha', app: true },
   { key: 'farah', first: 'Farah', last: 'Reddy', dept: 'Accounts', designation: 'Accountant', manager: 'suresh' },
@@ -116,13 +117,14 @@ export async function seed(device: Device): Promise<World> {
     owner: { email: mail('suresh'), name: 'Suresh Rao' },
     hr: { email: mail('kavya'), name: 'Kavya Nair' },
     manager: { email: mail('rahul'), name: 'Rahul Menon' },
+    otherManager: { email: mail('neha'), name: 'Neha Joshi' },
     otherOwner: { email: mail('zubin'), name: 'Zubin Outsidewala' },
   };
 
   /* The owner, two companies in one account. */
   const { token } = await auth.signup(users.owner.email, password, users.owner.name);
   const asha = await company(token, `Asha Textiles ${run}`, 'Karnataka');
-  const people = await staff(run, asha.s, ASHA, 'AT', { suresh: users.owner.email, kavya: users.hr.email, rahul: users.manager.email });
+  const people = await staff(run, asha.s, ASHA, 'AT', { suresh: users.owner.email, kavya: users.hr.email, rahul: users.manager.email, neha: users.otherManager.email });
 
   /* Leave policy: Casual (half days allowed) and Earned, a holiday three weeks out. */
   const api = as(asha.s);
@@ -138,6 +140,7 @@ export async function seed(device: Device): Promise<World> {
   /* Web users with their roles (A3 is checked in the browser by the A-scenarios). */
   await webUser(asha.s, users.hr.email, users.hr.name, 'HR Manager');
   await webUser(asha.s, users.manager.email, users.manager.name, 'Team Manager');
+  await webUser(asha.s, users.otherManager.email, users.otherManager.name, 'Team Manager');
 
   /* The employee app for the people who use it: a code each, activated with the run's password. */
   const appKeys = ASHA.filter((p) => p.app).map((p) => p.key);

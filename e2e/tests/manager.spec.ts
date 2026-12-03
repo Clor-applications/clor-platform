@@ -5,7 +5,7 @@
  */
 import { appLeave, decideLeave } from '../support/seed';
 import { appDay, dmy, iso, todayIST, webSpan, weekday, workdayFromNow } from '../support/dates';
-import { expectBalance, readBalance } from '../support/leave';
+import { expectBalance, inThisYear, readBalance } from '../support/leave';
 import { allowNoise, expect, test } from '../support/fixtures';
 import { choose } from '../support/ui';
 
@@ -13,12 +13,24 @@ const todayMonth = () => iso(todayIST()).slice(0, 7);
 
 
 test.describe('Rahul manages his team', () => {
-  test('M1: approve a team member’s leave from Approvals', { tag: ['@M1', '@smoke'] }, async ({ asManager: rahul, app, w }, testInfo) => {
+  test('M1: approve a team member’s leave from Approvals', { tag: ['@M1', '@smoke'] }, async ({ asManager: rahul, app, web }, testInfo) => {
     const day = workdayFromNow(2 + testInfo.retry);
-    await appLeave(w, 'imran', day, day, 'Doctor’s appointment');
     const imran = await app('imran');
     await imran.goto('Leave');
-    const before = await readBalance(imran.balance('Casual leave'));
+    const balance = imran.balance('Casual leave');
+    const before = await readBalance(balance);
+    const charged = inThisYear(day) ? 1 : 0;
+    await imran.fillLeave({ type: 'Casual leave', from: day, to: day, reason: 'Family appointment' });
+    await imran.send();
+    await expect(imran.request(appDay(day))).toContainText('Waiting');
+    await expectBalance(balance, { left: before.left - charged, waiting: before.waiting + charged });
+
+    const neha = await web('otherManager');
+    await neha.goto();
+    await neha.open('Inbox');
+    await neha.main.getByLabel('Search approvals').fill('Imran Khan');
+    await expect(neha.main.getByText('Nothing matches', { exact: true })).toBeVisible();
+    await expect(neha.row(webSpan(day), 'Imran Khan')).toHaveCount(0);
 
     await rahul.goto();
     await rahul.open('Inbox');
@@ -34,7 +46,7 @@ test.describe('Rahul manages his team', () => {
     /* Imran sees it approved and his balance moved from waiting to taken. */
     await imran.goto('Leave');
     await expect(imran.request(appDay(day))).toContainText('Approved');
-    await expectBalance(imran.balance('Casual leave'), { left: before.left, waiting: before.waiting - 1 });
+    await expectBalance(balance, { left: before.left - charged, waiting: before.waiting });
 
     /* Who's away shows him. */
     await rahul.open("Who's away");
