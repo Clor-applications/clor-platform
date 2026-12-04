@@ -15864,6 +15864,49 @@ const AuthedApp = () => {
     return `${token ? 'auth' : 'anon'}:${org}:${branch}:${warehouse}`;
   });
 
+  const [restoringCompany, setRestoringCompany] = useState(() => sessionKey.startsWith('auth:'));
+
+  useEffect(() => {
+    if (!restoringCompany) return;
+    let cancelled = false;
+    const restoreCompany = async () => {
+      try {
+        const context = await getMyAuthContext();
+        if (cancelled || !localStorage.getItem('token')) return;
+        const activeOrg = String(context.activeOrgId || '');
+        const firstAvailable = (context.orgs || []).find((membership) =>
+          membership.orgId && !membership.org?.archivedAt && !membership.supportGrant
+        );
+        const org = activeOrg || String(firstAvailable?.orgId || '');
+        const existingOrg = String(localStorage.getItem('activeOrgId') || '');
+        const allowed = Array.isArray(context.allowedBranchIds) ? context.allowedBranchIds.map(String) : [];
+        const existingBranch = String(localStorage.getItem('activeBranchId') || '');
+        const branch = org && org === activeOrg
+          ? (allowed.includes(existingBranch) ? existingBranch : allowed[0] || '')
+          : '';
+        if (org !== existingOrg || branch !== existingBranch) {
+          localStorage.removeItem('activeWarehouseId');
+        }
+        if (org) localStorage.setItem('activeOrgId', org);
+        else localStorage.removeItem('activeOrgId');
+        if (branch) {
+          localStorage.setItem('activeBranchId', branch);
+          localStorage.setItem('branchId', branch);
+        } else {
+          localStorage.removeItem('activeBranchId');
+          localStorage.removeItem('branchId');
+        }
+        setSessionKey(`auth:${org}:${branch}:${localStorage.getItem('activeWarehouseId') || ''}`);
+      } catch {
+        // Normal sign-in and authorization handling display API failures.
+      } finally {
+        if (!cancelled) setRestoringCompany(false);
+      }
+    };
+    restoreCompany();
+    return () => { cancelled = true; };
+  }, [restoringCompany]);
+
   useEffect(() => {
     // Login and org switching both happen through localStorage in this app, so
     // poll cheaply rather than threading a callback through every call site.
@@ -15882,6 +15925,8 @@ const AuthedApp = () => {
   const hasSession = sessionKey.startsWith('auth:') && Boolean(orgId);
   const canLoadFeatures = hasSession && Boolean(branchId);
   const identityKey = `${authState}:${orgId}`;
+
+  if (restoringCompany) return <p className="ui-muted p-4" role="status">Loading Books…</p>;
 
   return (
     <PermissionProvider key={identityKey} reloadKey={sessionKey} enabled={Boolean(hasSession)}>
