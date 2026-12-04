@@ -144,11 +144,7 @@ export async function createCompany(input: { accountId: string; userId: string; 
   }
   await assignOrgCode(accountId, org.id, name);
   await assignUserCode(userId, org.id);
-  /*
-   * Owners and admins of a new company set up an authenticator before they
-   * reach its data (SX-09 gate, packages/shell/TwoFactorGate.jsx). The sample
-   * company has no person who signs in with a password, so it is left off.
-   */
+  // Apply company-wide enforcement only when provisioning explicitly opts in.
   if (input.adminTwoFactor ?? newCompanyAdminTwoFactor()) {
     await platformPrisma.authPolicy.create({ data: { accountId, orgId: org.id, requireAdminTwoFactor: true, updatedByUserId: userId } });
   }
