@@ -102,7 +102,7 @@ export const frontDoorForward = ({ protocol = 'https:', host, pathname = '/', se
 export function booksLinkFromFrontDoor({ protocol, hostname, pathname, search, hash }) {
   if (hostname !== 'app.clor.in' || !orgCodeFromPath(pathname)) return null;
   const query = new URLSearchParams(search);
-  if (query.get('app') !== 'accounting' || query.has('share') || query.has('token') || withoutOrgPath(pathname) !== '/') return null;
+  if (query.get('app') !== 'accounting' || query.has('signup') || query.has('share') || query.has('token') || withoutOrgPath(pathname) !== '/') return null;
   return frontDoorForward({ protocol, host: 'books.clor.in', pathname, search, hash });
 }
 

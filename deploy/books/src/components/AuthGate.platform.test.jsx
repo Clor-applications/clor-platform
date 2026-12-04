@@ -3,13 +3,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 import AuthGate from './AuthGate';
 
 vi.mock('../features/marketing/LandingPage', () => ({
-  default: ({ onSignIn }) => <button onClick={onSignIn}>Open sign-in</button>,
+  default: ({ onSignIn, signupUrl }) => <><button onClick={onSignIn}>Open sign-in</button><a href={signupUrl}>Sign up</a></>,
 }));
 vi.mock('../api/http', () => ({ API_BASE: 'https://api.clor.in/api' }));
 
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
+  window.history.replaceState({}, '', '/');
 });
 
 it('signs in through the platform challenge and keeps the refresh cookie', async () => {
@@ -34,4 +35,37 @@ it('signs in through the platform challenge and keeps the refresh cookie', async
     credentials: 'include', body: JSON.stringify({ challenge: 'test-challenge', code: '123456' }),
   }));
   expect(localStorage.getItem('activeOrgId')).toBe('books-test');
+});
+
+
+it('links signup from the Books landing and opens the login form directly at /signin', () => {
+  const landing = render(<AuthGate />);
+  expect(screen.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', 'https://app.clor.in/start?app=books');
+  landing.unmount();
+  window.history.replaceState({}, '', '/signin');
+  render(<AuthGate />);
+  expect(screen.getByPlaceholderText('Enter your password')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', 'https://app.clor.in/start?app=books');
+});
+
+it('opens the verified Books signup at the direct /signup address', () => {
+  const original = window.location;
+  const replace = vi.fn();
+  Object.defineProperty(window, 'location', { configurable: true, value: { ...original, pathname: '/signup', replace } });
+  try {
+    render(<AuthGate />);
+    expect(replace).toHaveBeenCalledWith('https://app.clor.in/start?app=books');
+  } finally {
+    Object.defineProperty(window, 'location', { configurable: true, value: original });
+  }
+});
+
+
+it('opens sign-in for a signed-out private dashboard link and keeps its destination', () => {
+  window.history.replaceState({}, '', '/#/dashboard');
+  render(<AuthGate />);
+  expect(screen.getByPlaceholderText('Enter your password')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Request a Books demo' })).toHaveAttribute('href', 'https://clor.in/demo?app=books');
+  expect(screen.getByRole('link', { name: 'About Books' })).toHaveAttribute('href', 'https://clor.in/products/books');
+  expect(window.location.hash).toBe('#/dashboard');
 });

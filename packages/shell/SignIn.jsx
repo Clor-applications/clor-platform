@@ -147,7 +147,7 @@ export default function SignIn({ onHome, onSignUp, onForgot, brand, door, subtit
         onSignUp ? <span className="ui-muted">
           No account yet?{' '}
           <button type="button" className="ui-link font-medium" onClick={onSignUp}>
-            Start a company
+            Sign up
           </button>
         </span> : null
       }

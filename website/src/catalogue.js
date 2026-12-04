@@ -33,7 +33,7 @@ export function applyCatalogue(products, apps) {
     .filter((p) => by.has(p.slug))
     .map((p) => {
       const a = by.get(p.slug);
-      return { ...p, status: a.status === 'AVAILABLE' ? 'available' : 'soon', line: a.blurb || p.line };
+      return { ...p, status: a.status === 'AVAILABLE' ? p.status : 'soon', line: a.blurb || p.line };
     });
 }
 

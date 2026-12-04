@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { firstVisit } from '../firstVisit.js';
 import { Link, useLeaveGuard, useSearch } from '../router.jsx';
-import { AVAILABLE, SITE, productBySlug } from '../site.js';
+import { SITE } from '../site.js';
+import { useProducts } from '../catalogue.js';
 import { PageHead } from './Pages.jsx';
 
 /*
@@ -62,9 +63,9 @@ export default function Demo() {
   const thanksRef = useRef(null);
   const search = useSearch();
   const params = new URLSearchParams(search);
-  const product = productBySlug(params.get('app') || '');
-  const cameFor = product?.status === 'available' ? product.slug : '';
-  const apps = chosenApps ?? new Set(cameFor ? [cameFor] : []);
+  const available = useProducts().filter((p) => p.status === 'available');
+  const cameFor = available.find((p) => p.slug === params.get('app'))?.slug;
+  const apps = new Set(available.filter((p) => chosenApps ? chosenApps.has(p.slug) : p.slug === cameFor).map((p) => p.slug));
   const firm = params.get('audience') === 'firm';
   const [method, setMethod] = useState('email');
   const [edited, setEdited] = useState(false);
@@ -134,7 +135,7 @@ export default function Demo() {
       const r = await fetch(`${SITE.apiUrl}/public/demo-requests`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: form.name, company: form.company, [method]: form[method], website: form.website, message: form.message, audience: firm ? 'firm' : undefined, apps: AVAILABLE.filter((p) => apps.has(p.slug)).map((p) => p.slug).sort((x, y) => (y === cameFor) - (x === cameFor)), source: firstVisit() }),
+        body: JSON.stringify({ name: form.name, company: form.company, [method]: form[method], website: form.website, message: form.message, audience: firm ? 'firm' : undefined, apps: [...apps].sort((x, y) => (y === cameFor) - (x === cameFor)), source: firstVisit() }),
       });
       const body = await r.json().catch(() => ({}));
       if (r.ok) {
@@ -222,7 +223,7 @@ export default function Demo() {
             <fieldset className="field field-set" aria-invalid={errors.apps ? true : undefined} aria-describedby={errors.apps ? 'demo-apps-error' : undefined}>
               <legend>Products you want to see</legend>
               <div className="field-checks">
-                {AVAILABLE.map((p) => (
+                {available.map((p) => (
                   <label key={p.slug} className="check">
                     <input type="checkbox" name="apps" value={p.slug} checked={apps.has(p.slug)} onChange={() => toggle(p.slug)} />
                     <span>{p.name}</span>
@@ -269,7 +270,7 @@ export default function Demo() {
             <ol className="demo-steps body">
               <li>We agree on a time by your preferred contact method.</li>
               <li>We show you CLOR doing work like yours, on a video call.</li>
-              <li>If it suits you, we set up your account with the products you chose, on a free trial, and email you a link to set your password.</li>
+              <li>If you decide to go ahead, we set up your chosen products and email you a link to set your password. New accounts include a 30-day free trial by default.</li>
             </ol>
             <h2 className="h-3">Rather write?</h2>
             <p className="body">

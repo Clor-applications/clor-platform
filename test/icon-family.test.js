@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ProductIconProvider } from '../packages/ui/src/components/ui/product-icons/ProductIcons';
-import { House } from '../packages/ui/src/components/ui/navEmoji';
+import { House, FolderOpen } from '../packages/ui/src/components/ui/navEmoji';
 import { Search } from '../packages/ui/src/components/ui/lineIcons';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,15 +25,12 @@ describe('product icon families', () => {
   it.each(['admin', 'ops', 'people', 'attendance', 'payroll', 'accounting'])('renders the intended icons in %s', (appId) => {
     const html = renderToStaticMarkup(createElement(ProductIconProvider, { appId },
       createElement(House, { size: 24 }), createElement(Search, { size: 20 })));
-    if (appId === 'accounting') {
-      expect(html).toContain('data-emoji="house"');
-      expect(html).toContain('lucide-search');
-    } else {
-      expect(html).toContain('data-icon-family="fluent"');
-      expect(html).toContain('#home');
-      expect(html).toContain('data-icon-family="hero"');
-      expect(html).toContain('#magnifying-glass');
-    }
+    expect(html).toContain('data-icon-family="books"');
+    expect(html).toContain('data-glyph="dashboard"');
+    expect(html).toContain('data-icon-family="hero"');
+    expect(html).toContain('#magnifying-glass');
+    const folder = renderToStaticMarkup(createElement(ProductIconProvider, { appId }, createElement(FolderOpen)));
+    expect(folder).toContain('data-glyph="projects"');
   });
 
   it('no app or package imports a retired icon set', () => {

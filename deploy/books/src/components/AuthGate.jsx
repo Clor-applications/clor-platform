@@ -11,6 +11,11 @@ import { API_BASE } from '../api/http';
 import { useTilt } from './ui/useTilt';
 import { GST_STATE_BY_CODE, getGstStateFromGstin } from '../utils/gst';
 
+const booksSignupUrl = new URL('/start?app=books', import.meta.env.VITE_PLATFORM_APP_URL || 'https://app.clor.in').href;
+
+const booksProductUrl = 'https://clor.in/products/books';
+const booksDemoUrl = 'https://clor.in/demo?app=books';
+
 const GST_STATES = [...new Set(Object.values(GST_STATE_BY_CODE))].sort((a, b) => a.localeCompare(b));
 
 const CheckIcon = (props) => (
@@ -23,7 +28,9 @@ const AuthGate = ({ onAuth }) => {
   const [mode, setMode] = useState('login'); // login | signup | forgot | reset
   // The public page is what a first-time visitor should meet, not a password
   // box. Anyone arriving with a reset link skips straight past it (see below).
-  const [showLanding, setShowLanding] = useState(true);
+  const path = window.location.pathname.replace(/\/+$/, '');
+  const signupEntry = ['/signup', '/start', '/get-started'].includes(path) && !new URLSearchParams(window.location.search).has('token');
+  const [showLanding, setShowLanding] = useState(() => path !== '/signin' && !signupEntry && !/^#\/[^/]/.test(window.location.hash) && !booksCompanyCode(path));
   const [signupStep, setSignupStep] = useState(1);
   
   // Form fields
@@ -49,6 +56,10 @@ const AuthGate = ({ onAuth }) => {
 
   // Backend base URL.
   // In dev, Vite proxies `/api` to the backend (see vite.config.js).
+
+  useEffect(() => {
+    if (signupEntry) window.location.replace(booksSignupUrl);
+  }, [signupEntry]);
 
   // Check for reset token in URL
   useEffect(() => {
@@ -467,6 +478,8 @@ const AuthGate = ({ onAuth }) => {
     return '';
   };
 
+  if (signupEntry) return <p role="status">Opening Books signup…</p>;
+
   if (showLanding) {
     return (
       <div className="fixed inset-0 z-50 overflow-y-auto">
@@ -475,10 +488,9 @@ const AuthGate = ({ onAuth }) => {
             setMode('login');
             setShowLanding(false);
           }}
-          onGetStarted={() => {
-            setMode('signup');
-            setShowLanding(false);
-          }}
+          signupUrl={booksSignupUrl}
+          productUrl={booksProductUrl}
+          demoUrl={booksDemoUrl}
         />
       </div>
     );
@@ -874,13 +886,16 @@ const AuthGate = ({ onAuth }) => {
                       </button>
                       <div className="text-center text-sm ui-muted">
                         Don't have an account?{' '}
-                        <button
-                          type="button"
-                          onClick={() => switchMode('signup')}
+                        <a
+                          href={booksSignupUrl}
                           className="ui-fg font-semibold ui-hover-fg transition-colors"
                         >
-                          Sign up here
-                        </button>
+                          Sign up
+                        </a>
+                      </div>
+                      <div className="flex justify-center gap-4 text-sm">
+                        <a className="ui-link" href={booksDemoUrl}>Request a Books demo</a>
+                        <a className="ui-link" href={booksProductUrl}>About Books</a>
                       </div>
                     </>
                   )}

@@ -12,6 +12,7 @@ import {
 import { Link } from "../router.jsx";
 import { useProducts } from "../catalogue.js";
 import WorkstationView from "../components/WorkstationView.jsx";
+import { AccountActions } from "../components/Blocks.jsx";
 import OverviewStudio from "../components/OverviewStudio.jsx";
 import { Mark } from "../components/Brand.jsx";
 import WorkStories from "../components/WorkStories.jsx";
@@ -206,26 +207,14 @@ export default function Landing() {
           <div className="overview-intro motion-scene">
             <p className="eyebrow">Business software for India</p>
             <h1 id="product-home-heading">
-              Run the business.
-              <span>Keep it connected.</span>
+              From first invoice
+              <span>to payday.</span>
             </h1>
             <p className="overview-summary">
-              Start with GST accounting in CLOR Books. Bring employee records,
-              attendance and payroll into the same workspace as your team grows.
+              Issue GST invoices in Books or run your team with People, Attendance
+              and Payroll. Choose the product you need today and add others as you grow.
             </p>
-            <div className="actions">
-              <a className="cta cta-orange" href="#platform-overview">
-                Explore CLOR <ArrowRight size={17} aria-hidden="true" />
-              </a>
-              <button
-                type="button"
-                className="cta cta-outline"
-                onClick={openFilm}
-                ref={watch}
-              >
-                <Play size={15} aria-hidden="true" /> Watch Books in action
-              </button>
-            </div>
+            <AccountActions />
           </div>
           <OverviewStudio steps={transactionSteps} money={money} />
         </div>
@@ -288,6 +277,14 @@ export default function Landing() {
                 See a GST invoice, the receipt applied to it, and the balance
                 that remains on the customer’s account.
               </p>
+              <button
+                type="button"
+                className="cta cta-outline books-film-trigger"
+                onClick={openFilm}
+                ref={watch}
+              >
+                <Play size={15} aria-hidden="true" /> Watch Books in action
+              </button>
               <dl
                 className="overview-invoice-totals"
                 aria-label="Sample invoice INV-0412"
@@ -430,14 +427,7 @@ export default function Landing() {
               We’ll walk through the workflows you need.
             </p>
           </div>
-          <div className="actions">
-            <Link className="cta cta-orange" href="/demo">
-              Request a demo
-            </Link>
-            <Link className="closing-contact" href="/contact">
-              Contact sales
-            </Link>
-          </div>
+          <AccountActions showTrial={false} />
         </div>
       </section>
 

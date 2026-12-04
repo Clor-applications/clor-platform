@@ -260,10 +260,9 @@ export class PeopleWeb {
     return this.page.getByRole('menu', { name: 'Your menu' });
   }
 
-  /** The company is chosen in your name menu, on a desktop and on a phone. */
+  /** The company field stays next to notifications on desktop and phone. */
   async switchCompany(name: string) {
-    const menu = await this.openYourMenu();
-    await menu.getByRole('group', { name: 'Company' }).getByRole('menuitemradio', { name, exact: true }).click();
+    await this.page.locator('.ui-topbar').getByRole('combobox', { name: 'Company', exact: true }).selectOption({ label: name });
   }
 
   /** The company in use, as your name menu shows it. */

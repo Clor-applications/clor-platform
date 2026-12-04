@@ -3141,3 +3141,23 @@
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   }
 }
+
+/* Use a native company picker on both desktop and phones. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='accounting'], [data-app='people'], [data-app='payroll'], [data-app='attendance']) .ui-topbar .ui-company-pick { flex: none; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='accounting'], [data-app='people'], [data-app='payroll'], [data-app='attendance']) .ui-topbar .ui-company-pick-icon { z-index: 1; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='accounting'], [data-app='people'], [data-app='payroll'], [data-app='attendance']) .ui-topbar .ui-company-pick .ui-select {
+  width: clamp(6.25rem, 12vw, 15rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 429px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='accounting'], [data-app='people'], [data-app='payroll'], [data-app='attendance']) .ui-topbar .ui-company-pick .ui-select {
+    width: 2.25rem;
+    height: 2.25rem;
+    padding: 0;
+    color: transparent !important;
+    background-image: none;
+    appearance: none;
+  }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='accounting'], [data-app='people'], [data-app='payroll'], [data-app='attendance']) .ui-topbar .ui-company-pick option { color: CanvasText; background: Canvas; }
+}

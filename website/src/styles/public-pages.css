@@ -75,3 +75,70 @@
 #main[data-route="/demo"] .contact .form { gap: 14px; padding: clamp(16px, 1.8vw, 24px); }
 .demo-details summary { cursor: pointer; width: fit-content; }
 .demo-details[open] summary { margin-bottom: 8px; }
+
+/* The same three choices on each product. The action colours follow the hero's light or dark ground. */
+.account-actions {
+  --account-ink: #111;
+  --account-on-ink: #fff;
+  --account-muted: #55534e;
+  --account-border: #8f8e88;
+}
+#main :is(.overview-hero, .p-hero, .closing) .account-actions {
+  --account-ink: #fff;
+  --account-on-ink: #111;
+  --account-muted: #e2e4e7;
+  --account-border: #a6afb8;
+}
+.account-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+#main .account-links a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 17px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--account-ink);
+  text-decoration: none;
+}
+#main .account-links .account-signup {
+  color: var(--account-on-ink);
+  background: var(--account-ink);
+}
+#main .account-links .account-demo { border-color: var(--account-border); }
+#main .account-links .account-signin {
+  padding-inline: 6px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#main .account-links a:hover { text-decoration: underline; text-underline-offset: 4px; }
+#main .account-links a:focus-visible { outline: 2px solid var(--account-ink); outline-offset: 3px; }
+#main .account-actions p.account-terms {
+  margin: 10px 0 0;
+  color: var(--account-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+#main :is(.overview-intro, .p-hero, .books-product-copy) .account-actions { margin-top: 24px; }
+#main .books-film-trigger { margin-top: 16px; }
+@media (max-width: 540px) {
+  #main .account-links { gap: 4px 8px; }
+  #main .account-links a { padding-inline: 12px; }
+  #main .account-links .account-signin { padding-inline: 6px; }
+}
+
+.ft-account-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 16px;
+}
+.ft-account-links a { display: inline-flex; align-items: center; min-height: 48px; }

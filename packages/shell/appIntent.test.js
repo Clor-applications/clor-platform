@@ -18,6 +18,11 @@ describe('the app a visitor came for', () => {
     expect(appIntent()).toBe('people');
   });
 
+  it('does not remember a completed signup as a future front-door preference', () => {
+    expect(captureAppIntent('?app=people&signup=complete', '/')).toBeNull();
+    expect(appIntent()).toBeNull();
+  });
+
   it('is forgotten once the company is made', () => {
     captureAppIntent('?app=people');
     clearAppIntent();
@@ -33,11 +38,11 @@ describe('the app a new company opens in (B2)', () => {
     expect(landingAfterSetup(['payroll'])).toBe('payroll');
   });
 
-  it('is the app they came for when they picked it, else Accounting among several', () => {
+  it('opens Admin Centre for multiple independent choices regardless of entry product', () => {
     captureAppIntent('?app=payroll');
-    expect(landingAfterSetup(['accounting', 'payroll'])).toBe('payroll');
-    expect(landingAfterSetup(['accounting', 'people'])).toBe('accounting');
-    expect(landingAfterSetup(['people', 'payroll'], null)).toBe('people');
+    expect(landingAfterSetup(['accounting', 'payroll'])).toBe('admin');
+    expect(landingAfterSetup(['accounting', 'people'])).toBe('admin');
+    expect(landingAfterSetup(['people', 'payroll'])).toBe('admin');
   });
 
   it('is People for Attendance when People was picked too, since People includes it', () => {

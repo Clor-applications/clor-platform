@@ -143,7 +143,7 @@ describe('the link and the setup step', () => {
     const { email, token } = await started();
     const r = await setup(token, { apps: ['books', 'payroll'], state: 'Kerala' }).expect(201);
     expect(r.body.apps.sort()).toEqual(['accounting', 'payroll']);
-    expect(r.body.app).toBe('accounting');
+    expect(r.body.app).toBe('admin');
     expect(r.body.trialDays).toBe(DEFAULT_TRIAL_DAYS);
     expect(r.headers['set-cookie']?.join(';')).toMatch(/HttpOnly/i);
 
@@ -163,7 +163,7 @@ describe('the link and the setup step', () => {
     expect(new Date(r.body.trialEndsAt).getTime()).toBe(sub.trialEndsAt!.getTime());
 
     const org = await platformPrisma.org.findUniqueOrThrow({ where: { id: r.body.activeOrgId } });
-    expect(JSON.parse(org.profileJson!)).toMatchObject({ requestedApp: 'accounting', state: 'Kerala', source: 'self-serve', trialDays: DEFAULT_TRIAL_DAYS });
+    expect(JSON.parse(org.profileJson!)).toMatchObject({ requestedApp: 'admin', state: 'Kerala', source: 'self-serve', trialDays: DEFAULT_TRIAL_DAYS });
     const branch = await platformPrisma.branch.findFirstOrThrow({ where: { orgId: org.id } });
     expect(branch.state).toBe('Kerala');
     const switches = await platformPrisma.featureSetting.findMany({ where: { orgId: org.id, key: { in: ['payroll', 'attendance', 'people'] } } });
@@ -174,7 +174,7 @@ describe('the link and the setup step', () => {
     expect(user.emailVerifiedAt).not.toBeNull();
     const welcome = await platformPrisma.emailOutbox.findMany({ where: { templateKey: 'account.welcome', toEmail: email } });
     expect(welcome).toHaveLength(1);
-    expect(welcome[0].bodyText).toMatch(/\?reset=[^\s&]+&app=accounting/);
+    expect(welcome[0].bodyText).toMatch(/\?reset=[^\s&]+&app=admin/);
     expect(welcome[0].bodyText).toContain('Your trial runs until');
     expect(await platformPrisma.emailOutbox.count({ where: { templateKey: 'auth.verify_email', toEmail: email } })).toBe(0);
 
@@ -265,7 +265,9 @@ describe('the trial itself', () => {
     /* A ?plan= that does not carry the apps chosen is not taken at its word. */
     expect(offerFrom(plans, ['people'], 'books-starter')).toMatchObject({ trialDays: 14, planCode: 'hr' });
     /* No book published: the default, and it says so. */
-    expect(offerFrom(null, ['books'])).toMatchObject({ trialDays: DEFAULT_TRIAL_DAYS, planCode: null, source: 'default' });
+    for (const product of [[], ['books'], ['people'], ['attendance'], ['payroll']]) {
+      expect(offerFrom(null, product)).toMatchObject({ trialDays: 30, planCode: null, source: 'default' });
+    }
     expect(offerFrom(null).apps.map((a) => a.code)).toEqual(['accounting', 'people', 'attendance', 'payroll']);
   });
 

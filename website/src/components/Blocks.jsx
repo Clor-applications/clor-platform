@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from '../router.jsx';
-import { SITE } from '../site.js';
+import { SITE, demoFor, signInFor, signUpFor } from '../site.js';
 
 /** A section's title and its line under it. */
 export function SectionHead({ title, intro, as: H = 'h2', className = '' }) {
@@ -29,24 +29,27 @@ export function Faq({ items, title = 'Questions people ask' }) {
   );
 }
 
-/** The page's last word: one demo request, and a way to just write to us. */
-export function Closing({ title = 'See CLOR doing work like yours.', text = 'Tell us what you use today and we will show you the same work in CLOR.', demoHref = SITE.demoUrl, children }) {
+/** Show the three doors together wherever someone chooses how to get started. */
+export function AccountActions({ product, demoHref, showTrial = true }) {
+  return (
+    <div className="account-actions">
+      <div className="account-links">
+        <a className="account-signup" href={signUpFor(product)}>Sign up</a>
+        <Link className="account-demo" href={demoHref || (product ? demoFor(product) : SITE.demoUrl)}>Request a demo</Link>
+        <a className="account-signin" href={signInFor(product)}>Sign in</a>
+      </div>
+      {showTrial && <p className="account-terms">New accounts include a 30-day free trial by default.</p>}
+    </div>
+  );
+}
+
+export function Closing({ title = 'See CLOR doing work like yours.', text = 'Tell us what you use today and we will show you the same work in CLOR.', demoHref, product, children }) {
   return (
     <section className="section closing">
       <div className="wrap closing-inner">
         <h2 className="h-1">{title}</h2>
         <p className="lede">{text}</p>
-        <div className="actions">
-          <Link className="btn btn--primary" href={demoHref}>
-            Request a demo
-          </Link>
-          <a className="btn btn--trial" href={SITE.startUrl}>
-            Start free trial
-          </a>
-          <Link className="btn btn--text" href="/contact">
-            Write to us
-          </Link>
-        </div>
+        <AccountActions product={product} demoHref={demoHref} showTrial={false} />
         {children ? <p className="small closing-note">{children}</p> : null}
       </div>
     </section>

@@ -1,8 +1,13 @@
 /* The /start page's address (Start.jsx): kept apart from the components so the shell can route on it. */
 
+import { appFromHost } from '../platform/appHosts';
+
 /** The site's product slugs and the shell's app ids, both accepted. */
 const APP_OF = { books: 'accounting', accounting: 'accounting', people: 'people', attendance: 'attendance', payroll: 'payroll' };
-export const appOf = (v) => APP_OF[String(v || '').toLowerCase()] || '';
+export const appOf = (value) => {
+  const code = String(value || '').toLowerCase();
+  return Object.hasOwn(APP_OF, code) ? APP_OF[code] : '';
+};
 
 /** Is this the /start page? */
 export const isStartPath = (pathname = typeof window === 'undefined' ? '' : window.location.pathname) => /^\/start\/?$/.test(String(pathname || ''));
@@ -16,7 +21,7 @@ function readLink() {
   try {
     const q = new URLSearchParams(window.location.search);
     const token = String(q.get('t') || '').trim();
-    const app = appOf(q.get('app'));
+    const app = appOf(q.get('app')) || appFromHost() || '';
     const plan = String(q.get('plan') || '').trim().toLowerCase();
     if (token) {
       const keep = new URLSearchParams();

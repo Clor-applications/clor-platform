@@ -12,7 +12,7 @@ import fontUrl from './fonts/switzer-variable.woff2?url';
 
 /** Every page: its address, title, description and component. The sitemap is made from this list. */
 export const ROUTES = [
-  { path: '/', title: 'CLOR Books | GST invoicing and accounting for Indian businesses', description: 'GST invoicing and accounts, employee records, attendance from biometric readers, and payroll with PF, ESI and TDS, for Indian companies. Use one CLOR product or several.', page: () => <Landing /> },
+  { path: '/', title: 'CLOR | Accounting, HR, attendance and payroll for Indian businesses', description: 'GST invoicing and accounts, employee records, attendance from biometric readers, and payroll with PF, ESI and TDS, for Indian companies. Use one CLOR product or several.', page: () => <Landing /> },
   { path: '/products', title: 'Products', description: 'CLOR Books, Payroll, People and Attendance, with Projects and Timesheet on the way. Buy only the ones you need.', page: () => <Products /> },
   ...PRODUCTS.map((p) => ({
     path: `/products/${p.slug}`,

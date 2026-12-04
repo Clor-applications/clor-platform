@@ -18,6 +18,7 @@ import {
 } from '@platform/auth';
 
 import { appFromHost } from '../platform/appHosts';
+import { isStartPath } from './startLink';
 import { chooseTenant, codeNames, lastUsedKey, orgCodeFromPath, tabChoiceKey, withOrgPath } from './orgUrl';
 import { isExplorePath } from './exploreLink';
 
@@ -233,7 +234,7 @@ export function SessionProvider({ children, companyAddress = true }) {
   useEffect(() => {
     if (!tenantCode || typeof window === 'undefined') return;
     /* Explore's landing page trades its link for the sample company's session; no company code belongs on it. */
-    if (isExplorePath()) return;
+    if (isExplorePath() || isStartPath()) return;
     const current = orgCodeFromPath(window.location.pathname);
     if (current === tenantCode.toUpperCase()) return;
     const url = `${withOrgPath(window.location.pathname, tenantCode)}${window.location.search}${window.location.hash}`;

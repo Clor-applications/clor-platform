@@ -4,6 +4,10 @@
  * survives sign-up, a verification round trip and company setup, which then
  * switches that app on and opens into it.
  */
+import { ADMIN_APP_ID, appFromHost } from '../platform/appHosts';
+import { shownApps } from '../platform/includedApps';
+import { appOf } from './startLink';
+
 const KEY = 'clor.appIntent';
 const KNOWN = new Set(['accounting', 'payroll', 'people', 'attendance']);
 
@@ -20,7 +24,9 @@ export function captureAppIntent(
 ) {
   if (/^\/o\//.test(String(pathname || ''))) return null;
   try {
-    const asked = new URLSearchParams(search).get('app');
+    const query = new URLSearchParams(search);
+    const asked = appOf(query.get('app')) || appFromHost();
+    if (query.get('signup') === 'complete') return null;
     if (asked && KNOWN.has(asked)) sessionStorage.setItem(KEY, asked);
     return asked && KNOWN.has(asked) ? asked : null;
   } catch {
@@ -47,18 +53,9 @@ export function clearAppIntent() {
   }
 }
 
-/**
- * The app to open once a company is set up with `picked` apps: the one they
- * came for if they picked it, the only one if there is one, else Accounting
- * (where the day starts for companies with several), else the first. Attendance
- * on a company that also picked People opens People, which includes it.
- */
-export function landingAfterSetup(picked, intended = appIntent()) {
-  const list = (Array.isArray(picked) ? picked : []).filter((a) => KNOWN.has(a));
-  if (!list.length) return null;
-  let to;
-  if (intended && list.includes(intended)) to = intended;
-  else if (list.length === 1) to = list[0];
-  else to = list.includes('accounting') ? 'accounting' : list[0];
-  return to === 'attendance' && list.includes('people') ? 'people' : to;
+/** People includes Attendance. Multiple independent products open in the Admin Centre. */
+export function landingAfterSetup(picked) {
+  const products = shownApps([...new Set(picked || [])].filter((app) => KNOWN.has(app)));
+  if (!products.length) return null;
+  return products.length === 1 ? products[0] : ADMIN_APP_ID;
 }

@@ -252,7 +252,8 @@ export async function provisionAccount(input: { ownerName: string; ownerEmail: s
   const asked = String(input.profile?.requestedApp || '');
   const known = input.plan.apps.includes(asked) && ['accounting', 'payroll', 'people', 'attendance'].includes(asked) ? asked : '';
   /* People includes Attendance: a company on People is not shown Attendance apart, so its welcome link opens People. */
-  const landing = known === 'attendance' && input.plan.apps.includes('people') ? 'people' : known;
+  const product = known === 'attendance' && input.plan.apps.includes('people') ? 'people' : known;
+  const landing = asked === 'admin' ? 'admin' : product;
   const apps = APP_CATALOG.filter((a) => input.plan.apps.includes(a.code)).map((a) => a.name);
   await sendTemplate({
     templateKey: token ? 'account.welcome' : 'account.started',

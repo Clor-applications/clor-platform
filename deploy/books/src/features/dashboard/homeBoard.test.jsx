@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 
 import DashboardOverview from './DashboardOverview';
+import { todayIso } from '../../utils/cashPosition';
 
 /**
  * Home, once the books are running.
@@ -16,7 +17,7 @@ import DashboardOverview from './DashboardOverview';
  */
 
 const co = { id: 1, name: 'Mani beriyanis', state: 'Karnataka' };
-const iso = (d) => new Date(Date.now() + d * 86_400_000).toISOString().slice(0, 10);
+const iso = (d) => todayIso(new Date(Date.now() + d * 86_400_000));
 
 const running = {
   companies: [co],
@@ -125,4 +126,15 @@ describe('a panel with nothing in it says so', () => {
     expect(within(payables).getByText('No vendor balance is outstanding.')).toBeInTheDocument();
     expect(within(payables).queryByText(/₹0/)).toBeNull();
   });
+});
+
+it('offers the available document actions from Home', () => {
+  const selected = [];
+  renderHome(running, {
+    onNewInvoice: () => selected.push('invoice'),
+    onNewBill: () => selected.push('bill'),
+    onRecordReceipt: () => selected.push('receipt'),
+  });
+  for (const name of ['New invoice', 'New bill', 'Record receipt']) fireEvent.click(screen.getByRole('button', { name }));
+  expect(selected).toEqual(['invoice', 'bill', 'receipt']);
 });

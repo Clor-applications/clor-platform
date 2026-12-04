@@ -70,7 +70,7 @@ const STEPS = [
   ['Read the books', 'Trial balance, ledgers and returns come from posted lines, never from a cache.'],
 ];
 
-export default function LandingPage({ onSignIn, onGetStarted }) {
+export default function LandingPage({ onSignIn, signupUrl, productUrl, demoUrl }) {
   const { ref: specimenRef, onPointerMove: specimenMove, onPointerLeave: specimenLeave } = useTilt({ maxDeg: 4, scale: 1.01 });
 
   return (
@@ -84,7 +84,7 @@ export default function LandingPage({ onSignIn, onGetStarted }) {
         }}
       >
         <div className="ui-container flex h-16 items-center justify-between gap-4">
-          <a href="#top" className="flex items-center" aria-label="CLOR home">
+          <a href={productUrl} className="flex items-center" aria-label="CLOR Books product page">
             <BooksLogo className="h-10 w-auto object-contain" />
           </a>
 
@@ -104,9 +104,9 @@ export default function LandingPage({ onSignIn, onGetStarted }) {
             <button type="button" onClick={onSignIn} className="ui-btn ui-btn-ghost">
               Sign in
             </button>
-            <button type="button" onClick={onGetStarted} className="ui-btn ui-btn-brand">
-              Get started
-            </button>
+            <a href={signupUrl} className="ui-btn ui-btn-brand">
+              Sign up
+            </a>
           </div>
         </div>
       </header>
@@ -131,13 +131,11 @@ export default function LandingPage({ onSignIn, onGetStarted }) {
             </p>
 
             <div className="mt-9 flex flex-wrap items-center gap-3">
-              <button type="button" onClick={onGetStarted} className="ui-btn ui-btn-brand ui-btn-lg">
-                Start a company
+              <a href={signupUrl} className="ui-btn ui-btn-brand ui-btn-lg">
+                Sign up for Books
                 <ArrowRight size={16} aria-hidden="true" />
-              </button>
-              <button type="button" onClick={onSignIn} className="ui-btn ui-btn-secondary ui-btn-lg">
-                Sign in
-              </button>
+              </a>
+              <a href={demoUrl} className="ui-btn ui-btn-secondary ui-btn-lg">Request a Books demo</a>
             </div>
 
             <p className="mt-5 text-sm ui-subtle">
@@ -308,15 +306,14 @@ export default function LandingPage({ onSignIn, onGetStarted }) {
               Create a company, add your chart of accounts, and raise an invoice. The ledger is
               already keeping score.
             </p>
-            <button
-              type="button"
-              onClick={onGetStarted}
+            <a
+              href={signupUrl}
               className="ui-btn ui-btn-lg mt-8"
               style={{ backgroundColor: '#fff', color: 'rgb(var(--brand-panel))' }}
             >
-              Get started
+              Sign up
               <ArrowRight size={16} aria-hidden="true" />
-            </button>
+            </a>
           </div>
         </div>
       </section>
@@ -324,7 +321,7 @@ export default function LandingPage({ onSignIn, onGetStarted }) {
       <footer className="border-t" style={{ borderColor: 'rgb(var(--border))' }}>
         <div className="ui-container flex flex-wrap items-center justify-between gap-3 py-7 text-sm ui-subtle">
           <span>© 2026 CLOR</span>
-          <span>Business accounting by CLOR</span>
+          <a className="ui-link" href={productUrl}>About CLOR Books</a>
         </div>
       </footer>
     </div>

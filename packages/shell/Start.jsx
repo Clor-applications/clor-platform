@@ -8,6 +8,8 @@ import AuthLayout from './AuthLayout';
 import GatePage from './GatePage';
 import { Clock } from '@ui/components/ui/lineIcons';
 import { legalHref } from './legal/useLegalRoute';
+import { clearAppIntent, landingAfterSetup } from './appIntent';
+import { hostForApp } from '../platform/appHosts';
 import { readStartLinkOnce } from './startLink';
 import { FieldError, FieldErrorAnnounce, Button } from '@ui/components/ui/Primitives';
 import { useFieldErrors } from '@ui/components/ui/useFieldErrors';
@@ -197,13 +199,13 @@ function EmailStep({ email, setEmail, firstApp, appName, plan, days, onHome, onS
   return (
     <AuthLayout
       scene="start"
-      title={firstApp ? `Start your ${appName(firstApp)} trial` : 'Start your free trial'}
+      title={firstApp ? `Sign up for ${appName(firstApp)}` : 'Sign up for CLOR'}
       subtitle={`${days ? `${days} days free, ` : 'Free, '}no card. We send you a link to check your email, then you set up your company.`}
       onHome={onHome}
       footer={
         <span className="ui-muted">
           Already have an account?{' '}
-          <button type="button" className="ui-link font-medium" onClick={onSignIn}>
+          <button type="button" className="ui-link font-medium" onClick={() => onSignIn(firstApp)}>
             Sign in
           </button>
         </span>
@@ -235,7 +237,7 @@ function EmailStep({ email, setEmail, firstApp, appName, plan, days, onHome, onS
         <FieldErrorAnnounce errors={v.errors} />
         <Err>{error}</Err>
         <p className="ui-caption">
-          By starting a trial you agree to the <a className="ui-link" href={legalHref('terms')} target="_blank" rel="noopener">terms of service</a> and confirm you have read the{' '}
+          By signing up you agree to the <a className="ui-link" href={legalHref('terms')} target="_blank" rel="noopener">terms of service</a> and confirm you have read the{' '}
           <a className="ui-link" href={legalHref('privacy')} target="_blank" rel="noopener">privacy notice</a>.
         </p>
         <button type="submit" className="ui-btn ui-btn-brand ui-btn-lg w-full" disabled={busy}>
@@ -301,7 +303,8 @@ function SetupStep({ link, pending, apps, appName, days, signedIn, signOut, onHo
   const gstin = form.gstin.trim();
   const fromGstin = gstin ? getGstStateFromGstin(gstin) : '';
   const askState = withBooks || Boolean(gstin);
-  const picked = apps.map((a) => a.code).filter(has);
+  const picked = apps.map((a) => a.code).filter((code) => chosen.has(code));
+  const landing = landingAfterSetup(picked);
 
   /* Each rule's words go under its own field; the line above the button is for the server's answer. */
   const rules = {
@@ -338,7 +341,13 @@ function SetupStep({ link, pending, apps, appName, days, signedIn, signOut, onHo
       } catch {
         /* storage unavailable: the reload below still has the refresh cookie */
       }
-      window.location.replace(r.app ? `/?app=${r.app}` : '/');
+      clearAppIntent();
+      // Finish on this origin first so the platform can enforce any required authenticator setup.
+      // The product host then restores the new session through the API's HttpOnly cookie.
+      const target = hostForApp(landing);
+      const search = new URLSearchParams({ app: landing });
+      if (target && target !== window.location.hostname) search.set('signup', 'complete');
+      window.location.replace(`/?${search}`);
     } catch (err) {
       if (err?.code === 'LINK_ENDED' || err?.status === 410) return onEnded();
       setError(String(err?.message || 'Could not make the account. Try again.'));
@@ -432,7 +441,7 @@ function SetupStep({ link, pending, apps, appName, days, signedIn, signOut, onHo
         <FieldErrorAnnounce errors={v.errors} />
         <Err>{error}</Err>
         <button type="submit" className="ui-btn ui-btn-brand ui-btn-lg w-full" disabled={busy}>
-          {busy ? 'Opening…' : `Open CLOR${picked.length ? ` with ${picked.map(appName).join(', ')}` : ''}`} <ArrowRight size={16} aria-hidden="true" />
+          {busy ? 'Opening…' : (landing === 'admin' ? 'Open Admin Centre' : landing ? `Open ${appName(landing)}` : 'Create account')} <ArrowRight size={16} aria-hidden="true" />
         </button>
         {days && pending ? <p className="ui-caption text-center">Trial ends {onDay(now + days * 86_400_000)}. No card is taken.</p> : null}
       </form>
