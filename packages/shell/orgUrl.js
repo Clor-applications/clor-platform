@@ -100,9 +100,9 @@ export const frontDoorForward = ({ protocol = 'https:', host, pathname = '/', se
   `${protocol}//${host}${withOrgPath(pathname, orgCodeFromPath(pathname) || code)}${appLocation(host, search, hash)}`;
 
 export function booksLinkFromFrontDoor({ protocol, hostname, pathname, search, hash }) {
-  if (hostname !== 'app.clor.in') return null;
+  if (hostname !== 'app.clor.in' || !orgCodeFromPath(pathname)) return null;
   const query = new URLSearchParams(search);
-  if (query.get('app') !== 'accounting' || query.has('share') || withoutOrgPath(pathname) !== '/') return null;
+  if (query.get('app') !== 'accounting' || query.has('share') || query.has('token') || withoutOrgPath(pathname) !== '/') return null;
   return frontDoorForward({ protocol, host: 'books.clor.in', pathname, search, hash });
 }
 
