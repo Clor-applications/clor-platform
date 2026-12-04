@@ -1,9 +1,16 @@
-export function restoreBooksCompanyContext(context, storage) {
+export const booksCompanyCode = (pathname = '') =>
+  /^\/o\/([A-Za-z0-9][A-Za-z0-9-]{0,39})(?:\/|$)/.exec(pathname)?.[1].toUpperCase() || '';
+
+export function restoreBooksCompanyContext(context, storage, code = '') {
   const activeOrg = String(context.activeOrgId || '');
   const firstAvailable = (context.orgs || []).find((membership) =>
     membership.orgId && !membership.org?.archivedAt && !membership.supportGrant
   );
-  const org = activeOrg || String(firstAvailable?.orgId || '');
+  const linked = code && (context.orgs || []).find((membership) =>
+    [membership.org?.code, membership.org?.legacyCode].some((value) => String(value || '').toUpperCase() === code)
+  );
+  if (code && !linked?.orgId) throw new Error('You do not have access to the company in this link.');
+  const org = String(linked?.orgId || activeOrg || firstAvailable?.orgId || '');
   const existingOrg = String(storage.getItem('activeOrgId') || '');
   const allowed = Array.isArray(context.allowedBranchIds) ? context.allowedBranchIds.map(String) : [];
   const existingBranch = String(storage.getItem('activeBranchId') || '');

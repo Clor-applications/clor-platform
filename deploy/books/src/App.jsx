@@ -1,4 +1,4 @@
-import { restoreBooksCompanyContext } from './api/restoreBooksCompanyContext';
+import { booksCompanyCode, restoreBooksCompanyContext } from './api/restoreBooksCompanyContext';
 import InvoiceJournal, { JournalTabs, documentJournalRows } from './features/sales/InvoiceJournal';
 import { rowActionProps } from './components/table/rowActionProps';
 import InventoryModule from './features/inventory/InventoryModule';
@@ -15865,7 +15865,8 @@ const AuthedApp = () => {
     return `${token ? 'auth' : 'anon'}:${org}:${branch}:${warehouse}`;
   });
 
-  const [restoringCompany, setRestoringCompany] = useState(() => sessionKey.startsWith('auth:'));
+  const [restoreError, setRestoreError] = useState('');
+  const [restoringCompany, setRestoringCompany] = useState(() => sessionKey.startsWith('auth:') || Boolean(booksCompanyCode(window.location.pathname)));
 
   useEffect(() => {
     if (!restoringCompany) return;
@@ -15874,10 +15875,10 @@ const AuthedApp = () => {
       try {
         const context = await getMyAuthContext();
         if (cancelled || !localStorage.getItem('token')) return;
-        const { org, branch, warehouse } = restoreBooksCompanyContext(context, localStorage);
+        const { org, branch, warehouse } = restoreBooksCompanyContext(context, localStorage, booksCompanyCode(window.location.pathname));
         setSessionKey(`auth:${org}:${branch}:${warehouse}`);
-      } catch {
-        // Normal sign-in and authorization handling display API failures.
+      } catch (error) {
+        if (!cancelled && booksCompanyCode(window.location.pathname) && localStorage.getItem('token')) setRestoreError(error.message);
       } finally {
         if (!cancelled) setRestoringCompany(false);
       }
@@ -15905,6 +15906,7 @@ const AuthedApp = () => {
   const canLoadFeatures = hasSession && Boolean(branchId);
   const identityKey = `${authState}:${orgId}`;
 
+  if (restoreError) return <div className="p-4" role="alert">{restoreError} <a className="ui-link" href="/">Open Books</a></div>;
   if (restoringCompany) return <p className="ui-muted p-4" role="status">Loading Books…</p>;
 
   return (

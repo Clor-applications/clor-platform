@@ -37,7 +37,7 @@ it('waits for access and offers Retry instead of guessing which apps are open', 
   expect(within(table).getByText('Not switched on')).toBeVisible();
   expect(within(table).getByText('Not in plan')).toBeVisible();
   expect(within(table).queryByRole('button', { name: /Open People/ })).toBeNull();
-  fireEvent.click(within(table).getByRole('button', { name: 'Open Books at app.clor.in' }));
+  fireEvent.click(within(table).getByRole('button', { name: 'Open Books at books.clor.in' }));
   expect(openApp).toHaveBeenCalledWith('accounting');
   expect((await screen.findAllByText('Account seats')).length).toBeGreaterThan(0);
   expect(within(screen.getByRole('region', { name: 'Coming soon' })).getByText('Projects')).toBeVisible();

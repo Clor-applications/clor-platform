@@ -46,8 +46,7 @@ export const hostForApp = (id, hostname = globalThis.location?.hostname) => {
   if (PINNED_APP) return null;
   /* Workspace is the front door's own workspace (ADR-010): from any app's address it opens on app.<domain>. */
   if (id !== ADMIN_APP_ID && !APP_HOST_IDS.includes(id)) return null;
-  /* The standalone Books site has its own login. Platform Books runs on the shared app host. */
-  const target = id === ADMIN_APP_ID || id === 'accounting' ? FRONT_DOOR : id;
+  const target = id === ADMIN_APP_ID ? FRONT_DOOR : (HOST_OF[id] || id);
   const [first, ...rest] = labels(hostname);
   if (rest.length < 2) return null;
   if (first !== FRONT_DOOR && !APP_OF_LABEL[first]) return null;
