@@ -21,6 +21,8 @@ import {
 } from 'lucide-react';
 
 import { formatMoney, formatMoneyCompact } from '../../utils/money';
+import { buildProfitLoss } from '../reports/profitLossModel';
+import { isCompanyGstEnabled } from '../../utils/gst';
 import { bookState, setupSteps, BOOK_NEW, BOOK_SETUP } from './bookState';
 import {
   CashFlowPanel,
@@ -34,6 +36,7 @@ import {
 import Illustration from '../../components/ui/Illustration';
 import HeroBand from '../../components/ui/HeroBand';
 import HeroArt from '../../components/ui/HeroArt';
+import BooksIcon from '../../components/ui/BooksIcon';
 import ChartCard from '../../components/charts/ChartCard';
 import { useTilt } from '../../components/ui/useTilt';
 /**
@@ -59,6 +62,7 @@ const ChartFallback = ({ height = 220 }) => (
 import { PageHeader, EmptyState } from '../../components/ui/Primitives';
 import {
   cashPosition,
+  todayIso,
   receivables as receivablesAsOf,
   payables as payablesAsOf,
   gstPosition,
@@ -634,72 +638,15 @@ function NothingBilledYet({ payable, stockValue, company, onNewInvoice }) {
  * than ornament is what reads as considered — and it gives back most of the
  * height to the figures, which is what the page is actually for.
  */
-function DashboardHero({ name, insights, actions, dateLabel = '' }) {
-  const [idx, setIdx] = useState(0);
-  const list = Array.isArray(insights) ? insights.filter(Boolean) : [];
-  const active = list.length ? list[Math.min(idx, list.length - 1)] : null;
-
+function DashboardHero({ name, company, insights }) {
+  const greeting = greetingFor(new Date().getHours());
   return (
     <HeroBand
-      /* The greeting is the quiet half and the name is the loud one: two
-         lines, not one long sentence trailing off into a name.
-
-         With no name to be loud — a fresh account, or a profile the server
-         has not answered for — the greeting becomes the title instead of
-         being printed twice, which is what the page did: "Good morning,"
-         over "Good morning". */
-      eyebrow={name ? `${greetingFor(new Date().getHours())},` : ''}
-      title={
-        name ? (
-          <>
-            {name} <span aria-hidden="true">👋</span>
-          </>
-        ) : (
-          greetingFor(new Date().getHours())
-        )
-      }
+      headingLevel="h2"
+      eyebrow={company?.name}
+      title={name ? `${greeting}, ${name}` : greeting}
       art={<HeroArt className="h-full w-full" />}
-      subtitle={
-        <>
-          <p
-            className="ui-t-body"
-            style={{ color: active ? 'rgb(var(--fg-muted))' : 'rgb(var(--fg-subtle))' }}
-            aria-live="polite"
-          >
-            {active ? active.text : 'Nothing needs you right now.'}
-          </p>
-          {/* Inline with the sentence they page through, rather than centred
-              underneath as an anonymous row of marks. */}
-          {list.length > 1 ? (
-            <span className="flex items-center gap-1" role="tablist" aria-label="Insights">
-              {list.map((it, i) => (
-                <button
-                  key={it.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={i === idx}
-                  aria-label={it.label || `Insight ${i + 1}`}
-                  onClick={() => setIdx(i)}
-                  /* One property, on the GPU. `transition: all` animating
-                     `width` put a layout property on the compositor's critical
-                     path for a 10px dot; the dot is a fixed 16px that scales
-                     down instead, and only transform and background move. */
-                  className="h-1 w-4 origin-left rounded-full"
-                  style={{
-                    transform: i === idx ? 'scaleX(1)' : 'scaleX(0.375)',
-                    transition: 'transform 150ms var(--ease-out), background-color 150ms var(--ease-out)',
-                    backgroundColor: i === idx ? 'rgb(var(--brand))' : 'rgb(var(--border-strong))',
-                  }}
-                />
-              ))}
-            </span>
-          ) : null}
-        </>
-      }
-      /* Search moved to the header, beside the company name, where it is on
-         every screen instead of only this one. */
-      meta={dateLabel}
-      actions={actions}
+      subtitle={<p className="books-welcome-summary">{insights[0]?.text || 'No outstanding items today.'}</p>}
     />
   );
 }
@@ -745,34 +692,12 @@ function QuietTiles({ tiles, company }) {
   );
 }
 
-const HOME_TONES = {
-  green: { ink: '#10b981', wash: '#ecfdf5' },
-  blue: { ink: '#3b82f6', wash: '#eff6ff' },
-  red: { ink: '#fb7185', wash: '#fff1f2' },
-  violet: { ink: '#8b5cf6', wash: '#f5f3ff' },
-};
-
-function HomeMetric({ label, value, company, Icon, tone, change, series }) {
-  const palette = HOME_TONES[tone] || HOME_TONES.blue;
+function HomeMetric({ label, value, company, icon, change }) {
   return (
-    <section className="ui-card min-w-0 p-3.5" aria-label={label}>
-      <div className="flex items-center gap-2">
-        <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md" style={{ color: palette.ink, background: palette.wash }}>
-          <Icon size={15} aria-hidden="true" />
-        </span>
-        <span className="ui-card-label truncate">{label}</span>
-      </div>
-      <div className="mt-2 grid grid-cols-[minmax(0,1fr)_4.5rem] items-end gap-2">
-        <div className="min-w-0">
-          <div className="ui-money truncate text-lg font-semibold" title={formatMoney(value, company)}>{formatMoney(value, company)}</div>
-          <div className="mt-1 flex items-center gap-1 text-xs" style={{ color: change >= 0 ? 'rgb(var(--pos))' : 'rgb(var(--neg))' }}>
-            {change >= 0 ? <ArrowUpRight size={12} /> : <ArrowDownRight size={12} />}
-            <span>{Math.abs(change || 0)}%</span>
-            <span className="ui-subtle">vs last month</span>
-          </div>
-        </div>
-        <div style={{ color: palette.ink }}><MiniSpark series={series} /></div>
-      </div>
+    <section className="books-metric" aria-label={label}>
+      <div className="books-metric-name"><BooksIcon name={icon} size={19} />{label}</div>
+      <div className="books-metric-value ui-money" title={formatMoney(value, company)}>{formatMoney(value, company)}</div>
+      <div className="books-metric-change">{change == null ? 'No prior-period amount' : `${change > 0 ? '+' : ''}${change}% vs prior period`}</div>
     </section>
   );
 }
@@ -812,6 +737,7 @@ function HomeBars({ rows, peak, company }) {
 }
 
 function HomeDoughnut({ rows, total, company }) {
+  if (!rows.length) return <p className="ui-muted text-sm">No sales line amounts for this period.</p>;
   const colours = ['rgb(var(--brand))', 'rgb(var(--ov-green))', 'rgb(var(--warn))', 'rgb(var(--ov-violet))', 'rgb(var(--fg-subtle))'];
   let cursor = 0;
   const stops = rows.map((row, index) => {
@@ -824,11 +750,11 @@ function HomeDoughnut({ rows, total, company }) {
       <div className="relative mx-auto h-28 w-28 rounded-full" style={{ background: rows.length ? `conic-gradient(${stops.join(',')})` : 'rgb(var(--surface-sunken))' }}>
         <div className="absolute inset-[20%] flex flex-col items-center justify-center rounded-full bg-[rgb(var(--surface))] text-center">
           <strong className="ui-money text-sm">{formatMoneyCompact(total, company)}</strong>
-          <span className="ui-caption">Total Sales</span>
+          <span className="ui-caption">Sales lines</span>
         </div>
       </div>
       <div className="min-w-0 space-y-2">
-        {(rows.length ? rows : [{ label: 'No sales yet', value: 0 }]).map((row, index) => (
+        {rows.map((row, index) => (
           <div key={row.label} className="flex items-center gap-2 text-xs">
             <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: colours[index % colours.length] }} />
             <span className="min-w-0 flex-1 truncate">{row.label}</span>
@@ -960,7 +886,7 @@ export default function DashboardOverview({
   // Pinned once per mount rather than read during render: "now" moving between
   // renders makes the bucketing impure, and every memo below depends on it.
   const [now] = useState(() => Date.now());
-  const today = new Date(now).toISOString().slice(0, 10);
+  const today = todayIso(new Date(now));
   const monthStart = `${today.slice(0, 7)}-01`;
   const [homePeriod, setHomePeriod] = useState('month');
   const [customFrom, setCustomFrom] = useState(monthStart);
@@ -979,7 +905,7 @@ export default function DashboardOverview({
       const to = String(customTo || today).slice(0, 10);
       return from <= to ? { from, to } : { from: to, to: from };
     } else start = new Date(end.getFullYear(), end.getMonth(), 1);
-    return { from: start.toISOString().slice(0, 10), to: today };
+    return { from: todayIso(start), to: today };
   }, [homePeriod, customFrom, customTo, today]);
 
   /*
@@ -1028,20 +954,7 @@ export default function DashboardOverview({
     [allInvoices]
   );
 
-  /**
-   * How many invoices the overdue money is spread across — the same test the
-   * worklist below uses, so the two cannot disagree. `receivables()` returns
-   * the overdue amount but not its count.
-   */
-  const overdueCount = useMemo(() => {
-    const todayStr = new Date(now).toISOString().slice(0, 10);
-    return postedInvoices.filter(
-      (i) =>
-        Math.max(0, num(i?.total) - num(i?.paidAmount)) > 0 &&
-        String(i.dueDate || '') &&
-        String(i.dueDate) < todayStr
-    ).length;
-  }, [postedInvoices, now]);
+  const { overdueCount } = recv;
 
   const heroInsights = useMemo(() => {
     const out = [];
@@ -1052,7 +965,7 @@ export default function DashboardOverview({
         label: `${formatMoney(recv.overdue, currentCompany)} overdue across ${overdueCount} invoice${overdueCount === 1 ? '' : 's'}${recv.oldestDays ? `, oldest ${recv.oldestDays} days` : ''}`,
         text: (
           <>
-            There&rsquo;s <b className="ui-mono" style={{ color: 'rgb(var(--neg))', fontWeight: 600 }}>{formatMoney(recv.overdue, currentCompany)}</b>{' '}
+            There&rsquo;s <b className="ui-money" style={{ color: 'rgb(var(--neg))', fontWeight: 600 }}>{formatMoney(recv.overdue, currentCompany)}</b>{' '}
             overdue across {overdueCount} invoice{overdueCount === 1 ? '' : 's'}
             {recv.oldestDays ? <> — the oldest by <b style={{ color: 'rgb(var(--fg))' }}>{recv.oldestDays} days</b></> : null}.
           </>
@@ -1060,7 +973,7 @@ export default function DashboardOverview({
       });
     }
 
-    if (Number.isFinite(gst.daysToGstr1) && gst.daysToGstr1 >= 0 && gst.daysToGstr1 <= 15) {
+    if (isCompanyGstEnabled(currentCompany) && Number.isFinite(gst.daysToGstr1) && gst.daysToGstr1 >= 0 && gst.daysToGstr1 <= 15) {
       out.push({
         key: 'gst',
         label: `GSTR-1 closes in ${gst.daysToGstr1} day${gst.daysToGstr1 === 1 ? '' : 's'}${gst.draftsInMonth > 0 ? `, ${gst.draftsInMonth} draft invoice${gst.draftsInMonth === 1 ? '' : 's'} would be left out` : ''}`,
@@ -1271,8 +1184,8 @@ export default function DashboardOverview({
     const invoices = Array.isArray(db?.invoices) ? db.invoices : [];
     const bills = Array.isArray(db?.bills) ? db.bills : [];
     const expenses = Array.isArray(db?.expenses) ? db.expenses : [];
-    const fromDate = new Date(`${homeRange.from}T00:00:00`);
-    const toDate = new Date(`${homeRange.to}T00:00:00`);
+    const fromDate = new Date(`${homeRange.from}T00:00:00Z`);
+    const toDate = new Date(`${homeRange.to}T00:00:00Z`);
     const span = Math.max(1, Math.round((toDate - fromDate) / DAY) + 1);
     const previousTo = new Date(fromDate.getTime() - DAY);
     const previousFrom = new Date(previousTo.getTime() - (span - 1) * DAY);
@@ -1285,9 +1198,10 @@ export default function DashboardOverview({
       previousPurchases: sumRange(bills, previousRange),
       previousExpenses: sumRange(expenses, previousRange),
     };
-    amount.profit = amount.sales - amount.purchases - amount.expenses;
-    amount.previousProfit = amount.previousSales - amount.previousPurchases - amount.previousExpenses;
-    const delta = (value, prior) => prior ? Math.round((value - prior) / Math.abs(prior) * 100) : value ? 100 : 0;
+    const profitLoss = buildProfitLoss(db, companyId, { start: homeRange.from, end: homeRange.to }, { start: previousRange.from, end: previousRange.to });
+    amount.profit = profitLoss.current.netProfit;
+    amount.previousProfit = profitLoss.previous.netProfit;
+    const delta = (value, prior) => prior ? Math.round((value - prior) / Math.abs(prior) * 100) : value ? null : 0;
     amount.deltas = {
       sales: delta(amount.sales, amount.previousSales),
       purchases: delta(amount.purchases, amount.previousPurchases),
@@ -1295,7 +1209,7 @@ export default function DashboardOverview({
       profit: delta(amount.profit, amount.previousProfit),
     };
 
-    const itemById = new Map((Array.isArray(db?.items) ? db.items : []).map((item) => [String(item.id), item]));
+    const itemById = new Map((Array.isArray(db?.items) ? db.items : []).filter(item => item.companyId === companyId).map((item) => [String(item.id), item]));
     const categories = new Map();
     invoices.filter(live).filter((row) => inRange(row, homeRange)).forEach((invoice) => {
       (Array.isArray(invoice.items) ? invoice.items : []).forEach((line) => {
@@ -1305,7 +1219,9 @@ export default function DashboardOverview({
         categories.set(label, (categories.get(label) || 0) + value);
       });
     });
-    amount.categories = [...categories.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value).slice(0, 5);
+    const ranked = [...categories.entries()].map(([label, value]) => ({ label, value })).filter(row => row.value > 0).sort((a, b) => b.value - a.value);
+    amount.categories = ranked.slice(0, 5);
+    if (ranked.length > 5) amount.categories.push({ label: 'Other categories', value: ranked.slice(5).reduce((sum, row) => sum + row.value, 0) });
 
     const bucketCount = span <= 45 ? Math.min(6, span) : Math.min(12, Math.max(1, Math.ceil(span / 30)));
     const bucketDays = Math.max(1, Math.ceil(span / bucketCount));
@@ -1315,7 +1231,7 @@ export default function DashboardOverview({
       const range = { from: start.toISOString().slice(0, 10), to: end.toISOString().slice(0, 10) };
       return {
         key: range.from,
-        label: span <= 45 ? start.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : start.toLocaleDateString(undefined, { month: 'short' }),
+        label: span <= 45 ? start.toLocaleDateString(undefined, { timeZone: 'UTC', day: 'numeric', month: 'short' }) : start.toLocaleDateString(undefined, { timeZone: 'UTC', month: 'short' }),
         inAmt: sumRange(invoices, range),
         outAmt: sumRange(bills, range) + sumRange(expenses, range),
       };
@@ -1353,43 +1269,43 @@ export default function DashboardOverview({
   }, [postedInvoices, openBills, db, currentCompany]);
 
   const quickActions = [
-    onNewInvoice ? { label: 'New invoice', Icon: FileText, onClick: onNewInvoice } : null,
-    onRecordReceipt ? { label: 'Record receipt', Icon: Receipt, onClick: onRecordReceipt } : null,
-    onNewBill ? { label: 'New bill', Icon: Wallet, onClick: onNewBill } : null,
-    onOpenCustomers ? { label: 'Add customer', Icon: Plus, onClick: onOpenCustomers } : null,
-    onOpenReports ? { label: 'Reports', Icon: TrendingUp, onClick: onOpenReports } : null,
+    onRecordReceipt ? { label: 'Record receipt', icon: 'receipt', onClick: onRecordReceipt } : null,
+    onNewBill ? { label: 'New bill', icon: 'bill', onClick: onNewBill } : null,
+    onOpenCustomers ? { label: 'Customers', icon: 'customers', onClick: onOpenCustomers } : null,
+    onOpenReports ? { label: 'Reports', icon: 'report', onClick: onOpenReports } : null,
   ].filter(Boolean);
 
-  /*
-   * Home, once the books are running.
-   *
-   * The setup list answers "what do I still have to do" and this answers "what
-   * is happening" — a different screen, not a longer version of the same one.
-   * The analytical panels below are for the states before this one; a running
-   * book gets the four figures, the two panels with dates in them, and the
-   * three summaries underneath.
-   */
-  // Once any bookkeeping activity exists, Home keeps one consistent dashboard.
-  // A purchase-only company used to fall back to the setup composition, which
-  // made the redesigned dashboard disappear until the first sales invoice.
+  const homeHeading = (
+    <header className="books-home-heading">
+      <div>
+        <h1>Home</h1>
+        <p>{new Date(now).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+      </div>
+      {onNewInvoice && <button type="button" className="ui-btn ui-btn-primary" onClick={onNewInvoice}><Plus size={16} />New invoice</button>}
+    </header>
+  );
+  const welcome = (
+    <div className="books-home-welcome">
+      <DashboardHero name={heroName} company={currentCompany} insights={heroInsights} />
+      {quickActions.length > 0 && <section className="books-home-shortcuts" aria-label="Quick actions">
+        <h2 className="ui-t-sec">Quick actions</h2>
+        <div>{quickActions.map(({ label, icon, onClick }) => (
+          <button type="button" key={label} onClick={onClick}><BooksIcon name={icon} size={19} />{label}<ArrowRight size={14} /></button>
+        ))}</div>
+      </section>}
+    </div>
+  );
   if (state !== BOOK_NEW) {
     const nav = (key) => (onNavigate ? () => onNavigate(key) : null);
     const viewAll = (onClick) => onClick ? (
       <button type="button" onClick={onClick} className="ui-link inline-flex items-center gap-1 text-xs">View all <ArrowRight size={12} /></button>
     ) : null;
-    const flowIncome = homePerformance.chart.map((row) => row.inAmt);
-    const flowOut = homePerformance.chart.map((row) => row.outAmt);
-    const profitSeries = homePerformance.chart.map((row) => row.inAmt - row.outAmt);
-
     return (
-      <div className="space-y-3">
-        <header className="flex flex-wrap items-start justify-between gap-3 px-0.5">
-          <div>
-            <h1 className="ui-t-page">{greetingFor(new Date(now).getHours())}{heroName ? `, ${heroName}` : ''}</h1>
-            <p className="ui-muted mt-0.5 text-sm">Here&apos;s what&apos;s happening with your business today.</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Clock size={14} className="ui-subtle" aria-hidden="true" />
+      <div className="books-home">
+        {homeHeading}
+        {welcome}
+        <div className="books-finance-heading">
+          <h2 className="ui-t-sec">Financial overview</h2>
             <div className="relative">
               <select
                 className="ui-select ui-control-sm min-w-[9.5rem]"
@@ -1427,20 +1343,19 @@ export default function DashboardOverview({
                 </div>
               ) : null}
             </div>
-          </div>
-        </header>
-
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <HomeMetric label="Total Sales" value={homePerformance.sales} company={currentCompany} Icon={TrendingUp} tone="green" change={homePerformance.deltas.sales} series={flowIncome} />
-          <HomeMetric label="Total Purchases" value={homePerformance.purchases} company={currentCompany} Icon={Wallet} tone="blue" change={homePerformance.deltas.purchases} series={flowOut} />
-          <HomeMetric label="Total Expenses" value={homePerformance.expenses} company={currentCompany} Icon={Receipt} tone="red" change={homePerformance.deltas.expenses} series={[homePerformance.previousExpenses, homePerformance.expenses]} />
-          <HomeMetric label="Net Profit" value={homePerformance.profit} company={currentCompany} Icon={BarChart3} tone="violet" change={homePerformance.deltas.profit} series={profitSeries} />
+        </div>
+        <div className="books-home-metrics">
+          <HomeMetric label="Total Sales" value={homePerformance.sales} company={currentCompany} icon="sales" change={homePerformance.deltas.sales} />
+          <HomeMetric label="Total Purchases" value={homePerformance.purchases} company={currentCompany} icon="purchase" change={homePerformance.deltas.purchases} />
+          <HomeMetric label="Total Expenses" value={homePerformance.expenses} company={currentCompany} icon="expense" change={homePerformance.deltas.expenses} />
+          <HomeMetric label="Net Profit" value={homePerformance.profit} company={currentCompany} icon="profitLoss" change={homePerformance.deltas.profit} />
         </div>
 
-        <div className="grid gap-3 xl:grid-cols-[minmax(0,1.45fr)_minmax(16rem,.8fr)_minmax(17rem,.8fr)]">
+        <div className="books-home-panels">
           <HomePanel title="Income vs Expense"><HomeBars rows={homePerformance.chart} peak={homePerformance.chartPeak} company={currentCompany} /></HomePanel>
           <HomePanel title="Sales by Category"><HomeDoughnut rows={homePerformance.categories} total={homePerformance.categories.reduce((sum, row) => sum + row.value, 0)} company={currentCompany} /></HomePanel>
           <HomePanel title="Bank & Cash Balance" action={viewAll(onOpenCashBank || nav('cashBank'))}>
+            <p className="ui-caption">Opening balances by ledger</p>
             <ul className="divide-y" style={{ borderColor: 'rgb(var(--border))' }}>
               {cash.accounts.slice(0, 4).map((account) => (
                 <li key={account.id} className="flex items-center justify-between gap-3 py-2 text-sm">
@@ -1451,12 +1366,12 @@ export default function DashboardOverview({
               {!cash.accounts.length ? <li className="ui-muted py-5 text-center text-sm">No bank or cash ledger yet.</li> : null}
             </ul>
             <div className="mt-2 flex items-center justify-between border-t pt-2 text-sm font-semibold" style={{ borderColor: 'rgb(var(--border))' }}>
-              <span>Total Balance</span><span className="ui-money">{formatMoney(cash.total, currentCompany)}</span>
+              <span>Total balance</span><span className="ui-money">{formatMoney(cash.total, currentCompany)}</span>
             </div>
           </HomePanel>
         </div>
 
-        <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(19rem,1.08fr)]">
+        <div className="books-home-panels">
           <HomePanel title="Receivables (Customers)" action={viewAll(onOpenInvoices || nav('invoices'))}>
             <HomeDueList rows={recv.byCustomer || []} company={currentCompany} empty="No customer balance is outstanding." />
           </HomePanel>
@@ -1482,21 +1397,9 @@ export default function DashboardOverview({
   }
 
   return (
-    <div className="ui-hero-ground space-y-6">
-      {/*
-        The opening composition, in place of a page header and four cards.
-
-        A dashboard is the one screen with no task on it, so it does not need a
-        title telling you where you are — you can see that in the rail. What it
-        needs is to say the one thing worth knowing before you decide what to
-        do, which is what the line under the greeting is for.
-      */}
-      <DashboardHero
-        name={heroName}
-        insights={heroInsights}
-        actions={quickActions}
-      />
-
+    <div className="books-home">
+      {homeHeading}
+      {welcome}
       {/* Nothing to summarise: Home is the setup list, and only that. */}
       {state === BOOK_NEW ? <SetupChecklist steps={steps} onGo={goTo} /> : null}
 

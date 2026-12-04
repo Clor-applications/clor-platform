@@ -20,13 +20,8 @@ export const SITE = {
   url: SITE_URL,
   appUrl: APP_URL,
   apiUrl: API_URL,
-  /* The app's own doors: /signin and /signup open those pages directly. */
   signInUrl: `${APP_URL}/signin`,
-  signUpUrl: `${APP_URL}/signup`,
-  /* A free trial from the pricing page: /start?app=<slug> checks the email, then asks for the company and the apps. No card. */
-  startUrl: `${APP_URL}/start`,
-  /* Each product's own address (books.clor.in, people.clor.in, ...): the header's product menu opens it in a new tab. */
-  appHomeFor: (slug) => APP_URL.replace('//app.', `//${slug}.`),
+  signUpUrl: `${APP_URL}/start`,
   /* Staff punch, apply for leave and read payslips here, with no CLOR user of their own. */
   portalUrl: `${APP_URL.replace('//app.', '//attendance.')}/#/portal`,
   /* The Request a demo form (pages/Demo.jsx); the header's button opens it with no app chosen. */
@@ -129,5 +124,19 @@ const APP_ID = { books: 'accounting' };
 /** A demo request for one product: the form reads ?app= and ticks it. */
 export const demoFor = (slug) => `${SITE.demoUrl}?app=${slug}`;
 export const appIdFor = (slug) => APP_ID[slug] || slug;
+
+/** The public sign-up journey accepts the marketing slug, including "books". */
+export function signUpFor(slug, plan) {
+  const url = new URL(SITE.signUpUrl);
+  if (slug) url.searchParams.set('app', slug);
+  if (plan) url.searchParams.set('plan', plan);
+  return url.href;
+}
+
+/* Use the sign-in route explicitly: a product root may show a public introduction. */
+export const signInFor = (slug) => slug ? SITE.signInUrl.replace('//app.', `//${slug}.`) : SITE.signInUrl;
+
+export const availableProductForPath = (products, path) =>
+  products.find((product) => product.status === 'available' && path === `/products/${product.slug}`);
 
 export const firmDemoUrl = demoFor('books') + '&audience=firm';

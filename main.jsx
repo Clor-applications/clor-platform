@@ -1,3 +1,4 @@
+import { prepareSignupArrival } from './packages/platform/signupArrival';
 import React, { Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -129,6 +130,7 @@ const tooOld = (() => {
  */
 const container = document.getElementById('root');
 const appRoot = container.__clorRoot || (container.__clorRoot = createRoot(container));
+prepareSignupArrival(window.location, window.history, window.localStorage);
 const booksLink = booksLinkFromFrontDoor(window.location);
 if (booksLink) window.location.replace(booksLink);
 else appRoot.render(

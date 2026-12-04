@@ -50,7 +50,6 @@ const HelpFace = emoji('hugging-face');
 const initialsOf = (name = '') => String(name).trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 /* Colour icons inside the bar's two fields (owner, 17 Nov 2026): search and the company in use. */
 const SearchGlass = emoji('magnifying-glass-tilted-left');
-const CompanyBuilding = emoji('office-building');
 import NotificationBell from './NotificationBell';
 import { watchWideTables } from './wideTables';
 import HelpMenu from './HelpMenu';
@@ -498,7 +497,6 @@ function ShellScreens() {
      way out of the app switcher was to click the app switcher again. */
   const [showMoreApps, setShowMoreApps] = useState(false);
   /* A phone with no app menu in the bar (the Workspace, a screen outside any app) chooses its company here. */
-  const [companyOpen, setCompanyOpen] = useState(false);
   const [meOpen, setMeOpen] = useState(false);
 
   /* `open` names a screen inside the app (Accounting's settings): carried in the address so it survives the hop to the app's own host. */
@@ -772,7 +770,10 @@ function ShellScreens() {
   const activeAppIdRef = useRef(activeAppId);
   useEffect(() => { screenKeyRef.current = screenKey; activeAppIdRef.current = activeAppId; }, [screenKey, activeAppId]);
   const urlReady = useRef(false);
-  const ownsAddress = Boolean(user && tenant && activeAppId && !appById(activeAppId)?.Root);
+  // Verification, invite and signup links own their addresses even for a signed-in visitor.
+  const canRouteApp = user && tenant && subscriptions && !twoFactorSetupRequired && !startLink &&
+    !inviteToken && !emailLink && !legalDoc && !exploreLink && !appPublicPage;
+  const ownsAddress = Boolean(canRouteApp && activeAppId && !appById(activeAppId)?.Root);
   useEffect(() => {
     if (!ownsAddress) return;
     const appInHost = Boolean(appFromHost());
@@ -841,7 +842,7 @@ function ShellScreens() {
   /* Signed in at the front door (app.clor.in): go on to the app's own address,
      keeping the company, any ?open= and #/screen so a link into an app still
      lands on that company's screen (A-25: it kept only the #/screen). */
-  const frontDoorHost = user && tenant && !emailLink && isFrontDoor() && activeAppId ? hostForApp(activeAppId) : null;
+  const frontDoorHost = canRouteApp && isFrontDoor() && activeAppId ? hostForApp(activeAppId) : null;
   /* Workspace lives here: its host is this one, and forwarding to it would loop. */
   const frontDoorTarget = frontDoorHost && frontDoorHost !== window.location.hostname ? frontDoorHost : null;
   /*
@@ -851,7 +852,7 @@ function ShellScreens() {
    * Known only once the company's apps are read.
    */
   const includedTarget =
-    user && tenant && subscriptions && !emailLink && !legalDoc && !exploreLink && !appPublicPage
+    canRouteApp
       ? includedForward(window.location, subscriptions, { code: tenant.code || '', all: listAll })
       : null;
   useEffect(() => {
@@ -919,7 +920,11 @@ function ShellScreens() {
     return (
       <Start
         onHome={() => window.location.assign(MARKETING_URL)}
-        onSignIn={() => window.location.assign('/signin')}
+        onSignIn={(app) => {
+          const host = hostForApp(app);
+          const destination = host ? `${window.location.protocol}//${host}/signin` : `/signin${app ? `?app=${encodeURIComponent(app)}` : ''}`;
+          window.location.assign(destination);
+        }}
         signedIn={user && !explore ? { name: user.fullName || user.email || '' } : null}
         signOut={signOut}
       />
@@ -966,7 +971,10 @@ function ShellScreens() {
     if (publicPage === 'forgot') {
       return <ForgotPassword onHome={toSite} onSignIn={() => setPublicPage('signin')} />;
     }
-    return <SignIn onHome={toSite} onSignUp={() => setPublicPage('signup')} onForgot={() => setPublicPage('forgot')} />;
+    return <SignIn onHome={toSite} onSignUp={() => {
+      const app = appFromHost() || appIntent();
+      window.location.assign(app ? `/start?app=${encodeURIComponent(app)}` : '/start');
+    }} onForgot={() => setPublicPage('forgot')} />;
   }
 
   /*
@@ -1388,48 +1396,16 @@ function ShellScreens() {
           {/* A phone's search button already takes the free space (ml-auto); a second spacer only adds a gap. */}
           {!phone || Root ? <div className="flex-1" /> : null}
 
-          {/* On a phone the bar holds menu, mark, app, profile and sign-out; one company needs no picker and the theme follows the phone. */}
-          {/* The company in use. The Admin center shows it too: half its pages change only this company. */}
-          {/* On a phone the company is chosen in the app menu ("People ⌄"), or, where the bar has no app menu (the Admin center),
-              from a building button: two companies ran the picker under the bell and the profile button at 390px (#80 QA). */}
-          {/* Outside Books the company is chosen in your name menu (owner's pick, 17 Nov 2026). */}
-          {!phone && Root ? (
-            <label className="ui-company-pick">
-              <CompanyBuilding size={18} aria-hidden="true" className="ui-company-pick-icon" />
-            <select
-              className="ui-select ui-select-sm min-w-0"
-              style={{ width: 'auto', minWidth: '10rem' }}
-              value={tenant.id}
-              disabled={tenants.length < 2}
-              onChange={(e) => { const next = e.target.value; confirmLeave(askLeave).then((ok) => ok && setTenantId(next)); }}
-              aria-label="Company"
-            >
-              {companyGroups(tenants, accounts).map((g) =>
-                g.label ? (
-                  <optgroup key={g.id} label={g.label}>
-                    {g.items.map((t) => (
-                      <option key={t.id} value={t.id}>{t.name}</option>
-                    ))}
-                  </optgroup>
-                ) : (
-                  g.items.map((t) => (
-                    <option key={t.id} value={t.id}>{t.name}</option>
-                  ))
-                )
-              )}
+          <label className="ui-company-pick" title={tenant.name}>
+            <Building2 size={18} aria-hidden="true" className="ui-company-pick-icon" />
+            <select className="ui-select ui-select-sm" value={tenant.id}
+              disabled={!phone && tenants.length < 2} onChange={(e) => pickCompany(e.target.value)} aria-label="Company">
+              {companyGroups(tenants, accounts).map((group) => {
+                const options = group.items.map((company) => <option key={company.id} value={company.id}>{company.name}</option>);
+                return group.label ? <optgroup key={group.id} label={group.label}>{options}</optgroup> : options;
+              })}
             </select>
-            </label>
-          ) : Root && tenants.length > 1 && !(app && !inWorkspace) ? (
-            <UiMenu open={companyOpen} onOpenChange={setCompanyOpen}>
-              <MenuTrigger className="ui-icon-btn" aria-label={`Company: ${tenant.name}`}>
-                <Building2 size={18} aria-hidden="true" />
-              </MenuTrigger>
-              {/* As wide as the screen less the 16px gutters, and kept inside them: hung off a 44px button it ran off the left (#80 retest). */}
-              <MenuPanel aria-label="Company" width="min(24rem, calc(100vw - 32px))" collisionPadding={16} align="center" zIndex="var(--z-platform-menu)">
-                <CompanyMenuItems groups={companyGroups(tenants, accounts)} currentId={tenant.id} onPick={(t) => pickCompany(t.id)} />
-              </MenuPanel>
-            </UiMenu>
-          ) : null}
+          </label>
 
           {/* One inbox for every app: an approval, a quiet reader, a bank change, a person the directory added. */}
           <NotificationBell

@@ -14,6 +14,7 @@
  */
 export default function HeroBand({
   title,
+  headingLevel: Heading = 'h1',
   /** The quiet line above the title — a greeting, where there is one. */
   eyebrow = '',
   subtitle = null,
@@ -65,7 +66,7 @@ export default function HeroBand({
           {eyebrow ? <p className="ui-t-body" style={{ color: 'rgb(var(--fg-muted))' }}>{eyebrow}</p> : null}
           {/* The name is the loudest thing on Home and a heading everywhere
               else, so the size follows the band's job rather than a prop. */}
-          <h1
+          <Heading
             className="ui-t-page"
             style={
               art
@@ -74,7 +75,7 @@ export default function HeroBand({
             }
           >
             {title}
-          </h1>
+          </Heading>
 
           {subtitle ? <div className="mt-1.5 flex items-center gap-2.5 flex-wrap">{subtitle}</div> : null}
         </div>

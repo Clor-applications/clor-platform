@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { Link } from '../router.jsx';
-import { CONNECTIONS, SITE, demoFor, productBySlug } from '../site.js';
+import { CONNECTIONS, productBySlug } from '../site.js';
 import { useProducts } from '../catalogue.js';
 import { PRODUCT_CONTENT } from '../content.js';
 import { Mark, ProductName, Status } from '../components/Brand.jsx';
 import { BrandMotion, WorkflowGraphic, workStories } from '../components/MotionGraphics.jsx';
 import WorkMotionMedia from '../components/WorkMotionMedia.jsx';
-import { Closing, Faq, Steps } from '../components/Blocks.jsx';
+import { AccountActions, Closing, Faq, Steps } from '../components/Blocks.jsx';
 import { Head } from '../components/Sections.jsx';
 
 /*
@@ -21,19 +21,16 @@ function BooksHero() {
   return (
     <section className="books-product-hero" aria-labelledby="books-heading">
       <div className="books-product-copy">
+        <p className="fx-eyebrow"><ProductName name="Books" /></p>
         <h1 id="books-heading">What’s been paid, <em>and what’s still owed?</em></h1>
-        <p>Follow a sale from invoice to payment. See exactly how much your customer still owes.</p>
+        <p>Raise GST invoices, match payments and track stock. See how a part-payment changes the balance on a customer’s account.</p>
         <dl className="books-review-amounts" aria-label="Sample customer balance">
           <div><dt>Invoiced</dt><dd>₹11,800</dd></div>
           <div><dt>Received</dt><dd>₹5,000</dd></div>
           <div><dt>Outstanding</dt><dd>₹6,800</dd></div>
         </dl>
-        <div className="books-product-actions">
-          <Link href={demoFor('books')}>Request a demo</Link>
-          <a href={SITE.startUrl+'?app=books'}>Start free trial <ArrowUpRight size={16}/></a>
-        </div>
-        <Link className="books-existing" href="/solutions/accounting-firms">Review books for a client →</Link>{' · '}
-        <a className="books-existing" href={SITE.appHomeFor('books')}>Sign in to Books</a>
+        <AccountActions product="books" />
+        <Link className="books-existing" href="/solutions/accounting-firms">Review books for a client →</Link>
       </div>
       <figure className="books-product-proof motion-scene">
         <div className="motion-photo-frame books-photo-frame">
@@ -63,31 +60,12 @@ function Hero({ p, c, soon }) {
           <p className="lede">
             {c.intro}
           </p>
-          <div className="actions">
-            {soon ? (
-              <Link className="btn btn--primary btn--lg" href={`/contact?about=${p.slug}`}>
-                Tell me when it’s ready
-              </Link>
-            ) : (
-              <>
-                <Link className="btn btn--primary btn--lg" href={demoFor(p.slug)}>
-                  Request a demo
-                </Link>
-                <a className="btn btn--trial btn--lg" href={`${SITE.startUrl}?app=${p.slug}`}>
-                  Start free trial
-                </a>
-              </>
-            )}
-            <Link className="btn btn--text" href="/products">
-              {soon ? 'See what’s available now' : 'See all products'}
-            </Link>
-          </div>
-          {soon ? null : (
-            <p className="p-signin">
-              Already using CLOR {p.name}?{' '}
-              <a href={SITE.appHomeFor(p.slug)}>Sign in at {SITE.appHomeFor(p.slug).replace(/^https?:\/\//, '')}</a>
-            </p>
-          )}
+          {soon ? (
+            <div className="actions">
+              <Link className="btn btn--primary btn--lg" href={`/contact?about=${p.slug}`}>Tell me when it’s ready</Link>
+              <Link className="btn btn--text" href="/products">See what’s available now</Link>
+            </div>
+          ) : <AccountActions product={p.slug} />}
         </div>
         {story ? (
           <figure key={p.slug} className="p-photo motion-product-media motion-scene">
@@ -108,21 +86,22 @@ function SoonPage({ p, c }) {
         <div className="wrap split">
           <Head id="plan-title" eyebrow="Coming soon" title="What we are building" intro="This is the direction, and it may change before release." />
           <ul className="facts-list">
-            {c.planned.map((x) => (
+            {(c.planned || c.features.map(([feature]) => feature)).map((x) => (
               <li key={x}>{x}</li>
             ))}
           </ul>
         </div>
       </section>
-      <Closing title="Use the products that are ready today." text={`Books, Payroll, People and Attendance share one sign-in and one list of employees. ${p.name} joins them when it is ready.`}>
-        <Link href="/products">See all products</Link>
-      </Closing>
     </>
   );
 }
 
 export default function Product({ slug }) {
-  const p = productBySlug(slug);
+  const p = useProducts().find((product) => product.slug === slug);
+  if (!p) return <section className="section"><div className="wrap stack">
+    <h1 className="h-hero">This product is unavailable.</h1>
+    <Link className="text-link" href="/products">Browse CLOR products</Link>
+  </div></section>;
   const c = PRODUCT_CONTENT[slug];
   if (p.status !== 'available') return <SoonPage p={p} c={c} />;
   const links = CONNECTIONS.filter((x) => x.from === slug || x.to === slug);
@@ -214,7 +193,7 @@ export default function Product({ slug }) {
         </div>
       </section>
 
-      <Closing demoHref={demoFor(slug)} title={`See ${p.name} doing work like yours.`} text={`Tell us how you handle this today and we will walk you through the same month in CLOR ${p.name}.`} />
+      <Closing product={slug} title={`See ${p.name} doing work like yours.`} text={`Tell us how you handle this today and we will walk you through the same month in CLOR ${p.name}.`} />
     </>
   );
 }

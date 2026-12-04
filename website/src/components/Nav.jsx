@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Menu, Search, X } from 'lucide-react';
-import { NAV, SITE, demoFor, firmDemoUrl, AVAILABLE } from '../site.js';
+import { NAV, SITE, demoFor, firmDemoUrl, signInFor, signUpFor, availableProductForPath } from '../site.js';
 import { useProducts } from '../catalogue.js';
 import { Link, usePath } from '../router.jsx';
 import { Logo } from './Brand.jsx';
@@ -13,13 +13,12 @@ export default function Nav() {
   const toggle = useRef(null);
   const trigger = useRef(null);
   const path = usePath();
-  const demoUrl = path === '/solutions/accounting-firms' ? firmDemoUrl
-    : path === '/' ? demoFor('books')
-    : AVAILABLE.some(p => path === '/products/' + p.slug) ? demoFor(path.split('/')[2]) : '/demo';
   const products = useProducts();
+  const product = availableProductForPath(products, path);
+  const demoUrl = product ? demoFor(product.slug) : path === '/solutions/accounting-firms' ? firmDemoUrl : SITE.demoUrl;
   const groups = {
     Solutions: [{href:'/products/books', name:'Small businesses', line:'Manage billing, stock and customer balances.'}, ...NAV.solutions],
-    Products: [...products.filter(p => p.status === 'available').map(p => ({href:'/products/'+p.slug, name:p.name, line:p.line})), {href:'/products', name:'All products'}],
+    Products: [...products.map(p => ({href:'/products/'+p.slug, name:p.name, line:p.status === 'soon' ? 'Coming soon · '+p.line : p.line})), {href:'/products', name:'All products'}],
     Resources: [...NAV.resources, ...NAV.company],
   };
   const index = [...new Map([...Object.values(groups).flat(), {name:'Pricing',href:'/pricing'}, {name:'Request a demo',href:demoUrl}].map(item => [item.href,item])).values()];
@@ -53,8 +52,10 @@ export default function Nav() {
             {name === 'Search' && !matches.length && <p>No matching pages. Try Books or payroll.</p>}
           </div>}
         </div>)}
-      <Link href="/resources" onClick={close}>Guides</Link><a href={'mailto:'+SITE.supportEmail}>Support</a>
-      <a href={SITE.signInUrl}>Sign in</a><Link className="mast-demo" href={demoUrl} onClick={close}>Request a demo</Link>
+      <a href={'mailto:'+SITE.supportEmail}>Support</a>
+      <a href={signInFor(product?.slug)}>Sign in</a>
+      <Link href={demoUrl} onClick={close}>Request a demo</Link>
+      <a className="mast-signup" href={signUpFor(product?.slug)}>Sign up</a>
     </nav>
   </header>;
 }

@@ -88,3 +88,8 @@ it('translates a Books launcher screen into a hash while keeping its parameters'
   expect(appAddress({ host: 'books.clor.in', code: '8591194751', search: '?open=journalEntries&invoiceId=12' }))
     .toBe('https://books.clor.in/o/8591194751/?invoiceId=12#/journalEntries');
 });
+
+it('keeps a new Books signup on the front door until any required authenticator setup finishes', () => {
+  const source = new URL('https://app.clor.in/o/8591194751/?app=accounting&signup=complete');
+  expect(booksLinkFromFrontDoor(source)).toBeNull();
+});

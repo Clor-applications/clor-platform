@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { Link, useSearch } from '../router.jsx';
-import { PRODUCTS, SITE, appIdFor, demoFor } from '../site.js';
+import { PRODUCTS, SITE, appIdFor, demoFor, signUpFor } from '../site.js';
 import { Mark, ProductName } from '../components/Brand.jsx';
 import { Closing, Faq } from '../components/Blocks.jsx';
 import { PageHead } from './Pages.jsx';
@@ -14,8 +14,6 @@ import { BUILT_PRICING, UNIT, inr, provisional } from '../pricing.js';
  * offers a demo instead.
  */
 const unitWord = (unit, n) => (UNIT[unit] || ['unit', 'units'])[n === 1 ? 0 : 1];
-/* The trial flow (app.clor.in/start): checks the email, then sets up the company with this app and plan. */
-const trialUrl = (plan) => `${SITE.startUrl}?app=${encodeURIComponent(plan.apps[0])}&plan=${encodeURIComponent(plan.code)}`;
 const slugOf = (app) => PRODUCTS.find((p) => appIdFor(p.slug) === app)?.slug;
 
 /*
@@ -76,8 +74,8 @@ function Plan({ plan, periods }) {
       ))}
       <div className="actions plan-actions">
         {plan.trialDays ? (
-          <a className={`btn ${plan.highlight ? 'btn--primary' : 'btn--trial'}`} href={trialUrl(plan)}>
-            Start free trial
+          <a className={`btn ${plan.highlight ? 'btn--primary' : 'btn--trial'}`} href={signUpFor(slugOf(plan.apps[0]), plan.code)}>
+            Sign up
           </a>
         ) : null}
         <Link className="btn btn--text" href={demoFor(slugOf(plan.apps[0]) || '')}>
@@ -136,7 +134,7 @@ export default function Pricing() {
 
   return (
     <>
-      <PageHead eyebrow="Pricing" title="Pay for the products you use." intro="Every CLOR product has its own subscription. A company that needs only payroll pays only for payroll, and you can add a product later without changing the plans you have." />
+      <PageHead eyebrow="Pricing" title="Pay for the products you use." intro="New accounts include a 30-day free trial by default. Choose a subscription for each product you use and add others when you need them." />
       {plans.length ? (
         <section className="section section--tight">
           <div className="wrap stack" style={{ '--stack': 'var(--s-6)' }}>
@@ -203,8 +201,8 @@ export default function Pricing() {
               <Link className="btn btn--primary" href={SITE.demoUrl}>
                 Request a demo
               </Link>
-              <a className="btn btn--trial" href={SITE.startUrl}>
-                Start free trial
+              <a className="btn btn--trial" href={SITE.signUpUrl}>
+                Sign up
               </a>
               <Link className="btn btn--text" href="/contact?about=pricing">
                 Ask about pricing

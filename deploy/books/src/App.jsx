@@ -1,5 +1,7 @@
+import BooksAppDrawer from './components/BooksAppDrawer';
+import './books-shell.css';
 import BooksLogo from './components/BooksLogo';
-import { booksCompanyCode, restoreBooksCompanyContext } from './api/restoreBooksCompanyContext';
+import { booksCompanyCode, resolveBooksOrg, restoreBooksCompanyContext } from './api/restoreBooksCompanyContext';
 import InvoiceJournal, { JournalTabs, documentJournalRows } from './features/sales/InvoiceJournal';
 import { rowActionProps } from './components/table/rowActionProps';
 import InventoryModule from './features/inventory/InventoryModule';
@@ -60,6 +62,7 @@ import {
   ListChecks,
   LogOut,
   MoreVertical,
+  Menu,
   Network,
   NotebookPen,
   Package,
@@ -12021,8 +12024,12 @@ const AppShell = () => {
       if (orgMenuRef.current.contains(e.target)) return;
       setOrgMenuOpen(false);
     };
+    const onKey = (e) => {
+      if (e.key === 'Escape') { setOrgMenuOpen(false); orgMenuRef.current?.querySelector('button')?.focus(); }
+    };
     document.addEventListener('mousedown', onMouseDown);
-    return () => document.removeEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onMouseDown); document.removeEventListener('keydown', onKey); };
   }, [orgMenuOpen]);
 
 
@@ -12062,16 +12069,12 @@ const AppShell = () => {
       setOrgMenuOpen(false);
       return;
     }
-    try {
-      localStorage.setItem('activeOrgId', target);
-      localStorage.removeItem('activeBranchId');
-      localStorage.removeItem('branchId');
-      localStorage.removeItem('activeWarehouseId');
-    } catch {
-      // ignore
-    }
-    window.location.reload();
-  }, []);
+    // Let the browser finish any unsaved-document prompt before changing the
+    // tenant. The destination resolves the choice against /auth/me on arrival.
+    const org = availableOrgs.find((m) => String(m.orgId) === target)?.org;
+    const code = org?.code || org?.legacyCode;
+    window.location.assign(code ? `/o/${encodeURIComponent(code)}/` : `/?booksCompany=${encodeURIComponent(target)}`);
+  }, [availableOrgs]);
   const allowedBranchIds = useMemo(() => {
     const ids = authCtx?.data?.allowedBranchIds;
     return Array.isArray(ids) ? ids.map((x) => String(x)) : [];
@@ -13486,10 +13489,10 @@ const AppShell = () => {
             // — and the one in its empty state, which exists to get a first
             // document raised — only dropped you on the list to press New
             // Invoice again.
-            onNewInvoice={() => {
+            onNewInvoice={can('SALES::Invoices::CREATE') && reachableScreens.has('invoices') ? () => {
               setActive('invoices');
               setInvoiceEditor({ open: true, initial: null });
-            }}
+            } : null}
             onOpenInvoices={() => setActive('invoices')}
             onOpenReceipts={() => setActive('receipts')}
             onNavigate={(dest) => {
@@ -13500,7 +13503,7 @@ const AppShell = () => {
               setReturnTo({ from: 'dashboard', to: 'cashBank' });
               setActive('cashBank');
             }}
-            onOpenCustomers={() => setActive('customers')}
+            onOpenCustomers={reachableScreens.has('customers') ? () => setActive('customers') : null}
             onOpenPurchases={() => setActive('purchaseOverview')}
             // The warehouse selector in the header governed nothing on this
             // page, which is the kind of control that teaches people the
@@ -13515,15 +13518,15 @@ const AppShell = () => {
             userName={userDisplayName}
             userAvatarUrl={userAvatarUrl}
             userInitials={userInitials}
-            onNewBill={() => {
+            onNewBill={can('PURCHASE::Bills::CREATE') && reachableScreens.has('bills') ? () => {
               setActive('bills');
               setBillEditor({ open: true, initial: null });
-            }}
-            onRecordReceipt={() => {
+            } : null}
+            onRecordReceipt={can('SALES::Receipts::CREATE') && reachableScreens.has('receipts') ? () => {
               setActive('receipts');
               setReceiptEditor({ open: true, initial: null });
-            }}
-            onOpenReports={() => setActive('reports')}
+            } : null}
+            onOpenReports={reachableScreens.has('reports') ? () => setActive('reports') : null}
           />
         );
       case 'sales':
@@ -15034,7 +15037,7 @@ const AppShell = () => {
        Cash Accounts set the state, React re-rendered, and this memo handed
        back the same list element it had built before — the button did nothing
        at all, and so did Edit. Add an editor here, add it to this list. */
-  }, [active, bankAcctForm, billEditor, branchesError, branchesForUser, branchesLoading, companiesIntent, creditNoteEditor, currentCompany, dbForUser, inventoryDbForUser, transferDbForUser, debitNoteEditor, estimateEditor, exitWorkspace, hasBranchRestriction, importKind, invoiceEditor, journalEditor, openLedger, paymentEditor, receiptEditor, ledgerNav, stockTransferEditor, templateVoucherKey, warehousesForUser, activeWarehouseId, activeBranchId, poEditor, reportNavigation, profileUserId, userDisplayName, userEmail]);
+  }, [active, can, reachableScreens, switchOrg, bankAcctForm, billEditor, branchesError, branchesForUser, branchesLoading, companiesIntent, creditNoteEditor, currentCompany, dbForUser, inventoryDbForUser, transferDbForUser, debitNoteEditor, estimateEditor, exitWorkspace, hasBranchRestriction, importKind, invoiceEditor, journalEditor, openLedger, paymentEditor, receiptEditor, ledgerNav, stockTransferEditor, templateVoucherKey, warehousesForUser, activeWarehouseId, activeBranchId, poEditor, reportNavigation, profileUserId, userDisplayName, userEmail]);
 
   if (!isAuthenticated) {
     return (
@@ -15166,7 +15169,7 @@ const AppShell = () => {
      */
     <div
       className="ui-app-shell flex flex-col overflow-hidden"
-      style={{ backgroundColor: 'rgb(var(--app-bg))' }}
+      style={{ backgroundColor: 'rgb(var(--app-bg))', '--books-rail-width': dedicatedWorkspaceMode ? '0rem' : selectedNavGroup?.key === 'reports' ? '19rem' : selectedNavGroup ? '16.25rem' : '4.5rem' }}
     >
       {/* Ambient brand light for the whole shell: fixed so it stays put while
           content scrolls, quiet so tables stay tables. The background colour
@@ -15203,57 +15206,68 @@ const AppShell = () => {
            from <main> and stops at the content edge, so the header is lit and
            unwashed — blocking it there produced a bar you could see, read and
            click with nothing happening. */
-        className="shrink-0 z-40 backdrop-blur"
-        style={{
-          backgroundColor: 'rgb(var(--header-bg) / 0.96)',
-          borderBottom: '1px solid rgb(var(--border))',
-        }}
+        className="books-topbar shrink-0 z-40"
       >
-        <div className="w-full px-2.5 lg:px-3 h-10 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
-          {/* No gap here: the only two children are the rail-width company block
-              and the search, and a gap between them would push the search off
-              the content's left edge by exactly that much. Each child spaces
-              its own contents. */}
-          <div className="flex items-center min-w-0">
-            {/*
-              The company sits over the rail, and nothing else does.
-
-              This block is exactly the rail's width and pulled out to the
-              header's true left edge, so the column below it and the name
-              above it share one boundary — and whatever follows starts where
-              the page content starts rather than floating over the navigation.
-            */}
-            <div className="flex items-center gap-1.5 min-w-0 w-full">
-            {/* Phone-only: the rail lives in a drawer, opened here. */}
-            {!dedicatedWorkspaceMode ? <button
+        <div className="books-bar-inner">
+          <div className="books-brand">
+            {!dedicatedWorkspaceMode && <button type="button" className="books-bar-button books-mobile-menu"
+              onClick={() => setMobileNavOpen(true)} aria-label="Open navigation" aria-expanded={mobileNavOpen}>
+              <Menu size={20} aria-hidden="true" />
+            </button>}
+            <BooksLogo onDark className="books-bar-logo" />
+            <BooksAppDrawer company={activeOrgName} explore={Boolean(authCtx?.data?.explore)}
+              code={availableOrgs.find((m) => String(m.orgId) === String(activeOrgId))?.org?.code || booksCompanyCode(window.location.pathname)} />
+          </div>
+          <div className="books-bar-search">
+            <button
               type="button"
-              onClick={() => setMobileNavOpen(true)}
-              className="ui-icon-btn !w-auto !px-1 md:hidden"
-              aria-label="Open navigation"
-              aria-expanded={mobileNavOpen}
+              onClick={() => setPaletteOpen(true)}
+              className="books-search-trigger books-bar-button"
+              aria-label="Search invoices, customers, items"
             >
-              <BooksLogo decorative className="h-8 w-auto max-w-[5.25rem] object-contain" />
-            </button> : null}
-            <span className={`${!dedicatedWorkspaceMode ? 'hidden md:flex ' : 'flex '}md:-ms-2.5 lg:-ms-3 w-[5.75rem] shrink-0 items-center justify-center`}>
-              <BooksLogo className="w-full h-auto max-h-10 object-contain" />
-            </span>
-            <div className="relative min-w-0 flex-1" ref={orgMenuRef}>
+              <Search size={16} aria-hidden="true" className="shrink-0" />
+              <span className="truncate">Search invoices, customers, items…</span>
+              <kbd className="ui-kbd ms-auto shrink-0" aria-hidden="true">⌘K</kbd>
+            </button>
+            {financialYearOptions.length ? <label className="books-header-year">
+              <span>FY</span>
+              <select
+                value={displayedFinancialYear}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setActiveFinancialYear(value);
+                  localStorage.setItem('activeFinancialYear', value);
+                  window.dispatchEvent(new CustomEvent('clor:financial-year-changed', { detail: { financialYear: value } }));
+                }}
+                className="ui-select !h-8 !min-h-8 !py-1 !px-2 w-[6.5rem] text-xs"
+                aria-label="Financial year"
+              >
+                {financialYearOptions.map((year) => <option key={year} value={year}>{year}</option>)}
+              </select>
+            </label> : null}
+
+          </div>
+
+          <div className="books-bar-account">
+            <div className="books-company" ref={orgMenuRef}>
                 <button
                   type="button"
                   onClick={() => setOrgMenuOpen((v) => !v)}
-                  className="ui-btn ui-btn-ghost !h-8 !min-h-8 !px-1.5 w-fit max-w-full min-w-0"
+                  className="books-company-trigger books-bar-button"
+                  title={activeOrgName}
+                  aria-label={`Switch company, ${activeOrgName}`}
                   aria-haspopup="menu"
                   aria-expanded={orgMenuOpen}
                 >
-                  <span className="ui-title text-[13px] min-w-0 truncate text-left">{activeOrgName}</span>
+                  <Building2 size={16} className="shrink-0" aria-hidden="true" /><span className="books-company-name truncate">{activeOrgName}</span>
                   <ChevronDown size={14} className="shrink-0" aria-hidden="true" />
                 </button>
 
                 {orgMenuOpen ? (
                   <div
                     role="menu"
-                    className="absolute left-0 mt-2 rounded-lg overflow-hidden z-50 ui-card ui-in-pop"
-                    style={{ boxShadow: 'var(--shadow-pop)', '--pop-origin': 'top left', width: 'max-content', minWidth: '12rem', maxWidth: 'min(32rem, calc(100vw - 7rem))' }}
+                    className="books-company-menu absolute right-0 mt-2 rounded-lg overflow-hidden z-50 ui-card ui-in-pop"
+                    style={{ boxShadow: 'var(--shadow-pop)', '--pop-origin': 'top right', width: 'max-content', minWidth: '12rem', maxWidth: 'min(32rem, calc(100vw - 7rem))' }}
                   >
                     <div className="px-3 py-2 ui-subtle text-xs uppercase tracking-wide">Switch company</div>
                     {availableOrgs.map((o) => {
@@ -15289,43 +15303,6 @@ const AppShell = () => {
                   </div>
                 ) : null}
               </div>
-            </div>
-
-          </div>
-
-          <div className="hidden md:flex items-center justify-center gap-2 min-w-0">
-            {/* Search is centered in the header; FY sits beside it. */}
-            <button
-              type="button"
-              onClick={() => setPaletteOpen(true)}
-              className="ui-input flex items-center gap-1.5 w-40 lg:w-64 shrink-0 text-start ps-2.5 pe-1.5 !h-8 !min-h-8"
-              style={{ color: 'rgb(var(--fg-subtle))' }}
-              aria-label="Search invoices, customers, items"
-            >
-              <Search size={16} aria-hidden="true" className="shrink-0" />
-              <span className="truncate">Search invoices, customers, items…</span>
-              <kbd className="ui-kbd ms-auto shrink-0" aria-hidden="true">⌘K</kbd>
-            </button>
-            {financialYearOptions.length ? <label className="flex items-center gap-1.5 text-xs ui-muted whitespace-nowrap">
-              <span>FY</span>
-              <select
-                value={displayedFinancialYear}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setActiveFinancialYear(value);
-                  localStorage.setItem('activeFinancialYear', value);
-                  window.dispatchEvent(new CustomEvent('clor:financial-year-changed', { detail: { financialYear: value } }));
-                }}
-                className="ui-select !h-8 !min-h-8 !py-1 !px-2 w-[6.5rem] text-xs"
-                aria-label="Financial year"
-              >
-                {financialYearOptions.map((year) => <option key={year} value={year}>{year}</option>)}
-              </select>
-            </label> : null}
-
-          </div>
-
-          <div className="flex items-center justify-end gap-1.5 min-w-0">
 
             {/* Notifications: computed from the books, never invented. */}
             <div className="relative" ref={notifRef}>
@@ -15335,7 +15312,7 @@ const AppShell = () => {
                   setNotifOpen((v) => !v);
                   if (!notifOpen) markNotifsSeen();
                 }}
-                className="ui-icon-btn relative !h-8 !w-8"
+                className="books-bar-button relative"
                 aria-haspopup="menu"
                 aria-expanded={notifOpen}
                 aria-label={`Notifications${notifications.length ? `, ${notifications.length} item${notifications.length === 1 ? '' : 's'}` : ''}`}
@@ -15389,7 +15366,7 @@ const AppShell = () => {
               ) : null}
             </div>
 
-            <span className="ui-pill ui-pill-neutral hidden lg:inline-flex">{activeLabel}</span>
+            <span className="sr-only">{activeLabel}</span>
 
             {/*
               Identity, top right, where people reach for it.
@@ -15591,7 +15568,7 @@ const AppShell = () => {
            * broken app rather than as a protected one. Clicking any
            * destination now puts the panel away and goes there, in one click.
            */
-          className={`shrink-0 transition-[width] duration-200 ${selectedNavGroup?.key === 'reports' ? 'md:w-[19rem]' : selectedNavGroup ? 'md:w-[16.25rem]' : 'md:w-[4.5rem]'} ${
+          className={`books-nav-rail shrink-0 ${
             mobileNavOpen
               ? 'ui-rail-drawer max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:w-72 max-md:overflow-y-auto max-md:p-2 max-md:ui-in-left'
               : 'max-md:hidden'
@@ -15870,12 +15847,21 @@ const AuthedApp = () => {
     let cancelled = false;
     const restoreCompany = async () => {
       try {
-        const context = await getMyAuthContext();
+        const code = booksCompanyCode(window.location.pathname);
+        const requestedOrgId = new URLSearchParams(window.location.search).get('booksCompany');
+        let context = await getMyAuthContext();
+        const target = resolveBooksOrg(context, code, requestedOrgId);
+        if (target && target !== context.activeOrgId) {
+          context = await getMyAuthContext(target);
+          if (context.activeOrgId !== target) throw new Error('Could not open the selected company.');
+        }
         if (cancelled || !localStorage.getItem('token')) return;
-        const { org, branch, warehouse } = restoreBooksCompanyContext(context, localStorage, booksCompanyCode(window.location.pathname));
+        if (context.user?.accountId) localStorage.setItem('accountId', context.user.accountId);
+        if (context.user?.email) localStorage.setItem('userEmail', context.user.email);
+        const { org, branch, warehouse } = restoreBooksCompanyContext(context, localStorage, code, requestedOrgId);
         setSessionKey(`auth:${org}:${branch}:${warehouse}`);
       } catch (error) {
-        if (!cancelled && booksCompanyCode(window.location.pathname) && localStorage.getItem('token')) setRestoreError(error.message);
+        if (!cancelled && (booksCompanyCode(window.location.pathname) || new URLSearchParams(window.location.search).has('booksCompany')) && localStorage.getItem('token')) setRestoreError(error.message);
       } finally {
         if (!cancelled) setRestoringCompany(false);
       }

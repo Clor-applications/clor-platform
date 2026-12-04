@@ -17,7 +17,7 @@ import { platformPrisma } from '../utils/platformPrisma.js';
  * answer says which it was (`source`), and the console shows it.
  */
 
-export const DEFAULT_TRIAL_DAYS = 14;
+export const DEFAULT_TRIAL_DAYS = 30;
 /** The names clor.in uses; the catalogue's own otherwise. */
 const SITE_NAMES: Record<string, string> = { accounting: 'Books' };
 /** The site's product slugs and the platform's app codes, both accepted; stored as app codes. */

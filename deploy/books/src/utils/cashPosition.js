@@ -117,6 +117,7 @@ export const receivables = (db, companyId, asOf = todayIso()) => {
 
   const buckets = Object.fromEntries(AGEING_BUCKETS.map((b) => [b.key, 0]));
   let overdue = 0;
+  let overdueCount = 0;
   let oldestDays = 0;
 
   for (const inv of open) {
@@ -125,6 +126,7 @@ export const receivables = (db, companyId, asOf = todayIso()) => {
     if (late <= 0) buckets.notDue += inv.balance;
     else {
       overdue += inv.balance;
+      overdueCount += 1;
       oldestDays = Math.max(oldestDays, late);
       if (late <= 30) buckets.d30 += inv.balance;
       else if (late <= 60) buckets.d60 += inv.balance;
@@ -146,7 +148,7 @@ export const receivables = (db, companyId, asOf = todayIso()) => {
     .values()]
     .sort((a, b) => b.amount - a.amount);
 
-  return { total, overdue, buckets, oldestDays, count: open.length, byCustomer };
+  return { total, overdue, overdueCount, buckets, oldestDays, count: open.length, byCustomer };
 };
 
 /**

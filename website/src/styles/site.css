@@ -3244,7 +3244,7 @@ html.is-scrolled .nav {
 .p-signin{margin-top:var(--s-4);font-size:.9375rem;color:var(--ink-2)}
 .p-signin a{color:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px}
 
-/* Start free trial: navy, filled, so it reads as a real choice beside the orange Request a demo. */
+/* Secondary subscription action: navy, filled, so it reads as a real choice beside the orange Request a demo. */
 .btn--trial {
   background: var(--navy);
   color: var(--on-navy);

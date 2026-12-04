@@ -248,7 +248,9 @@ signupRouter.post('/public/signup/confirm', ...signupLinkLimiter, (req: Request,
 
     const ip = clientIp(req);
     const userAgent = req.headers['user-agent'] as string | undefined;
-    const first = row.app && apps.includes(row.app) ? row.app : apps[0];
+    // Attendance is bundled with People and does not add a second product choice.
+    const products = apps.filter((app) => app !== 'attendance' || !apps.includes('people'));
+    const landing = products.length === 1 ? products[0] : 'admin';
     let made;
     try {
       made = await provisionAccount({
@@ -258,7 +260,7 @@ signupRouter.post('/public/signup/confirm', ...signupLinkLimiter, (req: Request,
         state,
         gstin: gstin || null,
         plan: { apps, status: 'trialing', trialEndsAt },
-        profile: { requestedApp: first, source: 'self-serve', planCode: trial.planCode, trialDays: trial.trialDays },
+        profile: { requestedApp: landing, source: 'self-serve', planCode: trial.planCode, trialDays: trial.trialDays },
         ip,
         actor: 'the owner, from clor.in',
         password: d.password,
@@ -282,7 +284,7 @@ signupRouter.post('/public/signup/confirm', ...signupLinkLimiter, (req: Request,
     res.status(201).json({
       token: signAccessToken({ userId: made.user.id, accountId: made.account.id, sid: session.id }),
       activeOrgId: made.org.id,
-      app: first,
+      app: landing,
       apps,
       trialEndsAt,
       trialDays: trial.trialDays,

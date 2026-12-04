@@ -45,7 +45,7 @@ describe('Start a free trial', () => {
     window.history.replaceState(null, '', '/start?app=books');
     api.start.mockResolvedValue({ ok: true });
     render(<Start onHome={() => {}} onSignIn={() => {}} />);
-    expect(await screen.findByRole('heading', { name: 'Start your Books trial' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sign up for Books' })).toBeInTheDocument();
     expect(screen.getByText(/14 days free, no card\./)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Work email'), { target: { value: ' Asha@Rao.in ' } });
     fireEvent.click(screen.getByRole('button', { name: /Send me the link/ }));
@@ -63,7 +63,7 @@ describe('Start a free trial', () => {
     api.start.mockRejectedValue(Object.assign(new Error('Somebody already signs in to CLOR with this email. Sign in instead, or use another address.'), { status: 409, code: 'EMAIL_TAKEN' }));
     const onSignIn = vi.fn();
     render(<Start onHome={() => {}} onSignIn={onSignIn} />);
-    expect(await screen.findByRole('heading', { name: 'Start your free trial' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sign up for CLOR' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Work email'), { target: { value: 'asha@rao.in' } });
     fireEvent.click(screen.getByRole('button', { name: /Send me the link/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Somebody already signs in to CLOR with this email');
@@ -100,23 +100,23 @@ describe('Start a free trial', () => {
       expect(attendance).toBeChecked();
       expect(attendance).toBeDisabled();
       expect(screen.getByText('People includes Attendance, so both are on.')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Open CLOR with Books, People, Attendance/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Open Admin Centre/ })).toBeInTheDocument();
 
       fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Asha Rao' } });
       fireEvent.change(screen.getByLabelText('Company name'), { target: { value: 'Rao Textiles' } });
       /* A password is chosen here, so the owner can sign in again and set up the authenticator. */
-      fireEvent.click(screen.getByRole('button', { name: /Open CLOR/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Open Admin Centre/ }));
       expect(await screen.findByRole('alert')).toHaveTextContent('Choose a password of at least 8 characters');
       fireEvent.change(screen.getByLabelText('Choose a password'), { target: { value: 'rao-textiles-2026' } });
-      fireEvent.click(screen.getByRole('button', { name: /Open CLOR/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Open Admin Centre/ }));
       expect(await screen.findByRole('alert')).toHaveTextContent('Choose the state of your head office');
       expect(api.confirm).not.toHaveBeenCalled();
       await pickOption(screen.getByLabelText('State of your head office'), 'Karnataka');
-      fireEvent.click(screen.getByRole('button', { name: /Open CLOR/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Open Admin Centre/ }));
       await waitFor(() =>
-        expect(api.confirm).toHaveBeenCalledWith({ token: 'mail-token-0123456789abcdef', ownerName: 'Asha Rao', companyName: 'Rao Textiles', apps: ['accounting', 'people', 'attendance'], state: 'Karnataka', password: 'rao-textiles-2026' }),
+        expect(api.confirm).toHaveBeenCalledWith({ token: 'mail-token-0123456789abcdef', ownerName: 'Asha Rao', companyName: 'Rao Textiles', apps: ['accounting', 'people'], state: 'Karnataka', password: 'rao-textiles-2026' }),
       );
-      await waitFor(() => expect(replace).toHaveBeenCalledWith('/?app=accounting'));
+      await waitFor(() => expect(replace).toHaveBeenCalledWith('/?app=admin'));
       expect(localStorage.getItem('token')).toBe('access-token');
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: original });
@@ -144,16 +144,16 @@ describe('Start a free trial', () => {
       fireEvent.change(screen.getByLabelText('Company name'), { target: { value: 'Rao Textiles' } });
       fireEvent.change(screen.getByLabelText('Choose a password'), { target: { value: 'rao-textiles-2026' } });
       fireEvent.change(screen.getByLabelText(/GSTIN/), { target: { value: '29abcde1234' } });
-      fireEvent.click(screen.getByRole('button', { name: /Open CLOR/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Open People/ }));
       expect(await screen.findByRole('alert')).toHaveTextContent('Check the GSTIN');
       expect(api.confirm).not.toHaveBeenCalled();
 
       fireEvent.change(screen.getByLabelText(/GSTIN/), { target: { value: '29abcde1234f1z5' } });
       expect(screen.getByLabelText('State of your head office')).toHaveTextContent('Karnataka');
       expect(screen.getByText('Taken from the GSTIN.')).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: /Open CLOR/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Open People/ }));
       await waitFor(() =>
-        expect(api.confirm).toHaveBeenCalledWith(expect.objectContaining({ apps: ['people', 'attendance'], state: 'Karnataka', gstin: '29ABCDE1234F1Z5' })),
+        expect(api.confirm).toHaveBeenCalledWith(expect.objectContaining({ apps: ['people'], state: 'Karnataka', gstin: '29ABCDE1234F1Z5' })),
       );
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: original });
@@ -167,6 +167,6 @@ describe('Start a free trial', () => {
     render(<Start onHome={() => {}} onSignIn={() => {}} />);
     expect(await screen.findByRole('heading', { name: 'This link has ended' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Start again/ }));
-    expect(await screen.findByRole('heading', { name: 'Start your free trial' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Sign up for CLOR' })).toBeInTheDocument();
   });
 });

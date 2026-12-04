@@ -34,3 +34,11 @@ it('uses the company named in the Books link and refuses an unassigned company',
   expect(() => restoreBooksCompanyContext(context, localStorage, '1234567890')).toThrow('You do not have access');
   expect(localStorage.getItem('activeOrgId')).toBe('invoice-company');
 });
+
+it('resolves code-less company switches only for a membership and leaves rejected switches intact', () => {
+  const context = { activeOrgId: 'old', orgs: [{ orgId: 'old' }, { orgId: 'created' }] };
+  localStorage.setItem('activeOrgId', 'old');
+  expect(() => restoreBooksCompanyContext(context, localStorage, '', 'unassigned')).toThrow('You do not have access');
+  expect(localStorage.getItem('activeOrgId')).toBe('old');
+  expect(restoreBooksCompanyContext(context, localStorage, '', 'created').org).toBe('created');
+});
