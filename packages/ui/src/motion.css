@@ -1020,23 +1020,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='accounting'], [data-app='people'], [data-app='attendance'], [data-app='payroll'], [data-app='projects'], [data-portal='ops']) .clor-app-logo {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-}
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='accounting'], [data-app='people'], [data-app='attendance'], [data-app='payroll'], [data-app='projects'], [data-portal='ops']) .clor-app-logo-name {
-  margin-left: calc(2 * var(--clor-lettering-offset));
-  color: rgb(var(--fg-muted));
-  font-size: 0.6875rem;
-  font-weight: 600;
-  line-height: 0.875rem;
-  white-space: nowrap;
-}
-
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='accounting'], [data-app='people'], [data-app='attendance'], [data-app='payroll'], [data-app='projects'], [data-portal='ops']) .clor-app-logo > img { max-inline-size: none; }
-
 @media (min-width: 768px) {
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='accounting'], [data-app='people'], [data-app='attendance'], [data-app='payroll'], [data-app='projects'], [data-portal='ops']) .ui-topbar-logo:has(.clor-app-logo) { width: max-content; }
 }
@@ -2760,8 +2743,7 @@
   color: rgb(246 247 248);
   color-scheme: dark;
 }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-brand .clor-app-logo-name,
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) .ui-topbar :is(.clor-app-logo-name, .ui-app-switch, .ui-app-switch-name, .ui-company-pick, .ui-company-pick-icon) {
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people']) .ui-topbar :is(.ui-app-switch, .ui-app-switch-name, .ui-company-pick, .ui-company-pick-icon) {
   color: rgb(255 255 255) !important;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-bar-top :is(.ops-round-btn, .ops-menu-btn),

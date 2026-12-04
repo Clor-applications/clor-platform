@@ -1,3 +1,4 @@
+import BooksLogo from './BooksLogo';
 import React, { useState, useEffect } from 'react';
 
 import ModulePicker from '../features/settings/ModulePicker';
@@ -514,7 +515,7 @@ const AuthGate = ({ onAuth }) => {
 
           <div className="relative z-10 p-12 flex flex-col w-full text-white">
             <div>
-              <img src="/clor-wordmark-transparent.png" alt="CLOR" className="h-11 w-auto rounded bg-white object-contain px-2" />
+              <BooksLogo onDark className="h-12 w-auto object-contain" />
 
               <h2 className="ui-display mt-10 text-[2.75rem] leading-[1.05] max-w-[16ch]">
                 Books that balance themselves.
@@ -577,7 +578,7 @@ const AuthGate = ({ onAuth }) => {
           <div className={`relative w-full ${mode === 'signup' && signupStep >= 2 ? 'max-w-3xl' : 'max-w-md'}`}>
             {/* Mobile logo */}
             <div className="lg:hidden mb-8 text-center">
-              <img src="/clor-wordmark-transparent.png" alt="CLOR" className="clor-wordmark inline-block h-10 w-auto object-contain" />
+              <BooksLogo className="inline-block h-10 w-auto object-contain" />
             </div>
 
             <div className="ui-card p-8 ui-in">

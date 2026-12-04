@@ -1,3 +1,4 @@
+import BooksLogo from './components/BooksLogo';
 import { booksCompanyCode, restoreBooksCompanyContext } from './api/restoreBooksCompanyContext';
 import InvoiceJournal, { JournalTabs, documentJournalRows } from './features/sales/InvoiceJournal';
 import { rowActionProps } from './components/table/rowActionProps';
@@ -15231,14 +15232,10 @@ const AppShell = () => {
               aria-label="Open navigation"
               aria-expanded={mobileNavOpen}
             >
-              <img src="/clor-wordmark-transparent.png" alt="" aria-hidden="true" className="clor-wordmark h-6 w-auto max-w-[5.25rem] object-contain" />
+              <BooksLogo decorative className="h-8 w-auto max-w-[5.25rem] object-contain" />
             </button> : null}
-            <span className={`${!dedicatedWorkspaceMode ? 'hidden md:flex ' : 'flex '}md:-ms-2.5 lg:-ms-3 w-[4.5rem] shrink-0 items-center justify-center`}>
-              <img
-                src="/clor-wordmark-transparent.png"
-                alt="CLOR"
-                className="clor-wordmark w-[4rem] h-auto max-h-6 object-contain"
-              />
+            <span className={`${!dedicatedWorkspaceMode ? 'hidden md:flex ' : 'flex '}md:-ms-2.5 lg:-ms-3 w-[5.75rem] shrink-0 items-center justify-center`}>
+              <BooksLogo className="w-full h-auto max-h-10 object-contain" />
             </span>
             <div className="relative min-w-0 flex-1" ref={orgMenuRef}>
                 <button

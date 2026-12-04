@@ -2000,7 +2000,7 @@
     color: rgb(var(--fg));
   }
 
-  :root[data-theme='dark'] .clor-wordmark { filter: brightness(0) invert(1); }
+  :root[data-theme='dark'] .clor-books-logo { content: url('../../../docs/brand/apps/clor-books-reverse.svg'); }
 
   .ui-brand-mark {
     display: inline-flex;

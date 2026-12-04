@@ -622,7 +622,7 @@ function Console({ onForgot }) {
           {menuOpen ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
         </button>
         <button type="button" className="ops-brand" aria-label="CLOR Ops: open Overview" onClick={() => go('home')}>
-          <AppLogo name="Ops" size={13} tone="light" />
+          <AppLogo appId="ops" name="Ops" tone="light" decorative />
         </button>
         <OpsSearch go={go} />
         {has('alerts') ? (

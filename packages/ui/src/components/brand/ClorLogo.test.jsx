@@ -21,8 +21,13 @@ describe('CLOR logo tone', () => {
     expect([b.getAttribute('width'), b.getAttribute('height')]).toEqual([a.getAttribute('width'), a.getAttribute('height')]);
   });
 
-  it('passes the tone through the app lockup', () => {
-    expect(src(<AppLogo name="Admin center" tone="light" />)).toBe(src(<ClorLogo size={13} tone="light" />));
-    expect(src(<AppLogo name="People" />)).toBe(src(<ClorLogo size={13} />));
-  });
+  it.each(['admin', 'accounting', 'people', 'payroll', 'attendance', 'ops', 'projects', 'timesheet'])(
+    'uses the approved product artwork for %s in both tones', (appId) => {
+      const slug = { admin: 'admin-centre', accounting: 'books' }[appId] || appId;
+      const primary = src(<AppLogo appId={appId} name={appId} />);
+      const reverse = src(<AppLogo appId={appId} name={appId} tone="light" />);
+      expect(primary).toContain(`clor-${slug}-primary.svg`);
+      expect(reverse).toContain(`clor-${slug}-reverse.svg`);
+    },
+  );
 });

@@ -1,15 +1,18 @@
 import React from 'react';
 import ClorLogo from './ClorLogo.jsx';
 
-/** The app name and the approved CLOR artwork form one header lockup. */
-export default function AppLogo({ name, size = 13, tone = 'dark' }) {
-  // Offset from the full logo midpoint (735) to the lettering midpoint (961),
-  // in the same 250-unit cap height as ClorLogo.
-  const letteringOffset = ((961 - 735) / 250) * size;
+const artwork = import.meta.glob('../../../../../docs/brand/apps/*.svg', {
+  eager: true, import: 'default', query: '?url',
+});
+const productSlug = { accounting: 'books', admin: 'admin-centre' };
+
+export default function AppLogo({ appId, name, height = 42, tone = 'dark', decorative = false }) {
+  const slug = productSlug[appId] || appId;
+  const version = tone === 'light' ? 'reverse' : 'primary';
+  const src = artwork[`../../../../../docs/brand/apps/clor-${slug}-${version}.svg`];
+  if (!src) return <ClorLogo size={height / 3} tone={tone} title={decorative ? '' : `CLOR ${name}`} />;
   return (
-    <span className="clor-app-logo" style={{ '--clor-lettering-offset': `${letteringOffset}px` }}>
-      <ClorLogo size={size} tone={tone} title="" />
-      <span className="clor-app-logo-name">{name}</span>
-    </span>
+    <img className="clor-app-logo" src={src} alt={decorative ? '' : `CLOR ${name}`}
+      style={{ height, width: 'auto', flexShrink: 0 }} />
   );
 }
