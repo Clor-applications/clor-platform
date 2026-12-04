@@ -1,3 +1,4 @@
+import BooksLogo from '../../components/BooksLogo';
 import React from 'react';
 import {
   ArrowRight,
@@ -84,7 +85,7 @@ export default function LandingPage({ onSignIn, onGetStarted }) {
       >
         <div className="ui-container flex h-16 items-center justify-between gap-4">
           <a href="#top" className="flex items-center" aria-label="CLOR home">
-            <img src="/clor-wordmark-transparent.png" alt="CLOR" className="clor-wordmark h-9 w-auto object-contain" />
+            <BooksLogo className="h-10 w-auto object-contain" />
           </a>
 
           <nav className="hidden md:flex items-center gap-7 text-sm" aria-label="Primary">

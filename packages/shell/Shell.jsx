@@ -1354,10 +1354,9 @@ function ShellScreens() {
             </button>
           ) : null}
           <button type="button" className="ui-topbar-logo flex items-center gap-2" aria-label={app ? `CLOR ${app.name}, home` : 'CLOR home'} onClick={() => openApp(mine[0]?.id)}>
-            {inWorkspace ? (
-              <ClorLogo size={phone ? 8 : 13} tone="light" title="" />
-            ) : app ? (
-              <AppLogo name={app.name} size={phone ? 8 : 13} tone={app.id === 'people' ? 'light' : 'dark'} />
+            {app ? (
+              <AppLogo appId={app.id} name={app.name} height={phone ? 30 : 42}
+                tone={inWorkspace || app.id === 'people' ? 'light' : 'dark'} decorative />
             ) : (
               <ClorLogo variant={phone ? 'mark' : 'horizontal'} size={phone ? 24 : 13} />
             )}
@@ -1950,16 +1949,10 @@ function MoreApps({ tenant, catalog = APPS, onAdd, onOpen }) {
         {listed.map((a) => (
           <article key={a.id} className="ui-card p-4">
             <div className="flex items-start justify-between gap-3">
-              <span
-                className="grid place-items-center w-9 h-9 rounded-lg shrink-0"
-                style={{ backgroundColor: 'rgb(var(--brand-soft))', color: 'rgb(var(--brand-ink))' }}
-              >
-                <a.icon size={18} aria-hidden="true" />
-              </span>
+              <h2><AppLogo appId={a.id} name={a.name} decorative /><span className="sr-only">{a.name}</span></h2>
               {a.available ? null : <span className="ui-pill ui-pill-neutral">Coming soon</span>}
             </div>
 
-            <h2 className="mt-3 font-semibold">{a.name}</h2>
             <p className="mt-1 text-sm ui-muted">{a.blurb}</p>
 
             <div className="mt-4">

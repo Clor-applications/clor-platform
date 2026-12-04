@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight } from '@ui/components/ui/lineIcons';
+import { AppLogo } from '@ui/components/brand';
 import { emoji } from '@ui/components/ui/emoji';
 
 import { getAccountMe, memberDirectory } from '@platform/admin/account';
 import { getAccountOverview } from '@platform/admin/admin';
-import { AppMark, Empty, LoadError, Loading, PageHead } from './wsKit';
+import { Empty, LoadError, Loading, PageHead } from './wsKit';
 import { appState, hostLabel } from './AdminHome';
 import { seatsByApp } from './overviewFigures';
 import './workspace.css';
@@ -17,9 +18,8 @@ function AppIdentity({ app, level = 'h3' }) {
   const Heading = level;
   return (
     <div className="ws-app-identity">
-      <AppMark app={app.id} size={36} title="" />
       <div>
-        <Heading>{app.name}</Heading>
+        <Heading><AppLogo appId={app.id} name={app.name} decorative /><span className="sr-only">{app.name}</span></Heading>
         {app.blurb ? <p className="ws-cell-sub">{app.blurb}</p> : null}
       </div>
     </div>
