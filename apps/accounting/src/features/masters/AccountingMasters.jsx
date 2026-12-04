@@ -294,7 +294,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
   const coaImportInputRef = useRef(null);
 
   const MENU_WIDTH = 192; // w-48
-  const MENU_HEIGHT_ESTIMATE = 120;
+  const MENU_HEIGHT_ESTIMATE = 160;
 
   const downloadChartTemplate = () => {
     downloadCsvTemplate({
@@ -869,6 +869,113 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
     );
   }
 
+  const rowMenu = openMenu?.id ? (
+        <div
+          ref={menuRef}
+          className="fixed w-48 ui-surface border ui-border-c rounded-xl shadow-lg overflow-hidden"
+          style={{ left: openMenu.left, top: openMenu.top, zIndex: 'var(--z-popover)' }}
+          onMouseDown={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          data-coa-menu
+        >
+          {(() => {
+            if (openMenu.kind === 'ledger') {
+              const ledger = ledgerRows.find((x) => String(x.id) === String(openMenu.id));
+              if (!ledger) return null;
+              return (
+                <>
+                  {onOpenLedger && (
+                    <button
+                      type="button"
+                      className="w-full px-4 py-2 text-left text-sm ui-hover-sunken"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        onOpenLedger(String(ledger.id));
+                      }}
+                    >
+                      View transactions
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      openEditLedger(ledger);
+                    }}
+                    className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
+                  >
+                    <span className="ui-muted">Edit</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      setLedgerActive(ledger, ledger.active === false);
+                    }}
+                    className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
+                  >
+                    <span>{ledger.active === false ? 'Reactivate' : 'Make inactive'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      deleteLedger(ledger);
+                    }}
+                    className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2 text-[rgb(var(--neg))]"
+                  >
+                    <span>Delete</span>
+                  </button>
+                </>
+              );
+            }
+
+            const group = groupRows.find((x) => String(x.id) === String(openMenu.id));
+            if (!group) return null;
+
+            if (group.isSystem) return null;
+
+            const editDisabled = false;
+            const canDel = canDeleteGroup(group?.id);
+            const deleteDisabled = !canDel.ok;
+
+            return (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    openEditGroup(group);
+                  }}
+                  disabled={editDisabled}
+                  className={`w-full px-4 py-2 text-left text-sm flex items-center gap-2 ${ editDisabled ? 'ui-subtle cursor-not-allowed ui-surface' : 'ui-hover-sunken'
+                  }`}
+                >
+                  <span>Edit</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    deleteGroup(group);
+                  }}
+                  disabled={deleteDisabled}
+                  className={`w-full px-4 py-2 text-left text-sm flex items-center gap-2 ${ deleteDisabled ? 'ui-subtle cursor-not-allowed ui-surface' : 'ui-hover-sunken text-[rgb(var(--neg))]'
+                  }`}
+      title={deleteDisabled ? canDel.reason : ''}
+                >
+                  <span>Delete</span>
+                </button>
+              </>
+            );
+          })()}
+        </div>
+      ) : null;
+
   if (selectedGroup) {
     return (
       <div className="space-y-3">
@@ -928,7 +1035,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                       <button
                         type="button"
                         className="font-semibold text-left text-[rgb(var(--brand))] hover:underline"
-                        onClick={() => onOpenLedger?.(String(ledger.id))}
+                        onClick={() => openEditLedger(ledger)}
                       >
                         {ledger.name}
                       </button>
@@ -941,8 +1048,12 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                       <button
                         type="button"
                         className="ui-icon-btn"
-                        aria-label={`Edit ${ledger.name}`}
-                        onClick={() => openEditLedger(ledger)}
+                        aria-label={`Actions for ${ledger.name}`}
+                        data-coa-menu-button={`ledger:${ledger.id}`}
+                        onClick={(e) => {
+                          if (openMenu?.buttonKey === `ledger:${ledger.id}`) setOpenMenu(null);
+                          else openRowMenu('ledger', ledger.id, e.currentTarget);
+                        }}
                       >
                         <MoreVertical size={18} aria-hidden="true" />
                       </button>
@@ -964,6 +1075,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
             </table>
           </div>
         </div>
+        {rowMenu}
       </div>
     );
   }
@@ -1092,7 +1204,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                         <td className="ui-col-entity">
                           <button
                             type="button"
-                            onClick={() => onOpenLedger?.(String(a.id))}
+                            onClick={() => openEditLedger(a)}
                             className="font-semibold text-left text-[rgb(var(--brand-ink))] hover:underline"
                           >
                             {a.name}
@@ -1120,7 +1232,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                               }
                             }}
                             className="coa-action-btn ui-hover-sunken inline-flex"
-                            aria-label="Ledger actions"
+                            aria-label={`Actions for ${a.name}`}
                             data-coa-menu-button={buttonKey}
                           >
                             <MoreVertical size={18} />
@@ -1233,100 +1345,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
         )}
       </div>
 
-      {openMenu?.id ? (
-        <div
-          ref={menuRef}
-          className="fixed w-48 ui-surface border ui-border-c rounded-xl shadow-lg overflow-hidden"
-          style={{ left: openMenu.left, top: openMenu.top, zIndex: 'var(--z-popover)' }}
-          onMouseDown={(e) => e.stopPropagation()}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          data-coa-menu
-        >
-          {(() => {
-            if (openMenu.kind === 'ledger') {
-              const ledger = ledgerRows.find((x) => String(x.id) === String(openMenu.id));
-              if (!ledger) return null;
-              return (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      openEditLedger(ledger);
-                    }}
-                    className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
-                  >
-                    <span className="ui-muted">Edit</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      setLedgerActive(ledger, ledger.active === false);
-                    }}
-                    className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
-                  >
-                    <span>{ledger.active === false ? 'Reactivate' : 'Make inactive'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenMenu(null);
-                      deleteLedger(ledger);
-                    }}
-                    className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2 text-[rgb(var(--neg))]"
-                  >
-                    <span>Delete</span>
-                  </button>
-                </>
-              );
-            }
-
-            const group = groupRows.find((x) => String(x.id) === String(openMenu.id));
-            if (!group) return null;
-
-            if (group.isSystem) return null;
-
-            const editDisabled = false;
-            const canDel = canDeleteGroup(group?.id);
-            const deleteDisabled = !canDel.ok;
-
-            return (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    openEditGroup(group);
-                  }}
-                  disabled={editDisabled}
-                  className={`w-full px-4 py-2 text-left text-sm flex items-center gap-2 ${ editDisabled ? 'ui-subtle cursor-not-allowed ui-surface' : 'ui-hover-sunken'
-                  }`}
-                >
-                  <span>Edit</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    deleteGroup(group);
-                  }}
-                  disabled={deleteDisabled}
-                  className={`w-full px-4 py-2 text-left text-sm flex items-center gap-2 ${ deleteDisabled ? 'ui-subtle cursor-not-allowed ui-surface' : 'ui-hover-sunken text-[rgb(var(--neg))]'
-                  }`}
-      title={deleteDisabled ? canDel.reason : ''}
-                >
-                  <span>Delete</span>
-                </button>
-              </>
-            );
-          })()}
-        </div>
-      ) : null}
+      {rowMenu}
     </DocumentListShell>
   );
 };
