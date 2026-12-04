@@ -1,0 +1,72 @@
+name: Books frontend release
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Exact main commit to build and review for production.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify release commit
+        env:
+          WANT: ${{ inputs.sha }}
+        run: test "$(git rev-parse HEAD)" = "$WANT"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            deploy/books/package-lock.json
+      - name: Build platform frontend
+        run: npm ci && npm run build
+      - name: Build Books frontend
+        working-directory: deploy/books
+        run: npm ci && npm run build
+      - name: Record source revision
+        env:
+          WANT: ${{ inputs.sha }}
+        run: |
+          printf '%s\n' "$WANT" > dist/frontend-release-sha.txt
+          printf '%s\n' "$WANT" > deploy/books/dist/frontend-release-sha.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: platform-frontend
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: books-frontend
+          path: deploy/books/dist/
+          if-no-files-found: error
+
+  review:
+    name: Approve Books and platform frontend artifacts
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - name: Record frontend-only production approval
+        env:
+          WANT: ${{ inputs.sha }}
+        run: |
+          printf 'Approved frontend artifacts for %s\n' "$WANT" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Publish Books first to clor-books-standalone. Then publish clor-platform-front-door on app.clor.in/* only, with the shared Pages deployment as its fallback.\n' >> "$GITHUB_STEP_SUMMARY"
+          printf 'Use Suresh’s Cloudflare login. This job does not publish or require cloud credentials.\n' >> "$GITHUB_STEP_SUMMARY"
