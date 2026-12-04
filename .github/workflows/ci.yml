@@ -152,6 +152,42 @@ jobs:
       - name: The two builds stay apart
         run: node console/check-separation.mjs
 
+  books-standalone:
+    if: github.event.action != 'labeled' || github.event.label.name == 'full-tests'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: deploy/books
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: deploy/books/package-lock.json
+      - run: npm ci
+      - name: Books transaction and platform session tests
+        run: >-
+          npm run test:web --
+          src/api/restoreBooksCompanyContext.test.js
+          src/components/AuthGate.platform.test.jsx
+          src/features/purchase/BillBranch.test.jsx
+          src/features/purchase/BillTds.test.jsx
+          src/features/purchase/DebitNote.test.jsx
+          src/features/sales/QuotationCreditNote.test.jsx
+          src/features/payments/receiptLayout.test.jsx
+          src/features/payments/PaymentTds.test.jsx
+          src/features/payments/ReceiptTds.test.jsx
+          src/features/tds/ChallanForm.test.jsx
+          src/features/tds/ExpenseTds.test.jsx
+          src/features/cashBank/ContraForm.test.jsx
+          src/features/inventory/stockTransferFlow.test.js
+          src/features/sales/JournalTabs.forms.test.jsx
+          src/features/sales/InvoiceJournal.test.jsx
+      - name: Build Books
+        run: npm run build
+
   # The server suite, split three ways, each shard on a machine of its own.
   #
   # Runs nightly, by hand (workflow_dispatch: before every deploy), and on a
