@@ -4,6 +4,8 @@ import ModulePicker from '../features/settings/ModulePicker';
 import CompanyFormFields, { emptyCompanyForm } from '../features/companies/CompanyFormFields';
 import LandingPage from '../features/marketing/LandingPage';
 import AuthIllustration from './AuthIllustration';
+import { getMyAuthContext } from '../api/auth';
+import { booksCompanyCode, restoreBooksCompanyContext } from '../api/restoreBooksCompanyContext';
 import { API_BASE } from '../api/http';
 import { useTilt } from './ui/useTilt';
 import { GST_STATE_BY_CODE, getGstStateFromGstin } from '../utils/gst';
@@ -147,6 +149,17 @@ const AuthGate = ({ onAuth }) => {
         if (firstBranchId) {
           localStorage.setItem('activeBranchId', String(firstBranchId));
           localStorage.setItem('branchId', String(firstBranchId));
+        }
+        const companyCode = booksCompanyCode(window.location.pathname);
+        if (companyCode) {
+          try {
+            restoreBooksCompanyContext(await getMyAuthContext(), localStorage, companyCode);
+          } catch (error) {
+            localStorage.removeItem('token');
+            setSecondStep(null);
+            setVerificationCode('');
+            throw error;
+          }
         }
         setSuccess('Login successful! Redirecting...');
         setTimeout(() => {

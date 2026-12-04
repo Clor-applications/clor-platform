@@ -71,13 +71,25 @@ export function chooseTenant({ tenants = [], urlCode = '', tabChoice = '', lastU
   return { tenant: byId(tabChoice) || byId(lastUsed) || byId(suggested) || tenants.find((t) => !t.archivedAt) || tenants[0] || null, denied: '' };
 }
 
+const appLocation = (host, search, hash) => {
+  if (String(host).split('.')[0] !== 'books') return search + hash;
+  const query = new URLSearchParams(search);
+  const screen = query.get('open');
+  query.delete('app');
+  if (/^[a-z][a-z0-9]*$/i.test(screen || '')) {
+    query.delete('open');
+    if (!hash || hash === '#/') hash = `#/${screen}`;
+  }
+  return (query.size ? `?${query}` : '') + hash;
+};
+
 /**
  * Another app's address for this company (A-25): `//payroll.clor.in/o/4831920657/?open=…`.
  * Browser storage is per address, so without the code in the path the other
  * host opened whichever company it had seen last.
  */
 export const appAddress = ({ protocol = 'https:', host, code = '', search = '', hash = '' }) =>
-  `${protocol}//${host}${withOrgPath('/', code)}${search}${hash}`;
+  `${protocol}//${host}${withOrgPath('/', code)}${appLocation(host, search, hash)}`;
 
 /**
  * Where the front door sends a signed-in visitor (A-25): the app's own host,
@@ -85,7 +97,14 @@ export const appAddress = ({ protocol = 'https:', host, code = '', search = '', 
  * A code already in the address wins over the company the session chose.
  */
 export const frontDoorForward = ({ protocol = 'https:', host, pathname = '/', search = '', hash = '', code = '' }) =>
-  `${protocol}//${host}${withOrgPath(pathname, orgCodeFromPath(pathname) || code)}${search}${hash}`;
+  `${protocol}//${host}${withOrgPath(pathname, orgCodeFromPath(pathname) || code)}${appLocation(host, search, hash)}`;
+
+export function booksLinkFromFrontDoor({ protocol, hostname, pathname, search, hash }) {
+  if (hostname !== 'app.clor.in') return null;
+  const query = new URLSearchParams(search);
+  if (query.get('app') !== 'accounting' || query.has('share') || withoutOrgPath(pathname) !== '/') return null;
+  return frontDoorForward({ protocol, host: 'books.clor.in', pathname, search, hash });
+}
 
 /** Storage keys: this tab's choice, and this browser's last-used company, per signed-in person. */
 export const tabChoiceKey = (userId) => `clor.tab.tenant.${userId}`;

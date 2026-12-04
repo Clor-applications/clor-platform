@@ -17,6 +17,7 @@ import './packages/ui/src/motion.css';
 import './apps/people/src/people-workspace.css';
 import { SessionProvider } from './packages/shell/session';
 import Shell from './packages/shell/Shell';
+import { booksLinkFromFrontDoor } from './packages/shell/orgUrl';
 import TipLayer from './packages/ui/src/components/ui/TipLayer';
 import { OldBrowserPage, browserIsTooOld } from './packages/ui/src/components/ui/OldBrowser';
 import { installStrayDropGuard } from './packages/ui/src/components/ui/FileDrop';
@@ -128,7 +129,9 @@ const tooOld = (() => {
  */
 const container = document.getElementById('root');
 const appRoot = container.__clorRoot || (container.__clorRoot = createRoot(container));
-appRoot.render(
+const booksLink = booksLinkFromFrontDoor(window.location);
+if (booksLink) window.location.replace(booksLink);
+else appRoot.render(
   <React.StrictMode>
     <ErrorBoundary>
       {tooOld ? (

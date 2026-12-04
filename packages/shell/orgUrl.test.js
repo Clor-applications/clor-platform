@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { appAddress, chooseTenant, frontDoorForward, orgCodeFromPath, withOrgPath, withoutOrgPath } from './orgUrl';
+import { appAddress, booksLinkFromFrontDoor, chooseTenant, frontDoorForward, orgCodeFromPath, withOrgPath, withoutOrgPath } from './orgUrl';
 
 const A = { id: 'org-a', code: 'KAVE-C100' };
 const B = { id: 'org-b', code: 'KAVE-C101' };
@@ -75,4 +75,16 @@ describe('crossing to another app’s address (A-25)', () => {
     );
     expect(frontDoorForward({ host: 'accounting.clor.in', pathname: '/', code: 'KAVE-C100' })).toBe('https://accounting.clor.in/o/KAVE-C100/');
   });
+});
+
+it('forwards the platform invoice link to the Books hostname', () => {
+  const source = new URL('https://app.clor.in/o/8591194751/?app=accounting#/invoices');
+  expect(booksLinkFromFrontDoor(source)).toBe('https://books.clor.in/o/8591194751/#/invoices');
+  expect(booksLinkFromFrontDoor(new URL('https://app.clor.in/?app=people'))).toBeNull();
+  expect(booksLinkFromFrontDoor(new URL('https://app.clor.in/?share=example&app=accounting'))).toBeNull();
+});
+
+it('translates a Books launcher screen into a hash while keeping its parameters', () => {
+  expect(appAddress({ host: 'books.clor.in', code: '8591194751', search: '?open=journalEntries&invoiceId=12' }))
+    .toBe('https://books.clor.in/o/8591194751/?invoiceId=12#/journalEntries');
 });
