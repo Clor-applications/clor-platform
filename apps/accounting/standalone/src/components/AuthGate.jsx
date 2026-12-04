@@ -39,6 +39,8 @@ const AuthGate = ({ onAuth }) => {
   const [signupToken, setSignupToken] = useState('');
   const [companyHandle, setCompanyHandle] = useState('');
   const [signupCompany, setSignupCompany] = useState(null);
+  const [secondStep, setSecondStep] = useState(null);
+  const [verificationCode, setVerificationCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const { ref: illusRef, onPointerMove: illusMove, onPointerLeave: illusLeave } = useTilt({ maxDeg: 7, scale: 1.02 });
 
@@ -104,15 +106,26 @@ const AuthGate = ({ onAuth }) => {
       setError('Please enter a valid email address');
       return;
     }
-    if (!password) {
-      setError('Please enter your password');
+    if (secondStep ? !verificationCode.trim() : !password) {
+      setError(secondStep ? 'Enter your verification code' : 'Please enter your password');
       return;
     }
 
     setLoading(true);
     try {
       const identity = email.trim().toLowerCase();
-      const res = await api('login', { emailOrUsername: identity, password, email: identity });
+      const res = secondStep
+        ? await api('login/two-factor', { challenge: secondStep.challenge, code: verificationCode.trim() })
+        : await api('login', { emailOrUsername: identity, password, email: identity });
+      if (res.ok && res.data?.twoFactorRequired && res.data.challenge) {
+        setSecondStep(res.data);
+        setPassword('');
+        return;
+      }
+      if (res.data?.code === 'CHALLENGE_EXPIRED') {
+        setSecondStep(null);
+        setVerificationCode('');
+      }
       if (res.ok && res.data?.token) {
         localStorage.setItem('token', res.data.token);
         /*
@@ -145,6 +158,18 @@ const AuthGate = ({ onAuth }) => {
       }
     } catch (e) {
       setError(String(e.message || e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const sendLoginCode = async () => {
+    clearMessages();
+    setLoading(true);
+    try {
+      const res = await api('login/two-factor/sms', { challenge: secondStep.challenge });
+      if (res.ok) setSuccess('Code sent.');
+      else setError(res.data?.error || 'Unable to send the code.');
     } finally {
       setLoading(false);
     }
@@ -399,6 +424,8 @@ const AuthGate = ({ onAuth }) => {
 
   const switchMode = (newMode) => {
     setMode(newMode);
+    setSecondStep(null);
+    setVerificationCode('');
     setSignupStep(1);
     clearMessages();
     setSignupToken('');
@@ -586,7 +613,30 @@ const AuthGate = ({ onAuth }) => {
 
               <form onSubmit={handleSubmit} className="space-y-6">
                 {/* Login Form */}
-                {mode === 'login' && (
+                {mode === 'login' && secondStep && (
+                  <div className="space-y-3">
+                    <label className="ui-label" htmlFor="books-login-code">Verification code</label>
+                    <input
+                      id="books-login-code"
+                      className="ui-input h-11"
+                      autoComplete="one-time-code"
+                      value={verificationCode}
+                      onChange={(event) => setVerificationCode(event.target.value)}
+                      autoFocus
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      {secondStep.methods?.includes('SMS') && (
+                        <button type="button" className="ui-btn ui-btn-secondary" disabled={loading} onClick={sendLoginCode}>
+                          Send code{secondStep.phone ? ' to ' + secondStep.phone : ''}
+                        </button>
+                      )}
+                      <button type="button" className="ui-btn ui-btn-secondary" disabled={loading} onClick={() => switchMode('login')}>
+                        Back
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {mode === 'login' && !secondStep && (
                   <>
                     <div>
                       <label className="ui-label">Email Address</label>
@@ -787,7 +837,7 @@ const AuthGate = ({ onAuth }) => {
                     </span>
                   ) : (
                     <>
-                      {mode === 'login' && 'Sign In'}
+                      {mode === 'login' && (secondStep ? 'Verify and sign in' : 'Sign In')}
                       {mode === 'signup' && signupStep === 1 && 'Create Account'}
                       {mode === 'signup' && signupStep === 2 && 'Create Organization'}
                       {mode === 'forgot' && 'Send Reset Link'}
