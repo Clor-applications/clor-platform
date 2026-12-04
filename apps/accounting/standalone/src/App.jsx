@@ -1,3 +1,4 @@
+import { restoreBooksCompanyContext } from './api/restoreBooksCompanyContext';
 import InvoiceJournal, { JournalTabs, documentJournalRows } from './features/sales/InvoiceJournal';
 import { rowActionProps } from './components/table/rowActionProps';
 import InventoryModule from './features/inventory/InventoryModule';
@@ -15873,30 +15874,8 @@ const AuthedApp = () => {
       try {
         const context = await getMyAuthContext();
         if (cancelled || !localStorage.getItem('token')) return;
-        const activeOrg = String(context.activeOrgId || '');
-        const firstAvailable = (context.orgs || []).find((membership) =>
-          membership.orgId && !membership.org?.archivedAt && !membership.supportGrant
-        );
-        const org = activeOrg || String(firstAvailable?.orgId || '');
-        const existingOrg = String(localStorage.getItem('activeOrgId') || '');
-        const allowed = Array.isArray(context.allowedBranchIds) ? context.allowedBranchIds.map(String) : [];
-        const existingBranch = String(localStorage.getItem('activeBranchId') || '');
-        const branch = org && org === activeOrg
-          ? (allowed.includes(existingBranch) ? existingBranch : allowed[0] || '')
-          : '';
-        if (org !== existingOrg || branch !== existingBranch) {
-          localStorage.removeItem('activeWarehouseId');
-        }
-        if (org) localStorage.setItem('activeOrgId', org);
-        else localStorage.removeItem('activeOrgId');
-        if (branch) {
-          localStorage.setItem('activeBranchId', branch);
-          localStorage.setItem('branchId', branch);
-        } else {
-          localStorage.removeItem('activeBranchId');
-          localStorage.removeItem('branchId');
-        }
-        setSessionKey(`auth:${org}:${branch}:${localStorage.getItem('activeWarehouseId') || ''}`);
+        const { org, branch, warehouse } = restoreBooksCompanyContext(context, localStorage);
+        setSessionKey(`auth:${org}:${branch}:${warehouse}`);
       } catch {
         // Normal sign-in and authorization handling display API failures.
       } finally {
