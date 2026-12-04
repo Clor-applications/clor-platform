@@ -1,0 +1,10 @@
+{
+  "name": "clor-platform-front-door",
+  "compatibility_date": "2026-12-05",
+  "workers_dev": false,
+  "routes": [{ "pattern": "app.clor.in/*", "zone_name": "clor.in" }],
+  "assets": {
+    "directory": "../../dist",
+    "not_found_handling": "single-page-application"
+  }
+}

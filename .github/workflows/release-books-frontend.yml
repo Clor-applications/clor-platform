@@ -68,5 +68,5 @@ jobs:
           WANT: ${{ inputs.sha }}
         run: |
           printf 'Approved frontend artifacts for %s\n' "$WANT" >> "$GITHUB_STEP_SUMMARY"
-          printf 'Publish Books first, then the platform frontend on app.clor.in only.\n' >> "$GITHUB_STEP_SUMMARY"
+          printf 'Publish Books first to clor-books-standalone. Then publish clor-platform-front-door on app.clor.in/* only, with the shared Pages deployment as its fallback.\n' >> "$GITHUB_STEP_SUMMARY"
           printf 'Use Suresh’s Cloudflare login. This job does not publish or require cloud credentials.\n' >> "$GITHUB_STEP_SUMMARY"
