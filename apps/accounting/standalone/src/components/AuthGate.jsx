@@ -4,6 +4,7 @@ import ModulePicker from '../features/settings/ModulePicker';
 import CompanyFormFields, { emptyCompanyForm } from '../features/companies/CompanyFormFields';
 import LandingPage from '../features/marketing/LandingPage';
 import AuthIllustration from './AuthIllustration';
+import { API_BASE } from '../api/http';
 import { useTilt } from './ui/useTilt';
 import { GST_STATE_BY_CODE, getGstStateFromGstin } from '../utils/gst';
 
@@ -43,8 +44,6 @@ const AuthGate = ({ onAuth }) => {
 
   // Backend base URL.
   // In dev, Vite proxies `/api` to the backend (see vite.config.js).
-  // In prod, you can set VITE_API_BASE to the API origin, or keep it empty if the UI is served behind the same origin.
-  const API_BASE = (import.meta && import.meta.env && import.meta.env.VITE_API_BASE) || '';
 
   // Check for reset token in URL
   useEffect(() => {
@@ -58,11 +57,11 @@ const AuthGate = ({ onAuth }) => {
   }, []);
 
   const api = async (path, body, headers = {}) => {
-    const base = API_BASE ? API_BASE.replace(/\/+$/g, '') : '';
-    const url = `${base}/api/auth/${path}`;
+    const url = `${API_BASE.replace(/\/+$/g, '')}/auth/${path}`;
     try {
       const res = await fetch(url, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...headers },
         body: JSON.stringify(body)
       });
