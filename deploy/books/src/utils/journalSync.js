@@ -1,0 +1,105 @@
+import { postJournalEntry, reverseJournalEntry, createLedgerAccount } from '../api/ledger';
+import { hasApiSession } from '../api/purchaseDocs';
+import { notify } from '../components/ui/notify';
+
+// Map local chart account "type" values (derived from accountClass) to the
+// server's accountType enum.
+const toServerAccountType = (localType) => {
+  const t = String(localType || '').trim().toLowerCase();
+  if (t === 'income') return 'INCOME';
+  if (t === 'expense') return 'EXPENSE';
+  if (t === 'liability') return 'LIABILITY';
+  if (t === 'equity') return 'EQUITY';
+  return 'ASSET';
+};
+
+/**
+ * Posting a manual journal to the general ledger on the server.
+ *
+ * A journal entry is not a document that merely happens to be stored — it is a
+ * ledger posting. Kept only in the browser it meant the trial balance, the P&L
+ * and the balance sheet said different things on different machines, and the
+ * server's books were missing entries somebody had deliberately made.
+ *
+ * The browser's `accountId` on a line is its own numeric chart id and means
+ * nothing on the server, so a line can only be posted once its account carries
+ * a `serverLedgerAccountId`. Accounts without one are synced on the fly before
+ * the entry is posted, using `sourceKey` so repeated calls are idempotent.
+ */
+export const postJournalToLedger = async ({ chartRows, entry }) => {
+  if (!hasApiSession()) return {};
+
+  const byId = new Map((Array.isArray(chartRows) ? chartRows : []).map((c) => [String(c.id), c]));
+  const lines = [];
+  for (const l of entry.lines || []) {
+    const chartRow = byId.get(String(l.accountId));
+    let serverId = String(chartRow?.serverLedgerAccountId || '').trim();
+
+    // Account not yet on the server — sync it now before attempting to post.
+    if (!serverId && chartRow?.name) {
+      try {
+        const result = await createLedgerAccount({
+          name: chartRow.name,
+          accountType: toServerAccountType(chartRow.type),
+          sourceKey: `coa-${chartRow.companyId}-${chartRow.id}`,
+        });
+        serverId = String(result?.account?.id || '').trim();
+      } catch {
+        // If sync fails we cannot post this side of the double-entry — stop.
+        notify.error(`Could not sync account "${chartRow.name}" to the ledger. Entry saved locally only.`);
+        return {};
+      }
+    }
+
+    if (!serverId) return {};
+    lines.push({
+      ledgerAccountId: serverId,
+      debit: Number(l.debit) || 0,
+      credit: Number(l.credit) || 0,
+      // The server calls a line's note `description`; sent under any other
+      // key zod strips it and the note is lost without a word.
+      description: l.description || l.narration || undefined,
+      dimensions: Array.isArray(l.dimensions) ? l.dimensions : undefined,
+    });
+  }
+  if (!lines.length) return {};
+
+  try {
+    const posted = await postJournalEntry({
+      date: String(entry.date || '').slice(0, 10),
+      journalCode: 'JV',
+      narration: entry.narration || null,
+      lines,
+      branchId: entry.branchId,
+    });
+    if (posted?.approvalRequired) {
+      notify.info('Entry submitted for approval — it will post once approved.');
+      return { pendingApprovalDocId: String(posted.docId) };
+    }
+    const id = posted?.entry?.id;
+    return id ? { backendEntryId: String(id) } : {};
+  } catch (e) {
+    notify.error(`Saved on this device only — the ledger refused it: ${String(e?.message || e)}`);
+    return {};
+  }
+};
+
+/**
+ * Taking back a journal that has already reached the ledger.
+ *
+ * A posting is never erased. Deleting the row here while the server kept the
+ * posting would put the two books out of step again — the thing this whole
+ * change exists to stop — so the entry is reversed instead: the original stays,
+ * marked reversed, and the opposite entry arrives with the next sync.
+ */
+export const reverseJournalOnLedger = async (entry) => {
+  const entryId = String(entry?.backendEntryId || '').trim();
+  if (!entryId || !hasApiSession()) return { reversed: false };
+  try {
+    await reverseJournalEntry(entryId, `Reversal of ${entry.number || 'journal entry'}`, ...(entry.branchId ? [entry.branchId] : []));
+    return { reversed: true };
+  } catch (e) {
+    notify.error(`The ledger would not reverse this entry: ${String(e?.message || e)}`);
+    return { reversed: false, failed: true };
+  }
+};

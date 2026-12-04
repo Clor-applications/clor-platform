@@ -1,0 +1,10 @@
+{
+  "name": "clor-books-standalone",
+  "compatibility_date": "2026-12-04",
+  "workers_dev": false,
+  "routes": [{ "pattern": "books.clor.in/*", "zone_name": "clor.in" }],
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}

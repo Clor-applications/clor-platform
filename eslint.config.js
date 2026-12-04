@@ -11,6 +11,8 @@ export default defineConfig([
   // findings in src/.
   globalIgnores([
     'dist',
+    // Books uses an independent build and its own regression suite.
+    'deploy/books/**',
     // The end-to-end run's own build (e2e/scripts/start-web.mjs).
     'dist-e2e',
     'dist-console',
