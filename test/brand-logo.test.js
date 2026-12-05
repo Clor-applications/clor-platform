@@ -26,12 +26,14 @@ describe('CLOR brand artwork', () => {
     expect(favicon).toContain('#FE6000');
     for (const file of [
       ...products.map((app) => `public/icons/${app}.svg`),
+      'deploy/books/public/icon.svg',
       'console/web/public/icon.svg',
       'website/public/brand/favicon.svg',
     ]) {
       expect(read(file), file).toBe(favicon);
     }
     expect(read('index.html')).toContain('href="/icon.svg?v=b2"');
+    expect(read('deploy/books/index.html')).toContain('href="/icon.svg?v=b2"');
     expect(read('console/web/index.html')).toContain('href="/icon.svg?v=b2"');
     expect(read('website/index.html')).toContain('href="/brand/favicon.svg?v=b2"');
   });
