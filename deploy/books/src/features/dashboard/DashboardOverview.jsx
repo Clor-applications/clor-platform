@@ -23,7 +23,7 @@ import {
 import { formatMoney, formatMoneyCompact } from '../../utils/money';
 import { buildProfitLoss } from '../reports/profitLossModel';
 import { isCompanyGstEnabled } from '../../utils/gst';
-import { bookState, setupSteps, BOOK_NEW, BOOK_SETUP } from './bookState';
+import { setupSteps } from './bookState';
 import {
   CashFlowPanel,
   DueSplitPanel,
@@ -34,6 +34,7 @@ import {
   ThingsToDo,
 } from './HomeBoard';
 import Illustration from '../../components/ui/Illustration';
+import Modal from '../../components/ui/Modal';
 import HeroBand from '../../components/ui/HeroBand';
 import HeroArt from '../../components/ui/HeroArt';
 import BooksIcon from '../../components/ui/BooksIcon';
@@ -485,40 +486,13 @@ function nameFromEmail(email) {
   return first.charAt(0).toUpperCase() + first.slice(1).toLowerCase();
 }
 
-/**
- * Five bars each side of the greeting, breathing out of step.
- *
- * Decoration, and deliberately unreadable as data: they never stop moving, so
- * no bar holds a height long enough to be taken for a measurement. No axis, no
- * label, no hit area, and hidden from assistive tech.
- *
- * Class names written out rather than interpolated — Tailwind tree-shakes
- * `@layer components` rules whose selector never appears literally in the
- * source.
- */
-/*
- * The two columns of bars that used to stand behind the greeting are gone.
- * They were drawn from nothing — five fixed heights, no relationship to the
- * book — at the top of a page whose entire job is to report real money. A
- * chart that cannot be read is decoration, and decoration that looks like data
- * is worse than none.
- */
-
-/**
- * What is left to do before the book can be used.
- *
- * This is Home while there is nothing to summarise, rather than a dialog over
- * the top of it. That is not only tidier: the wizard it replaces had to be
- * dismissed, and dismissing it was exactly what made it come back at the next
- * sign-in. A page has no such state to lose.
- */
 function SetupChecklist({ steps, onGo }) {
   const required = steps.filter((s) => !s.optional);
   const done = required.filter((s) => s.done).length;
   const nextKey = steps.find((s) => !s.done && !s.optional)?.key;
 
   return (
-    <section className="ui-card p-4" aria-label="Set up">
+    <section aria-label="Set up">
       <div className="flex items-baseline justify-between gap-3 flex-wrap">
         <h2 className="ui-t-sec">Finish setting up</h2>
         <span className="ui-caption">
@@ -621,24 +595,7 @@ function NothingBilledYet({ payable, stockValue, company, onNewInvoice }) {
   );
 }
 
-/**
- * The head of the page: who you are, the one thing worth knowing, and the
- * ways in.
- *
- * It used to be a centred column — avatar, a 32px serif greeting, the insight,
- * a row of dots, a 50px search bar and a caption under it — roughly 300px of
- * vertical space before a single figure appeared, all of it stacked down the
- * middle. That is the shape of a consumer welcome screen, and it read like
- * one. The avatar was also the second copy on the page; the real one lives in
- * the top bar, where a person's own face belongs.
- *
- * Left-aligned and on three lines now. The greeting and the search share the
- * first, because they are the two things you arrive for; the insight sits
- * under the greeting it qualifies; the actions close it off. Restraint rather
- * than ornament is what reads as considered — and it gives back most of the
- * height to the figures, which is what the page is actually for.
- */
-function DashboardHero({ name, company, insights }) {
+function DashboardHero({ name, company, insights, setup, onSetup }) {
   const greeting = greetingFor(new Date().getHours());
   return (
     <HeroBand
@@ -646,7 +603,12 @@ function DashboardHero({ name, company, insights }) {
       eyebrow={company?.name}
       title={name ? `${greeting}, ${name}` : greeting}
       art={<HeroArt className="h-full w-full" />}
-      subtitle={<p className="books-welcome-summary">{insights[0]?.text || 'No outstanding items today.'}</p>}
+      subtitle={<div className="books-welcome-details">
+        <p className="books-welcome-summary">{insights[0]?.text || 'No outstanding items today.'}</p>
+        <button className="ui-link books-setup-link" type="button" aria-haspopup="dialog" onClick={onSetup}>
+          Company setup · {setup} <ArrowRight size={15} aria-hidden="true" />
+        </button>
+      </div>}
     />
   );
 }
@@ -715,6 +677,7 @@ function HomePanel({ title, action, children, className = '' }) {
 }
 
 function HomeBars({ rows, peak, company }) {
+  if (!rows.some(row => row.inAmt || row.outAmt)) return <p className="ui-muted text-sm">No income or expenses recorded for this period.</p>;
   return (
     <div>
       <div className="mb-2 flex justify-end gap-3 text-xs">
@@ -908,14 +871,10 @@ export default function DashboardOverview({
     return { from: todayIso(start), to: today };
   }, [homePeriod, customFrom, customTo, today]);
 
-  /*
-   * Home reads the book before it draws. One layout for every state is what
-   * produced "every invoice in the book is settled" on a book that had never
-   * issued one.
-   */
-  const state = useMemo(() => bookState(db, currentCompany), [db, currentCompany]);
+  const [setupOpen, setSetupOpen] = useState(false);
   const steps = useMemo(() => setupSteps(db, currentCompany), [db, currentCompany]);
   const goTo = (where) => {
+    setSetupOpen(false);
     if (where === 'newInvoice') return onNewInvoice?.();
     if (where === 'customers') return onOpenCustomers?.();
     if (where === 'cashBank') return onOpenCashBank?.();
@@ -1201,7 +1160,7 @@ export default function DashboardOverview({
     const profitLoss = buildProfitLoss(db, companyId, { start: homeRange.from, end: homeRange.to }, { start: previousRange.from, end: previousRange.to });
     amount.profit = profitLoss.current.netProfit;
     amount.previousProfit = profitLoss.previous.netProfit;
-    const delta = (value, prior) => prior ? Math.round((value - prior) / Math.abs(prior) * 100) : value ? null : 0;
+    const delta = (value, prior) => prior ? Math.round((value - prior) / Math.abs(prior) * 100) : null;
     amount.deltas = {
       sales: delta(amount.sales, amount.previousSales),
       purchases: delta(amount.purchases, amount.previousPurchases),
@@ -1284,9 +1243,11 @@ export default function DashboardOverview({
       {onNewInvoice && <button type="button" className="ui-btn ui-btn-primary" onClick={onNewInvoice}><Plus size={16} />New invoice</button>}
     </header>
   );
+  const requiredSteps = steps.filter(step => !step.optional);
+  const setupProgress = `${requiredSteps.filter(step => step.done).length} of ${requiredSteps.length} steps`;
   const welcome = (
     <div className="books-home-welcome">
-      <DashboardHero name={heroName} company={currentCompany} insights={heroInsights} />
+      <DashboardHero name={heroName} company={currentCompany} insights={heroInsights} setup={setupProgress} onSetup={() => setSetupOpen(true)} />
       {quickActions.length > 0 && <section className="books-home-shortcuts" aria-label="Quick actions">
         <h2 className="ui-t-sec">Quick actions</h2>
         <div>{quickActions.map(({ label, icon, onClick }) => (
@@ -1295,422 +1256,105 @@ export default function DashboardOverview({
       </section>}
     </div>
   );
-  if (state !== BOOK_NEW) {
-    const nav = (key) => (onNavigate ? () => onNavigate(key) : null);
-    const viewAll = (onClick) => onClick ? (
-      <button type="button" onClick={onClick} className="ui-link inline-flex items-center gap-1 text-xs">View all <ArrowRight size={12} /></button>
-    ) : null;
-    return (
-      <div className="books-home">
-        {homeHeading}
-        {welcome}
-        <div className="books-finance-heading">
-          <h2 className="ui-t-sec">Financial overview</h2>
-            <div className="relative">
-              <select
-                className="ui-select ui-control-sm min-w-[9.5rem]"
-                aria-label="Dashboard period"
-                value={homePeriod}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setHomePeriod(value);
-                  setCustomPeriodOpen(value === 'custom');
-                  if (value === 'custom') {
-                    setDraftCustomFrom(customFrom);
-                    setDraftCustomTo(customTo);
-                  }
-                }}
-                onClick={() => {
-                  if (homePeriod === 'custom') setCustomPeriodOpen(true);
-                }}
-              >
-                <option value="month">This Month</option>
-                <option value="year">This Year</option>
-                <option value="30days">Last 30 Days</option>
-                <option value="custom">Custom Period</option>
-              </select>
-              {customPeriodOpen ? (
-                <div className="absolute right-0 top-[calc(100%+0.4rem)] z-30 w-72 rounded-xl border bg-[rgb(var(--surface))] p-3 shadow-xl" style={{ borderColor: 'rgb(var(--border))' }} role="dialog" aria-label="Select custom period">
-                  <h2 className="ui-t-sec">Custom Period</h2>
-                  <div className="mt-3 grid grid-cols-2 gap-2">
-                    <label className="ui-label">From<input type="date" className="ui-input mt-1 w-full text-sm" aria-label="Custom period start" value={draftCustomFrom} max={draftCustomTo || today} onChange={(event) => setDraftCustomFrom(event.target.value)} /></label>
-                    <label className="ui-label">To<input type="date" className="ui-input mt-1 w-full text-sm" aria-label="Custom period end" value={draftCustomTo} min={draftCustomFrom || ''} max={today} onChange={(event) => setDraftCustomTo(event.target.value)} /></label>
-                  </div>
-                  <div className="mt-3 flex justify-end gap-2">
-                    <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setCustomPeriodOpen(false)}>Cancel</button>
-                    <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={() => { setCustomFrom(draftCustomFrom); setCustomTo(draftCustomTo); setCustomPeriodOpen(false); }}>Apply</button>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-        </div>
-        <div className="books-home-metrics">
-          <HomeMetric label="Total Sales" value={homePerformance.sales} company={currentCompany} icon="sales" change={homePerformance.deltas.sales} />
-          <HomeMetric label="Total Purchases" value={homePerformance.purchases} company={currentCompany} icon="purchase" change={homePerformance.deltas.purchases} />
-          <HomeMetric label="Total Expenses" value={homePerformance.expenses} company={currentCompany} icon="expense" change={homePerformance.deltas.expenses} />
-          <HomeMetric label="Net Profit" value={homePerformance.profit} company={currentCompany} icon="profitLoss" change={homePerformance.deltas.profit} />
-        </div>
-
-        <div className="books-home-panels">
-          <HomePanel title="Income vs Expense"><HomeBars rows={homePerformance.chart} peak={homePerformance.chartPeak} company={currentCompany} /></HomePanel>
-          <HomePanel title="Sales by Category"><HomeDoughnut rows={homePerformance.categories} total={homePerformance.categories.reduce((sum, row) => sum + row.value, 0)} company={currentCompany} /></HomePanel>
-          <HomePanel title="Bank & Cash Balance" action={viewAll(onOpenCashBank || nav('cashBank'))}>
-            <p className="ui-caption">Opening balances by ledger</p>
-            <ul className="divide-y" style={{ borderColor: 'rgb(var(--border))' }}>
-              {cash.accounts.slice(0, 4).map((account) => (
-                <li key={account.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                  <span className="min-w-0 truncate">{account.bank || account.name}</span>
-                  <span className="ui-money shrink-0">{formatMoney(account.opening, currentCompany)}</span>
-                </li>
-              ))}
-              {!cash.accounts.length ? <li className="ui-muted py-5 text-center text-sm">No bank or cash ledger yet.</li> : null}
-            </ul>
-            <div className="mt-2 flex items-center justify-between border-t pt-2 text-sm font-semibold" style={{ borderColor: 'rgb(var(--border))' }}>
-              <span>Total balance</span><span className="ui-money">{formatMoney(cash.total, currentCompany)}</span>
-            </div>
-          </HomePanel>
-        </div>
-
-        <div className="books-home-panels">
-          <HomePanel title="Receivables (Customers)" action={viewAll(onOpenInvoices || nav('invoices'))}>
-            <HomeDueList rows={recv.byCustomer || []} company={currentCompany} empty="No customer balance is outstanding." />
-          </HomePanel>
-          <HomePanel title="Payables (Vendors)" action={viewAll(nav('bills'))}>
-            <HomeDueList rows={pay.rows || []} company={currentCompany} empty="No vendor balance is outstanding." />
-          </HomePanel>
-          <HomePanel title="Recent Transactions" action={viewAll(onOpenReports || nav('reports'))}>
-            {activity.length ? (
-              <ul className="divide-y" style={{ borderColor: 'rgb(var(--border))' }}>
-                {activity.slice(0, 5).map((row) => (
-                  <li key={row.key} className="flex items-center gap-2 py-2">
-                    <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[rgb(var(--surface-sunken))]"><FileText size={13} /></span>
-                    <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{row.kind}</div><div className="ui-caption truncate">{row.number} · {row.party}</div></div>
-                    <span className="ui-money text-sm">{formatMoney(row.amount, currentCompany)}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : <p className="ui-muted py-6 text-center text-sm">No transactions recorded yet.</p>}
-          </HomePanel>
-        </div>
-      </div>
-    );
-  }
-
+  const nav = (key) => (onNavigate ? () => onNavigate(key) : null);
+  const viewAll = (onClick) => onClick ? (
+    <button type="button" onClick={onClick} className="ui-link inline-flex items-center gap-1 text-xs">View all <ArrowRight size={12} /></button>
+  ) : null;
   return (
     <div className="books-home">
       {homeHeading}
       {welcome}
-      {/* Nothing to summarise: Home is the setup list, and only that. */}
-      {state === BOOK_NEW ? <SetupChecklist steps={steps} onGo={goTo} /> : null}
-
-      {/* Figures are real but nothing has been billed — say so above them. */}
-      {state === BOOK_SETUP ? (
-        <NothingBilledYet
-          payable={pay.total}
-          stockValue={stock.value}
-          company={currentCompany}
-          onNewInvoice={onNewInvoice}
-        />
-      ) : null}
-
-      {state === BOOK_NEW ? null : (
-      <QuietTiles
-        company={currentCompany}
-        tiles={[
-          {
-            label: 'Cash available',
-            value: cash.total,
-            note: cash.accountCount
-              ? `${cash.accountCount} ledger${cash.accountCount === 1 ? '' : 's'}`
-              : 'no ledger yet',
-          },
-          {
-            label: 'Owed to you',
-            value: recv.count ? recv.total : null,
-            tone: recv.overdue > 0 ? 'warn' : '',
-            note: recv.count ? `${recv.count} invoice${recv.count === 1 ? '' : 's'}` : 'nothing billed',
-          },
-          {
-            label: 'You owe',
-            value: pay.count ? pay.total : null,
-            tone: pay.total > 0 ? 'neg' : '',
-            note: pay.count ? `${pay.count} bill${pay.count === 1 ? '' : 's'}` : 'nothing owed',
-          },
-          {
-            label: gst.creditCarried > 0 ? 'GST credit' : 'GST payable',
-            value: gst.output || gst.input ? (gst.creditCarried > 0 ? gst.creditCarried : gst.payable) : null,
-            tone: gst.creditCarried > 0 ? 'pos' : '',
-            note:
-              Number.isFinite(gst.daysToGstr1) && gst.daysToGstr1 >= 0
-                ? `GSTR-1 in ${gst.daysToGstr1}d`
-                : gst.monthLabel,
-          },
-          stock
-            ? {
-                label: 'Stock on hand',
-                value: stock.value,
-                note: `${stock.itemCount} item${stock.itemCount === 1 ? '' : 's'}${stock.out ? ` · ${stock.out} out` : ''}`,
-              }
-            : null,
-          {
-            label: 'Drafts',
-            value: draftCount,
-            count: true,
-            note: draftCount ? 'not in what you are owed' : 'none open',
-          },
-        ]}
-      />
-      )}
-
-      {/* Setup is not finished, so the remaining steps stay in view beside the
-          figures rather than vanishing the moment a first bill is entered. */}
-      {state === BOOK_SETUP ? <SetupChecklist steps={steps} onGo={goTo} /> : null}
-
-      {/*
-        The three things worth a look every morning, and the reason each one is
-        a different shape.
-
-        Ageing is a proportion, so it is a bar you read left to right. Debtors
-        are a ranking, so they are bars you read top to bottom. The filing
-        window is a countdown against a fixed date, so it is a dial. Giving all
-        three the same card would have made them look like the same kind of
-        fact, and they are not.
-
-        All three are "as of today" and none of them moves with the period
-        control below — which is exactly why they sit above it.
-      */}
-      {/*
-        Money in against money out, in the room the setup list vacates.
-
-        A page that loses a section the day setup finishes has a hole in it
-        from then on, and this is the panel the category expects and this one
-        did not have. Full width above the three, because a trend is read
-        across and the other three are read down.
-      */}
-      {state === BOOK_NEW || state === BOOK_SETUP ? null : (
-      <section className="ui-card p-4" aria-label="Money in and out">
-        <div className="flex items-baseline justify-between gap-3 flex-wrap">
-          <h2 className="ui-t-sec">Money in and out</h2>
-          <p className="ui-subtle ui-t-body">Last six months · posted documents only</p>
-        </div>
-
-        {flow.any ? (
-          <>
-            <div className="mt-3 flex items-end gap-3" style={{ height: 92 }}>
-              {flow.months.map((m) => (
-                <div key={m.key} className="flex-1 min-w-0 flex flex-col justify-end" style={{ height: '100%' }}>
-                  <div className="flex items-end justify-center gap-1" style={{ height: '100%' }}>
-                    <span
-                      className="w-1/3 rounded-t"
-                      style={{
-                        height: `${Math.max(m.inAmt ? 3 : 0, (m.inAmt / flow.peak) * 100)}%`,
-                        backgroundColor: 'rgb(var(--st-paid-key))',
-                      }}
-      title={`In ${formatMoney(m.inAmt, currentCompany)}`}
-                    />
-                    <span
-                      className="w-1/3 rounded-t"
-                      style={{
-                        height: `${Math.max(m.outAmt ? 3 : 0, (m.outAmt / flow.peak) * 100)}%`,
-                        backgroundColor: 'rgb(var(--st-overdue-key))',
-                      }}
-      title={`Out ${formatMoney(m.outAmt, currentCompany)}`}
-                    />
-                  </div>
-                  <span className="ui-caption block text-center mt-1.5 truncate">{m.label}</span>
+      {setupOpen && <Modal title="Company setup" maxWidthClass="max-w-xl" onClose={() => setSetupOpen(false)}>
+        <SetupChecklist steps={steps} onGo={goTo} />
+      </Modal>}
+      <div className="books-finance-heading">
+        <h2 className="ui-t-sec">Financial overview</h2>
+          <div className="relative">
+            <select
+              className="ui-select ui-control-sm min-w-[9.5rem]"
+              aria-label="Dashboard period"
+              value={homePeriod}
+              onChange={(event) => {
+                const value = event.target.value;
+                setHomePeriod(value);
+                setCustomPeriodOpen(value === 'custom');
+                if (value === 'custom') {
+                  setDraftCustomFrom(customFrom);
+                  setDraftCustomTo(customTo);
+                }
+              }}
+              onClick={() => {
+                if (homePeriod === 'custom') setCustomPeriodOpen(true);
+              }}
+            >
+              <option value="month">This Month</option>
+              <option value="year">This Year</option>
+              <option value="30days">Last 30 Days</option>
+              <option value="custom">Custom Period</option>
+            </select>
+            {customPeriodOpen ? (
+              <div className="absolute right-0 top-[calc(100%+0.4rem)] z-30 w-72 rounded-xl border bg-[rgb(var(--surface))] p-3 shadow-xl" style={{ borderColor: 'rgb(var(--border))' }} role="dialog" aria-label="Select custom period">
+                <h2 className="ui-t-sec">Custom Period</h2>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <label className="ui-label">From<input type="date" className="ui-input mt-1 w-full text-sm" aria-label="Custom period start" value={draftCustomFrom} max={draftCustomTo || today} onChange={(event) => setDraftCustomFrom(event.target.value)} /></label>
+                  <label className="ui-label">To<input type="date" className="ui-input mt-1 w-full text-sm" aria-label="Custom period end" value={draftCustomTo} min={draftCustomFrom || ''} max={today} onChange={(event) => setDraftCustomTo(event.target.value)} /></label>
                 </div>
-              ))}
-            </div>
-            {/* The hues carry the reading, so the words carry it too. */}
-            <div className="mt-2 flex items-center gap-4 flex-wrap">
-              <span className="ui-t-body inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: 'rgb(var(--st-paid-key))' }} aria-hidden="true" />
-                In
-                <b className="ui-mono">{formatMoney(flow.months.reduce((a, m) => a + m.inAmt, 0), currentCompany)}</b>
-              </span>
-              <span className="ui-t-body inline-flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: 'rgb(var(--st-overdue-key))' }} aria-hidden="true" />
-                Out
-                <b className="ui-mono">{formatMoney(flow.months.reduce((a, m) => a + m.outAmt, 0), currentCompany)}</b>
-              </span>
-            </div>
-          </>
-        ) : (
-          <p className="ui-subtle ui-t-body mt-3">Nothing posted in the last six months.</p>
-        )}
-      </section>
-      )}
-
-      {/* A panel with nothing to report is a hole with a caption. The three
-          below all answer questions about receivables, so they wait until
-          there are some. */}
-      {state === BOOK_NEW || state === BOOK_SETUP ? null : (
-      <section className="grid gap-3 lg:grid-cols-3 pt-2" aria-label="Today">
-        {/* Proportion — where the receivable book is sitting. */}
-        <div className="ui-card p-4 flex flex-col">
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 className="ui-t-sec">Outstanding by age</h2>
-            {recv.count ? (
-              <button type="button" onClick={onOpenInvoices} className="ui-t-body" style={{ color: 'rgb(var(--brand-ink))', fontWeight: 600 }}>
-                All invoices
-              </button>
+                <div className="mt-3 flex justify-end gap-2">
+                  <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setCustomPeriodOpen(false)}>Cancel</button>
+                  <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={() => { setCustomFrom(draftCustomFrom); setCustomTo(draftCustomTo); setCustomPeriodOpen(false); }}>Apply</button>
+                </div>
+              </div>
             ) : null}
           </div>
-          <p className="ui-subtle ui-t-body mt-0.5">
-            {recv.count ? (
-              <>
-                <span className="ui-money">{formatMoney(recv.total, currentCompany)}</span> across {recv.count} invoice
-                {recv.count === 1 ? '' : 's'}
-              </>
-            ) : (
-              'Nothing outstanding'
-            )}
-          </p>
+      </div>
+      <div className="books-home-metrics">
+        <HomeMetric label="Total Sales" value={homePerformance.sales} company={currentCompany} icon="sales" change={homePerformance.deltas.sales} />
+        <HomeMetric label="Total Purchases" value={homePerformance.purchases} company={currentCompany} icon="purchase" change={homePerformance.deltas.purchases} />
+        <HomeMetric label="Total Expenses" value={homePerformance.expenses} company={currentCompany} icon="expense" change={homePerformance.deltas.expenses} />
+        <HomeMetric label="Net Profit" value={homePerformance.profit} company={currentCompany} icon="profitLoss" change={homePerformance.deltas.profit} />
+      </div>
 
-          {recv.total > 0 ? (
-            <>
-              <AgeingBar buckets={recv.buckets} total={recv.total} company={currentCompany} onPick={onOpenInvoices ? () => onOpenInvoices() : undefined} />
-              {recv.oldestDays > 0 ? (
-                <p className="ui-subtle ui-t-body mt-auto pt-3">
-                  Oldest is <b style={{ color: 'rgb(var(--neg))' }}>{recv.oldestDays} days</b> past due.
-                </p>
-              ) : null}
-            </>
-          ) : (
-            /*
-              These three panels sit side by side, so one of them going empty
-              cannot just print a sentence and leave two hundred pixels of
-              nothing under it — which is exactly what it did, next to two
-              siblings full of bars and a dial. The art fills the space the
-              grid is holding open anyway, and says the same thing the sentence
-              does.
-            */
-            <div className="flex flex-1 flex-col items-center justify-center py-6 text-center">
-              <Illustration kind="done" size={78} className="mb-3 opacity-90" />
-              <p className="ui-subtle ui-t-body">Every invoice in the book is settled.</p>
-            </div>
-          )}
-        </div>
+      <div className="books-home-panels">
+        <HomePanel title="Income vs Expense"><HomeBars rows={homePerformance.chart} peak={homePerformance.chartPeak} company={currentCompany} /></HomePanel>
+        <HomePanel title="Sales by Category"><HomeDoughnut rows={homePerformance.categories} total={homePerformance.categories.reduce((sum, row) => sum + row.value, 0)} company={currentCompany} /></HomePanel>
+        <HomePanel title="Bank & Cash Balance" action={viewAll(onOpenCashBank || nav('cashBank'))}>
+          <p className="ui-caption">Opening balances by ledger</p>
+          <ul className="divide-y" style={{ borderColor: 'rgb(var(--border))' }}>
+            {cash.accounts.slice(0, 4).map((account) => (
+              <li key={account.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <span className="min-w-0 truncate">{account.bank || account.name}</span>
+                <span className="ui-money shrink-0">{formatMoney(account.opening, currentCompany)}</span>
+              </li>
+            ))}
+            {!cash.accounts.length ? <li className="ui-muted py-5 text-center text-sm">No bank or cash ledger yet.</li> : null}
+          </ul>
+          <div className="mt-2 flex items-center justify-between border-t pt-2 text-sm font-semibold" style={{ borderColor: 'rgb(var(--border))' }}>
+            <span>Total balance</span><span className="ui-money">{formatMoney(cash.total, currentCompany)}</span>
+          </div>
+        </HomePanel>
+      </div>
 
-        {/* Ranking — who to call first. */}
-        <div className="ui-card p-4 flex flex-col">
-          <h2 className="ui-t-sec">Who owes you most</h2>
-          <p className="ui-subtle ui-t-body mt-0.5">
-            {topDebtors.length ? 'By balance, with how late the oldest is' : 'Nobody owes you anything'}
-          </p>
-          {!topDebtors.length ? (
-            <div className="flex flex-1 flex-col items-center justify-center py-6 text-center">
-              <Illustration kind="done" size={78} className="mb-3 opacity-90" />
-              <p className="ui-subtle ui-t-body">Nothing to chase today.</p>
-            </div>
-          ) : null}
-
-          {topDebtors.length ? (
-            <div className="mt-3 space-y-2.5 flex-1 flex flex-col">
-              {topDebtors.map((c) => {
-                const share = recv.total > 0 ? Math.max(4, Math.round((c.amount / recv.total) * 100)) : 0;
-                return (
-                  <div key={c.name}>
-                    <div className="flex items-baseline justify-between gap-3">
-                      <span className="ui-t-body truncate" style={{ color: 'rgb(var(--col-party))', fontWeight: 600 }}>{c.name}</span>
-                      <span className="ui-money ui-t-body" style={{ fontWeight: 600 }}>{formatMoney(c.amount, currentCompany)}</span>
-                    </div>
-                    <div className="mt-1 flex items-center gap-2">
-                      <span className="h-1.5 flex-1 rounded-full overflow-hidden" style={{ backgroundColor: 'rgb(var(--surface-sunken))' }}>
-                        <span
-                          className="block h-full rounded-full"
-                          style={{ width: `${share}%`, backgroundColor: c.oldest > 0 ? 'rgb(var(--neg))' : 'rgb(var(--brand))' }}
-                        />
-                      </span>
-                      <span className="ui-subtle" style={{ fontSize: '0.75rem', whiteSpace: 'nowrap' }}>
-                        {c.oldest > 0 ? `${c.oldest}d late` : 'not due'}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {/*
-                What the list above adds up to, pinned to the foot of the card.
-                A book with one customer has one row and two hundred pixels of
-                nothing under it; this is not filler, it is the two facts a
-                collections conversation opens with — how much is out, and
-                whether any of it is late — and it anchors the card instead of
-                leaving it to float.
-              */}
-              <div
-                className="mt-auto pt-3 flex items-baseline justify-between gap-3"
-                style={{ borderTop: '1px solid rgb(var(--border))' }}
-              >
-                <span className="ui-subtle ui-t-body">
-                  {topDebtors.length} customer{topDebtors.length === 1 ? '' : 's'}
-                  {recv.count ? ` · ${recv.count} invoice${recv.count === 1 ? '' : 's'}` : ''}
-                </span>
-                <span className="ui-t-body" style={{ color: recv.oldestDays > 0 ? 'rgb(var(--neg))' : 'rgb(var(--pos))', fontWeight: 500 }}>
-                  {recv.oldestDays > 0 ? `oldest ${recv.oldestDays}d late` : 'none overdue'}
-                </span>
-              </div>
-            </div>
-          ) : null}
-        </div>
-
-        {/* Countdown — a fixed date the tax office set, not one you chose. */}
-        <div className="ui-card p-4 flex flex-col">
-          <h2 className="ui-t-sec">GSTR-1 filing</h2>
-          <p className="ui-subtle ui-t-body mt-0.5">{gst.monthLabel}</p>
-
-          {Number.isFinite(gst.daysToGstr1) ? (
-            <div className="mt-2 flex-1">
-              <Suspense fallback={<ChartFallback height={150} />}>
-                <RadialGauge
-                  value={gstWindowPct}
-                  label="Filing window"
-                  centerText={
-                    gst.daysToGstr1 < 0
-                      ? 'Overdue'
-                      : `${gst.daysToGstr1}d left`
-                  }
-                  height={150}
-                  tone={gst.daysToGstr1 < 0 ? 'neg' : gst.daysToGstr1 <= 5 ? 'neg' : gst.daysToGstr1 <= 10 ? '' : 'pos'}
-                />
-              </Suspense>
-              <div className="flex items-baseline justify-between gap-3 mt-1">
-                <span className="ui-subtle ui-t-body">
-                  {gst.creditCarried > 0 ? 'Credit carried' : 'Payable'}
-                </span>
-                <span className="ui-money ui-t-body" style={{ fontWeight: 600 }}>
-                  {formatMoney(gst.creditCarried > 0 ? gst.creditCarried : gst.payable, currentCompany)}
-                </span>
-              </div>
-              {gst.draftsInMonth > 0 ? (
-                <p className="ui-t-body mt-2" style={{ color: 'rgb(var(--warn))' }}>
-                  {gst.draftsInMonth} draft invoice{gst.draftsInMonth === 1 ? '' : 's'} would be left out of this return.
-                </p>
-              ) : null}
-            </div>
-          ) : (
-            <p className="ui-subtle ui-t-body mt-3">Nothing to file for this period yet.</p>
-          )}
-        </div>
-      </section>
-      )}
-
-      {/*
-        The period-governed detail used to live here: the thirty-day cash
-        projection, stock on hand, the setup checklist, income against
-        expenses, recent activity, the worklist and two ranked charts.
-
-        Removed on request. The dashboard is now the greeting, the six figures
-        and the three things worth a look every morning — everything on it is
-        as-of-today, which is why the period control went with them.
-
-        Where each one went, so nothing is quietly lost:
-          · Cash projection and income vs expenses — Reports › Cash Flow and P&L
-          · Recent activity — the module lists, each with its own dates
-          · Setup checklist and worklist — no other home. If a new company
-            needs the nudge back, this is the block to restore; the components
-            are still in this file and cost nothing while unused.
-      */}
+      <div className="books-home-panels">
+        <HomePanel title="Receivables (Customers)" action={viewAll(onOpenInvoices || nav('invoices'))}>
+          <HomeDueList rows={recv.byCustomer || []} company={currentCompany} empty="No customer balance is outstanding." />
+        </HomePanel>
+        <HomePanel title="Payables (Vendors)" action={viewAll(nav('bills'))}>
+          <HomeDueList rows={pay.rows || []} company={currentCompany} empty="No vendor balance is outstanding." />
+        </HomePanel>
+        <HomePanel title="Recent Transactions" action={viewAll(onOpenReports || nav('reports'))}>
+          {activity.length ? (
+            <ul className="divide-y" style={{ borderColor: 'rgb(var(--border))' }}>
+              {activity.slice(0, 5).map((row) => (
+                <li key={row.key} className="flex items-center gap-2 py-2">
+                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[rgb(var(--surface-sunken))]"><FileText size={13} /></span>
+                  <div className="min-w-0 flex-1"><div className="truncate text-sm font-medium">{row.kind}</div><div className="ui-caption truncate">{row.number} · {row.party}</div></div>
+                  <span className="ui-money text-sm">{formatMoney(row.amount, currentCompany)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="ui-muted py-6 text-center text-sm">No transactions recorded yet.</p>}
+        </HomePanel>
+      </div>
     </div>
   );
 }

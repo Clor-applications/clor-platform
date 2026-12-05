@@ -15268,7 +15268,6 @@ const AppShell = () => {
                   aria-expanded={orgMenuOpen}
                 >
                   <Building2 size={16} className="shrink-0" aria-hidden="true" /><span className="books-company-name truncate">{activeOrgName}</span>
-                  {organisationCode ? <span className="ui-caption font-mono" aria-label="Organisation code">{organisationCode}</span> : null}
                   <ChevronDown size={14} className="shrink-0" aria-hidden="true" />
                 </button>
 
@@ -15278,19 +15277,22 @@ const AppShell = () => {
                     className="books-company-menu absolute right-0 mt-2 rounded-lg overflow-hidden z-50 ui-card ui-in-pop"
                     style={{ boxShadow: 'var(--shadow-pop)', '--pop-origin': 'top right', width: 'max-content', minWidth: '12rem', maxWidth: 'min(32rem, calc(100vw - 7rem))' }}
                   >
-                    <div className="px-3 py-2 ui-subtle text-xs uppercase tracking-wide">Switch company</div>
+                    <div className="books-company-menu-heading">Switch company
+                      {organisationCode && <small aria-label="Organisation code">{organisationCode}</small>}
+                    </div>
                     {availableOrgs.map((o) => {
                       const isActive = String(o.orgId) === String(activeOrgId);
                       return (
                         <button
                           key={o.orgId}
                           type="button"
-                          role="menuitem"
+                          role="menuitemradio"
+                          aria-checked={isActive}
                           onClick={() => switchOrg(o.orgId)}
                           className="w-full text-left px-3 py-2.5 text-sm transition-colors hover:bg-[rgb(var(--surface-sunken))] flex items-center justify-between gap-2"
                           style={isActive ? { color: 'rgb(var(--accent))', fontWeight: 600 } : undefined}
                         >
-                          <span className="min-w-0 truncate whitespace-nowrap">{o.org?.name || o.orgId}</span>
+                          <span className="min-w-0 break-words">{o.org?.name || o.orgId}</span>
                           {isActive ? <Check size={14} aria-hidden="true" /> : null}
                         </button>
                       );

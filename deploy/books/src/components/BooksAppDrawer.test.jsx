@@ -10,7 +10,9 @@ function openDrawer() {
   render(<FeatureContext.Provider value={{ loading: false, features: { people: true, attendance: true, payroll: true } }}>
     <BooksAppDrawer company="Example company" code={code} />
   </FeatureContext.Provider>);
-  fireEvent.click(screen.getByRole('button', { name: 'Switch apps' }));
+  const launcher = screen.getByRole('button', { name: 'Switch apps' });
+  launcher.focus();
+  fireEvent.click(launcher);
 }
 
 beforeEach(() => {
@@ -46,7 +48,7 @@ it('retries a failed app lookup without reopening the drawer', async () => {
   fail = false;
   fireEvent.click(retry);
   expect(await screen.findByRole('link', { name: /^Payroll/ })).toBeInTheDocument();
-  fireEvent.keyDown(window, { key: 'Escape' });
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(screen.getByRole('button', { name: 'Switch apps' })).toHaveFocus();
 });
