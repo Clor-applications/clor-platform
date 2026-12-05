@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 
-import { ProductGlyph, useProductIcons } from './product-icons/ProductIcons';
-import { destinations } from './product-icons/destinations';
+import { BooksGlyph, useProductIcons } from './product-icons/ProductIcons';
+import { booksNavigation } from './product-icons/booksNavigation';
 import { FLUENT_EMOJI } from './fluentEmoji.data';
 
 /** Shared navigation component. Both families are bundled locally. */
@@ -10,7 +10,7 @@ export function emoji(name) {
   if (!body) throw new Error(`Fluent Emoji "${name}" is not in fluentEmoji.data.js; run node scripts/build-emoji-icons.mjs`);
   function Emoji({ size = 16, className, style, strokeWidth: _s, absoluteStrokeWidth: _a, color: _c, ...rest }) {
     if (useProductIcons()) {
-      return <ProductGlyph {...rest} family="fluent" name={destinations[name]} size={size} className={className} style={style} />;
+      return <BooksGlyph {...rest} name={booksNavigation[name]} size={size} className={className} style={style} />;
     }
     return createElement('svg', {
       xmlns: 'http://www.w3.org/2000/svg',

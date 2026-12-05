@@ -6,6 +6,9 @@ import { Search } from '../packages/ui/src/components/ui/lineIcons';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { booksNavigation } from '../packages/ui/src/components/ui/product-icons/booksNavigation';
+import { iconCenters } from '../packages/ui/src/components/ui/product-icons/booksIconPositions';
+import { FLUENT_EMOJI } from '../packages/ui/src/components/ui/fluentEmoji.data';
 import { APPS } from '../packages/shell/registry';
 
 // Navigation and action artwork follow the active product, including in shared components.
@@ -27,10 +30,17 @@ describe('product icon families', () => {
       createElement(House, { size: 24 }), createElement(Search, { size: 20 })));
     expect(html).toContain('data-icon-family="books"');
     expect(html).toContain('data-glyph="dashboard"');
-    expect(html).toContain('data-icon-family="hero"');
-    expect(html).toContain('#magnifying-glass');
+    expect(html).toContain('lucide-search');
     const folder = renderToStaticMarkup(createElement(ProductIconProvider, { appId }, createElement(FolderOpen)));
     expect(folder).toContain('data-glyph="projects"');
+  });
+
+  it('every registered destination resolves to Books artwork', () => {
+    const symbols = readFileSync('packages/ui/src/components/ui/product-icons/books-specialist.svg', 'utf8');
+    const glyphs = new Set([...Object.keys(iconCenters), ...Array.from(symbols.matchAll(/<symbol id="([^"]+)"/g), match => match[1])]);
+    for (const key of Object.keys(FLUENT_EMOJI)) {
+      expect(glyphs.has(booksNavigation[key]), key).toBe(true);
+    }
   });
 
   it('no app or package imports a retired icon set', () => {

@@ -50,12 +50,7 @@ export const ICON = {
   timesheet: CalendarDays,
 };
 
-/*
- * One icon style where a figure or a notice is shown (audit, 17 Nov 2026: colour emoji in the menu
- * and titles sat beside outline icons in the same card). The line icon a screen names is drawn as
- * its Fluent Emoji twin in figure cards and attention rows; small controls and buttons keep the
- * line icons, which is what an emoji set has no glyphs for.
- */
+/* Metrics and attention rows use the same destination artwork as the navigation. */
 const COLOUR_ICON = new Map([
   [ICON.warning, emoji('warning')],
   [ICON.alert, emoji('bell')],

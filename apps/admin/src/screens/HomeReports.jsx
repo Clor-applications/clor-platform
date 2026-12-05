@@ -1,4 +1,5 @@
 import React from 'react';
+import { BooksGlyph } from '@ui/components/ui/product-icons/ProductIcons';
 import { accountAudit } from '@platform/admin/account';
 import { getAuthEvents } from '@platform/admin/security';
 import { LineChart } from '@ui/components/charts/kit';
@@ -55,11 +56,11 @@ export function RecentActivity({ open }) {
 }
 
 export function HomeShortcuts({ go, children }) {
-  const shortcuts = [['companies', 'Manage companies'], ['outsideAccess', 'Manage accountants'], ['invoices', 'View invoices'], ['export', 'Export data'], ['support', 'Contact support']]
-    .map(([key, label]) => ({ label, open: go(key) })).filter(item => item.open);
+  const shortcuts = [['companies', 'Manage companies', 'bank'], ['outsideAccess', 'Manage accountants', 'users'], ['invoices', 'View invoices', 'invoice'], ['export', 'Export data', 'documents'], ['support', 'Contact support', 'help']]
+    .map(([key, label, icon]) => ({ label, icon, open: go(key) })).filter(item => item.open);
   if (!shortcuts.length) return children || null;
   return <section className="wsh-panel" aria-label="Shortcuts"><h2 className="wsg-band-title">Shortcuts</h2>
-      <div className="wsh-shortcuts">{shortcuts.map(item => <button key={item.label} className="ws-btn" type="button" onClick={item.open}>{item.label}</button>)}</div>
+      <div className="wsh-shortcuts">{shortcuts.map(item => <button key={item.label} className="ws-btn" type="button" onClick={item.open}><BooksGlyph name={item.icon} size={18} />{item.label}</button>)}</div>
       {children}
     </section>;
 }

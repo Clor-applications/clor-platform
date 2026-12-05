@@ -279,7 +279,7 @@ Text links use blue `#1D5FAE` and darken to `#15447E` on hover.
 
 The app switcher names Admin Centre. The top bar is graphite-900 with the standalone reverse CLOR logo (`docs/brand/clor-logo-light.svg`, `ClorLogo tone="light"`),
 near-white labels and icons, and a graphite-800 search field edged in light grey. On Home, Invite people and How this works share a row. Below it the two rails stay as they are: the 80px first rail on
-graphite-50 with labels under 24px Fluent System Color icons, and the white second rail. The open place is
+graphite-50 with labels under 24px Books navigation icons, and the white second rail. The open place is
 orange-50 with an orange-100 edge and orange-700 words. Controls are 36px with 8px corners; cards 12px.
 
 Admin Home uses a pale blue to white fade behind its illustrated welcome card. The first row pairs it with the sign-in trend and a setup gauge where the viewer has access. Four compact KPI cards follow, then the work queue and members by company. The page background stays pure white.
@@ -631,7 +631,7 @@ same PR:
 4. **Admin center Home**, **People Home**, **Payroll Overview and Pay runs** to their boards (cards with serif
    figures and definition rows; action rows with tags).
 5. Remaining pages per app: Admin center, People, Payroll, Attendance, Ops, Console.
-6. **Icons:** Admin Centre, Ops, People, Attendance and Payroll use Fluent System Color for navigation and Heroicons Solid for action controls. Use 24px for primary destinations, 20px for standard actions and the inline control size for compact buttons. Keep the native gradient colours. Other products retain their existing icons.
+6. **Icons:** Admin Centre, Ops, People, Attendance and Payroll use the Books illustration sheet for destinations and dashboard shortcuts. Specialist destinations use the filled Phosphor symbols also used by Books. Toolbar controls and arrows use Books’ Lucide outlines. Use 24px for primary destinations, 20px for standard actions and the inline control size for compact buttons. Preserve the colours of the Books artwork. Other products retain their existing icons.
 7. Books, after agreeing with its developer.
 8. Delete the old layers (`picks.css`, `legibility.css`, `rnd.css` colours, `darwin.css`) once every app has moved.
 

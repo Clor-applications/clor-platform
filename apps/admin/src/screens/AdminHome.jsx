@@ -7,7 +7,7 @@ import { getAccountMe, listAccountMembers, listInvitations, listTickets, memberD
 import { getAccountOverview } from '@platform/admin/admin';
 import { planSentence } from './planWords';
 import { listOutsideAccess } from '@platform/admin/outsideAccess';
-import { AppMark, ICON, LoadError, Meter, productIcon, seatState } from './wsKit';
+import { AppMark, ICON, LoadError, Meter, colourIcon, productIcon, seatState } from './wsKit';
 import { rupees, seatsByApp, securityOf } from './overviewFigures';
 import { orgId } from '@platform/context';
 import { apiFetch } from '@platform/http';
@@ -494,7 +494,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
                 <ul className="wsg-acts" aria-label={urgent ? `${plural(urgent, 'urgent item')}` : 'Nothing urgent'}>
                   {shownActions.map((a) => (
                     <li key={a.key} className="wsg-act" data-setup={a.key === 'setup' || undefined} data-tone={a.tone || undefined}>
-                      <span className="wsh-queue-icon" aria-hidden="true">{React.createElement(a.icon || ICON.inbox, { size: 18 })}</span>
+                      <span className="wsh-queue-icon" aria-hidden="true">{React.createElement(colourIcon(a.icon || ICON.inbox), { size: 18 })}</span>
                       <div className="wsg-act-body">
                         <div className="wsg-act-head">
                           <span className="wsh-action-topic">{a.area}</span>
