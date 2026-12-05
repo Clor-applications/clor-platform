@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-ae5cf78 - 2026-12-05
+
+API revision `aws:ae5cf78`. Previous release `rel-96a745d` (roll back there).
+
+- #585 Connect product signup and align Books with the shared app header
+- #584 Use the approved logos across CLOR apps
+- #582 Prepare protected Books and platform frontend publication
+- #581 Open Books on books.clor.in
+- #570 Keep the standalone Books release in main
+- #569 Add an API-only option to the protected production release
+- #568 Make admin two-factor enforcement opt-in for new companies
+- #566 Books: open ledger details from Chart of Accounts
+- #561 Add interactive 3D and workflow motion to the CLOR website
+
 ## rel-18559ae - 2026-11-30
 
 API revision `aws:18559ae`. Previous release `rel-afcbc79` (roll back there).
