@@ -17,6 +17,8 @@
 .books-topbar [role="menu"] { color: rgb(var(--fg)); }
 .books-nav-rail { width: var(--books-rail-width); }
 .books-mobile-menu { display: none; }
+.books-launcher-dots { display: grid; grid-template-columns: repeat(3, 3px); gap: 3px; }
+.books-launcher-dots i { width: 3px; height: 3px; border-radius: 1px; background: currentColor; }
 .books-app-links { display: grid; }
 .books-app-links :is(a, button) { display: flex; align-items: center; gap: .75rem; min-height: 3.25rem; padding: .5rem .75rem; text-align: start; border-bottom: 1px solid rgb(var(--border)); color: rgb(var(--fg)); }
 .books-app-links :is(a, button):hover { background: rgb(var(--surface-sunken)); }
