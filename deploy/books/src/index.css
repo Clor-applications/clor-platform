@@ -7140,3 +7140,31 @@ select[aria-label="Report period"] { width: 8rem; min-width: 8rem; }
 .transaction-register.ui-table .ui-col-amount :is(.ui-cell-money, .ui-money, .ui-amount-pos, .ui-amount-neg) {
   color: rgb(var(--fg));
 }
+
+/* The original Books sign-in scene includes its title in the artwork. */
+.books-signin-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 55fr) minmax(26rem, 45fr);
+}
+.books-signin-scene {
+  display: grid;
+  place-items: center;
+  padding: clamp(1rem, 3vw, 3.5rem);
+  background: #eeedf4;
+}
+.books-signin-scene img {
+  display: block;
+  width: min(100%, 88vh);
+  height: auto;
+  border-radius: 1rem;
+}
+@media (max-width: 1023px) {
+  .books-signin-layout {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .books-signin-scene { padding: 1.25rem 1.5rem 0; background: transparent; }
+  .books-signin-scene img { width: min(260px, 24vh); }
+  .books-signin-layout > .relative { flex: 0 1 auto; padding-block: 1rem 1.5rem; }
+}

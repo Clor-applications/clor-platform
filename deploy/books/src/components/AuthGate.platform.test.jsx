@@ -67,5 +67,8 @@ it('opens sign-in for a signed-out private dashboard link and keeps its destinat
   expect(screen.getByPlaceholderText('Enter your password')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Request a Books demo' })).toHaveAttribute('href', 'https://clor.in/demo?app=books');
   expect(screen.getByRole('link', { name: 'About Books' })).toHaveAttribute('href', 'https://clor.in/products/books');
+  const artwork = screen.getByRole('img', { name: /accountant reviews invoices/i });
+  expect(artwork.getAttribute('src')).toContain('signin-books-960');
+  expect(artwork.getAttribute('srcset')).toContain('signin-books-1536');
   expect(window.location.hash).toBe('#/dashboard');
 });

@@ -5,6 +5,8 @@ import ModulePicker from '../features/settings/ModulePicker';
 import CompanyFormFields, { emptyCompanyForm } from '../features/companies/CompanyFormFields';
 import LandingPage from '../features/marketing/LandingPage';
 import AuthIllustration from './AuthIllustration';
+import booksSignInSmall from '../../../../public/auth/signin-books-960.webp?url';
+import booksSignInLarge from '../../../../public/auth/signin-books-1536.webp?url';
 import { getMyAuthContext } from '../api/auth';
 import { booksCompanyCode, restoreBooksCompanyContext } from '../api/restoreBooksCompanyContext';
 import { API_BASE } from '../api/http';
@@ -498,7 +500,14 @@ const AuthGate = ({ onAuth }) => {
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto" style={{ backgroundColor: 'rgb(var(--app-bg))' }}>
-      <div className="ui-min-h-viewport flex">
+      <div className={mode === 'login' ? 'ui-min-h-viewport books-signin-layout' : 'ui-min-h-viewport flex'}>
+        {mode === 'login' ? (
+          <aside className="books-signin-scene">
+            <img src={booksSignInSmall} srcSet={`${booksSignInSmall} 960w, ${booksSignInLarge} 1536w`}
+              sizes="(min-width: 1024px) 55vw, (min-width: 640px) 260px, 180px"
+              width="960" height="960" fetchPriority="high" alt="Welcome to CLOR Books. An accountant reviews invoices at his desk." />
+          </aside>
+        ) : (
         <div
           className="hidden lg:flex lg:w-[46%] relative overflow-hidden"
           style={{ backgroundColor: 'rgb(var(--brand-panel))' }}
@@ -521,7 +530,7 @@ const AuthGate = ({ onAuth }) => {
             }}
           />
 
-          <div className="relative z-10 px-12 py-8 flex flex-col w-full text-white">
+          <div className="relative z-10 p-12 flex flex-col w-full text-white">
             <div>
               <BooksLogo onDark className="h-12 w-auto object-contain" />
 
@@ -561,16 +570,18 @@ const AuthGate = ({ onAuth }) => {
               ref={illusRef}
               onPointerMove={illusMove}
               onPointerLeave={illusLeave}
-              className="ui-tilt3d flex-1 mt-6 flex items-center justify-center"
+              className="ui-tilt3d flex-1 min-h-[3rem] mt-8 flex items-end"
             >
-              <AuthIllustration className="w-full max-w-[27rem] h-[clamp(8rem,24vh,17rem)] select-none" />
+              <AuthIllustration className="h-[clamp(8rem,24vh,17rem)] w-auto max-w-full select-none" />
             </div>
 
-            <p className="mt-5 text-white/65 text-xs">
+            <p className="mt-8 text-white/40 text-xs">
               © 2026 CLOR · Books stay on your server
             </p>
           </div>
         </div>
+
+        )}
 
         {/* Right side - Form */}
         <div className="relative flex-1 flex items-center justify-center px-6 py-10">
@@ -585,7 +596,7 @@ const AuthGate = ({ onAuth }) => {
           */}
           <div className={`relative w-full ${mode === 'signup' && signupStep >= 2 ? 'max-w-3xl' : 'max-w-md'}`}>
             {/* Mobile logo */}
-            <div className="lg:hidden mb-8 text-center">
+            <div className={mode === 'login' ? 'mb-5 text-center' : 'lg:hidden mb-8 text-center'}>
               <BooksLogo className="inline-block h-10 w-auto object-contain" />
             </div>
 
