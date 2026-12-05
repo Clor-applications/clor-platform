@@ -82,13 +82,13 @@ describe('the branch on a bill', () => {
 
   it('asks for one', () => {
     renderForm();
-    expect(fieldNamed('Branch')).toBeInTheDocument();
+    expect(fieldNamed('Location')).toBeInTheDocument();
   });
 
   it('offers the branches it was given', async () => {
     const user = userEvent.setup();
     renderForm();
-    await user.click(fieldNamed('Branch'));
+    await user.click(fieldNamed('Location'));
     expect(optionLabels()).toEqual(expect.arrayContaining(['Bengaluru', 'Hyderabad']));
   });
 
@@ -106,7 +106,7 @@ describe('the branch on a bill', () => {
   it('replaces the warehouse with the only warehouse at the new branch', async () => {
     const user = userEvent.setup();
     renderForm({ defaultWarehouseId: 'w-blr' });
-    await user.click(fieldNamed('Branch'));
+    await user.click(fieldNamed('Location'));
     await user.click(screen.getByRole('option', { name: 'Hyderabad' }));
     expect(screen.getByRole('textbox', { name: 'Warehouse' })).toHaveValue('Hyderabad Store');
   });
@@ -136,9 +136,9 @@ describe('the branch on a bill', () => {
     featureState.warehouses = false;
     renderForm({ defaultWarehouseId: 'w-blr' });
 
-    expect(screen.queryByRole('combobox', { name: 'Branch' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Location' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Warehouse *' })).toBeNull();
-    expect(screen.getByRole('textbox', { name: 'Branch' })).toHaveValue('Bengaluru');
+    expect(screen.getByRole('textbox', { name: 'Location' })).toHaveValue('Bengaluru');
     expect(screen.getByRole('textbox', { name: 'Warehouse' })).toHaveValue('Bengaluru Store');
   });
 
@@ -146,8 +146,8 @@ describe('the branch on a bill', () => {
     featureState.branches = false;
     featureState.warehouses = true;
     renderForm({ defaultWarehouseId: 'w-blr' });
-    expect(screen.queryByRole('combobox', { name: 'Branch' })).toBeNull();
-    expect(screen.getByRole('textbox', { name: 'Branch' })).toHaveValue('Bengaluru');
+    expect(screen.queryByRole('combobox', { name: 'Location' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Location' })).toHaveValue('Bengaluru');
     expect(fieldNamed('Warehouse *')).toHaveValue('Bengaluru Store');
   });
 });
