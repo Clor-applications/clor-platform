@@ -4,10 +4,12 @@ import { ArrowRight, BookOpen, ChevronRight, CodeXml, Database, ExternalLink, Fi
 import { api } from './api';
 import { Loading, Notice, PageHead, Pill, When, useLoad } from './kit';
 import VisualJourney from './VisualJourney';
+import PlatformGallery, { PlatformAppPreview } from './PlatformGallery';
+import { PLATFORM_APPS } from './platformApps';
 
 const SECTIONS = [
-  ['/explore', 'how', 'How it works'],
-  ['/explore?view=map', 'map', 'Platform map'],
+  ['/explore', 'platform', 'Platform'],
+  ['/explore?view=guide', 'how', 'How it works'],
   ['/explore?view=repository', 'technical', 'Technical details'],
 ];
 
@@ -46,51 +48,29 @@ function SourceLink({ data, source, label = 'View source' }) {
   );
 }
 
-function PlatformMap({ data }) {
-  const overview = useLoad(api.overview);
-  const [selected, setSelected] = useState(data.products[0].id);
-  const product = data.products.find(({ id }) => id === selected);
+function PlatformMap({ data, product }) {
   const icons = [Monitor, Server, Database];
-  const deployedApi = overview.data?.rows.find(({ key }) => key === 'api');
   return (
-    <>
-      <section className="con-map" aria-label="CLOR platform map">
-        <div className="con-map-top">
-          <h2>Choose a CLOR app</h2>
-          <div className="con-map-products" role="group" aria-label="Select a product">
-            {data.products.map(({ id, name }) => (
-              <button key={id} type="button" className="con-map-product" aria-pressed={selected === id} onClick={() => setSelected(id)}>{name}</button>
-            ))}
-          </div>
-        </div>
-        <div className="con-map-body">
-          <h2>{product.name}</h2>
-          <p className="con-lede">{product.purpose}</p>
-          <ol className="con-map-layers" aria-label={`${product.name} from screen to database`}>
-            {product.layers.map(({ name, detail, source }, index) => {
-              const Icon = icons[index];
-              return (
-                <li className="con-map-layer" key={name}>
-                  <span className="con-explore-icon"><Icon size={18} aria-hidden="true" /></span>
-                  <div className="con-map-layer-label">{['What you see', 'What CLOR does', 'Where it’s stored'][index]}</div>
-                  <h3>{name}</h3>
-                  <p>{detail}</p>
-                  <SourceLink data={data} source={source} label={index === 2 ? 'See database structure' : 'View source'} />
-                  {index < product.layers.length - 1 ? <ArrowRight className="con-map-arrow" size={18} aria-hidden="true" /> : null}
-                </li>
-              );
-            })}
-          </ol>
-        </div>
-      </section>
-      {deployedApi ? (
-        <div className="con-explore-status">
-          <span><strong>{data.preview ? 'Demo API status' : 'Production API'}</strong> {deployedApi.fact}</span>
-          <Pill tone={deployedApi.tone}>{deployedApi.state}</Pill>
-          {deployedApi.checkedAt ? <span className="con-quiet">Checked <When at={deployedApi.checkedAt} /></span> : null}
-        </div>
-      ) : <p className="con-quiet">{overview.loading ? 'Checking production API…' : 'Production API status is unavailable.'}</p>}
-    </>
+    <section className="con-map" aria-labelledby="platform-component-title">
+      <div className="con-map-body">
+        <h2 id="platform-component-title">Behind the scenes</h2>
+        <ol className="con-map-layers" aria-label={`${product.name} from screen to database`}>
+          {product.layers.map(({ name, detail, source }, index) => {
+            const Icon = icons[index];
+            return (
+              <li className="con-map-layer" key={name}>
+                <span className="con-explore-icon"><Icon size={18} aria-hidden="true" /></span>
+                <div className="con-map-layer-label">{['What you see', 'What CLOR does', 'Where it’s stored'][index]}</div>
+                <h3>{name}</h3>
+                <p>{detail}</p>
+                <SourceLink data={data} source={source} label={index === 2 ? 'See database structure' : 'View source'} />
+                {index < product.layers.length - 1 ? <ArrowRight className="con-map-arrow" size={18} aria-hidden="true" /> : null}
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </section>
   );
 }
 
@@ -297,22 +277,31 @@ function GuideVersion({ data }) {
   );
 }
 
-function MapView() {
+function PlatformView({ appId, go }) {
   const guide = useLoad(api.explore);
-  if (guide.error) return <div><Notice tone="bad">{guide.error.message}</Notice><button type="button" className="ui-btn ui-btn-secondary" onClick={guide.reload}>Try again</button></div>;
-  if (!guide.data) return <Loading />;
-  return <><PlatformMap data={guide.data} /><GuideVersion data={guide.data} /></>;
+  const app = PLATFORM_APPS.find(({ id }) => id === appId);
+  if (!app) return <PlatformGallery preview={guide.data?.preview} go={go} />;
+  const product = guide.data?.products.find(({ id }) => id === appId);
+  return (
+    <>
+      <PlatformAppPreview app={app} go={go} />
+      {guide.error ? <div><Notice tone="bad">{guide.error.message}</Notice><button type="button" className="ui-btn ui-btn-secondary" onClick={guide.reload}>Try again</button></div> : null}
+      {guide.loading ? <Loading /> : null}
+      {product ? <><PlatformMap data={guide.data} product={product} /><GuideVersion data={guide.data} /></> : null}
+    </>
+  );
 }
 
 export default function Explore({ go }) {
-  const view = new URLSearchParams(window.location.search).get('view');
-  const section = view === 'map' ? 'map' : TECHNICAL.some(([, id]) => id === view) ? 'technical' : 'how';
+  const params = new URLSearchParams(window.location.search);
+  const view = params.get('view');
+  const section = ['guide', 'how'].includes(view) ? 'how' : TECHNICAL.some(([, id]) => id === view) ? 'technical' : 'platform';
   return (
     <div className="con-explore">
       <PageHead title="Explore" />
       <ExploreNav label="Explore sections" items={SECTIONS} active={section} go={go} />
+      {section === 'platform' ? <PlatformView appId={params.get('app')} go={go} /> : null}
       {section === 'how' ? <VisualJourney /> : null}
-      {section === 'map' ? <MapView /> : null}
       {section === 'technical' ? <TechnicalDetails view={view} go={go} /> : null}
     </div>
   );
