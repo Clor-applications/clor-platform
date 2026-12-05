@@ -23,7 +23,17 @@ export default {
     'ui-btn-danger',
   ],
   theme: {
-    extend: {},
+    extend: {
+      // Match utility-sized text to the same scale as shared forms and tables.
+      fontSize: {
+        xs: ['var(--type-support)', { lineHeight: '1rem' }],
+        sm: ['var(--type-body)', { lineHeight: '1.125rem' }],
+        base: ['var(--type-body)', { lineHeight: '1.2375rem' }],
+      },
+      fontFamily: {
+        sans: ['Figtree Variable', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+      },
+    },
   },
   plugins: [],
 }

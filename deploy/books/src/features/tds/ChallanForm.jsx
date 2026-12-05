@@ -169,7 +169,7 @@ const ChallanForm = ({ db, setDb, currentCompany, onClose }) => {
   };
 
   const save = async () => {
-    if (!branchId) { notify.error('Select a branch before recording a challan.'); return; }
+    if (!branchId) { notify.error('Select a location before recording a challan.'); return; }
     if (problems.length) {
       notify.error(problems[0]);
       return;

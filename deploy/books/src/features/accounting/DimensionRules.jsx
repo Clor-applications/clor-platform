@@ -6,7 +6,7 @@ import { notify } from '../../components/ui/notify';
 import CentrePicker from '../../components/pickers/CentrePicker';
 
 const blank = { name: '', priority: 100, effectiveFrom: '', effectiveTo: '', criteria: {}, allocations: [{ dimensionId: '', percentage: 100 }], isActive: true };
-const criteria = [['branchId', 'Branch'], ['transactionType', 'Transaction type'], ['customerId', 'Customer ID'], ['vendorId', 'Vendor ID'], ['salespersonId', 'Salesperson ID'], ['itemId', 'Item ID'], ['warehouseId', 'Warehouse ID']];
+const criteria = [['branchId', 'Location'], ['transactionType', 'Transaction type'], ['customerId', 'Customer ID'], ['vendorId', 'Vendor ID'], ['salespersonId', 'Salesperson ID'], ['itemId', 'Item ID'], ['warehouseId', 'Warehouse ID']];
 const docTypes = ['INVOICE', 'BILL', 'EXPENSE', 'CREDIT_NOTE', 'DEBIT_NOTE', 'JOURNAL', 'POS'];
 
 export default function DimensionRules({ canCreate = false, canEdit = false }) {

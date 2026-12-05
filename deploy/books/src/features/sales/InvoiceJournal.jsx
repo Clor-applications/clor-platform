@@ -148,7 +148,8 @@ export function JournalTabs({ children, journal }) {
 }
 
 export default function InvoiceJournal({ invoice, number, date, branch, customer, dimensions, centres = [], company, accounts = [], rows: previewRows, title = 'Sales Journal', centreLabel = 'Profit Centre', emptyMessage = 'Enter an amount to preview its journal.' }) {
-  const rows = previewRows ?? invoiceJournalRows(invoice, customer, dimensions);
+  const partyName = (typeof customer === 'string' ? customer : customer?.displayName || customer?.name) || invoice?.customerName || '';
+  const rows = previewRows ?? invoiceJournalRows(invoice, partyName, dimensions);
   if (!rows.length) return <p className="ui-muted px-3 py-4">{emptyMessage}</p>;
 
   const centreNames = new Map(centres.map((centre) => [String(centre.id), centre.name]));
@@ -180,7 +181,7 @@ export default function InvoiceJournal({ invoice, number, date, branch, customer
             .flatMap((group) => (group.allocations || []).map(({ dimensionId }) => centreNames.get(String(dimensionId))))
             .filter(Boolean);
           return <tr key={index}>
-            <td>{row.ledger || ledger(row.kind)}</td>
+            <td>{row.kind === 'AR' && partyName ? partyName : row.ledger || ledger(row.kind)}</td>
             <td>{row.description}</td>
             {hasCentres ? <td>{[...new Set(names)].join(', ') || '—'}</td> : null}
             <td className="ui-col-amount">{amount(row.debit)}</td>

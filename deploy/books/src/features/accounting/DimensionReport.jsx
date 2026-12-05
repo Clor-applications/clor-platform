@@ -55,7 +55,7 @@ export default function DimensionReport({ currentCompany, canExport = false }) {
   const unallocatedLedgers = useMemo(() => unallocatedLedgerRows(entries), [entries]);
 
   const exportCsv = () => {
-    const rows = [['Date', 'Document no.', 'Transaction type', 'Branch', 'Centre', 'Ledger', 'Income', 'Expense'], ...entries.map((row) => [
+    const rows = [['Date', 'Document no.', 'Transaction type', 'Location', 'Centre', 'Ledger', 'Income', 'Expense'], ...entries.map((row) => [
       formatDateIn(row.date, currentCompany), row.documentNo, row.transactionType,
       row.branchName || '', names.get(row.centreKey) || 'Unallocated',
       row.ledgerName, row.accountType === 'INCOME' ? row.amount : '', row.accountType === 'EXPENSE' ? row.amount : '',

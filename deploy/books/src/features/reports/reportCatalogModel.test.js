@@ -21,7 +21,7 @@ describe('inventory catalog reports', () => {
     expect(ledger.rows.map(row => row.number)).toEqual(['B-21', 'I-22']);
     expect(ledger.rows.map(row => row.balance)).toEqual([9, 7]);
     const register = buildCatalogReport(db, companyId, 'Inventory Register', range);
-    expect(register.columns.map(column => column.label)).toEqual(['Date', 'Voucher No.', 'Movement Type', 'Branch', 'Warehouse', 'Item Code', 'Item Name', 'Quantity', 'Amount']);
+    expect(register.columns.map(column => column.label)).toEqual(['Date', 'Voucher No.', 'Movement Type', 'Location', 'Warehouse', 'Item Code', 'Item Name', 'Quantity', 'Amount']);
     expect(register.rows).toEqual([
       expect.objectContaining({ number: 'B-21', type: 'Purchase Bill', branch: 'Head Office', warehouse: 'Main Store', quantity: 4, amount: 320 }),
       expect.objectContaining({ number: 'I-22', type: 'Sales Invoice', branch: 'North', warehouse: 'North Store', quantity: -2, amount: 300 }),

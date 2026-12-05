@@ -11,7 +11,7 @@ import { formatMoney } from '../../utils/money';
 import { getCustomerDisplayName, partyEmail, partyMobile } from '../../utils/contacts';
 import { DocDate, MoneyValue } from '../../components/docs';
 import { EmptyState } from '../../components/ui/Primitives';
-import { FormRow } from '../../components/pickers/customerFormParts';
+import { FormRow, CustomerAddressTableView } from '../../components/pickers/customerFormParts';
 import { isValidCustomerCode, nextCustomerCode } from '../../utils/masterCodes';
 import { formatDateIn, localDateIso } from '../../utils/dates';
 import Modal from '../../components/ui/Modal';
@@ -124,27 +124,6 @@ function ReadOnlyField({ label, value, mono = false, money = false }) {
   );
 }
 
-function AddressCardView({ address, title, subtitle, tone = 'muted', badge = null }) {
-  const row = address && typeof address === 'object' ? address : {};
-  const toneStyle = tone === 'brand'
-    ? { backgroundColor: 'rgb(var(--brand) / 0.12)', color: 'rgb(var(--brand))' }
-    : tone === 'blue'
-      ? { backgroundColor: 'rgb(var(--ov-blue-soft))', color: 'rgb(var(--ov-blue))' }
-      : { backgroundColor: 'rgb(var(--surface-sunken))', color: 'rgb(var(--info))' };
-  return (
-    <div className="ui-card p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-3">
-          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={toneStyle}><MapPin size={18} /></span>
-          <div className="min-w-0"><h5 className="text-sm font-semibold">{title}</h5><p className="ui-caption mt-0.5">{subtitle}</p></div>
-        </div>
-        {badge}
-      </div>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2"><ReadOnlyField label="Address Line 1" value={row.line1} /><ReadOnlyField label="Address Line 2" value={row.line2} /></div>
-      <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4"><ReadOnlyField label="Country" value={row.country || 'India'} /><ReadOnlyField label="State" value={row.state} /><ReadOnlyField label="City" value={row.city} /><ReadOnlyField label="Pincode" value={row.pincode || row.pin || row.zip} mono /></div>
-    </div>
-  );
-}
 
 const entryLinesFor = (row, db, customerName, customerCodeValue = '') => {
   const journals = Array.isArray(db?.journalEntries) ? db.journalEntries : [];
@@ -538,14 +517,11 @@ export default function CustomerDetailPage({ db, currentCompany, customer, onBac
                 </div>
                 <div className="min-h-0 flex-1 pt-3">
                   {detailsTab === 'Address' ? (
-                    <section className="space-y-4">
-                      <div><h4 className="ui-t-sec">Address</h4><p className="ui-caption mt-0.5">Billing and shipping addresses are here by default. Add more places below if you need them.</p></div>
-                      <div className="grid gap-4 lg:grid-cols-2">
-                        <AddressCardView address={billingSource} title="Billing Address" subtitle="Primary address for invoices and accounting." tone="brand" badge={<span className="shrink-0 rounded-full px-2.5 py-1 text-xs font-medium" style={{ backgroundColor: 'rgb(var(--brand) / 0.12)', color: 'rgb(var(--brand))' }}>Primary</span>} />
-                        <AddressCardView address={shippingSource} title="Shipping Address" subtitle="Used for delivery and correspondence." tone="blue" badge={customer?.shippingSameAsBilling !== false ? <span className="inline-flex shrink-0 items-center gap-2 text-sm"><input type="checkbox" className="ui-checkbox" checked readOnly tabIndex={-1} />Same as billing</span> : null} />
-                        {extraAddresses.map((address, index) => <AddressCardView key={address.id || address.key || index} address={address} title={address.label || `Address ${index + 3}`} subtitle="Another place goods or documents go." />)}
-                      </div>
-                    </section>
+                    <CustomerAddressTableView label={isVendor ? 'Vendor addresses' : 'Customer addresses'} rows={[
+                      { ...billingSource, key: 'BILLING', label: 'Billing' },
+                      { ...(customer?.shippingSameAsBilling === true ? billingSource : shippingSource), key: 'SHIPPING', label: 'Shipping' },
+                      ...extraAddresses.map((address, index) => ({ ...address, label: address.label || `Address ${index + 1}` })),
+                    ]} />
                   ) : detailsTab === 'Contacts' ? (
                     <section className="space-y-3">
                       <div><h4 className="ui-t-sec">Contacts</h4><p className="ui-caption mt-0.5">The people at this {isVendor ? 'vendor' : 'customer'}. The one marked primary is used for correspondence.</p></div>

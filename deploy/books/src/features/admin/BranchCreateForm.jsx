@@ -50,8 +50,8 @@ export function BranchCreateForm({ orgId, onCreated }) {
   const onSubmit = async (e) => {
     e.preventDefault();
     if (!String(form.state || '').trim()) {
-      setError('State is required — pick the branch state.');
-      notify.error('State is required — pick the branch state.');
+      setError('State is required — pick the location state.');
+      notify.error('State is required — pick the location state.');
       return;
     }
     setSaving(true);
@@ -67,7 +67,7 @@ export function BranchCreateForm({ orgId, onCreated }) {
       };
       const res = await createBranch(orgId, payload);
       onCreated?.(res.branch);
-      notify.success(`Branch "${payload.branchName}" created.`);
+      notify.success(`Location "${payload.branchName}" created.`);
       setForm((p) => ({ ...p, branchCode: '', branchName: '' }));
     } catch (err) {
       setError(err.message || 'Failed');
@@ -78,17 +78,17 @@ export function BranchCreateForm({ orgId, onCreated }) {
 
   return (
     <form onSubmit={onSubmit} className="ui-surface border rounded-xl p-5 space-y-4">
-      <div className="ui-t-sec">Create Branch</div>
+      <div className="ui-t-sec">Create Location</div>
 
       {error ? <div className="text-sm text-[rgb(var(--neg))]">{error}</div> : null}
 
       <div className="grid grid-cols-12 gap-4">
         <div className="col-span-12 sm:col-span-4">
-          <label className="ui-label">Branch Code</label>
+          <label className="ui-label">Location Code</label>
           <input className="ui-input w-full max-w-40" value={form.branchCode} onChange={onChange('branchCode')} required />
         </div>
         <div className="col-span-12 sm:col-span-8">
-          <label className="ui-label">Branch Name</label>
+          <label className="ui-label">Location Name</label>
           <input className="ui-input w-full" value={form.branchName} onChange={onChange('branchName')} required />
         </div>
       </div>
@@ -160,7 +160,7 @@ export function BranchCreateForm({ orgId, onCreated }) {
 
       <div className="flex justify-end">
         <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg ui-btn ui-btn-primary disabled:opacity-50">
-          {saving ? 'Saving…' : 'Create Branch'}
+          {saving ? 'Saving…' : 'Create Location'}
         </button>
       </div>
     </form>

@@ -1,9 +1,7 @@
 import React from 'react';
 import { Check } from 'lucide-react';
 
-import BooksIcon, { iconPosition } from './BooksIcon';
 import Illustration from './Illustration';
-import { iconFor } from './entityIdentity';
 import { resolveStatus } from '../../utils/statusRegistry';
 
 /**
@@ -22,31 +20,9 @@ import { resolveStatus } from '../../utils/statusRegistry';
  * all and its menu was unopenable on a phone. Wrapping costs a row of height;
  * `shrink-0` cost the control.
  */
-/**
- * The mark beside a page title.
- *
- * It says which part of the book you are in, in the colour family that part
- * owns — sales blue, purchase violet, inventory ochre. Never the brand: the
- * brand is on the button to its right, and if both wore it the page and the
- * thing you can do on it would look the same.
- *
- * `entity` is a key from entityIdentity, so a screen names what it holds
- * rather than choosing an icon and a colour for itself.
- */
-export const EntityMark = ({ entity, size = 18 }) => {
-  const icon = iconFor(entity);
-  if (!icon && !iconPosition(entity)) return null;
-  return (
-    <span className="ui-entity-mark grid h-8 w-8 shrink-0 place-items-center rounded-lg" aria-hidden="true">
-      <BooksIcon name={entity} size={size + 4} fallback={icon} />
-    </span>
-  );
-};
-
-export const PageHeader = ({ title, description, actions = null, entity = '' }) => (
+export const PageHeader = ({ title, description, actions = null }) => (
   <div className="ui-page-heading flex flex-wrap items-start justify-between gap-3 mb-2">
     <div className="flex min-w-0 items-center gap-2.5">
-      {entity ? <EntityMark entity={entity} /> : null}
       <div className="min-w-0">
         <h1 className="ui-t-page">{title}</h1>
         {description ? <p className="ui-muted ui-t-body mt-1">{description}</p> : null}

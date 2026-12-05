@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { OverlayLayerContext } from './overlayLayer';
@@ -45,22 +45,16 @@ const Modal = ({ children, onClose, title = 'Form', maxWidthClass = 'max-w-4xl',
    * engine. A dialog that cannot be dismissed is far worse than one that
    * closes a frame early, so the timer is the floor rather than the plan.
    */
+  const onExitComplete = useEffectEvent(() => onClose?.());
   useEffect(() => {
     if (!closing) return undefined;
-    const t = setTimeout(() => onCloseRef.current?.(), EXIT_MS);
+    const t = setTimeout(() => onExitComplete(), EXIT_MS);
     return () => clearTimeout(t);
   }, [closing]);
   const panelRef = useRef(null);
   const returnFocusRef = useRef(null);
   const titleId = useId();
 
-  /**
-   * onClose through a ref, so the key handler below never has to re-subscribe.
-   */
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
 
   /**
    * Claim focus once, on open — never again.
@@ -155,7 +149,7 @@ const Modal = ({ children, onClose, title = 'Form', maxWidthClass = 'max-w-4xl',
         }}
       >
         <div className="shrink-0 ui-surface border-b px-6 py-4 flex items-center justify-between gap-3">
-          <h2 id={titleId} className="ui-t-sec">
+          <h2 id={titleId} className="ui-dialog-title">
             {title}
           </h2>
           <div className="flex items-center gap-2">

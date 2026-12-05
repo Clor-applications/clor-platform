@@ -336,7 +336,7 @@ export function SettingsRoles({ orgId }) {
                   </td>
                   <td className="ui-col-meta ui-fg truncate" title={r.description || ''}>{r.description || '-'}</td>
                   <td className="ui-col-meta ui-fg">{Number(r.assignedUsersCount || 0)}</td>
-                  <td className="ui-col-meta ui-fg">{r.branchId ? 'Branch' : 'Company'}</td>
+                  <td className="ui-col-meta ui-fg">{r.branchId ? 'Location' : 'Company'}</td>
                   <td className="text-right">
                     <div className="relative inline-block text-left">
                       <button

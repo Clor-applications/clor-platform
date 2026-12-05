@@ -29,16 +29,16 @@ export default function UserLocationAccessTable({ branches, warehouses, roles, v
     <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
       <div>
         <h3 className="ui-t-sec">Location &amp; Role Access</h3>
-        <p className="ui-caption ui-muted">Assign a role at each branch or warehouse.</p>
+        <p className="ui-caption ui-muted">Assign a role at each location or warehouse.</p>
       </div>
       <div className="flex gap-2">
-        <button type="button" className="ui-btn ui-btn-secondary ui-ctl-compact" disabled={!availableBranches.length} onClick={() => onChange({ ...value, branches: [...assignedBranches, { branchId: id(availableBranches[0].id), roleId: '' }] })}><Plus size={15} /> Add Branch</button>
+        <button type="button" className="ui-btn ui-btn-secondary ui-ctl-compact" disabled={!availableBranches.length} onClick={() => onChange({ ...value, branches: [...assignedBranches, { branchId: id(availableBranches[0].id), roleId: '' }] })}><Plus size={15} /> Add Location</button>
         <button type="button" className="ui-btn ui-btn-secondary ui-ctl-compact" disabled={!availableWarehouses.length} onClick={() => onChange({ ...value, warehouseIds: [...selectedWarehouseIds, id(availableWarehouses[0].id)] })}><Plus size={15} /> Add Warehouse</button>
       </div>
     </div>
     <div className="overflow-x-auto">
       <table className="ui-table w-full min-w-[680px]">
-        <thead className="ui-sunken"><tr><th className="ui-th w-10">#</th><th className="ui-th">Location Type</th><th className="ui-th">Branch</th><th className="ui-th">Warehouse</th><th className="ui-th">Role</th><th className="ui-th w-12"><span className="sr-only">Remove</span></th></tr></thead>
+        <thead className="ui-sunken"><tr><th className="ui-th w-10">#</th><th className="ui-th">Location Type</th><th className="ui-th">Location</th><th className="ui-th">Warehouse</th><th className="ui-th">Role</th><th className="ui-th w-12"><span className="sr-only">Remove</span></th></tr></thead>
         <tbody>
           {rows.map((row, index) => {
             const branch = branches.find((item) => id(item.id) === row.branchId);
@@ -46,9 +46,9 @@ export default function UserLocationAccessTable({ branches, warehouses, roles, v
             const roleOptions = roles.filter((role) => !role.branchId || id(role.branchId) === row.branchId);
             return <tr key={`${row.type}-${row.branchId}-${row.warehouseId || ''}`}>
               <td className="px-3 py-2 ui-muted">{index + 1}</td>
-              <td className="px-3 py-2"><span className="ui-fg">{row.type}</span></td>
+              <td className="px-3 py-2"><span className="ui-fg">{row.type === 'Branch' ? 'Location' : row.type}</span></td>
               <td className="px-3 py-2">
-                {row.type === 'Branch' ? <select aria-label={`Branch for location ${index + 1}`} className="ui-select w-full" value={row.branchId} onChange={(event) => { const nextId = event.target.value; onChange({ ...value, branches: assignedBranches.map((item) => id(item.branchId) === row.branchId ? { branchId: nextId, roleId: '' } : item), warehouseIds: selectedWarehouseIds.filter((warehouseId) => id(warehouses.find((item) => id(item.id) === id(warehouseId))?.branchId) !== row.branchId), warehouseRoles: warehouseRoles.filter((item) => id(warehouses.find((warehouse) => id(warehouse.id) === id(item.warehouseId))?.branchId) !== row.branchId) }); }}>
+                {row.type === 'Branch' ? <select aria-label={`Location for location ${index + 1}`} className="ui-select w-full" value={row.branchId} onChange={(event) => { const nextId = event.target.value; onChange({ ...value, branches: assignedBranches.map((item) => id(item.branchId) === row.branchId ? { branchId: nextId, roleId: '' } : item), warehouseIds: selectedWarehouseIds.filter((warehouseId) => id(warehouses.find((item) => id(item.id) === id(warehouseId))?.branchId) !== row.branchId), warehouseRoles: warehouseRoles.filter((item) => id(warehouses.find((warehouse) => id(warehouse.id) === id(item.warehouseId))?.branchId) !== row.branchId) }); }}>
                   <option value={row.branchId}>{label(branch)}</option>{availableBranches.map((item) => <option key={item.id} value={item.id}>{label(item)}</option>)}
                 </select> : <span>{label(branch)}</span>}
               </td>
@@ -56,12 +56,12 @@ export default function UserLocationAccessTable({ branches, warehouses, roles, v
                 <option value={row.warehouseId}>{label(warehouse)}</option>{availableWarehouses.filter((item) => id(item.branchId) === row.branchId).map((item) => <option key={item.id} value={item.id}>{label(item)}</option>)}
               </select> : <span className="ui-muted">All warehouses</span>}</td>
               <td className="px-3 py-2"><select aria-label={`Role for location ${index + 1}`} className="ui-select w-full" required={row.type === 'Branch'} value={row.roleId} onChange={(event) => row.type === 'Branch' ? onChange({ ...value, branches: assignedBranches.map((item) => id(item.branchId) === row.branchId ? { ...item, roleId: event.target.value } : item) }) : onChange({ ...value, warehouseRoles: [...warehouseRoles.filter((item) => id(item.warehouseId) !== row.warehouseId), ...(event.target.value ? [{ warehouseId: row.warehouseId, roleId: event.target.value }] : [])] })}>
-                <option value="">{row.type === 'Branch' ? 'Select role' : 'Use branch role'}</option>{roleOptions.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                <option value="">{row.type === 'Branch' ? 'Select role' : 'Use location role'}</option>{roleOptions.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
               </select></td>
               <td className="px-2 py-2"><button type="button" className="ui-btn ui-btn-ghost ui-ctl-compact" aria-label={`Remove location ${index + 1}`} onClick={() => row.type === 'Branch' ? removeBranch(row.branchId) : removeWarehouse(row.warehouseId)}><Trash2 size={15} /></button></td>
             </tr>;
           })}
-          {!rows.length && <tr><td colSpan={6} className="px-4 py-5 text-center ui-muted">Add a branch to assign access.</td></tr>}
+          {!rows.length && <tr><td colSpan={6} className="px-4 py-5 text-center ui-muted">Add a location to assign access.</td></tr>}
         </tbody>
       </table>
     </div>

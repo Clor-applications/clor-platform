@@ -1,3 +1,4 @@
+import TransactionDetailPage from '../../components/TransactionDetailPage';
 import InvoiceJournal, { JournalTabs, documentJournalRows } from '../sales/InvoiceJournal';
 import { rowActionProps } from '../../components/table/rowActionProps';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -292,7 +293,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
     const inScope = scope ? list.filter((w) => String(w?.branchId || '').trim() === scope) : list;
     return inScope.slice().sort((a, b) => String(a?.name || '').localeCompare(String(b?.name || '')));
   }, [warehouses, branchIdInList]);
-  const lockedBranchName = branchOptionLabel(companyBranches.find((row) => String(row?.id) === String(branchIdForNumbering || effectiveDefaultBranchId)) || {}) || 'Default branch';
+  const lockedBranchName = branchOptionLabel(companyBranches.find((row) => String(row?.id) === String(branchIdForNumbering || effectiveDefaultBranchId)) || {}) || 'Default location';
   const selectedWarehouse = warehouseOptions.find((row) => String(row.id) === String(formData.warehouseId));
   const billWarehouse = selectedWarehouse || (!warehousesEnabled ? warehouseOptions[0] : null);
   const lockedWarehouseName = billWarehouse?.name || 'No warehouse available';
@@ -881,7 +882,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
             {branchesEnabled ? (
               <BranchField value={branchIdInList} onChange={onBranchChange} options={branchOptions} />
             ) : (
-              <div><label className="ui-label" htmlFor="bill-branch-locked">Branch</label><div className="relative"><Lock size={14} className="ui-muted pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2" /><input id="bill-branch-locked" className="ui-input ui-sunken w-full ps-8" readOnly value={lockedBranchName} title="Branches are disabled; the default branch is used automatically." /></div></div>
+              <div><label className="ui-label" htmlFor="bill-branch-locked">Location</label><div className="relative"><Lock size={14} className="ui-muted pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2" /><input id="bill-branch-locked" className="ui-input ui-sunken w-full ps-8" readOnly value={lockedBranchName} title="Locations are disabled; the default location is used automatically." /></div></div>
             )}
             </div>
 
@@ -1079,7 +1080,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
 
           {gstEnabled && !gstRegistrationActive ? (
             <div className="mb-2 rounded-lg border border-[rgb(var(--warn)/0.45)] bg-[rgb(var(--warn-soft))] px-3 py-2 text-sm">
-              GST registration for this branch/state is inactive. GST options remain visible for reference, but no GST will be calculated on this purchase entry.
+              GST registration for this location/state is inactive. GST options remain visible for reference, but no GST will be calculated on this purchase entry.
             </div>
           ) : null}
 
@@ -2467,6 +2468,8 @@ export const BillsList = ({
   branches = [],
   defaultWarehouseId = '',
 }) => {
+  const [detailId, setDetailId] = useState(null);
+
   const billPeriod = usePeriodFilter();
   const billSearch = useListSearch(
     db.bills.filter((b) => b.companyId === currentCompany.id),
@@ -2506,13 +2509,7 @@ export const BillsList = ({
   const menuRef = useRef(null);
 
   /** Open the bill as the document a vendor would recognise. */
-  const openBillDocument = (bill) => {
-    if (typeof openModal !== 'function') return;
-    openModal(<BillPreview db={db} currentCompany={currentCompany} bill={bill} />, {
-      title: `Purchase bill ${bill?.number || ''}`.trim(),
-      maxWidthClass: 'max-w-5xl',
-    });
-  };
+  const openBillDocument = (bill) => { setDetailId(bill.id); };
 
   /**
    * Cancelling keeps the number and the paper trail; deleting does not. A bill
@@ -2939,7 +2936,10 @@ export const BillsList = ({
     setOpenMenu({ id: billId, left, top });
   };
 
-  return (
+    const detailDocument = ((db.bills || []).filter(row => String(row.companyId) === String(currentCompany.id))).find(row => String(row.id) === String(detailId));
+  if (detailId != null && detailDocument) return <TransactionDetailPage key={detailDocument.id} document={detailDocument} documentType="bill" db={db} setDb={setDb} currentCompany={currentCompany} onBack={() => setDetailId(null)} records={filteredBills} onSelect={row => setDetailId(row.id)} onEdit={onEditBill && detailDocument.status !== 'Cancelled' ? () => onEditBill(detailDocument) : undefined} onSettle={!['Paid', 'Draft', 'Cancelled'].includes(getDerivedStatus(detailDocument)) ? () => openRecordPayment(detailDocument) : undefined}/>;
+
+return (
     <DocumentListShell
       entity="bill"
       title="Purchase Invoices"
@@ -4441,7 +4441,10 @@ export const DebitNotesList = ({ db, setDb, openModal, currentCompany, onNewDebi
     );
   };
 
-  return (
+    const detailDocument = ((db.debitNotes || []).filter(row => String(row.companyId) === String(currentCompany.id))).find(row => String(row.id) === String((previewNote || {}).id));
+  if (previewNote && detailDocument) return <TransactionDetailPage key={detailDocument.id} document={detailDocument} documentType="debitNote" db={db} setDb={setDb} currentCompany={currentCompany} onBack={() => setPreviewNote(null)} records={dnShown} onSelect={row => setPreviewNote(row)} onSettle={isOnAccount(detailDocument) ? () => openKnockOff(detailDocument) : undefined}/>;
+
+return (
     <DocumentListShell
       entity="purchaseReturn"
       title="Purchase Returns"
@@ -4555,7 +4558,7 @@ export const DebitNotesList = ({ db, setDb, openModal, currentCompany, onNewDebi
                 const wh = whId ? warehouseById.get(whId) : null;
                 const whLabel = wh ? String(wh?.name || `Warehouse ${wh?.id}`) : whId ? `Warehouse ${whId}` : '-';
                 return (
-                  <tr key={dn.id} className="ui-hover-sunken">
+                  <tr key={dn.id} className="ui-hover-sunken cursor-pointer" tabIndex={0} onClick={(event) => { if (!event.target.closest('button, a, input, select')) setPreviewNote(dn); }} onKeyDown={(event) => { if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) { event.preventDefault(); setPreviewNote(dn); } }}>
                     <td className="ui-col-id"><DocumentNumber value={dn.number} label="debit note" /></td>
                     <td className="ui-col-meta">
                       {dn.originalBillNumber || (
@@ -4611,34 +4614,7 @@ export const DebitNotesList = ({ db, setDb, openModal, currentCompany, onNewDebi
         />
       </div>
 
-      {previewNote ? (
-        <Modal
-          title={`Debit Note ${previewNote.number || ''}`.trim()}
-          maxWidthClass="max-w-5xl"
-          onClose={() => setPreviewNote(null)}
-        >
-          <PrintDownloadFrame
-      title={`Debit Note ${previewNote.number || ''}`.trim()}
-            fileBase={previewNote.number || 'debit-note'}
-            attachmentTarget={{ entityType: 'debitNote', entityId: previewNote.id, branchId: previewNote.branchId || localStorage.getItem('activeBranchId') }}
-          >
-            <DocumentPrintView
-              db={db}
-              currentCompany={currentCompany}
-              docTitle="DEBIT NOTE"
-              doc={previewNote}
-              party={(db.vendors || []).find((v) => String(v.id) === String(previewNote.vendorId)) || null}
-              partyLabel="Vendor"
-              metaRows={[{ label: 'Against bill', value: previewNote.originalBillNumber }]}
-              sideRows={[
-                { label: 'GSTIN', value: previewNote.vendorGstin },
-                { label: 'Place of supply', value: previewNote.placeOfSupplyState },
-              ]}
-              footNote="Debit note under section 34 of the CGST Act. The input tax credit claimed on the original bill is reduced by the tax shown above."
-            />
-          </PrintDownloadFrame>
-        </Modal>
-      ) : null}
+
     </DocumentListShell>
   );
 };

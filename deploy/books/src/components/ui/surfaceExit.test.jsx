@@ -80,3 +80,23 @@ describe('a dialog leaving', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('modal callback and focus stability', () => {
+  it('uses the latest callback without restarting the closing timer', () => {
+    const first = vi.fn(); const latest = vi.fn();
+    const view = open(first);
+    fireEvent.click(screen.getByLabelText('Close'));
+    act(() => vi.advanceTimersByTime(100));
+    view.rerender(<Modal title="Test dialog" onClose={latest}><p>body</p></Modal>);
+    act(() => vi.advanceTimersByTime(40));
+    expect(first).not.toHaveBeenCalled();
+    expect(latest).toHaveBeenCalledTimes(1);
+  });
+  it('does not steal input focus when the parent supplies a new callback', () => {
+    const view = render(<Modal title="Focus test" onClose={() => {}}><input aria-label="Name" /></Modal>);
+    const input = screen.getByLabelText('Name');
+    input.focus();
+    view.rerender(<Modal title="Focus test" onClose={() => {}}><input aria-label="Name" /></Modal>);
+    expect(document.activeElement).toBe(input);
+  });
+});

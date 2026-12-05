@@ -300,7 +300,7 @@ const ItemForm = ({
       Number(formData.openingQty) > 0;
 
     if (wantsOpening) {
-      itemErrors.require('openingBranchId', String(formData.openingBranchId || '').trim(), 'Choose the branch this stock is in');
+      itemErrors.require('openingBranchId', String(formData.openingBranchId || '').trim(), 'Choose the location this stock is in');
       itemErrors.require(
         'openingWarehouseId',
         String(formData.openingWarehouseId || '').trim(),
@@ -799,7 +799,7 @@ const ItemForm = ({
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
                     <label className="ui-label" htmlFor="item-open-branch">
-                      Branch <span style={{ color: 'rgb(var(--neg))' }}>*</span>
+                      Location <span style={{ color: 'rgb(var(--neg))' }}>*</span>
                     </label>
                     <select
                       id="item-open-branch"
@@ -811,10 +811,10 @@ const ItemForm = ({
                       }
                       className="ui-select w-full"
                     >
-                      <option value="">Select branch</option>
+                      <option value="">Select location</option>
                       {branchList.map((b) => (
                         <option key={b.id} value={String(b.id)}>
-                          {b.branchCode ? `${b.branchCode} - ${b.branchName || ''}`.trim() : b.branchName || `Branch ${b.id}`}
+                          {b.branchCode ? `${b.branchCode} - ${b.branchName || ''}`.trim() : b.branchName || `Location ${b.id}`}
                         </option>
                       ))}
                     </select>
@@ -832,7 +832,7 @@ const ItemForm = ({
                       className="ui-select w-full"
                       disabled={!openingBranchId}
                     >
-                      <option value="">{openingBranchId ? 'Select warehouse' : 'Choose a branch first'}</option>
+                      <option value="">{openingBranchId ? 'Select warehouse' : 'Choose a location first'}</option>
                       {warehousesForOpening.map((w) => (
                         <option key={w.id} value={String(w.id)}>{w.name || `Warehouse ${w.id}`}</option>
                       ))}

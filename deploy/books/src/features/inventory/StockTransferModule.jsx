@@ -53,7 +53,7 @@ const getBranchLabel = (b) => {
   const code = String(b.branchCode || b.code || '').trim();
   const name = String(b.branchName || b.name || '').trim();
   if (code && name) return `${code} - ${name}`;
-  return name || code || `Branch ${String(b.id)}`;
+  return name || code || `Location ${String(b.id)}`;
 };
 
 const getWarehouseLabel = (w) => {
@@ -114,8 +114,8 @@ export const statusForViewer = (transfer) => {
  */
 export const movementLabel = (mode, direction) =>
   direction === 'in'
-    ? `Transfer In (${mode === 'branch' ? 'Branch' : 'Warehouse'} movement)`
-    : `Transfer Out (${mode === 'branch' ? 'Branch' : 'Warehouse'} movement)`;
+    ? `Transfer In (${mode === 'branch' ? 'Location' : 'Warehouse'} movement)`
+    : `Transfer Out (${mode === 'branch' ? 'Location' : 'Warehouse'} movement)`;
 
 /** Lines whose received quantity differs from what was sent. */
 export const mismatchLines = (transfer) =>
@@ -238,7 +238,7 @@ export const StockTransferEditor = ({
     return list
       .slice()
       .sort((a, b) => getBranchLabel(a).localeCompare(getBranchLabel(b)))
-      .map((b) => ({ value: normalizeId(b?.id), label: getBranchLabel(b) || `Branch ${normalizeId(b?.id)}` }));
+      .map((b) => ({ value: normalizeId(b?.id), label: getBranchLabel(b) || `Location ${normalizeId(b?.id)}` }));
   }, [allBranches, branches]);
 
   const destinationWarehouseOptionsForBranch = useMemo(() => {
@@ -368,11 +368,11 @@ export const StockTransferEditor = ({
 
     if (!date) return 'Date is required';
 
-    if (transferMode === 'warehouse' && !sourceBranchIdFromForm) return 'Branch is required';
-    if (transferMode === 'branch' && !sourceBranchIdFromForm) return 'From Branch is required';
-    if (transferMode === 'branch' && !targetBranchIdFromForm) return 'To Branch is required';
+    if (transferMode === 'warehouse' && !sourceBranchIdFromForm) return 'Location is required';
+    if (transferMode === 'branch' && !sourceBranchIdFromForm) return 'From Location is required';
+    if (transferMode === 'branch' && !targetBranchIdFromForm) return 'To Location is required';
     if (transferMode === 'branch' && sourceBranchIdFromForm && targetBranchIdFromForm && sourceBranchIdFromForm === targetBranchIdFromForm) {
-      return 'From Branch and To Branch cannot be the same';
+      return 'From Location and To Location cannot be the same';
     }
 
     if (!sourceWarehouseId) return 'From Warehouse is required';
@@ -388,20 +388,20 @@ export const StockTransferEditor = ({
     const isBranchTransfer = sourceBranchId && targetBranchId && sourceBranchId !== targetBranchId;
 
     if (transferMode === 'warehouse' && sourceBranchId && targetBranchId && isBranchTransfer) {
-      return 'Warehouse transfer must be within the same branch';
+      return 'Warehouse transfer must be within the same location';
     }
 
     if (transferMode === 'branch' && sourceBranchId && targetBranchId && !isBranchTransfer) {
-      return 'Branch transfer must be between different branches';
+      return 'Location transfer must be between different locations';
     }
 
     // Ensure selected warehouses belong to selected branches (branch-first)
     if (sourceBranchIdFromForm && sourceBranchId && sourceBranchIdFromForm !== sourceBranchId) {
-      return 'From Warehouse does not belong to the selected From Branch';
+      return 'From Warehouse does not belong to the selected From Location';
     }
 
     if (targetBranchIdFromForm && targetBranchId && targetBranchIdFromForm !== targetBranchId) {
-      return 'Receiver Warehouse does not belong to the selected To Branch';
+      return 'Receiver Warehouse does not belong to the selected To Location';
     }
 
     const lines = safeArray(form.lines)
@@ -674,7 +674,7 @@ export const StockTransferEditor = ({
     : !igstPaise ? 'Enter transfer lines with IGST to preview the journal.'
     : 'The chart needs Input IGST and Output IGST ledgers to post this journal.';
 
-  const documentName = `${isEdit ? 'Edit' : 'New'} ${transferMode === 'branch' ? 'Branch Transfer' : 'Warehouse Transfer'}`;
+  const documentName = `${isEdit ? 'Edit' : 'New'} ${transferMode === 'branch' ? 'Location Transfer' : 'Warehouse Transfer'}`;
 
   return (
     <form onSubmit={onSubmit} className="stock-transfer-form space-y-3">
@@ -701,7 +701,7 @@ export const StockTransferEditor = ({
       <section className="stock-transfer-details-panel">
         <div className="stock-transfer-locations">
           <div>
-            <label className="ui-label">Branch</label>
+            <label className="ui-label">Location</label>
             <select
               className="ui-select w-full"
               value={normalizeId(form.sourceBranchId)}
@@ -712,7 +712,7 @@ export const StockTransferEditor = ({
               required
               disabled={readOnly}
             >
-              <option value="">Select branch</option>
+              <option value="">Select location</option>
               {safeArray(branches).map((branch) => <option key={branch.id} value={normalizeId(branch.id)}>{getBranchLabel(branch)}</option>)}
             </select>
           </div>
@@ -728,7 +728,7 @@ export const StockTransferEditor = ({
               required
               disabled={readOnly || !normalizeId(form.sourceBranchId)}
             >
-              <option value="">{sourceWarehouseOptions.length ? 'Select warehouse' : 'No warehouse in this branch'}</option>
+              <option value="">{sourceWarehouseOptions.length ? 'Select warehouse' : 'No warehouse in this location'}</option>
               {sourceWarehouseOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           </div>
@@ -743,7 +743,7 @@ export const StockTransferEditor = ({
               onChange={(e) => setForm((p) => ({ ...p, number: e.target.value }))}
               disabled={readOnly || lockTransferNumberOnCreate}
               voucherKey={voucherKey}
-              title={`${transferMode === 'branch' ? 'Branch' : 'Warehouse'} transfer numbering`}
+              title={`${transferMode === 'branch' ? 'Location' : 'Warehouse'} transfer numbering`}
               sampleLabel="Next transfer will be"
               branchId={numberingBranchId}
               settings={transferNumbering}
@@ -770,13 +770,13 @@ export const StockTransferEditor = ({
         {error ? <div className="stock-transfer-error text-sm text-[rgb(var(--neg))]">{error}</div> : null}
 
         <div className="stock-transfer-destination">
-          <div className={`stock-transfer-destination-fields ${transferMode === 'branch' ? 'is-branch' : ''}`}>
+          <div className={`stock-transfer-destination-fields ${transferMode === 'branch' ? 'is-location' : ''}`}>
             {transferMode === 'branch' ? (
               <>
                 <div>
-                  <label className="ui-label">Transfer to branch *</label>
+                  <label className="ui-label">Transfer to location *</label>
                   <select value={form.targetBranchId} onChange={(e) => setForm((p) => ({ ...p, targetBranchId: String(e.target.value || '').trim(), targetWarehouseId: '' }))} className="ui-select w-full ui-surface" required disabled={readOnly}>
-                    <option value="">Select branch</option>
+                    <option value="">Select location</option>
                     {destinationBranchOptions.map((o) => <option key={o.value} value={o.value} disabled={normalizeId(o.value) === normalizeId(form.sourceBranchId)}>{o.label}</option>)}
                   </select>
                 </div>
@@ -794,7 +794,7 @@ export const StockTransferEditor = ({
                 required
                 disabled={readOnly || !normalizeId(transferMode === 'warehouse' ? form.sourceBranchId : form.targetBranchId)}
               >
-                <option value="">{normalizeId(transferMode === 'warehouse' ? form.sourceBranchId : form.targetBranchId) ? 'Select warehouse' : 'Select branch first'}</option>
+                <option value="">{normalizeId(transferMode === 'warehouse' ? form.sourceBranchId : form.targetBranchId) ? 'Select warehouse' : 'Select location first'}</option>
                 {targetBranchWarehouseOptions.map((o) => <option key={o.value} value={o.value} disabled={normalizeId(o.value) === normalizeId(form.sourceWarehouseId)}>{o.label}</option>)}
               </select>
             </div>
@@ -1131,7 +1131,7 @@ const TransferDocument = ({ transfer, company, sourceBranch, targetBranch, sourc
   const receivedBy = transfer?.receivedByName || '—';
   const status = canonicalStatus(transfer);
   const stage = statusForViewer(transfer);
-  const title = String(templateConfig?.printTitle || '').trim() || `${branchTransfer ? 'Branch' : 'Warehouse'} Transfer ${status === TRANSFER_STATUS.DRAFT ? 'Draft' : status === TRANSFER_STATUS.OUT ? 'Out' : status === TRANSFER_STATUS.CANCELLED || status === TRANSFER_STATUS.REJECTED ? '' : 'In'}`.trim();
+  const title = String(templateConfig?.printTitle || '').trim() || `${branchTransfer ? 'Location' : 'Warehouse'} Transfer ${status === TRANSFER_STATUS.DRAFT ? 'Draft' : status === TRANSFER_STATUS.OUT ? 'Out' : status === TRANSFER_STATUS.CANCELLED || status === TRANSFER_STATUS.REJECTED ? '' : 'In'}`.trim();
   const hasReceipt = lines.some((line) => line.raw?.receivedQty != null);
   const logistics = [
     ['Mode of transport', transfer?.transportMode],
@@ -1240,7 +1240,7 @@ const StockTransferDetailsActions = ({ transfer, onAction, atSource = true, atTa
 
           {canReceive ? (
             <PermissionButton
-              permission={normalizeId(transfer?.sourceBranchId) !== normalizeId(transfer?.targetBranchId) ? 'INVENTORY::Inter-branch transfer::APPROVE' : 'INVENTORY::Stock Transfer::APPROVE'}
+              permission={normalizeId(transfer?.sourceBranchId) !== normalizeId(transfer?.targetBranchId) ? 'INVENTORY::Inter-location transfer::APPROVE' : 'INVENTORY::Stock Transfer::APPROVE'}
               onClick={() => onAction?.('receive')}
               className="px-3 py-2 rounded-lg text-sm ui-btn ui-btn-primary flex items-center gap-2"
             >
@@ -1465,7 +1465,7 @@ export const StockTransfersList = ({
 
   const locationLabel = (t, which) =>
     kindOf(t) === 'branch'
-      ? String((which === 'source' ? t?.sourceBranchName : t?.targetBranchName) || '').trim() || 'that branch'
+      ? String((which === 'source' ? t?.sourceBranchName : t?.targetBranchName) || '').trim() || 'that location'
       : String((which === 'source' ? t?.sourceWarehouseName : t?.targetWarehouseName) || '').trim() || 'that warehouse';
 
   const transferColFilters = useColumnFilters();
@@ -1876,8 +1876,8 @@ export const StockTransfersList = ({
   const transferExportColumns = [
     { key: 'number', label: 'Transfer No.' },
     { key: 'date', label: 'Transfer Date' },
-    { key: 'from', label: 'From Branch / Warehouse', value: (r) => [r.sourceBranchName, r.sourceWarehouseName].filter(Boolean).join(' / ') },
-    { key: 'to', label: 'To Branch / Warehouse', value: (r) => [r.targetBranchName, r.targetWarehouseName].filter(Boolean).join(' / ') },
+    { key: 'from', label: 'From Location / Warehouse', value: (r) => [r.sourceBranchName, r.sourceWarehouseName].filter(Boolean).join(' / ') },
+    { key: 'to', label: 'To Location / Warehouse', value: (r) => [r.targetBranchName, r.targetWarehouseName].filter(Boolean).join(' / ') },
     { key: 'lines', label: 'Items', value: (r) => safeArray(r.lines).length },
     { key: 'sentQty', label: 'Transfer Qty', value: (r) => safeArray(r.lines).reduce((t, l) => t + toNum(l?.qty || 0), 0) },
     { key: 'value', label: 'Value', value: (r) => kindOf(r) === 'branch' ? toNum(r?.total) : '' },
@@ -1962,7 +1962,7 @@ export const StockTransfersList = ({
   return (
     <DocumentListShell
       entity="stockTransfer"
-      title={mode === 'branch' ? 'Branch Transfers' : 'Warehouse Transfers'}
+      title={mode === 'branch' ? 'Location Transfers' : 'Warehouse Transfers'}
       company={currentCompany}
       search={{
         value: searchText,
@@ -1976,8 +1976,8 @@ export const StockTransfersList = ({
         if (!format) return;
         runListExport({
           format,
-          title: mode === 'branch' ? 'Branch Transfers' : 'Warehouse Transfers',
-          fileName: `${mode === 'branch' ? 'Branch' : 'Warehouse'}_Transfers_${currentCompany?.name || 'company'}`,
+          title: mode === 'branch' ? 'Location Transfers' : 'Warehouse Transfers',
+          fileName: `${mode === 'branch' ? 'Location' : 'Warehouse'}_Transfers_${currentCompany?.name || 'company'}`,
           label: 'transfer(s)',
           columns: transferExportColumns,
           rows: filteredTransfers,
@@ -1985,7 +1985,7 @@ export const StockTransfersList = ({
       }}
       primary={
         <button type="button" onClick={openCreate} className="ui-btn ui-btn-primary">
-          <Plus size={16} aria-hidden="true" /> New {mode === 'branch' ? 'Branch Transfer' : 'Warehouse Transfer'}
+          <Plus size={16} aria-hidden="true" /> New {mode === 'branch' ? 'Location Transfer' : 'Warehouse Transfer'}
         </button>
       }
       tabs={TRANSFER_TABS}
@@ -2007,7 +2007,7 @@ export const StockTransfersList = ({
                     <span className="font-medium">{t?.number || 'Transfer'}</span>
                     <span className="ui-muted"> · from {t?.sourceWarehouseName || t?.sourceBranchName || '-'}</span>
                   </div>
-                  <PermissionButton permission={kindOf(t) === 'branch' ? 'INVENTORY::Inter-branch transfer::APPROVE' : 'INVENTORY::Stock Transfer::APPROVE'} onClick={() => openReceive(t)} className="ui-btn ui-btn-primary ui-btn-sm text-xs">
+                  <PermissionButton permission={kindOf(t) === 'branch' ? 'INVENTORY::Inter-location transfer::APPROVE' : 'INVENTORY::Stock Transfer::APPROVE'} onClick={() => openReceive(t)} className="ui-btn ui-btn-primary ui-btn-sm text-xs">
                     Receive
                   </PermissionButton>
                 </div>
@@ -2022,8 +2022,8 @@ export const StockTransfersList = ({
               <tr>
                 <ColumnHeader label="Transfer No." col="number" state={transferColFilters} />
                 <ColumnHeader label="Transfer Date" col="date" state={transferColFilters} />
-                <ColumnHeader label="From Branch / Warehouse" col="from" state={transferColFilters} />
-                <ColumnHeader label="To Branch / Warehouse" col="to" state={transferColFilters} />
+                <ColumnHeader label="From Location / Warehouse" col="from" state={transferColFilters} />
+                <ColumnHeader label="To Location / Warehouse" col="to" state={transferColFilters} />
                 <ColumnHeader label="Items" col="items" state={transferColFilters} />
                 <ColumnHeader label="Transfer Qty" col="quantity" state={transferColFilters} />
                 <ColumnHeader label="Value" col="value" state={transferColFilters} />
@@ -2041,7 +2041,7 @@ export const StockTransfersList = ({
                       description={
                         transfersInScope.length
                           ? 'Nothing in this status for the chosen period.'
-                          : 'Moving stock between warehouses or branches starts with a transfer out; the receiving location confirms what arrived.'
+                          : 'Moving stock between warehouses or locations starts with a transfer out; the receiving location confirms what arrived.'
                       }
                       routes={
                         transfersInScope.length
@@ -2176,7 +2176,7 @@ export const StockTransfersList = ({
 
                   {canReceive ? (
                     <PermissionButton
-                      permission={kindOf(t) === 'branch' ? 'INVENTORY::Inter-branch transfer::APPROVE' : 'INVENTORY::Stock Transfer::APPROVE'}
+                      permission={kindOf(t) === 'branch' ? 'INVENTORY::Inter-location transfer::APPROVE' : 'INVENTORY::Stock Transfer::APPROVE'}
                       type="button"
                       onClick={() => {
                         if (!atTarget) return;

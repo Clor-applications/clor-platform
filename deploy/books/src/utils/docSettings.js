@@ -13,7 +13,7 @@ export const VOUCHER_DEFS = [
 export const NUMBERING_VOUCHER_DEFS = [
   ...VOUCHER_DEFS,
   { key: 'warehouseTransfer', label: 'Warehouse Transfer', listKey: 'stockTransfers' },
-  { key: 'branchTransfer', label: 'Branch Transfer', listKey: 'stockTransfers' },
+  { key: 'branchTransfer', label: 'Location Transfer', listKey: 'stockTransfers' },
   // Every document a branch raises gets its own series, so two branches
   // never collide on a number and each book reads as its own.
   { key: 'salesOrder', label: 'Sales Order', listKey: 'salesOrders' },
@@ -188,6 +188,7 @@ export const getDocSettings = (db, company, { branchId = null } = {}) => {
     templates: {
       invoice: ensureTemplate('invoice', 'classic', 'blue'),
       receipt: ensureTemplate('receipt', 'modernReceipt', 'blue'),
+      payment: ensureTemplate('payment', 'classic', 'slate'),
       estimate: ensureTemplate('estimate', 'classic', 'blue'),
       bill: ensureTemplate('bill', 'classic', 'indigo'),
       purchaseOrder: ensureTemplate('purchaseOrder', 'classic', 'indigo'),

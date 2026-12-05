@@ -30,7 +30,7 @@ export const VendorForm = ({ db, setDb, currentCompany, initialData = null, seed
   const isEdit = Boolean(initialData);
   const branchOptions = (Array.isArray(db?.branches) ? db.branches : [])
     .filter((branch) => Number(branch?.companyId ?? currentCompany.id) === Number(currentCompany.id) && branch?.isActive !== false)
-    .map((branch) => ({ value: String(branch.id), label: String(branch.name || branch.branchName || branch.code || branch.branchCode || `Branch ${branch.id}`) }));
+    .map((branch) => ({ value: String(branch.id), label: String(branch.name || branch.branchName || branch.code || branch.branchCode || `Location ${branch.id}`) }));
   const multiBranchEnabled = branchOptions.length > 1;
   const INDIA_COUNTRY = 'India';
   const INDIA_STATES = Object.entries(GST_STATE_BY_CODE)
@@ -506,7 +506,7 @@ export const VendorForm = ({ db, setDb, currentCompany, initialData = null, seed
       return;
     }
     if (multiBranchEnabled && Number(formData.openingBalance || 0) !== 0 && !String(formData.openingBalanceBranchId || '').trim()) {
-      notify.error('Select the branch that carries this opening balance.');
+      notify.error('Select the location that carries this opening balance.');
       return;
     }
 
@@ -583,7 +583,7 @@ export const VendorForm = ({ db, setDb, currentCompany, initialData = null, seed
     const codeFormat = partyCodeFormat(currentCompany, 'vendor');
     const activeCodeBranchId = String(localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || '');
     const codeBranch = (db?.branches || []).find((row) => String(row.backendBranchId || row.id) === activeCodeBranchId && String(row.companyId) === String(currentCompany.id));
-    if (isEnabled('vendorCodes') && codeFormat.includeBranchCode && !codeBranch) { notify.error('The active branch is unavailable for vendor code numbering.'); return; }
+    if (isEnabled('vendorCodes') && codeFormat.includeBranchCode && !codeBranch) { notify.error('The active location is unavailable for vendor code numbering.'); return; }
     if (isEnabled('vendorCodes') && codeFormat.mode === 'manual' && !String(formData.code || '').trim()) { notify.error('Enter a vendor code.'); return; }
     const allottedVendorCode = isEnabled('vendorCodes') ? (String(formData.code || '').trim() || (codeFormat.mode === 'manual' ? '' : nextPartyCode(db?.vendors, currentCompany, 'vendor', codeBranch?.branchCode || codeBranch?.code || ''))) : (isEdit ? String(formData.code || '').trim() : '');
     if (allottedVendorCode && !isValidPartyCode(allottedVendorCode)) { notify.error('Vendor code may contain letters, numbers, hyphens and underscores, with at most 10 digits.'); return; }

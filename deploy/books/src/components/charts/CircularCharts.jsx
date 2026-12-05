@@ -19,7 +19,7 @@ const common = (t) => ({
   animationDuration: 520,
   animationEasing: 'cubicOut',
   tooltip: { ...tooltipStyle(t), trigger: 'item' },
-  textStyle: { fontFamily: 'Inter, sans-serif' },
+  textStyle: { fontFamily: 'Figtree Variable, ui-sans-serif, system-ui, sans-serif' },
 });
 
 /**
@@ -126,7 +126,7 @@ export function RadialGauge({ value = 0, label, height = 230, tone, centerText =
             offsetCenter: [0, '4%'],
             fontSize: centerText ? 26 : 34,
             fontWeight: 700,
-            fontFamily: 'Inter, sans-serif',
+            fontFamily: 'Figtree Variable, ui-sans-serif, system-ui, sans-serif',
             color: t.fg,
             formatter: () => centerText || `${pct}%`,
           },
@@ -269,14 +269,14 @@ export function PeriodBars({ data = [], height = 240, formatter, tone = 'brand' 
         data: data.map((d) => d.label),
         axisLine: { lineStyle: { color: t.border } },
         axisTick: { show: false },
-        axisLabel: { color: t.muted, fontSize: 11, interval: 0, hideOverlap: true },
+        axisLabel: { color: t.muted, fontSize: 12, interval: 0, hideOverlap: true },
       },
       yAxis: {
         type: 'value',
         splitLine: { lineStyle: { color: t.border, type: 'dashed' } },
         axisLabel: {
           color: t.muted,
-          fontSize: 11,
+          fontSize: 12,
           formatter: (v) => (formatter ? formatter(v) : v),
         },
       },
@@ -320,7 +320,7 @@ export function RankedBars({ data = [], height = 240, formatter }) {
       xAxis: {
         type: 'value',
         splitLine: { lineStyle: { color: t.border, type: 'dashed' } },
-        axisLabel: { color: t.muted, fontSize: 11, formatter: (v) => (formatter ? formatter(v) : v) },
+        axisLabel: { color: t.muted, fontSize: 12, formatter: (v) => (formatter ? formatter(v) : v) },
       },
       yAxis: {
         type: 'category',
@@ -339,7 +339,7 @@ export function RankedBars({ data = [], height = 240, formatter }) {
             show: true,
             position: 'right',
             color: t.muted,
-            fontSize: 11,
+            fontSize: 12,
             formatter: ({ value }) => (formatter ? formatter(value) : value),
           },
         },
@@ -411,7 +411,7 @@ export function SeriesBars({
         data: data.map((d) => d.label),
         axisLine: { lineStyle: { color: t.border } },
         axisTick: { show: false },
-        axisLabel: { color: t.muted, fontSize: 11, hideOverlap: true },
+        axisLabel: { color: t.muted, fontSize: 12, hideOverlap: true },
       },
       yAxis: {
         type: 'value',
@@ -421,7 +421,7 @@ export function SeriesBars({
         // values, and no way to tell which is which.
         minInterval: 1,
         splitLine: { lineStyle: { color: t.border, type: 'dashed' } },
-        axisLabel: { color: t.muted, fontSize: 11, formatter: (v) => (formatter ? formatter(v) : v) },
+        axisLabel: { color: t.muted, fontSize: 12, formatter: (v) => (formatter ? formatter(v) : v) },
       },
       series: [
         {

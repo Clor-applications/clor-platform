@@ -81,13 +81,13 @@ export default function DimensionMasters({ availableKinds = [], onOpenSettings =
   }
   const branchLabel = (row) => {
     const ids = row.branchIdsJson ? JSON.parse(row.branchIdsJson) : row.branchId ? [row.branchId] : null;
-    if (ids === null) return 'All branches';
-    return ids.map((id) => branches.find((branch) => branch.id === id)?.branchName || 'Unknown branch').join(', ');
+    if (ids === null) return 'All locations';
+    return ids.map((id) => branches.find((branch) => branch.id === id)?.branchName || 'Unknown location').join(', ');
   };
   const exportColumns = [
     { key: 'name', label: 'Centre' },
     { key: 'kind', label: 'Type', value: (row) => centreLabel(row.kind) },
-    { key: 'branch', label: 'Branch', value: branchLabel },
+    { key: 'branch', label: 'Location', value: branchLabel },
     { key: 'group', label: 'Group', value: (row) => groups.find((group) => group.id === row.groupId)?.name || '' },
     { key: 'description', label: 'Description' },
     { key: 'status', label: 'Status', value: (row) => row.isActive ? 'Active' : 'Inactive' },
@@ -188,7 +188,7 @@ export default function DimensionMasters({ availableKinds = [], onOpenSettings =
 
   const downloadTemplate = () => downloadCsvTemplate({
     fileName: 'Centre_Import_Template',
-    columns: ['Type', 'Name', 'Group', 'Description', 'Branch Code', 'Responsible User ID', 'Status'].map((key) => ({ key, label: key })),
+    columns: ['Type', 'Name', 'Group', 'Description', 'Branch Code', 'Responsible User ID', 'Status'].map((key) => ({ key, label: key.replace(/\bBranch\b/g, 'Location') })),
     sample: [{ Type: 'Cost Centre', Name: 'Administration', Group: 'Operations', Description: '', 'Branch Code': '', 'Responsible User ID': '', Status: 'Active' }],
   });
 
@@ -219,7 +219,7 @@ export default function DimensionMasters({ availableKinds = [], onOpenSettings =
         {view === 'centres' ? (
         <table className="ui-table ui-table-sticky coa-table centre-master-table">
           <colgroup><col style={{ width: canEditKinds.length ? '30%' : '34%' }} /><col style={{ width: '13%' }} /><col style={{ width: '18%' }} /><col style={{ width: '23%' }} /><col style={{ width: canEditKinds.length ? '9%' : '12%' }} />{canEditKinds.length > 0 && <col style={{ width: '7%' }} />}</colgroup>
-          <thead><tr><th scope="col">Centre</th><th scope="col">Type</th><th scope="col">Group</th><th scope="col">Branch</th><th scope="col">Status</th>{canEditKinds.length > 0 && <th scope="col" className="text-right">Action</th>}</tr></thead>
+          <thead><tr><th scope="col">Centre</th><th scope="col">Type</th><th scope="col">Group</th><th scope="col">Location</th><th scope="col">Status</th>{canEditKinds.length > 0 && <th scope="col" className="text-right">Action</th>}</tr></thead>
           <tbody className="ui-rows">
             {visibleCentres.length ? visibleCentres.map((row) => <tr key={row.id}>
               <td className="ui-col-entity"><button type="button" className="font-semibold text-left text-[rgb(var(--brand))] hover:underline max-w-full truncate" title={row.name} onClick={() => start(row)}>{row.name}</button></td>
@@ -261,11 +261,11 @@ export default function DimensionMasters({ availableKinds = [], onOpenSettings =
         <label className="ui-label block">Type *<select className="ui-select w-full mt-1" value={form.type} disabled={Boolean(editingId)} onChange={(event) => setForm({ ...form, type: event.target.value })}>
           {[...new Set([...(editingId ? [form.type] : []), ...canCreateKinds, ...(canCreateKinds.length === 2 ? ['BOTH'] : [])])].map((type) => <option key={type} value={type}>{centreLabel(type)}</option>)}
         </select></label>
-        <div><span className="ui-label block mb-1">Branch</span>
+        <div><span className="ui-label block mb-1">Location</span>
           <details className="ui-card border ui-border-c rounded-md">
-            <summary className="cursor-pointer px-3 py-2 text-sm">{form.branchIds === null ? 'All branches' : form.branchIds.length === 1 ? branches.find((branch) => branch.id === form.branchIds[0])?.branchName || '1 branch selected' : `${form.branchIds.length} branches selected`}</summary>
+            <summary className="cursor-pointer px-3 py-2 text-sm">{form.branchIds === null ? 'All locations' : form.branchIds.length === 1 ? branches.find((branch) => branch.id === form.branchIds[0])?.branchName || '1 location selected' : `${form.branchIds.length} branches selected`}</summary>
             <div className="max-h-52 overflow-y-auto border-t ui-border-c p-2 space-y-1">
-              <label className="flex items-center gap-2 px-2 py-1 text-sm"><input type="checkbox" checked={form.branchIds === null} disabled={readOnly} onChange={() => setForm({ ...form, branchIds: null })} />All branches</label>
+              <label className="flex items-center gap-2 px-2 py-1 text-sm"><input type="checkbox" checked={form.branchIds === null} disabled={readOnly} onChange={() => setForm({ ...form, branchIds: null })} />All locations</label>
               {branches.filter((branch) => branch.isActive).map((branch) => <label key={branch.id} className="flex items-center gap-2 px-2 py-1 text-sm"><input type="checkbox" checked={form.branchIds?.includes(branch.id) || false} disabled={readOnly} onChange={() => { const next = form.branchIds === null ? [] : [...form.branchIds]; const branchIds = next.includes(branch.id) ? next.filter((id) => id !== branch.id) : [...next, branch.id]; setForm({ ...form, branchIds: branchIds.length ? branchIds : null }); }} />{branch.branchCode} · {branch.branchName}</label>)}
             </div>
           </details>

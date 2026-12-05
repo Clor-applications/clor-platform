@@ -108,7 +108,7 @@ export default function FixedAssets({ db, setDb, currentCompany }) {
   const totalDep = rows.reduce((s, r) => s + r.dep, 0);
 
   const draftDepJournal = () => {
-    if (!branchId) { notify.error('Select a branch before drafting a depreciation journal.'); return; }
+    if (!branchId) { notify.error('Select a location before drafting a depreciation journal.'); return; }
     if (!totalDep) {
       notify.error('No depreciation to book.');
       return;

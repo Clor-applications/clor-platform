@@ -378,10 +378,10 @@ export const GovernanceSettings = ({ initialTab = 'profiles' }) => {
                   onChange={(e) => setNewRule({ ...newRule, sequence: Number(e.target.value) })} />
               </div>
               <div>
-                <label className="ui-label" htmlFor="rule-branch">Branch</label>
+                <label className="ui-label" htmlFor="rule-branch">Location</label>
                 <select id="rule-branch" className="ui-select" value={newRule.branchId || ''}
                   onChange={(e) => setNewRule({ ...newRule, branchId: e.target.value || null })}>
-                  <option value="">All branches</option>
+                  <option value="">All locations</option>
                   {branches.map((b) => <option key={b.id} value={b.id}>{b.branchName || b.name}</option>)}
                 </select>
               </div>

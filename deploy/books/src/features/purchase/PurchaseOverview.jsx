@@ -74,7 +74,7 @@ function PurchaseMetricCard({ icon: Icon, label, value, delta, goodWhenUp = true
         {label}
       </div>
       <div className="mt-2 grid grid-cols-[minmax(0,1fr)_5rem] items-end gap-2">
-        <div className="min-w-0"><p className="ui-money truncate text-xl font-bold" title={String(value)}>{value}</p><div className="mt-1 text-[11px]"><span style={{ color: good ? 'rgb(var(--pos))' : 'rgb(var(--neg))' }}>{rising ? '↑' : '↓'} {Math.abs(Number(delta || 0)).toFixed(1)}%</span> <span className="ui-subtle">vs previous period</span></div></div>
+        <div className="min-w-0"><p className="ui-money truncate text-xl font-bold" title={String(value)}>{value}</p><div className="mt-1 text-xs"><span style={{ color: good ? 'rgb(var(--pos))' : 'rgb(var(--neg))' }}>{rising ? '↑' : '↓'} {Math.abs(Number(delta || 0)).toFixed(1)}%</span> <span className="ui-subtle">vs previous period</span></div></div>
         <svg viewBox="0 0 100 32" className="h-9 w-full" preserveAspectRatio="none" aria-hidden="true"><polyline points={points} fill="none" stroke={palette.ink} strokeWidth="2" vectorEffect="non-scaling-stroke" /><polyline points={`0,32 ${points} 100,32`} fill={palette.ink} fillOpacity=".08" stroke="none" /></svg>
       </div>
     </article>

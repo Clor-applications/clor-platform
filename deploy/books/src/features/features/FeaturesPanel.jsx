@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
-import { EntityMark } from '../../components/ui/Primitives';
 import { OverlayLayerContext } from '../../components/ui/overlayLayer';
 import { FeatureCatalog, FeatureFilters, FeatureSaveActions } from './FeatureCatalog';
 import { useFeatureCatalog } from './useFeatureCatalog';
@@ -203,7 +202,7 @@ const FeaturesPanelBody = ({ rect, closing, beginClose, onClose, onNavigate, cur
               close button was laid out past the panel's right edge — off
               screen, on the one layout where Escape is not available. */}
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 min-h-[2.5rem]">
-            <EntityMark entity="settings" />
+
             <h2 id={titleId} className="ui-t-sec min-w-0">
               Features
             </h2>

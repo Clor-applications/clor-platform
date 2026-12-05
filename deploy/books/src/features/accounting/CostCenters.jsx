@@ -44,7 +44,7 @@ export default function CostCenters({ db, setDb, currentCompany }) {
   const add = async () => {
     const n = name.trim();
     if (!n) {
-      notify.error('Give the cost center a name (branch, project, vertical…)');
+      notify.error('Give the cost center a name (location, project, vertical…)');
       return;
     }
     const nextId = (db.costCenters || []).reduce((m, c) => Math.max(m, Number(c.id) || 0), 0) + 1;
@@ -122,7 +122,7 @@ export default function CostCenters({ db, setDb, currentCompany }) {
 
       {rows.length === 0 ? (
         <div className="ui-card">
-          <EmptyState icon={PieChart} title="No cost centers yet" description="Add one per branch/project, then tag documents with it." />
+          <EmptyState icon={PieChart} title="No cost centers yet" description="Add one per location/project, then tag documents with it." />
         </div>
       ) : (
         <div className="ui-card overflow-x-auto">

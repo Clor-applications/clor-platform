@@ -3,7 +3,7 @@ import { formatDateIn } from '../../utils/dates';
 export const journalExportColumns = [
   { key: 'number', label: 'JV #' },
   { key: 'date', label: 'Date' },
-  { key: 'branch', label: 'Branch' },
+  { key: 'branch', label: 'Location' },
   { key: 'status', label: 'Status' },
   { key: 'narration', label: 'Narration' },
   { key: 'lineNumber', label: 'Line #', type: 'number' },

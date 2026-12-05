@@ -173,6 +173,9 @@ export const ProfileSettings = ({ embedded = false }) => {
   }, []);
 
   const user = me?.user || {};
+  const activeOrganisation = (me?.orgs || []).find((membership) =>
+    String(membership.orgId) === String(me?.activeOrgId),
+  )?.org;
   const verified = Boolean(user.emailVerifiedAt);
 
   const initials = useMemo(() => {
@@ -439,18 +442,18 @@ export const ProfileSettings = ({ embedded = false }) => {
             value={(me?.orgs || []).map((o) => o.org?.name).filter(Boolean).join(', ')}
           />
           <Field
-            label="Branch"
+            label="Location"
             value={branchNames}
-            hint={branchNames ? null : 'No branch restriction — you can see all of them.'}
+            hint={branchNames ? null : 'No location restriction — you can see all of them.'}
           />
           <Field
             label="Warehouse"
             value={warehouseNames}
             hint={warehouseNames ? null : 'No warehouse restriction.'}
           />
-          <Field label="User ID" value={user.id} mono />
-          <Field label="Org ID" value={me?.activeOrgId} mono />
-          <Field label="Account ID" value={user.accountId} mono />
+          <Field label="User code" value={String(user.code || '').trim() || 'Not assigned'} mono />
+          <Field label="Organisation code" value={String(activeOrganisation?.code || '').trim() || 'Not assigned'} mono />
+
           <Field
             label="Last signed in"
             value={

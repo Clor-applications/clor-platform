@@ -1,0 +1,9 @@
+.ship-to-create-drawer { width: min(520px, 100vw); font-family: var(--font-books), ui-sans-serif, system-ui, sans-serif; }
+.ship-to-create-drawer > div:first-child { padding: 12px 16px; background: rgb(var(--heading-bg)); align-items: center; }
+.ship-to-create-drawer > div:first-child h2 { font-size: var(--type-dialog) !important; font-weight: 600 !important; line-height: 20px !important; letter-spacing: normal; }
+.ship-to-create-drawer > div:first-child p { font-size: var(--type-support); line-height: 16px; }
+.ship-to-create-drawer > div:last-child { padding: 16px; }
+.ship-to-create-drawer .ui-btn { min-height: 32px; font-size: var(--type-support); padding: 5px 12px; }
+.ship-to-create-drawer .party-tabs-card { border: 1px solid rgb(var(--border)); border-radius: 8px; padding: 14px; background: rgb(var(--surface)); }
+.ship-to-create-drawer .ship-to-address-fields .ui-label { font-size: var(--type-support); line-height: 16px; color: rgb(var(--fg)); font-weight: 500; text-transform: none; letter-spacing: normal; margin-bottom: 4px; }
+.ship-to-create-drawer .ship-to-address-fields :is(.ui-input, .ui-select) { min-height: 32px; height: 32px; font-size: var(--type-body); line-height: 18px; border: 1px solid rgb(var(--border)); border-radius: 7px; background: rgb(var(--surface)); color: rgb(var(--fg)); padding: 5px 8px; }

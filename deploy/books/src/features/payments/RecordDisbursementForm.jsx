@@ -462,7 +462,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!paymentBranchId) { notify.error('Select an active branch before recording a payment.'); return; }
+    if (!paymentBranchId) { notify.error('Select an active location before recording a payment.'); return; }
 
     const amount = paymentAmountFromRows;
     const vendorIdNum = Number(partyVendorId);

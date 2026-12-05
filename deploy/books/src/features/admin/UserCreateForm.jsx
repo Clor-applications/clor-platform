@@ -70,7 +70,7 @@ export function UserCreateForm({ onCreated }) {
       </div>
 
       <div className="text-xs ui-muted">
-        Assign orgs/branches/roles using dedicated screens (recommended), so UI stays simple and permissions are server-enforced.
+        Assign orgs/locations/roles using dedicated screens (recommended), so UI stays simple and permissions are server-enforced.
       </div>
 
       <div className="flex justify-end">

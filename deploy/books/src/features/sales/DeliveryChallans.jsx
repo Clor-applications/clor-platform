@@ -387,7 +387,7 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
                 <select id="dc-purpose" value={form.purpose} onChange={(e) => setForm((p) => ({ ...p, purpose: e.target.value }))} className="ui-select w-full">
                   <option>Job Work</option>
                   <option>Supply on Approval</option>
-                  <option>Own Use / Branch</option>
+                  <option>Own Use / Location</option>
                   <option>Exhibition</option>
                 </select>
                 <p className="ui-caption mt-1">Rule 55 — why goods move without a sale.</p>
@@ -587,7 +587,7 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
                       icon={Truck}
                       kind="new"
       title="No delivery challans"
-                      description="A challan is goods leaving the premises before there is an invoice — job work, approval, your own branch."
+                      description="A challan is goods leaving the premises before there is an invoice — job work, approval, your own location."
                       routes={[
                         {
                           label: 'Send goods out now',
