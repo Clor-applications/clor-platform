@@ -499,10 +499,6 @@ const AuthGate = ({ onAuth }) => {
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto" style={{ backgroundColor: 'rgb(var(--app-bg))' }}>
       <div className="ui-min-h-viewport flex">
-        {/* Left: the brand side.
-            Deep pine rather than the usual slate/indigo — this screen used to
-            open on blue-500 and indigo-500 washes, which is the default nobody
-            picked. Warm ink and brass instead, matching the app behind it. */}
         <div
           className="hidden lg:flex lg:w-[46%] relative overflow-hidden"
           style={{ backgroundColor: 'rgb(var(--brand-panel))' }}
@@ -525,7 +521,7 @@ const AuthGate = ({ onAuth }) => {
             }}
           />
 
-          <div className="relative z-10 p-12 flex flex-col w-full text-white">
+          <div className="relative z-10 px-12 py-8 flex flex-col w-full text-white">
             <div>
               <BooksLogo onDark className="h-12 w-auto object-contain" />
 
@@ -565,12 +561,12 @@ const AuthGate = ({ onAuth }) => {
               ref={illusRef}
               onPointerMove={illusMove}
               onPointerLeave={illusLeave}
-              className="ui-tilt3d flex-1 min-h-[3rem] mt-8 flex items-end"
+              className="ui-tilt3d flex-1 mt-6 flex items-center justify-center"
             >
-              <AuthIllustration className="h-[clamp(8rem,24vh,17rem)] w-auto max-w-full select-none" />
+              <AuthIllustration className="w-full max-w-[27rem] h-[clamp(8rem,24vh,17rem)] select-none" />
             </div>
 
-            <p className="mt-8 text-white/40 text-xs">
+            <p className="mt-5 text-white/65 text-xs">
               © 2026 CLOR · Books stay on your server
             </p>
           </div>
