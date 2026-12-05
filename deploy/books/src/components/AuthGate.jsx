@@ -5,6 +5,8 @@ import ModulePicker from '../features/settings/ModulePicker';
 import CompanyFormFields, { emptyCompanyForm } from '../features/companies/CompanyFormFields';
 import LandingPage from '../features/marketing/LandingPage';
 import AuthIllustration from './AuthIllustration';
+import booksSignInSmall from '../../../../public/auth/signin-books-960.webp?url';
+import booksSignInLarge from '../../../../public/auth/signin-books-1536.webp?url';
 import { getMyAuthContext } from '../api/auth';
 import { booksCompanyCode, restoreBooksCompanyContext } from '../api/restoreBooksCompanyContext';
 import { API_BASE } from '../api/http';
@@ -498,11 +500,14 @@ const AuthGate = ({ onAuth }) => {
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto" style={{ backgroundColor: 'rgb(var(--app-bg))' }}>
-      <div className="ui-min-h-viewport flex">
-        {/* Left: the brand side.
-            Deep pine rather than the usual slate/indigo — this screen used to
-            open on blue-500 and indigo-500 washes, which is the default nobody
-            picked. Warm ink and brass instead, matching the app behind it. */}
+      <div className={mode === 'login' ? 'ui-min-h-viewport books-signin-layout' : 'ui-min-h-viewport flex'}>
+        {mode === 'login' ? (
+          <aside className="books-signin-scene">
+            <img src={booksSignInSmall} srcSet={`${booksSignInSmall} 960w, ${booksSignInLarge} 1536w`}
+              sizes="(min-width: 1024px) 55vw, (min-width: 640px) 260px, 180px"
+              width="960" height="960" fetchPriority="high" alt="Welcome to CLOR Books. An accountant reviews invoices at his desk." />
+          </aside>
+        ) : (
         <div
           className="hidden lg:flex lg:w-[46%] relative overflow-hidden"
           style={{ backgroundColor: 'rgb(var(--brand-panel))' }}
@@ -576,6 +581,8 @@ const AuthGate = ({ onAuth }) => {
           </div>
         </div>
 
+        )}
+
         {/* Right side - Form */}
         <div className="relative flex-1 flex items-center justify-center px-6 py-10">
           {/* Ambient brand light behind the card; base colour stays --app-bg. */}
@@ -589,7 +596,7 @@ const AuthGate = ({ onAuth }) => {
           */}
           <div className={`relative w-full ${mode === 'signup' && signupStep >= 2 ? 'max-w-3xl' : 'max-w-md'}`}>
             {/* Mobile logo */}
-            <div className="lg:hidden mb-8 text-center">
+            <div className={mode === 'login' ? 'mb-5 text-center' : 'lg:hidden mb-8 text-center'}>
               <BooksLogo className="inline-block h-10 w-auto object-contain" />
             </div>
 
