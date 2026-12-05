@@ -40,12 +40,12 @@ export function InterBranchTransferForm({ orgId, branches = [], items = [], onCr
 
   return (
     <form onSubmit={onSubmit} className="ui-surface border rounded-xl p-5 space-y-4">
-      <div className="ui-t-sec">Inter-branch Transfer</div>
+      <div className="ui-t-sec">Inter-location Transfer</div>
       {error ? <div className="text-sm text-[rgb(var(--neg))]">{error}</div> : null}
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="ui-label">Source Branch</label>
+          <label className="ui-label">Source Location</label>
           <select className="ui-select w-full" value={sourceBranchId} onChange={(e) => setSourceBranchId(e.target.value)} required>
             <option value="">Select</option>
             {branches.map((b) => (
@@ -56,7 +56,7 @@ export function InterBranchTransferForm({ orgId, branches = [], items = [], onCr
           </select>
         </div>
         <div>
-          <label className="ui-label">Destination Branch</label>
+          <label className="ui-label">Destination Location</label>
           <select className="ui-select w-full" value={targetBranchId} onChange={(e) => setTargetBranchId(e.target.value)} required>
             <option value="">Select</option>
             {branches.map((b) => (

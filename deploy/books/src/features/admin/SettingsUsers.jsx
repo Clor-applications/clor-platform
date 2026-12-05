@@ -34,7 +34,7 @@ const getBranchLabel = (b) => {
   const code = String(b.branchCode || b.code || '').trim();
   const name = String(b.branchName || b.name || '').trim();
   if (code && name) return `${code} - ${name}`;
-  return name || code || `Branch ${String(b.id)}`;
+  return name || code || `Location ${String(b.id)}`;
 };
 
 export function SettingsUsers({ orgId }) {
@@ -134,7 +134,7 @@ export function SettingsUsers({ orgId }) {
       const msgs = [];
       if (rolesErr) msgs.push(`Roles: ${rolesErr.message || 'Failed to load'}`);
       if (usersErr) msgs.push(`Users: ${usersErr.message || 'Failed to load'}`);
-      if (branchesErr) msgs.push(`Branches: ${branchesErr.message || 'Failed to load'}`);
+      if (branchesErr) msgs.push(`Locations: ${branchesErr.message || 'Failed to load'}`);
       if (msgs.length) setError(msgs.join(' | '));
     } catch (err) {
       setError(err.message || 'Failed to load users');
@@ -185,7 +185,7 @@ export function SettingsUsers({ orgId }) {
 
   const onSubmit = async (e) => {
     e.preventDefault();
-    if (!createAccess.branches.length || createAccess.branches.some((row) => !row.roleId)) { setError('Select at least one branch and a role for each selected branch.'); return; }
+    if (!createAccess.branches.length || createAccess.branches.some((row) => !row.roleId)) { setError('Select at least one location and a role for each selected location.'); return; }
     setSaving(true);
     setError('');
     try {
@@ -310,13 +310,13 @@ export function SettingsUsers({ orgId }) {
     try {
       const branchIds = normalizeBranchIdArray(assignBranchIds);
       if (branchIds.length === 0) {
-        setError('Please select at least one branch');
+        setError('Please select at least one location');
         return;
       }
       await assignUserBranches(orgId, assignBranchesUser.id, branchIds);
       closeAssignBranches();
     } catch (err) {
-      setError(err?.message || 'Failed to assign branches');
+      setError(err?.message || 'Failed to assign locations');
     } finally {
       setAssignBranchesSaving(false);
     }
@@ -380,7 +380,7 @@ export function SettingsUsers({ orgId }) {
   const saveEdit = async (e) => {
     e.preventDefault();
     if (!editingUserId) return;
-    if (!editAccess.branches.length || editAccess.branches.some((row) => !row.roleId)) { setError('Select at least one branch and a role for each selected branch.'); return; }
+    if (!editAccess.branches.length || editAccess.branches.some((row) => !row.roleId)) { setError('Select at least one location and a role for each selected location.'); return; }
 
     setEditSaving(true);
     setError('');
@@ -607,7 +607,7 @@ export function SettingsUsers({ orgId }) {
       {branchesEnabled && assignBranchesModalOpen ? (
         <Modal
           onClose={closeAssignBranches}
-          title={`Assign Branches${assignBranchesUser?.fullName || assignBranchesUser?.name ? `: ${assignBranchesUser.fullName || assignBranchesUser.name}` : ''}`}
+          title={`Assign Locations${assignBranchesUser?.fullName || assignBranchesUser?.name ? `: ${assignBranchesUser.fullName || assignBranchesUser.name}` : ''}`}
           maxWidthClass="max-w-3xl"
         >
           <form onSubmit={saveAssignBranches} className="space-y-4">
@@ -626,13 +626,13 @@ export function SettingsUsers({ orgId }) {
                     onClick={(e) => e.stopPropagation()}
                   />
                   <div>
-                    <div className="font-medium ui-fg">All branches</div>
-                    <div className="text-xs ui-muted">Give access to every branch</div>
+                    <div className="font-medium ui-fg">All locations</div>
+                    <div className="text-xs ui-muted">Give access to every location</div>
                   </div>
                 </label>
 
                 {branchesSorted.length === 0 ? (
-                  <div className="px-4 py-10 text-center ui-muted">No branches</div>
+                  <div className="px-4 py-10 text-center ui-muted">No locations</div>
                 ) : (
                   branchesSorted.map((b) => {
                     const id = normalizeId(b?.id);
@@ -653,7 +653,7 @@ export function SettingsUsers({ orgId }) {
                           }}
                           onClick={(e) => e.stopPropagation()}
                         />
-                        <div className="ui-fg">{getBranchLabel(b) || `Branch ${id}`}</div>
+                        <div className="ui-fg">{getBranchLabel(b) || `Location ${id}`}</div>
                       </label>
                     );
                   })

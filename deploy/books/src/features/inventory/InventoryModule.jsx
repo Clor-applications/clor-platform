@@ -557,11 +557,11 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
             </select>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="ui-label !mb-0 whitespace-nowrap">Branch</span>
-            <button ref={branchPickerRef} type="button" className="ui-btn ui-btn-secondary ui-ctl-compact max-w-40 truncate" aria-label="Branch" aria-expanded={locationPicker === 'branch'} onClick={() => setLocationPicker(locationPicker === 'branch' ? '' : 'branch')}>
+            <span className="ui-label !mb-0 whitespace-nowrap">Location</span>
+            <button ref={branchPickerRef} type="button" className="ui-btn ui-btn-secondary ui-ctl-compact max-w-40 truncate" aria-label="Location" aria-expanded={locationPicker === 'branch'} onClick={() => setLocationPicker(locationPicker === 'branch' ? '' : 'branch')}>
               {selectedBranchIds.length === 1
                 ? (branchOptions.find((b) => String(b.id) === selectedBranchIds[0])?.name || branchOptions.find((b) => String(b.id) === selectedBranchIds[0])?.branchName)
-                : selectedBranchIds.length ? `${selectedBranchIds.length} branches` : 'All branches'}
+                : selectedBranchIds.length ? `${selectedBranchIds.length} branches` : 'All locations'}
             </button>
           </div>
           <div className="flex items-center gap-1.5">
@@ -577,7 +577,7 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
               <div className="p-2">
                 <div id="inventory-location-picker-title" className="px-2 py-1 font-semibold">Select {locationPicker === 'branch' ? 'branches' : 'warehouses'}</div>
                 <button type="button" className="ui-hover-sunken w-full px-2 py-1.5 text-left text-sm" onClick={() => locationPicker === 'branch' ? setBranchIds([]) : setWarehouseIds([])}>
-                  {locationPicker === 'branch' ? 'All branches' : 'All warehouses'}
+                  {locationPicker === 'branch' ? 'All locations' : 'All warehouses'}
                 </button>
                 {(locationPicker === 'branch' ? branchOptions : availableWarehouses).map((location) => {
                   const id = String(location.id);

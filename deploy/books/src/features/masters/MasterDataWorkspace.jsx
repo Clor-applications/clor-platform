@@ -1,6 +1,5 @@
 import { ArrowLeft, BadgePercent, Boxes, Building2, FileText, Network, Settings, Tags } from 'lucide-react';
 
-import { EntityMark } from '../../components/ui/Primitives';
 import { isCompanyGstEnabled } from '../../utils/gst';
 
 const GROUPS = [
@@ -58,7 +57,7 @@ export default function MasterDataWorkspace({ activeKey, currentCompany = null, 
           {itemMasterActive ? (
             <><h1 className="sr-only">Master Data</h1><div id={`master-${activeKey}-header-slot`} className="master-data-header-slot min-w-0" /></>
           ) : (
-            <><EntityMark entity="items" /><h1 className="ui-t-page">Master Data</h1></>
+            <><h1 className="ui-t-page">Master Data</h1></>
           )}
         </div>
       </div>

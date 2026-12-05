@@ -77,7 +77,7 @@ function SalesMetricCard({ label, value, delta: movement, Icon, tone = 'blue', s
         {label}
       </div>
       <div className="mt-2 grid grid-cols-[minmax(0,1fr)_5rem] items-end gap-2">
-        <div className="min-w-0"><div className="ui-money truncate text-xl font-bold">{value}</div><div className="mt-1 flex items-center gap-1 text-[11px]"><span style={{ color: positive ? 'rgb(var(--pos))' : 'rgb(var(--neg))' }}>{positive ? '↑' : '↓'} {Math.abs(Number(movement || 0)).toFixed(1)}%</span><span className="ui-subtle">vs previous period</span></div></div>
+        <div className="min-w-0"><div className="ui-money truncate text-xl font-bold">{value}</div><div className="mt-1 flex items-center gap-1 text-xs"><span style={{ color: positive ? 'rgb(var(--pos))' : 'rgb(var(--neg))' }}>{positive ? '↑' : '↓'} {Math.abs(Number(movement || 0)).toFixed(1)}%</span><span className="ui-subtle">vs previous period</span></div></div>
         <svg viewBox="0 0 100 32" className="h-9 w-full" preserveAspectRatio="none" aria-hidden="true"><polyline points={points} fill="none" stroke={palette.ink} strokeWidth="2" vectorEffect="non-scaling-stroke" /><polyline points={`0,32 ${points} 100,32`} fill={palette.ink} fillOpacity=".08" stroke="none" /></svg>
       </div>
     </section>
@@ -638,7 +638,7 @@ const SalesOverview = ({
                   }}
                   className="w-full text-left px-3 py-2 rounded-lg text-sm ui-hover-sunken flex items-center gap-2"
                 >
-                  <Building2 size={16} aria-hidden="true" /> Branches: {branchFilterLabel}
+                  <Building2 size={16} aria-hidden="true" /> Locations: {branchFilterLabel}
                 </button>
                 <button
                   type="button"
@@ -798,16 +798,16 @@ const SalesOverview = ({
       </Panel>
 
       {branchPickerOpen ? (
-        <Modal onClose={() => setBranchPickerOpen(false)} title="Select Branches" maxWidthClass="max-w-2xl">
+        <Modal onClose={() => setBranchPickerOpen(false)} title="Select Locations" maxWidthClass="max-w-2xl">
           <div className="space-y-4">
             <div className="border rounded-lg overflow-hidden">
               <div className="max-h-[55vh] overflow-y-auto divide-y">
                 {branchesLoading ? (
-                  <div className="px-4 py-10 text-center ui-muted">Loading branches…</div>
+                  <div className="px-4 py-10 text-center ui-muted">Loading locations…</div>
                 ) : branchesError ? (
                   <div className="px-4 py-10 text-center text-[rgb(var(--neg))]">{branchesError}</div>
                 ) : branchesSorted.length === 0 ? (
-                  <div className="px-4 py-10 text-center ui-muted">No branches</div>
+                  <div className="px-4 py-10 text-center ui-muted">No locations</div>
                 ) : (
                   branchesSorted.map((b) => {
                     const id = normalizeId(b?.id);
@@ -828,7 +828,7 @@ const SalesOverview = ({
                           }
                         />
                         <div>
-                          <div className="ui-fg">{getBranchLabel(b) || `Branch ${id}`}</div>
+                          <div className="ui-fg">{getBranchLabel(b) || `Location ${id}`}</div>
                           <div className="text-xs ui-muted">{id}</div>
                         </div>
                       </label>

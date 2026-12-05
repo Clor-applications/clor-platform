@@ -42,7 +42,7 @@ export default function CatalogReport({ title, db, currentCompany, onBack }) {
   const compactBusinessReport = ledgerSummary || outstandingReport || statutoryReport;
   const detail = groupSummary && Boolean(selectedGroup);
   const ledgerDetail = ledgerSummary && Boolean(selectedLedger);
-  const reportTitle = selectedLedger?.ledger || (detail ? selectedGroup : title);
+  const reportTitle = selectedLedger?.ledger || (detail ? selectedGroup : title.replace(/\bBranch\b/g, 'Location'));
   const model = useMemo(() => buildCatalogReport(db,currentCompany.id,ledgerDetail ? 'Ledger Statement' : detail ? 'Ledger Summary' : title,range,{ledgerId: selectedLedger?.id || ledgerId,warehouseId,expiryDays}),[db,currentCompany.id,title,range,ledgerId,warehouseId,expiryDays,detail,ledgerDetail,selectedLedger]);
   const layoutColumnsKey = `report-layout-columns:v1:${title}:${ledgerDetail ? 'ledger-statement' : detail ? 'detail' : 'summary'}`;
   const savedColumnKeys = useMemo(() => {

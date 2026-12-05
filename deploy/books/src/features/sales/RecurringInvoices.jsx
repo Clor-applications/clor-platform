@@ -421,7 +421,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
       columns: [
         { key: 'name', label: 'Schedule name' },
         { key: 'customerName', label: 'Customer' },
-        { key: 'branch', label: 'Branch', value: (r) => branchLabel(r, branches, warehouses) },
+        { key: 'branch', label: 'Location', value: (r) => branchLabel(r, branches, warehouses) },
         { key: 'frequency', label: 'Frequency' },
         { key: 'total', label: 'Amount', value: (r) => Number(r.total || 0) },
         { key: 'nextRunDate', label: 'Next invoice date' },
@@ -924,7 +924,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
                   <th scope="col" className="w-10">#</th>
                   <ColumnHeader label="Schedule name" col="name" state={recFilters} />
                   <ColumnHeader label="Customer" col="customer" state={recFilters} className="branch-fill-grow" />
-                  <ColumnHeader label="Branch" col="branch" state={recFilters} />
+                  <ColumnHeader label="Location" col="branch" state={recFilters} />
                   <ColumnHeader label="Frequency" col="frequency" state={recFilters} />
                   <ColumnHeader label="Amount" col="total" state={recFilters} className="ui-num" align="right" />
                   <ColumnHeader label="Next invoice date" col="nextRunDate" state={recFilters} type="date" />

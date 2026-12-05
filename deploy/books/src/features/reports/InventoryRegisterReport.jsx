@@ -10,7 +10,7 @@ const COLUMNS = [
   { key: 'date', label: 'Date', weight: 9 },
   { key: 'number', label: 'Voucher No.', weight: 14 },
   { key: 'type', label: 'Movement Type', weight: 13 },
-  { key: 'branch', label: 'Branch', weight: 10 },
+  { key: 'branch', label: 'Location', weight: 10 },
   { key: 'warehouse', label: 'Warehouse', weight: 10 },
   { key: 'code', label: 'Item Code', weight: 10 },
   { key: 'name', label: 'Item Name', weight: 18 },

@@ -13,7 +13,7 @@ import { branchOptionLabel as formatBranchLabel } from '../utils/branchLabel';
  * available branches need a selector. There is deliberately no company-wide
  * "All branches" value on an entry form.
  */
-const BranchField = ({ value, onChange, options = [], label = 'Branch', icon = Building2 }) => {
+const BranchField = ({ value, onChange, options = [], label = 'Location', icon = Building2 }) => {
   const { isEnabled } = useFeatures();
   const rows = useMemo(
     () => (Array.isArray(options) ? options : []).filter((row) => row?.id != null && String(row.id).trim()),
@@ -46,12 +46,12 @@ const BranchField = ({ value, onChange, options = [], label = 'Branch', icon = B
   return (
     <PopupSelect
       label={label}
-      title="branches"
+      title="locations"
       value={effective}
       onChange={onChange}
       icon={icon}
       options={rows.map((row) => ({ value: String(row.id), label: formatBranchLabel(row) || String(row.id) }))}
-      placeholder="Select Branch"
+      placeholder="Select Location"
       showValueSubtext={false}
     />
   );

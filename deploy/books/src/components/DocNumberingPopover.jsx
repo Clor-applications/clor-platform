@@ -205,7 +205,7 @@ const DocNumberingPopover = ({
         </div>
 
         <div className="grid gap-2 sm:grid-cols-2">
-          <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" className="ui-checkbox" checked={draft.includeBranchCode} onChange={(e) => set({ includeBranchCode: e.target.checked })} />Include Branch Code</label>
+          <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" className="ui-checkbox" checked={draft.includeBranchCode} onChange={(e) => set({ includeBranchCode: e.target.checked })} />Include Location Code</label>
           <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" className="ui-checkbox" checked={draft.allowManualOverride} onChange={(e) => set({ allowManualOverride: e.target.checked })} />Allow Manual Override</label>
         </div>
 

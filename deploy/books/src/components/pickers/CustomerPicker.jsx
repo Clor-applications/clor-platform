@@ -41,7 +41,7 @@ export const CustomerForm = ({
   const isEdit = Boolean(initialData);
   const branchOptions = (Array.isArray(db?.branches) ? db.branches : [])
     .filter((branch) => Number(branch?.companyId ?? currentCompany.id) === Number(currentCompany.id) && branch?.isActive !== false)
-    .map((branch) => ({ value: String(branch.id), label: String(branch.name || branch.branchName || branch.code || branch.branchCode || `Branch ${branch.id}`) }));
+    .map((branch) => ({ value: String(branch.id), label: String(branch.name || branch.branchName || branch.code || branch.branchCode || `Location ${branch.id}`) }));
   const multiBranchEnabled = branchOptions.length > 1;
   const INDIA_COUNTRY = 'India';
   const INDIA_STATES = Object.entries(GST_STATE_BY_CODE)
@@ -512,7 +512,7 @@ export const CustomerForm = ({
       return;
     }
     if (multiBranchEnabled && Number(formData.openingBalance || 0) !== 0 && !String(formData.openingBalanceBranchId || '').trim()) {
-      notify.error('Select the branch that carries this opening balance.');
+      notify.error('Select the location that carries this opening balance.');
       return;
     }
 
@@ -584,7 +584,7 @@ export const CustomerForm = ({
     const billingStateFinal = String(gstStateAuto || formData.billingAddress.state || '').trim();
     const shippingStateFinal = String(formData.shippingSameAsBilling ? billingStateFinal : formData.shippingAddress.state || '').trim();
 
-    if (isEnabled('customerCodes') && codeFormat.includeBranchCode && !codeBranch) { notify.error('The active branch is unavailable for customer code numbering.'); return; }
+    if (isEnabled('customerCodes') && codeFormat.includeBranchCode && !codeBranch) { notify.error('The active location is unavailable for customer code numbering.'); return; }
     if (isEnabled('customerCodes') && codeFormat.mode === 'manual' && !String(formData.code || '').trim()) { notify.error('Enter a customer code.'); return; }
     const allottedCustomerCode = isEnabled('customerCodes') ? (String(formData.code || '').trim() || (codeFormat.mode === 'manual' ? '' : automaticCustomerCode)) : (isEdit ? String(formData.code || '').trim() : '');
     if (allottedCustomerCode && !isValidPartyCode(allottedCustomerCode)) { notify.error('Customer code may contain letters, numbers, hyphens and underscores, with at most 10 digits.'); return; }

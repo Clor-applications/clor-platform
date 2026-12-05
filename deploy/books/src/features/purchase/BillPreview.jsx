@@ -24,7 +24,7 @@ const esc = (v) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 
-const BillPreview = ({ db, currentCompany, bill }) => {
+const BillPreview = ({ db, currentCompany, bill, documentOnly = false }) => {
   const number = (value) => new Intl.NumberFormat(getNumberLocale(currentCompany), {
     minimumFractionDigits: getDecimalPlaces(currentCompany),
     maximumFractionDigits: getDecimalPlaces(currentCompany),
@@ -201,6 +201,7 @@ const BillPreview = ({ db, currentCompany, bill }) => {
     }
   };
 
+  if (documentOnly) return <iframe title={'Bill ' + (bill?.number || '')} srcDoc={documentHtml} className="w-full" style={{ height: '80vh', border: 0 }}/>;
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2 justify-end">

@@ -99,7 +99,7 @@ export default function CustomersList({ db, setDb, currentCompany, onNewTransact
     { key: 'email', label: 'Email' },
     { key: 'gstRegistration', label: 'GST Reg.' },
     { key: 'gstin', label: 'GSTIN' },
-    { key: 'branch', label: 'Branch', value: (r) => branchLabel(r, companyBranches) },
+    { key: 'branch', label: 'Location', value: (r) => branchLabel(r, companyBranches) },
     { key: 'outstanding', label: 'Outstanding', value: (r) => standingOf(customerStanding, r.id).outstanding },
     { key: 'overdue', label: 'Overdue', value: (r) => standingOf(customerStanding, r.id).overdue },
   ];
@@ -236,7 +236,7 @@ export default function CustomersList({ db, setDb, currentCompany, onNewTransact
               <ColumnHeader label="Email" col="email" state={customerSearchFilters} />
               <ColumnHeader label="GST Reg." col="gstReg" state={customerSearchFilters} />
               <ColumnHeader label="GSTIN" col="gstin" state={customerSearchFilters} />
-              <ColumnHeader label="Branch" col="branch" state={customerSearchFilters} />
+              <ColumnHeader label="Location" col="branch" state={customerSearchFilters} />
               <th scope="col" className="ui-num">Outstanding</th>
               {/* Overdue beside outstanding, not instead of it: the second
                   figure is the one somebody rings about. */}

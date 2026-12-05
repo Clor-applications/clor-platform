@@ -545,7 +545,7 @@ const AuthGate = ({ onAuth }) => {
               <ul className="mt-8 space-y-4">
                 {[
                   ['Balanced or rejected', 'An entry that does not foot to zero is never stored.'],
-                  ['Multi-company, multi-branch', 'One sign-in across every book you keep.'],
+                  ['Multi-company, multi-location', 'One sign-in across every book you keep.'],
                   ['Role-based access', 'Down to individual fields and approval limits.'],
                 ].map(([title, body]) => (
                   <li key={title} className="flex items-start gap-3.5">

@@ -65,7 +65,7 @@ export default function YearEndClose({ db, setDb, currentCompany }) {
   const money = (v) => formatMoney(Number(v || 0), currentCompany);
 
   const draftClosingJournal = () => {
-    if (!branchId) { notify.error('Select a branch before drafting a closing journal.'); return; }
+    if (!branchId) { notify.error('Select a location before drafting a closing journal.'); return; }
     if (!net) {
       notify.error('Net result is zero — nothing to transfer.');
       return;

@@ -288,14 +288,14 @@ function ApprovalRuleDrawer({ open, editingRule, roles, branches, users, onClose
             </div>
 
             <div>
-              <label className="ui-label" htmlFor="wf-branch">Applicable Branch</label>
+              <label className="ui-label" htmlFor="wf-branch">Applicable Location</label>
               <select
                 id="wf-branch"
                 className="ui-select w-full"
                 value={form.branchId}
                 onChange={(e) => setField('branchId', e.target.value)}
               >
-                <option value="all">All Branches</option>
+                <option value="all">All Locations</option>
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>{b.branchName || b.name}</option>
                 ))}

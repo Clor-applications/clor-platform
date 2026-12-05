@@ -188,7 +188,7 @@ const AddressCard = ({ row, index, states, onChange, onRemove, tone, title, subt
       title="Select State"
             value={row.state}
             onChange={(v) => onChange(index, 'state', v)}
-            options={states.map((st) => ({ value: st.name, label: st.name, code: st.code }))}
+            options={states.map((st) => ({ value: st.name, label: st.name }))}
             placeholder="Select"
             /* An Indian state decides CGST + SGST against IGST by string
                match, so a typed "Karntaka" charges the wrong tax silently.
@@ -238,7 +238,7 @@ const AddressCard = ({ row, index, states, onChange, onRemove, tone, title, subt
   );
 };
 
-const CustomerAddressTable = ({ rows, states, onChange, onAdd, onRemove, sameAsBilling, onSameAsBilling }) => {
+export const useCustomerAddressLocations = () => {
   const [locationApi, setLocationApi] = useState(null);
   useEffect(() => {
     let active = true;
@@ -247,6 +247,14 @@ const CustomerAddressTable = ({ rows, states, onChange, onAdd, onRemove, sameAsB
     });
     return () => { active = false; };
   }, []);
+  return locationApi;
+};
+export const customerAddressCountries = countriesFrom;
+export const customerAddressStates = statesForCountry;
+export const customerAddressCities = citiesForState;
+
+const CustomerAddressTable = ({ rows, states, onChange, onAdd, onRemove, sameAsBilling, onSameAsBilling }) => {
+  const locationApi = useCustomerAddressLocations();
   const addressCountries = countriesFrom(locationApi);
   return (
   <section className="customer-address-table space-y-2">
@@ -323,14 +331,14 @@ const CustomerAddressTable = ({ rows, states, onChange, onAdd, onRemove, sameAsB
                     alwaysSearch
                     icon={null}
                     options={[
-                      ...addressCountries.map((country) => ({ value: country.name, label: country.name, code: country.isoCode })),
+                      ...addressCountries.map((country) => ({ value: country.name, label: country.name })),
                       ...(row.country && !addressCountries.some((country) => country.name === row.country) ? [{ value: row.country, label: row.country }] : []),
                     ]}
                   />
                 </td>
                 <td className="border-e border-t border-[rgb(var(--border))] p-1 align-middle">
                   <PopupSelect value={row.state || ''} onChange={(value) => { onChange(index, 'state', value); onChange(index, 'city', ''); }} disabled={linked || !row.country} ariaLabel={`State, address ${index + 1}`} title="Select State" placeholder="Select" alwaysSearch icon={null} options={[
-                    ...countryStates.map((state) => ({ value: state.name, label: state.name, code: state.isoCode })),
+                    ...countryStates.map((state) => ({ value: state.name, label: state.name })),
                     ...(row.state && !countryStates.some((state) => state.name === row.state) ? [{ value: row.state, label: row.state }] : []),
                   ]} />
                 </td>
@@ -643,4 +651,22 @@ export const ContactsTab = ({
       </button>
     </div>
   </section>
+);
+
+/** Read-only counterpart of the customer master's multiple-address table. */
+export const CustomerAddressTableView = ({ rows, label = 'Customer addresses' }) => (
+  <div className="customer-create-form">
+    <section className="customer-address-table">
+      <div className="overflow-hidden rounded border border-[rgb(var(--border))]">
+        <table className="w-full table-fixed border-collapse text-sm" aria-label={label}>
+          <colgroup><col style={{ width: '12.5%' }} /><col style={{ width: '22.916666666666664%' }} /><col style={{ width: '22.916666666666664%' }} /><col style={{ width: '10.416666666666668%' }} /><col style={{ width: '12.5%' }} /><col style={{ width: '10.416666666666668%' }} /><col style={{ width: '8.333333333333332%' }} /></colgroup>
+          <thead><tr>{[["label","Location name",12],["line1","Address Line 1",22],["line2","Address Line 2",22],["country","Country",10],["state","State",12],["city","City",10],["pincode","PIN",8]].map(([key, heading]) => <th key={key} className="ui-t-label border-e border-[rgb(var(--border))] px-2 py-1.5 text-left last:border-e-0">{heading}</th>)}</tr></thead>
+          <tbody>{rows.map((row, index) => <tr key={row.id || row.key || index}>{[["label","Location name",12],["line1","Address Line 1",22],["line2","Address Line 2",22],["country","Country",10],["state","State",12],["city","City",10],["pincode","PIN",8]].map(([key]) => {
+            const value = row[key] || (key === 'country' ? 'India' : key === 'pincode' ? row.pin || row.zip : '') || '—';
+            return <td key={key} className="border-e border-t border-[rgb(var(--border))] p-1 align-middle last:border-e-0"><span className="block truncate px-1 py-1.5 text-[13px] leading-[18px]" title={String(value)}>{value}</span></td>;
+          })}</tr>)}</tbody>
+        </table>
+      </div>
+    </section>
+  </div>
 );

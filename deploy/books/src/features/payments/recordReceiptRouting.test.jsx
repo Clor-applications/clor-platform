@@ -48,7 +48,7 @@ const db = {
 describe('recording money against an invoice', () => {
   /* Record Receipt lives in the row's actions menu. */
   const openReceiptAction = () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Invoice actions' }));
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Open invoice INV-3' }).closest('tr'), { clientX: 100, clientY: 100 });
     const action = screen.getByRole('button', { name: 'Record Receipt' });
     fireEvent.click(action);
   };

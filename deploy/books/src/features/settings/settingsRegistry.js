@@ -75,8 +75,8 @@ export const SETTINGS_CATEGORIES = [
 export const SETTINGS_ITEMS = [
   // Organisation
   { key: 'settingsCompany', title: 'Company Profile', category: 'organisation', icon: Building2, perm: 'SETTINGS::Company Profile::VIEW', description: 'Name, GSTIN, address and the state your supplies are made from.', keywords: ['gstin', 'address', 'pan', 'logo', 'state', 'legal name'] },
-  { key: 'settingsBranches', title: 'Branches', category: 'organisation', icon: Building2, perm: 'MASTERS::Company/Branch setup::VIEW', description: 'The places you trade from, and the number series each one uses.', keywords: ['location', 'office', 'place of business'] },
-  { key: 'settingsWarehouses', title: 'Warehouses', category: 'organisation', icon: Package, perm: 'MASTERS::Company/Branch setup::VIEW', description: 'Where stock is held, and which branch each store belongs to.', keywords: ['godown', 'store', 'stock location'] },
+  { key: 'settingsBranches', title: 'Locations', category: 'organisation', icon: Building2, perm: 'MASTERS::Company/Branch setup::VIEW', description: 'The places you trade from, and the number series each one uses.', keywords: ['location', 'office', 'place of business'] },
+  { key: 'settingsWarehouses', title: 'Warehouses', category: 'organisation', icon: Package, perm: 'MASTERS::Company/Branch setup::VIEW', description: 'Where stock is held, and which location each store belongs to.', keywords: ['godown', 'store', 'stock location'] },
   { key: 'periodLock', title: 'Period Lock', category: 'organisation', icon: Settings, perm: 'SETTINGS::Company Profile::VIEW', description: 'Module posting cutoffs, user exceptions and independent financial year locks.', keywords: ['lock', 'period', 'financial year', 'year end', 'posting', 'exception', 'auto lock'] },
   { key: 'settingsCurrencies', title: 'Currency', category: 'organisation', icon: Coins, perm: 'ACCOUNTING::Ledger::VIEW', feature: 'multiCurrency', description: 'The currencies you bill in and the rates they convert at.', keywords: ['forex', 'exchange rate', 'multi currency'] },
 
@@ -93,7 +93,7 @@ export const SETTINGS_ITEMS = [
   { key: 'gstRates', standalone: true, title: 'Tax Rates', category: 'tax', icon: BadgePercent, perm: 'MASTERS::GST Rates::VIEW', description: 'The rates items can carry, and which is the default.', keywords: ['gst rate', 'hsn', 'cess', 'slab'] },
 
   // User & Roles
-  { key: 'settingsUsers', title: 'Users', category: 'usersRoles', icon: Users, perm: 'SETTINGS::Users::VIEW', description: 'Who can sign in, and which branches they work in.', keywords: ['people', 'staff', 'invite', 'deactivate'] },
+  { key: 'settingsUsers', title: 'Users', category: 'usersRoles', icon: Users, perm: 'SETTINGS::Users::VIEW', description: 'Who can sign in, and which locations they work in.', keywords: ['people', 'staff', 'invite', 'deactivate'] },
   { key: 'settingsRoles', title: 'Roles', category: 'usersRoles', icon: Shield, perm: 'SETTINGS::Roles::VIEW', description: 'The named sets of permissions you assign to people.', keywords: ['role', 'admin', 'accountant', 'rbac'] },
 
   { key: 'approvalConfig', title: 'Approval Configuration', category: 'usersRoles', icon: Shield, perm: 'SETTINGS::Roles::VIEW', feature: 'approvals', description: 'Per-module approval rules, approver roles, amount limits and policy.', keywords: ['approval', 'limit', 'maker checker', 'workflow', 'self-approve', 'policy'] },

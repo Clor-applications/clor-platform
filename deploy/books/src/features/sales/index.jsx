@@ -1,3 +1,4 @@
+import TransactionDetailPage from '../../components/TransactionDetailPage';
 import InvoiceJournal, { JournalTabs, documentJournalRows } from './InvoiceJournal';
 import { rowActionProps } from '../../components/table/rowActionProps';
 import DocumentActivityAction from '../../components/DocumentActivityAction';
@@ -11,6 +12,7 @@ import { notify, confirmDialog } from '../../components/ui/notify';
 import { Ban, Bell, Building2, ChevronDown, ClipboardList, Copy, CreditCard, Download, Eye, FileText, Mail, MessageCircle, MoreVertical, Package, Plus, Printer, Receipt, RefreshCw, Search, Settings2, SlidersHorizontal, Table2, Tag, Trash2, Upload, Users, X } from 'lucide-react';
 
 import CustomerPicker from '../../components/pickers/CustomerPicker';
+import InvoiceShipToPicker from '../../components/pickers/InvoiceShipToPicker';
 import { dueDateFor, termsLabel } from '../../utils/paymentTerms';
 import { plusDaysIso, todayIso } from '../../utils/dates';
 import ItemPicker from '../../components/pickers/ItemPicker';
@@ -64,6 +66,7 @@ import { amountInWordsInr, formatMoney } from '../../utils/money';
 import { consumeSearchSeed } from '../../utils/searchSeed';
 import RecordReceiptForm from '../payments/RecordReceiptForm';
 import InvoicePreview from './InvoicePreview';
+import InvoiceDetailPage from './InvoiceDetailPage';
 import {
   canDetermineSupplyType,
   computeGstForLine,
@@ -118,20 +121,20 @@ const GRID_COLUMNS = [
 
 const InvoicePreviewActions = ({ onPrint, onPdf, onExcel, onTemplates }) => (
   <div className="flex items-center gap-2">
-    <button type="button" className="ui-btn ui-btn-secondary" onClick={onPrint}>
-      <Printer size={16} /> Print
+    <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" aria-label="Print invoice" title="Print invoice" onClick={onPrint}>
+      Print
     </button>
     <details className="relative">
-      <summary className="ui-btn ui-btn-secondary cursor-pointer list-none">
-        <Download size={16} /> Export <ChevronDown size={14} />
+      <summary className="ui-btn ui-btn-secondary ui-btn-sm cursor-pointer list-none" aria-label="Export invoice" title="Export invoice">
+        Export
       </summary>
       <div className="ui-surface absolute right-0 top-full z-50 mt-2 w-44 overflow-hidden rounded-lg border shadow-lg">
         <button type="button" className="w-full px-3 py-2 text-left text-sm ui-hover-sunken" onClick={onPdf}>PDF</button>
         <button type="button" className="w-full px-3 py-2 text-left text-sm ui-hover-sunken" onClick={onExcel}>Excel</button>
       </div>
     </details>
-    <button type="button" className="ui-btn ui-btn-secondary" onClick={onTemplates}>
-      <Settings2 size={16} /> Template
+    <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" aria-label="Invoice template" title="Invoice template" onClick={onTemplates}>
+      Template
     </button>
   </div>
 );
@@ -158,6 +161,7 @@ export const InvoicesList = ({
 }) => {
   const invoices = db.invoices.filter((i) => i.companyId === currentCompany.id);
   const [openMenu, setOpenMenu] = useState(null);
+  const [viewInvoiceId, setViewInvoiceId] = useState(null);
   const menuRef = useRef(null);
 
   const warehouseById = useMemo(() => {
@@ -481,7 +485,7 @@ export const InvoicesList = ({
     { key: 'number', label: 'Invoice No.' },
     { key: 'date', label: 'Date' },
     { key: 'customerName', label: 'Customer' },
-    { key: 'branch', label: 'Branch', value: (r) => branchLabel(r, branches, warehouses) },
+    { key: 'branch', label: 'Location', value: (r) => branchLabel(r, branches, warehouses) },
     { key: 'subtotal', label: 'Amount', align: 'right', value: (r) => Number(r.subtotal || 0) },
     { key: 'gstTotal', label: 'GST Amount', align: 'right', value: (r) => Number(r.gstTotal || 0) },
     { key: 'total', label: 'Total Amount', align: 'right', value: (r) => Number(r.total || 0) },
@@ -695,7 +699,7 @@ export const InvoicesList = ({
   const printOpenInvoice = (invoice) => {
     const page = getInvoicePrintSettings(getDocSettings(db, currentCompany));
     printElement({
-      element: document.querySelector('.ui-dialog [data-invoice-preview]'),
+      element: document.querySelector('[data-invoice-detail] [data-invoice-preview], .ui-dialog [data-invoice-preview]'),
       title: String(invoice?.number || 'invoice'),
       page,
     });
@@ -736,21 +740,8 @@ export const InvoicesList = ({
   };
 
   const openViewInvoice = (invoice) => {
-    openModal(
-      <InvoicePreview db={db} currentCompany={currentCompany} invoice={invoice} />,
-      {
-        title: `Invoice ${invoice?.number || ''}`.trim(),
-        maxWidthClass: 'max-w-5xl',
-        headerActions: (
-          <InvoicePreviewActions
-            onPrint={() => printOpenInvoice(invoice)}
-            onPdf={() => openPrintAndDownload(invoice)}
-            onExcel={() => exportInvoiceExcel(invoice)}
-            onTemplates={() => goFromPreviewToSettings('invoiceTemplates')}
-          />
-        ),
-      }
-    );
+    setOpenMenu(null);
+    setViewInvoiceId(invoice.id);
   };
 
   const InvoicePrintDownloadView = ({ invoice }) => {
@@ -989,6 +980,17 @@ export const InvoicesList = ({
 
     setOpenMenu({ id: invoiceId, left, top, trigger });
   };
+
+  const viewedInvoice = invoices.find(invoice => String(invoice.id) === String(viewInvoiceId));
+  if (viewedInvoice) {
+    const index = filteredInvoices.findIndex(invoice => String(invoice.id) === String(viewInvoiceId));
+    return <InvoiceDetailPage key={viewedInvoice.id} invoice={viewedInvoice} db={db} currentCompany={currentCompany}
+      status={getDerivedStatus(viewedInvoice)} onBack={() => setViewInvoiceId(null)}
+      onEdit={() => openEditInvoice(viewedInvoice)} onReceipt={() => openRecordReceipt(viewedInvoice)}
+      onPrevious={index > 0 ? () => setViewInvoiceId(filteredInvoices[index - 1].id) : undefined}
+      onNext={index >= 0 && index < filteredInvoices.length - 1 ? () => setViewInvoiceId(filteredInvoices[index + 1].id) : undefined}
+      actions={<InvoicePreviewActions onPrint={() => printOpenInvoice(viewedInvoice)} onPdf={() => printOpenInvoice(viewedInvoice)} onExcel={() => exportInvoiceExcel(viewedInvoice)} onTemplates={() => goFromPreviewToSettings('invoiceTemplates')}/>}/>;
+  }
 
   return (
     <div className="sales-list-page space-y-3">
@@ -2001,7 +2003,7 @@ export const EstimatesList = ({
   const estExportColumns = [
     { key: 'number', label: 'Quotation #' },
     { key: 'customerName', label: 'Customer' },
-    { key: 'branch', label: 'Branch', value: (r) => branchLabel(r, branches, warehouses) },
+    { key: 'branch', label: 'Location', value: (r) => branchLabel(r, branches, warehouses) },
     { key: 'date', label: 'Date' },
     { key: 'dueDate', label: 'Valid till' },
     { key: 'subtotal', label: 'Taxable', value: (r) => Number(r.subtotal || 0) },
@@ -2076,7 +2078,7 @@ export const EstimatesList = ({
               <ColumnHeader label="Amount" col="total" state={estFilters} className="ui-num" align="right" />
               <ColumnHeader label="Status" col="status" state={estFilters} />
               <ColumnHeader label="Warehouse" col="warehouse" state={estFilters} />
-              <ColumnHeader label="Branch" col="branch" state={estFilters} />
+              <ColumnHeader label="Location" col="branch" state={estFilters} />
             </tr>
           </thead>
           <tbody className="ui-rows">
@@ -2439,7 +2441,7 @@ export const CreditNotesList = ({
     { key: 'number', label: 'Credit #' },
     { key: 'originalInvoiceNumber', label: 'Original invoice' },
     { key: 'customerName', label: 'Customer' },
-    { key: 'branch', label: 'Branch', value: (r) => branchLabel(r, branches, warehouses) },
+    { key: 'branch', label: 'Location', value: (r) => branchLabel(r, branches, warehouses) },
     { key: 'date', label: 'Date' },
     { key: 'total', label: 'Total', value: (r) => Number(r.total || 0) },
     { key: 'status', label: 'Status', value: (r) => cnStatusOf(r) },
@@ -2464,7 +2466,10 @@ export const CreditNotesList = ({
     );
   };
 
-  return (
+    const detailDocument = ((db.creditNotes || []).filter(row => String(row.companyId) === String(currentCompany.id))).find(row => String(row.id) === String((previewCreditNote || {}).id));
+  if (previewCreditNote && detailDocument) return <TransactionDetailPage key={detailDocument.id} document={detailDocument} documentType="creditNote" db={db} setDb={setDb} currentCompany={currentCompany} onBack={() => setPreviewCreditNote(null)} records={creditNotes} onSelect={row => setPreviewCreditNote(row)} onSettle={isOnAccount(detailDocument) ? () => openKnockOff(detailDocument) : undefined}/>;
+
+return (
     <DocumentListShell
       entity="salesReturn"
       className="sales-list-page"
@@ -2526,7 +2531,7 @@ export const CreditNotesList = ({
               <ColumnHeader label="Amount" col="total" state={cnFilters} className="ui-num" align="right" />
               <ColumnHeader label="Status" col="status" state={cnFilters} />
               <ColumnHeader label="Warehouse" col="warehouse" state={cnFilters} />
-              <ColumnHeader label="Branch" col="branch" state={cnFilters} />
+              <ColumnHeader label="Location" col="branch" state={cnFilters} />
               <th scope="col"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
@@ -2573,7 +2578,7 @@ export const CreditNotesList = ({
                 const wh = whId ? warehouseById.get(whId) : null;
                 const whLabel = wh ? String(wh?.name || `Warehouse ${wh?.id}`) : whId ? `Warehouse ${whId}` : '-';
                 return (
-                  <tr key={cn.id}>
+                  <tr key={cn.id} className="ui-hover-sunken cursor-pointer" tabIndex={0} onClick={(event) => { if (!event.target.closest('button, a, input, select')) setPreviewCreditNote(cn); }} onKeyDown={(event) => { if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) { event.preventDefault(); setPreviewCreditNote(cn); } }}>
                     <td className="ui-col-id"><InvoiceIdentifier value={cn.number} label="credit note" /></td>
                     <td className="ui-col-meta">
                       {cn.originalInvoiceNumber || (
@@ -2639,37 +2644,7 @@ export const CreditNotesList = ({
         ]}
       />
 
-      {previewCreditNote ? (
-        <Modal
-          title={`Credit Note ${previewCreditNote.number || ''}`.trim()}
-          maxWidthClass="max-w-5xl"
-          onClose={() => setPreviewCreditNote(null)}
-        >
-          <PrintDownloadFrame
-      title={`Credit Note ${previewCreditNote.number || ''}`.trim()}
-            fileBase={previewCreditNote.number || 'credit-note'}
-            attachmentTarget={{ entityType: 'creditNote', entityId: previewCreditNote.id, branchId: previewCreditNote.branchId || localStorage.getItem('activeBranchId') }}
-          >
-            <DocumentPrintView
-              db={db}
-              currentCompany={currentCompany}
-              docTitle="CREDIT NOTE"
-              doc={previewCreditNote}
-              party={(db.customers || []).find((c) => String(c.id) === String(previewCreditNote.customerId)) || null}
-              partyLabel="Customer"
-              metaRows={[
-                { label: 'Against invoice', value: previewCreditNote.originalInvoiceNumber },
-                { label: 'Invoice date', value: previewCreditNote.originalInvoiceDate },
-              ]}
-              sideRows={[
-                { label: 'GSTIN', value: previewCreditNote.customerGstin },
-                { label: 'Reason', value: previewCreditNote.reasonLabel },
-              ]}
-              footNote="Credit note under section 34 of the CGST Act. The tax charged on the original invoice is reduced by the amount shown above."
-            />
-          </PrintDownloadFrame>
-        </Modal>
-      ) : null}
+
     </DocumentListShell>
   );
 };
@@ -3133,7 +3108,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
     };
     add('SHIPPING', 'Shipping address', selectedCustomer.shippingAddress, selectedCustomer.shippingAddress?.id || 'SHIPPING');
     (Array.isArray(selectedCustomer.shipToAddresses) ? selectedCustomer.shipToAddresses : []).forEach((address, index) => {
-      const id = address.id || address.code || `SHIP-${index + 1}`;
+      const id = address.id || address.key || address.code || `SHIP-${index + 1}`;
       add(String(id), address.label || address.code || `Ship-to ${index + 2}`, address, id);
     });
     return options;
@@ -4193,38 +4168,11 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
               ) : null}
             </div>
 
-            <div>
-              <label className="ui-label">Ship To</label>
-              <select
-                value={formData.shipToCode || ''}
-                disabled={!selectedCustomer}
-                onChange={(e) => {
-                  const code = e.target.value;
-                  const selected = shipToOptions.find((option) => option.value === code) || null;
-                  setFormData((previous) => ({
-                    ...previous,
-                    shipToCode: code,
-                    shipToAddress: selected?.address || null,
-                    shipToAddressId: selected?.id || '',
-                  }));
-                }}
-                className="ui-select w-full"
-              >
-                <option value="">Same as billing address</option>
-                {shipToOptions.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
-              {selectedCustomer ? (
-                <p className="invoice-address mt-1 ui-muted">
-                  {formData.shipToAddress
-                    ? addressSummary(formData.shipToAddress)
-                    : addressSummary(selectedCustomer.billingAddress) || 'Billing address not configured'}
-                </p>
-              ) : (
-                <p className="invoice-address mt-1 ui-muted">Select a customer first</p>
-              )}
-            </div>
+            <InvoiceShipToPicker
+              customer={selectedCustomer} currentCompany={currentCompany} setDb={setDb}
+              options={shipToOptions} value={formData.shipToCode || ''} address={formData.shipToAddress}
+              onChange={(option) => setFormData(previous => ({ ...previous, shipToCode: option?.value || '', shipToAddress: option?.address || null, shipToAddressId: option?.id || '' }))}
+            />
           </div>
 
         </div>
@@ -4740,7 +4688,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
         className="invoice-lines" hidden={invoiceSection !== 'lines'}>
         {gstEnabled && !gstRegistrationActive ? (
           <div className="mb-2 rounded-lg border border-[rgb(var(--warn)/0.45)] bg-[rgb(var(--warn-soft))] px-3 py-2 text-sm">
-            GST registration for this branch/state is inactive. GST options remain visible for reference, but no GST will be calculated on this sales entry.
+            GST registration for this location/state is inactive. GST options remain visible for reference, but no GST will be calculated on this sales entry.
           </div>
         ) : null}
         <div className="border rounded-lg overflow-hidden">
@@ -5503,7 +5451,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
     const customer = customers.find((c) => c.id === parseInt(formData.customerId));
 
     if (!String(initialData?.branchId || activeBranchId || '').trim()) {
-      notify.error('Select a branch before saving this quotation.');
+      notify.error('Select a location before saving this quotation.');
       return;
     }
     const nextEstimateCore = {

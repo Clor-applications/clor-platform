@@ -75,7 +75,7 @@ export default function PosPaymentAccounts({ currentCompany = null, branchLabel 
         description={
           branchLabel
             ? `Where ${branchLabel} posts the money it takes at the counter.`
-            : 'Where this branch posts the money it takes at the counter.'
+            : 'Where this location posts the money it takes at the counter.'
         }
       />
 
@@ -130,8 +130,8 @@ export default function PosPaymentAccounts({ currentCompany = null, branchLabel 
         </p>
       ) : (
         <p className="ui-subtle text-xs">
-          Each branch keeps its own accounts. An account marked shared belongs to the whole organisation; choosing it
-          here is still this branch&rsquo;s choice.
+          Each location keeps its own accounts. An account marked shared belongs to the whole organisation; choosing it
+          here is still this location&rsquo;s choice.
         </p>
       )}
     </div>

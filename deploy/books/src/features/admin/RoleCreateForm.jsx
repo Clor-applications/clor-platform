@@ -96,7 +96,7 @@ export function RoleCreateForm({ orgId, onCreated }) {
               <div className="font-medium">{m.module}</div>
               {m.subModules.map((sm) => (
                 <div key={sm} className="border rounded-lg p-3">
-                  <div className="text-sm mb-2">{sm}</div>
+                  <div className="text-sm mb-2">{sm.replace(/\bBranch\b/g, 'Location').replace(/\bbranch\b/g, 'location')}</div>
                   <div className="grid grid-cols-6 gap-2">
                     {ACTIONS.map((a) => {
                       const key = `${m.module}::${sm}::${a}`;

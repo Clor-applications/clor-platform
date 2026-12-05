@@ -45,6 +45,9 @@ describe('CustomerDetailPage', () => {
     expect(screen.getAllByText('29ABCDE1234F1Z5').length).toBeGreaterThan(0);
     expect(screen.getByText('55, 5th Main')).toBeInTheDocument();
     expect(screen.getByText('Warehouse Road')).toBeInTheDocument();
+    const addressTable = screen.getByRole('table', { name: 'Customer addresses' });
+    expect(within(addressTable).getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['Location name', 'Address Line 1', 'Address Line 2', 'Country', 'State', 'City', 'PIN']);
+    expect(within(addressTable).getAllByRole('row')).toHaveLength(3);
     expect(screen.getAllByText('Karnataka')).toHaveLength(2);
     expect(screen.getByText('560001')).toBeInTheDocument();
     expect(screen.getByText('570001')).toBeInTheDocument();
@@ -107,7 +110,7 @@ describe('CustomerDetailPage', () => {
   });
 
   it('uses the same Details, Summary and Statement experience for vendors', () => {
-    const vendor = { id: 9, companyId: 1, name: 'Supply House', code: 'V-009', openingBalance: 200, openingBalanceType: 'CR', msmeRegistered: true, msmeNumber: 'UDYAM-KA-01-9999999' };
+    const vendor = { id: 9, companyId: 1, name: 'Supply House', billingAddress: { line1: 'Billing Road', country: 'India', state: 'Karnataka', city: 'Bengaluru', pincode: '560001' }, shippingAddress: { line1: 'Shipping Road', country: 'India', state: 'Karnataka', city: 'Mysuru', pincode: '570001' }, shippingSameAsBilling: false, shipToAddresses: [{ id: 'depot', label: 'Depot', line1: 'Depot Road' }], code: 'V-009', openingBalance: 200, openingBalanceType: 'CR', msmeRegistered: true, msmeNumber: 'UDYAM-KA-01-9999999' };
     const db = {
       vendors: [vendor],
       bills: [{ id: 10, companyId: 1, vendorId: 9, number: 'BILL-10', date: '2026-09-10', subtotal: 1000, cgstTotal: 90, sgstTotal: 90, total: 1180, paidAmount: 300, status: 'Posted' }],
@@ -119,6 +122,10 @@ describe('CustomerDetailPage', () => {
     render(<CustomerDetailPage db={db} currentCompany={{ id: 1, name: 'Neev', currency: 'INR' }} customer={vendor} partyKind="vendor" />);
     expect(screen.getByRole('tab', { name: 'Details' })).toBeInTheDocument();
     expect(screen.getByText('Vendor Code')).toBeInTheDocument();
+    const addresses = screen.getByRole('table', { name: 'Vendor addresses' });
+    expect(within(addresses).getAllByRole('row')).toHaveLength(4);
+    for (const address of ['Billing Road', 'Shipping Road', 'Depot Road']) expect(within(addresses).getByText(address)).toBeInTheDocument();
+    expect(addresses.closest('.customer-create-form')).toBeTruthy();
     expect(screen.getAllByText('V-009').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('tab', { name: 'Summary' }));

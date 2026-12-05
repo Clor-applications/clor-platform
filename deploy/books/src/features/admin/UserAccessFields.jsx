@@ -12,7 +12,7 @@ export default function UserAccessFields({ branches, warehouses, roles, value, o
   };
 
   return <div className="sm:col-span-2 space-y-3">
-    <div className="ui-t-sec">Branch, warehouse and role access</div>
+    <div className="ui-t-sec">Location, warehouse and role access</div>
     <div className="space-y-2">
       {branches.map((branch) => {
         const branchId = idOf(branch.id);
@@ -44,7 +44,7 @@ export default function UserAccessFields({ branches, warehouses, roles, value, o
               <span className="truncate">{warehouse.name || warehouse.warehouseName}</span>
             </label>
             <select className="ui-select w-full" aria-label={`Additional role for ${warehouse.name || warehouse.warehouseName}`} disabled={!enabled} value={extraRole?.roleId || ''} onChange={(event) => onChange({ ...value, warehouseRoles: [...(value.warehouseRoles || []).filter((row) => idOf(row.warehouseId) !== warehouseId), ...(event.target.value ? [{ warehouseId, roleId: event.target.value }] : [])] })}>
-              <option value="">Branch role only</option>
+              <option value="">Location role only</option>
               {branchRoles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
             </select>
           </div>;

@@ -4503,6 +4503,7 @@
    hierarchy. */
 :root {
   --type-page: 1.5rem;
+  --type-dialog: .875rem;
   --type-major: 1.125rem;    /* 18px — 10% below 20px */
   --type-section: 1rem;
   --type-body: 0.8125rem;
@@ -5450,7 +5451,7 @@ th.ui-th {
   height: 2.25rem;
   border-radius: .35rem;
   padding-block: .35rem;
-  font-size: .875rem;
+  font-size: var(--type-body);
 }
 .company-logo-field {
   grid-column: 1 / -1;
@@ -6374,7 +6375,7 @@ select[aria-label="Report period"] { width: 8rem; min-width: 8rem; }
   justify-content: center;
   gap: 1px;
   min-width: 0;
-  font-size: 11px;
+  font-size: var(--type-support);
   line-height: 1.15;
   white-space: nowrap;
 }
@@ -7167,4 +7168,13 @@ select[aria-label="Report period"] { width: 8rem; min-width: 8rem; }
   .books-signin-scene { padding: 1.25rem 1.5rem 0; background: transparent; }
   .books-signin-scene img { width: min(260px, 24vh); }
   .books-signin-layout > .relative { flex: 0 1 auto; padding-block: 1rem 1.5rem; }
+}
+
+/* Compact shared drawer headings use their own role rather than the page h2 scale. */
+.ui-dialog-title, h2.ui-dialog-title {
+  font-family: var(--font-books), ui-sans-serif, system-ui, sans-serif;
+  font-size: var(--type-dialog) !important;
+  line-height: 1.25rem !important;
+  font-weight: 600 !important;
+  letter-spacing: normal;
 }

@@ -1,3 +1,4 @@
+import { formatDateIn } from '../../utils/dates';
 import { getDocSettings } from '../../utils/docSettings';
 import React, { useMemo, useRef, useState } from 'react';
 import { Printer, Download } from 'lucide-react';
@@ -42,7 +43,7 @@ const ExpenseVoucherDoc = ({ expense, currentCompany, terms = '' }) => {
         <div className="text-right">
           <div className="text-sm font-semibold">Expense Voucher</div>
           <div className="text-xs text-gray-500">No: {expense?.number || '-'}</div>
-          <div className="text-xs text-gray-500">Date: {expense?.date || '-'}</div>
+          <div className="text-xs text-gray-500">Date: {formatDateIn(expense?.date, currentCompany) || '-'}</div>
           {expense?.status ? <div className="text-xs text-gray-500">Status: {expense.status}</div> : null}
         </div>
       </div>
@@ -156,7 +157,7 @@ const ExpenseVoucherDoc = ({ expense, currentCompany, terms = '' }) => {
 };
 
 /** Voucher with the Print / Download chrome around it. */
-export default function ExpenseVoucher({ expense, currentCompany, db = null }) {
+export default function ExpenseVoucher({ expense, currentCompany, db = null, documentOnly = false }) {
   // Terms were stored for the expense voucher and printed by nothing.
   const terms = String(
     (db ? getDocSettings(db, currentCompany) : null)?.templates?.expense?.termsText || ''
@@ -215,6 +216,7 @@ export default function ExpenseVoucher({ expense, currentCompany, db = null }) {
     }
   };
 
+  if (documentOnly) return <ExpenseVoucherDoc expense={expense} currentCompany={currentCompany} terms={terms}/>;
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">

@@ -23,7 +23,7 @@ export default function RolePermissionsGrid({ modules = [], selected, onChange, 
   const query = search.trim().toLowerCase();
   const visibleModules = groupedModules.map((module) => ({
     ...module,
-    resources: (module.resources || []).filter((resource) => !query || `${module.label} ${resource.label} ${resource.description || ''}`.toLowerCase().includes(query)),
+    resources: (module.resources || []).map((resource) => ({ ...resource, label: String(resource.label || '').replace(/\bBranch\b/g, 'Location').replace(/\bbranch\b/g, 'location'), description: String(resource.description || '').replace(/\bbranches\b/g, 'locations').replace(/\bbranch\b/g, 'location') })).filter((resource) => !query || `${module.label} ${resource.label} ${resource.description || ''}`.toLowerCase().includes(query)),
   })).filter((module) => module.resources.length > 0);
   return <div className="rounded-md border overflow-hidden">
     <div className="flex items-center justify-between gap-3 border-b px-3 py-2">

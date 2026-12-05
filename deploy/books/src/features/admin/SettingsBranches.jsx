@@ -111,7 +111,7 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
       }
       setBranches(rows);
     } catch (err) {
-      setError(err.message || 'Failed to load branches');
+      setError(err.message || 'Failed to load locations');
     } finally {
       setLoading(false);
     }
@@ -135,10 +135,10 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
 
   const onSubmit = async (e) => {
     e.preventDefault();
-    if (!form.branchType) { setError('Choose whether this is a Service, Trading, or Both branch.'); return; }
+    if (!form.branchType) { setError('Choose whether this is a Service, Trading, or Both location.'); return; }
     if (!String(form.state || '').trim()) {
-      setError('State is required — pick the branch state.');
-      notify.error('State is required — pick the branch state.');
+      setError('State is required — pick the location state.');
+      notify.error('State is required — pick the location state.');
       return;
     }
     if (companyGstEnabled && !String(form.gstin || '').trim()) {
@@ -149,7 +149,7 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
     const invalidGstin = gstinError(form.gstin);
     if (invalidGstin) { setError(invalidGstin); notify.error(invalidGstin); return; }
     if (form.branchType !== 'SERVICE' && (!warehouseForm.code.trim() || !warehouseForm.name.trim() || !warehouseForm.addressLine1.trim() || !warehouseForm.state.trim())) {
-      setError('Warehouse code, name, address, and state are required for this branch.');
+      setError('Warehouse code, name, address, and state are required for this location.');
       return;
     }
     setSaving(true);
@@ -173,26 +173,26 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
       setForm({ branchCode: '', branchName: '', branchType: '', addressLine1: '', addressLine2: '', city: '', state: '', country: 'India', gstRegistrationType: companyGstEnabled ? 'REGULAR' : 'UNREGISTERED', gstin: '', contactPerson: '', phone: '', email: '' });
       setWarehouseForm({ code: '', name: '', addressLine1: '', addressLine2: '', city: '', state: '', country: 'India' });
       setShowForm(false);
-      notify.success(`Branch "${res.branch?.branchName || payload.branchName}" created.`);
+      notify.success(`Location "${res.branch?.branchName || payload.branchName}" created.`);
       onBranchesChanged?.();
     } catch (err) {
-      setError(err.message || 'Failed to create branch');
-      notify.error(err.message || 'Failed to create branch');
+      setError(err.message || 'Failed to create location');
+      notify.error(err.message || 'Failed to create location');
     } finally {
       setSaving(false);
     }
   };
 
   const removeBranch = async (id) => {
-    if (!await confirmDialog({ title: 'Delete branch?', message: 'The branch can be deleted only when it has no associated transactions.', confirmLabel: 'Delete branch' })) return;
+    if (!await confirmDialog({ title: 'Delete location?', message: 'The location can be deleted only when it has no associated transactions.', confirmLabel: 'Delete location' })) return;
     try {
       await deleteBranch(orgId, id);
       setBranches((prev) => prev.filter((b) => b.id !== id));
       if (String(viewBranchId) === String(id)) closeView();
-      notify.success('Branch deleted.');
+      notify.success('Location deleted.');
       onBranchesChanged?.();
     } catch (err) {
-      const message = err.message || 'Failed to delete branch';
+      const message = err.message || 'Failed to delete location';
       setError(message);
       notify.error(message);
     }
@@ -205,10 +205,10 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
       const res = await updateBranch(orgId, branch.id, { isActive: branch.isActive === false });
       const updated = res?.branch;
       if (updated) setBranches((prev) => prev.map((item) => String(item.id) === String(updated.id) ? updated : item));
-      notify.success(`Branch marked ${updated?.isActive === false ? 'inactive' : 'active'}.`);
+      notify.success(`Location marked ${updated?.isActive === false ? 'inactive' : 'active'}.`);
       onBranchesChanged?.();
     } catch (err) {
-      const message = err.message || 'Failed to update branch status';
+      const message = err.message || 'Failed to update location status';
       setError(message);
       notify.error(message);
     }
@@ -269,8 +269,8 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
         email: String(editForm.email || '').trim() || null,
       };
 
-      if (!payload.branchCode) throw new Error('Branch code is required');
-      if (!payload.branchName) throw new Error('Branch name is required');
+      if (!payload.branchCode) throw new Error('Location code is required');
+      if (!payload.branchName) throw new Error('Location name is required');
       if (!payload.addressLine1) throw new Error('Address is required');
       if (!payload.state) throw new Error('State is required');
       if ((companyGstEnabled || payload.gstRegistrationType !== 'UNREGISTERED') && !payload.gstin) {
@@ -291,9 +291,9 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
       // Back to the view of the record just saved, not out of it entirely.
       setEditingBranchId(null);
       setViewBranchId(String(editingBranchId));
-      notify.success(`Branch "${payload.branchName}" saved.`);
+      notify.success(`Location "${payload.branchName}" saved.`);
     } catch (err) {
-      setError(err.message || 'Failed to update branch');
+      setError(err.message || 'Failed to update location');
     } finally {
       setEditSaving(false);
     }
@@ -319,7 +319,7 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
   const toolbar = (
       <div className="branch-list-toolbar flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[rgb(var(--heading-bg))] px-3 py-2">
         <div>
-          <div className="ui-t-sec">Branches</div>
+          <div className="ui-t-sec">Locations</div>
           <div className="ui-caption">{filteredBranches.length} {filteredBranches.length === 1 ? 'branch' : 'branches'}</div>
         </div>
         <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
@@ -328,7 +328,7 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search branches"
+              placeholder="Search locations"
               className="ui-input w-full bg-[rgb(var(--surface))] ps-8"
             />
           </div>
@@ -336,11 +336,11 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
             type="button"
             onClick={() =>
               exportRows({
-                fileName: 'Branches',
-                label: 'branch(es)',
+                fileName: 'Locations',
+                label: 'location(es)',
                 columns: [
               { key: 'branchCode', label: 'Code' },
-              { key: 'branchName', label: 'Branch' },
+              { key: 'branchName', label: 'Location' },
               { key: 'city', label: 'City' },
               { key: 'state', label: 'State' },
               { key: 'gstin', label: 'GSTIN' },
@@ -357,7 +357,7 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
             onClick={() => { setShowForm((value) => !value); closeView(); }}
             className="ui-btn ui-btn-primary ui-btn-sm"
           >
-            <Plus size={14} aria-hidden="true" /> Create Branch
+            <Plus size={14} aria-hidden="true" /> Create Location
           </button>
         </div>
       </div>
@@ -369,13 +369,13 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
 
       {error && <div className="text-sm text-[rgb(var(--neg))] bg-[rgb(var(--neg-soft))] border border-[rgb(var(--neg)/0.35)] rounded-lg p-3">{error}</div>}
 
-      {selectedBranch || showForm ? <button type="button" className="settings-drawer-backdrop" aria-label="Close branch drawer" onClick={() => { setShowForm(false); closeView(); }} /> : null}
+      {selectedBranch || showForm ? <button type="button" className="settings-drawer-backdrop" aria-label="Close location drawer" onClick={() => { setShowForm(false); closeView(); }} /> : null}
 
       {selectedBranch ? (
         <div className="settings-side-drawer branch-detail-card space-y-3">
           <div className="settings-drawer-heading flex items-center justify-between">
             <div>
-              <div className="ui-t-sec">{editingBranchId ? 'Edit Branch' : 'Branch Details'}</div>
+              <div className="ui-t-sec">{editingBranchId ? 'Edit Location' : 'Location Details'}</div>
               <div className="ui-caption">{selectedBranch.branchName || selectedBranch.branchCode || ''}</div>
             </div>
             <div className="flex gap-2">
@@ -398,21 +398,21 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
             <form onSubmit={saveEdit} className="branch-editor-form space-y-3">
               <div className="branch-editor-section grid grid-cols-12 gap-3">
                 <div className="col-span-12 sm:col-span-4">
-                  <label className="ui-label">Branch Code *</label>
-                  <input className="ui-input w-full max-w-40 cursor-not-allowed bg-[rgb(var(--surface-sunken))]" value={editForm.branchCode} readOnly aria-readonly="true" title="Branch code cannot be changed after creation" />
+                  <label className="ui-label">Location Code *</label>
+                  <input className="ui-input w-full max-w-40 cursor-not-allowed bg-[rgb(var(--surface-sunken))]" value={editForm.branchCode} readOnly aria-readonly="true" title="Location code cannot be changed after creation" />
                 </div>
                 <div className="col-span-12 sm:col-span-8">
-                  <label className="ui-label">Branch Name *</label>
+                  <label className="ui-label">Location Name *</label>
                   <input className="ui-input w-full" value={editForm.branchName} onChange={(e) => setEditForm((p) => ({ ...p, branchName: e.target.value }))} required />
                 </div>
               </div>
 
               <div className="branch-editor-section">
-                <label className="ui-label">Branch Type</label>
+                <label className="ui-label">Location Type</label>
                 <select className="ui-select w-full" value={editForm.branchType} onChange={(e) => setEditForm((p) => ({ ...p, branchType: e.target.value }))}>
                   <option value="SERVICE">Service</option><option value="TRADING">Trading</option><option value="BOTH">Both · Service and Trading</option>
                 </select>
-                <div className="ui-caption mt-1">To change a service branch to Trading or Both, create its warehouse first.</div>
+                <div className="ui-caption mt-1">To change a service location to Trading or Both, create its warehouse first.</div>
               </div>
 
               <div className="branch-editor-section space-y-3">
@@ -476,7 +476,7 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
                     }}
                     placeholder="15-char GSTIN"
                   />
-                  {String(editForm.gstin || '').trim().length >= 15 && gstinError(editForm.gstin) ? <div className="mt-1 text-xs text-[rgb(var(--neg))]" role="alert">{gstinError(editForm.gstin)}{String(editForm.gstin || '').trim().toUpperCase() === String(selectedBranch?.gstin || '').trim().toUpperCase() ? ' Other branch details can still be saved.' : ''}</div> : null}
+                  {String(editForm.gstin || '').trim().length >= 15 && gstinError(editForm.gstin) ? <div className="mt-1 text-xs text-[rgb(var(--neg))]" role="alert">{gstinError(editForm.gstin)}{String(editForm.gstin || '').trim().toUpperCase() === String(selectedBranch?.gstin || '').trim().toUpperCase() ? ' Other location details can still be saved.' : ''}</div> : null}
                 </div>
               </div>
 
@@ -508,15 +508,15 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
           ) : (
             <div className="grid grid-cols-12 gap-4 text-sm">
               <div className="col-span-12 sm:col-span-4">
-                <div className="ui-detail-label">Branch Code</div>
+                <div className="ui-detail-label">Location Code</div>
                 <div className="ui-detail-value ui-detail-mono">{selectedBranch.branchCode || '—'}</div>
               </div>
               <div className="col-span-12 sm:col-span-4">
-                <div className="ui-detail-label">Branch Type</div>
+                <div className="ui-detail-label">Location Type</div>
                 <div className="ui-detail-value">{selectedBranch.branchType === 'SERVICE' ? 'Service' : selectedBranch.branchType === 'TRADING' ? 'Trading' : 'Both'}</div>
               </div>
               <div className="col-span-12 sm:col-span-8">
-                <div className="ui-detail-label">Branch Name</div>
+                <div className="ui-detail-label">Location Name</div>
                 <div className="ui-detail-value">{selectedBranch.branchName || '—'}</div>
               </div>
 
@@ -567,23 +567,23 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
 
       {showForm && (
         <form onSubmit={onSubmit} className="settings-side-drawer branch-create-form branch-editor-form space-y-3">
-          <div className="settings-drawer-heading flex items-center justify-between"><div><div className="ui-t-sec">New Branch</div><div className="ui-caption">Create a business branch and GST location</div></div><button type="button" onClick={() => setShowForm(false)} className="ui-btn ui-btn-ghost ui-btn-sm">Close</button></div>
+          <div className="settings-drawer-heading flex items-center justify-between"><div><div className="ui-t-sec">New Location</div><div className="ui-caption">Create a business location and GST location</div></div><button type="button" onClick={() => setShowForm(false)} className="ui-btn ui-btn-ghost ui-btn-sm">Close</button></div>
           <div className="branch-editor-section grid grid-cols-12 gap-3">
             <div className="col-span-12 sm:col-span-4">
-              <label className="ui-label">Branch Code *</label>
+              <label className="ui-label">Location Code *</label>
               <input className="ui-input w-full max-w-40" value={form.branchCode} onChange={onChange('branchCode')} required />
             </div>
             <div className="col-span-12 sm:col-span-8">
-              <label className="ui-label">Branch Name *</label>
+              <label className="ui-label">Location Name *</label>
               <input className="ui-input w-full" value={form.branchName} onChange={onChange('branchName')} required />
             </div>
           </div>
           <div className="branch-editor-section">
-            <label className="ui-label">Branch Type *</label>
+            <label className="ui-label">Location Type *</label>
             <select className="ui-select w-full" value={form.branchType} onChange={onChange('branchType')} required>
-              <option value="">Select branch type</option><option value="SERVICE">Service</option><option value="TRADING">Trading</option><option value="BOTH">Both · Service and Trading</option>
+              <option value="">Select location type</option><option value="SERVICE">Service</option><option value="TRADING">Trading</option><option value="BOTH">Both · Service and Trading</option>
             </select>
-            <div className="ui-caption mt-1">Trading and Both branches need a warehouse for stock.</div>
+            <div className="ui-caption mt-1">Trading and Both locations need a warehouse for stock.</div>
           </div>
           <div className="branch-editor-section grid grid-cols-2 gap-3">
            <div className="branch-editor-section-title col-span-2">Address</div>
@@ -644,14 +644,14 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
             <div><label className="ui-label">Email</label><input type="email" className="ui-input w-full" value={form.email} onChange={onChange('email')} /></div>
           </div>
           {form.branchType && form.branchType !== 'SERVICE' ? <div className="branch-editor-section space-y-3">
-            <div className="branch-editor-section-title">Warehouse for this branch</div>
-            <div className="ui-caption">Choose the warehouse code and address. Both are saved with the branch.</div>
+            <div className="branch-editor-section-title">Warehouse for this location</div>
+            <div className="ui-caption">Choose the warehouse code and address. Both are saved with the location.</div>
             <div className="grid grid-cols-2 gap-3">
               <label className="ui-label">Warehouse Code *<input className="ui-input w-full mt-1" maxLength={20} value={warehouseForm.code} onChange={e => setWarehouseForm(p => ({ ...p, code: e.target.value }))} required /></label>
               <label className="ui-label">Warehouse Name *<input className="ui-input w-full mt-1" value={warehouseForm.name} onChange={e => setWarehouseForm(p => ({ ...p, name: e.target.value }))} required /></label>
             </div>
             <label className="ui-label block">Warehouse Address *<input className="ui-input w-full mt-1" value={warehouseForm.addressLine1} onChange={e => setWarehouseForm(p => ({ ...p, addressLine1: e.target.value }))} required /></label>
-            <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => setWarehouseForm(p => ({ ...p, addressLine1: form.addressLine1, addressLine2: form.addressLine2 || '', city: form.city, state: form.state, country: form.country }))}>Use branch address</button>
+            <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => setWarehouseForm(p => ({ ...p, addressLine1: form.addressLine1, addressLine2: form.addressLine2 || '', city: form.city, state: form.state, country: form.country }))}>Use location address</button>
             <div className="grid grid-cols-3 gap-3">
               <label className="ui-label">City<input className="ui-input w-full mt-1" value={warehouseForm.city} onChange={e => setWarehouseForm(p => ({ ...p, city: e.target.value }))} /></label>
               <label className="ui-label">State *<select className="ui-select w-full mt-1" value={warehouseForm.state} onChange={e => setWarehouseForm(p => ({ ...p, state: e.target.value }))} required><option value="">Select state</option>{stateOptions.map(option => <option key={option.code} value={option.value}>{option.label}</option>)}</select></label>
@@ -661,7 +661,7 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2 rounded-lg border ui-surface ui-hover-sunken">Cancel</button>
             <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg ui-btn ui-btn-primary disabled:opacity-50">
-              {saving ? 'Creating…' : 'Create Branch'}
+              {saving ? 'Creating…' : 'Create Location'}
             </button>
           </div>
         </form>
@@ -671,16 +671,16 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
         {loading ? (
           <TableSkeleton rows={6} cols={4} />
         ) : branches.length === 0 ? (
-          <div className="px-6 py-10 text-center ui-muted">No branches yet. Click "Create Branch" to add one.</div>
+          <div className="px-6 py-10 text-center ui-muted">No locations yet. Click "Create Location" to add one.</div>
         ) : filteredBranches.length === 0 ? (
-          <div className="px-6 py-10 text-center ui-muted">No branches found.</div>
+          <div className="px-6 py-10 text-center ui-muted">No locations found.</div>
         ) : (
           <table className="branch-table ui-table w-full table-fixed ui-settled">
             <colgroup><col style={{ width: '13%' }} /><col style={{ width: '22%' }} /><col style={{ width: '12%' }} /><col style={{ width: '17%' }} /><col style={{ width: '19%' }} /><col style={{ width: '11%' }} /><col style={{ width: '6%' }} /></colgroup>
             <thead className="ui-sunken border-b">
               <tr>
-                <th className="ui-th">Branch Code</th>
-                <th className="ui-th">Branch Name</th>
+                <th className="ui-th">Location Code</th>
+                <th className="ui-th">Location Name</th>
                 <th className="ui-th">Type</th>
                 <th className="ui-th">Location</th>
                 <th className="ui-th">GSTN</th>

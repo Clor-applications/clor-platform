@@ -110,8 +110,8 @@ export default function Drawer({ open, onClose, title, description = '', actions
           style={{ borderBottom: '1px solid rgb(var(--border))' }}
         >
           <div className="min-w-0">
-            <h2 className="ui-t-sec truncate">{title}</h2>
-            {description ? <p className="text-sm ui-muted mt-0.5">{description}</p> : null}
+            <h2 className="ui-dialog-title truncate">{title}</h2>
+            {description ? <p className="ui-caption ui-muted mt-0.5">{description}</p> : null}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {actions}

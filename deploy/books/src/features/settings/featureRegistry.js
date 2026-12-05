@@ -81,7 +81,7 @@ export const DISPLAY_FEATURE_KEYS = new Set([
 
 /** Plain-language questions shown beside the Yes / No control. */
 export const FEATURE_LABELS = {
-  branches: 'Enable multiple branches',
+  branches: 'Enable multiple locations',
   warehouses: 'Enable multiple warehouses',
   multiCurrency: 'Enable foreign currencies',
   companyGroups: 'Enable multiple companies',
@@ -102,7 +102,7 @@ export const FEATURE_LABELS = {
   debitNotes: 'Enable purchase returns and debit notes',
   expenses: 'Enable expense booking',
   inventory: 'Enable inventory tracking',
-  stockTransfers: 'Enable stock and branch transfers',
+  stockTransfers: 'Enable stock and location transfers',
   batchSerial: 'Enable batch and serial tracking',
   batchExpiry: 'Enable batch expiry tracking',
   reorderAlerts: 'Enable reorder alerts',

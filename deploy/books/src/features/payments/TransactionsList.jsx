@@ -1,3 +1,4 @@
+import TransactionDetailPage from '../../components/TransactionDetailPage';
 import { rowActionProps } from '../../components/table/rowActionProps';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -641,7 +642,9 @@ const makeReverse = ({ setDb, currentCompany, noun }) => async (row) => {
 };
 
 export const ReceiptsTransactionsList = ({ db, setDb, currentCompany, openModal, onRecordReceipt, onEditReceipt }) => {
-  const receiptActionsRef = useRef(null);
+  const [detailId, setDetailId] = useState(null);
+
+
   const deleteReceipt = async (row) => {
     const ok = await confirmDialog({
       title: `Delete ${row.documentNumber || 'this receipt'}?`,
@@ -715,7 +718,10 @@ export const ReceiptsTransactionsList = ({ db, setDb, currentCompany, openModal,
       });
   }, [db, currentCompany.id]);
 
-  return (
+    const detailDocument = (safeArray(db.payments).filter(row => String(row.companyId) === String(currentCompany.id) && String(row.direction).toUpperCase() === 'IN')).find(row => String(row.id) === String(detailId));
+  if (detailId != null && detailDocument) return <TransactionDetailPage key={detailDocument.id} document={detailDocument} documentType="receipt" db={db} setDb={setDb} currentCompany={currentCompany} onBack={() => setDetailId(null)} records={rows.map(row => safeArray(db.payments).find(payment => String(payment.id) === String(row.id) && String(payment.companyId) === String(currentCompany.id))).filter(Boolean)} onSelect={row => setDetailId(row.id)} onEdit={onEditReceipt ? () => onEditReceipt(detailDocument) : undefined}/>;
+
+return (
     <TransactionsTable
       title="Receipts"
       rows={rows}
@@ -725,17 +731,7 @@ export const ReceiptsTransactionsList = ({ db, setDb, currentCompany, openModal,
         if (payment) onEditReceipt(payment);
       } : null}
       onDelete={setDb ? deleteReceipt : null}
-      onView={(row) => {
-        if (typeof openModal !== 'function') return;
-        receiptActionsRef.current = null;
-        const title = row?.documentNumber ? `Receipt ${row.documentNumber}` : 'Receipt';
-        const savedTemplateId = getDocSettings(db, currentCompany)?.templates?.receipt?.templateId;
-        openModal(<TransactionView title={title} payload={{ ...row, currentCompany, db, receiptView: true }} actionsRef={receiptActionsRef} setDb={setDb} />, {
-          title,
-          maxWidthClass: 'max-w-4xl',
-          headerActions: <ReceiptHeaderActions actionsRef={receiptActionsRef} savedTemplateId={savedTemplateId} />,
-        });
-      }}
+      onView={(row) => setDetailId(row.id)}
       rightActions={
         <button
           type="button"
@@ -771,6 +767,8 @@ export const ReceiptsTransactionsList = ({ db, setDb, currentCompany, openModal,
 };
 
 export const PaymentsTransactionsList = ({ db, setDb, currentCompany, openModal, onRecordPayment }) => {
+  const [detailId, setDetailId] = useState(null);
+
   const rows = useMemo(() => {
     const companyId = currentCompany.id;
     const payments = safeArray(db.payments).filter((p) => p.companyId === companyId);
@@ -819,20 +817,16 @@ export const PaymentsTransactionsList = ({ db, setDb, currentCompany, openModal,
       });
   }, [db, currentCompany.id]);
 
-  return (
+    const detailDocument = (safeArray(db.payments).filter(row => String(row.companyId) === String(currentCompany.id) && String(row.direction).toUpperCase() === 'OUT')).find(row => String(row.id) === String(detailId));
+  if (detailId != null && detailDocument) return <TransactionDetailPage key={detailDocument.id} document={detailDocument} documentType="payment" db={db} setDb={setDb} currentCompany={currentCompany} onBack={() => setDetailId(null)} records={rows.map(row => safeArray(db.payments).find(payment => String(payment.id) === String(row.id) && String(payment.companyId) === String(currentCompany.id))).filter(Boolean)} onSelect={row => setDetailId(row.id)} />;
+
+return (
     <TransactionsTable
       title="Payments"
       rows={rows}
       currentCompany={currentCompany}
       onReverse={setDb ? makeReverse({ setDb, currentCompany, noun: 'payment' }) : null}
-      onView={(row) => {
-        if (typeof openModal !== 'function') return;
-        const title = row?.documentNumber ? `Payment ${row.documentNumber}` : 'Payment';
-        openModal(<TransactionView title={title} payload={{ ...row, currentCompany }} />, {
-          title,
-          maxWidthClass: 'max-w-3xl',
-        });
-      }}
+      onView={(row) => setDetailId(row.id)}
       rightActions={
         <button
           type="button"

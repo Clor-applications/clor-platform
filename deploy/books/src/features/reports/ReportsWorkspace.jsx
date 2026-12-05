@@ -17,7 +17,7 @@ import {
   WalletCards,
 } from 'lucide-react';
 
-import { EntityMark, PageHeader } from '../../components/ui/Primitives';
+import { PageHeader } from '../../components/ui/Primitives';
 import { ColumnHeader, useColumnFilters } from '../../components/ColumnFilters';
 import { formatMoney } from '../../utils/money';
 import ProfitLossReport from './ProfitLossReport';
@@ -146,7 +146,7 @@ export const reportSidebarItems = (isEnabled = () => true, can = () => true) => 
   const direct = (group.direct || [])
     .filter((item) => (!item.feature || isEnabled(item.feature)) && can(reportViewPermission(item)))
     .map((item) => ({
-      key: `reportDirect:${group.title}:${item.name}`, label: item.name, icon: FileSpreadsheet,
+      key: `reportDirect:${group.title}:${item.name}`, label: item.name.replace(/\bBranch\b/g, 'Location'), icon: FileSpreadsheet,
       reportItem: { ...item, bucketKey: group.bucket || '', category: group.title, source: group.title === 'Financial Statements' ? 'ledgers' : 'cashBank' },
     }));
   return buckets.length || direct.length ? [{ type: 'subgroup', label: group.title }, ...buckets, ...direct] : [];
@@ -202,7 +202,7 @@ const salesReportColumns = [
   { key: 'customerState', label: 'Customer State' },
   { key: 'creditLimit', label: 'Credit Limit (₹)', money: true },
   { key: 'paymentTerms', label: 'Payment Terms' },
-  { key: 'branch', label: 'Branch' },
+  { key: 'branch', label: 'Location' },
   { key: 'warehouse', label: 'Warehouse' },
   { key: 'salesperson', label: 'Salesperson' },
   { key: 'costCentre', label: 'Cost Centre' },
@@ -595,7 +595,7 @@ export const normalizedReportRows = (db, bucket, title, scope = {}) => {
     date: rowDate(row), number: rowNumber(row), party: rowParty(row),
     type: row?.type || row?.voucherType || bucket?.title || 'Recorded',
     status: row?.status || 'Recorded',
-    branch: row?.branchName || row?.branch?.name || nameFrom(db?.branches, row?.branchId || row?.branch?.id || row?.branch) || (typeof row?.branch === 'string' ? row.branch : '') || defaultBranchName || 'Default Branch',
+    branch: row?.branchName || row?.branch?.name || nameFrom(db?.branches, row?.branchId || row?.branch?.id || row?.branch) || (typeof row?.branch === 'string' ? row.branch : '') || defaultBranchName || 'Default Location',
     branchId: String(row?.branchId || row?.branch?.id || defaultBranch?.id || ''),
     warehouse: row?.warehouseName || row?.warehouse?.name || nameFrom(db?.warehouses, row?.warehouseId || row?.warehouse?.id || row?.warehouse) || (typeof row?.warehouse === 'string' ? row.warehouse : '') || defaultWarehouseName || 'Default Warehouse',
     warehouseId: String(row?.warehouseId || row?.warehouse?.id || defaultWarehouse?.id || ''),
@@ -1187,7 +1187,7 @@ const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = 
 
       {!compactSalesReport ? <div className="flex flex-nowrap items-center gap-2 py-2">
         {periodControl}
-        <select aria-label={branchesEnabled ? 'Branch' : 'Default branch (locked)'} disabled={!branchesEnabled || branches.length <= 1} className="ui-select h-8 text-xs" style={{ width: 145, flex: '0 0 145px' }} value={branch} onChange={(event) => { setBranch(event.target.value); setPage(1); }}>{branches.map((item) => <option key={item.id || item.name} value={String(item.id || item.name)}>{item.name || item.branchName}</option>)}</select>
+        <select aria-label={branchesEnabled ? 'Location' : 'Default location (locked)'} disabled={!branchesEnabled || branches.length <= 1} className="ui-select h-8 text-xs" style={{ width: 145, flex: '0 0 145px' }} value={branch} onChange={(event) => { setBranch(event.target.value); setPage(1); }}>{branches.map((item) => <option key={item.id || item.name} value={String(item.id || item.name)}>{item.name || item.branchName}</option>)}</select>
         <select aria-label={warehousesEnabled ? 'Warehouse' : 'Default warehouse (locked)'} disabled={!warehousesEnabled || warehouses.length <= 1} className="ui-select h-8 text-xs" style={{ width: 145, flex: '0 0 145px' }} value={warehouse} onChange={(event) => { setWarehouse(event.target.value); setPage(1); }}>{warehouses.map((item) => <option key={item.id || item.name} value={String(item.id || item.name)}>{item.name || item.warehouseName}</option>)}</select>
         <div className="ms-auto flex min-w-0 items-center justify-end gap-2">{searchControl}</div>
       </div> : null}
@@ -1211,7 +1211,7 @@ const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = 
           {filteredRows.length ? <tfoot><tr className="bg-[rgb(var(--surface-sunken))] font-bold">{columns.map((column, index) => <td key={column.key} className={column.money ? 'ui-num ui-money' : ''}>{index === 0 ? `Total (${filteredRows.length})` : column.money ? formatMoney(filteredRows.reduce((sum, row) => sum + Number(row[column.key] || 0), 0), currentCompany) : ''}</td>)}</tr></tfoot> : null}
         </table>
       </div>
-      <div className={`pointer-events-none absolute inset-x-0 z-10 flex items-center justify-end text-xs ui-muted ${compactSalesReport ? 'bottom-2 px-2' : 'bottom-4 px-4'}`}><div className={`pointer-events-auto flex items-center rounded-lg border bg-[rgb(var(--surface))] shadow-sm ui-border-c ${compactSalesReport ? 'gap-1.5 px-1.5 py-0.5 text-[11px]' : 'gap-3 px-2 py-1'}`}><span>Rows per page</span><select className={`ui-select text-xs ${compactSalesReport ? 'h-6' : 'h-8'}`} style={{ width: compactSalesReport ? 54 : 72 }} value={rowsPerPage} onChange={(event) => { setRowsPerPage(Number(event.target.value)); setPage(1); }}><option>10</option><option>25</option><option>50</option></select><span>{filteredRows.length ? `${(currentPage - 1) * rowsPerPage + 1}–${Math.min(currentPage * rowsPerPage, filteredRows.length)} of ${filteredRows.length}` : '0 of 0'}</span><button type="button" className="ui-icon-btn" disabled={currentPage <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>‹</button><button type="button" className="ui-icon-btn" disabled={currentPage >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))}>›</button></div></div>
+      <div className={`pointer-events-none absolute inset-x-0 z-10 flex items-center justify-end text-xs ui-muted ${compactSalesReport ? 'bottom-2 px-2' : 'bottom-4 px-4'}`}><div className={`pointer-events-auto flex items-center rounded-lg border bg-[rgb(var(--surface))] shadow-sm ui-border-c ${compactSalesReport ? 'gap-1.5 px-1.5 py-0.5 text-xs' : 'gap-3 px-2 py-1'}`}><span>Rows per page</span><select className={`ui-select text-xs ${compactSalesReport ? 'h-6' : 'h-8'}`} style={{ width: compactSalesReport ? 54 : 72 }} value={rowsPerPage} onChange={(event) => { setRowsPerPage(Number(event.target.value)); setPage(1); }}><option>10</option><option>25</option><option>50</option></select><span>{filteredRows.length ? `${(currentPage - 1) * rowsPerPage + 1}–${Math.min(currentPage * rowsPerPage, filteredRows.length)} of ${filteredRows.length}` : '0 of 0'}</span><button type="button" className="ui-icon-btn" disabled={currentPage <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>‹</button><button type="button" className="ui-icon-btn" disabled={currentPage >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))}>›</button></div></div>
       </div>
     </div>
   );
@@ -1293,7 +1293,7 @@ const ReportsWorkspace = ({ db, currentCompany, isEnabled = () => true, canView 
       >
         <div className="flex items-center gap-2.5">
           {onExit ? <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={onExit} aria-label="Back to application"><ArrowLeft size={15} aria-hidden="true" /> Back to app</button> : null}
-          <EntityMark entity="report" /><h1 className="ui-t-page">Reports</h1>
+          <h1 className="ui-t-page">Reports</h1>
         </div>
         <label className="relative block w-full">
           <Search size={17} className="absolute start-3 top-1/2 -translate-y-1/2 ui-subtle" aria-hidden="true" />
@@ -1315,7 +1315,7 @@ const ReportsWorkspace = ({ db, currentCompany, isEnabled = () => true, canView 
             {reports.map((item) => (
               <button key={`${item.bucketKey || selectedKey}-${item.name}`} type="button" onClick={() => openReport(item)} className={`group flex w-full items-center text-left transition-colors hover:bg-[rgb(var(--heading-bg))] focus-visible:z-10 ${businessReportList ? 'min-h-9 gap-2 rounded-md px-3 py-1.5' : `min-h-12 gap-3 border-b ui-border-c px-4 py-3 ${selectedKey === 'ledgers' && !query ? 'last:border-b-0' : 'xl:odd:border-e'}`}`}>
                 <span className={`grid flex-none place-items-center rounded-md bg-[rgb(var(--surface-sunken))] transition-colors group-hover:bg-[rgb(var(--surface))] ${businessReportList ? 'h-6 w-6' : 'h-7 w-7'}`}><FileSpreadsheet size={businessReportList ? 13 : 14} className="ui-muted" aria-hidden="true" /></span>
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold">{item.name}</span>
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold">{item.name.replace(/\bBranch\b/g, 'Location')}</span>
                 <ChevronRight size={15} className="ui-subtle transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
               </button>
             ))}
@@ -1353,7 +1353,7 @@ const ReportSidebar = ({ selectedKey, setSelectedKey, openGroups, setOpenGroups,
                     return <button key={key} type="button" data-active={selectedKey === key ? 'true' : undefined} data-tone="reports" onClick={() => setSelectedKey(key)} className="ui-nav-item">{item.title}</button>;
                   })}
                   {direct.map((item) => (
-                    <button key={item.name} type="button" data-tone="reports" onClick={() => onOpenReport?.({ ...item, bucketKey: group.bucket || '', category: group.title, source: group.title === 'Financial Statements' ? 'ledgers' : 'cashBank' })} className="ui-nav-item">{item.name}</button>
+                    <button key={item.name} type="button" data-tone="reports" onClick={() => onOpenReport?.({ ...item, bucketKey: group.bucket || '', category: group.title, source: group.title === 'Financial Statements' ? 'ledgers' : 'cashBank' })} className="ui-nav-item">{item.name.replace(/\bBranch\b/g, 'Location')}</button>
                   ))}
                 </div>
               ) : null}

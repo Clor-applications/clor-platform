@@ -60,12 +60,12 @@ export function WarehouseCreateForm({ orgId, branches = [], onCreated }) {
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label className="ui-label">Branch</label>
+          <label className="ui-label">Location</label>
           <select className="ui-select w-full" value={form.branchId} onChange={onChange('branchId')} required>
-            <option value="">Select branch</option>
+            <option value="">Select location</option>
             {branches.map((b) => (
               <option key={b.id} value={b.id}>
-                {b.branchName || b.name || b.code || 'Branch'}
+                {b.branchName || b.name || b.code || 'Location'}
               </option>
             ))}
           </select>

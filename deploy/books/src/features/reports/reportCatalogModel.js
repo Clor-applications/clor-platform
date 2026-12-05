@@ -84,7 +84,7 @@ export function buildCatalogReport(db, companyId, title, range = {}, options = {
   if (/^Expense (Ledger|Category)-wise$/.test(name) || name === 'Vendor-wise Expense' || name === 'Branch-wise Expense' || name === 'Cost Centre-wise Expense' || name === 'Monthly Expense Analysis') {
     const key = name === 'Expense Ledger-wise' ? 'ledger' : name === 'Expense Category-wise' ? 'category' : name === 'Vendor-wise Expense' ? 'party' : name === 'Branch-wise Expense' ? 'branch' : name === 'Cost Centre-wise Expense' ? 'costCentre' : 'month';
     const rows = expenses.map(row => ({ ...row, ledger: masterName(db,'chartOfAccounts',row.raw.ledgerId || row.raw.accountId), category: text(row.raw.categoryName || row.raw.category) || 'Uncategorised', costCentre: masterName(db,'costCenters',row.raw.costCenterId || row.raw.costCentreId), month: row.date.slice(0,7) || 'Undated' }));
-    return summarizeDocs(rows,key, key === 'party' ? 'Vendor' : key === 'month' ? 'Month' : key === 'costCentre' ? 'Cost Centre' : key === 'branch' ? 'Branch' : key === 'ledger' ? 'Ledger' : 'Category');
+    return summarizeDocs(rows,key, key === 'party' ? 'Vendor' : key === 'month' ? 'Month' : key === 'costCentre' ? 'Cost Centre' : key === 'branch' ? 'Location' : key === 'ledger' ? 'Ledger' : 'Category');
   }
 
   if (name.includes('Receipts') || name === 'Receipt Register') return buildMoneyReport(db, receipts, name, 'receipt');
@@ -199,8 +199,8 @@ function buildInventoryReport(db, companyId, title, range, options) {
       const unassigned=items.map(item=>({item,quantity:round((getItemOpeningWarehouseId(item)?0:getItemOpeningQty(item))+unassignedMovements.filter(movement=>String(movement.itemId)===String(item.id)).reduce((total,movement)=>total+num(movement.qtyIn)-num(movement.qtyOut),0))})).filter(entry=>entry.quantity!==0);
       if(unassigned.length)byWarehouse.push({id:'unassigned',name:'Unassigned',branch:'Unassigned',items:unassigned.length,quantity:round(unassigned.reduce((total,entry)=>total+entry.quantity,0)),value:round(unassigned.reduce((total,entry)=>total+entry.quantity*num(entry.item.purchasePrice||entry.item.costPrice||entry.item.valuationRate),0))});
     }
-    if(title==='Warehouse-wise Stock')return report([col('name','Warehouse'),col('branch','Branch'),col('items','Items',true),col('quantity','Closing Qty',true),col('value','Stock Value (₹)',true)],byWarehouse);
-    return report([col('name','Branch'),col('warehouses','Warehouses',true),col('items','Items',true),col('quantity','Closing Qty',true),col('value','Stock Value (₹)',true)],group(byWarehouse,row=>row.branch,name=>({name,warehouses:0,items:0,quantity:0,value:0}),(out,row)=>{out.warehouses++;out.items+=row.items;out.quantity=round(out.quantity+row.quantity);out.value=round(out.value+row.value);}));
+    if(title==='Warehouse-wise Stock')return report([col('name','Warehouse'),col('branch','Location'),col('items','Items',true),col('quantity','Closing Qty',true),col('value','Stock Value (₹)',true)],byWarehouse);
+    return report([col('name','Location'),col('warehouses','Warehouses',true),col('items','Items',true),col('quantity','Closing Qty',true),col('value','Stock Value (₹)',true)],group(byWarehouse,row=>row.branch,name=>({name,warehouses:0,items:0,quantity:0,value:0}),(out,row)=>{out.warehouses++;out.items+=row.items;out.quantity=round(out.quantity+row.quantity);out.value=round(out.value+row.value);}));
   }
   const stock=buildStockMovements({db,companyId,warehouseId}).movements;
   const itemById=new Map(items.map(item=>[String(item.id),item]));
@@ -226,7 +226,7 @@ function buildInventoryReport(db, companyId, title, range, options) {
     return{date:day(row.date),number:text(row.voucherNumber),type:movementLabels[type]||type,branch:masterName(db,'branches',branchId),warehouse:masterName(db,'warehouses',row.warehouseId),code:text(item.code),name:text(item.name),quantity,amount,in:round(row.qtyIn),out:round(row.qtyOut),balance};
   }).filter(row=>(!range.start||row.date>=range.start)&&(!range.end||row.date<=range.end));
   if(title==='Item Movement')return report([col('code','Item Code'),col('name','Item Name'),col('unit','UOM'),col('purchases','Purchased',true),col('creditNotes','Sales Returns',true),col('sales','Sold',true),col('debitNotes','Purchase Returns',true),col('adjustment','Adjustments',true),col('closing','Closing Qty',true)],rows);
-  if(title==='Inventory Register')return report([col('date','Date'),col('number','Voucher No.'),col('type','Movement Type'),col('branch','Branch'),col('warehouse','Warehouse'),col('code','Item Code'),col('name','Item Name'),col('quantity','Quantity',true),col('amount','Amount',true)],movements);
+  if(title==='Inventory Register')return report([col('date','Date'),col('number','Voucher No.'),col('type','Movement Type'),col('branch','Location'),col('warehouse','Warehouse'),col('code','Item Code'),col('name','Item Name'),col('quantity','Quantity',true),col('amount','Amount',true)],movements);
   return report([col('date','Date'),col('number','Voucher No.'),col('type','Movement Type'),col('code','Item Code'),col('name','Item Name'),col('in','Qty In',true),col('out','Qty Out',true),col('balance','Running Qty',true),col('warehouse','Warehouse')],movements);
 }
 
@@ -297,7 +297,7 @@ function buildAnalysisReport(db, companyId, title, range) {
   const key=branch?'branch':'costCentre';
   const documents=[...documentRows(db,inScope(db,'invoices',companyId,range),'customers','customerId').map(row=>({...row,kind:'Sales'})),...documentRows(db,inScope(db,'bills',companyId,range),'vendors','vendorId').map(row=>({...row,kind:'Purchase'})),...documentRows(db,inScope(db,'expenses',companyId,range),'vendors','vendorId').map(row=>({...row,kind:'Expense'}))];
   const rows=documents.map(row=>({...row,branch:masterName(db,'branches',row.raw.branchId),costCentre:masterName(db,'costCenters',row.raw.costCenterId||row.raw.costCentreId)}));
-  if(title.includes('Transaction')||title.includes('Sales/Purchase/Expense'))return report([col('date','Date'),col('number','Document No.'),col(key,branch?'Branch':'Cost Centre'),col('kind','Type'),col('party','Party'),col('amount','Amount (₹)',true)],rows);
+  if(title.includes('Transaction')||title.includes('Sales/Purchase/Expense'))return report([col('date','Date'),col('number','Document No.'),col(key,branch?'Location':'Cost Centre'),col('kind','Type'),col('party','Party'),col('amount','Amount (₹)',true)],rows);
   if(title.includes('Ledger Summary'))return report([col('name','Cost Centre'),col('count','Transactions',true),col('amount','Amount (₹)',true)],group(rows,row=>row[key],name=>({name,count:0,amount:0}),(out,row)=>{out.count++;out.amount=round(out.amount+row.amount);}));
-  return report([col('name',branch?'Branch':'Cost Centre'),col('sales','Sales (₹)',true),col('purchases','Purchases (₹)',true),col('expenses','Expenses (₹)',true),col('net','Net (₹)',true)],group(rows,row=>row[key],name=>({name,sales:0,purchases:0,expenses:0,net:0}),(out,row)=>{const field=row.kind==='Sales'?'sales':row.kind==='Purchase'?'purchases':'expenses';out[field]=round(out[field]+row.amount);out.net=round(out.sales-out.purchases-out.expenses);}));
+  return report([col('name',branch?'Location':'Cost Centre'),col('sales','Sales (₹)',true),col('purchases','Purchases (₹)',true),col('expenses','Expenses (₹)',true),col('net','Net (₹)',true)],group(rows,row=>row[key],name=>({name,sales:0,purchases:0,expenses:0,net:0}),(out,row)=>{const field=row.kind==='Sales'?'sales':row.kind==='Purchase'?'purchases':'expenses';out[field]=round(out[field]+row.amount);out.net=round(out.sales-out.purchases-out.expenses);}));
 }

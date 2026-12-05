@@ -79,7 +79,7 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
     return (Array.isArray(branches) ? branches : [])
       .map((b) => ({
         value: String(b.id),
-        label: String(b.branchName || b.name || '').trim() || `Branch ${String(b.id)}`,
+        label: String(b.branchName || b.name || '').trim() || `Location ${String(b.id)}`,
         code: b.branchCode ? String(b.branchCode) : undefined,
         branchType: b.branchType,
       }))
@@ -102,7 +102,7 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
       setForm((current) => rows.find((item) => String(item.id) === String(current.branchId))?.branchType === 'SERVICE' ? { ...current, branchId: '' } : current);
     } catch (err) {
       setBranches([]);
-      setError(err.message || 'Failed to load branches');
+      setError(err.message || 'Failed to load locations');
     }
   };
 
@@ -144,11 +144,11 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
     try {
       const selectedBranchId = String(form.branchId || '').trim();
       if (!selectedBranchId) {
-        setError('Branch is required');
+        setError('Location is required');
         return;
       }
       if (branchLookup.get(selectedBranchId)?.branchType === 'SERVICE') {
-        setError('Service branches cannot have warehouses. Select a Trading or Both branch.');
+        setError('Service locations cannot have warehouses. Select a Trading or Both location.');
         return;
       }
 
@@ -265,8 +265,8 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
         email: String(editForm.email || '').trim() || null,
       };
 
-      if (!payload.branchId) throw new Error('Branch is required');
-      if (branchLookup.get(payload.branchId)?.branchType === 'SERVICE' && payload.branchId !== String(selectedWarehouse?.branchId || '')) throw new Error('Service branches cannot have warehouses. Select a Trading or Both branch.');
+      if (!payload.branchId) throw new Error('Location is required');
+      if (branchLookup.get(payload.branchId)?.branchType === 'SERVICE' && payload.branchId !== String(selectedWarehouse?.branchId || '')) throw new Error('Service locations cannot have warehouses. Select a Trading or Both location.');
       if (!payload.code) throw new Error('Warehouse code is required');
       if (!payload.name) throw new Error('Warehouse name is required');
       if ((companyGstEnabled || payload.gstRegistrationType !== 'UNREGISTERED') && !payload.gstin) {
@@ -361,7 +361,7 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
                 columns: [
               { key: 'name', label: 'Warehouse' },
               { key: 'code', label: 'Code' },
-              { key: 'branchName', label: 'Branch' },
+              { key: 'branchName', label: 'Location' },
               { key: 'city', label: 'City' },
                 ],
                 rows: filteredWarehouses,
@@ -417,10 +417,10 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
                   <input className="ui-input w-full ui-mono" value={editForm.code} onChange={(e) => setEditForm((p) => ({ ...p, code: e.target.value }))} required maxLength={20} />
                 </div>
                 <div className="col-span-12 sm:col-span-6">
-                  <label className="ui-label" htmlFor="edit-warehouse-branch">Branch *</label>
+                  <label className="ui-label" htmlFor="edit-warehouse-branch">Location *</label>
                   <select id="edit-warehouse-branch" className="ui-select w-full" value={editForm.branchId || ''} onChange={(e) => { setEditForm((p) => ({ ...p, branchId: e.target.value })); setError(''); }} required>
-                    <option value="">Select branch</option>
-                    {branchOptions.map((option) => <option key={option.value} value={option.value} disabled={option.branchType === 'SERVICE'}>{option.code ? `${option.code} - ` : ''}{option.label}{option.branchType === 'SERVICE' ? ' (Service branch)' : ''}</option>)}
+                    <option value="">Select location</option>
+                    {branchOptions.map((option) => <option key={option.value} value={option.value} disabled={option.branchType === 'SERVICE'}>{option.code ? `${option.code} - ` : ''}{option.label}{option.branchType === 'SERVICE' ? ' (Service location)' : ''}</option>)}
                   </select>
                 </div>
                 <div className="col-span-12">
@@ -526,7 +526,7 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
                 <div className="ui-detail-value">{selectedWarehouse.name || ''}</div>
               </div>
               <div className="col-span-12 sm:col-span-4">
-                <div className="ui-detail-label">Branch</div>
+                <div className="ui-detail-label">Location</div>
                 <div className="ui-detail-value">
                   {(() => {
                     const b = branchLookup.get(String(selectedWarehouse.branchId || ''));
@@ -585,7 +585,7 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
 
       {showForm && (
         <form onSubmit={onSubmit} className="settings-side-drawer branch-create-form branch-editor-form space-y-3">
-          <div className="settings-drawer-heading flex items-center justify-between"><div><div className="ui-t-sec">New Warehouse</div><div className="ui-caption">Create a stock location under a branch</div></div><button type="button" onClick={() => setShowForm(false)} className="ui-btn ui-btn-ghost ui-btn-sm">Close</button></div>
+          <div className="settings-drawer-heading flex items-center justify-between"><div><div className="ui-t-sec">New Warehouse</div><div className="ui-caption">Create a stock location under a location</div></div><button type="button" onClick={() => setShowForm(false)} className="ui-btn ui-btn-ghost ui-btn-sm">Close</button></div>
 
           <div className="branch-editor-section grid grid-cols-12 gap-3">
             <div className="col-span-12 sm:col-span-4">
@@ -593,10 +593,10 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
               <input className="ui-input w-full ui-mono" value={form.code} onChange={onChange('code')} required maxLength={20} />
             </div>
             <div className="col-span-12 sm:col-span-4">
-              <label className="ui-label" htmlFor="new-warehouse-branch">Branch *</label>
+              <label className="ui-label" htmlFor="new-warehouse-branch">Location *</label>
               <select id="new-warehouse-branch" className="ui-select w-full" value={form.branchId || ''} onChange={(e) => { setForm((p) => ({ ...p, branchId: e.target.value })); setError(''); }} required>
-                <option value="">Select branch</option>
-                {branchOptions.map((option) => <option key={option.value} value={option.value} disabled={option.branchType === 'SERVICE'}>{option.code ? `${option.code} - ` : ''}{option.label}{option.branchType === 'SERVICE' ? ' (Service branch)' : ''}</option>)}
+                <option value="">Select location</option>
+                {branchOptions.map((option) => <option key={option.value} value={option.value} disabled={option.branchType === 'SERVICE'}>{option.code ? `${option.code} - ` : ''}{option.label}{option.branchType === 'SERVICE' ? ' (Service location)' : ''}</option>)}
               </select>
             </div>
             <div className="col-span-12 sm:col-span-4">
@@ -700,7 +700,7 @@ export function SettingsWarehouses({ orgId, branchId, company, onWarehousesChang
               <tr>
                 <th className="ui-th">Warehouse Code</th>
                 <th className="ui-th">Warehouse Name</th>
-                <th className="ui-th">Branch</th>
+                <th className="ui-th">Location</th>
                 <th className="ui-th">Location</th>
                 <th className="ui-th">GSTN</th>
                 <th className="ui-th">Status</th>

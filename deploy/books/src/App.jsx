@@ -3,6 +3,9 @@ import BooksAppDrawer from './components/BooksAppDrawer';
 import './books-shell.css';
 import BooksLogo from './components/BooksLogo';
 import { booksCompanyCode, resolveBooksOrg, restoreBooksCompanyContext } from './api/restoreBooksCompanyContext';
+import TransactionDetailPage from './components/TransactionDetailPage';
+import { recordLocalActivities } from './utils/localDocumentActivity';
+import { DocumentActivityContext } from './components/DocumentActivityContext';
 import InvoiceJournal, { JournalTabs, documentJournalRows } from './features/sales/InvoiceJournal';
 import { rowActionProps } from './components/table/rowActionProps';
 import InventoryModule from './features/inventory/InventoryModule';
@@ -409,7 +412,7 @@ const getBranchLabel = (b) => {
   const code = String(b.branchCode || b.code || '').trim();
   const name = String(b.branchName || b.name || '').trim();
   if (code && name) return `${code} - ${name}`;
-  return name || code || `Branch ${String(b.id)}`;
+  return name || code || `Location ${String(b.id)}`;
 };
 
 /**
@@ -434,6 +437,8 @@ const resolveServerOrgId = (company) => {
 
 
 export const ExpensesList = ({ db, setDb, openModal, currentCompany, branches = [] }) => {
+  const [detailId, setDetailId] = useState(null);
+
   const expenses = db.expenses.filter((e) => e.companyId === currentCompany.id);
   // This screen had no search at all — the only way to find a voucher was to
   // scroll, or to know its date and narrow the period around it.
@@ -707,12 +712,7 @@ export const ExpensesList = ({ db, setDb, openModal, currentCompany, branches = 
     }
   };
 
-  const openVoucher = (expense) => {
-    openModal(
-      <ExpenseVoucher expense={expense} currentCompany={currentCompany} db={db} />,
-      { title: `Expense ${expense?.number || ''}`.trim(), maxWidthClass: 'max-w-4xl' }
-    );
-  };
+  const openVoucher = (expense) => { setDetailId(expense.id); };
 
   /* The same payment record as everywhere else, opened with this expense's
      vendor and balance already in it — so a payment that also carries a bank
@@ -859,7 +859,10 @@ export const ExpensesList = ({ db, setDb, openModal, currentCompany, branches = 
   })();
 
 
-  return (
+    const detailDocument = (expenses).find(row => String(row.id) === String(detailId));
+  if (detailId != null && detailDocument) return <TransactionDetailPage key={detailDocument.id} document={detailDocument} documentType="expense" db={db} setDb={setDb} currentCompany={currentCompany} onBack={() => setDetailId(null)} records={expenses} onSelect={row => setDetailId(row.id)} onEdit={() => { setEditingExpense(detailDocument); setIsCreating(true); }} onSettle={!['Paid', 'Draft', 'Cancelled'].includes(getDerivedStatus(detailDocument)) ? () => openRecordPayment(detailDocument) : undefined}/>;
+
+return (
     <DocumentListShell
       entity="expense"
       title="Expenses"
@@ -4184,7 +4187,7 @@ export const ChartAccountForm = ({
                 variant="table"
                 rows={formData.addresses}
                 states={LEDGER_STATES}
-                caption="Where this ledger is. Registered office, a branch, wherever a document has to name a place."
+                caption="Where this ledger is. Registered office, a location, wherever a document has to name a place."
 
                 onChange={(i, key, value) => setFormData((p) => ({ ...p, addresses: p.addresses.map((a, j) => (j === i ? { ...a, [key]: value } : a)) }))}
                 onAdd={() =>
@@ -4563,7 +4566,7 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!journalBranchId) { notify.error('Select a branch before posting this journal.'); return; }
+    if (!journalBranchId) { notify.error('Select a location before posting this journal.'); return; }
 
     const closed = blockIfClosed(db, currentCompany.id, formData.date, 'This journal entry');
     if (closed) { notify.error(closed); return; }
@@ -5272,7 +5275,7 @@ const LedgerView = ({
           const narration = parsed.particulars || parsed.narration || 'Edited entry';
           const nextId = ((Array.isArray(db.journalEntries) ? db.journalEntries : []).reduce((m, x) => Math.max(m, Number(x?.id || 0)), 0) || 0) + 1;
           const branchId = String(localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || '').trim();
-          if (!branchId) { notify.error('Select a branch before saving an entry.'); return; }
+          if (!branchId) { notify.error('Select a location before saving an entry.'); return; }
           const je = { id: nextId, companyId: currentCompany.id, branchId, date, narration, lines: [{ accountId: String(ledgerId), debit, credit }], createdAt: new Date().toISOString() };
           setDb((prev) => ({ ...prev, journalEntries: [...(Array.isArray(prev.journalEntries) ? prev.journalEntries : []), je] }));
         } catch {
@@ -5321,7 +5324,7 @@ const LedgerView = ({
             const narration = parsed.particulars || parsed.narration || 'Edited entry';
             const nextId = ((Array.isArray(db.journalEntries) ? db.journalEntries : []).reduce((m, x) => Math.max(m, Number(x?.id || 0)), 0) || 0) + 1;
             const branchId = String(localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || '').trim();
-            if (!branchId) { notify.error('Select a branch before saving an entry.'); return; }
+            if (!branchId) { notify.error('Select a location before saving an entry.'); return; }
             const je = { id: nextId, companyId: currentCompany.id, branchId, date, narration, lines: [{ accountId: String(ledgerId), debit, credit }], createdAt: new Date().toISOString() };
             setDb((prev) => ({ ...prev, journalEntries: [...(Array.isArray(prev.journalEntries) ? prev.journalEntries : []), je] }));
             onClose && onClose();
@@ -8954,7 +8957,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
         const targetBranchId = activeOrg === orgId && allowedBranches.some((id) => String(id) === currentBranchId)
           ? currentBranchId
           : String(allowedBranches[0] || '').trim();
-        if (!targetBranchId) throw new Error('No accessible branch was found for this company.');
+        if (!targetBranchId) throw new Error('No accessible location was found for this company.');
         await apiFetch(`/orgs/${encodeURIComponent(orgId)}/profile`, {
           method: 'PATCH',
           skipWarehouseHeader: true,
@@ -9136,7 +9139,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
 
         if (!uRes.ok) throw new Error((uData && uData.error) || `Users HTTP ${uRes.status}`);
         if (!rRes.ok) throw new Error((rData && rData.error) || `Roles HTTP ${rRes.status}`);
-        if (!bRes.ok) throw new Error((bData && bData.error) || `Branches HTTP ${bRes.status}`);
+        if (!bRes.ok) throw new Error((bData && bData.error) || `Locations HTTP ${bRes.status}`);
         if (!wRes.ok) throw new Error((wData && wData.error) || `Warehouses HTTP ${wRes.status}`);
         if (!pRes.ok) throw new Error((pData && pData.error) || `Permissions HTTP ${pRes.status}`);
 
@@ -9437,7 +9440,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
     const createBranch = async () => {
       setError('');
       const name = String(newBranch.name || '').trim();
-      if (!name) return notify.error('Branch name is required.');
+      if (!name) return notify.error('Location name is required.');
       try {
         const res = await fetch('/api/branches', {
           method: 'POST',
@@ -9462,7 +9465,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
       if (!selectedBranch) return;
       setError('');
       const name = String(branchEdit.name || '').trim();
-      if (!name) return notify.error('Branch name is required.');
+      if (!name) return notify.error('Location name is required.');
       try {
         const res = await fetch(`/api/branches/${encodeURIComponent(String(selectedBranch.id))}`, {
           method: 'PUT',
@@ -9595,8 +9598,8 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
       <div className="space-y-6">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div>
-            <div className="ui-t-sec">Users, Roles, Branches & Warehouses</div>
-            <div className="text-sm ui-muted">Manage users, roles, branches and warehouses</div>
+            <div className="ui-t-sec">Users, Roles, Locations & Warehouses</div>
+            <div className="text-sm ui-muted">Manage users, roles, locations and warehouses</div>
           </div>
           <div className="flex items-center gap-2">
             <div className="flex rounded-lg border overflow-hidden">
@@ -9798,9 +9801,9 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
                     </div>
 
                     <div className="border rounded-lg p-3">
-                      <div className="text-sm font-semibold">Branches</div>
+                      <div className="text-sm font-semibold">Locations</div>
                       {branches.length === 0 ? (
-                        <div className="text-sm ui-muted mt-2">No branches found.</div>
+                        <div className="text-sm ui-muted mt-2">No locations found.</div>
                       ) : (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
                           {branches.map((b) => {
@@ -9826,7 +9829,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
                       )}
                       <div className="mt-3 flex justify-end">
                         <button type="button" onClick={saveUserBranches} className="px-3 py-2 rounded-lg ui-surface border ui-hover-sunken">
-                          Save Branches
+                          Save Locations
                         </button>
                       </div>
                     </div>
@@ -10200,16 +10203,16 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
         {activeSection === 'branches' && (
         <div className="ui-surface border rounded-xl overflow-hidden">
           <div className="px-5 py-4 border-b ui-sunken">
-            <div className="font-bold">Branches</div>
-            <div className="text-xs ui-muted">Create and manage company branches</div>
+            <div className="font-bold">Locations</div>
+            <div className="text-xs ui-muted">Create and manage company locations</div>
           </div>
           <div className="p-5 space-y-4">
             <div className="border rounded-xl p-4">
-              <div className="text-sm font-semibold">Create Branch</div>
+              <div className="text-sm font-semibold">Create Location</div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
                 <div>
-                  <label className="ui-label">Branch Name *</label>
-                  <input value={newBranch.name} onChange={(e) => setNewBranch((p) => ({ ...p, name: e.target.value }))} className="ui-input w-full" placeholder="Main Branch" />
+                  <label className="ui-label">Location Name *</label>
+                  <input value={newBranch.name} onChange={(e) => setNewBranch((p) => ({ ...p, name: e.target.value }))} className="ui-input w-full" placeholder="Main Location" />
                 </div>
                 <div>
                   <label className="ui-label">Code</label>
@@ -10222,12 +10225,12 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
               </div>
               <div className="mt-3 flex justify-end">
                 <button type="button" disabled={loading} onClick={createBranch} className={`px-4 py-2 rounded-lg ${loading ? 'ui-sunken ui-subtle' : 'ui-btn ui-btn-primary '}`}>
-                  Create Branch
+                  Create Location
                 </button>
               </div>
             </div>
             <div className="border rounded-xl overflow-hidden">
-              <div className="px-4 py-3 border-b ui-sunken text-sm font-semibold">Branch List</div>
+              <div className="px-4 py-3 border-b ui-sunken text-sm font-semibold">Location List</div>
               <div className="max-h-64 overflow-auto">
                 <table className="ui-table w-full">
                   <thead className="ui-sunken border-b">
@@ -10240,7 +10243,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
                   </thead>
                   <tbody className="divide-y">
                     {branches.length === 0 ? (
-                      <tr><td colSpan={4} className="px-4 py-6 text-sm ui-muted">No branches found.</td></tr>
+                      <tr><td colSpan={4} className="px-4 py-6 text-sm ui-muted">No locations found.</td></tr>
                     ) : (
                       branches.map((b) => {
                         const active = String(b.id) === String(selectedBranchId);
@@ -10260,10 +10263,10 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
             </div>
             {selectedBranch && (
             <div className="border rounded-xl p-4">
-              <div className="text-sm font-semibold">Edit Branch: {selectedBranch.name}</div>
+              <div className="text-sm font-semibold">Edit Location: {selectedBranch.name}</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
                 <div>
-                  <label className="ui-label">Branch Name *</label>
+                  <label className="ui-label">Location Name *</label>
                   <input value={branchEdit.name} onChange={(e) => setBranchEdit((p) => ({ ...p, name: e.target.value }))} className="ui-input w-full" />
                 </div>
                 <div>
@@ -10283,7 +10286,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
                 </div>
               </div>
               <div className="mt-3 flex justify-end gap-2">
-                <button type="button" onClick={saveBranch} className="px-4 py-2 rounded-lg ui-btn ui-btn-primary">Save Branch</button>
+                <button type="button" onClick={saveBranch} className="px-4 py-2 rounded-lg ui-btn ui-btn-primary">Save Location</button>
                 <button type="button" onClick={deleteBranch} className="px-4 py-2 rounded-lg border ui-surface ui-hover-sunken">Delete</button>
               </div>
             </div>
@@ -10296,7 +10299,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
         <div className="ui-surface border rounded-xl overflow-hidden">
           <div className="px-5 py-4 border-b ui-sunken">
             <div className="font-bold">Warehouses</div>
-            <div className="text-xs ui-muted">Create and manage warehouses (can be linked to branches)</div>
+            <div className="text-xs ui-muted">Create and manage warehouses (can be linked to locations)</div>
           </div>
           <div className="p-5 space-y-4">
             <div className="border rounded-xl p-4 ui-surface">
@@ -10353,9 +10356,9 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
                   <input value={newWarehouse.address} onChange={(e) => setNewWarehouse((p) => ({ ...p, address: e.target.value }))} className="ui-input w-full" placeholder="123 Street..." />
                 </div>
                 <div>
-                  <label className="ui-label">Branch (optional)</label>
+                  <label className="ui-label">Location (optional)</label>
                   <select value={newWarehouse.branchId} onChange={(e) => setNewWarehouse((p) => ({ ...p, branchId: e.target.value }))} className="ui-select w-full ui-surface">
-                    <option value="">No branch</option>
+                    <option value="">No location</option>
                     {branchOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
                 </div>
@@ -10375,7 +10378,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
                       <th className="ui-th">Name</th>
                       <th className="ui-th">Code</th>
                       <th className="ui-th">Location</th>
-                      <th className="ui-th">Branch</th>
+                      <th className="ui-th">Location</th>
                       <th className="ui-th">Status</th>
                     </tr>
                   </thead>
@@ -10421,9 +10424,9 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
                   <input value={warehouseEdit.address} onChange={(e) => setWarehouseEdit((p) => ({ ...p, address: e.target.value }))} className="ui-input w-full" />
                 </div>
                 <div>
-                  <label className="ui-label">Branch</label>
+                  <label className="ui-label">Location</label>
                   <select value={warehouseEdit.branchId} onChange={(e) => setWarehouseEdit((p) => ({ ...p, branchId: e.target.value }))} className="ui-select w-full ui-surface">
-                    <option value="">No branch</option>
+                    <option value="">No location</option>
                     {branchOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </select>
                 </div>
@@ -11630,6 +11633,7 @@ const AppShell = () => {
     return loadDbFromStorage();
   });
   const previousAttachmentDb = useRef(db);
+  const activityActor = useRef({});
 
   useEffect(() => {
     const previous = previousAttachmentDb.current;
@@ -11646,7 +11650,7 @@ const AppShell = () => {
     (nextOrUpdater) => {
       _setDb((prev) => {
         const next = typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater;
-        return normalizeDB(next);
+        return normalizeDB(recordLocalActivities(prev, next, activityActor.current));
       });
     },
     [_setDb]
@@ -12006,6 +12010,7 @@ const AppShell = () => {
   const { organisationCode, userCode } = booksIdentityCodes(authCtx?.data, profileOrgId);
   const userDisplayName =
     [meUser.firstName, meUser.lastName].filter(Boolean).join(' ').trim() || String(meUser.fullName || '').trim();
+  activityActor.current = { id: meUser.id, name: userDisplayName || userEmail };
   const userAvatarUrl = meUser.avatarUrl || '';
   const userInitials = (() => {
     const src = userDisplayName || userEmail;
@@ -12562,7 +12567,7 @@ const AppShell = () => {
         items: [
           { key: 'inventory', label: 'Inventory', icon: Package, perm: 'INVENTORY::Stock Adjustment::VIEW', feature: 'inventory' },
           { key: 'warehouseTransfers', label: 'Warehouse Transfers', icon: Truck, perm: 'INVENTORY::Stock Transfer::VIEW', feature: 'stockTransfers' },
-          { key: 'branchTransfers', label: 'Branch Transfers', icon: Truck, perm: 'INVENTORY::Inter-branch transfer::VIEW', feature: 'stockTransfers' },
+          { key: 'branchTransfers', label: 'Location Transfers', icon: Truck, perm: 'INVENTORY::Inter-branch transfer::VIEW', feature: 'stockTransfers' },
           { key: 'batchSerial', label: 'Batches & Serials', icon: Boxes, perm: 'INVENTORY::Stock Adjustment::VIEW', feature: 'batchSerial' },
           { key: 'stockAdjustments', label: 'Stock Adjustments', icon: ClipboardList, perm: 'INVENTORY::Stock Adjustment::VIEW' },
           { key: 'batchStock', label: 'Batch Stock & Expiry', icon: Boxes, perm: 'INVENTORY::Stock Adjustment::VIEW', feature: 'batchExpiry' },
@@ -14583,7 +14588,7 @@ const AppShell = () => {
               const result = addInventoryReportSamples(db, currentCompany, new Date(), { branchId: activeBranchId, warehouseId: activeWarehouseId, warehouses: warehousesForUser });
               if (!result.added) { notify.info('The inventory report examples are already loaded for this company.'); return; }
               setDb(result.db);
-              notify.success(result.repaired ? 'Aligned inventory examples with the active branch and warehouse.' : 'Added inventory examples for batches, expiry, reorder levels and negative stock.');
+              notify.success(result.repaired ? 'Aligned inventory examples with the active location and warehouse.' : 'Added inventory examples for batches, expiry, reorder levels and negative stock.');
             }}
           />
         );
@@ -15140,9 +15145,9 @@ const AppShell = () => {
     return (
       <div className="min-h-screen ui-sunken flex items-center justify-center p-6">
         <div className="max-w-lg w-full ui-surface border rounded-xl p-6">
-          <div className="ui-t-sec">No branches assigned</div>
+          <div className="ui-t-sec">No locations assigned</div>
           <div className="text-sm ui-muted mt-2">
-            Your user does not have access to any branch. Ask an admin to assign branches to your user.
+            Your user does not have access to any location. Ask an admin to assign locations to your user.
           </div>
           <div className="mt-4 flex gap-2">
             <button
@@ -15169,6 +15174,7 @@ const AppShell = () => {
      * it reaches its offset, so it visibly slid up on every scroll. Owning the
      * viewport removes the travel rather than compensating for it.
      */
+    <DocumentActivityContext.Provider value={{ db: dbForUser, companyId: currentCompany?.id }}>
     <div
       className="ui-app-shell flex flex-col overflow-hidden"
       style={{ backgroundColor: 'rgb(var(--app-bg))', '--books-rail-width': dedicatedWorkspaceMode ? '0rem' : selectedNavGroup?.key === 'reports' ? '19rem' : selectedNavGroup ? '16.25rem' : '4.5rem' }}
@@ -15794,6 +15800,7 @@ const AppShell = () => {
 
       <ShortcutSheet open={shortcutSheet.open} onClose={() => shortcutSheet.setOpen(false)} />
     </div>
+    </DocumentActivityContext.Provider>
   );
 };
 

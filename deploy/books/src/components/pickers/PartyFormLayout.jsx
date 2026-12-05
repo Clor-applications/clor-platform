@@ -373,19 +373,19 @@ export function PartyFormLayout({
               {multiBranchEnabled && Number(formData.openingBalance || 0) !== 0 ? (
                 <FormRow
                   className={rows.branch}
-                  label="Opening Balance Branch"
+                  label="Opening Balance Location"
                   htmlFor="party-opening-branch"
                   required
-                  hint="The branch whose books carry this opening balance."
+                  hint="The location whose books carry this opening balance."
                 >
                   <PopupSelect
-                    aria-label="Opening Balance Branch"
-                    ariaLabel="Opening Balance Branch"
+                    aria-label="Opening Balance Location"
+                    ariaLabel="Opening Balance Location"
                     value={String(formData.openingBalanceBranchId || '')}
                     onChange={(value) => setFormData((p) => ({ ...p, openingBalanceBranchId: value }))}
                     options={branchOptions}
-                    placeholder="Select branch"
-                    title="Select Branch"
+                    placeholder="Select location"
+                    title="Select Location"
                     alwaysSearch
                     icon={null}
                   />

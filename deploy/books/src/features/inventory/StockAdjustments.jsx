@@ -504,7 +504,7 @@ const StockAdjustments = ({
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className="ui-label" htmlFor="adj-branch">
-                    Branch <span className="text-[rgb(var(--neg))]">*</span>
+                    Location <span className="text-[rgb(var(--neg))]">*</span>
                   </label>
                   <select
                     id="adj-branch"
@@ -522,7 +522,7 @@ const StockAdjustments = ({
                     className="ui-select w-full"
                     required
                   >
-                    <option value="">Select branch</option>
+                    <option value="">Select location</option>
                     {branchOptions.map((branch) => <option key={String(branch.id)} value={String(branch.id)}>{branchLabel(branch.id)}</option>)}
                   </select>
                 </div>
@@ -757,7 +757,7 @@ const StockAdjustments = ({
             <tr>
               <ColumnHeader label="Date" col="date" state={colFilters} />
               <ColumnHeader label="Number" col="number" state={colFilters} />
-              <ColumnHeader label="Branch" col="branch" state={colFilters} />
+              <ColumnHeader label="Location" col="branch" state={colFilters} />
               <ColumnHeader label="Warehouse" col="warehouse" state={colFilters} />
               <ColumnHeader label="Item" col="item" state={colFilters} />
               <ColumnHeader label="Qty" col="qty" state={colFilters} className="ui-num" align="right" />
