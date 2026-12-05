@@ -53,9 +53,12 @@ const renderHome = (db, props = {}) =>
   );
 
 describe('the screen follows the state of the books', () => {
-  it('shows the setup list while nothing has been billed', () => {
+  it('opens setup from the welcome card and keeps financial figures visible for a new book', () => {
     renderHome(fresh);
-    expect(screen.getByText('Finish setting up')).toBeInTheDocument();
+    expect(screen.queryByText('Finish setting up')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Total Sales' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Company setup/ }));
+    expect(within(screen.getByRole('dialog', { name: 'Company setup' })).getByText('Finish setting up')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Things to do' })).toBeNull();
   });
 
