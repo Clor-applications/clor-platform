@@ -72,7 +72,10 @@ describe('creating an item from a document line', () => {
     /* Fields only the real form asks for. */
     expect(within(dialog()).getByText('Basic Details')).toBeInTheDocument();
     expect(within(dialog()).getByLabelText(/Item Name/)).toBeInTheDocument();
-    expect(within(dialog()).getByLabelText(/Taxability/)).toBeInTheDocument();
+    expect(within(dialog()).getByText('Unit of Measurement')).toBeInTheDocument();
+    expect(within(dialog()).getByRole('button', { name: 'Back', exact: true })).toBeInTheDocument();
+    expect(within(dialog()).getByRole('button', { name: 'Cancel', exact: true })).toBeInTheDocument();
+    expect(within(dialog()).queryByRole('button', { name: /Attach documents/ })).toBeNull();
   });
 
   it('says what it is doing', async () => {
@@ -112,14 +115,14 @@ describe('creating an item from a document line', () => {
     expect(screen.getByTestId('chosen')).toHaveTextContent(String(created.id));
   });
 
-  it('goes back to the list without making anything', async () => {
+  it('closes creation without making anything', async () => {
     const user = userEvent.setup();
     render(<Host />);
     await openPicker(user);
     await user.click(screen.getByRole('button', { name: /Create a new item/ }));
-    await user.click(within(dialog()).getByRole('button', { name: /Back to the list/ }));
+    await user.click(within(dialog()).getByRole('button', { name: 'Back', exact: true }));
 
-    expect(screen.getByRole('listbox')).toBeInTheDocument();
-    expect(within(dialog()).queryByText('Basic Details')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('chosen')).toHaveTextContent('');
   });
 });

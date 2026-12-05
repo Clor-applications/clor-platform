@@ -332,18 +332,10 @@ const ItemPicker = ({ db, setDb, currentCompany, value, onChange, label = 'Item'
           open
           onClose={() => closePopup()}
           title="Create Item"
+          hideHeader
           widthClass="ui-form-drawer"
         >
           <div className="space-y-3">
-            <div className="flex items-center justify-end">
-              <button
-                type="button"
-                onClick={() => setMode('select')}
-                className="px-3 py-2 rounded-lg border ui-surface ui-hover-sunken ui-border-c text-sm"
-              >
-                Back to the list
-              </button>
-            </div>
             <ItemForm
               db={db}
               setDb={setDb}

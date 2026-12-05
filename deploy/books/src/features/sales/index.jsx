@@ -993,7 +993,7 @@ export const InvoicesList = ({
   }
 
   return (
-    <div className="sales-list-page space-y-3">
+    <div className="sales-list-page invoice-list-page space-y-3">
       <PageHeader
         entity="invoice"
         title="Sales Invoices"

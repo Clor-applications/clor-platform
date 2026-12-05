@@ -20,7 +20,7 @@ import { OverlayLayerContext } from './overlayLayer';
  * with its own stacking context, and a fixed panel inside one of those is
  * clipped by it.
  */
-export default function Drawer({ open, onClose, title, description = '', actions = null, children, widthClass = 'ui-form-drawer' }) {
+export default function Drawer({ open, onClose, title, description = '', actions = null, hideHeader = false, children, widthClass = 'ui-form-drawer' }) {
   /* Slid in over 200ms and vanished in one frame; it leaves the way it came,
      toward the edge it lives on. Same machinery as Modal. */
   const [closing, setClosing] = useState(false);
@@ -105,7 +105,7 @@ export default function Drawer({ open, onClose, title, description = '', actions
         }}
         style={{ borderInlineStart: '1px solid rgb(var(--border))' }}
       >
-        <div
+        {hideHeader ? null : <div
           className="flex items-start justify-between gap-3 px-5 py-4 shrink-0"
           style={{ borderBottom: '1px solid rgb(var(--border))' }}
         >
@@ -119,7 +119,7 @@ export default function Drawer({ open, onClose, title, description = '', actions
               <X size={18} />
             </button>
           </div>
-        </div>
+        </div>}
 
         <div className="flex-1 overflow-y-auto p-5">{children}</div>
       </div>

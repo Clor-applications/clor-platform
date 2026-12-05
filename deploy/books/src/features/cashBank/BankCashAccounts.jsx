@@ -124,7 +124,7 @@ export default function BankCashAccounts({
     }));
   };
 
-  const { modes, loading: accountsLoading, error: accountsError } = usePaymentModes(db, currentCompany?.id);
+  const { modes } = usePaymentModes(db, currentCompany?.id);
   const accounts = useMemo(() => {
     const local = cashBankIndex(db, currentCompany?.id).accounts;
     const balances = cashBankAccounts(db, currentCompany?.id);
@@ -333,8 +333,7 @@ export default function BankCashAccounts({
                       <button
                         type="button"
                         onClick={() => onOpenAccount(a.id)}
-                        className="text-start underline-offset-2 hover:underline"
-                        style={{ color: 'rgb(var(--brand-ink))' }}
+                        className="ui-link text-start underline-offset-2 hover:underline"
                       >
                         {a.name}
                       </button>

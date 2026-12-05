@@ -58,7 +58,7 @@ describe('what the form shows follows what the item is', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Service' }));
     expect(inventory()).toBeNull();
     expect(screen.queryByLabelText('Opening Stock')).toBeNull();
-    expect(screen.queryByLabelText(/^Branch/)).toBeNull();
+    expect(screen.queryByLabelText(/^Location/)).toBeNull();
   });
 
   it('asks nothing about opening stock for goods nobody counts', () => {
@@ -101,7 +101,7 @@ describe('where the opening stock goes', () => {
     const warehouse = screen.getByLabelText(/^Warehouse/);
     expect(warehouse).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText(/^Branch/), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText(/^Location/), { target: { value: '1' } });
     expect([...screen.getByLabelText(/^Warehouse/).options].map((o) => o.textContent)).toEqual([
       'Select warehouse',
       'Bengaluru store',
@@ -110,12 +110,12 @@ describe('where the opening stock goes', () => {
 
   it('drops the warehouse when the branch changes under it', () => {
     renderForm();
-    fireEvent.change(screen.getByLabelText(/^Branch/), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText(/^Location/), { target: { value: '1' } });
     fireEvent.change(screen.getByLabelText(/^Warehouse/), { target: { value: '9' } });
     expect(screen.getByLabelText(/^Warehouse/).value).toBe('9');
 
     /* Bengaluru's store is not a place Chennai's stock can be. */
-    fireEvent.change(screen.getByLabelText(/^Branch/), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText(/^Location/), { target: { value: '2' } });
     expect(screen.getByLabelText(/^Warehouse/).value).toBe('');
   });
 
@@ -136,7 +136,7 @@ describe('where the opening stock goes', () => {
     fireEvent.submit(screen.getByLabelText(/^Item Name/).closest('form'));
 
     expect(setDb).not.toHaveBeenCalled();
-    expect(screen.getByText('Choose the branch this stock is in')).toBeInTheDocument();
+    expect(screen.getByText('Choose the location this stock is in')).toBeInTheDocument();
   });
 });
 
