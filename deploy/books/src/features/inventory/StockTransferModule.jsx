@@ -1,3 +1,4 @@
+import clorLogo from '../../../../../docs/brand/clor-logo.svg?url';
 import InvoiceJournal, { JournalTabs } from '../sales/InvoiceJournal';
 import { rowActionProps } from '../../components/table/rowActionProps';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -1142,7 +1143,7 @@ const TransferDocument = ({ transfer, company, sourceBranch, targetBranch, sourc
   return <article className={`transfer-approval-doc ${templateConfig?.templateId === 'compact' ? 'transfer-approval-compact' : ''}`}>
     <div className="transfer-approval-identity">
       <div>
-        {show('companyLogo') ? <img className="transfer-approval-logo" src="/clor-wordmark-transparent.png" alt="CLOR" /> : null}
+        {show('companyLogo') ? <img className="transfer-approval-logo" src={clorLogo} alt="CLOR" /> : null}
         <strong className="transfer-approval-company">{company?.legalName || company?.name || 'Company'}</strong>
         {show('companyAddress') && companyAddress.length ? <p>{companyAddress.join(', ')}</p> : null}
         {show('companyGstin') && (company?.gstin || companyProfile.gstin) ? <p>GSTIN: {company?.gstin || companyProfile.gstin}</p> : null}

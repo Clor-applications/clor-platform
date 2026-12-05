@@ -51,6 +51,16 @@ describe('CLOR brand artwork', () => {
     }
   });
 
+  it('uses the approved install icons for standalone Books', () => {
+    const manifest = JSON.parse(read('deploy/books/public/manifest.webmanifest'));
+    expect(manifest.name).toBe('CLOR Books');
+    expect(manifest.icons.some((icon) => icon.purpose === 'maskable')).toBe(true);
+    for (const icon of manifest.icons) {
+      const filename = new URL(icon.src, 'https://books.clor.in').pathname;
+      expect(readFileSync('deploy/books/public' + filename)).toEqual(readFileSync('public' + filename));
+    }
+  });
+
   it('allows the hostname-specific manifest script through the production content policy', () => {
     const inline = read('index.html').match(/<script>([\s\S]*?)<\/script>/)[1];
     const hash = createHash('sha256').update(inline).digest('base64');
