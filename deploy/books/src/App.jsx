@@ -1,3 +1,4 @@
+import { booksIdentityCodes } from './api/booksIdentityCodes';
 import BooksAppDrawer from './components/BooksAppDrawer';
 import './books-shell.css';
 import BooksLogo from './components/BooksLogo';
@@ -12002,6 +12003,7 @@ const AppShell = () => {
     return () => { live = false; };
   }, [isAuthenticated, activeOrgId, currentCompany?.id]);
   const profileOrgId = String(authCtx?.data?.activeOrgId || activeOrgId || '').trim();
+  const { organisationCode, userCode } = booksIdentityCodes(authCtx?.data, profileOrgId);
   const userDisplayName =
     [meUser.firstName, meUser.lastName].filter(Boolean).join(' ').trim() || String(meUser.fullName || '').trim();
   const userAvatarUrl = meUser.avatarUrl || '';
@@ -15260,6 +15262,7 @@ const AppShell = () => {
                   aria-expanded={orgMenuOpen}
                 >
                   <Building2 size={16} className="shrink-0" aria-hidden="true" /><span className="books-company-name truncate">{activeOrgName}</span>
+                  {organisationCode ? <span className="ui-caption font-mono" aria-label="Organisation code">{organisationCode}</span> : null}
                   <ChevronDown size={14} className="shrink-0" aria-hidden="true" />
                 </button>
 
@@ -15443,8 +15446,8 @@ const AppShell = () => {
                   <div className="border-b px-3 py-2.5 ui-border-c">
                     <div role="tablist" aria-label="Account IDs" className="flex rounded-lg bg-[rgb(var(--surface-sunken))] p-0.5">
                       {[
-                        ['user', 'User ID'],
-                        ['org', 'Org ID'],
+                        ['user', 'User code'],
+                        ['org', 'Organisation code'],
                       ].map(([key, label]) => (
                         <button
                           key={key}
@@ -15459,7 +15462,7 @@ const AppShell = () => {
                       ))}
                     </div>
                     <div role="tabpanel" className="mt-2 min-h-8 rounded-md bg-[rgb(var(--surface-sunken))] px-2.5 py-2 font-mono text-[11px] leading-4 break-all text-[rgb(var(--fg))]">
-                      {accountIdTab === 'user' ? profileUserId || 'Unavailable' : profileOrgId || 'Unavailable'}
+                      {(accountIdTab === 'user' ? userCode : organisationCode) || 'Unavailable'}
                     </div>
                   </div>
 

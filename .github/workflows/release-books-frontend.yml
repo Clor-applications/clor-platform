@@ -3,6 +3,10 @@ name: Books frontend release
 on:
   workflow_dispatch:
     inputs:
+      books_only:
+        description: Build and approve only Books.
+        type: boolean
+        default: false
       sha:
         description: Exact main commit to build and review for production.
         required: true
@@ -34,6 +38,7 @@ jobs:
             package-lock.json
             deploy/books/package-lock.json
       - name: Build platform frontend
+        if: inputs.books_only != true
         run: npm ci && npm run build
       - name: Build Books frontend
         working-directory: deploy/books
@@ -42,9 +47,12 @@ jobs:
         env:
           WANT: ${{ inputs.sha }}
         run: |
-          printf '%s\n' "$WANT" > dist/frontend-release-sha.txt
+          if [ "${{ inputs.books_only }}" != "true" ]; then
+            printf '%s\n' "$WANT" > dist/frontend-release-sha.txt
+          fi
           printf '%s\n' "$WANT" > deploy/books/dist/frontend-release-sha.txt
       - uses: actions/upload-artifact@v7
+        if: inputs.books_only != true
         with:
           name: platform-frontend
           path: dist/
@@ -68,5 +76,9 @@ jobs:
           WANT: ${{ inputs.sha }}
         run: |
           printf 'Approved frontend artifacts for %s\n' "$WANT" >> "$GITHUB_STEP_SUMMARY"
-          printf 'Publish Books first to clor-books-standalone. Then publish clor-platform-front-door on app.clor.in/* only, with the shared Pages deployment as its fallback.\n' >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ inputs.books_only }}" = "true" ]; then
+            printf 'Books only. Publish clor-books-standalone on books.clor.in/* only.\n' >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf 'Publish Books first, then the platform front door.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
           printf 'Use Suresh’s Cloudflare login. This job does not publish or require cloud credentials.\n' >> "$GITHUB_STEP_SUMMARY"
