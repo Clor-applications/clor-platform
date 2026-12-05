@@ -1,3 +1,4 @@
+import { booksIdentityCodes } from './api/booksIdentityCodes';
 import BooksAppDrawer from './components/BooksAppDrawer';
 import './books-shell.css';
 import BooksLogo from './components/BooksLogo';
@@ -12002,8 +12003,7 @@ const AppShell = () => {
     return () => { live = false; };
   }, [isAuthenticated, activeOrgId, currentCompany?.id]);
   const profileOrgId = String(authCtx?.data?.activeOrgId || activeOrgId || '').trim();
-  const organisationCode = String((authCtx?.data?.orgs || []).find((membership) => String(membership.orgId) === profileOrgId)?.org?.code || '').trim();
-  const userCode = String(meUser.code || '').trim();
+  const { organisationCode, userCode } = booksIdentityCodes(authCtx?.data, profileOrgId);
   const userDisplayName =
     [meUser.firstName, meUser.lastName].filter(Boolean).join(' ').trim() || String(meUser.fullName || '').trim();
   const userAvatarUrl = meUser.avatarUrl || '';
