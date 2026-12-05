@@ -26,12 +26,14 @@ describe('CLOR brand artwork', () => {
     expect(favicon).toContain('#FE6000');
     for (const file of [
       ...products.map((app) => `public/icons/${app}.svg`),
+      'deploy/books/public/icon.svg',
       'console/web/public/icon.svg',
       'website/public/brand/favicon.svg',
     ]) {
       expect(read(file), file).toBe(favicon);
     }
     expect(read('index.html')).toContain('href="/icon.svg?v=b2"');
+    expect(read('deploy/books/index.html')).toContain('href="/icon.svg?v=b2"');
     expect(read('console/web/index.html')).toContain('href="/icon.svg?v=b2"');
     expect(read('website/index.html')).toContain('href="/brand/favicon.svg?v=b2"');
   });
@@ -46,6 +48,16 @@ describe('CLOR brand artwork', () => {
       expect(file(icon('any', '192x192')).equals(regular)).toBe(true);
       expect(file(icon('maskable', '512x512')).equals(maskable)).toBe(true);
       expect(manifest.icons.every((entry) => entry.src.endsWith('?v=b2'))).toBe(true);
+    }
+  });
+
+  it('uses the approved install icons for standalone Books', () => {
+    const manifest = JSON.parse(read('deploy/books/public/manifest.webmanifest'));
+    expect(manifest.name).toBe('CLOR Books');
+    expect(manifest.icons.some((icon) => icon.purpose === 'maskable')).toBe(true);
+    for (const icon of manifest.icons) {
+      const filename = new URL(icon.src, 'https://books.clor.in').pathname;
+      expect(readFileSync('deploy/books/public' + filename)).toEqual(readFileSync('public' + filename));
     }
   });
 

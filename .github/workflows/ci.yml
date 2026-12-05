@@ -173,6 +173,7 @@ jobs:
           src/api/booksIdentityCodes.test.js
           src/api/restoreBooksCompanyContext.test.js
           src/components/AuthGate.platform.test.jsx
+          src/features/crm/CustomersList.empty.test.jsx
           src/features/purchase/BillBranch.test.jsx
           src/features/purchase/BillTds.test.jsx
           src/features/purchase/DebitNote.test.jsx

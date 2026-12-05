@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, Users } from 'lucide-react';
 
 import { ColumnHeader, useColumnFilters } from '../../components/ColumnFilters';
 import { useListSearch } from '../../components/ListToolbar';
@@ -250,7 +250,7 @@ export default function CustomersList({ db, setDb, currentCompany, onNewTransact
                   <EmptyState
                     icon={Users}
                     kind="new"
-      title={custStatus ? 'No customers match' : 'No customers yet'}
+                    title={custStatus ? 'No customers match' : 'No customers yet'}
                     description={
                       custStatus
                         ? 'Nothing in this company matches that filter.'
