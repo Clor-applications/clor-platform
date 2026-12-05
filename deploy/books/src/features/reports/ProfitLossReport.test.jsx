@@ -6,8 +6,8 @@ describe('ProfitLossReport comparisons', () => {
   it('keeps branch and actions on the title row and periods above the statement', () => {
     const { container } = render(<ProfitLossReport db={{}} currentCompany={{ id: 1, name: 'Neev' }} branches={[{ id: 'a', name: 'Head Office' }]} />);
     const headerRow = screen.getByRole('heading', { name: 'Profit & Loss Account' }).parentElement;
-    expect(headerRow).toContainElement(screen.getByRole('button', { name: 'Branch' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Branch' }));
+    expect(headerRow).toContainElement(screen.getByRole('button', { name: 'Location' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Location' }));
     expect(screen.getByRole('checkbox', { name: /Head Office/ })).toBeInTheDocument();
     expect(headerRow).not.toContainElement(screen.getByRole('button', { name: 'Current Period' }));
     expect(headerRow).not.toContainElement(screen.getByRole('button', { name: 'Compare with' }));
@@ -40,12 +40,12 @@ describe('ProfitLossReport comparisons', () => {
 
   it('allows selecting multiple fetched branches', () => {
     render(<ProfitLossReport db={{}} currentCompany={{ id: 1, name: 'Neev' }} branches={[{ id: 'a', branchName: 'Head Office', branchCode: 'HO' }, { id: 'b', branchName: 'City Branch', branchCode: 'CB' }]} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Branch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Location' }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Head Office/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /City Branch/ }));
     expect(screen.getByRole('checkbox', { name: /Head Office/ })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: /City Branch/ })).toBeChecked();
-    expect(screen.getByRole('button', { name: 'Branch' })).toHaveTextContent('2 branches');
+    expect(screen.getByRole('button', { name: 'Location' })).toHaveTextContent('2 branches');
   });
 
   it('compares the selected period with previous years', () => {

@@ -23,7 +23,7 @@ describe('Inventory Register report', () => {
     expect(header).toContainElement(screen.getByRole('button', { name: /Layout/i }));
     expect(header).not.toContainElement(screen.getByRole('button', { name: 'Sort and filter Voucher No.' }));
     expect(header.querySelector('select[aria-label="Warehouse"]')).toBeNull();
-    expect(screen.getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['Date', 'Voucher No.', 'Movement Type', 'Branch', 'Warehouse', 'Item Code', 'Item Name', 'Quantity', 'Amount']);
+    expect(screen.getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['Date', 'Voucher No.', 'Movement Type', 'Location', 'Warehouse', 'Item Code', 'Item Name', 'Quantity', 'Amount']);
     fireEvent.click(screen.getByRole('button', { name: 'Sort and filter Voucher No.' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('Text Filters');
     expect(screen.getByPlaceholderText('Search (All)')).toBeInTheDocument();
