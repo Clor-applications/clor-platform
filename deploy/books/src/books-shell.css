@@ -42,12 +42,23 @@
 .books-home-heading p { margin-top: .3rem; color: #525862; font-size: .8125rem; }
 .books-home-welcome { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1.75fr) minmax(14rem, 1fr); }
 .books-home-welcome > section, .books-home-panels > section, .books-home > section { border: 1px solid #dfe2e6; border-radius: 12px; background: #fff; box-shadow: none; }
-.books-home-welcome .ui-hero-ground { padding: 1.4rem; overflow: hidden; min-height: 10rem; display: grid; align-content: center; isolation: isolate; }
+.books-home-welcome .ui-hero-ground {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 36%);
+  align-items: center;
+  gap: 1rem;
+  min-height: 10rem;
+  padding: 1.25rem 1.25rem 1.25rem 1.4rem;
+  border-color: #c5ded6;
+  background: #eaf5f0;
+}
 .books-home-welcome .ui-hero-ground::before, .books-home-welcome .ui-hero-ground::after { content: none; }
-.books-home-welcome .ui-hero-ground > [aria-hidden] { width: 37%; inset-block: 0; }
-.books-home-welcome .ui-hero-ground > .relative { width: 65%; }
-.books-home-welcome .ui-hero-ground .ui-t-page { font-size: clamp(1.5rem, 2.2vw, 2rem) !important; line-height: 1.15 !important; }
-.books-welcome-summary { color: #525862; font-size: .875rem; }
+.books-home-welcome .ui-hero-ground > .relative { grid-area: 1 / 1; min-width: 0; overflow-wrap: anywhere; }
+.books-welcome-art { grid-area: 1 / 2; width: 100%; max-width: 17rem; justify-self: center; }
+.books-home-welcome > .ui-hero-ground:only-child { grid-column: 1 / -1; }
+.books-welcome-art img { display: block; width: 100%; height: auto; max-height: 9rem; }
+.books-home-welcome .ui-hero-ground .ui-t-page { color: #164c4d; font-size: clamp(1.5rem, 2.2vw, 2rem) !important; line-height: 1.15 !important; }
+.books-welcome-summary { color: #365654; font-size: .875rem; }
 .books-home-shortcuts { padding: 1.15rem 1.25rem; }
 .books-home-shortcuts > div { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .2rem .65rem; margin-top: .6rem; }
 .books-home-shortcuts button { display: flex; align-items: center; gap: .45rem; min-height: 2.4rem; text-align: left; font-size: .8125rem; border-bottom: 1px solid #e8eaed; }
@@ -70,9 +81,7 @@
 @container (max-width: 43rem) {
   .books-home-panels, .books-home-welcome { grid-template-columns: 1fr; }
   .books-home-metrics, .books-home-shortcuts > div { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .books-home-welcome .ui-hero-ground { min-height: 7rem; }
-  .books-home-welcome .ui-hero-ground > .relative { width: 100%; }
-  .books-home-welcome .ui-hero-ground > [aria-hidden] { display: none; }
+  .books-home-welcome .ui-hero-ground { min-height: 7rem; padding: 1rem; gap: .5rem; grid-template-columns: minmax(0, 1fr) 28%; }
 }
 @media (max-width: 767px) {
   .ui-app-shell > div > #main-content { width: 100%; }
