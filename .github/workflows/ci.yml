@@ -170,6 +170,7 @@ jobs:
       - name: Books transaction and platform session tests
         run: >-
           npm run test:web --
+          src/api/booksIdentityCodes.test.js
           src/api/restoreBooksCompanyContext.test.js
           src/components/AuthGate.platform.test.jsx
           src/features/purchase/BillBranch.test.jsx
