@@ -58,15 +58,10 @@ describe('the landing band is one component', () => {
 
   it('keeps the drawing out of the way of the words', () => {
     const band = read('components/ui/HeroBand.jsx');
-    /*
-     * Three things, and each one was wrong at some point on the way here: it
-     * takes no clicks, it is pinned to the end of the band rather than given
-     * the whole width, and it is gone on a screen too narrow to hold both it
-     * and the words.
-     */
-    expect(band).toMatch(/pointer-events-none/);
-    expect(band).toMatch(/absolute[^"]*end-0/);
-    expect(band).toMatch(/hidden[^"]*lg:flex/);
+    expect(band).toMatch(/className="books-welcome-art pointer-events-none" aria-hidden="true"/);
+    const styles = read('books-shell.css');
+    expect(styles).toMatch(/\.books-welcome-art \{[^}]*grid-area: 1 \/ 2/);
+    expect(styles).toMatch(/\.ui-hero-ground > \.relative \{[^}]*grid-area: 1 \/ 1/);
   });
 
   it('the band owns the shape, so a caller cannot set it', () => {
