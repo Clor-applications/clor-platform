@@ -1,4 +1,4 @@
-import teamIllustration from '../../assets/finance-colleagues.webp';
+import teamIllustration from '../../assets/finance-team.svg';
 
 export default function HeroArt({ className = '' }) {
   return (
@@ -7,8 +7,8 @@ export default function HeroArt({ className = '' }) {
       alt=""
       aria-hidden="true"
       draggable="false"
-      width="720"
-      height="480"
+      width="330"
+      height="210"
       className={`pointer-events-none select-none object-contain ${className}`}
     />
   );
