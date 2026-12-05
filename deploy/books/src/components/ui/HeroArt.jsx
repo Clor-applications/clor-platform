@@ -1,9 +1,9 @@
-import paymentIllustration from '../../assets/receipt-calculator.webp';
+import teamIllustration from '../../assets/finance-colleagues.webp';
 
 export default function HeroArt({ className = '' }) {
   return (
     <img
-      src={paymentIllustration}
+      src={teamIllustration}
       alt=""
       aria-hidden="true"
       draggable="false"
