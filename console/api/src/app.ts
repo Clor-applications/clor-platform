@@ -8,6 +8,7 @@ import { z } from 'zod';
 
 import type { Cloud } from './cloud.js';
 import { cloudflareOn, githubOn, passwordOn, type Config } from './config.js';
+import { exploreGuide, visibleRepoPath } from './explore.js';
 import { GitHubError, onlyReleaseRecord, type GitHub, type Run } from './github.js';
 import { verifyGrant, type Grant } from './grant.js';
 import { blocksConsoleMerge, marksFor, writtenBy } from './marks.js';
@@ -505,6 +506,28 @@ export function createApp({ config, store, github, cloud, now = Date.now }: Deps
   };
   const sha7 = (sha: string) => sha.slice(0, 7);
   const fullRunFor = (runs: Run[] | null, sha: string | undefined) => (runs || []).find((x) => FULL_EVENTS.has(x.event) && x.headSha === sha) || null;
+
+  // The frontend is publicly served, so the CLOR guide and repository index come from this guarded API.
+  guarded.get('/explore', (_req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json({ ...exploreGuide, preview: config.devFakes, repository: `https://github.com/${config.github.owner}/${config.github.repo}` });
+  });
+
+  guarded.get('/explore/repository', wrap(async (_req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const index = await checked('repositoryTree', async () => {
+      const source = await github.mainHead();
+      const tree = await github.repositoryTree(source.treeSha);
+      return {
+        sha: source.sha,
+        date: source.date,
+        paths: tree.paths.filter(visibleRepoPath).sort(),
+        truncated: tree.truncated,
+      };
+    }, 120_000);
+    if (!index.value) return res.status(503).json({ error: 'The repository index could not be loaded from GitHub. Try again shortly.' });
+    res.json({ ...index.value, checkedAt: index.checkedAt, stale: !index.ok, preview: config.devFakes });
+  }));
 
   // --- overview -----------------------------------------------------------
   guarded.get('/overview', wrap(async (_req, res) => {
