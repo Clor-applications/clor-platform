@@ -1046,7 +1046,10 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome h2 { margin: 0 0 10px; font: 600 clamp(1.3rem, 2vw, 1.8rem)/1.15 var(--font-sans); letter-spacing: -.035em; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome .people-brief-links { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px 14px; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome .people-arrow-link { white-space: normal; color: rgb(var(--info)); }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-welcome img { width: 100%; max-height: 152px; height: auto; object-fit: contain; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-brief-figure { min-width: 0; margin: 0; text-align: center; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-brief-art { display: block; width: 100%; max-height: 200px; height: auto; object-fit: contain; mix-blend-mode: multiply; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-brief-figure figcaption { margin-top: 2px; color: rgb(var(--fg-muted)); font-size: .6875rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-brief-figure figcaption a { text-decoration: underline; }
 @container people-home (min-width: 800px) {
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home-highlights { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home-highlights > :only-child { grid-column: 1 / -1; }
@@ -3018,6 +3021,10 @@
   border: 1px solid rgb(var(--edge));
   border-radius: 10px;
   background: linear-gradient(180deg, var(--welcome-wash, #e3f2fc), white 70%);
+}
+@media (max-width: 480px) {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home-highlights .people-welcome { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-brief-art { max-height: 158px; }
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-portal='ops'] .ops-home-board .wsh-welcome-copy,
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .wsh .wsh-welcome-copy { min-width: 0; overflow-wrap: anywhere; }

@@ -1,5 +1,5 @@
 import { BooksGlyph } from '@ui/components/ui/product-icons/ProductIcons';
-import welcomeArt from '../assets/team-structure.webp';
+import welcomeArt from '../assets/hr-management.webp';
 import '@ui/components/ui/DashboardBoard.css';
 import { errorWords } from '@ui/utils/errorWords';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -519,7 +519,10 @@ export default function PeopleOverview({ openScreen }) {
                 ))}
               </nav>
             </div>
-            <img className="people-brief-art" src={welcomeArt} width="680" height="501" alt="" />
+            <figure className="people-brief-figure">
+              <img className="people-brief-art" src={welcomeArt} width="488" height="548" alt="" />
+              <figcaption><a href="https://www.vecteezy.com/" target="_blank" rel="noreferrer">Vecteezy.com</a></figcaption>
+            </figure>
           </section>
         )}
         <DashboardFigures id="team-overview-heading" title="Team overview" figures={figures} icons={TEAM_FIGURE_ICONS} />
