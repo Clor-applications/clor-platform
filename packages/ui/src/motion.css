@@ -3161,3 +3161,8 @@
   }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='accounting'], [data-app='people'], [data-app='payroll'], [data-app='attendance']) .ui-topbar .ui-company-pick option { color: CanvasText; background: Canvas; }
 }
+
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):is([data-app='admin'], [data-app='people'], [data-app='attendance'], [data-app='payroll'], [data-portal='ops']):not([data-theme='dark']) :is(nav, .wsh-metric-icon, .wsh-shortcuts, .wsh-queue-icon) [data-icon-family='books'] {
+  mix-blend-mode: multiply;
+  flex-shrink: 0;
+}

@@ -113,7 +113,7 @@ const askLeave = () =>
  */
 
 /* ------------------------------------------------------------- navigation */
-/* The Ops icon provider supplies Fluent System Color for destinations. */
+/* The Ops icon provider supplies Books artwork for destinations. */
 const NI = {
   overview: House,
   insights: BarChart3,
@@ -169,7 +169,7 @@ const NI = {
  */
 export const RAIL = [
   ['overview', 'Overview', NI.overview],
-  ['customers', 'Customers and sales', NI.accounts, 'Customers'],
+  ['customers', 'Customers and sales', NI.users, 'Customers'],
   ['platform', 'Platform', NI.platform],
   ['trust', 'Trust', NI.trust],
   ['setup', 'Billing and setup', NI.setup, 'Billing'],

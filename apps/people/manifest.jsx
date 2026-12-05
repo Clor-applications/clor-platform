@@ -302,7 +302,7 @@ const M = {
   hiring: Briefcase,
   performance: Trophy,
   engage: Megaphone,
-  insights: BarChart3,
+  insights: TrendingUp,
   settings: Settings,
 };
 const I = {

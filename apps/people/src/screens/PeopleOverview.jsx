@@ -1,3 +1,4 @@
+import { BooksGlyph } from '@ui/components/ui/product-icons/ProductIcons';
 import welcomeArt from '../assets/team-structure.webp';
 import '@ui/components/ui/DashboardBoard.css';
 import { errorWords } from '@ui/utils/errorWords';
@@ -476,10 +477,10 @@ export default function PeopleOverview({ openScreen }) {
   const canOpenInbox = may('PEOPLE::Requests::VIEW');
   const inboxCount = canOpenInbox && waiting > 0 ? waiting : 0;
   const destinations = [
-    canOpenInbox && { key: 'approvals', label: 'Inbox', accessibleName: inboxCount ? `Inbox, ${plural(inboxCount, 'item')} ${inboxCount === 1 ? 'needs' : 'need'} your action` : undefined },
-    may('ATTENDANCE::Leave Requests::VIEW') && { key: 'leaveCalendar', label: 'Leave calendar' },
-    may('PEOPLE::Employees::VIEW') && { key: 'employees', label: 'Employee directory' },
-    may('ATTENDANCE::My Attendance::VIEW') && { key: 'myRequests', label: 'My requests' },
+    canOpenInbox && { key: 'approvals', icon: 'Tray', label: 'Inbox', accessibleName: inboxCount ? `Inbox, ${plural(inboxCount, 'item')} ${inboxCount === 1 ? 'needs' : 'need'} your action` : undefined },
+    may('ATTENDANCE::Leave Requests::VIEW') && { key: 'leaveCalendar', icon: 'budgets', label: 'Leave calendar' },
+    may('PEOPLE::Employees::VIEW') && { key: 'employees', icon: 'customers', label: 'Employee directory' },
+    may('ATTENDANCE::My Attendance::VIEW') && { key: 'myRequests', icon: 'approvals', label: 'My requests' },
   ].filter(Boolean);
 
   return (
@@ -507,13 +508,13 @@ export default function PeopleOverview({ openScreen }) {
             <div>
               <h2 id="people-welcome-heading">Welcome back</h2>
               <nav className="people-brief-links" aria-label="People destinations">
-                {destinations.map(({ key, label, accessibleName }) => (
+                {destinations.map(({ key, label, icon, accessibleName }) => (
                   <a key={key} className="people-arrow-link" href={`?app=people&open=${key}`} aria-label={accessibleName} onClick={(event) => {
                     if (!openScreen || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
                     event.preventDefault();
                     go(key)();
                   }}>
-                    {label}<ArrowUpRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" />
+                    <BooksGlyph name={icon} size={18} />{label}<ArrowUpRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" />
                   </a>
                 ))}
               </nav>

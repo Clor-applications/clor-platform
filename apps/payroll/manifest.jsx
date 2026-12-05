@@ -1,6 +1,6 @@
 import {
   ArrowUpRight, Banknote, BarChart3, BookOpen, CalendarDays, FileSignature, HandCoins, Handshake, HardHat, KeyRound, Landmark,
-  Gift, Layers, LayoutGrid, ListChecks, Mail, PlusCircle, Receipt, ScrollText, SlidersHorizontal, TrendingUp, Users,
+  Gift, Layers, LayoutGrid, ListChecks, Mail, PlusCircle, Receipt, ScrollText, Settings, SlidersHorizontal, TrendingUp, Users,
   UsersRound, Wallet,
 } from '@ui/components/ui/navEmoji';
 import { Wallet as AppWallet } from 'lucide-react';
@@ -84,7 +84,7 @@ export const payrollApp = {
       { label: 'Leaving', items: ['settlements'] },
     ] },
     { key: 'reports', label: 'Reports', items: ['reports'] },
-    { key: 'settings', label: 'Settings', groups: [
+    { key: 'settings', label: 'Settings', icon: Settings, groups: [
       { label: 'Setup', items: ['setup', 'periods', 'payGroups'] },
       { label: 'Salary design', items: ['components', 'structures'] },
       { label: 'Statutory', items: ['compliance', 'ledgers'] },

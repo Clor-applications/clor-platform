@@ -3,11 +3,11 @@ import { ArrowRight } from '@ui/components/ui/lineIcons';
 import { rupees, securityOf } from './overviewFigures';
 import { seatHolders } from './usageModel';
 import CoverageRing from './CoverageRing';
-import { ICON } from './wsKit';
+import { BooksGlyph } from '@ui/components/ui/product-icons/ProductIcons';
 
-function Metric({ title, icon: Icon, tone, value, total, detail, children, action, open }) {
+function Metric({ title, icon, tone, value, total, detail, children, action, open }) {
   return <section className="wsh-metric" aria-label={title} data-tone={tone}>
-    <h2><span className="wsh-metric-icon"><Icon size={18} aria-hidden="true" /></span>{title}</h2>
+    <h2><span className="wsh-metric-icon"><BooksGlyph name={icon} size={20} /></span>{title}</h2>
     <div className="wsh-metric-body"><strong>{value}{total != null && <small> of {total}</small>}</strong>{children}</div>
     <p>{detail}</p>
     {open && <button type="button" className="ws-link" onClick={open}>{action}<ArrowRight size={15} aria-hidden="true" /></button>}
@@ -38,19 +38,19 @@ export default function HomeKpis({ directory, bills, pending, seesPlan, go }) {
   const peak = Math.max(1, ...(days || []).map(day => day.count));
   return <div className="wsh-metrics">
     {coverage && <>
-      <Metric title="Seats in use" icon={ICON.people} tone="orange" value={holders} detail="People with access to at least one app" action="Plan & seats" open={go('billing')}>
+      <Metric title="Seats in use" icon="customers" tone="orange" value={holders} detail="People with access to at least one app" action="Plan & seats" open={go('billing')}>
         <span className="wsh-seat-meter" aria-hidden="true"><i style={{ width: `${coverage.active ? holders * 100 / coverage.active : 0}%` }} /></span>
       </Metric>
-      <Metric title="Signed in this week" icon={ICON.history} tone="blue" value={days.reduce((sum, d) => sum + d.count, 0)} total={coverage.active} detail="Active members in the last 7 days" action="Usage" open={go('usage')}>
+      <Metric title="Signed in this week" icon="activity" tone="blue" value={days.reduce((sum, d) => sum + d.count, 0)} total={coverage.active} detail="Active members in the last 7 days" action="Usage" open={go('usage')}>
         <span className="wsh-week-bars" role="img" aria-label={'Members by latest sign-in: ' + days.map(d => d.label + ', ' + d.count).join('; ')}>
           {days.map(d => <i key={d.label} data-empty={!d.count || undefined} style={{ height: d.count ? `${100 * d.count / peak}%` : '2px' }} />)}
         </span>
       </Metric>
-      <Metric title="Two-step sign-in" icon={ICON.secure} tone="green" value={coverage.withTotp} total={coverage.active} detail={coverage.active === 0 ? 'No active members yet' : coverage.privilegedNo2fa ? `${coverage.privilegedNo2fa} privileged ${coverage.privilegedNo2fa === 1 ? 'member needs' : 'members need'} an authenticator` : 'All administrators have an authenticator'} action="Sign-in rules" open={go('security')}>
+      <Metric title="Two-step sign-in" icon="audit" tone="green" value={coverage.withTotp} total={coverage.active} detail={coverage.active === 0 ? 'No active members yet' : coverage.privilegedNo2fa ? `${coverage.privilegedNo2fa} privileged ${coverage.privilegedNo2fa === 1 ? 'member needs' : 'members need'} an authenticator` : 'All administrators have an authenticator'} action="Sign-in rules" open={go('security')}>
         {coverage.active > 0 && <CoverageRing percent={coverage.pct} />}
       </Metric>
     </>}
-    {seesPlan && bills && <Metric title="Invoice balance" icon={ICON.plan} tone="plum" value={rupees(bills.due)} detail={bills.unpaid ? `${bills.unpaid} unpaid · ${bills.overdue} overdue` : 'No outstanding CLOR invoices'} action="Invoices" open={go('invoices') || go('billing')} />}
-    {!seesPlan && pending != null && <Metric title="Pending invitations" icon={ICON.invite} tone="plum" value={pending} detail="Invitations waiting for a reply" action="Invitations" open={go('invitations')} />}
+    {seesPlan && bills && <Metric title="Invoice balance" icon="invoice" tone="plum" value={rupees(bills.due)} detail={bills.unpaid ? `${bills.unpaid} unpaid · ${bills.overdue} overdue` : 'No outstanding CLOR invoices'} action="Invoices" open={go('invoices') || go('billing')} />}
+    {!seesPlan && pending != null && <Metric title="Pending invitations" icon="contacts" tone="plum" value={pending} detail="Invitations waiting for a reply" action="Invitations" open={go('invitations')} />}
   </div>;
 }
