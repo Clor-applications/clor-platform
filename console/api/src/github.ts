@@ -74,13 +74,19 @@ export interface Waiting {
  * with their own token, so GitHub's record names a human and GitHub's own
  * rules for that human still apply.
  */
+export interface RepositoryTree {
+  paths: string[];
+  truncated: boolean;
+}
+
 export interface GitHub {
   authorizeUrl(state: string): string;
   exchangeCode(code: string): Promise<{ token: string; expiresAt: number }>;
   whoAmI(userToken: string): Promise<{ id: string; login: string }>;
   userByLogin(login: string): Promise<{ id: string; login: string } | null>;
 
-  mainHead(): Promise<{ sha: string; message: string; date: string }>;
+  mainHead(): Promise<{ sha: string; treeSha: string; message: string; date: string }>;
+  repositoryTree(treeSha: string): Promise<RepositoryTree>;
   openPulls(): Promise<Pull[]>;
   runs(workflow: string, opts?: { branch?: string; perPage?: number }): Promise<Run[]>;
   runSteps(runId: number): Promise<RunStep[]>;
@@ -218,7 +224,18 @@ export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHu
 
     async mainHead() {
       const j = (await read(`${repo}/commits/main`)) as any;
-      return { sha: j.sha, message: String(j.commit.message).split('\n')[0], date: j.commit.committer.date };
+      return { sha: j.sha, treeSha: j.commit.tree.sha, message: String(j.commit.message).split('\n')[0], date: j.commit.committer.date };
+    },
+
+    async repositoryTree(treeSha) {
+      const j = (await read(`${repo}/git/trees/${encodeURIComponent(treeSha)}?recursive=1`)) as {
+        tree: Array<{ path: string; type: string; mode: string }>;
+        truncated: boolean;
+      };
+      return {
+        paths: j.tree.filter((entry) => entry.type === 'blob' && entry.mode !== '120000').map((entry) => entry.path),
+        truncated: j.truncated,
+      };
     },
 
     async openPulls() {
@@ -316,7 +333,7 @@ export function offGitHub(): GitHub {
   };
   return {
     authorizeUrl: () => '',
-    exchangeCode: off, whoAmI: off, userByLogin: off, mainHead: off, openPulls: off, runs: off, runSteps: off, pendingDeployments: off,
+    exchangeCode: off, whoAmI: off, userByLogin: off, mainHead: off, repositoryTree: off, openPulls: off, runs: off, runSteps: off, pendingDeployments: off,
     releaseTags: off, waitingSince: off, dispatch: off, approveRun: off, addLabel: off, merge: off, close: off,
   };
 }

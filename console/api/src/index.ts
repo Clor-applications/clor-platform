@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { generateKeyPairSync } from 'node:crypto';
 
 import pg from 'pg';
@@ -29,7 +31,13 @@ if (config.devFakes) {
   await store.createMember({ name: 'owner', role: 'OWNER', githubUserId: '1001', githubLogin: 'owner', clorUserId: null, clorEmail: 'owner@clor.in', addedBy: null, email: 'owner@clor.in' });
   await store.createMember({ name: 'dev-engineer', role: 'ENGINEER', githubUserId: '1002', githubLogin: 'dev-engineer', clorUserId: null, clorEmail: null, addedBy: null });
   await store.createMember({ name: 'dev-viewer', role: 'VIEWER', githubUserId: '1003', githubLogin: 'dev-viewer', clorUserId: null, clorEmail: null, addedBy: null });
-  createApp({ config, store, github: fakeGitHub(), cloud: fakeCloud() }).listen(config.port, '127.0.0.1', () => console.log(`Console API, local preview with canned answers, on http://127.0.0.1:${config.port}. Password sign-in: owner@clor.in, setup code ${config.ownerSetupCode}`));
+  const git = promisify(execFile);
+  const { stdout: head } = await git('git', ['rev-parse', 'HEAD'], { cwd: new URL('../../../', import.meta.url) });
+  const github = fakeGitHub(async () => {
+    const { stdout } = await git('git', ['ls-files', '-z'], { cwd: new URL('../../../', import.meta.url), maxBuffer: 4 * 1024 * 1024 });
+    return { paths: stdout.split('\0').filter(Boolean), truncated: false };
+  }, head.trim());
+  createApp({ config, store, github, cloud: fakeCloud() }).listen(config.port, '127.0.0.1', () => console.log(`Console API, local preview with canned answers, on http://127.0.0.1:${config.port}. Password sign-in: owner@clor.in, setup code ${config.ownerSetupCode}`));
 } else {
   const missing = missingSettings(config);
   if (missing.length) {
