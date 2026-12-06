@@ -1,12 +1,11 @@
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, CodeXml, Database, File, Folder, Layers3, Search, Server } from 'lucide-react';
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 
 import { api } from './api';
 import { Loading, Notice, Pill, When, useLoad } from './kit';
 import { describePath, readRelativePath, repositoryHref, sourceNotes, sourceOutline } from './repositoryPaths';
 
+const DocumentMarkdown = lazy(() => import('./DocumentMarkdown'));
 const PAGE_SIZE = 60;
 const CODE_PAGE_SIZE = 160;
 const START_HERE = [
@@ -94,22 +93,24 @@ function Doc({ file, paths, revision, go }) {
   }
   return (
     <div className="con-repo-doc">
-      <Markdown skipHtml remarkPlugins={[remarkGfm]} components={{
-        table: ({ children }) => <div className="con-repo-table" role="region" aria-label="Document table" tabIndex={0}><table>{children}</table></div>,
-        a: ({ href, children }) => {
-          if (href?.startsWith('#')) return <a href={href} className="con-link">{children}</a>;
-          const path = target(href);
-          if (path && local(path)) return <RepositoryLink path={path} revision={revision} go={go} className="con-link">{children}</RepositoryLink>;
-          if (href && !/github\.com\/Clor-applications\/clor-platform/i.test(href) && /^https?:\/\//i.test(href)) {
-            return <a href={href} className="con-link" target="_blank" rel="noreferrer">{children}</a>;
-          }
-          return <span>{children}</span>;
-        },
-        img: ({ src, alt }) => {
-          const path = target(src);
-          return path && paths.has(path) ? <RepositoryLink path={path} revision={revision} go={go} className="con-link">{alt || 'Open image'}</RepositoryLink> : <span>{alt}</span>;
-        },
-      }}>{file.content}</Markdown>
+      <Suspense fallback={<Loading />}>
+        <DocumentMarkdown components={{
+          table: ({ children }) => <div className="con-repo-table" role="region" aria-label="Document table" tabIndex={0}><table>{children}</table></div>,
+          a: ({ href, children }) => {
+            if (href?.startsWith('#')) return <a href={href} className="con-link">{children}</a>;
+            const path = target(href);
+            if (path && local(path)) return <RepositoryLink path={path} revision={revision} go={go} className="con-link">{children}</RepositoryLink>;
+            if (href && !/github\.com\/Clor-applications\/clor-platform/i.test(href) && /^https?:\/\//i.test(href)) {
+              return <a href={href} className="con-link" target="_blank" rel="noreferrer">{children}</a>;
+            }
+            return <span>{children}</span>;
+          },
+          img: ({ src, alt }) => {
+            const path = target(src);
+            return path && paths.has(path) ? <RepositoryLink path={path} revision={revision} go={go} className="con-link">{alt || 'Open image'}</RepositoryLink> : <span>{alt}</span>;
+          },
+        }}>{file.content}</DocumentMarkdown>
+      </Suspense>
     </div>
   );
 }
