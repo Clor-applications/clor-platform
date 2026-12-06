@@ -1,5 +1,5 @@
 import type { Cloud, ServiceState } from './cloud.js';
-import type { GitHub, Pull, Run } from './github.js';
+import type { GitHub, Pull, RepositoryTree, Run } from './github.js';
 
 /**
  * Canned answers standing in for GitHub and the cloud: for the tests, and for
@@ -52,16 +52,21 @@ export interface FakeGitHub extends GitHub {
   state: { head: string; pulls: Pull[]; ci: Run[]; release: Run[]; down: boolean; failWrites: boolean; users: Record<string, string>; pending: Record<number, Array<{ environmentId: number; environment: string; canApprove: boolean }>> };
 }
 
-export function fakeGitHub(): FakeGitHub {
+const sampleTree = async (): Promise<RepositoryTree> => ({
+  paths: ['apps/people/src/screens.js', 'server/src/routes/leave.ts', 'server/prisma/people/schema.prisma', 'docs/console/SETUP.md', 'console/web/src/App.jsx'],
+  truncated: false,
+});
+
+export function fakeGitHub(repositoryTree = sampleTree, head = HEAD): FakeGitHub {
   const state: FakeGitHub['state'] = {
-    head: HEAD,
+    head,
     pulls: [
       samplePull(),
       samplePull({ number: 302, title: 'Release script: retry the ready check', branch: 'claude/release-retry', files: ['scripts/release.sh'], changedFiles: 1, additions: 8, deletions: 2, headSha: 'bbbbbbb2bbbbbbb2bbbbbbb2bbbbbbb2bbbbbbb2' }),
       samplePull({ number: 303, title: 'Bump vite from 8.2.1 to 8.3.8', branch: 'dependabot/npm_and_yarn/vite-8.3.8', author: 'dependabot', authorIsBot: true, files: ['package.json', 'package-lock.json'], checks: 'RED', headSha: 'ccccccc3ccccccc3ccccccc3ccccccc3ccccccc3', createdAt: hoursAgo(90), pushedAt: hoursAgo(90) }),
       samplePull({ number: 304, title: 'Attendance: shift swap approvals', branch: 'claude/shift-swaps', files: ['apps/attendance/src/Swaps.jsx', 'server/prisma/people/migrations/20261114_swaps/migration.sql'], changedFiles: 9, additions: 410, deletions: 22, checks: 'RUNNING', headSha: 'ddddddd4ddddddd4ddddddd4ddddddd4ddddddd4', createdAt: hoursAgo(6), pushedAt: hoursAgo(0.2) }),
     ],
-    ci: [sampleRun(), sampleRun({ id: 9000, event: 'schedule', headSha: 'e'.repeat(40), createdAt: hoursAgo(9), updatedAt: hoursAgo(8) })],
+    ci: [sampleRun({ headSha: head }), sampleRun({ id: 9000, event: 'schedule', headSha: 'e'.repeat(40), createdAt: hoursAgo(9), updatedAt: hoursAgo(8) })],
     release: [sampleRun({ id: 8000, workflow: 'release.yml', title: 'Release go rel-8a8ed97', headSha: '8a8ed97a00000000000000000000000000000000', createdAt: hoursAgo(26), updatedAt: hoursAgo(25.7) })],
     down: false,
     failWrites: false,
@@ -96,7 +101,11 @@ export function fakeGitHub(): FakeGitHub {
     },
     async mainHead() {
       up();
-      return { sha: state.head, message: 'Merge pull request #269 from Clor-applications/claude/web-guidelines-fixes', date: hoursAgo(4) };
+      return { sha: state.head, treeSha: state.head, message: 'Merge pull request #269 from Clor-applications/claude/web-guidelines-fixes', date: hoursAgo(4) };
+    },
+    async repositoryTree() {
+      up();
+      return repositoryTree();
     },
     async openPulls() {
       up();

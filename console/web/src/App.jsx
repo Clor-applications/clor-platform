@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, GitPullRequest, KeyRound, ListChecks, LogOut, Rocket, Users } from 'lucide-react';
+import { Activity, Compass, GitPullRequest, KeyRound, ListChecks, LogOut, Rocket, Stethoscope, Users } from 'lucide-react';
 
 import ClorMark from '@ui/components/brand/ClorMark';
 
@@ -7,7 +7,9 @@ import { api } from './api';
 import { GuardProvider, Loading, Notice } from './kit';
 import Audit from './Audit';
 import Enrol from './Enrol';
+import Explore from './Explore';
 import Members from './Members';
+import Monitoring from './Monitoring';
 import Overview from './Overview';
 import Pulls from './Pulls';
 import Releases from './Releases';
@@ -17,6 +19,8 @@ import YourSignIn from './YourSignIn';
 
 const SCREENS = [
   { path: '/', label: 'Overview', icon: Activity, screen: Overview },
+  { path: '/explore', label: 'Explore', icon: Compass, screen: Explore },
+  { path: '/monitoring', label: 'Monitoring & fixes', icon: Stethoscope, screen: Monitoring },
   { path: '/releases', label: 'Releases', icon: Rocket, screen: Releases },
   { path: '/pulls', label: 'Pull requests', icon: GitPullRequest, screen: Pulls },
   { path: '/log', label: 'Log', icon: ListChecks, screen: Audit },
@@ -25,9 +29,9 @@ const SCREENS = [
 ];
 const ROLE = { OWNER: 'Owner', ENGINEER: 'Engineer', VIEWER: 'Viewer' };
 function usePath() {
-  const [path, setPath] = useState(window.location.pathname);
+  const [path, setPath] = useState(window.location.pathname + window.location.search);
   useEffect(() => {
-    const on = () => setPath(window.location.pathname);
+    const on = () => setPath(window.location.pathname + window.location.search);
     window.addEventListener('popstate', on);
     return () => window.removeEventListener('popstate', on);
   }, []);
@@ -63,7 +67,7 @@ export default function App() {
   if (me.needsCode) return <SignInCode me={me} onDone={load} />;
 
   const screens = SCREENS.filter((s) => !s.owner || me.role === 'OWNER');
-  const current = screens.find((s) => s.path === path) || screens[0];
+  const current = screens.find((s) => s.path === path.split('?')[0]) || screens[0];
   const Screen = current.screen;
   const signOut = () => api.signOut().finally(() => window.location.assign('/'));
 
