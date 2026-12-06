@@ -87,3 +87,6 @@ dist-e2e/
 e2e/.state/
 e2e/test-results/
 e2e/report/
+
+# Local browser-test screenshots
+.playwright-mcp/

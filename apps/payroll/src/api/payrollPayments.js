@@ -28,11 +28,6 @@ export async function releaseSlipPay(runId, slipId) {
   return slip;
 }
 
-export async function listHeldPay() {
-  const { held } = await apiFetch(`${base()}/held-pay`, opts);
-  return Array.isArray(held) ? held : [];
-}
-
 export async function listPayrollPayments({ runId = '', status = '' } = {}) {
   const query = new URLSearchParams();
   if (runId) query.set('runId', runId);

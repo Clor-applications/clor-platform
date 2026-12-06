@@ -472,20 +472,6 @@ export function Avatar({ name, size, ink = false, hue = null }) {
   );
 }
 
-/** A KPI tile: identity colour (categorical, 1–8) on the top accent and the chip; the number stays ink. */
-export function KpiTile({ cat = 1, label, value, note, icon: Icon }) {
-  return (
-    <div className="ws-kpi" style={{ '--kpi': `var(--cat-${cat})` }}>
-      <div className="ws-kpi-head">
-        <span className="ws-kpi-chip" aria-hidden="true">{Icon ? <Icon size={18} /> : <i />}</span>
-        <span className="ws-kpi-label">{label}</span>
-      </div>
-      <span className="ws-kpi-value">{value}</span>
-      {note ? <span className="ws-kpi-note">{note}</span> : null}
-    </div>
-  );
-}
-
 /** Where a seat count stands: near at 90%, over past the limit. */
 export const seatState = (used, limit) => (limit == null ? 'ok' : Number(used) > Number(limit) ? 'over' : Number(used) / Math.max(1, Number(limit)) >= 0.9 ? 'near' : 'ok');
 
