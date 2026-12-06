@@ -1,9 +1,9 @@
 import { BookOpen, Building2, CalendarClock, ClipboardCheck, FileText, Headset, ReceiptText, Rocket, ShieldCheck, UserPlus, Users, Wallet } from 'lucide-react';
 
-import peopleCover from '../../../website/public/people/people-hr-700.webp?url';
-import attendanceCover from '../../../website/public/people/attendance-reader-700.webp?url';
-import payrollCover from '../../../website/public/people/payroll-payslip-560.webp?url';
-import booksCover from '../../../website/public/people/books-invoice-560.webp?url';
+import peopleCover from './assets/people-hr-700.webp?url';
+import attendanceCover from './assets/attendance-reader-700.webp?url';
+import payrollCover from './assets/payroll-payslip-560.webp?url';
+import booksCover from './assets/books-invoice-560.webp?url';
 import peopleExample from '../../../docs/people/design-v1/evidence/access/hr-my-leave-after-390.png?url';
 import attendanceExample from '../../../docs/people/design-v1/evidence/access/manager-my-attendance-1440.png?url';
 import payrollExample from '../../../docs/people/design-v1/evidence/expenses-advances/B16-desktop-payroll-adjustments.png?url';
