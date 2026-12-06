@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-a7308b7 - 2026-12-06
+
+API revision `aws:a7308b7`. Previous release `rel-ae5cf78` (roll back there).
+
+- #600 Remove unused packages, dead files and committed screenshots
+- #599 Fix the empty Customers page in Books
+- #598 Merge Books-only list and report design release
+- #596 Align Books Home, navbar menus and browser branding
+- #595 Use the Books analytics artwork and fix the app switcher
+- #593 Enlarge the People Home HR illustration
+- #592 Use the Admin Centre vector style on Books Home
+- #591 Refresh the Books Home welcome card
+- #590 Restore the original accountant illustration on Books sign-in
+- #589 Use the Books icon family across platform navigation
+- #588 Display assigned organisation and user codes in Books
+- #587 Release record for rel-ae5cf78
+
 ## rel-ae5cf78 - 2026-12-05
 
 API revision `aws:ae5cf78`. Previous release `rel-96a745d` (roll back there).
