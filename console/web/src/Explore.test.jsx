@@ -93,6 +93,7 @@ describe('Explore pages and files', () => {
   });
 
   it('renders a guide and rewrites its relative links to Console pages', async () => {
+    await import('./DocumentMarkdown');
     vi.spyOn(api, 'exploreFile').mockResolvedValue({
       path: 'docs/platform.md', kind: 'document', content: '# Using CLOR\n\n[People tables](../server/prisma/people/schema.prisma)\n\n| Table | Use |\n| --- | --- |\n| LeaveRequest | Leave records |',
     });
