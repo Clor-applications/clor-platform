@@ -1,6 +1,6 @@
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
-import { addDays, addMonths, todayIst } from '../../utils/istDate.js';
+import { addDays, addMonths, todayIst, istDate as istDay, countWords as plural } from '../../utils/istDate.js';
 import { scopeWhere, type TeamScope } from './scope.js';
 import { docWhere, type DocAccess } from './documentAccess.js';
 import { payrollPrisma } from '../../utils/payrollPrisma.js';
@@ -482,9 +482,7 @@ const idsOf = (d: Loaded) => d.people.map((p) => p.id);
 /** Days on which someone was due to work: a weekly off or a holiday is not one. */
 const WORK_DAYS = ['PRESENT', 'HALF_DAY', 'ABSENT', 'ON_LEAVE'];
 const hours = (minutes: number) => round1(minutes / 60);
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** The day a moment falls on in India. */
-const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 const weekdayOf = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
 /** The Monday of the week a day is in. */
 const weekOf = (day: string) => addDays(day, -((weekdayOf(day) + 6) % 7));

@@ -5,6 +5,7 @@ import { registerJob } from '../services/jobRegistry.js';
 import { sendInvoiceEmail } from './invoiceEmail.js';
 import { invoicing, type Reminders } from './invoicing.js';
 import { PaymentsError } from './providers.js';
+import { istDate as istDay } from '../utils/istDate.js';
 
 /**
  * Automatic reminders to pay an issued invoice (owner, 17 Nov 2026), on the
@@ -43,8 +44,6 @@ export const SEND_UNTIL_HOUR = 19;
 const MOST_AT_ONCE = 2000;
 
 export type Step = `before:${number}` | 'due' | `after:${number}`;
-
-const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 const daysBetween = (fromKey: string, toKey: string) => Math.round((Date.parse(toKey) - Date.parse(fromKey)) / DAY);
 
 /** True between 09:00 and 19:00 in India. */

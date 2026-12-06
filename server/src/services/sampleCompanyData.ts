@@ -1,5 +1,6 @@
 import type { SampleApi } from './sampleCompany.js';
 import { isValidGstinChecksum } from '../utils/gstin.js';
+import { todayIst, addDays } from '../utils/istDate.js';
 
 /**
  * What the Explore sample company holds (services/sampleCompany.ts writes it
@@ -26,13 +27,6 @@ type Res = { status: number; body: any };
 
 /* ------------------------------------------------------------------ dates */
 
-/** Today in India, as YYYY-MM-DD. */
-const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
-const addDays = (iso: string, n: number) => {
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-};
 const isSunday = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay() === 0;
 /** n days from today, moved back off a Sunday. */
 const workday = (n: number) => {

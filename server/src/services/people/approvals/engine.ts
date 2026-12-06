@@ -17,7 +17,7 @@ import {
   MONEY_TYPES, NEVER_SELF_TYPES, SPEC_VERSION, TWO_PERSON_TYPES, allHold, dueAtFrom, normaliseAutoApprove, normaliseConditions, normaliseStep, normaliseSteps,
   type Approver, type ApproverSpec, type AutoApprove, type Condition, type ConditionV2, type Facts, type RuleSpecV2, type StepSpec, type StepV2,
 } from './spec.js';
-import { dateWords } from '../../../utils/istDate.js';
+import { dateWords, istDate as istDay, todayIst } from '../../../utils/istDate.js';
 import { statusWords } from '../../../utils/statusWords.js';
 
 /**
@@ -145,7 +145,6 @@ export class ApprovalError extends Error {
 type RequestRow = Prisma.ApprovalRequestGetPayload<{ include: { steps: true } }>;
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
-const todayIst = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
 /** Working days: Monday to Saturday, as most Indian companies count them. */
 export function addWorkingDays(from: Date, days: number) {
@@ -159,7 +158,6 @@ export function addWorkingDays(from: Date, days: number) {
   }
   return new Date(d.getTime() - IST);
 }
-const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
 // ---------------------------------------------------------------------------
 // Rules

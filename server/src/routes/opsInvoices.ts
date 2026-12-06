@@ -24,6 +24,7 @@ import { accountNames } from './opsDeals.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { audit } from './ops.js';
 import { certificateReceived, certificatesDue, listVendorDocuments, proformaToInvoice, recentProformas, removeVendorDocument, saveVendorDocument, vendorDocumentFile } from '../billing/round67.js';
+import { istDate as istDay } from '../utils/istDate.js';
 
 /**
  * CLOR's invoices to its customers, in the operator console (Money,
@@ -442,7 +443,6 @@ opsInvoicesRouter.get('/ops/invoicing/renewals', (_req, res) =>
       platformPrisma.billingInvoice.findMany({ where: { accountId: { in: ids }, source: 'RENEWAL', renewalFor: { not: null } }, select: { accountId: true, renewalFor: true, id: true, number: true, status: true } }),
     ]);
     const name = new Map(accounts.map((a) => [a.id, a]));
-    const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
     res.json({
       renewals: s.renewals,
       upcoming: subs.map((x) => {
