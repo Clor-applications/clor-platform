@@ -5,6 +5,7 @@ import { platformPrisma } from '../../utils/platformPrisma.js';
 import { isFeatureEnabled } from '../features.js';
 import { isAppEntitled } from '../subscriptions.js';
 import { fileImportStatus } from '../attendance/drivers.js';
+import { countWords as plural } from '../../utils/istDate.js';
 
 /**
  * Workspace Integrations (Workspace plan 11 Nov 2026, P2): everything that
@@ -42,7 +43,6 @@ const latest = (ds: (Date | null | undefined)[]) => {
   const t = ds.filter(Boolean).map((d) => (d as Date).getTime());
   return t.length ? new Date(Math.max(...t)) : null;
 };
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const worst = (parts: { status: IntegrationStatus }[]): IntegrationStatus => (parts.some((p) => p.status === 'attention') ? 'attention' : parts.some((p) => p.status === 'ok') ? 'ok' : parts.some((p) => p.status === 'import') ? 'import' : 'off');
 
 export async function workspaceIntegrations(req: Request, now = new Date()): Promise<{ integrations: Integration[] }> {

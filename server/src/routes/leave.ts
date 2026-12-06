@@ -47,7 +47,7 @@ import { platformPrisma } from '../utils/platformPrisma.js';
 import { inScope, teamScope, type TeamScope } from '../services/people/scope.js';
 import { decideLeaveOnEngine, decidesNow, engineStepView, goesOnEngine, refreshForPerson, refreshLeaveSteps, engineLeaveNaming, engineQueue, engineRequestOf, engineStepOf, openLeaveOnEngine, restartLeaveOnEngine, syncLeaveDecision } from '../services/attendance/leaveEngine.js';
 import { statusWords } from '../utils/statusWords.js';
-import { countWords } from '../utils/istDate.js';
+import { countWords, addDays } from '../utils/istDate.js';
 
 /**
  * Leave, basic (after Horilla HRMS's leave app; reference only).
@@ -108,11 +108,6 @@ const MAX_SPAN_DAYS = 60;
 export const MAX_REQUEST_DAYS = 182;
 export const spanLimitOf = (type: { maxDaysPerRequest?: number | null }) => Math.min(MAX_REQUEST_DAYS, Math.max(MAX_SPAN_DAYS, Math.ceil(Number(type.maxDaysPerRequest) || 0)));
 
-const addDays = (date: string, n: number) => {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-};
 /** ?year= when it is a year, else the period today is in. */
 const yearParam = async (orgId: string, v: unknown) => {
   const y = Number(v);

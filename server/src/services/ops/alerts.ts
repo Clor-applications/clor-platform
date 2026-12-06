@@ -8,6 +8,7 @@ import { READER_OFFLINE_MS, workerLines } from './systemHealth.js';
 import { ticketCode } from '../support/tickets.js';
 import { customerTitle } from '../../routes/ops.js';
 import { apiErrorsSince } from './apiErrors.js';
+import { countWords as plural } from '../../utils/istDate.js';
 
 /**
  * Alerts for CLOR staff (Ops plan P1). Every ten minutes the job looks at what
@@ -52,7 +53,6 @@ export type Finding = {
   link?: { page: string; id?: string; tab?: string; params?: Record<string, string> } | null;
 };
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const jobName = (w: string) => w.replace(/[._-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
 
 async function customerNames(ids: string[]) {

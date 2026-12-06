@@ -11,6 +11,7 @@ import { autoSend } from './booksConnector.js';
 import { createDraft, dealLine, issueInvoice } from './invoices.js';
 import { recipientFor, recordedSend } from './invoiceEmail.js';
 import { invoicing } from './invoicing.js';
+import { istDate as istDay } from '../utils/istDate.js';
 
 /**
  * Renewal invoices. A few days before a paid period ends (Money, Invoice
@@ -31,7 +32,6 @@ const EVERY_MS = 6 * 3600_000;
 const PAST_DAYS = 30;
 
 /** A date as the day it is in India, YYYY-MM-DD. */
-const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 const utcDay = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 const words = (iso: string) => new Date(`${iso}T00:00:00.000Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const isUnique = (e: unknown) => (e as { code?: string })?.code === 'P2002';

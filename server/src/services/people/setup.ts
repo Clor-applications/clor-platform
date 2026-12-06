@@ -4,6 +4,7 @@ import { platformPrisma } from '../../utils/platformPrisma.js';
 import { getFeatures } from '../features.js';
 import { usersWithPermission } from '../notifications.js';
 import { track } from '../productEvents.js';
+import { countWords as plural } from '../../utils/istDate.js';
 
 /**
  * People Home's setup list (PRODUCT-VIEW §2, R1): what a new company does
@@ -49,7 +50,6 @@ export type SetupStep = {
 
 type SetupState = { skipped?: string[]; hidden?: string | null; recorded?: string[]; simpleAdvice?: string | null; era?: 1 | 2 | null };
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const istYear = (now: Date) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 4);
 
 /** Everything kept for the company's setup lists, as stored: People's own keys, and Attendance's under `attendance` (services/attendance/setup.ts). */
