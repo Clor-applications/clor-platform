@@ -11,6 +11,7 @@ import { staleFields } from '../selfService.js';
 import { registerMoneyEffects } from '../money/effects.js';
 import { changeFieldsFor, photoFrom } from './changeFields.js';
 import { documentRequestApproved, letterRequestApproved } from '../letters.js';
+import { todayIst } from '../../../utils/istDate.js';
 
 /**
  * What an approved request does (contract §5.3). Registered once at start-up
@@ -19,7 +20,6 @@ import { documentRequestApproved, letterRequestApproved } from '../letters.js';
  * exactly like one made by hand, with the request id on the lines.
  */
 
-const todayIst = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
 let reviewTasksOn = false;
 export function registerPeopleEffects() {

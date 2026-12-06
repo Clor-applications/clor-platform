@@ -10,7 +10,7 @@ import { openTasks } from './checklists.js';
 import { inScope, teamScope } from './scope.js';
 import { dataHealth } from './dataHealth.js';
 import { buildObligations } from './complianceRules.js';
-import { addDays as plusDays, todayIst } from '../../utils/istDate.js';
+import { addDays as plusDays, todayIst, countWords as plural } from '../../utils/istDate.js';
 import { homeToday, type HomeToday } from './homeToday.js';
 
 /**
@@ -22,7 +22,6 @@ import { homeToday, type HomeToday } from './homeToday.js';
 
 export type Todo = { key: string; title: string; detail: string; count: number; tone: 'urgent' | 'soon' | 'info'; screen: string; params?: Record<string, string> };
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export async function homeTodos(req: Request): Promise<Todo[]> {
   return (await homeTodosAndWaiting(req)).todos;

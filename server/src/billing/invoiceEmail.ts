@@ -8,6 +8,7 @@ import { SYSTEM_OPERATOR } from '../routes/ops.js';
 import { getInvoice, type Buyer } from './invoices.js';
 import { onlinePayment, payLinkFor } from './payLinks.js';
 import { PaymentsError } from './providers.js';
+import { istDate as istDay } from '../utils/istDate.js';
 
 /**
  * Emailing CLOR's own invoices to the customer: the first email when an
@@ -41,7 +42,6 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DAY = 86_400_000;
 /** A second press of the same button within this long is refused: the first one is still going. */
 const SAME_AGAIN_MS = 60_000;
-const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 const words = (iso: string) => new Date(`${iso}T00:00:00.000Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const isUnique = (e: unknown) => (e as { code?: string })?.code === 'P2002';
 const appUrl = () => (process.env.APP_URL || 'https://app.clor.in').replace(/\/$/, '');
