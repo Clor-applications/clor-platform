@@ -8,11 +8,12 @@ import { z } from 'zod';
 
 import type { Cloud } from './cloud.js';
 import { cloudflareOn, githubOn, passwordOn, type Config } from './config.js';
-import { exploreGuide, visibleRepoPath } from './explore.js';
+import { exploreGuide, guideRevision, visibleRepoPath } from './explore.js';
 import { GitHubError, onlyReleaseRecord, type GitHub, type Run } from './github.js';
 import { verifyGrant, type Grant } from './grant.js';
 import { blocksConsoleMerge, marksFor, writtenBy } from './marks.js';
 import { checkPassword, hashPassword, hashSetupCode, MIN_PASSWORD, newSetupCode, sameHash } from './password.js';
+import { MAX_REPOSITORY_PREVIEW, repositoryPreview } from './repositoryPreview.js';
 import { seal, unseal } from './seal.js';
 import { atLeast, type Member, type Role, type Store } from './store.js';
 import { newSecret, otpauthUri, verifyCode } from './totp.js';
@@ -513,20 +514,51 @@ export function createApp({ config, store, github, cloud, now = Date.now }: Deps
     res.json({ ...exploreGuide, preview: config.devFakes, repository: `https://github.com/${config.github.owner}/${config.github.repo}` });
   });
 
-  guarded.get('/explore/repository', wrap(async (_req, res) => {
+  const browserRevision = z.enum(['main', 'guide']).default('main');
+  const repoIndex = (revision: 'main' | 'guide') => checked(`repositoryTree:${revision}`, async () => {
+    const source = revision === 'main' ? await github.mainHead() : { sha: guideRevision, treeSha: guideRevision, date: null };
+    const tree = await github.repositoryTree(source.treeSha);
+    return {
+      sha: source.sha,
+      date: source.date,
+      paths: tree.paths.filter(visibleRepoPath).sort(),
+      sizes: tree.sizes,
+      truncated: tree.truncated,
+    };
+  }, revision === 'guide' ? 24 * 3600_000 : 120_000);
+
+  guarded.get('/explore/repository', wrap(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
-    const index = await checked('repositoryTree', async () => {
-      const source = await github.mainHead();
-      const tree = await github.repositoryTree(source.treeSha);
-      return {
-        sha: source.sha,
-        date: source.date,
-        paths: tree.paths.filter(visibleRepoPath).sort(),
-        truncated: tree.truncated,
-      };
-    }, 120_000);
-    if (!index.value) return res.status(503).json({ error: 'The repository index could not be loaded from GitHub. Try again shortly.' });
-    res.json({ ...index.value, checkedAt: index.checkedAt, stale: !index.ok, preview: config.devFakes });
+    const revision = browserRevision.safeParse(req.query.revision);
+    if (!revision.success) return res.status(400).json({ error: 'Choose the current repository or the guide snapshot.' });
+    const index = await repoIndex(revision.data);
+    if (!index.value) return res.status(503).json({ error: 'The repository index could not be loaded. Try again shortly.' });
+    const { sha, date, paths, truncated } = index.value;
+    res.json({ sha, date, paths, truncated, checkedAt: index.checkedAt, stale: !index.ok, preview: config.devFakes });
+  }));
+
+  guarded.get('/explore/file', wrap(async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (!atLeast((res.locals.member as Member).role, 'ENGINEER')) {
+      return res.status(403).json({ error: 'Opening repository files requires an Engineer or Owner role.', code: 'ROLE' });
+    }
+    const query = z.object({ revision: browserRevision, path: z.string().min(1).max(800) }).safeParse(req.query);
+    if (!query.success) return res.status(400).json({ error: 'Choose a file to open.' });
+    const { revision, path } = query.data;
+    const index = await repoIndex(revision);
+    if (!index.value) return res.status(503).json({ error: 'The repository index could not be loaded. Try again shortly.' });
+    if (!index.value.paths.includes(path)) return res.status(404).json({ error: 'This file is outside the available repository index.' });
+    const { sha } = index.value;
+    const { sizes } = index.value;
+    const size = sizes && Object.hasOwn(sizes, path) ? sizes[path] : undefined;
+    if (size != null && size > MAX_REPOSITORY_PREVIEW) return res.json({ path, sha, size, kind: 'large' });
+    try {
+      const preview = repositoryPreview(path, await github.repositoryFile(sha, path));
+      res.json({ path, sha, ...preview });
+    } catch (error) {
+      if (error instanceof GitHubError && error.status === 415) return res.json({ path, sha, size, kind: 'binary' });
+      res.status(502).json({ error: 'The file could not be loaded. Try again shortly.' });
+    }
   }));
 
   // --- overview -----------------------------------------------------------

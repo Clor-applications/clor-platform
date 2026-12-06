@@ -12,6 +12,10 @@ beforeEach(() => {
     preview: true,
     repository,
     guideRevision: '3bcaa6e0',
+    leave: [],
+    endpoints: [],
+    stores: [],
+    assets: [],
     products: [
       {
         id: 'payroll',
@@ -58,5 +62,44 @@ describe('Explore platform', () => {
     expect(screen.getByText('Calculate and approve pay')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open Payroll' }).getAttribute('href')).toBe('https://payroll.clor.in/');
     expect(await screen.findByRole('heading', { name: 'Behind the scenes' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open in Console' }).getAttribute('href'))
+      .toBe('/explore?view=repository&path=apps%2Fpayroll%2Fsrc%2Fscreens.js&revision=guide');
+  });
+});
+
+describe('Explore pages and files', () => {
+  const paths = ['apps/payroll/src/screens.js', 'apps/payroll/src/pay/Run.jsx', 'docs/platform.md', 'server/prisma/people/schema.prisma'];
+  beforeEach(() => {
+    vi.spyOn(api, 'exploreRepository').mockResolvedValue({ paths, sha: '123abc4', preview: true });
+  });
+
+  it('shows real screen links and lets the user reveal source code inside Console', async () => {
+    const go = vi.fn();
+    const source = vi.spyOn(api, 'exploreFile').mockResolvedValue({
+      path: 'apps/payroll/src/screens.js', kind: 'text', content: "export { default as ReviewRun } from './pay/Run';",
+    });
+    window.history.replaceState({}, '', '/explore?view=repository&path=apps/payroll/src/screens.js&revision=guide');
+    render(<Explore go={go} />);
+    expect(await screen.findByRole('heading', { name: 'What it does' })).toBeTruthy();
+    expect(source).toHaveBeenCalledWith('apps/payroll/src/screens.js', 'guide');
+    const href = '/explore?view=repository&path=apps%2Fpayroll%2Fsrc%2Fpay%2FRun.jsx&revision=guide';
+    const screenLink = screen.getByRole('link', { name: 'Review Run' });
+    expect(screenLink.getAttribute('href')).toBe(href);
+    fireEvent.click(screenLink);
+    expect(go).toHaveBeenCalledWith(href);
+    expect(screen.queryByLabelText('Source code')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show code' }));
+    expect(screen.getByLabelText('Source code').textContent).toContain('export { default as ReviewRun }');
+  });
+
+  it('renders a guide and rewrites its relative links to Console pages', async () => {
+    vi.spyOn(api, 'exploreFile').mockResolvedValue({
+      path: 'docs/platform.md', kind: 'document', content: '# Using CLOR\n\n[People tables](../server/prisma/people/schema.prisma)',
+    });
+    window.history.replaceState({}, '', '/explore?view=repository&path=docs/platform.md');
+    render(<Explore go={vi.fn()} />);
+    expect(await screen.findByRole('heading', { name: 'Using CLOR' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'People tables' }).getAttribute('href'))
+      .toBe('/explore?view=repository&path=server%2Fprisma%2Fpeople%2Fschema.prisma');
   });
 });

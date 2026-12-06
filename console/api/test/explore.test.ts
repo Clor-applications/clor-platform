@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { guideRevision } from '../src/explore.js';
+import { MAX_REPOSITORY_PREVIEW } from '../src/repositoryPreview.js';
 import { world } from './helpers.js';
 
 describe('read-only platform explorer', () => {
@@ -34,6 +36,41 @@ describe('read-only platform explorer', () => {
       truncated: true,
     });
     expect(w.github.calls).toEqual([]);
+  });
+
+  it('opens only indexed files, at the matching snapshot, for Engineers and Owners', async () => {
+    const w = await world();
+    const main = 'f'.repeat(40);
+    const guide = 'docs/platform guide.md';
+    const image = 'website/public/brand/favicon.svg';
+    const large = 'docs/large.md';
+    w.github.state.head = main;
+    w.github.repositoryTree = async () => ({
+      paths: [guide, image, large, 'server/.env.production'],
+      sizes: { [large]: MAX_REPOSITORY_PREVIEW + 1 },
+      truncated: false,
+    });
+    const requests: Array<[string, string]> = [];
+    w.github.repositoryFile = async (revision, path) => {
+      requests.push([revision, path]);
+      return path === image ? Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') : Buffer.from('# Platform guide');
+    };
+
+    const { agent } = await w.as('ENGINEER');
+    const current = await agent.get('/api/explore/file').query({ path: guide }).expect(200);
+    expect(current.headers['cache-control']).toBe('private, no-store');
+    expect(current.body).toMatchObject({ sha: main, path: guide, kind: 'document', content: '# Platform guide' });
+    const snapshot = await agent.get('/api/explore/repository').query({ revision: 'guide' }).expect(200);
+    expect(snapshot.body.sha).toBe(guideRevision);
+    const asset = await agent.get('/api/explore/file').query({ path: image, revision: 'guide' }).expect(200);
+    expect(asset.body).toMatchObject({ sha: guideRevision, path: image, kind: 'image', mime: 'image/svg+xml' });
+    expect((await agent.get('/api/explore/file').query({ path: large }).expect(200)).body.kind).toBe('large');
+    await agent.get('/api/explore/file').query({ path: 'server/.env.production' }).expect(404);
+    await agent.get('/api/explore/file').query({ path: '../README.md' }).expect(404);
+    await agent.get('/api/explore/file').query({ path: guide, revision: main }).expect(400);
+    const viewer = await w.as('VIEWER');
+    await viewer.agent.get('/api/explore/file').query({ path: guide }).expect(403);
+    expect(requests).toEqual([[main, guide], [guideRevision, image]]);
   });
 
   it('marks a cached index as stale when GitHub stops answering', async () => {

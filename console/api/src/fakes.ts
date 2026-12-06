@@ -57,7 +57,11 @@ const sampleTree = async (): Promise<RepositoryTree> => ({
   truncated: false,
 });
 
-export function fakeGitHub(repositoryTree = sampleTree, head = HEAD): FakeGitHub {
+export function fakeGitHub(
+  repositoryTree: GitHub['repositoryTree'] = sampleTree,
+  head = HEAD,
+  repositoryFile: GitHub['repositoryFile'] = async () => Buffer.from('export default function Example() {}'),
+): FakeGitHub {
   const state: FakeGitHub['state'] = {
     head,
     pulls: [
@@ -103,9 +107,13 @@ export function fakeGitHub(repositoryTree = sampleTree, head = HEAD): FakeGitHub
       up();
       return { sha: state.head, treeSha: state.head, message: 'Merge pull request #269 from Clor-applications/claude/web-guidelines-fixes', date: hoursAgo(4) };
     },
-    async repositoryTree() {
+    async repositoryTree(revision) {
       up();
-      return repositoryTree();
+      return repositoryTree(revision);
+    },
+    async repositoryFile(revision, path) {
+      up();
+      return repositoryFile(revision, path);
     },
     async openPulls() {
       up();
