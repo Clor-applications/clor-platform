@@ -76,3 +76,29 @@ it('opens correction blockers inside People and payroll blockers through the app
   fireEvent.click(screen.getByRole('button', { name: 'Fix in Payroll' }));
   expect(openApp).toHaveBeenCalledWith('payroll', 'assignments');
 });
+
+it('distinguishes missing days from blockers and keeps the same month through the link and remount', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  const issue = { key: 'noRecord', title: 'Working days with no record', count: 24, blocks: false, requiresConfirmation: true, screen: 'register', app: 'attendance' };
+  getPayrollReadiness.mockResolvedValue({
+    ready: true, score: 0, people: { total: 1, blocking: 0, affected: 1 }, payVisible: false, issues: [issue],
+    blockers: [{ employeeId: 'e1', name: 'Asha', problems: ['24 working days with no record'], blocking: false }],
+  });
+  const openScreen = vi.fn();
+  const updateParams = vi.fn();
+  const props = { peopleTimePage: true, openScreen, updateParams };
+  const { unmount } = render(<PayrollReadiness {...props} params={{ month: '2026-10' }} />);
+  await screen.findByText('Confirm at month close');
+  expect(screen.getByText('of 1 employee with issues to review')).toBeTruthy();
+  expect(screen.getByLabelText('Summary')).toHaveTextContent('No payroll blockers');
+  expect(screen.queryByText(/nothing blocks the month/)).toBeNull();
+  fireEvent.change(screen.getByLabelText('Month'), { target: { value: '2026-09' } });
+  expect(updateParams).toHaveBeenCalledWith({ month: '2026-09' });
+  unmount();
+  render(<PayrollReadiness {...props} params={{ month: '2026-09' }} />);
+  expect(screen.getByLabelText('Month').value).toBe('2026-09');
+  fireEvent.click(await screen.findByRole('button', { name: 'Review issue' }));
+  expect(openScreen).toHaveBeenCalledWith('register', { month: '2026-09' });
+  expect(getPayrollReadiness).toHaveBeenLastCalledWith('2026-09');
+  vi.unstubAllGlobals();
+});

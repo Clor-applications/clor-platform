@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+vi.mock('../../components/useAttachmentStatus', () => ({ default: () => 0 }));
 vi.mock('../../permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: () => false }) }));
 vi.mock('../../api/purchaseDocs', () => ({
   createDocApi: vi.fn(async () => ({})),
@@ -143,7 +144,8 @@ describe('what the party lists say about money', () => {
 
     expect(screen.getByRole('heading', { name: 'Acme Traders' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Details' }).getAttribute('aria-selected')).toBe('true');
-    expect(within(screen.getByRole('tablist', { name: 'Customer information' })).getAllByRole('tab')).toHaveLength(3);
+    const tabs = within(screen.getByRole('tablist', { name: 'Customer information' }));
+    for (const label of ['Details', 'Summary', 'Statement']) expect(tabs.getByRole('tab', { name: label })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Basic Details' })).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'Statement' }));
     expect(screen.getByLabelText('Transaction type')).toBeTruthy();
@@ -165,11 +167,13 @@ describe('what the party lists say about money', () => {
   it('shows what a customer actually owes, not a stored zero', () => {
     // The old column read the `balance` field, which nothing ever wrote to.
     render(<CustomersList db={db} setDb={noop} currentCompany={COMPANY} />);
-    const cells = [...screen.getByText('Acme Traders').closest('tr').querySelectorAll('td')];
+    const cells = within(screen.getByText('Acme Traders').closest('tr')).getAllByRole('cell');
+    const headers = screen.getAllByRole('columnheader');
+    const column = (name) => headers.indexOf(screen.getByRole('columnheader', { name, exact: true }));
     // 11,800 overdue plus 5,000 not yet due. The overdue column beside it
     // carries only the first, so the two cannot stand in for each other.
-    expect(cells[5].textContent).toMatch(/16,800/);
-    expect(cells[6].textContent).toMatch(/11,800/);
+    expect(cells[column('Outstanding')].textContent).toMatch(/16,800/);
+    expect(cells[column('Overdue')].textContent).toMatch(/11,800/);
   });
 
   it('marks the part of it that is late', () => {

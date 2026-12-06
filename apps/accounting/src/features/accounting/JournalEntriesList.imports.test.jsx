@@ -25,6 +25,20 @@ const db = {
 };
 
 describe('Manual Journals', () => {
+  it('shows the same read-only behavior on both new-journal entry points', async () => {
+    const onNewJournal = vi.fn();
+    vi.mocked(getJournalEntries).mockResolvedValueOnce({ entries: [] });
+    const { rerender } = render(<JournalEntriesList db={{ journalEntries: [], chartOfAccounts: [] }} setDb={vi.fn()} currentCompany={company} onNewJournal={onNewJournal} canCreate={false} canEdit={false} canDelete={false} />);
+    await screen.findByText('No journal entries yet');
+    expect(screen.getByRole('button', { name: 'New Entry' })).toBeDisabled();
+    expect(screen.queryByText('Post one now')).toBeNull();
+    expect(onNewJournal).not.toHaveBeenCalled();
+
+    rerender(<JournalEntriesList db={{ journalEntries: [], chartOfAccounts: [] }} setDb={vi.fn()} currentCompany={company} onNewJournal={onNewJournal} />);
+    await userEvent.click(screen.getByText('Post one now'));
+    expect(onNewJournal).toHaveBeenCalledOnce();
+  });
+
   it('shows only effective imported vouchers after a duplicate is reversed', async () => {
     vi.mocked(getJournalEntries).mockResolvedValueOnce({ entries: [
       { id: 'original', entryNo: 'JE-0001', date: '2026-10-31', status: 'POSTED', lines: [] },

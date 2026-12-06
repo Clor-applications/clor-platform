@@ -249,6 +249,7 @@ const MASTER_KINDS = [
   'TDS_CHALLAN',
   'TDS_CHALLAN_ALLOC',
   'TDS_FILING',
+  'MSME_BANK_RATE',
 ] as const;
 type MasterKind = (typeof MASTER_KINDS)[number];
 
@@ -259,6 +260,12 @@ const masterSchema = z.object({
   /** Whatever this kind carries. Stored verbatim; the browser owns its shape. */
   data: z.record(z.string(), z.any()).optional(),
 });
+
+const validMsmeRate = (date: string, data: Record<string, unknown> | undefined) => {
+  const day = new Date(`${date}T00:00:00Z`);
+  return Number.isFinite(day.getTime()) && day.toISOString().slice(0, 10) === date
+    && typeof data?.bankRate === 'number' && Number.isFinite(data.bankRate) && data.bankRate >= 0 && data.bankRate <= 100;
+};
 
 const MASTERS_VIEW = requirePermission('MASTERS', PermissionAction.VIEW, 'Masters');
 const MASTERS_EDIT = requirePermission('MASTERS', PermissionAction.CREATE, 'Masters');
@@ -296,6 +303,9 @@ orgMastersRouter.post('/orgs/:orgId/masters', MASTERS_EDIT, async (req, res) => 
   if (!orgOk(req, res)) return;
   const { accountId, orgId } = req.tenant!;
   const body = masterSchema.parse(req.body);
+  if (body.kind === 'MSME_BANK_RATE' && !validMsmeRate(body.name, body.data)) {
+    return res.status(400).json({ error: 'Enter a valid effective date and RBI Bank Rate.' });
+  }
   try {
     const row = await prisma.orgMaster.create({
       data: {
@@ -322,6 +332,9 @@ orgMastersRouter.patch('/orgs/:orgId/masters/:id', requirePermission('MASTERS', 
   if (!existing) return res.status(404).json({ error: 'Master not found' });
 
   const body = sentOnly(masterSchema.partial().omit({ kind: true }).parse(req.body), req.body);
+  if (existing.kind === 'MSME_BANK_RATE' && ((body.name !== undefined && body.name !== existing.name) || !validMsmeRate(existing.name, body.data))) {
+    return res.status(400).json({ error: 'Correct the rate for its existing effective date.' });
+  }
   try {
     const row = await prisma.orgMaster.update({
       where: { id: existing.id },

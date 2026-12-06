@@ -5,7 +5,7 @@ import { logDayChange } from './history.js';
 import { leaveYearOf } from './leaveBalances.js';
 import { selfDecisionAllowed } from '../makerChecker.js';
 import { notifyPermission } from '../notifications.js';
-import { isWeeklyOff, istTime, monthSummary } from './compute.js';
+import { isWeeklyOff, istDate, istTime, monthSummary, shiftStillOpen } from './compute.js';
 import { loadHolidays, loadSchedule, resolveShift } from './schedule.js';
 import { activeManagerOf, chainFor } from './approvalChain.js';
 import { managerStepBy } from './standIns.js';
@@ -102,7 +102,8 @@ export const cutoffOf = (month: string, day: number) => {
 };
 
 export async function monthReview(e: Who, month: string) {
-  const t = todayIst();
+  const now = new Date();
+  const t = istDate(now);
   const days = monthDays(month);
   const first = days[0];
   const last = days[days.length - 1];
@@ -127,18 +128,21 @@ export async function monthReview(e: Who, month: string) {
   /* Before the company's attendance start date a day with no record is not counted, as on the register (audit #5, days.ts periodContext). */
   const start = settings?.attendanceStartDate || null;
   const recorded = new Set(records.map((r) => r.date));
-  const counted = start ? employed.filter((d) => d >= start || recorded.has(d)) : employed;
-  const untrackedDays = employed.length - counted.length;
+  const elapsed = employed.filter((d) => d <= t);
+  const counted = start ? elapsed.filter((d) => d >= start || recorded.has(d)) : elapsed;
+  const untrackedDays = elapsed.length - counted.length;
+  const shiftOn = (day: string) => resolveShift(schedule, e.id, day).rule;
   const summary = monthSummary({
     days: counted,
     records: new Map(records.map((r) => [r.date, { status: r.status as any, lateMinutes: r.lateMinutes, overtimeMinutes: r.overtimeMinutes, overtimeApproved: r.overtimeApproved, checkIn: r.checkIn, checkOut: r.checkOut }])),
-    shift: (d) => resolveShift(schedule, e.id, d).rule,
+    shift: shiftOn,
     holidays: mine,
     today: t,
+    now,
     penaltyDays: penalty?.lossOfPayDays ?? 0,
   });
-  const yesterday = plusDays(t, -1);
-  const unresolved = await attentionFor(e, from, to < yesterday ? to : yesterday);
+  const workedThrough = from <= t && t <= to && shiftStillOpen(t, shiftOn(t), now) ? plusDays(t, -1) : t;
+  const unresolved = await attentionFor(e, from, to < workedThrough ? to : workedThrough);
   const cutoff = outsideEmployment ? null : cutoffOf(month, settings?.confirmCutoffDay ?? 3);
   const ended = last <= t;
   return {
@@ -155,7 +159,7 @@ export async function monthReview(e: Who, month: string) {
       latePenaltyDays: summary.latePenaltyDays,
       lossOfPayDays: summary.lossOfPayDays,
       payableDays: summary.payableDays + untrackedDays,
-      notYet: summary.notYet,
+      notYet: summary.notYet + (employed.length - elapsed.length),
       workedMinutes: records.reduce((a, r) => a + (r.workedMinutes || 0), 0),
       overtimeMinutes: records.reduce((a, r) => a + (r.overtimeMinutes || 0), 0),
       approvedOvertimeMinutes: summary.approvedOvertimeMinutes,

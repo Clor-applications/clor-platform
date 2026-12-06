@@ -96,7 +96,7 @@ export function todayLines(today = {}) {
     const bday = (ppl.upcomingBirthdays || [])[0];
     lines.push({
       app: 'people',
-      screen: 'home',
+      screen: 'overview',
       value: `${ppl.headcount}`,
       label: ppl.headcount === 1 ? 'Person' : 'People',
       sub: [joined ? `${joined} joined this month` : null, bday ? `${bday.name}’s birthday ${bday.days === 0 ? 'today' : bday.days === 1 ? 'tomorrow' : `in ${bday.days} days`}` : null].filter(Boolean).join(' · ') || 'No one joined this month',

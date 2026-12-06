@@ -65,12 +65,18 @@ export default function AskHr({ guard, preset, onPresetUsed, onAvailability }) {
   if (!data?.available) return null;
   const cats = data.categories || [];
   const startAsk = () => { setForm({ ...EMPTY, category: cats[0]?.key || '' }); setNote(null); setAsking(true); };
+  const subject = form.subject.trim();
+  const description = form.description.trim();
+  const subjectError = form.subject && !subject ? 'Enter a subject.' : '';
+  const descriptionError = form.description && description.length < 5 ? 'Describe what happened in at least five characters.' : '';
+  const canSend = Boolean(subject && description.length >= 5);
   const send = async (e) => {
     e.preventDefault();
+    if (!canSend || busy) return;
     setBusy(true);
     setNote(null);
     try {
-      await guard(raiseDesk({ category: form.category, subject: form.subject, description: form.description }));
+      await guard(raiseDesk({ category: form.category, subject, description }));
       setAsking(false);
       setForm(EMPTY);
       setNote({ ok: true, text: 'Sent. HR answers here.' });
@@ -99,11 +105,19 @@ export default function AskHr({ guard, preset, onPresetUsed, onAvailability }) {
               {cats.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
             </select>
           </label>
-          <label className="block"><span className="ui-label">In a few words *</span><input className="ui-input w-full" required maxLength={200} value={form.subject} onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))} placeholder="October salary is short" /></label>
-          <label className="block"><span className="ui-label">What happened *</span><textarea className="ui-input w-full" rows={4} required minLength={5} maxLength={5000} value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} /></label>
+          <div>
+            <label className="ui-label" htmlFor="ask-hr-subject">In a few words *</label>
+            <input id="ask-hr-subject" className="ui-input w-full" required maxLength={200} value={form.subject} onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))} placeholder="October salary is short" aria-invalid={Boolean(subjectError)} aria-describedby={subjectError ? 'ask-hr-subject-error' : undefined} />
+            {subjectError ? <p id="ask-hr-subject-error" className="ui-field-error">{subjectError}</p> : null}
+          </div>
+          <div>
+            <label className="ui-label" htmlFor="ask-hr-details">What happened *</label>
+            <textarea id="ask-hr-details" className="ui-input w-full" rows={4} required minLength={5} maxLength={5000} value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} aria-invalid={Boolean(descriptionError)} aria-describedby={descriptionError ? 'ask-hr-details-error' : undefined} />
+            {descriptionError ? <p id="ask-hr-details-error" className="ui-field-error">{descriptionError}</p> : null}
+          </div>
           <div className="flex gap-2">
-            <Button variant="primary" className="flex-1" loading={busy} type="submit">Send to HR</Button>
-            <button type="button" className="ui-btn ui-btn-secondary" onClick={() => setAsking(false)}>Cancel</button>
+            <Button variant="primary" className="flex-1" loading={busy} disabled={!canSend} type="submit">Send to HR</Button>
+            <button type="button" className="ui-btn ui-btn-secondary" disabled={busy} onClick={() => { setAsking(false); setForm(EMPTY); setNote(null); }}>Cancel</button>
           </div>
         </form>
       ) : null}

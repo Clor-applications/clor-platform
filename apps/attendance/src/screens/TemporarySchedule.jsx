@@ -112,7 +112,7 @@ export default function TemporarySchedule({ peopleTimePage = false, menuLabel } 
       timeRegister={peopleTimePage}
       entity="shift"
       title={menuLabel || 'Temporary schedules'}
-      description={peopleTimePage ? undefined : "A different shift for some days. It wins over every other schedule on those days."}
+      description="When temporary schedules overlap, the most recently saved shift applies on the shared dates."
       compact
       tight
       search={{ value: list.query, onChange: list.setQuery, placeholder: 'Search temporary schedules…', label: 'Search temporary schedules' }}

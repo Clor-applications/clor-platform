@@ -10,7 +10,7 @@ import PopupSelect from '@ui/components/pickers/PopupSelect';
 import useRequest from '@ui/components/ui/useRequest';
 import { notify } from '@ui/components/ui/notify';
 import { rupees } from '@ui/referrals/words';
-import { bonusForfeit, bonusPaid, getReferrerRule, listOpenings, listReferrals, referralReport, saveReferrerRule, sendBonus } from '../api/talent';
+import { bonusForfeit, bonusPaid, getReferrerRule, listOpenings, listReferrals, myReferrals, referralReport, saveReferrerRule, sendBonus } from '../api/talent';
 import CandidateDrawer from './CandidateDrawer';
 import Drawer from '@ui/components/ui/Drawer';
 import { Footer, FormError, ReasonDrawer, STAGES, day, tabItems, useParamState, usePerm, word } from './shared';
@@ -55,6 +55,8 @@ export default function Referrals({ params = {}, openScreen }) {
   const [rule, setRule] = useState(false);
   const report = status === 'report';
   const openings = useRequest(() => listOpenings({ status: 'all' }).catch(() => []), []);
+  const selfService = useRequest(() => myReferrals(), []);
+  const mayRefer = Boolean(selfService.data?.employee);
   const req = useRequest(() => (report ? referralReport() : listReferrals({ status, openingId: opening, q })), [status, opening, q, report]);
   const rows = report ? [] : exceptionsFirst(req.data?.rows || [], isException);
   const counts = req.data?.counts || {};
@@ -90,7 +92,9 @@ export default function Referrals({ params = {}, openScreen }) {
         module="Hiring"
         title="Referrals"
         secondary={canEdit ? <button type="button" className="ui-btn ui-btn-secondary" onClick={() => setRule(true)}>Bonus rule</button> : null}
-        primary={{ label: 'Refer someone', onClick: () => openScreen?.('referMe') }}
+        primary={<button type="button" className="ui-btn ui-btn-primary" data-write-allowed="" disabled={!mayRefer}
+          title={mayRefer ? undefined : 'Only someone with a linked employee record can refer a candidate.'}
+          onClick={() => openScreen?.('referMe')}>Refer someone</button>}
         toolbar={report ? null : (
           <>
             <SearchField value={q} onSearch={setQ} placeholder="Search candidate, job or referrer" label="Search referrals" className="w-full sm:w-72" />

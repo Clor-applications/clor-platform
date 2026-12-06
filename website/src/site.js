@@ -134,7 +134,10 @@ export function signUpFor(slug, plan) {
 }
 
 /* Use the sign-in route explicitly: a product root may show a public introduction. */
-export const signInFor = (slug) => slug ? SITE.signInUrl.replace('//app.', `//${slug}.`) : SITE.signInUrl;
+export const signInFor = (slug) => {
+  if (slug === 'books') return `${SITE.signInUrl}?app=accounting`;
+  return slug ? SITE.signInUrl.replace('//app.', `//${slug}.`) : SITE.signInUrl;
+};
 
 export const availableProductForPath = (products, path) =>
   products.find((product) => product.status === 'available' && path === `/products/${product.slug}`);

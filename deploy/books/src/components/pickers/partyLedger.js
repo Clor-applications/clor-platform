@@ -1,7 +1,9 @@
+import { isPostedPartyDocument, matchesPartyDocument } from '../../utils/partyStanding';
+
 const list = value => Array.isArray(value) ? value : [];
 const money = value => Math.round((Number(value) || 0) * 100) / 100;
 const same = (a, b) => a != null && b != null && String(a) === String(b);
-const posted = row => !['draft', 'cancelled', 'canceled', 'void', 'reversed', 'rejected', 'pending', 'submitted', 'pending_approval'].includes(String(row.status || '').toLowerCase());
+const posted = row => isPostedPartyDocument(row) && !['pending', 'submitted'].includes(String(row.status || '').trim().toLowerCase());
 
 // A party statement uses debit-positive balances, for customers and vendors alike.
 export function buildPartyLedger(db, companyId, party, kind = 'customer') {
@@ -15,7 +17,7 @@ export function buildPartyLedger(db, companyId, party, kind = 'customer') {
   const namedAccount = (names, type) => accounts.find(account => names.includes(String(account.name || '').toLowerCase()))?.name || accounts.find(account => String(account.type).toLowerCase() === type)?.name || '';
   const sales = namedAccount(['sales accounts', 'sales revenue', 'sales'], 'income') || 'Sales';
   const purchases = namedAccount(['purchase accounts', 'purchases'], '') || 'Purchases';
-  const cashBankName = row => accountName(row.cashBankAccountId || row.ledgerAccountId) || row.cashBankAccountName || row.bankAccountName || (String(row.mode).toLowerCase() === 'cash' ? namedAccount(['cash'], '') : '') || 'Cash / Bank';
+  const cashBankName = row => accountName(row.cashBankAccountId || row.ledgerAccountId) || row.ledgerAccountName || row.cashBankAccountName || row.bankAccountName || (String(row.mode).toLowerCase() === 'cash' ? namedAccount(['cash'], '') : '') || 'Cash / Bank';
   const documentParticulars = (row, collection) => {
     const ledgerNames = [...new Set(list(row.lines || row.items).map(line => accountName(line.accountId || line.ledgerId)).filter(Boolean))];
     return ledgerNames.join(', ') || accountName(row.accountId || row.ledgerId) || (['invoices', 'creditNotes'].includes(collection) ? sales : collection === 'expenses' ? 'Expenses' : purchases);
@@ -27,8 +29,8 @@ export function buildPartyLedger(db, companyId, party, kind = 'customer') {
   };
   const documentTypes = vendor ? [['bills', 'Bill', false], ['expenses', 'Expense', false], ['debitNotes', 'Debit note', true]] : [['invoices', 'Invoice', true], ['creditNotes', 'Credit note', false]];
   for (const [collection, type, debit] of documentTypes) {
-    for (const row of companyRows(collection).filter(row => same(row[partyKey], party.id))) {
-      const total = row.total ?? row.amount ?? row.grandTotal ?? 0;
+    for (const row of companyRows(collection).filter(row => matchesPartyDocument(row, party, partyKey))) {
+      const total = Number(row.total ?? row.amount ?? row.grandTotal ?? 0) - (vendor && ['bills', 'expenses'].includes(collection) ? Number(row.tdsAmount || 0) : 0);
       add(row, type, debit ? total : 0, debit ? 0 : total, collection, documentParticulars(row, collection));
       if (row.number) documents.add(String(row.number));
     }
@@ -36,10 +38,10 @@ export function buildPartyLedger(db, companyId, party, kind = 'customer') {
   const accountId = party.accountId;
   for (const row of companyRows('payments')) {
     const allocations = list(row.ledgerAllocations).filter(line => accountId != null && same(line.ledgerId, accountId));
-    let matches = same(row[partyKey], party.id);
+    let matches = matchesPartyDocument(row, party, partyKey);
     if (!matches && !row[partyKey]) {
       const collection = String(row.voucherType || '').toLowerCase() === 'expense' ? 'expenses' : vendor ? 'bills' : 'invoices';
-      matches = list(db?.[collection]).some(doc => same(doc.companyId, companyId) && same(doc.id, row.voucherId) && same(doc[partyKey], party.id));
+      matches = list(db?.[collection]).some(doc => same(doc.companyId, companyId) && same(doc.id, row.voucherId) && matchesPartyDocument(doc, party, partyKey));
     }
     if (!allocations.length && !matches) continue;
     // Ledger allocations are the actual party amount, not the entire bank voucher.

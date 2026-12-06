@@ -1,3 +1,4 @@
+import { isPostedPartyDocument, matchesPartyDocument, openPartyDocument } from '@ui/utils/partyStanding';
 import { hasApiSession as hasDocsApiSession } from '@ui/api/purchaseDocs';
 import { applyInvoiceLineProfitCentre, applyInvoiceProfitCentre } from './invoiceProfitCentre';
 import CentrePicker from '../../components/pickers/CentrePicker';
@@ -108,8 +109,12 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
    * an event handler from any other callback prop.
    */
   const submitAsDraftNow = () => {
-    setSubmitAsDraft(true);
-    formRef.current?.requestSubmit();
+    submitAsDraftRef.current = true;
+    try {
+      formRef.current?.requestSubmit();
+    } finally {
+      submitAsDraftRef.current = false;
+    }
   };
 
   /**
@@ -265,7 +270,8 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
    */
   const isDraftInvoice = !isEdit || String(initialData?.status || '').trim() === 'Draft';
   const formRef = useRef(null);
-  const [submitAsDraft, setSubmitAsDraft] = useState(false);
+  const submitAsDraftRef = useRef(false);
+  const savingRef = useRef(false);
   const { isEnabled } = useFeatures();
   const multiCurrencyEnabled = isEnabled('multiCurrency');
   const { options: enabledCurrencyOptions, baseCurrency: invoiceBaseCurrency } = useEnabledCurrencies(currentCompany);
@@ -300,6 +306,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
           const gstRate = Number(it.gstRate ?? 0);
           const amount = Number(it.amount ?? quantity * rate);
           return {
+            ...it,
             itemId: it.itemId !== undefined && it.itemId !== null && it.itemId !== '' ? String(it.itemId) : '',
             description: it.description ?? '',
             quantity: Number.isFinite(quantity) ? quantity : 1,
@@ -338,6 +345,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
       sourceEstimateId: initialData?.sourceEstimateId ?? null,
       sourceChallanId: initialData?.sourceChallanId ?? null,
       sourceSalesOrderId: initialData?.sourceSalesOrderId ?? null,
+      sourceSalesOrderBackendId: initialData?.sourceSalesOrderBackendId ?? null,
       invoiceDiscountEnabled: Number(initialData?.invoiceDiscountValue) > 0,
       invoiceDiscountType: initialData?.invoiceDiscountType || 'pct',
       invoiceDiscountValue: Number(initialData?.invoiceDiscountValue) || '',
@@ -496,11 +504,9 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
   const customerOutstanding = useMemo(() => {
     if (!customer) return 0;
     return (db.invoices || [])
-      .filter((inv) => inv.companyId === currentCompany.id)
-      .filter((inv) => String(inv.customerId) === String(customer.id))
-      .filter((inv) => String(inv.status || '').toLowerCase() !== 'cancelled')
-      .reduce((t, inv) => t + Math.max(0, Number(inv.total || 0) - Number(inv.paidAmount || 0)), 0);
-  }, [customer, db.invoices, currentCompany.id]);
+      .filter((invoice) => isPostedPartyDocument(invoice) && matchesPartyDocument(invoice, customer))
+      .reduce((total, invoice) => total + openPartyDocument(invoice, db.creditNotes || []), 0);
+  }, [customer, db.invoices, db.creditNotes]);
 
   const items = db.items.filter((i) => i.companyId === currentCompany.id);
 
@@ -912,8 +918,18 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
     [formData, generatedInvoiceNumber, customer, customerGstin, customerState, isIntra, computed]
   );
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (savingRef.current) return;
+    savingRef.current = true;
+    try {
+      await saveInvoice(isDraftInvoice && submitAsDraftRef.current);
+    } finally {
+      savingRef.current = false;
+    }
+  };
+
+  const saveInvoice = async (wantsDraft) => {
     /* Read and cleared before any check can return: a refused "Save & New"
        must not turn the next plain Save into another one. */
     const keepGoing = saveAndNewRef.current;
@@ -930,11 +946,6 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
           'Cancel it and raise a new one, or issue a credit note against it.'
       );
       return;
-    }
-
-    const wantsDraft = !isEdit && submitAsDraft;
-    if (wantsDraft) {
-      setSubmitAsDraft(false);
     }
 
     let invoiceNumber = String(formData.number || '').trim();
@@ -1027,7 +1038,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
     // Credit management: warn before pushing a customer past their limit or
     // stacking onto already-overdue invoices. Warn-and-confirm, not a hard
     // block — the operator may have collected payment out of band.
-    if (!isEdit && customer) {
+    if (isDraftInvoice && !wantsDraft && customer) {
       const openInvoices = db.invoices.filter((i) => {
         if (i.companyId !== currentCompany.id) return false;
         if (parseInt(i.customerId) !== customer.id) return false;
@@ -1104,9 +1115,6 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
     };
 
     const existingPaidAmount = isEdit ? Number(existingInvoice?.paidAmount ?? 0) : 0;
-    // Editing a draft and pressing Update used to finalise it, because the
-    // only thing consulted was which button was pressed on a form that no
-    // longer offered the draft one.
     const isDraft = wantsDraft;
     const nextStatus =
       isDraft
@@ -1160,133 +1168,83 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
       }
     }
 
-    if (isEdit) {
-      const updatedInvoice = {
-        ...existingInvoice,
-        ...invoicePayloadBase,
-        id: existingInvoice.id,
-        paidAmount: existingInvoice.paidAmount ?? 0,
-        status: nextStatus,
-        createdAt: existingInvoice.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
+    const hasApiSession = Boolean(String(localStorage.getItem('token') || '').trim() && String(platformOrgId() || '').trim());
+    const toApiPayload = (invoice) => ({
+      branchId: String(branchIdInList || branchIdForNumbering || '').trim(),
+      warehouseId: String(invoice.warehouseId || '').trim(),
+      number: String(invoice.number || '').trim(),
+      date: String(invoice.date || '').trim(),
+      dueDate: String(invoice.dueDate || '').trim(),
+      refNo: String(invoice.refNo || '').trim(),
+      refDate: String(invoice.refDate || '').trim(),
+      customerId: String(selectedCustomer?.backendPartyId || invoice.customerId || '').trim(),
+      customerName: String(invoice.customerName || '').trim(),
+      customerGstin: String(invoice.customerGstin || '').trim(),
+      placeOfSupplyState: String(invoice.placeOfSupplyState || '').trim(),
+      taxType: String(invoice.taxType || '').trim(),
+      subtotal: Number(invoice.subtotal ?? 0),
+      cgstTotal: Number(invoice.cgstTotal ?? 0),
+      sgstTotal: Number(invoice.sgstTotal ?? 0),
+      igstTotal: Number(invoice.igstTotal ?? 0),
+      gstTotal: Number(invoice.gstTotal ?? 0),
+      total: Number(invoice.total ?? 0),
+      /* The currency it is raised in and the rate to the books' currency.
+         These stopped at the browser, so the server booked a foreign
+         invoice as though it were in rupees, at 1 (audit, 17 Nov 2026).
+         Left out for the books' own currency: the server then uses 1. */
+      ...(isForeignDocument(invoice, invoiceBaseCurrency)
+        ? { currency: String(invoice.currency).toUpperCase(), exchangeRate: Number(invoice.exchangeRate) }
+        : {}),
+      paidAmount: Number(invoice.paidAmount ?? 0),
+      status: invoice.status,
+      sourceEstimateId: invoice.sourceEstimateId ? String(invoice.sourceEstimateId) : '',
+      notesText: invoice.notesText || '',
+      customFields: invoice.customFields || {},
+      reverseCharge: !!invoice.reverseCharge,
+      // Fields the form collects that used to stop at the browser: without
+      // them a device that had never seen this invoice rebuilt it without
+      // its salesman, cost centre, discounts, charges or source document.
+      salesmanId: invoice.salesmanId ?? undefined,
+      costCenterId: invoice.costCenterId ?? undefined,
+      dimensions: invoice.dimensions || [],
+      invoiceDiscountType: invoice.invoiceDiscountType ?? undefined,
+      invoiceDiscountValue: invoice.invoiceDiscountValue ?? undefined,
+      invoiceDiscountApplied: Number.isFinite(Number(invoice.invoiceDiscountApplied))
+        ? Number(invoice.invoiceDiscountApplied)
+        : undefined,
+      otherCharges: Array.isArray(invoice.otherCharges) ? invoice.otherCharges : [],
+      otherChargesTotal: Number.isFinite(Number(invoice.otherChargesTotal)) ? Number(invoice.otherChargesTotal) : undefined,
+      tdsSection: invoice.tdsSection || undefined,
+      tdsRate: Number(invoice.tdsRate) > 0 ? Number(invoice.tdsRate) : undefined,
+      tdsAmount: Number(invoice.tdsAmount) > 0 ? Number(invoice.tdsAmount) : undefined,
+      shipToAddressId: invoice.shipToAddressId ?? undefined,
+      sourceChallanId: invoice.sourceChallanId ?? undefined,
+      sourceSalesOrderId: invoice.sourceSalesOrderBackendId ?? invoice.sourceSalesOrderId ?? undefined,
+      items: Array.isArray(invoice.items) ? invoice.items : [],
+    });
 
-      const hasApiSession = Boolean(String(localStorage.getItem('token') || '').trim() && String(platformOrgId() || '').trim());
-      if (hasApiSession) {
-        const backendInvoiceId = String(existingInvoice?.backendInvoiceId || '').trim();
-        const payload = {
-          branchId: String(branchIdInList || branchIdForNumbering || '').trim(),
-          warehouseId: String(updatedInvoice.warehouseId || '').trim(),
-          number: String(updatedInvoice.number || '').trim(),
-          date: String(updatedInvoice.date || '').trim(),
-          dueDate: String(updatedInvoice.dueDate || '').trim(),
-          refNo: String(updatedInvoice.refNo || '').trim(),
-          refDate: String(updatedInvoice.refDate || '').trim(),
-          customerId: String(updatedInvoice.customerId || '').trim(),
-          customerName: String(updatedInvoice.customerName || '').trim(),
-          customerGstin: String(updatedInvoice.customerGstin || '').trim(),
-          placeOfSupplyState: String(updatedInvoice.placeOfSupplyState || '').trim(),
-          taxType: String(updatedInvoice.taxType || '').trim(),
-          subtotal: Number(updatedInvoice.subtotal ?? 0),
-          cgstTotal: Number(updatedInvoice.cgstTotal ?? 0),
-          sgstTotal: Number(updatedInvoice.sgstTotal ?? 0),
-          igstTotal: Number(updatedInvoice.igstTotal ?? 0),
-          gstTotal: Number(updatedInvoice.gstTotal ?? 0),
-          total: Number(updatedInvoice.total ?? 0),
-          paidAmount: Number(updatedInvoice.paidAmount ?? 0),
-          status: String(updatedInvoice.status || 'Draft').trim(),
-          sourceEstimateId: updatedInvoice.sourceEstimateId ? String(updatedInvoice.sourceEstimateId) : '',
-          dimensions: updatedInvoice.dimensions || [],
-          shipToAddressId: updatedInvoice.shipToAddressId || undefined,
-          items: Array.isArray(updatedInvoice.items) ? updatedInvoice.items : [],
-        };
-
-        try {
-          const saved = backendInvoiceId
-            ? await updateInvoiceApi(backendInvoiceId, payload)
-            : await createInvoiceApi(payload);
-          updatedInvoice.backendInvoiceId = String(saved?.id || backendInvoiceId || '').trim() || undefined;
-        } catch (err) {
-          notify.error(String(err?.message || 'Unable to save invoice to backend.'));
-          return;
-        }
-      }
-
-      setDb({
-        ...db,
-        invoices: db.invoices.map((inv) => (inv.id === existingInvoice.id ? updatedInvoice : inv)),
-      });
-      onClose?.();
-      notify.success('Invoice updated successfully!');
-      return;
-    }
-
-    const newInvoiceId = getNextNumericId(db.invoices);
-    const newInvoice = {
+    const backendInvoiceId = String(existingInvoice?.backendInvoiceId || '').trim();
+    const invoice = {
+      ...existingInvoice,
       ...invoicePayloadBase,
-      id: newInvoiceId,
-      paidAmount: 0,
+      id: isEdit ? existingInvoice.id : getNextNumericId(db.invoices),
+      paidAmount: existingPaidAmount,
       status: nextStatus,
-      createdAt: new Date().toISOString(),
+      createdAt: existingInvoice?.createdAt || new Date().toISOString(),
+      ...(isEdit ? { updatedAt: new Date().toISOString() } : {}),
     };
 
-    const hasApiSession = Boolean(String(localStorage.getItem('token') || '').trim() && String(platformOrgId() || '').trim());
     if (hasApiSession) {
-      const payload = {
-        branchId: String(branchIdInList || branchIdForNumbering || '').trim(),
-        warehouseId: String(newInvoice.warehouseId || '').trim(),
-        number: String(newInvoice.number || '').trim(),
-        date: String(newInvoice.date || '').trim(),
-        dueDate: String(newInvoice.dueDate || '').trim(),
-        refNo: String(newInvoice.refNo || '').trim(),
-        refDate: String(newInvoice.refDate || '').trim(),
-        customerId: String(newInvoice.customerId || '').trim(),
-        customerName: String(newInvoice.customerName || '').trim(),
-        customerGstin: String(newInvoice.customerGstin || '').trim(),
-        placeOfSupplyState: String(newInvoice.placeOfSupplyState || '').trim(),
-        taxType: String(newInvoice.taxType || '').trim(),
-        subtotal: Number(newInvoice.subtotal ?? 0),
-        cgstTotal: Number(newInvoice.cgstTotal ?? 0),
-        sgstTotal: Number(newInvoice.sgstTotal ?? 0),
-        igstTotal: Number(newInvoice.igstTotal ?? 0),
-        gstTotal: Number(newInvoice.gstTotal ?? 0),
-        total: Number(newInvoice.total ?? 0),
-        /* The currency it is raised in and the rate to the books' currency.
-           These stopped at the browser, so the server booked a foreign
-           invoice as though it were in rupees, at 1 (audit, 17 Nov 2026).
-           Left out for the books' own currency: the server then uses 1. */
-        ...(isForeignDocument(newInvoice, invoiceBaseCurrency)
-          ? { currency: String(newInvoice.currency).toUpperCase(), exchangeRate: Number(newInvoice.exchangeRate) }
-          : {}),
-        paidAmount: Number(newInvoice.paidAmount ?? 0),
-        status: String(newInvoice.status || 'Draft').trim(),
-        sourceEstimateId: newInvoice.sourceEstimateId ? String(newInvoice.sourceEstimateId) : '',
-        reverseCharge: !!newInvoice.reverseCharge,
-        // Fields the form collects that used to stop at the browser: without
-        // them a device that had never seen this invoice rebuilt it without
-        // its salesman, cost centre, discounts, charges or source document.
-        salesmanId: newInvoice.salesmanId ?? undefined,
-        costCenterId: newInvoice.costCenterId ?? undefined,
-        dimensions: newInvoice.dimensions || [],
-        invoiceDiscountType: newInvoice.invoiceDiscountType ?? undefined,
-        invoiceDiscountValue: newInvoice.invoiceDiscountValue ?? undefined,
-        invoiceDiscountApplied: Number.isFinite(Number(newInvoice.invoiceDiscountApplied))
-          ? Number(newInvoice.invoiceDiscountApplied)
-          : undefined,
-        otherCharges: Array.isArray(newInvoice.otherCharges) && newInvoice.otherCharges.length ? newInvoice.otherCharges : undefined,
-        otherChargesTotal: Number.isFinite(Number(newInvoice.otherChargesTotal)) ? Number(newInvoice.otherChargesTotal) : undefined,
-        tdsSection: newInvoice.tdsSection || undefined,
-        tdsRate: Number(newInvoice.tdsRate) > 0 ? Number(newInvoice.tdsRate) : undefined,
-        tdsAmount: Number(newInvoice.tdsAmount) > 0 ? Number(newInvoice.tdsAmount) : undefined,
-        shipToAddressId: newInvoice.shipToAddressId ?? undefined,
-        sourceChallanId: newInvoice.sourceChallanId ?? undefined,
-        sourceSalesOrderId: newInvoice.sourceSalesOrderId ?? undefined,
-        items: Array.isArray(newInvoice.items) ? newInvoice.items : [],
-      };
-
       try {
-        const saved = await createInvoiceApi(payload);
-        newInvoice.backendInvoiceId = String(saved?.id || '').trim() || undefined;
+        const payload = toApiPayload(invoice);
+        const saved = backendInvoiceId
+          ? await updateInvoiceApi(backendInvoiceId, { ...payload, status: existingInvoice.status })
+          : await createInvoiceApi(payload);
+        const issued = backendInvoiceId && isDraftInvoice && !wantsDraft
+          ? await updateInvoiceStatusApi(backendInvoiceId, { status: nextStatus })
+          : saved;
+        invoice.backendInvoiceId = String(saved?.id || backendInvoiceId || '').trim() || undefined;
+        invoice.status = issued?.status || invoice.status;
       } catch (err) {
         notify.error(String(err?.message || 'Unable to save invoice to backend.'));
         return;
@@ -1294,13 +1252,13 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
     }
 
     const sourceEstimateId = formData.sourceEstimateId;
-    const updatedEstimates = sourceEstimateId
+    const updatedEstimates = invoice.status === 'Unpaid' && sourceEstimateId
       ? db.estimates.map((e) =>
           e.id === sourceEstimateId
             ? {
                 ...e,
                 status: 'Converted',
-                convertedInvoiceId: newInvoice.id,
+                convertedInvoiceId: invoice.id,
                 convertedAt: new Date().toISOString(),
               }
             : e
@@ -1308,15 +1266,30 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
       : db.estimates;
 
     const sourceChallanId = formData.sourceChallanId;
-    setDb({
-      ...db,
-      invoices: [...db.invoices, newInvoice],
+    const sourceUpdates = {
       estimates: updatedEstimates,
-      deliveryChallans: sourceChallanId
+      deliveryChallans: invoice.status === 'Unpaid' && sourceChallanId
         ? (db.deliveryChallans || []).map((c) =>
-            Number(c.id) === Number(sourceChallanId) ? { ...c, status: 'Invoiced', invoiceNumber: newInvoice.number } : c
+            Number(c.id) === Number(sourceChallanId) ? { ...c, status: 'Invoiced', invoiceNumber: invoice.number } : c
           )
         : db.deliveryChallans,
+    };
+
+    if (isEdit) {
+      setDb({
+        ...db,
+        ...sourceUpdates,
+        invoices: db.invoices.map((inv) => (inv.id === existingInvoice.id ? invoice : inv)),
+      });
+      onClose?.();
+      notify.success(wantsDraft ? 'Invoice draft saved.' : 'Invoice updated successfully!');
+      return;
+    }
+
+    setDb({
+      ...db,
+      invoices: [...db.invoices, invoice],
+      ...sourceUpdates,
       companies: bumpCompanyNextNumber({
         db,
         companyId: currentCompany.id,
@@ -1344,6 +1317,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
         sourceEstimateId: null,
         sourceChallanId: null,
         sourceSalesOrderId: null,
+        sourceSalesOrderBackendId: null,
       }));
       setPreviewOpen(false);
     } else {
@@ -1356,7 +1330,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
 
     // Auto-register on the IRP when the org opted in (fire-and-forget: the
     // invoice is already saved; a gateway failure only means "no IRN yet").
-    if (newInvoice.backendInvoiceId && isEnabled('einvoice')) {
+    if (invoice.status === 'Unpaid' && invoice.backendInvoiceId && isEnabled('einvoice')) {
       (async () => {
         try {
           // Reading the gateway settings needs the settings permission; a
@@ -1369,16 +1343,16 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
             return;
           }
           if (!settings?.autoRegister || !settings?.baseUrl) return;
-          const result = await registerEInvoiceApi(newInvoice.backendInvoiceId);
+          const result = await registerEInvoiceApi(invoice.backendInvoiceId);
           setDb((prev) => ({
             ...prev,
             invoices: (prev.invoices || []).map((x) =>
-              x.id === newInvoice.id
+              x.id === invoice.id
                 ? { ...x, irn: result.irn, irnAckNo: result.ackNo, irnAckDate: result.ackDate, irnSignedQr: result.signedQr }
                 : x
             ),
           }));
-          notify.success(`IRN for ${newInvoice.number}: ${result.irn}`);
+          notify.success(`IRN for ${invoice.number}: ${result.irn}`);
         } catch (err) {
           // A sale to an unregistered buyer is outside e-invoicing: nothing failed.
           if (err?.data?.code === 'B2C_NOT_EINVOICED') return;
@@ -1399,20 +1373,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
    */
   const onFormKeyDown = useDocumentFormKeys({
     formRef,
-    // Ctrl+S should never be the keystroke that finalises a GST number, so on
-    // a draftable document it saves the draft.
-    onSave: () => {
-      if (isDraftInvoice && !isEdit) {
-        submitAsDraftNow();
-        return;
-      }
-      setSubmitAsDraft(false);
-      formRef.current?.requestSubmit();
-    },
-    onCommit: () => {
-      setSubmitAsDraft(false);
-      formRef.current?.requestSubmit();
-    },
+    onSave: isDraftInvoice ? submitAsDraftNow : null,
     lineCount: formData.items.length,
     addLine: addItem,
     duplicateLine: duplicateItem,
@@ -1430,7 +1391,6 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
         onBack={onBack ? requestBack : null}
         sticky={Boolean(screenTitle)}
         primaryLabel={isDraftInvoice ? (isEdit ? 'Finalize Invoice' : 'Create Invoice') : 'Update Invoice'}
-        onPrimary={() => setSubmitAsDraft(false)}
         secondaryLabel={isDraftInvoice ? 'Save Draft' : ''}
         onSecondary={submitAsDraftNow}
         /*

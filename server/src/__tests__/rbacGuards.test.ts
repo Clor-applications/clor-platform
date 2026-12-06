@@ -175,6 +175,18 @@ describe('nobody hands out more than they hold', () => {
     expect(res.body.error).toMatch(/not one CLOR knows/);
   });
 
+  it('rejects a duplicate role name on create and rename within the company', async () => {
+    const url = `/api/orgs/${owner.orgId}/roles`;
+    const input = { name: `QA role ${uid()}`, roleType: 'CUSTOM' };
+    const create = () => request(app).post(url).set(auth(owner)).send(input);
+    const replies = await Promise.all([create(), create()]);
+    expect(replies.map((reply) => reply.status).sort()).toEqual([201, 409]);
+    expect(replies.find((reply) => reply.status === 409)?.body.code).toBe('ROLE_NAME_IN_USE');
+    const other = await request(app).post(url).set(auth(owner)).send({ ...input, name: `${input.name} alternate` }).expect(201);
+    const rename = await request(app).patch(`${url}/${other.body.role.id}`).set(auth(owner)).send({ name: ` ${input.name.toUpperCase()} ` }).expect(409);
+    expect(rename.body.code).toBe('ROLE_NAME_IN_USE');
+  });
+
   it('keeps ADMIN-type roles for administrators only', async () => {
     const res = await request(app)
       .post(`/api/orgs/${owner.orgId}/roles`)

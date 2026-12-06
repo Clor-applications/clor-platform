@@ -49,7 +49,9 @@ import { SelectField } from '@ui/components/ui/SelectField';
 const STATUS = {
   DRAFT: { label: 'Draft', tone: 'ui-pill-neutral' },
   APPROVED: { label: 'Approved', tone: 'ui-pill-pos' },
-  CONSUMED: { label: 'Paid', tone: 'ui-pill-pos' },
+  ASSIGNED: { label: 'Assigned to payroll', tone: 'ui-pill-neutral' },
+  INCLUDED: { label: 'Included in payroll', tone: 'ui-pill-warn' },
+  PAID: { label: 'Paid', tone: 'ui-pill-pos' },
   CANCELLED: { label: 'Cancelled', tone: 'ui-pill-neutral' },
 };
 
@@ -58,14 +60,16 @@ const TABS = [
   { value: '', label: 'All', tone: 'all' },
   { value: 'DRAFT', label: 'To approve', tone: 'outstanding' },
   { value: 'APPROVED', label: 'Approved', tone: 'sent' },
-  { value: 'CONSUMED', label: 'Paid', tone: 'paid' },
+  { value: 'INCLUDED', label: 'In payroll', tone: 'sent' },
+  { value: 'PAID', label: 'Paid', tone: 'paid' },
   { value: 'CANCELLED', label: 'Cancelled', tone: 'cancelled' },
 ];
 /* One written title per tab: a title built from the tab label read "No to approve adjustments". */
 const EMPTY_TITLES = {
   DRAFT: 'No adjustments waiting for approval',
   APPROVED: 'No approved adjustments waiting',
-  CONSUMED: 'No adjustments paid yet',
+  INCLUDED: 'No adjustments waiting in payroll',
+  PAID: 'No adjustments paid yet',
   CANCELLED: 'No cancelled adjustments',
 };
 const COLUMNS = {
@@ -74,6 +78,8 @@ const COLUMNS = {
   month: (r) => r.periodName || '—',
 };
 const signed = (r) => (r.type === 'DEDUCTION' ? -Number(r.amount || 0) : Number(r.amount || 0));
+const displayState = (r) => r.status === 'CONSUMED' ? r.paymentStatus || 'ASSIGNED' : r.status;
+const inTabState = (r, tab) => !tab || displayState(r) === tab || (tab === 'INCLUDED' && displayState(r) === 'ASSIGNED');
 const EXPORT_COLUMNS = [
   { key: 'employeeName', label: 'Employee' },
   { key: 'employeeCode', label: 'Code' },
@@ -81,8 +87,9 @@ const EXPORT_COLUMNS = [
   { key: 'periodName', label: 'Month' },
   { key: 'amount', label: 'Amount', value: (r) => signed(r) },
   { key: 'reason', label: 'Reason' },
-  { key: 'status', label: 'Status', value: (r) => STATUS[r.status]?.label || r.status },
-  { key: 'consumedByRunNumber', label: 'Paid on run' },
+  { key: 'status', label: 'Status', value: (r) => STATUS[displayState(r)]?.label || displayState(r) },
+  { key: 'consumedByRunNumber', label: 'Pay run or settlement' },
+  { key: 'paidAmount', label: 'Paid amount', value: (r) => displayState(r) === 'PAID' ? signed({ ...r, amount: r.paidAmount }) : '' },
 ];
 
 export default function PayrollAdjustments() {
@@ -157,7 +164,7 @@ export default function PayrollAdjustments() {
     }
     const ok = await confirmDialog({
       title: 'Cancel this adjustment?',
-      message: 'It stays in the list under Cancelled, so the decision not to pay it is visible. Nothing is paid.',
+      message: row.canCancelIncluded ? 'Calculate the pay run again to remove this amount from the payslip.' : 'It stays in the list under Cancelled, so the decision is visible.',
       confirmLabel: 'Cancel adjustment',
       cancelLabel: 'Keep it',
     });
@@ -167,8 +174,7 @@ export default function PayrollAdjustments() {
 
   const counts = useMemo(() => {
     const list = all || [];
-    const n = (st) => list.filter((r) => r.status === st).length;
-    return { '': list.length, DRAFT: n('DRAFT'), APPROVED: n('APPROVED'), CONSUMED: n('CONSUMED'), CANCELLED: n('CANCELLED') };
+    return Object.fromEntries(TABS.map(({ value }) => [value, list.filter((r) => inTabState(r, value)).length]));
   }, [all]);
   const figures = useMemo(() => {
     const list = all || [];
@@ -176,11 +182,12 @@ export default function PayrollAdjustments() {
     return {
       toApprove: sum((r) => r.status === 'DRAFT'),
       toPay: sum((r) => r.status === 'APPROVED'),
-      paid: sum((r) => r.status === 'CONSUMED'),
+      included: sum((r) => inTabState(r, 'INCLUDED')),
+      paid: list.filter((r) => displayState(r) === 'PAID').reduce((a, r) => a + signed({ ...r, amount: r.paidAmount }), 0),
       deductions: list.filter((r) => r.type === 'DEDUCTION' && r.status !== 'CANCELLED').reduce((a, r) => a + Number(r.amount || 0), 0),
     };
   }, [all]);
-  const inTab = useMemo(() => (all || []).filter((r) => !status || r.status === status), [all, status]);
+  const inTab = useMemo(() => (all || []).filter((r) => inTabState(r, status)), [all, status]);
   const search = useListSearch(inTab, ['employeeName', 'employeeCode', 'componentName', 'reason']);
   const filters = useColumnFilters();
   const rows = filters.applyFilters(search.filtered, COLUMNS);
@@ -209,7 +216,8 @@ export default function PayrollAdjustments() {
       countLine={countItems([
         { label: 'To approve', value: figures.toApprove, tone: 'outstanding', onSelect: () => setStatus('DRAFT') },
         { label: 'Approved', value: figures.toPay, tone: 'sent', onSelect: () => setStatus('APPROVED') },
-        { label: 'Paid', value: figures.paid, tone: 'paid', onSelect: () => setStatus('CONSUMED') },
+        { label: 'In payroll', value: figures.included, tone: 'sent', onSelect: () => setStatus('INCLUDED') },
+        { label: 'Paid', value: figures.paid, tone: 'paid', onSelect: () => setStatus('PAID') },
         { label: 'Deductions', value: figures.deductions, tone: 'overdue' },
       ])}
       tabs={TABS}
@@ -285,8 +293,8 @@ export default function PayrollAdjustments() {
                     </td>
                     <td className="ui-col-meta ui-col-grow whitespace-normal">{r.reason || '—'}</td>
                     <td className="ui-col-h-center" data-phone="tag">
-                      <ExceptionTag label={r.status === 'CONSUMED' ? '' : STATUS[r.status]?.label || r.status} normal={STATUS[r.status]?.label} pill={STATUS[r.status]?.tone || 'ui-pill-neutral'} />
-                      {r.consumedByRunNumber ? <span className="ui-caption"> on {r.consumedByRunNumber}</span> : null}
+                      <ExceptionTag label={displayState(r) === 'PAID' ? '' : STATUS[displayState(r)]?.label || displayState(r)} normal={STATUS[displayState(r)]?.label} pill={STATUS[displayState(r)]?.tone || 'ui-pill-neutral'} />
+                      {r.consumedByRunNumber ? <span className="ui-caption"> · {r.consumedByRunNumber}</span> : null}
                     </td>
                     <td data-phone="act">
                       <div className="flex items-center justify-end gap-1">
@@ -306,7 +314,7 @@ export default function PayrollAdjustments() {
                             <Pencil size={16} aria-hidden="true" />
                           </button>
                         ) : null}
-                        {r.status === 'APPROVED' ? (
+                        {r.status === 'APPROVED' || r.canCancelIncluded ? (
                           <button type="button" className="ui-icon-btn" aria-label={`Cancel the ${r.componentName} for ${r.employeeName}`} disabled={busy === r.id} onClick={() => cancel(r)}>
                             <Ban size={16} aria-hidden="true" />
                           </button>

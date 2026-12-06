@@ -5,6 +5,8 @@ import { Save } from '@ui/components/ui/lineIcons';
 import { apiFetch } from '@platform/http';
 import { me } from '@platform/auth';
 import { orgId as platformOrgId } from '@platform/context';
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import { notify } from '@ui/components/ui/notify';
 import { FROM_ACCOUNTING, LOGO, SECTIONS, bodyOf, editableOf, filled, isDirty, logoFromMe, usedOn } from '@ui/company/companyFields';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
@@ -29,7 +31,7 @@ const PAGE_ICON = emoji('office-building');
 const url = () => `/orgs/${encodeURIComponent(platformOrgId())}/company-profile`;
 const opts = { skipWarehouseHeader: true };
 
-function Field({ k, label, o = {}, form, set }) {
+function Field({ k, label, o = {}, form, set, mayEdit }) {
   const note = usedOn(o.used);
   if (o.readOnly) {
     return (
@@ -47,6 +49,7 @@ function Field({ k, label, o = {}, form, set }) {
       <input
         className={`ui-input w-full ${o.mono ? 'ui-mono' : ''}`}
         value={form[k] || ''}
+        readOnly={!mayEdit}
         onChange={set(k)}
         placeholder={o.placeholder || ''}
         required={Boolean(o.required)}
@@ -58,6 +61,7 @@ function Field({ k, label, o = {}, form, set }) {
 }
 
 export default function CompanyProfile() {
+  const mayEdit = can(usePermissions(), 'SETTINGS::Company Profile::EDIT');
   const [form, setForm] = useState(null);
   const [saved, setSaved] = useState(null);
   const [logo, setLogo] = useState('');
@@ -81,13 +85,14 @@ export default function CompanyProfile() {
       .catch(() => {});
   }, [load]);
 
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const set = (k) => (e) => { if (mayEdit) setForm((f) => ({ ...f, [k]: e.target.value })); };
   const dirty = isDirty(form, saved);
   /* Edits not saved yet: leaving the page or closing the tab asks first. */
   useUnsavedChanges(dirty && !saving);
 
   const save = async (e) => {
     e.preventDefault();
+    if (!mayEdit || saving || !isDirty(form, saved)) return;
     setSaving(true);
     try {
       const r = await apiFetch(url(), { ...opts, method: 'PUT', body: bodyOf(form) });
@@ -111,7 +116,7 @@ export default function CompanyProfile() {
           description={`${form?.name ? `${form.name}: who` : 'Who'} the company is, on its letters, tax forms and invoices.`}
           actions={
             form ? (
-              <button type="submit" form="company-profile" className="ws-btn ws-btn--primary" disabled={saving || !dirty}>
+              <button type="submit" form="company-profile" className="ws-btn ws-btn--primary" disabled={!mayEdit || saving || !dirty}>
                 <Save size={16} aria-hidden="true" /> {saving ? 'Saving…' : 'Save changes'}
               </button>
             ) : null
@@ -133,7 +138,7 @@ export default function CompanyProfile() {
                   </div>
                   {sec.lede ? <p className="ws-sec-lede">{sec.lede}</p> : null}
                   <div className="ws-sec-body ws-cp-grid">
-                    {sec.fields.map(([k, label, o]) => <Field key={k} k={k} label={label} o={o} form={form} set={set} />)}
+                    {sec.fields.map(([k, label, o]) => <Field key={k} k={k} label={label} o={o} form={form} set={set} mayEdit={mayEdit} />)}
                   </div>
                 </section>
               );

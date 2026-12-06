@@ -267,7 +267,7 @@ export const ItemsList = ({ db, setDb, currentCompany, warehouses = [], branches
   );
 };
 
-export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLedger = null }) => {
+export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLedger = null, canCreate = true, canEdit = true, canDelete = true }) => {
   const companyAccountGroups = (Array.isArray(db.accountGroups) ? db.accountGroups : []).filter(
     (group) => group.companyId === currentCompany.id
   );
@@ -684,14 +684,20 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
   }, [selectedGroupId, groupLedgerSearch, accountGroups, ledgerRows]);
 
   const openNewLedger = () => {
+    if (!canCreate) return;
     openModal(<LedgerCreateChooser onClose={() => openModal(null)} />, { title: 'Create', maxWidthClass: 'max-w-lg' });
   };
 
-  const openNewGroup = () => setLedgerForm({ mode: 'newGroup' });
+  const openNewGroup = () => { if (canCreate) setLedgerForm({ mode: 'newGroup' }); };
 
-  const openEditLedger = (ledger) => setLedgerForm({ mode: 'edit', ledger });
+  const openEditLedger = (ledger) => { if (canEdit) setLedgerForm({ mode: 'edit', ledger }); };
+  const openLedgerName = (ledger) => {
+    if (canEdit) openEditLedger(ledger);
+    else onOpenLedger?.(String(ledger.id));
+  };
 
   const openEditGroup = (group) => {
+    if (!canEdit) return;
     if (group?.isSystem) {
       notify.error('Default ledger groups cannot be edited.');
       return;
@@ -818,7 +824,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
    * The form takes the screen, the way the customer and vendor masters do. Back
    * and Cancel in its own bar return here; there is no dialog to dismiss.
    */
-  if (ledgerForm?.mode === 'editGroup') {
+  if (canEdit && ledgerForm?.mode === 'editGroup') {
     return (
       <AccountGroupForm
         fullPage
@@ -831,7 +837,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
     );
   }
 
-  if (ledgerForm?.mode === 'newGroup') {
+  if (canCreate && ledgerForm?.mode === 'newGroup') {
     return (
       <AccountGroupForm
         fullPage
@@ -843,7 +849,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
     );
   }
 
-  if (ledgerForm?.mode === 'newCustomer' || ledgerForm?.mode === 'newVendor') {
+  if (canCreate && (ledgerForm?.mode === 'newCustomer' || ledgerForm?.mode === 'newVendor')) {
     const PartyForm = ledgerForm.mode === 'newCustomer' ? CustomerForm : VendorForm;
     return (
       <div className="space-y-6">
@@ -852,7 +858,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
     );
   }
 
-  if (ledgerForm) {
+  if (ledgerForm && (ledgerForm.mode === 'edit' ? canEdit : canCreate)) {
     return (
       <div className="space-y-6">
         <ChartAccountForm
@@ -897,7 +903,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                       View transactions
                     </button>
                   )}
-                  <button
+                  {canEdit ? <button
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -906,9 +912,9 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                     className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                   >
                     <span className="ui-muted">Edit</span>
-                  </button>
+                  </button> : null}
 
-                  <button
+                  {canEdit ? <button
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -917,9 +923,9 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                     className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                   >
                     <span>{ledger.active === false ? 'Reactivate' : 'Make inactive'}</span>
-                  </button>
+                  </button> : null}
 
-                  <button
+                  {canDelete ? <button
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -928,7 +934,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                     className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2 text-[rgb(var(--neg))]"
                   >
                     <span>Delete</span>
-                  </button>
+                  </button> : null}
                 </>
               );
             }
@@ -936,7 +942,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
             const group = groupRows.find((x) => String(x.id) === String(openMenu.id));
             if (!group) return null;
 
-            if (group.isSystem) return null;
+            if (group.isSystem || (!canEdit && !canDelete)) return null;
 
             const editDisabled = false;
             const canDel = canDeleteGroup(group?.id);
@@ -944,7 +950,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
 
             return (
               <>
-                <button
+                {canEdit ? <button
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -955,9 +961,9 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                   }`}
                 >
                   <span>Edit</span>
-                </button>
+                </button> : null}
 
-                <button
+                {canDelete ? <button
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -969,7 +975,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
       title={deleteDisabled ? canDel.reason : ''}
                 >
                   <span>Delete</span>
-                </button>
+                </button> : null}
               </>
             );
           })()}
@@ -1010,7 +1016,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                 aria-label="Search ledgers in group"
               />
             </div>
-            <button type="button" className="ui-btn ui-btn-primary" onClick={openNewLedger}>
+            <button type="button" className="ui-btn ui-btn-primary" onClick={openNewLedger} disabled={!canCreate}>
               <Plus size={16} aria-hidden="true" /> New Ledger
             </button>
           </div>
@@ -1035,7 +1041,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                       <button
                         type="button"
                         className="font-semibold text-left text-[rgb(var(--brand))] hover:underline"
-                        onClick={() => openEditLedger(ledger)}
+                        onClick={() => openLedgerName(ledger)}
                       >
                         {ledger.name}
                       </button>
@@ -1092,12 +1098,13 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
           : { value: groupSearch, onChange: setGroupSearch, placeholder: 'Search groups…', label: 'Search groups' }
       }
       moreItems={[
-        { key: 'coa-import', label: 'Import Chart of Accounts', Icon: Upload },
+        ...(canCreate ? [{ key: 'coa-import', label: 'Import Chart of Accounts', Icon: Upload }] : []),
         { key: 'coa-template', label: 'Download import template', Icon: FileText },
         exportMenuItem('Export Chart of Accounts'),
       ]}
       onMoreSelect={(k) => {
         if (k === 'coa-import') {
+          if (!canCreate) return;
           coaImportInputRef.current?.click();
           return;
         }
@@ -1111,11 +1118,11 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
       }}
       primary={
         coaView === 'ledgers' ? (
-          <button type="button" onClick={openNewLedger} className="ui-btn ui-btn-primary">
+          <button type="button" onClick={openNewLedger} disabled={!canCreate} className="ui-btn ui-btn-primary">
             <Plus size={16} aria-hidden="true" /> New Ledger
           </button>
         ) : (
-          <button type="button" onClick={openNewGroup} className="ui-btn ui-btn-primary">
+          <button type="button" onClick={openNewGroup} disabled={!canCreate} className="ui-btn ui-btn-primary">
             <Plus size={16} aria-hidden="true" /> New Group
           </button>
         )
@@ -1183,7 +1190,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                             : 'A ledger is what a posting lands in. Setting up the company creates the usual ones; add the rest as you need them.'
                         }
                         routes={
-                          ledgerRows.length
+                          ledgerRows.length || !canCreate
                             ? undefined
                             : [
                                 {
@@ -1204,7 +1211,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                         <td className="ui-col-entity">
                           <button
                             type="button"
-                            onClick={() => openEditLedger(a)}
+                            onClick={() => openLedgerName(a)}
                             className="font-semibold text-left text-[rgb(var(--brand-ink))] hover:underline"
                           >
                             {a.name}
@@ -1274,7 +1281,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                             : 'A group decides which statement its ledgers land on — Sundry Debtors on the balance sheet, Indirect Expenses on the P&L.'
                         }
                         routes={
-                          groupRows.length
+                          groupRows.length || !canCreate
                             ? undefined
                             : [
                                 {

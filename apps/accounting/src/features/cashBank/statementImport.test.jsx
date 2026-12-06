@@ -10,6 +10,7 @@ vi.mock('@ui/utils/bankBookSync', () => ({
 }));
 
 import CashBankModule from './CashBankModule';
+import { notify } from '@ui/components/ui/notify';
 
 /**
  * A bank statement, imported as evidence.
@@ -48,34 +49,69 @@ const STATEMENT = [
 /* The test reads state through a box rather than reassigning from render —
    the compiler is right that a render must not write outer variables. */
 const latest = { db: db0 };
-const Host = () => {
-  const [db, setDb] = useState(db0);
+const Host = ({ initialAccountId = '', initialBook = db0 } = {}) => {
+  const [db, setDb] = useState(initialBook);
+  const [modal, setModal] = useState(null);
   useEffect(() => {
     latest.db = db;
   }, [db]);
   return (
+    <>
     <CashBankModule
       db={db}
       setDb={(next) => setDb((prev) => (typeof next === 'function' ? next(prev) : next))}
       currentCompany={COMPANY}
-      openModal={() => {}}
+      initialAccountId={initialAccountId}
+      openModal={setModal}
       openLedgerCreate={() => {}}
       openTxnLedgerCreate={() => {}}
     />
+    {modal}
+    </>
   );
 };
 
-const importStatement = async (user) => {
+const importStatement = async (user, statement = STATEMENT) => {
   /* Paste lives in the header's More menu, beside Upload. */
   await user.click(screen.getByRole('button', { name: /More/i }));
   await user.click(await screen.findByRole('menuitem', { name: /Paste statement rows/i }));
   const box = await screen.findByLabelText('Statement rows');
-  fireEvent.change(box, { target: { value: STATEMENT } });
+  fireEvent.change(box, { target: { value: statement } });
   await user.click(screen.getByRole('button', { name: 'Import rows' }));
 };
 
 describe('what an import writes', () => {
   beforeEach(() => localStorage.clear());
+
+  it('keeps the account named by reconciliation when importing rows without an account column', async () => {
+    const user = userEvent.setup();
+    const initialBook = { ...db0, chartOfAccounts: [
+      ...db0.chartOfAccounts,
+      { id: 503, companyId: 1, name: 'Secondary bank', type: 'Asset', groupId: 21 },
+    ] };
+    render(<Host initialAccountId="503" initialBook={initialBook} />);
+    expect(screen.getByLabelText('Cash/bank account')).toHaveValue('503');
+    await importStatement(user);
+    await waitFor(() => expect(latest.db.bankTransactions.map((row) => row.cashBankAccountId)).toEqual([503, 503]));
+  });
+
+  it('rejects an impossible date and keeps the valid statement rows', async () => {
+    const invalid = `${STATEMENT}\n31-02-2026,9.99,,Impossible date,UTRINVALID`;
+    const errors = vi.spyOn(notify, 'error');
+    try {
+      const user = userEvent.setup();
+      render(<Host />);
+      await user.click(screen.getByRole('button', { name: /More/i }));
+      await user.click(await screen.findByRole('menuitem', { name: /Paste statement rows/i }));
+      fireEvent.change(await screen.findByLabelText('Statement rows'), { target: { value: invalid } });
+      await user.click(screen.getByRole('button', { name: 'Import rows' }));
+
+      await waitFor(() => expect(latest.db.bankTransactions.map((row) => row.reference)).toEqual(['UTR900111', 'UTR900222']));
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining('row 3: "31-02-2026"'));
+    } finally {
+      errors.mockRestore();
+    }
+  });
 
   it('keeps the payments and receipts columns apart, with the reference', async () => {
     const user = userEvent.setup();
@@ -256,4 +292,30 @@ describe('allocating an imported line', () => {
     expect(parent.amount).toBe(10000);
     expect(parent.imported).toBe(true);
   });
+});
+
+
+it('shows real debit and credit cells and opens exact bank evidence for the new row after duplicate review', async () => {
+  localStorage.clear();
+  const user = userEvent.setup();
+  render(<Host />);
+  const [header, first] = STATEMENT.split('\n');
+  await importStatement(user, [header, first].join('\n'));
+  await waitFor(() => expect(latest.db.bankTransactions).toHaveLength(1));
+  await importStatement(user);
+  expect(await screen.findByText('Review before importing')).toBeVisible();
+  expect(screen.getByRole('checkbox', { name: 'Import row 1' })).not.toBeChecked();
+  await user.click(screen.getByRole('button', { name: /Import 1 row/ }));
+  await waitFor(() => expect(latest.db.bankTransactions).toHaveLength(2));
+  const debit = screen.getAllByText('GST Paid').map(node => node.closest('tr')).find(Boolean);
+  const row = screen.getAllByText('Customer NEFT').map(node => node.closest('tr')).find(Boolean);
+  expect(within(debit).getAllByRole('cell').some(cell => /10,000/.test(cell.textContent))).toBe(true);
+  expect(within(row).getAllByRole('cell').some(cell => /12,000/.test(cell.textContent))).toBe(true);
+  await user.click(within(row).getByTitle('Actions'));
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  const amount = await screen.findByLabelText('Amount');
+  expect(amount).toHaveValue(12000);
+  expect(amount).toHaveAttribute('readonly');
+  expect(screen.getByLabelText('Date')).toHaveValue('2026-09-02');
+  expect(screen.getByLabelText('Reference / UTR')).toHaveValue('UTR900222');
 });

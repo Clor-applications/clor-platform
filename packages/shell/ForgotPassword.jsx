@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight } from '@ui/components/ui/lineIcons';
+import { FieldError, FieldErrorAnnounce } from '@ui/components/ui/Primitives';
+import { useFieldErrors } from '@ui/components/ui/useFieldErrors';
 
 import AuthLayout from './AuthLayout';
 import { forgotPassword } from '../platform/auth';
@@ -16,12 +18,16 @@ export default function ForgotPassword({ onHome, onSignIn }) {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
+  const fields = useFieldErrors('forgot');
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!email.trim()) return setError('Enter the email you signed up with.');
-    setBusy(true);
     setError('');
+    fields.reset();
+    fields.require('email', email, 'Enter the email you signed up with.');
+    fields.check('email', !e.currentTarget.elements.namedItem('email').validity.typeMismatch, 'Enter a valid email address.');
+    if (fields.failed()) return;
+    setBusy(true);
     try {
       await forgotPassword(email.trim());
       setSent(true);
@@ -58,11 +64,12 @@ export default function ForgotPassword({ onHome, onSignIn }) {
           </button>
         </div>
       ) : (
-        <form onSubmit={submit} className="space-y-5">
+        <form onSubmit={submit} noValidate className="space-y-5">
           <div>
             <label className="ui-label" htmlFor="forgot-email">Email address</label>
             <input
               id="forgot-email"
+              name="email"
               type="email"
               className="ui-input h-11 w-full"
               value={email}
@@ -72,9 +79,12 @@ export default function ForgotPassword({ onHome, onSignIn }) {
               }}
               autoComplete="username"
               autoFocus
+              {...fields.props('email')}
             />
+            <FieldError error={fields.error('email')} id={fields.errorId('email')} />
           </div>
-          {error ? <p className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
+          {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
+          <FieldErrorAnnounce errors={fields.errors} />
           <button type="submit" className="ui-btn ui-btn-brand ui-btn-lg w-full" disabled={busy}>
             {busy ? 'Sending…' : 'Email me a reset link'} <ArrowRight size={16} aria-hidden="true" />
           </button>

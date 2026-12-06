@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import MoneyInput from '@ui/components/ui/MoneyInput';
 import { Figures } from '../components/Figure';
 import { FormPart } from '@ui/components/ui/FormPart';
@@ -14,6 +14,7 @@ import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { listPayrollPeriods } from '../api/payrollCalendar';
 import { listSalaryComponents } from '../api/payrollComponents';
 import { listEmployees } from '../api/payrollPeople';
+import { dateWords } from '@ui/utils/dates';
 import {
   listPayrollLoans,
   getPayrollLoan,
@@ -108,6 +109,7 @@ export default function PayrollLoans() {
   const [periods, setPeriods] = useState([]);
   const [error, setError] = useState('');
   const [openId, setOpenId] = useState(null);
+  const returnFocusToLoan = useRef(null);
   const [starting, setStarting] = useState(false);
   const [status, setStatus] = useState('');
 
@@ -155,6 +157,7 @@ export default function PayrollLoans() {
       <LoanDetail
         loanId={openId}
         onBack={() => {
+          returnFocusToLoan.current = openId;
           setOpenId(null);
           load();
         }}
@@ -252,7 +255,17 @@ export default function PayrollLoans() {
               ) : (
                 rows.map((l) => (
                   <tr key={l.id} className="ui-row-click" onClick={() => setOpenId(l.id)}>
-                    <td className="ui-col-id" data-phone="sub">{l.number}</td>
+                    <td className="ui-col-id" data-phone="sub">
+                      <button type="button" className="ui-link" aria-label={`Open loan ${l.number}`} onClick={(event) => {
+                        event.stopPropagation();
+                        setOpenId(l.id);
+                      }} ref={(element) => {
+                        if (element && returnFocusToLoan.current === l.id) {
+                          returnFocusToLoan.current = null;
+                          element.focus();
+                        }
+                      }}>{l.number}</button>
+                    </td>
                     <td className="ui-col-entity" data-phone="name">
                       {l.employeeName}
                       {l.employeeCode ? <span className="ui-caption"> · {l.employeeCode}</span> : null}
@@ -547,7 +560,7 @@ const LoanDetail = ({ loanId, onBack }) => {
         }`}
         actions={
           <div className="flex items-center gap-2">
-            <button type="button" className="ui-btn ui-btn-secondary" onClick={onBack}>
+            <button type="button" className="ui-btn ui-btn-secondary" onClick={onBack} autoFocus>
               <ArrowLeft size={16} aria-hidden="true" /> Back
             </button>
             {loan.status === 'DRAFT' ? (
@@ -577,7 +590,7 @@ const LoanDetail = ({ loanId, onBack }) => {
 
       {loan.status === 'DRAFT' ? (
         <p className="ui-caption">
-          Nothing comes out of anybody&rsquo;s pay until this is approved. Approving writes the schedule below against real months.
+          Recovery starts after approval, using the selected pay calendar.
         </p>
       ) : null}
 
@@ -607,7 +620,10 @@ const LoanDetail = ({ loanId, onBack }) => {
                 {loan.installments.map((i) => (
                   <tr key={i.id}>
                     <td className="ui-num">{i.sequence}</td>
-                    <td className="ui-col-meta" data-phone="name">{i.carriedFromId ? `Next payroll, carried from ${i.carriedFromPeriodName || 'an earlier month'}` : i.periodDone ? `Next payroll: ${i.periodName || 'its month'}'s payroll is done, so the next one takes it` : i.periodName || 'A month not on the calendar yet'}</td>
+                    <td className="ui-col-meta" data-phone="name">
+                      {i.carriedFromId ? `Next payroll, carried from ${i.carriedFromPeriodName || 'an earlier month'}` : i.periodDone ? `Next payroll: ${i.periodName || 'its month'}'s payroll is done, so the next one takes it` : i.periodName || 'A month not on the calendar yet'}
+                      {i.dueDate && !i.carriedFromId && !i.periodDone ? <span className="ui-caption block">{dateWords(i.dueDate)}</span> : null}
+                    </td>
                     <td className="ui-num" data-phone="key">{moneyCell(i.dueAmount)}</td>
                     <td className="ui-num">{i.interestAmount ? money(i.interestAmount) : '—'}</td>
                     <td className="ui-col-h-center" data-phone="tag">
@@ -682,8 +698,24 @@ const LoanDetail = ({ loanId, onBack }) => {
             </table>
           </div>
         </div>
-      ) : loan.status === 'DRAFT' ? (
-        <p className="ui-caption">The schedule is written when this is approved.</p>
+      ) : loan.repaymentPreview ? (
+        <section className="ui-list-surface overflow-hidden" aria-labelledby="repayment-preview">
+          <div className="px-4 py-3">
+            <h2 id="repayment-preview" className="ui-sec-head">Repayment schedule preview</h2>
+            {loan.repaymentPreview.recoveryStartPeriodName ? <p className="ui-caption">Recovery starts in {loan.repaymentPreview.recoveryStartPeriodName}.</p> : null}
+          </div>
+          <div className="ui-table-scroll">
+            <table className="ui-table w-full">
+              <thead><tr><th scope="col">Instalment</th><th scope="col">Pay period</th><th scope="col">Scheduled pay date</th><th scope="col" className="ui-num">Due</th></tr></thead>
+              <tbody className="ui-rows">
+                {loan.repaymentPreview.installments.map((i) => (
+                  <tr key={i.sequence}><td>{i.sequence}</td><td>{i.periodName || 'Awaiting pay calendar'}</td><td>{dateWords(i.dueDate)}</td><td className="ui-num">{moneyCell(i.dueAmount)}</td></tr>
+                ))}
+              </tbody>
+              <tfoot><tr className="ui-table-total"><th scope="row" colSpan={3}>Total repayment</th><td className="ui-num">{moneyCell(loan.repaymentPreview.total)}</td></tr></tfoot>
+            </table>
+          </div>
+        </section>
       ) : null}
 
       {loan.notes ? <p className="ui-caption">{loan.notes}</p> : null}

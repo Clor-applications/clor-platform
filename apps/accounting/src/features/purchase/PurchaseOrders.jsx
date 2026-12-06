@@ -1,3 +1,4 @@
+import { PermissionButton } from '@ui/permissions/ActionGuard';
 import CentrePicker from '../../components/pickers/CentrePicker';
 import DimensionLineAllocation from '../../components/DimensionLineAllocation';
 import { listDimensionOptions as listDimensions } from '../../api/dimensions';
@@ -10,7 +11,7 @@ import { branchLabel } from '@ui/utils/branchLabel';
 import { formatMoney, round2 } from '@ui/utils/money';
 import { computeGstForLines, getCompanyGstProfile, getPartyGstProfile, isIntraStateSupply } from '@ui/utils/gst';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
-import { createDocApi, hasApiSession } from '@ui/api/purchaseDocs';
+import { createDocApi, hasApiSession, updateDocApi } from '@ui/api/purchaseDocs';
 import { getVendorDisplayName } from '@ui/utils/contacts';
 import { useDocumentFormKeys } from '@ui/components/ui/useDocumentFormKeys';
 import { DocFormActions, DocFormFootnote } from '@ui/components/DocumentForm';
@@ -33,6 +34,11 @@ import { createPortal } from 'react-dom';
 import Modal from '@ui/components/ui/Modal';
 import PrintDownloadFrame from '@ui/components/PrintDownloadFrame';
 import DocumentPrintView from '@ui/components/DocumentPrintView';
+
+const isReorderDraft = (order) => String(order?.status || '').toLowerCase() === 'draft' && (
+  order.sourceReorderAlert || /^(Auto-drafted from reorder alert|Reorder:)/i.test(order.notes || '') ||
+  (!order.partyId && !order.vendorId && order.vendorName === 'To be decided')
+);
 
 export const PurchaseOrdersList = ({
   db,
@@ -85,6 +91,7 @@ export const PurchaseOrdersList = ({
     (po) => {
       const stored = String(po?.status || '').trim();
       if (stored === 'Cancelled') return 'Cancelled';
+      if (isReorderDraft(po)) return 'Draft';
       const poNumber = String(po?.number || '').trim().toLowerCase();
       const billed = (db?.bills || []).some((b) => {
         if (String(b?.status || '').toLowerCase() === 'cancelled') return false;
@@ -201,6 +208,7 @@ export const PurchaseOrdersList = ({
   const [poStatus, setPoStatus] = useState('');
   const PO_STATUS_TABS = [
     { value: '', label: 'All', tone: 'all' },
+    { value: 'Draft', label: 'Draft', tone: 'draft' },
     { value: 'Pending', label: 'Awaiting the goods', tone: 'outstanding' },
     { value: 'Closed', label: 'Billed', tone: 'paid' },
     { value: 'Cancelled', label: 'Cancelled', tone: 'cancelled' },
@@ -286,9 +294,9 @@ export const PurchaseOrdersList = ({
         });
       }}
       primary={
-        <button type="button" onClick={createPo} className="ui-btn ui-btn-primary">
+        <PermissionButton permission="PURCHASE::Purchase Orders::CREATE" type="button" onClick={createPo} className="ui-btn ui-btn-primary">
           <Plus size={16} aria-hidden="true" /> New PO
-        </button>
+        </PermissionButton>
       }
       cards={[
         { label: 'Orders', value: poHeadline.count, count: true, tone: 'draft', Icon: ShoppingCart },
@@ -334,11 +342,13 @@ export const PurchaseOrdersList = ({
                       routes={[
                         {
                           label: 'Raise one now',
+                          permission: 'PURCHASE::Purchase Orders::CREATE',
                           description: 'Pick a vendor and list what you are asking for.',
                           onSelect: () => createPo(),
                         },
                         {
                           label: 'From a sales order',
+                          permission: 'PURCHASE::Purchase Orders::CREATE',
                           description: 'Buy in what a customer has already ordered.',
                           onSelect: () => createPo(),
                         },
@@ -397,11 +407,11 @@ export const PurchaseOrdersList = ({
                             type="button"
                             onClick={() => {
                               setPoMenu(null);
-                              if (status === 'Pending') openEditPo(po);
+                              if (status === 'Pending' || status === 'Draft') openEditPo(po);
                             }}
-                            disabled={status !== 'Pending'}
+                            disabled={status !== 'Pending' && status !== 'Draft'}
                             className={`w-full px-4 py-2 text-left text-sm flex items-center gap-2 ${
-                              status === 'Pending' ? 'ui-hover-sunken' : 'ui-subtle cursor-not-allowed'
+                              status === 'Pending' || status === 'Draft' ? 'ui-hover-sunken' : 'ui-subtle cursor-not-allowed'
                             }`}
                           >
                             <Pencil size={16} /> Edit
@@ -528,8 +538,11 @@ export const PurchaseOrderForm = ({
   }, [currentCompany.id]);
   const formRef = useRef(null);
   const isEditPo = Boolean(initialData?.id);
+  const isDraftPo = isReorderDraft(initialData);
   const vendors = db.vendors.filter((v) => v.companyId === currentCompany.id);
   const itemsMaster = db.items.filter((i) => i.companyId === currentCompany.id);
+  const findItem = (id) => itemsMaster.find((item) =>
+    String(item.id) === String(id) || (item.backendItemId && String(item.backendItemId) === String(id)));
 
   const activeBranchId = String(selectedBranchId() || '').trim();
   const resolveBranchIdFromWarehouseId = (warehouseId) => {
@@ -554,17 +567,17 @@ export const PurchaseOrderForm = ({
       return {
         number: String(initialData.number || ''),
         date: String(initialData.date || new Date().toISOString().split('T')[0]),
-        vendorId: initialData.vendorId ? String(initialData.vendorId) : '',
+        vendorId: String(vendors.find((vendor) => initialData.partyId && String(vendor.backendPartyId) === String(initialData.partyId))?.id || initialData.vendorId || ''),
         warehouseId: String(initialData.warehouseId || defaultWarehouseId || '').trim(),
         dimensions: Array.isArray(initialData.dimensions) ? initialData.dimensions : [],
         items:
           Array.isArray(initialData.items) && initialData.items.length
             ? initialData.items.map((l) => ({
-                itemId: String(l?.itemId || ''),
+                itemId: String(findItem(l?.itemId)?.id || l?.itemId || ''),
                 description: l?.description || '',
                 quantity: Number(l?.quantity ?? 1),
                 rate: Number(l?.rate ?? 0),
-                amount: Number(l?.amount ?? 0),
+                amount: Number(l?.amount ?? l?.taxableAmount ?? Number(l?.quantity || 0) * Number(l?.rate || 0)),
                 dimensions: Array.isArray(l?.dimensions) ? l.dimensions : [],
               }))
             : [{ itemId: '', description: '', quantity: 1, rate: 0, amount: 0 }],
@@ -718,7 +731,7 @@ export const PurchaseOrderForm = ({
     e.preventDefault();
 
     let poNumber = String(poNumberValue || '').trim();
-    if (isPoAuto) {
+    if (!isEditPo && isPoAuto) {
       if (lockPoNumber) poNumber = String(generatedPoNumber || '').trim();
       else if (!poNumber) poNumber = String(generatedPoNumber || '').trim();
     }
@@ -727,13 +740,14 @@ export const PurchaseOrderForm = ({
       return;
     }
 
-    const poNumberClash = db.purchaseOrders.some((po) => po.companyId === currentCompany.id && String(po.number || '').trim() === poNumber);
+    const poNumberClash = db.purchaseOrders.some((po) => po.companyId === currentCompany.id && String(po.id) !== String(initialData?.id) && String(po.number || '').trim() === poNumber);
     if (poNumberClash) {
       notify.error('PO number already exists. Please change the number or update numbering settings in Company Profile.');
       return;
     }
 
-    if (!formData.vendorId) {
+    const vendorObj = vendors.find((vendor) => String(vendor.id) === String(formData.vendorId));
+    if (!vendorObj) {
       notify.error('Vendor is required');
       return;
     }
@@ -744,14 +758,18 @@ export const PurchaseOrderForm = ({
       return;
     }
 
-    const vendorObj = vendors.find((v) => v.id === parseInt(formData.vendorId));
+    if (isDraftPo && !(subtotal > 0)) {
+      notify.error('Enter an order amount before submitting.');
+      return;
+    }
+    const status = 'Pending';
 
     // Same server-first rule as estimates: intentions survive the browser.
     let backendDocId = null;
     let serverNumber = '';
     if (hasApiSession()) {
       try {
-        const saved = await createDocApi('purchaseOrder', {
+        const payload = {
           number: poNumber || undefined,
           date: formData.date,
           partyId: vendorObj?.backendPartyId ? String(vendorObj.backendPartyId) : null,
@@ -759,11 +777,17 @@ export const PurchaseOrderForm = ({
           warehouseId: String(formData.warehouseId || '').trim() || null,
           subtotal,
           total: subtotal,
-          status: 'Draft',
+          status,
           notes: formData.notes || null,
-          items: formData.items || [],
+          items: formData.items.map((line) => ({
+            ...line, itemId: String(findItem(line.itemId)?.backendItemId || line.itemId),
+          })),
           dimensions: formData.dimensions,
-        });
+        };
+        const saved = isEditPo && initialData.backendDocId
+          ? await updateDocApi('purchaseOrder', initialData.backendDocId, payload)
+          : await createDocApi('purchaseOrder', payload, branchIdForNumbering);
+        if (!saved?.id) throw new Error('Purchase order not saved to the server.');
         backendDocId = saved?.id || null;
         serverNumber = String(saved?.number || '');
       } catch (err) {
@@ -779,6 +803,9 @@ export const PurchaseOrderForm = ({
           String(x.id) === String(initialData.id)
             ? {
                 ...x,
+                backendDocId: backendDocId || x.backendDocId,
+                status,
+                partyId: vendorObj.backendPartyId || '',
                 date: formData.date,
                 branchId: String(branchIdInList || branchIdForNumbering || '').trim(),
                 vendorId: formData.vendorId,
@@ -829,7 +856,7 @@ export const PurchaseOrderForm = ({
       notes: formData.notes,
       customFields: { ...(formData.customFields || {}) },
       // A raised order is pending until a bill answers it.
-      status: 'Pending',
+      status,
       createdAt: new Date().toISOString(),
     };
 
@@ -854,7 +881,7 @@ export const PurchaseOrderForm = ({
 
   return (
     <form ref={formRef} onSubmit={handleSubmit} onKeyDown={onFormKeyDown} className="ui-creation-form space-y-3">
-      <DocFormActions primaryLabel={isEditPo ? 'Update PO' : 'Create PO'} />
+      <DocFormActions primaryLabel={isDraftPo ? 'Submit purchase order' : isEditPo ? 'Update PO' : 'Create PO'} />
 
       {/*
         The head of the document, in the bill's two columns: where the goods

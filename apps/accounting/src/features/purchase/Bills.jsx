@@ -42,7 +42,7 @@ import DocumentCustomFields, { hasCustomFieldsAt } from '@ui/components/Document
 import { usePeriodFilter } from '@ui/components/ListControls';
 import { useListSearch } from '@ui/components/ListToolbar';
 import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
-import { documentOutstanding } from '@ui/utils/onAccount';
+import { payableOutstanding, documentOutstanding } from '@ui/utils/onAccount';
 import { Pagination, usePaged } from '@ui/components/list/ListPageParts';
 import RecordDisbursementForm from '../payments/RecordDisbursementForm';
 import DocumentListShell from '@ui/components/list/DocumentListShell';
@@ -99,7 +99,18 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
   const generatedBillNumberInit = nextFreeVoucherNumber({db, company: currentCompany, voucherKey: 'bill', branchId: initBranchId || null, takenNumbers: (db.bills || []).filter((x) => x.companyId === currentCompany.id).map((x) => String(x.number || '').trim()) });
 
   const formRef = useRef(null);
-  const [submitAsDraft, setSubmitAsDraft] = useState(false);
+  const submitAsDraftRef = useRef(false);
+  const savingRef = useRef(false);
+  const isDraftBill = String(initialData?.status || '').trim().toLowerCase() === 'draft';
+  const canSaveDraft = !initialData?.id || isDraftBill;
+  const submitAsDraftNow = () => {
+    submitAsDraftRef.current = true;
+    try {
+      formRef.current?.requestSubmit();
+    } finally {
+      submitAsDraftRef.current = false;
+    }
+  };
   const numberingBtnRef = useRef(null);
   const [numberingOpen, setNumberingOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -511,11 +522,19 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
     total: computed.total,
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (savingRef.current) return;
+    savingRef.current = true;
+    try {
+      await saveBill(canSaveDraft && submitAsDraftRef.current);
+    } finally {
+      savingRef.current = false;
+    }
+  };
 
-    const wantsDraft = submitAsDraft;
-    if (wantsDraft) setSubmitAsDraft(false);
+  const saveBill = async (wantsDraft) => {
+    const nextStatus = wantsDraft ? 'Draft' : isDraftBill ? 'Unpaid' : initialData?.status || 'Unpaid';
 
     /* What the field is showing — which for an untouched automatic number is
        the series as it stands now, not as it stood when the form opened. */
@@ -529,14 +548,9 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
     }
     if (editing && !billNumber) billNumber = String(initialData.number || '').trim();
 
-    if (editing && wantsDraft && initialData.backendDocId) {
-      notify.error('A posted bill cannot go back to draft. Delete it instead, if nothing is paid against it.');
-      return;
-    }
-
     /* Another device may have used the next number since this form opened, so
        the series is checked against the server once more before saving. */
-    if (!wantsDraft && !initialData?.id && isBillAuto && hasApiSession()) {
+    if (!initialData?.id && isBillAuto && hasApiSession()) {
       try {
         const latestNumbers = await listDocNumbersApi('bill');
         knownServerNumbers = latestNumbers;
@@ -607,11 +621,18 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       }
     }
 
-    // Server first: a non-draft bill is a liability and must reach the books.
-    // The local copy mirrors it for the UI; drafts stay local until real.
+    /* §25 — BLOCK prevents posting. A deduction the engine cannot stand
+       behind (no rule for the date, no mapped ledger) does not enter the
+       books half-described; WARNINGs post and surface as exceptions. */
+    if (!wantsDraft && tdsAmount > 0 && tds.blocked) {
+      notify.error(tds.warnings?.find((w) => w.severity === 'BLOCK')?.message || 'The TDS on this bill cannot be posted.');
+      return;
+    }
+
     let backendDocId = editing ? initialData.backendDocId || null : null;
     let serverNumber = '';
-    if (!wantsDraft && hasApiSession()) {
+    let savedStatus = nextStatus;
+    if (hasApiSession()) {
       try {
         const payload = {
           branchId: String(branchIdInList || branchIdForNumbering || effectiveDefaultBranchId || '').trim() || undefined,
@@ -632,7 +653,10 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
           igstTotal: computed.igstTotal,
           gstTotal: computed.gstTotal,
           total: computed.total,
-          status: initialData?.status && !/draft/i.test(initialData.status) ? initialData.status : 'Unpaid',
+          status: nextStatus,
+          ...(backendDocId && isDraftBill && !wantsDraft ? { issueDraft: true } : {}),
+          customFields: formData.customFields,
+          sourcePurchaseOrderId: formData.sourcePurchaseOrderId ?? undefined,
           items: computed.lines,
           dimensions: formData.dimensions,
           /*
@@ -656,6 +680,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
         const saved = backendDocId ? await updateDocApi('bill', backendDocId, payload) : await createDocApi('bill', payload);
         backendDocId = saved?.id || backendDocId;
         serverNumber = String(saved?.number || '');
+        savedStatus = saved?.status || nextStatus;
       } catch (err) {
         notify.error(String(err?.message || 'Bill not saved to the server.'));
         return;
@@ -698,17 +723,18 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       gstTotal: computed.gstTotal,
       total: computed.total,
       paidAmount: Number(initialData?.paidAmount || 0),
-      status: wantsDraft ? 'Draft' : (initialData?.status && !/draft/i.test(initialData.status) ? initialData.status : 'Unpaid'),
+      status: savedStatus,
       sourcePurchaseOrderId: formData.sourcePurchaseOrderId ?? null,
       createdAt: initialData?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
 
+    const isIssued = !['Draft', 'Pending Approval', 'Cancelled', 'Rejected'].includes(savedStatus);
     // Batch-tracked lines create their batch records on receipt. An edit
     // updates this bill's batches in place rather than receiving them again:
     // a batch that is no longer on the bill drops to nothing received, and
     // keeps its record because sales may already name it.
-    const priorBatches = editing
+    const priorBatches = isIssued && editing
       ? (db.batches || []).filter(
           (b) => b.companyId === currentCompany.id && String(b.sourceBillNumber || '') === String(initialData.number || '')
         )
@@ -718,7 +744,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
     for (const b of priorBatches) updatedBatches.set(b.id, { ...b, qtyIn: 0, sourceBillNumber: newBill.number });
     const newBatches = [];
     let nextBatchId = (db.batches || []).reduce((m, b) => Math.max(m, Number(b.id) || 0), 0);
-    for (const l of computed.lines) {
+    for (const l of isIssued ? computed.lines : []) {
       const master = itemsByIdForBatch.get(String(l.itemId));
       if (!isTracked(master)) continue;
       const prior = priorByKey.get(`${l.itemId}::${String(l.batchNo || '').trim()}`);
@@ -747,14 +773,6 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       }
     }
 
-    /* §25 — BLOCK prevents posting. A deduction the engine cannot stand
-       behind (no rule for the date, no mapped ledger) does not enter the
-       books half-described; WARNINGs post and surface as exceptions. */
-    if (tdsAmount > 0 && tds.blocked) {
-      notify.error(tds.warnings?.find((w) => w.severity === 'BLOCK')?.message || 'The TDS on this bill cannot be posted.');
-      return;
-    }
-
     /*
      * The normalized TDS event, written beside the bill.
      *
@@ -770,7 +788,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
        a posted document — a draft bill writes nothing to the register, the
        challan queue or the return. */
     const tdsEvent =
-      tdsAmount > 0 && !wantsDraft
+      tdsAmount > 0 && isIssued
         ? {
             id: existingTdsEvent?.id ?? (tdsEvents.reduce((m, t) => Math.max(m, Number(t?.id) || 0), 0) + 1),
             ...tdsEventFrom(tds, {
@@ -800,12 +818,13 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       companies: initialData?.id ? prev.companies : bumpCompanyNextNumber({ db: prev, companyId: currentCompany.id, voucherKey: 'bill', usedNumber: billNumber, branchId: branchIdForNumbering }),
     }));
     onClose?.();
-    notify.success(`${initialData?.id ? 'Bill updated' : 'Bill created'} successfully!${newBatches.length ? ` ${newBatches.length} batch(es) received.` : ''}`);
+    notify.success(`${wantsDraft ? 'Bill draft saved' : initialData?.id ? 'Bill updated' : 'Bill created'} successfully!${newBatches.length ? ` ${newBatches.length} batch(es) received.` : ''}`);
   };
 
   // The shared document contract: same keys on a bill as on an invoice.
   const onFormKeyDown = useDocumentFormKeys({
     formRef,
+    onSave: canSaveDraft ? submitAsDraftNow : null,
     lineCount: formData.items.length,
     addLine: addItem,
     removeLine: removeItem,
@@ -821,12 +840,9 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
         titleAddon={!initialData?.id ? <VoucherSeriesSelect db={db} setDb={setDb} currentCompany={currentCompany} voucherKey="bill" branchId={branchIdForNumbering} onNumberChange={(number) => { setNumberTouched(false); setFormData((old) => ({ ...old, number })); setNumberingOpen(false); }} /> : null}
         onBack={onBack}
         sticky={Boolean(screenTitle)}
-        secondaryLabel="Save Draft"
-        onSecondary={() => {
-          setSubmitAsDraft(true);
-          formRef.current?.requestSubmit();
-        }}
-        primaryLabel={initialData?.id ? 'Update Bill' : 'Create Bill'}
+        secondaryLabel={canSaveDraft ? 'Save Draft' : ''}
+        onSecondary={submitAsDraftNow}
+        primaryLabel={isDraftBill ? 'Finalize Bill' : initialData?.id ? 'Update Bill' : 'Create Bill'}
         /* Reading this bill and configuring every bill are different acts, so
            they are different groups — the invoice's rule, and the reason a
            template is not edited by somebody reaching for Preview. */
@@ -1673,7 +1689,11 @@ export const BillsList = ({
         currentCompany={currentCompany}
         initialData={{
           vendorId: bill?.vendorId,
-          amount: Math.max(0, Number(bill?.total ?? 0) - Number(bill?.tdsAmount ?? 0) - Number(bill?.paidAmount ?? 0)),
+          vendorName: bill?.vendorName,
+          partyId: bill?.partyId,
+          allocateBillId: bill?.id,
+          branchId: bill?.branchId,
+          amount: payableOutstanding(bill, db.debitNotes || []).outstanding,
         }}
         onClose={() => openModal(null)}
       />,
@@ -1826,100 +1846,16 @@ export const BillsList = ({
     );
   };
 
-  /*
-   * A draft becomes a real bill: the server posting it never had, the TDS
-   * event its snapshot already describes, and the Unpaid status that lets
-   * the payment queue see it. Nothing is recomputed — the draft carries the
-   * figures it was saved with, and finalising is the moment they post.
-   */
-  const finaliseBill = async (bill) => {
-    if (String(bill?.status || '') !== 'Draft') return;
-    let backendDocId = bill.backendDocId || null;
-    if (!backendDocId && hasApiSession()) {
-      try {
-        const saved = await createDocApi('bill', {
-          number: bill.number || undefined,
-          warehouseId: String(bill.warehouseId || '').trim() || undefined,
-          date: bill.date,
-          dueDate: bill.dueDate || null,
-          refNo: bill.refNo || null,
-          refDate: bill.refDate || null,
-          partyName: bill.vendorName || 'Vendor',
-          partyGstin: bill.vendorGstin || null,
-          placeOfSupplyState: bill.placeOfSupplyState || null,
-          taxType: bill.taxType || null,
-          subtotal: Number(bill.subtotal || 0),
-          cgstTotal: Number(bill.cgstTotal || 0),
-          sgstTotal: Number(bill.sgstTotal || 0),
-          igstTotal: Number(bill.igstTotal || 0),
-          gstTotal: Number(bill.gstTotal || 0),
-          total: Number(bill.total || 0),
-          status: 'Unpaid',
-          items: Array.isArray(bill.items) ? bill.items : [],
-          dimensions: Array.isArray(bill.dimensions) ? bill.dimensions : [],
-          tdsAmount: Number(bill.tdsAmount || 0) > 0 ? Number(bill.tdsAmount) : undefined,
-          tdsLedgerId: Number(bill.tdsAmount || 0) > 0 ? String(bill.tdsLedgerId || '') || undefined : undefined,
-          tdsNatureCode: Number(bill.tdsAmount || 0) > 0 ? bill.tdsNatureCode : undefined,
-          tdsRate: Number(bill.tdsAmount || 0) > 0 ? bill.tdsRate : undefined,
-          tdsRuleVersionId: Number(bill.tdsAmount || 0) > 0 ? bill.tdsRuleVersionId : undefined,
-        });
-        backendDocId = saved?.id || null;
-      } catch (err) {
-        notify.error(String(err?.message || 'The bill could not be posted to the server.'));
-        return;
-      }
+  const openBillEditor = (bill) => {
+    if (typeof onEditBill === 'function') {
+      onEditBill(bill);
+      return;
     }
-
-    setDb((prev) => {
-      const events = Array.isArray(prev.tdsTransactions) ? prev.tdsTransactions : [];
-      const vendorObj = (prev.vendors || []).find((v) => Number(v.id) === Number(bill.vendorId)) || null;
-      const wantsEvent =
-        Number(bill.tdsAmount || 0) > 0 &&
-        String(bill.tdsNatureCode || '').trim() &&
-        !events.some(
-          (e) =>
-            Number(e?.companyId) === Number(currentCompany.id) &&
-            String(e?.sourceType) === 'bill' &&
-            String(e?.sourceId) === String(bill.id) &&
-            String(e?.status).toLowerCase() === 'posted'
-        );
-      const tdsEvent = wantsEvent
-        ? {
-            id: events.reduce((m, t) => Math.max(m, Number(t?.id) || 0), 0) + 1,
-            ...tdsEventFrom(
-              {
-                natureCode: String(bill.tdsNatureCode || '').trim().toUpperCase(),
-                ruleVersionId: String(bill.tdsRuleVersionId || ''),
-                statutoryReference: String(bill.tdsSectionReference || bill.tdsSectionCode || ''),
-                sectionCode: String(bill.tdsSectionCode || ''),
-                baseAmount: Number(bill.taxableValue ?? bill.subtotal ?? 0),
-                rate: Number(bill.tdsRate || 0),
-                tdsAmount: Number(bill.tdsAmount || 0),
-                ledgerId: String(bill.tdsLedgerId || ''),
-                side: 'PAYABLE',
-              },
-              {
-                company: currentCompany,
-                party: vendorObj,
-                source: { type: 'bill', id: bill.id, number: bill.number },
-                branchId: bill.branchId || '',
-                date: bill.date,
-              }
-            ),
-          }
-        : null;
-
-      return {
-        ...prev,
-        tdsTransactions: tdsEvent ? [...events, tdsEvent] : prev.tdsTransactions,
-        bills: (prev.bills || []).map((b) =>
-          b.companyId === currentCompany.id && String(b.id) === String(bill.id)
-            ? { ...b, status: 'Unpaid', backendDocId, updatedAt: new Date().toISOString() }
-            : b
-        ),
-      };
-    });
-    notify.success(`${bill.number || 'Bill'} finalised.`);
+    openModal(
+      <BillForm db={db} setDb={setDb} currentCompany={currentCompany} initialData={bill}
+        warehouses={warehouses} branches={branches} defaultWarehouseId={defaultWarehouseId}
+        onClose={() => openModal(null)} />
+    );
   };
 
   const openBillMenu = (billId, anchorEl) => {
@@ -2002,7 +1938,8 @@ export const BillsList = ({
           });
           return;
         }
-        if (typeof onNavigate === 'function') onNavigate(k);
+        if (k === 'dataImport') onNavigate?.(k, 'BILL');
+        else if (typeof onNavigate === 'function') onNavigate(k);
       }}
       primary={
         <PermissionButton
@@ -2172,7 +2109,7 @@ export const BillsList = ({
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
-                      finaliseBill(bill);
+                      openBillEditor(bill);
                     }}
                     className="w-full px-4 py-2 text-left ui-hover-sunken flex items-center gap-2"
                   >
@@ -2207,7 +2144,7 @@ export const BillsList = ({
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
-                    if (derived !== 'Cancelled') onEditBill?.(bill);
+                    if (derived !== 'Cancelled') openBillEditor(bill);
                   }}
                   disabled={derived === 'Cancelled'}
                   className={`w-full px-4 py-2 text-left flex items-center gap-2 ${

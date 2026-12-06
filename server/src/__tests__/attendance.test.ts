@@ -169,6 +169,22 @@ describe('the approval chain', () => {
 });
 
 describe('imports', () => {
+  it('rejects a pre-employment row in preview and commit while importing a valid row', async () => {
+    const c = await makeOwner();
+    const p = await person(c, { name: 'New Starter', code: 'NEW1', dateOfJoining: '2026-09-02' });
+    const rows = [
+      { employeeCode: 'NEW1', date: '2026-09-01', checkIn: '09:00', checkOut: '18:00' },
+      { employeeCode: 'NEW1', date: '2026-09-02', checkIn: '09:00', checkOut: '18:00' },
+    ];
+    const records = async () => (await api(c).get(`/records?from=2026-09-01&to=2026-09-02&employeeId=${p.id}`).expect(200)).body.records;
+    const checked = (await api(c).post('/records/import', { dryRun: true, rows }).expect(200)).body;
+    expect(checked).toMatchObject({ imported: 1, failed: 1, results: [{ row: 1, ok: false, error: expect.stringMatching(/before New Starter joined/) }] });
+    expect(await records()).toEqual([]);
+    const saved = (await api(c).post('/records/import', { rows }).expect(200)).body;
+    expect(saved).toMatchObject({ imported: 1, failed: 1 });
+    expect(await records()).toMatchObject([{ date: '2026-09-02' }]);
+  });
+
   it('marks days from rows, says which rows failed, and keeps going', async () => {
     const c = await makeOwner();
     const p = await person(c, { name: 'Imported Day', code: 'IMP1' });

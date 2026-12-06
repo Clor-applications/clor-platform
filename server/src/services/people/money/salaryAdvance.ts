@@ -29,7 +29,7 @@ const PENDING = 'pending:';
 
 const WORDS: Record<string, string> = { WAITING: 'Waiting for approval', APPROVED: 'Approved', REJECTED: 'Not approved', WITHDRAWN: 'Withdrawn' };
 
-export const emiOf = (amount: number, months: number) => (months > 0 ? Math.ceil((amount / months) * 100) / 100 : amount);
+export const emiOf = (amount: number, months: number) => (months > 0 ? Math.ceil(Math.round(amount * 100) / months) / 100 : amount);
 
 /** The cap in words the person reads, and whether an ask fits in it. */
 export async function capFor(orgId: string, employeeId: string, ask?: { amount: number; months: number }) {
@@ -74,7 +74,7 @@ export async function mySalaryAdvance(me: Me) {
   const reqIds = asks.map((a) => a.approvalRequestId).filter((id): id is string => Boolean(id) && !id!.startsWith(PENDING));
   const steps = reqIds.length ? await peoplePrisma.approvalRequest.findMany({ where: { orgId: me.orgId, id: { in: reqIds } }, select: { id: true, status: true, steps: { where: { comment: { not: null }, decidedAt: { not: null } }, orderBy: { decidedAt: 'desc' }, take: 1, select: { comment: true, status: true } } } }) : [];
   const words = new Map(steps.map((r) => [r.id, { status: r.status, comment: r.steps[0]?.status !== 'SKIPPED' ? r.steps[0]?.comment ?? null : null, canReply: r.status === 'MORE_INFO' }]));
-  const loans = await payrollPrisma.payrollLoan.findMany({ where: { orgId: me.orgId, employeeId: me.employeeId, status: { in: ['ACTIVE', 'DRAFT'] } }, orderBy: { createdAt: 'desc' }, select: { id: true, number: true, type: true, status: true, principal: true, installmentAmount: true, outstandingBalance: true } });
+  const loans = await payrollPrisma.payrollLoan.findMany({ where: { orgId: me.orgId, employeeId: me.employeeId, status: { in: ['ACTIVE', 'APPROVED'] } }, orderBy: { createdAt: 'desc' }, select: { id: true, number: true, type: true, status: true, principal: true, installmentAmount: true, outstandingBalance: true } });
   const loanById = new Map(await Promise.all(asks.filter((a) => a.loanId).map(async (a) => [a.loanId!, await loanState(me.orgId, a.loanId!)] as const)));
   const cap = await capFor(me.orgId, me.employeeId);
   /* Each active loan's next instalment, which the person may ask to skip (picks round 54). */
@@ -82,7 +82,10 @@ export async function mySalaryAdvance(me: Me) {
   const nextOf = await nextInstalments(me.orgId, loans.filter((l) => l.status === 'ACTIVE').map((l) => l.id));
   return {
     available: true,
-    asks: asks.map((a) => shape(a, a.loanId ? loanById.get(a.loanId) : null, words.get(a.approvalRequestId || ''))),
+    asks: asks.map((a) => {
+      const loan = a.loanId ? loanById.get(a.loanId) : null;
+      return shape(a, loan?.status === 'DRAFT' ? null : loan, words.get(a.approvalRequestId || ''));
+    }),
     loans: loans.map((l) => ({ id: l.id, next: nextOf.get(l.id) ?? null, number: l.number, kind: l.type === 'SALARY_ADVANCE' ? 'Salary advance' : 'Loan', status: l.status, principal: num(l.principal), instalment: num(l.installmentAmount), outstanding: num(l.outstandingBalance) })),
     cap: { known: cap.known, monthlyRoom: cap.monthlyRoom, explain: cap.explain, interestFreeOwed: cap.interestFreeOwed },
     maxMonths: MAX_MONTHS, perquisiteLimit: PERQUISITE_LIMIT,

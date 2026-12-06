@@ -210,13 +210,16 @@ function CaseDrawer({ id, onClose, onChanged }) {
 
 function IntakeDrawer({ onClose, onDone }) {
   const people = useRequest(() => listAllEmployees({ status: 'CURRENT' }).then((r) => (r?.employees || []).filter((p) => p.status !== 'LEFT')), []);
+  const availability = useRequest(() => apiFetch(`${base()}/intake-availability`, opts), []);
   const [form, setForm] = useState({ kind: 'POSH', complainantEmployeeId: '', respondentEmployeeIds: [], incidentOn: '', summary: '' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const canSend = availability.data?.[form.kind] === true && !availability.loading && !availability.error;
   const list = people.data || [];
   const nameOf = (id) => { const p = list.find((x) => x.id === id); return p ? (p.code ? `${p.name} (${p.code})` : p.name) : id; };
   const dirty = Boolean(form.complainantEmployeeId || form.respondentEmployeeIds.length || form.incidentOn || form.summary);
   const save = async () => {
+    if (!canSend || saving) return;
     const problem = !form.incidentOn ? 'Choose when it happened.' : form.summary.trim().length < 10 ? 'Say what happened.' : null;
     if (problem) { setError({ message: problem }); return; }
     setSaving(true);
@@ -229,10 +232,12 @@ function IntakeDrawer({ onClose, onDone }) {
   };
   return (
     <Drawer open onClose={onClose} widthClass="w-[min(36rem,96vw)] ui-drawer-sheet" title="Take in a case" dirty={dirty}
-      footer={<><button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button><Button variant="primary" loading={saving} onClick={save}>Send to the committee</Button></>}>
+      footer={<><button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button><Button variant="primary" loading={saving} disabled={!canSend} onClick={save}>Send to the committee</Button></>}>
       <form className="ui-form-grid" onSubmit={(e) => { e.preventDefault(); save(); }}>
         {error ? <div className="sm:col-span-2"><ErrorState error={error?.status ? error : null} compact title={error?.status ? undefined : error.message} body={error?.status && error.status < 500 ? error.message : undefined} /></div> : null}
         <div className="sm:col-span-2"><PopupSelect showValueSubtext={false} label="Goes to" value={form.kind} onChange={(v) => setForm({ ...form, kind: v || 'POSH' })} options={[{ value: 'POSH', label: 'The Internal Committee (sexual harassment)' }, { value: 'GRIEVANCE', label: 'The grievance committee' }]} /></div>
+        {availability.error ? <div className="sm:col-span-2"><ErrorState error={availability.error} compact title="Committee availability could not be checked" onRetry={availability.reload} /></div>
+          : !canSend ? <p className="sm:col-span-2 ui-caption" role="status">{availability.loading ? 'Checking committee availability…' : 'No members are assigned to this committee. A private cases administrator can assign members in Committees.'}</p> : null}
         <div className="sm:col-span-2"><PopupSelect showValueSubtext={false} label="On behalf of" value={form.complainantEmployeeId} placeholder="Not named" alwaysSearch onChange={(v) => setForm({ ...form, complainantEmployeeId: v || '' })} options={[{ value: '', label: 'Not named' }, ...list.map((p) => ({ value: p.id, label: nameOf(p.id) }))]} /></div>
         <div className="sm:col-span-2">
           <PopupSelect showValueSubtext={false} label="About" value="" placeholder={form.respondentEmployeeIds.length ? 'Add another person…' : 'Add a person…'} alwaysSearch

@@ -70,7 +70,7 @@ const STEPS = [
   ['Read the books', 'Trial balance, ledgers and returns come from posted lines, never from a cache.'],
 ];
 
-export default function LandingPage({ onSignIn, signupUrl, productUrl, demoUrl }) {
+export default function LandingPage({ onSignIn, signupUrl, productUrl, demoUrl, sharedSignInUrl, hostingText }) {
   const { ref: specimenRef, onPointerMove: specimenMove, onPointerLeave: specimenLeave } = useTilt({ maxDeg: 4, scale: 1.01 });
 
   return (
@@ -101,9 +101,9 @@ export default function LandingPage({ onSignIn, signupUrl, productUrl, demoUrl }
           </nav>
 
           <div className="flex items-center gap-2">
-            <button type="button" onClick={onSignIn} className="ui-btn ui-btn-ghost">
-              Sign in
-            </button>
+            {sharedSignInUrl
+              ? <a href={sharedSignInUrl} className="ui-btn ui-btn-ghost">Sign in</a>
+              : <button type="button" onClick={onSignIn} className="ui-btn ui-btn-ghost">Sign in</button>}
             <a href={signupUrl} className="ui-btn ui-btn-brand">
               Sign up
             </a>
@@ -139,7 +139,7 @@ export default function LandingPage({ onSignIn, signupUrl, productUrl, demoUrl }
             </div>
 
             <p className="mt-5 text-sm ui-subtle">
-              Runs on your own server. Your books never leave it.
+              {hostingText}
             </p>
           </div>
 

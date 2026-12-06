@@ -30,7 +30,7 @@ const TENDERS = [
   { key: 'CARD', label: 'Card', spoken: 'card', needs: 'a bank account' },
 ];
 
-export default function PosPaymentAccounts({ currentCompany = null, branchLabel = '' }) {
+export default function PosPaymentAccounts({ currentCompany = null, branchLabel = '', canEdit = true }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState('');
   const [error, setError] = useState('');
@@ -58,6 +58,7 @@ export default function PosPaymentAccounts({ currentCompany = null, branchLabel 
   }, [load, currentCompany?.id, branchLabel]);
 
   const choose = async (tender, ledgerAccountId) => {
+    if (!canEdit || saving) return;
     setSaving(tender);
     try {
       const next = ledgerAccountId
@@ -108,23 +109,29 @@ export default function PosPaymentAccounts({ currentCompany = null, branchLabel 
                 ) : null}
               </span>
 
-              <select
-                className="ui-select"
-                style={{ width: '18rem' }}
-                aria-label={`${label} account`}
-                disabled={saving === key}
-                value={configured ? current.ledgerAccountId : ''}
-                onChange={(e) => choose(key, e.target.value)}
-              >
-                {/* No account is selected until somebody selects one. */}
-                <option value="">Not configured</option>
-                {options.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                    {a.shared ? ' · shared' : ''}
-                  </option>
-                ))}
-              </select>
+              {canEdit ? (
+                <select
+                  className="ui-select"
+                  style={{ width: '18rem' }}
+                  aria-label={`${label} account`}
+                  disabled={Boolean(saving)}
+                  value={configured ? current.ledgerAccountId : ''}
+                  onChange={(e) => choose(key, e.target.value)}
+                >
+                  {/* No account is selected until somebody selects one. */}
+                  <option value="">Not configured</option>
+                  {options.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                      {a.shared ? ' · shared' : ''}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="ui-muted text-sm">
+                  {configured ? current.ledgerName || options.find((option) => option.id === current.ledgerAccountId)?.name : 'Not configured'}
+                </span>
+              )}
             </div>
           );
         })}

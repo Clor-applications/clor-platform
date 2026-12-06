@@ -52,7 +52,7 @@ export default function OrganizationOverview({ openScreen }) {
     { k: 'departments', label: 'Departments', value: activeDepts.length, Icon: Building2, onClick: go('departments') },
     { k: 'noManager', label: 'Without a manager', value: d.unplaced.noManager ?? 0, Icon: UserMinus, onClick: go('employees', { mgr: 'none' }) },
     { k: 'noDept', label: 'Without a department', value: d.unplaced.noDepartment, Icon: UserX, onClick: go('employees', { dept: 'none' }) },
-    ...(activeBranches.length > 1 ? [{ k: 'noBranch', label: 'Without a branch', value: d.unplaced.noBranch, Icon: MapPin, onClick: go('employees', { branch: 'none' }) }] : []),
+    ...(activeBranches.length > 1 ? [{ k: 'noBranch', label: 'Without a branch (includes future joiners)', value: d.unplaced.noBranch, Icon: MapPin, onClick: go('employees', { branch: 'none' }) }] : []),
     { k: 'branches', label: activeBranches.length === 1 ? 'Branch' : 'Branches', value: activeBranches.length, Icon: GitBranch, onClick: go('branches') },
   ].filter((x) => Number(x.value) > 0).slice(0, 4);
   /* The departments as an outline: each under its parent, in name order. */
@@ -87,8 +87,8 @@ export default function OrganizationOverview({ openScreen }) {
           {d.checks.map((c) => (
             <li key={c.id}>
               <span className={`ui-attention-dot ${c.severity === 'FIX_SOON' ? 'is-warn' : c.severity === 'BLOCKS_PAYROLL' ? 'is-neg' : 'is-quiet'}`} aria-hidden="true" />
-              <span>{c.title} <span className="tabular-nums">({c.count})</span></span>
-              {SCREEN_OF[c.screen] ? <button type="button" className="ui-link" onClick={go(SCREEN_OF[c.screen])}>Fix</button> : null}
+              <span>{c.title}{c.id === 'no-branch' ? ' (already joined)' : ''} <span className="tabular-nums">({c.count})</span></span>
+              {SCREEN_OF[c.screen] ? <button type="button" className="ui-link" onClick={c.id === 'no-branch' ? go('employees', { branch: 'none', working: 'now' }) : go(SCREEN_OF[c.screen])}>Fix</button> : null}
             </li>
           ))}
         </ul>

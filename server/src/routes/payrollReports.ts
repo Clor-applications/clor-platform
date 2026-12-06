@@ -7,13 +7,14 @@ import { PermissionAction } from '../constants/enums.js';
 import { payrollPrisma } from '../utils/payrollPrisma.js';
 import { peoplePrisma } from '../utils/peoplePrisma.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE, payrollRouteOk } from '../services/payroll/guards.js';
-import { snapshotPerson } from '../services/payroll/payment.js';
+import { PAYABLE_RUN, snapshotPerson } from '../services/payroll/payment.js';
 import { round2 } from '../utils/money.js';
 import { buildFilings } from '../services/payroll/filings.js';
 import { employerFor, form24q, taxYear } from '../services/payroll/form16.js';
 import { BSR, ISO_DAY, MONTH, SERIAL, challansFor, inYear, tdsMonths, type ChallanRow } from '../services/payroll/tdsChallans.js';
 import { recordAudit } from '../services/auditTrail.js';
 import { todayIst } from '../utils/istDate.js';
+import { isWageCycle } from '../services/payroll/run.js';
 
 /**
  * Payroll reports.
@@ -43,8 +44,8 @@ async function slipsFor(orgId: string, periodIds: string[]) {
   if (!periodIds.length) return { slips: [], people: new Map<string, { name: string; code: string; department: string | null }>() };
 
   const slips = await payrollPrisma.salarySlip.findMany({
-    where: { orgId, periodId: { in: periodIds }, status: { not: 'CANCELLED' } },
-    include: { lines: true },
+    where: { orgId, periodId: { in: periodIds }, status: { not: 'CANCELLED' }, run: { status: { in: PAYABLE_RUN } } },
+    include: { lines: true, run: { select: { number: true, status: true } } },
     orderBy: { number: 'asc' },
   });
 
@@ -84,11 +85,29 @@ async function resolvePeriods(orgId: string, query: any) {
       ...(to ? { startDate: { lte: to } } : {}),
     },
     orderBy: { startDate: 'asc' },
-    select: { id: true, name: true, startDate: true, endDate: true },
+    select: { id: true, name: true, startDate: true, endDate: true, frequency: true },
   });
 
   return periods;
 }
+
+payrollReportsRouter.get(
+  '/orgs/:orgId/payroll/reports/periods',
+  requirePermission(PAYROLL_MODULE, PermissionAction.VIEW, RESOURCE),
+  async (req, res) => {
+    if (!(await payrollRouteOk(req, res))) return;
+    const { orgId } = req.tenant!;
+    const [periods, approved] = await Promise.all([
+      resolvePeriods(orgId, {}),
+      payrollPrisma.payrollRun.findMany({ where: { orgId, status: { in: PAYABLE_RUN } }, distinct: ['periodId'], select: { periodId: true } }),
+    ]);
+    const approvedPeriods = new Set(approved.map((run) => run.periodId));
+    periods.reverse();
+    const today = todayIst();
+    const defaultPeriod = periods.find((p) => approvedPeriods.has(p.id)) || periods.find((p) => p.startDate <= today) || periods[periods.length - 1];
+    res.json({ periods, defaultPeriodId: defaultPeriod?.id || '' });
+  }
+);
 
 /**
  * The salary register: one row per person, one column per component.
@@ -134,6 +153,8 @@ payrollReportsRouter.get(
       return {
         slipId: slip.id,
         slipNumber: slip.number,
+        runNumber: slip.run.number,
+        runStatus: slip.run.status,
         employeeId: slip.employeeId,
         employeeName: person.name,
         employeeCode: person.code,
@@ -149,6 +170,7 @@ payrollReportsRouter.get(
     });
 
     const totals = {
+      headcount: people.size,
       grossEarnings: round2(rows.reduce((t, r) => t + r.grossEarnings, 0)),
       totalDeductions: round2(rows.reduce((t, r) => t + r.totalDeductions, 0)),
       employerContributions: round2(rows.reduce((t, r) => t + r.employerContributions, 0)),
@@ -263,33 +285,59 @@ payrollReportsRouter.get(
 
     /* The threshold is a question, not a rule: below it a change is ordinary,
        above it somebody looks. Five percent by default. */
-    const threshold = Number(req.query.threshold) || 5;
+    const requestedThreshold = Number(req.query.threshold ?? 5);
+    const threshold = Number.isFinite(requestedThreshold) && requestedThreshold >= 0 ? requestedThreshold : 5;
+    const byPeriod = new Map(periods.map((period) => [period.id, period]));
+    const latestEndDate = periods.reduce((latest, p) => p.endDate > latest ? p.endDate : latest, '');
+    const historyPeriods = slips.length ? await payrollPrisma.payrollPeriod.findMany({
+      where: { orgId, endDate: { lt: latestEndDate } },
+      select: { id: true, name: true, endDate: true, frequency: true },
+      orderBy: [{ endDate: 'desc' }, { startDate: 'desc' }],
+    }) : [];
+    const history = historyPeriods.length ? await payrollPrisma.salarySlip.findMany({
+      where: {
+        orgId, periodId: { in: historyPeriods.map((p) => p.id) }, employeeId: { in: [...people.keys()] },
+        status: { not: 'CANCELLED' }, run: { status: { in: PAYABLE_RUN } },
+      },
+      select: { employeeId: true, periodId: true, netPay: true },
+    }) : [];
+    const groups = new Map<string, { slipId: string; slipNumber: string; employeeId: string; periodId: string; netPay: number }>();
+    const netByEmployeePeriod = new Map<string, number>();
+    const key = (s: { employeeId: string; periodId: string }) => `${s.employeeId}:${s.periodId}`;
+    for (const slip of history) netByEmployeePeriod.set(key(slip), round2((netByEmployeePeriod.get(key(slip)) || 0) + Number(slip.netPay)));
+    for (const slip of slips) {
+      const id = key(slip);
+      const group = groups.get(id) || { slipId: slip.id, slipNumber: slip.number, employeeId: slip.employeeId, periodId: slip.periodId, netPay: 0 };
+      group.netPay = round2(group.netPay + Number(slip.netPay));
+      groups.set(id, group);
+    }
 
-    const rows = slips
-      .map((slip) => {
-        const person = people.get(slip.employeeId)!;
-        const previous = slip.previousNetPay == null ? null : Number(slip.previousNetPay);
-        const net = Number(slip.netPay);
+    const rows = [...groups.values()]
+      .map(({ slipId, slipNumber, employeeId, periodId, netPay }) => {
+        const person = people.get(employeeId)!;
+        const period = byPeriod.get(periodId)!;
+        const previousPeriod = historyPeriods.find((p) => isWageCycle(p.frequency) === isWageCycle(period.frequency) && p.endDate < period.endDate && netByEmployeePeriod.has(key({ employeeId, periodId: p.id })));
+        const previous = previousPeriod ? netByEmployeePeriod.get(key({ employeeId, periodId: previousPeriod.id }))! : null;
+        const change = previous == null ? null : round2(netPay - previous);
         return {
-          slipId: slip.id,
-          slipNumber: slip.number,
-          employeeId: slip.employeeId,
+          slipId,
+          slipNumber,
+          employeeId,
           employeeName: person.name,
           employeeCode: person.code,
+          periodName: period.name,
+          previousPeriodName: previousPeriod?.name || null,
           previousNetPay: previous,
-          netPay: net,
-          change: previous == null ? null : round2(net - previous),
-          /* Somebody's first payslip has nothing to compare against, which is
-             not a variance — it is a new person, and saying otherwise would
-             report every joiner as an anomaly. */
-          percent: slip.variancePercent == null ? null : Number(slip.variancePercent),
+          netPay,
+          change,
+          percent: previous && change !== null ? round2((change / previous) * 100) : null,
           isNew: previous == null,
         };
       })
       .filter((r) => r.isNew || (r.percent != null && Math.abs(r.percent) >= threshold))
       .sort((a, b) => Math.abs(b.percent ?? 0) - Math.abs(a.percent ?? 0));
 
-    res.json({ periods, threshold, rows, count: rows.length, totalSlips: slips.length });
+    res.json({ periods, threshold, rows, count: rows.length, totalSlips: groups.size });
   }
 );
 
@@ -310,11 +358,11 @@ payrollReportsRouter.get(
     const periods = await resolvePeriods(orgId, req.query);
     const { slips, people } = await slipsFor(orgId, periods.map((p) => p.id));
 
-    const groups = new Map<string, { department: string; headcount: number; gross: number; deductions: number; net: number; employerCost: number }>();
+    const groups = new Map<string, { department: string; employees: Set<string>; gross: number; deductions: number; net: number; employerCost: number }>();
     for (const slip of slips) {
       const department = people.get(slip.employeeId)?.department || 'Not in a department';
-      const bucket = groups.get(department) || { department, headcount: 0, gross: 0, deductions: 0, net: 0, employerCost: 0 };
-      bucket.headcount += 1;
+      const bucket = groups.get(department) || { department, employees: new Set<string>(), gross: 0, deductions: 0, net: 0, employerCost: 0 };
+      bucket.employees.add(slip.employeeId);
       bucket.gross = round2(bucket.gross + Number(slip.grossEarnings));
       bucket.deductions = round2(bucket.deductions + Number(slip.totalDeductions));
       bucket.net = round2(bucket.net + Number(slip.netPay));
@@ -322,7 +370,7 @@ payrollReportsRouter.get(
       groups.set(department, bucket);
     }
 
-    const rows = [...groups.values()].sort((a, b) => b.employerCost - a.employerCost);
+    const rows = [...groups.values()].map(({ employees, ...row }) => ({ ...row, headcount: employees.size })).sort((a, b) => b.employerCost - a.employerCost);
 
     res.json({
       periods,

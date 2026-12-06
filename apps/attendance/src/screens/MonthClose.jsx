@@ -7,6 +7,7 @@ import { AlertTriangle, CalendarDays, CheckCircle2, Download, Lock, Unlock } fro
 import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
 import { Pagination, usePaged, useResetPage } from '@ui/components/list/ListPageParts';
 import { EmptyState, PageHeader, SkeletonCard } from '@ui/components/ui/Primitives';
+import Modal from '@ui/components/ui/Modal';
 import { notify } from '@ui/components/ui/notify';
 import { downloadCsv } from '@ui/utils/csv';
 import { usePermissions } from '@ui/permissions/usePermissions';
@@ -53,7 +54,7 @@ const dateList = (dates = []) => {
  * 2026, #5). Closing over them needs its own, explicit confirmation that names whose days they are, and
  * the server takes the close only with that exact number back.
  */
-function NoRecordConfirm({ people, count, checked, onChange }) {
+function NoRecordConfirm({ people, count, checked, onChange, canClose }) {
   const [all, setAll] = useState(false);
   const shown = all ? people : people.slice(0, 8);
   return (
@@ -71,7 +72,7 @@ function NoRecordConfirm({ people, count, checked, onChange }) {
         <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => setAll((v) => !v)}>{all ? 'Show fewer' : `Show all ${people.length.toLocaleString('en-IN')} people`}</button>
       ) : null}
       <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" className="ui-checkbox mt-0.5" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+        <input type="checkbox" className="ui-checkbox mt-0.5" checked={checked} disabled={!canClose} onChange={(e) => onChange(e.target.checked)} />
         <span>Count these {days(count)} as unpaid.</span>
       </label>
     </div>
@@ -124,6 +125,7 @@ export default function MonthClose({ peopleTimePage, openScreen, params }) {
   const [ack, setAck] = useState(false);
   const [lopOk, setLopOk] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [reviewEmployeeId, setReviewEmployeeId] = useState('');
   const perms = usePermissions();
   const canClose = Boolean(perms?.isAdmin) || Boolean(perms?.permissions?.has?.('ATTENDANCE::Attendance Records::APPROVE'));
 
@@ -139,6 +141,7 @@ export default function MonthClose({ peopleTimePage, openScreen, params }) {
     if (!event.target.value) return;
     setAck(false);
     setLopOk(false);
+    setReviewEmployeeId('');
     setMonth(event.target.value);
   };
 
@@ -150,6 +153,7 @@ export default function MonthClose({ peopleTimePage, openScreen, params }) {
   /* Reader punches held for this month: the server refuses the close until each is counted or discarded. */
   const held = (data?.checks || []).find((c) => c.key === 'held')?.count || 0;
   const noRecordPeople = (data?.people || []).filter((p) => p.noRecord > 0);
+  const reviewEmployee = noRecordPeople.find((p) => p.employeeId === reviewEmployeeId);
   /* A team-scoped role sees its own team's days; the month is closed by someone who sees the company. */
   const teamOnly = data?.scope === 'team';
   const filters = useColumnFilters();
@@ -174,6 +178,7 @@ export default function MonthClose({ peopleTimePage, openScreen, params }) {
     document.getElementById(`kind-tab-${next || 'all'}`)?.focus();
   };
   const close = async () => {
+    if (!canClose || teamOnly || !data?.ended || busy || held || (openItems.length && !ack) || (noRecordDays && !lopOk)) return;
     setBusy(true);
     try {
       const r = await closeMonth(month, openItems.length > 0, noRecordDays ? data.noRecordConfirm : undefined);
@@ -205,6 +210,11 @@ export default function MonthClose({ peopleTimePage, openScreen, params }) {
     }
   };
   const go = (c) => {
+    if (c.key === 'noRecord') {
+      setKind('noRecord');
+      document.getElementById('kind-tab-noRecord')?.focus();
+      return;
+    }
     if (!openScreen) return;
     const end = `${month}-${String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`;
     if (c.screen === 'records') openScreen('records', { from: `${month}-01`, to: end, ...(c.key === 'unvalidated' ? { validated: 'false' } : {}), ...(c.key === 'trustCheck' ? { trust: 'CHECK' } : {}) });
@@ -214,6 +224,14 @@ export default function MonthClose({ peopleTimePage, openScreen, params }) {
 
   return (
     <div className="space-y-3">
+      {reviewEmployee ? (
+        <Modal onClose={() => setReviewEmployeeId('')} title={`Missing days · ${reviewEmployee.name}`} maxWidthClass="max-w-lg">
+          <p className="mb-3 text-sm">Scheduled working days with no attendance record in {monthName(month)}. These days are counted as unpaid absence if the month closes without a correction.</p>
+          <ul className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3" aria-label="Missing attendance dates">
+            {reviewEmployee.noRecordDates.map((date) => <li key={date}>{dayLabel(date)}</li>)}
+          </ul>
+        </Modal>
+      ) : null}
       <PageHeader
         entity="report"
         title="Month close"
@@ -274,7 +292,7 @@ export default function MonthClose({ peopleTimePage, openScreen, params }) {
                     <span className="ui-caption">{c.count === 0 ? 'Nothing here.' : c.hint}</span>
                   </span>
                   <span className="ui-check-count tabular-nums" aria-label={`${c.count} ${c.count === 1 ? 'item' : 'items'}`}>{c.count}</span>
-                  {c.count && openScreen ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => go(c)}>Open</button> : <span className="w-[3.75rem]" />}
+                  {c.count && (openScreen || c.key === 'noRecord') ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => go(c)}>Open</button> : <span className="w-[3.75rem]" />}
                 </li>
               ))}
             </ul>
@@ -291,14 +309,14 @@ export default function MonthClose({ peopleTimePage, openScreen, params }) {
               <h2 id="close-h" className="ui-t-sec">Close {monthName(month)}</h2>
               <p className="text-sm ui-muted">Corrections, leave, manual changes and late reader uploads can no longer change its days. Payroll takes the figures as they are now; a copy is kept.</p>
               {held ? <p className="text-sm ui-text-neg" role="note">{held} reader punch{held === 1 ? ' is' : 'es are'} held for a look in this month. Count or discard {held === 1 ? 'it' : 'them'} under Held for a look before closing.</p> : null}
-              {noRecordDays ? <NoRecordConfirm people={noRecordPeople} count={noRecordDays} checked={lopOk} onChange={setLopOk} /> : null}
+              {noRecordDays ? <NoRecordConfirm people={noRecordPeople} count={noRecordDays} checked={lopOk} onChange={setLopOk} canClose={canClose} /> : null}
               {openItems.length ? (
                 <label className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" className="ui-checkbox mt-0.5" checked={ack} onChange={(e) => setAck(e.target.checked)} />
+                  <input type="checkbox" className="ui-checkbox mt-0.5" checked={ack} disabled={!canClose} onChange={(e) => setAck(e.target.checked)} />
                   <span>I have seen the {openItems.length} open item{openItems.length === 1 ? '' : 's'} above and want to close the month as it is.</span>
                 </label>
               ) : null}
-              <button type="button" className="ui-btn ui-btn-primary" disabled={busy || held > 0 || (openItems.length > 0 && !ack) || (noRecordDays > 0 && !lopOk)} onClick={close}>
+              <button type="button" className="ui-btn ui-btn-primary" disabled={!canClose || busy || held > 0 || (openItems.length > 0 && !ack) || (noRecordDays > 0 && !lopOk)} onClick={close}>
                 <Lock size={16} aria-hidden="true" /> {busy ? 'Closing…' : 'Close the month'}
               </button>
             </section>
@@ -370,7 +388,7 @@ export default function MonthClose({ peopleTimePage, openScreen, params }) {
                         <td className="ui-num">{p.noRecord || '—'}</td>
                         <td className="ui-num">{p.unapprovedOvertime || '—'}</td>
                         <td className="ui-num">{p.unvalidated || '—'}</td>
-                        <td className="ui-col-meta">{openScreen ? <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => openScreen('records', { employeeId: p.employeeId, from: `${month}-01`, to: `${month}-${String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}` })}><CalendarDays size={14} aria-hidden="true" /> Days</button> : null}</td>
+                        <td className="ui-col-meta">{p.noRecordDates?.length ? <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => setReviewEmployeeId(p.employeeId)}>Missing days</button> : null}{openScreen && kind !== 'noRecord' ? <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => openScreen('records', { employeeId: p.employeeId, from: `${month}-01`, to: `${month}-${String(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}` })}><CalendarDays size={14} aria-hidden="true" /> Days</button> : null}</td>
                       </tr>
                     ))
                   )}

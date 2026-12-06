@@ -68,6 +68,7 @@ import { CHAINS } from '../services/attendance/approvalChain.js';
 import { nightShiftsOn, timesOn } from '../services/attendance/nightShift.js';
 import { clockDateFor, decideHeldPunch, decideHeldPunches, FUTURE_TOLERANCE_MS, readerClockAhead, workOutPendingDays } from '../services/attendance/punches.js';
 import { inScope, scopeWhere, teamScope } from '../services/people/scope.js';
+import { seesLeavings } from '../services/people/companyChoices.js';
 import { isTimeLeaveSuggestionField, timeLeaveSuggestions } from '../services/attendance/suggestions.js';
 import { recordAudit } from '../services/auditTrail.js';
 import { TRUST_LEVELS, readerTrustOn } from '../services/attendance/trust.js';
@@ -327,10 +328,11 @@ attendanceRouter.post('/orgs/:orgId/attendance/records/import', can(PermissionAc
       if ((b.checkIn && !isHHMM(b.checkIn)) || (b.checkOut && !isHHMM(b.checkOut))) throw fail(400, 'Times are HH:MM, 24-hour.');
       if (b.checkOut && !b.checkIn) throw fail(400, 'A check-out needs a check-in.');
       if (b.date > today()) throw fail(400, 'That day has not happened yet.');
-      const employee = await employeeIn(orgId, accountId, b.employeeId);
-      const { checkIn, checkOut } = await handTimes(orgId, accountId, employee.id, b.date, b.checkIn, b.checkOut, nightOn);
-      if (dryRun) await assertMonthOpen(orgId, b.date);
-      else await writeDay({ accountId, orgId, userId: req.auth!.userId, employee, date: b.date, checkIn, checkOut, statusOverride: b.status ?? null, source: 'IMPORT', note: b.note ?? null });
+      if (emp.dateOfJoining && b.date < emp.dateOfJoining) throw fail(400, `This day is before ${emp.name} joined on ${emp.dateOfJoining}.`);
+      if (emp.dateOfLeaving && b.date > emp.dateOfLeaving) throw fail(400, `This day is after ${emp.name} left on ${emp.dateOfLeaving}.`);
+      const { checkIn, checkOut } = await handTimes(orgId, accountId, emp.id, b.date, b.checkIn, b.checkOut, nightOn);
+      if (dryRun) await assertMonthOpen(orgId, b.date, emp.id);
+      else await writeDay({ accountId, orgId, userId: req.auth!.userId, employee: emp, date: b.date, checkIn, checkOut, statusOverride: b.status ?? null, source: 'IMPORT', note: b.note ?? null });
       results.push({ row: i + 1, ok: true });
       if (recorded.has(key)) replacing.push({ row: i + 1, source: recorded.get(key)! });
     } catch (e: any) {
@@ -510,8 +512,30 @@ attendanceRouter.get(
   async (req, res) => {
     if (!(await hrOrAttendanceRouteOk(req, res))) return;
     const { accountId, orgId } = req.tenant!;
+    const where = { accountId, orgId, status: { not: 'LEFT' }, ...scopeWhere(await teamScope(req)) };
+    if (req.query.fields === 'export') {
+      const employees = await peoplePrisma.employee.findMany({
+        where,
+        select: { name: true, code: true, department: true, designation: true, seatId: true, status: true, dateOfJoining: true },
+        orderBy: { name: 'asc' },
+      });
+      const seatIds = employees.flatMap((employee) => employee.seatId ? [employee.seatId] : []);
+      const seats = seatIds.length ? await peoplePrisma.seat.findMany({
+        where: { accountId, orgId, id: { in: seatIds } },
+        select: { id: true, name: true },
+      }) : [];
+      const seatNames = new Map(seats.map((seat) => [seat.id, seat.name]));
+      const day = today();
+      const leavingsVisible = await seesLeavings(req);
+      return res.json({ employees: employees.map(({ seatId, designation, status, ...employee }) => ({
+        ...employee,
+        jobPosition: (seatId && seatNames.get(seatId)) || designation || null,
+        status: status === 'ACTIVE' && employee.dateOfJoining && employee.dateOfJoining > day ? 'Joining'
+          : ({ ACTIVE: 'Active', ON_NOTICE: leavingsVisible ? 'On notice' : 'Active', SUSPENDED: 'Suspended' })[status] || statusWords(status),
+      })) });
+    }
     const employees = await peoplePrisma.employee.findMany({
-      where: { accountId, orgId, status: { not: 'LEFT' }, ...scopeWhere(await teamScope(req)) },
+      where,
       select: { id: true, name: true, code: true, department: true },
       orderBy: { name: 'asc' },
     });
@@ -1472,7 +1496,7 @@ attendanceRouter.get('/orgs/:orgId/attendance/summary', can(PermissionAction.VIE
   const lock = await peoplePrisma.attendanceMonthLock.findUnique({ where: { orgId_month: { orgId, month } } });
   /* A team-scoped role sees its own team's rows. */
   const scope = await teamScope(req);
-  const rows = (await monthRows(accountId, orgId, month)).filter((r: any) => inScope(scope, r.employeeId));
+  const rows = (await monthRows(accountId, orgId, month, { earnedToDate: true })).filter((r: any) => inScope(scope, r.employeeId));
   res.json({ month, days: daysOfMonth(month).length, rows, closed: lock ? { at: lock.lockedAt, byUserId: lock.lockedByUserId } : null });
 });
 

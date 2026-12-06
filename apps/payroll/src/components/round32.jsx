@@ -11,8 +11,9 @@ import { rupees as money } from "@ui/utils/money";
  */
 
 /** What this month's inputs say about a change in take-home. */
-export function payChangeReason(slip, input) {
-  if (slip.previousNetPay == null) return "First payslip";
+export function payChangeReason(slip, input, supplemental) {
+  if (supplemental) return "Supplemental earnings";
+  if (slip.previousNetPay == null) return slip.hasPriorPayslip ? "No comparable pay last period" : "First payslip";
   const parts = [];
   const lwp = Number(input?.lwpDays) || 0;
   if (lwp > 0) parts.push(`${lwp} day${lwp === 1 ? "" : "s"} unpaid`);
@@ -38,10 +39,12 @@ export function PayChanges({ slips, byEmployee }) {
   if (!rows.length) {
     return <p className="ui-caption">Everyone is paid the same as last period.</p>;
   }
+  const hasSupplemental = rows.some(({ slip }) => byEmployee?.get(slip.employeeId)?.pays === 'EXTRA');
+  const heading = hasSupplemental ? 'Pay differences and supplemental earnings' : 'Paid differently from last period';
   return (
-    <section className="ui-pay-changes" aria-label="Paid differently from last period">
+    <section className="ui-pay-changes" aria-label={heading}>
       <h3 className="ui-sec-head">
-        Paid differently from last period · {rows.length} {rows.length === 1 ? "person" : "people"}
+        {heading} · {rows.length} {rows.length === 1 ? "person" : "people"}
       </h3>
       <ul>
         {rows.map(({ slip, change }) => {
@@ -52,7 +55,7 @@ export function PayChanges({ slips, byEmployee }) {
               <span className="ui-pay-changes-amt tabular-nums">
                 {change == null ? money(slip.netPay) : `${change > 0 ? "+" : "−"}${money(Math.abs(change))}`}
               </span>
-              <span className="ui-pay-changes-why">{payChangeReason(slip, entry?.input)}</span>
+              <span className="ui-pay-changes-why">{payChangeReason(slip, entry?.input, entry?.pays === 'EXTRA')}</span>
             </li>
           );
         })}

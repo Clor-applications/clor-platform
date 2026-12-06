@@ -151,3 +151,58 @@
   .clor-standard-top h2 { margin: -7mm -7mm 0 0; }
   .clor-item-table tr, .clor-party-grid, .clor-payment-row { break-inside: avoid; }
 }
+
+@media screen and (max-width: 640px) {
+  .invoice-preview-dialog > :first-child {
+    align-items: stretch;
+    flex-direction: column;
+    gap: .5rem;
+    padding: .75rem;
+  }
+
+  .invoice-preview-dialog > :first-child > div {
+    align-items: start;
+    justify-content: space-between;
+    min-width: 0;
+  }
+
+  .invoice-preview-dialog > :nth-child(2) { min-width: 0; padding: .625rem; }
+  .invoice-preview-actions { min-width: 0; }
+  .invoice-preview-actions > details:first-of-type > div { left: 0; right: auto; }
+
+  .clor-standard-invoice,
+  .detailed-gst-invoice { min-height: 0; max-width: 100%; padding: .75rem; }
+
+  .clor-company-and-invoice,
+  .clor-party-grid,
+  .clor-after-items,
+  .detailed-gst-header,
+  .standard-clor-invoice .detailed-gst-header,
+  .detailed-gst-facts,
+  .detailed-gst-parties,
+  .detailed-gst-summary,
+  .standard-clor-invoice .detailed-gst-summary,
+  .detailed-gst-bottom,
+  .detailed-gst-footer,
+  .standard-clor-invoice .detailed-gst-footer > div:last-child {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .clor-standard-top h2 {
+    width: auto;
+    margin: -.75rem -.75rem 0 0;
+    padding: 1rem .5rem;
+    font-size: 16px;
+  }
+
+  .clor-standard-brand > span { font-size: 36px; }
+  .clor-standard-brand img { max-width: 90px; height: auto; }
+  .clor-totals dd, .clor-invoice-facts dd { overflow-wrap: anywhere; }
+  .standard-clor-invoice .detailed-gst-facts { width: auto; margin-left: 0; }
+  .detailed-gst-summary > div { min-width: 0; overflow-x: auto; }
+  .invoice-preview-table-scroll { max-width: 100%; min-width: 0; overflow-x: auto; }
+}
+
+@media print {
+  .invoice-preview-table-scroll { display: contents; }
+}

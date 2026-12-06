@@ -3,6 +3,7 @@ import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
+import { WriteGuard } from '@ui/permissions/WriteGuard';
 import { PermissionContext } from '@ui/permissions/context';
 
 /*
@@ -136,4 +137,18 @@ it('applies a one-sided date filter and clears invalid text on reset', async () 
   expect(dialog.getByRole('textbox', { name: 'Joined to' }).value).toBe('');
   fireEvent.click(apply);
   expect(updateParams).toHaveBeenLastCalledWith(expect.objectContaining({ from: null, to: null }), { push: true });
+});
+
+
+it('lets Viewers apply the Left directory filter through the drawer', async () => {
+  const updateParams = vi.fn();
+  const permission = 'PEOPLE::Employees::VIEW';
+  render(<PermissionContext.Provider value={{ loading: false, permissions: new Set([permission]) }}>
+    <WriteGuard permission={permission}>
+      <Directory params={{ status: 'LEFT' }} updateParams={updateParams} openScreen={vi.fn()} />
+    </WriteGuard>
+  </PermissionContext.Provider>);
+  fireEvent.click(await screen.findByRole('button', { name: /^Filters(?:\s*1)?$/ }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Filters' })).getByRole('button', { name: 'Apply filters' }));
+  expect(updateParams).toHaveBeenCalledWith(expect.objectContaining({ status: 'LEFT' }), { push: true });
 });

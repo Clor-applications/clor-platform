@@ -19,7 +19,7 @@ const round3 = (n) => Math.round(n * 1000) / 1000;
 
 const isLiveNote = (note) => {
   const status = String(note?.status || '').trim().toLowerCase();
-  return status !== 'cancelled';
+  return !['cancelled', 'rejected', 'void', 'reversed'].includes(status);
 };
 
 /** Quantity already returned per item id, across every live note. */
@@ -47,12 +47,15 @@ export function returnableLines(source, notes, linkKey, { excludeNoteId } = {}) 
 
   const lines = (source?.items || []).map((line) => {
     const sold = num(line.quantity);
-    const already = returned.get(String(line.itemId ?? '')) || 0;
+    const itemId = String(line.itemId ?? '');
+    const already = returned.get(itemId) || 0;
+    const applied = Math.min(sold, already);
+    if (applied > 0) returned.set(itemId, round3(already - applied));
     return {
       ...line,
       soldQty: sold,
-      returnedQty: Math.min(sold, already),
-      remainingQty: round3(Math.max(0, sold - already)),
+      returnedQty: applied,
+      remainingQty: round3(Math.max(0, sold - applied)),
     };
   });
 

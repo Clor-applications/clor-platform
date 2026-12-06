@@ -53,6 +53,8 @@ import '../../apps/admin/src/screens/workspace.css';
 import './ops.css';
 import { useSession } from '../shell/session';
 import ForgotPassword from '../shell/ForgotPassword';
+import LegalPage from '../shell/legal/LegalPage';
+import { useLegalRoute } from '../shell/legal/useLegalRoute';
 import SignIn from '../shell/SignIn';
 import GatePage from '../shell/GatePage';
 import { DemoRequestDetail, DemoRequests } from './DemoRequests';
@@ -721,6 +723,7 @@ export default function OpsConsole() {
 
 function OpsScreens() {
   const { user, restoring } = useSession();
+  const legalDoc = useLegalRoute();
   const [recovering, setRecovering] = useState(() => /^\/ops\/forgot-password\/?$/.test(window.location.pathname));
   const showRecovery = (show) => {
     const path = show ? '/ops/forgot-password' : '/ops';
@@ -728,6 +731,7 @@ function OpsScreens() {
     setRecovering(show);
   };
   const goHome = () => (window.location.href = 'https://clor.in');
+  if (legalDoc) return <LegalPage doc={legalDoc} />;
   if (recovering) return <ForgotPassword onHome={goHome} onSignIn={() => showRecovery(false)} />;
   if (restoring) return null;
   if (!user) {

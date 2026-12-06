@@ -117,7 +117,7 @@ peopleDeskRouter.get(`${base}/:id`, can(PermissionAction.VIEW), check({ params: 
   }
 });
 
-peopleDeskRouter.post(`${base}/:id/messages`, can(PermissionAction.EDIT), check({ params: idParams, body: z.object({ body: text(100_000).nullish(), internal: flag.nullish(), templateId: ref.nullish(), attachment: ATTACHMENT.nullish(), waitForEmployee: flag.nullish() }) }), async (req, res) => {
+peopleDeskRouter.post(`${base}/:id/messages`, can(PermissionAction.EDIT), check({ params: idParams, body: z.object({ body: text(100_000).nullish(), internal: flag.nullish(), templateId: ref.nullish(), templatePreview: flag.nullish(), templatePolicyVersionId: ref.nullish(), attachment: ATTACHMENT.nullish(), waitForEmployee: flag.nullish() }) }), async (req, res) => {
   if (!(await peopleRouteOk(req, res))) return;
   try {
     res.status(201).json({ message: await addMessage(await scoped(req), String(req.params.id), req.body || {}) });

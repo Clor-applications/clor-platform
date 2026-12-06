@@ -130,6 +130,39 @@ describe('who may raise them', () => {
   });
 });
 
+describe('receiving a stock transfer', () => {
+  it.each(['warehouse', 'branch'])('keeps the first confirmed quantity after reload and refuses a stale in-transit update for a %s transfer', async (kind) => {
+    let toBranch = owner.branchId;
+    if (kind === 'branch') {
+      const made = await request(app).post(`/api/orgs/${owner.orgId}/branches`).set(auth(owner)).send({
+        branchCode: `BR${rnd()}`, branchName: 'Receiving branch', branchType: 'BOTH', addressLine1: '2 Industrial Layout', state: 'Karnataka',
+        warehouse: { code: `BRWH${rnd()}`, name: 'Receiving storage', addressLine1: '2 Industrial Layout', state: 'Karnataka', country: 'India' },
+      }).expect(201);
+      toBranch = made.body.branch?.id || made.body.id;
+    }
+    const target = (await request(app).post(`/api/orgs/${owner.orgId}/warehouses`).set(auth({ ...owner, branchId: toBranch })).send({
+      branchId: toBranch, name: `${kind} receiving bin`, code: `BIN${rnd()}`,
+    }).expect(201)).body.warehouse.id;
+    const id = uid();
+    const dispatched = {
+      date: '2026-09-12', number: 'WT-1', status: 'Transferred Out', warehouseId, targetWarehouseId: target,
+      payload: { status: 'Transferred Out', lines: [{ itemBackendId: 'fixture-item', qty: 7 }] },
+    };
+    await put(owner, 'TRANSFER', id, dispatched).expect(201);
+    const receipt = { ...dispatched, status: 'Transfer In', confirmReceipt: true,
+      payload: { status: 'Transfer In', lines: [{ itemBackendId: 'fixture-item', qty: 7, receivedQty: 7 }] } };
+    const first = await put(owner, 'TRANSFER', id, receipt).expect(200);
+    const retry = await put(owner, 'TRANSFER', id, receipt).expect(200);
+    expect(retry.body).toMatchObject({ replayed: true, document: { id: first.body.document.id, updatedAt: first.body.document.updatedAt } });
+    await put(owner, 'TRANSFER', id, dispatched).expect(409);
+
+    const reload = await request(app).get(`/api/orgs/${owner.orgId}/stock-documents?kind=TRANSFER`).set(auth(owner)).expect(200);
+    const same = reload.body.documents.filter((document: { uid: string }) => document.uid === id);
+    expect(same).toHaveLength(1);
+    expect(same[0]).toMatchObject({ status: 'Transfer In', targetWarehouseId: target, targetBranchId: toBranch, payload: { lines: [{ qty: 7, receivedQty: 7 }] } });
+  });
+});
+
 describe('closed periods', () => {
   const lock = (through: string | null) =>
     request(app).post(`/api/orgs/${owner.orgId}/ledger/fiscal-years/2026-27/lock`).set(auth(owner)).send({ lockedThrough: through, reason: 'Test clean-up' }).expect(200);

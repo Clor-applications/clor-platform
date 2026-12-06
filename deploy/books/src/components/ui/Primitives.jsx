@@ -1,3 +1,4 @@
+import { PermissionButton } from '../../permissions/ActionGuard';
 import React from 'react';
 import { Check } from 'lucide-react';
 
@@ -280,9 +281,9 @@ export const EmptyState = ({
             blank screen in the product puts the button you came to press.
           */
           <div className="mt-4 flex flex-col items-center gap-2">
-            <button type="button" onClick={routes[0].onSelect} className="ui-btn ui-btn-primary">
+            <PermissionButton permission={routes[0].permission} type="button" onClick={routes[0].onSelect} className="ui-btn ui-btn-primary">
               {routes[0].label}
-            </button>
+            </PermissionButton>
             {routes[0].description ? (
               <span className="ui-muted text-xs max-w-xs leading-4">{routes[0].description}</span>
             ) : null}
@@ -290,7 +291,7 @@ export const EmptyState = ({
         ) : (
           <div className="mt-4 flex w-full max-w-2xl flex-col flex-wrap justify-center gap-2 text-left sm:flex-row">
             {routes.map((r) => (
-              <button
+              <PermissionButton permission={r.permission}
                 key={r.label}
                 type="button"
                 onClick={r.onSelect}
@@ -298,7 +299,7 @@ export const EmptyState = ({
               >
                 <span className="block text-sm font-medium">{r.label}</span>
                 {r.description ? <span className="block ui-muted text-xs mt-0.5 leading-4">{r.description}</span> : null}
-              </button>
+              </PermissionButton>
             ))}
           </div>
         )

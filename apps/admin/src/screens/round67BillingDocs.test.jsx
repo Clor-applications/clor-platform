@@ -9,6 +9,7 @@ const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(
 vi.mock('@ui/components/ui/notify', () => ({ notify: toast, confirmDialog: async () => true }));
 
 import BillingDocs from './BillingDocs';
+import { useInvoices } from './InvoiceDrawer';
 import { InvoiceDocument } from './InvoiceDocument';
 
 const proforma = {
@@ -79,5 +80,17 @@ describe('billing documents for companies', () => {
     await screen.findByText('The purchase orders could not be loaded.');
     const po = screen.getByRole('region', { name: 'Purchase orders' });
     expect(within(po).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('explains billing roles for denied documents and records restricted invoice access', async () => {
+    fetches.call.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
+    function InvoiceStatus() {
+      const { restricted } = useInvoices();
+      return restricted ? <p>Invoice access restricted</p> : null;
+    }
+    render(<><InvoiceStatus /><BillingDocs /></>);
+    expect(await screen.findByText('Invoice access restricted')).toBeInTheDocument();
+    expect(await screen.findAllByText(/Account owners, administrators and billing admins/)).toHaveLength(3);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 });

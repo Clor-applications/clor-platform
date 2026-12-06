@@ -1,8 +1,9 @@
+import { isPostedPartyDocument } from '../../utils/partyStanding';
 import TransactionDetailPage from '../../components/TransactionDetailPage';
 import InvoiceJournal, { JournalTabs, documentJournalRows } from '../sales/InvoiceJournal';
 import { rowActionProps } from '../../components/table/rowActionProps';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { listDimensions } from '../../api/dimensions';
+import { listDimensionOptions as listDimensions, selectedDimensionOrg } from '../../api/dimensions';
 import DimensionLineAllocation from '../../components/DimensionLineAllocation';
 import CentrePicker from '../../components/pickers/CentrePicker';
 import { setDocumentCentre, setDocumentLineCentre } from '../../utils/centreSelection';
@@ -12,7 +13,7 @@ import { createPortal } from 'react-dom';
 import { returnableLines } from '../../utils/returns';
 import BillPreview from './BillPreview';
 import KnockOffForm from '../../components/KnockOffForm';
-import { isOnAccount, noteBalance, documentOutstanding } from '../../utils/onAccount';
+import { payableOutstanding, isOnAccount, noteBalance, documentOutstanding } from '../../utils/onAccount';
 import WarehouseField from '../../components/WarehouseField';
 import BranchField from '../../components/BranchField';
 import DocNumberingPopover from '../../components/DocNumberingPopover';
@@ -85,9 +86,9 @@ import { useFeatures } from '../../permissions/useFeatures';
 export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, warehouses = [], defaultWarehouseId = '', branches = [], onOpenBillSettings = null, screenTitle = '', onBack = null }) => {
   const [dimensionData, setDimensionData] = useState({});
   useEffect(() => {
-    if (!hasApiSession()) return;
+    if (!localStorage.getItem('token') || !selectedDimensionOrg(currentCompany)) return;
     let live = true;
-    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind)]))
+    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind, selectedDimensionOrg(currentCompany))]))
       .then((rows) => { if (live) setDimensionData(Object.fromEntries(rows)); })
       .catch((error) => notify.error(`Could not load centre settings: ${String(error?.message || error)}`));
     return () => { live = false; };
@@ -130,7 +131,18 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
   const generatedBillNumberInit = nextFreeVoucherNumber({db, company: currentCompany, voucherKey: 'bill', branchId: initBranchId || null, takenNumbers: (db.bills || []).filter((x) => x.companyId === currentCompany.id).map((x) => String(x.number || '').trim()) });
 
   const formRef = useRef(null);
-  const [submitAsDraft, setSubmitAsDraft] = useState(false);
+  const submitAsDraftRef = useRef(false);
+  const savingRef = useRef(false);
+  const isDraftBill = String(initialData?.status || '').trim().toLowerCase() === 'draft';
+  const canSaveDraft = !initialData?.id || isDraftBill;
+  const submitAsDraftNow = () => {
+    submitAsDraftRef.current = true;
+    try {
+      formRef.current?.requestSubmit();
+    } finally {
+      submitAsDraftRef.current = false;
+    }
+  };
   const numberingBtnRef = useRef(null);
   const [numberingOpen, setNumberingOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -532,21 +544,29 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
     total: computed.total,
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (savingRef.current) return;
+    savingRef.current = true;
+    try {
+      await saveBill(canSaveDraft && submitAsDraftRef.current);
+    } finally {
+      savingRef.current = false;
+    }
+  };
 
-    const wantsDraft = submitAsDraft;
-    if (wantsDraft) setSubmitAsDraft(false);
+  const saveBill = async (wantsDraft) => {
+    const nextStatus = wantsDraft ? 'Draft' : isDraftBill ? 'Unpaid' : initialData?.status || 'Unpaid';
 
     /* What the field is showing — which for an untouched automatic number is
        the series as it stands now, not as it stood when the form opened. */
     let billNumber = String(billNumberValue || '').trim();
     let knownServerNumbers = serverBillNumbers;
-    if (isBillAuto) {
+    if (isBillAuto && !initialData?.id) {
       if (lockBillNumber) billNumber = String(generatedBillNumber || '').trim();
       else if (!billNumber) billNumber = String(generatedBillNumber || '').trim();
     }
-    if (!wantsDraft && !initialData?.id && isBillAuto && hasApiSession()) {
+    if (!initialData?.id && isBillAuto && hasApiSession()) {
       try {
         const latestNumbers = await listDocNumbersApi('bill');
         knownServerNumbers = latestNumbers;
@@ -616,11 +636,18 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       }
     }
 
-    // Server first: a non-draft bill is a liability and must reach the books.
-    // The local copy mirrors it for the UI; drafts stay local until real.
+    /* §25 — BLOCK prevents posting. A deduction the engine cannot stand
+       behind (no rule for the date, no mapped ledger) does not enter the
+       books half-described; WARNINGs post and surface as exceptions. */
+    if (!wantsDraft && tdsAmount > 0 && tds.blocked) {
+      notify.error(tds.warnings?.find((w) => w.severity === 'BLOCK')?.message || 'The TDS on this bill cannot be posted.');
+      return;
+    }
+
     let backendDocId = null;
     let serverNumber = '';
-    if (!wantsDraft && hasApiSession()) {
+    let savedStatus = nextStatus;
+    if (hasApiSession()) {
       try {
         const saveBill = initialData?.backendDocId
           ? (payload) => updateDocApi('bill', initialData.backendDocId, payload)
@@ -644,7 +671,10 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
           igstTotal: computed.igstTotal,
           gstTotal: computed.gstTotal,
           total: computed.total,
-          status: initialData?.status && !/draft/i.test(initialData.status) ? initialData.status : 'Unpaid',
+          status: nextStatus,
+          ...(initialData?.backendDocId && isDraftBill && !wantsDraft ? { issueDraft: true } : {}),
+          customFields: formData.customFields,
+          sourcePurchaseOrderId: formData.sourcePurchaseOrderId ?? undefined,
           items: computed.lines,
           dimensions: formData.dimensions,
           /*
@@ -663,6 +693,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
         });
         backendDocId = saved?.id || null;
         serverNumber = String(saved?.number || '');
+        savedStatus = saved?.status || nextStatus;
       } catch (err) {
         notify.error(String(err?.message || 'Bill not saved to the server.'));
         return;
@@ -702,16 +733,17 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       gstTotal: computed.gstTotal,
       total: computed.total,
       paidAmount: Number(initialData?.paidAmount || 0),
-      status: wantsDraft ? 'Draft' : (initialData?.status && !/draft/i.test(initialData.status) ? initialData.status : 'Unpaid'),
+      status: savedStatus,
       sourcePurchaseOrderId: formData.sourcePurchaseOrderId ?? null,
       createdAt: initialData?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
 
+    const isIssued = !['Draft', 'Pending Approval', 'Cancelled', 'Rejected'].includes(savedStatus);
     // Batch-tracked lines create their batch records on receipt.
     const newBatches = [];
     let nextBatchId = (db.batches || []).reduce((m, b) => Math.max(m, Number(b.id) || 0), 0);
-    for (const l of computed.lines) {
+    for (const l of isIssued ? computed.lines : []) {
       const master = itemsByIdForBatch.get(String(l.itemId));
       if (!isTracked(master)) continue;
       if (String(l.batchNo || '').trim()) {
@@ -729,14 +761,6 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       }
     }
 
-    /* §25 — BLOCK prevents posting. A deduction the engine cannot stand
-       behind (no rule for the date, no mapped ledger) does not enter the
-       books half-described; WARNINGs post and surface as exceptions. */
-    if (tdsAmount > 0 && tds.blocked) {
-      notify.error(tds.warnings?.find((w) => w.severity === 'BLOCK')?.message || 'The TDS on this bill cannot be posted.');
-      return;
-    }
-
     /*
      * The normalized TDS event, written beside the bill.
      *
@@ -752,7 +776,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
        a posted document — a draft bill writes nothing to the register, the
        challan queue or the return. */
     const tdsEvent =
-      tdsAmount > 0 && !wantsDraft
+      tdsAmount > 0 && isIssued
         ? {
             id: existingTdsEvent?.id ?? (tdsEvents.reduce((m, t) => Math.max(m, Number(t?.id) || 0), 0) + 1),
             ...tdsEventFrom(tds, {
@@ -782,12 +806,13 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       companies: initialData?.id ? prev.companies : bumpCompanyNextNumber({ db: prev, companyId: currentCompany.id, voucherKey: 'bill', usedNumber: billNumber, branchId: branchIdForNumbering }),
     }));
     onClose?.();
-    notify.success(`${initialData?.id ? 'Bill updated' : 'Bill created'} successfully!${newBatches.length ? ` ${newBatches.length} batch(es) received.` : ''}`);
+    notify.success(`${wantsDraft ? 'Bill draft saved' : initialData?.id ? 'Bill updated' : 'Bill created'} successfully!${newBatches.length ? ` ${newBatches.length} batch(es) received.` : ''}`);
   };
 
   // The shared document contract: same keys on a bill as on an invoice.
   const onFormKeyDown = useDocumentFormKeys({
     formRef,
+    onSave: canSaveDraft ? submitAsDraftNow : null,
     lineCount: formData.items.length,
     addLine: addItem,
     removeLine: removeItem,
@@ -804,12 +829,9 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
         titleAddon={!initialData?.id ? <VoucherSeriesSelect db={db} setDb={setDb} currentCompany={currentCompany} voucherKey="bill" branchId={branchIdForNumbering} onNumberChange={(number) => { setNumberTouched(false); setFormData((old) => ({ ...old, number })); setNumberingOpen(false); }} /> : null}
         onBack={onBack}
         sticky={Boolean(screenTitle)}
-        secondaryLabel="Save Draft"
-        onSecondary={() => {
-          setSubmitAsDraft(true);
-          formRef.current?.requestSubmit();
-        }}
-        primaryLabel={initialData?.id ? 'Update Bill' : 'Create Bill'}
+        secondaryLabel={canSaveDraft ? 'Save Draft' : ''}
+        onSecondary={submitAsDraftNow}
+        primaryLabel={isDraftBill ? 'Finalize Bill' : initialData?.id ? 'Update Bill' : 'Create Bill'}
         /* Reading this bill and configuring every bill are different acts, so
            they are different groups — the invoice's rule, and the reason a
            template is not edited by somebody reaching for Preview. */
@@ -1403,6 +1425,11 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
   );
 };
 
+const isReorderDraft = (order) => String(order?.status || '').toLowerCase() === 'draft' && (
+  order.sourceReorderAlert || /^(Auto-drafted from reorder alert|Reorder:)/i.test(order.notes || '') ||
+  (!order.partyId && !order.vendorId && order.vendorName === 'To be decided')
+);
+
 export const PurchaseOrdersList = ({
   db,
   setDb,
@@ -1453,6 +1480,7 @@ export const PurchaseOrdersList = ({
     (po) => {
       const stored = String(po?.status || '').trim();
       if (stored === 'Cancelled') return 'Cancelled';
+      if (isReorderDraft(po)) return 'Draft';
       const poNumber = String(po?.number || '').trim().toLowerCase();
       const billed = (db?.bills || []).some((b) => {
         if (String(b?.status || '').toLowerCase() === 'cancelled') return false;
@@ -1569,6 +1597,7 @@ export const PurchaseOrdersList = ({
   const [poStatus, setPoStatus] = useState('');
   const PO_STATUS_TABS = [
     { value: '', label: 'All', tone: 'all' },
+    { value: 'Draft', label: 'Draft', tone: 'draft' },
     { value: 'Pending', label: 'Awaiting the goods', tone: 'outstanding' },
     { value: 'Closed', label: 'Billed', tone: 'paid' },
     { value: 'Cancelled', label: 'Cancelled', tone: 'cancelled' },
@@ -1654,9 +1683,9 @@ export const PurchaseOrdersList = ({
         });
       }}
       primary={
-        <button type="button" onClick={createPo} className="ui-btn ui-btn-primary">
+        <PermissionButton permission="PURCHASE::Purchase Orders::CREATE" type="button" onClick={createPo} className="ui-btn ui-btn-primary">
           <Plus size={16} aria-hidden="true" /> New PO
-        </button>
+        </PermissionButton>
       }
       cards={[
         { label: 'Orders', value: poHeadline.count, count: true, tone: 'draft', Icon: ShoppingCart },
@@ -1701,11 +1730,13 @@ export const PurchaseOrdersList = ({
                       routes={[
                         {
                           label: 'Raise one now',
+                          permission: 'PURCHASE::Purchase Orders::CREATE',
                           description: 'Pick a vendor and list what you are asking for.',
                           onSelect: () => createPo(),
                         },
                         {
                           label: 'From a sales order',
+                          permission: 'PURCHASE::Purchase Orders::CREATE',
                           description: 'Buy in what a customer has already ordered.',
                           onSelect: () => createPo(),
                         },
@@ -1748,11 +1779,11 @@ export const PurchaseOrdersList = ({
                             type="button"
                             onClick={() => {
                               setPoMenu(null);
-                              if (status === 'Pending') openEditPo(po);
+                              if (status === 'Pending' || status === 'Draft') openEditPo(po);
                             }}
-                            disabled={status !== 'Pending'}
+                            disabled={status !== 'Pending' && status !== 'Draft'}
                             className={`w-full px-4 py-2 text-left text-sm flex items-center gap-2 ${
-                              status === 'Pending' ? 'ui-hover-sunken' : 'ui-subtle cursor-not-allowed'
+                              status === 'Pending' || status === 'Draft' ? 'ui-hover-sunken' : 'ui-subtle cursor-not-allowed'
                             }`}
                           >
                             <Pencil size={16} /> Edit
@@ -1870,17 +1901,20 @@ export const PurchaseOrderForm = ({
 }) => {
   const [orderCentres, setOrderCentres] = useState({});
   useEffect(() => {
-    if (!hasApiSession()) return;
+    if (!localStorage.getItem('token') || !selectedDimensionOrg(currentCompany)) return;
     let live = true;
-    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind)]))
+    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind, selectedDimensionOrg(currentCompany))]))
       .then((rows) => { if (live) setOrderCentres(Object.fromEntries(rows)); })
       .catch((error) => notify.error(String(error?.message || error)));
     return () => { live = false; };
   }, [currentCompany.id]);
   const formRef = useRef(null);
   const isEditPo = Boolean(initialData?.id);
+  const isDraftPo = isReorderDraft(initialData);
   const vendors = db.vendors.filter((v) => v.companyId === currentCompany.id);
   const itemsMaster = db.items.filter((i) => i.companyId === currentCompany.id);
+  const findItem = (id) => itemsMaster.find((item) =>
+    String(item.id) === String(id) || (item.backendItemId && String(item.backendItemId) === String(id)));
 
   const activeBranchId = String(localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || '').trim();
   const resolveBranchIdFromWarehouseId = (warehouseId) => {
@@ -1905,17 +1939,17 @@ export const PurchaseOrderForm = ({
       return {
         number: String(initialData.number || ''),
         date: String(initialData.date || new Date().toISOString().split('T')[0]),
-        vendorId: initialData.vendorId ? String(initialData.vendorId) : '',
+        vendorId: String(vendors.find((vendor) => initialData.partyId && String(vendor.backendPartyId) === String(initialData.partyId))?.id || initialData.vendorId || ''),
         warehouseId: String(initialData.warehouseId || defaultWarehouseId || '').trim(),
         dimensions: Array.isArray(initialData.dimensions) ? initialData.dimensions : [],
         items:
           Array.isArray(initialData.items) && initialData.items.length
             ? initialData.items.map((l) => ({
-                itemId: String(l?.itemId || ''),
+                itemId: String(findItem(l?.itemId)?.id || l?.itemId || ''),
                 description: l?.description || '',
                 quantity: Number(l?.quantity ?? 1),
                 rate: Number(l?.rate ?? 0),
-                amount: Number(l?.amount ?? 0),
+                amount: Number(l?.amount ?? l?.taxableAmount ?? Number(l?.quantity || 0) * Number(l?.rate || 0)),
                 dimensions: Array.isArray(l?.dimensions) ? l.dimensions : [],
               }))
             : [{ itemId: '', description: '', quantity: 1, rate: 0, amount: 0 }],
@@ -2069,7 +2103,7 @@ export const PurchaseOrderForm = ({
     e.preventDefault();
 
     let poNumber = String(poNumberValue || '').trim();
-    if (isPoAuto) {
+    if (!isEditPo && isPoAuto) {
       if (lockPoNumber) poNumber = String(generatedPoNumber || '').trim();
       else if (!poNumber) poNumber = String(generatedPoNumber || '').trim();
     }
@@ -2078,13 +2112,14 @@ export const PurchaseOrderForm = ({
       return;
     }
 
-    const poNumberClash = db.purchaseOrders.some((po) => po.companyId === currentCompany.id && String(po.number || '').trim() === poNumber);
+    const poNumberClash = db.purchaseOrders.some((po) => po.companyId === currentCompany.id && String(po.id) !== String(initialData?.id) && String(po.number || '').trim() === poNumber);
     if (poNumberClash) {
       notify.error('PO number already exists. Please change the number or update numbering settings in Company Profile.');
       return;
     }
 
-    if (!formData.vendorId) {
+    const vendorObj = vendors.find((vendor) => String(vendor.id) === String(formData.vendorId));
+    if (!vendorObj) {
       notify.error('Vendor is required');
       return;
     }
@@ -2095,14 +2130,18 @@ export const PurchaseOrderForm = ({
       return;
     }
 
-    const vendorObj = vendors.find((v) => v.id === parseInt(formData.vendorId));
+    if (isDraftPo && !(subtotal > 0)) {
+      notify.error('Enter an order amount before submitting.');
+      return;
+    }
+    const status = 'Pending';
 
     // Same server-first rule as estimates: intentions survive the browser.
     let backendDocId = null;
     let serverNumber = '';
     if (hasApiSession()) {
       try {
-        const saved = await createDocApi('purchaseOrder', {
+        const payload = {
           number: poNumber || undefined,
           date: formData.date,
           partyId: vendorObj?.backendPartyId ? String(vendorObj.backendPartyId) : null,
@@ -2110,11 +2149,17 @@ export const PurchaseOrderForm = ({
           warehouseId: String(formData.warehouseId || '').trim() || null,
           subtotal,
           total: subtotal,
-          status: 'Draft',
+          status,
           notes: formData.notes || null,
-          items: formData.items || [],
+          items: formData.items.map((line) => ({
+            ...line, itemId: String(findItem(line.itemId)?.backendItemId || line.itemId),
+          })),
           dimensions: formData.dimensions,
-        });
+        };
+        const saved = isEditPo && initialData.backendDocId
+          ? await updateDocApi('purchaseOrder', initialData.backendDocId, payload)
+          : await createDocApi('purchaseOrder', payload, branchIdForNumbering);
+        if (!saved?.id) throw new Error('Purchase order not saved to the server.');
         backendDocId = saved?.id || null;
         serverNumber = String(saved?.number || '');
       } catch (err) {
@@ -2130,6 +2175,9 @@ export const PurchaseOrderForm = ({
           String(x.id) === String(initialData.id)
             ? {
                 ...x,
+                backendDocId: backendDocId || x.backendDocId,
+                status,
+                partyId: vendorObj.backendPartyId || '',
                 date: formData.date,
                 branchId: String(branchIdInList || branchIdForNumbering || '').trim(),
                 vendorId: formData.vendorId,
@@ -2180,7 +2228,7 @@ export const PurchaseOrderForm = ({
       notes: formData.notes,
       customFields: { ...(formData.customFields || {}) },
       // A raised order is pending until a bill answers it.
-      status: 'Pending',
+      status,
       createdAt: new Date().toISOString(),
     };
 
@@ -2205,7 +2253,7 @@ export const PurchaseOrderForm = ({
 
   return (
     <form ref={formRef} onSubmit={handleSubmit} onKeyDown={onFormKeyDown} className="ui-creation-form space-y-3">
-      <DocFormActions primaryLabel={isEditPo ? 'Update PO' : 'Create PO'} attachmentTarget={{ entityType: 'purchaseOrder', entityId: initialData?.id, branchId: initialData?.branchId || branchIdForNumbering }} />
+      <DocFormActions primaryLabel={isDraftPo ? 'Submit purchase order' : isEditPo ? 'Update PO' : 'Create PO'} attachmentTarget={{ entityType: 'purchaseOrder', entityId: initialData?.id, branchId: initialData?.branchId || branchIdForNumbering }} />
 
       {/*
         The head of the document, in the bill's two columns: where the goods
@@ -2671,7 +2719,11 @@ export const BillsList = ({
         currentCompany={currentCompany}
         initialData={{
           vendorId: bill?.vendorId,
-          amount: Math.max(0, Number(bill?.total ?? 0) - Number(bill?.tdsAmount ?? 0) - Number(bill?.paidAmount ?? 0)),
+          vendorName: bill?.vendorName,
+          partyId: bill?.partyId,
+          allocateBillId: bill?.id,
+          branchId: bill?.branchId,
+          amount: payableOutstanding(bill, db.debitNotes || []).outstanding,
         }}
         onClose={() => openModal(null)}
       />,
@@ -2819,99 +2871,16 @@ export const BillsList = ({
     );
   };
 
-  /*
-   * A draft becomes a real bill: the server posting it never had, the TDS
-   * event its snapshot already describes, and the Unpaid status that lets
-   * the payment queue see it. Nothing is recomputed — the draft carries the
-   * figures it was saved with, and finalising is the moment they post.
-   */
-  const finaliseBill = async (bill) => {
-    if (String(bill?.status || '') !== 'Draft') return;
-    let backendDocId = bill.backendDocId || null;
-    if (!backendDocId && hasApiSession()) {
-      try {
-        const saved = await createDocApi('bill', {
-          number: bill.number || undefined,
-          date: bill.date,
-          dueDate: bill.dueDate || null,
-          refNo: bill.refNo || null,
-          refDate: bill.refDate || null,
-          partyName: bill.vendorName || 'Vendor',
-          partyGstin: bill.vendorGstin || null,
-          placeOfSupplyState: bill.placeOfSupplyState || null,
-          taxType: bill.taxType || null,
-          subtotal: Number(bill.subtotal || 0),
-          cgstTotal: Number(bill.cgstTotal || 0),
-          sgstTotal: Number(bill.sgstTotal || 0),
-          igstTotal: Number(bill.igstTotal || 0),
-          gstTotal: Number(bill.gstTotal || 0),
-          total: Number(bill.total || 0),
-          status: 'Unpaid',
-          items: Array.isArray(bill.items) ? bill.items : [],
-          dimensions: Array.isArray(bill.dimensions) ? bill.dimensions : [],
-          tdsAmount: Number(bill.tdsAmount || 0) > 0 ? Number(bill.tdsAmount) : undefined,
-          tdsLedgerId: Number(bill.tdsAmount || 0) > 0 ? String(bill.tdsLedgerId || '') || undefined : undefined,
-          tdsNatureCode: Number(bill.tdsAmount || 0) > 0 ? bill.tdsNatureCode : undefined,
-          tdsRate: Number(bill.tdsAmount || 0) > 0 ? bill.tdsRate : undefined,
-          tdsRuleVersionId: Number(bill.tdsAmount || 0) > 0 ? bill.tdsRuleVersionId : undefined,
-        });
-        backendDocId = saved?.id || null;
-      } catch (err) {
-        notify.error(String(err?.message || 'The bill could not be posted to the server.'));
-        return;
-      }
+  const openBillEditor = (bill) => {
+    if (typeof onEditBill === 'function') {
+      onEditBill(bill);
+      return;
     }
-
-    setDb((prev) => {
-      const events = Array.isArray(prev.tdsTransactions) ? prev.tdsTransactions : [];
-      const vendorObj = (prev.vendors || []).find((v) => Number(v.id) === Number(bill.vendorId)) || null;
-      const wantsEvent =
-        Number(bill.tdsAmount || 0) > 0 &&
-        String(bill.tdsNatureCode || '').trim() &&
-        !events.some(
-          (e) =>
-            Number(e?.companyId) === Number(currentCompany.id) &&
-            String(e?.sourceType) === 'bill' &&
-            String(e?.sourceId) === String(bill.id) &&
-            String(e?.status).toLowerCase() === 'posted'
-        );
-      const tdsEvent = wantsEvent
-        ? {
-            id: events.reduce((m, t) => Math.max(m, Number(t?.id) || 0), 0) + 1,
-            ...tdsEventFrom(
-              {
-                natureCode: String(bill.tdsNatureCode || '').trim().toUpperCase(),
-                ruleVersionId: String(bill.tdsRuleVersionId || ''),
-                statutoryReference: String(bill.tdsSectionReference || bill.tdsSectionCode || ''),
-                sectionCode: String(bill.tdsSectionCode || ''),
-                baseAmount: Number(bill.taxableValue ?? bill.subtotal ?? 0),
-                rate: Number(bill.tdsRate || 0),
-                tdsAmount: Number(bill.tdsAmount || 0),
-                ledgerId: String(bill.tdsLedgerId || ''),
-                side: 'PAYABLE',
-              },
-              {
-                company: currentCompany,
-                party: vendorObj,
-                source: { type: 'bill', id: bill.id, number: bill.number },
-                branchId: bill.branchId || '',
-                date: bill.date,
-              }
-            ),
-          }
-        : null;
-
-      return {
-        ...prev,
-        tdsTransactions: tdsEvent ? [...events, tdsEvent] : prev.tdsTransactions,
-        bills: (prev.bills || []).map((b) =>
-          b.companyId === currentCompany.id && String(b.id) === String(bill.id)
-            ? { ...b, status: 'Unpaid', backendDocId, updatedAt: new Date().toISOString() }
-            : b
-        ),
-      };
-    });
-    notify.success(`${bill.number || 'Bill'} finalised.`);
+    openModal(
+      <BillForm db={db} setDb={setDb} currentCompany={currentCompany} initialData={bill}
+        warehouses={warehouses} branches={branches} defaultWarehouseId={defaultWarehouseId}
+        onClose={() => openModal(null)} />
+    );
   };
 
   const openBillMenu = (billId, rect) => {
@@ -2996,7 +2965,8 @@ return (
           });
           return;
         }
-        if (typeof onNavigate === 'function') onNavigate(k);
+        if (k === 'dataImport') onNavigate?.(k, 'BILL');
+        else if (typeof onNavigate === 'function') onNavigate(k);
       }}
       primary={
         <PermissionButton
@@ -3138,7 +3108,7 @@ return (
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
-                      finaliseBill(bill);
+                      openBillEditor(bill);
                     }}
                     className="w-full px-4 py-2 text-left ui-hover-sunken flex items-center gap-2"
                   >
@@ -3173,7 +3143,7 @@ return (
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
-                    if (derived !== 'Cancelled') onEditBill?.(bill);
+                    if (derived !== 'Cancelled') openBillEditor(bill);
                   }}
                   disabled={derived === 'Cancelled'}
                   className={`w-full px-4 py-2 text-left flex items-center gap-2 ${
@@ -3258,14 +3228,14 @@ export const DebitNoteForm = ({
 }) => {
   const [returnCentres, setReturnCentres] = useState({});
   useEffect(() => {
-    if (!hasApiSession()) return;
+    if (!localStorage.getItem('token') || !selectedDimensionOrg(currentCompany)) return;
     let live = true;
-    listDimensions('COST_CENTRE').then((data) => { if (live) setReturnCentres(data); })
+    listDimensions('COST_CENTRE', selectedDimensionOrg(currentCompany)).then((data) => { if (live) setReturnCentres(data); })
       .catch((error) => notify.error(`Could not load centre settings: ${String(error?.message || error)}`));
     return () => { live = false; };
   }, [currentCompany.id]);
   const formRef = useRef(null);
-  const companyBills = db.bills.filter((b) => b.companyId === currentCompany.id);
+  const companyBills = db.bills.filter((b) => b.companyId === currentCompany.id && isPostedPartyDocument(b));
   const vendors = db.vendors.filter((v) => v.companyId === currentCompany.id);
   const itemsMaster = db.items.filter((i) => i.companyId === currentCompany.id);
 
@@ -3427,7 +3397,7 @@ export const DebitNoteForm = ({
    * single-bill link rather than leaving a half-set one behind.
    */
   const [onAccountMode, setOnAccountMode] = useState(() => initialData?.settlementMode === 'ON_ACCOUNT');
-  const [billNumbersText, setBillNumbersText] = useState(() => (initialData?.billIds || []).map((id) => companyBills.find((bill) => String(bill.id) === String(id))?.number || '').filter(Boolean).join(', '));
+  const [billNumbersText, setBillNumbersText] = useState(() => (initialData?.billIds || []).map((id) => companyBills.find((bill) => String(bill.id) === String(id) || String(bill.backendDocId) === String(id))?.number || '').filter(Boolean).join(', '));
   const billsForVendor = React.useMemo(() => {
     const vendorId = String(formData.vendorId || '').trim();
     if (!vendorId) return [];
@@ -3647,7 +3617,6 @@ export const DebitNoteForm = ({
       return;
     }
     if (onAccountMode) {
-      if (!typedBillNumbers.length) { notify.error('Enter the original bill number.'); return; }
       const unmatched = typedBillNumbers.find((number) => !billsForVendor.some((bill) => String(bill.number || '').trim().toLowerCase() === number.toLowerCase()));
       if (unmatched) { notify.error(`Bill "${unmatched}" was not found for this vendor.`); return; }
     }
@@ -3754,7 +3723,10 @@ export const DebitNoteForm = ({
           date: formData.date,
           refNo: formData.refNo || null,
           refDate: formData.refDate || null,
-          againstDocId: originalBill?.backendDocId ? String(originalBill.backendDocId) : null,
+          againstDocId: !onAccountMode && originalBill?.backendDocId ? String(originalBill.backendDocId) : null,
+          originalBillNumber: !onAccountMode ? originalBill?.number || '' : '',
+          settlementMode: onAccountMode ? 'ON_ACCOUNT' : 'DOCUMENT',
+          billIds: companyBills.filter((bill) => linkedBillIds.includes(String(bill.id)) && bill.backendDocId).map((bill) => String(bill.backendDocId)),
           partyId: vendorObj?.backendPartyId ? String(vendorObj.backendPartyId) : null,
           partyName: getVendorDisplayName(vendorObj) || originalBill?.vendorName || '',
           partyGstin: vendorGstin || null,
@@ -3986,10 +3958,10 @@ export const DebitNoteForm = ({
         </div>
 
           <div>
-          {onAccountMode && <div className="flex items-center justify-between mb-1"><label className="ui-label" htmlFor="return-original-bill-numbers">Original Bill # *</label><button type="button" onClick={() => toggleOnAccount(false)} className="text-xs underline ui-muted hover:ui-fg">Against a single bill instead</button></div>}
+          {onAccountMode && <div className="flex items-center justify-between mb-1"><label className="ui-label" htmlFor="return-original-bill-numbers">Related bill numbers (optional)</label><button type="button" onClick={() => toggleOnAccount(false)} className="text-xs underline ui-muted hover:ui-fg">Against a single bill instead</button></div>}
 
           {onAccountMode ? (
-            <input id="return-original-bill-numbers" type="text" className="ui-input w-full" value={billNumbersText} onChange={(event) => updateBillNumbers(event.target.value)} placeholder="Type or paste bill numbers, separated by commas" autoComplete="off" required />
+            <input id="return-original-bill-numbers" type="text" className="ui-input w-full" value={billNumbersText} onChange={(event) => updateBillNumbers(event.target.value)} placeholder="Type or paste bill numbers, separated by commas" autoComplete="off" />
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
               <div className="min-w-0"><div className="flex items-center justify-between gap-2 mb-1"><label className="ui-label">Original Bill # *</label><button type="button" onClick={() => toggleOnAccount(true)} className="text-xs underline ui-muted hover:ui-fg whitespace-nowrap">Goods from several bills?</button></div><PopupSelect label={null} ariaLabel="Original bill" value={String(formData.originalBillId || '')} onChange={onSelectOriginalBill} options={companyBills.map((bill) => ({ value: String(bill.id), label: String(bill.number || '') }))} placeholder="Type or paste bill number" title="Original bill" icon={null} showValueSubtext={false} alwaysSearch compactOptions /></div>
@@ -4424,13 +4396,14 @@ export const DebitNotesList = ({ db, setDb, openModal, currentCompany, onNewDebi
     { key: 'status', label: 'Status', value: (r) => dnStatusOf(r) },
   ];
 
-  const openNewDebitNote = () => {
+  const openNewDebitNote = (initialData = null) => {
     if (typeof onNewDebitNote === 'function') {
-      onNewDebitNote();
+      onNewDebitNote(initialData);
       return;
     }
     openModal(
       <DebitNoteForm
+        initialData={initialData}
         db={db}
         setDb={setDb}
         currentCompany={currentCompany}
@@ -4479,9 +4452,9 @@ return (
         });
       }}
       primary={
-        <button type="button" onClick={openNewDebitNote} className="ui-btn ui-btn-primary">
+        <PermissionButton permission="PURCHASE::Debit Notes::CREATE" onClick={() => openNewDebitNote()} className="ui-btn ui-btn-primary">
           <Plus size={16} aria-hidden="true" /> New Debit Note
-        </button>
+        </PermissionButton>
       }
       cards={[
         { label: 'Debit notes', value: dnHeadline.count, count: true, tone: 'draft', Icon: NotebookPen },
@@ -4528,13 +4501,15 @@ return (
                       routes={[
                         {
                           label: 'Return against a bill',
+                          permission: 'PURCHASE::Debit Notes::CREATE',
                           description: 'Pick the bill, choose the lines going back.',
                           onSelect: () => openNewDebitNote(),
                         },
                         {
                           label: 'Debit on account',
+                          permission: 'PURCHASE::Debit Notes::CREATE',
                           description: 'Record what they owe now, knock it off later.',
-                          onSelect: () => openNewDebitNote(),
+                          onSelect: () => openNewDebitNote({ settlementMode: 'ON_ACCOUNT' }),
                         },
                       ]}
                     />

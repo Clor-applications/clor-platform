@@ -25,7 +25,7 @@ import { STATES } from './StructurePage';
  * its address and state are edited here too, its GST details in Accounting.
  * A work site (the place in labour law) has its own list beside this one.
  */
-export default function Branches({ openScreen }) {
+export default function Branches({ openScreen, params }) {
   const perms = usePermissions();
   const canCreate = can(perms, 'MASTERS::Company/Branch setup::CREATE');
   const canEdit = can(perms, 'MASTERS::Company/Branch setup::EDIT');
@@ -34,14 +34,23 @@ export default function Branches({ openScreen }) {
     const people = new Map((org?.branches || []).map((b) => [b.id, b.people]));
     return { branches: branches.map((b) => ({ ...b, people: people.get(b.id) ?? 0 })), noBranch: org?.unplaced?.noBranch ?? 0 };
   }, []);
-  const [tab, setTab] = useState('active');
-  const [q, setQ] = useState('');
+  const branchId = params?.branch;
+  const [filters, setFilters] = useState({ branchId });
   const [editing, setEditing] = useState(null);
   const tabsRef = useRef(null);
-  const tabIndicator = useTabIndicator(tabsRef, tab);
   const rows = req.data?.branches || [];
+  const target = rows.find((branch) => String(branch.id) === branchId);
+  if (branchId !== filters.branchId) setFilters({ branchId });
+  const tab = filters.tab ?? (target?.isActive === false ? 'retired' : 'active');
+  const q = filters.query ?? target?.branchCode ?? '';
+  const tabIndicator = useTabIndicator(tabsRef, tab);
+
   const counts = { active: rows.filter((b) => b.isActive !== false).length, retired: rows.filter((b) => b.isActive === false).length };
-  const shown = rows.filter((b) => (tab === 'active' ? b.isActive !== false : b.isActive === false)).filter((b) => !q || `${b.branchName} ${b.branchCode} ${b.city || ''} ${b.state}`.toLowerCase().includes(q.toLowerCase()));
+  const linkedBranch = filters.query === undefined ? target : null;
+  const shown = rows.filter((b) => (tab === 'active' ? b.isActive !== false : b.isActive === false)).filter((b) => {
+    if (linkedBranch) return b.id === linkedBranch.id;
+    return !q || `${b.branchName} ${b.branchCode} ${b.city || ''} ${b.state}`.toLowerCase().includes(q.toLowerCase());
+  });
   const columns = [
     { key: 'name', label: 'Branch', always: true, render: (b) => <span className="min-w-0"><span className="block truncate">{b.branchName}</span><span className="block truncate ui-caption tabular-nums">{b.branchCode}</span></span> },
     /* Width given so "Hubballi, Karnataka" is not cut in a column narrower than its words (QA, 19 Nov 2026). */
@@ -67,7 +76,7 @@ export default function Branches({ openScreen }) {
           tabs={(
             <div ref={tabsRef} role="tablist" aria-label="Branches" className={`ui-record-tablist ${tabIndicator ? 'has-indicator' : ''}`}>
               {[['active', 'In use', counts.active], ['retired', 'Retired', counts.retired]].map(([k, l, n]) => (
-                <button key={k} type="button" role="tab" aria-selected={tab === k} className={`ui-tab ${tab === k ? 'is-active' : ''}`} onClick={() => setTab(k)}>{l}{n ? <span className="ui-tab-count tabular-nums">{n}</span> : null}</button>
+                <button key={k} type="button" role="tab" aria-selected={tab === k} className={`ui-tab ${tab === k ? 'is-active' : ''}`} onClick={() => setFilters((current) => ({ ...current, tab: k }))}>{l}{n ? <span className="ui-tab-count tabular-nums">{n}</span> : null}</button>
               ))}
               {tabIndicator}
             </div>
@@ -87,7 +96,7 @@ export default function Branches({ openScreen }) {
           tiles
           card={(b) => <span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><span className="truncate">{b.branchName}</span><span className="ui-caption tabular-nums ui-tile-figure">{b.people}<span className="ui-tile-figure-word"> {b.people === 1 ? 'person' : 'people'}</span></span></span><span className="block truncate ui-caption">{[b.city, b.state].filter(Boolean).join(', ')}</span></span>}
           empty={q ? <EmptyState kind="filtered" title="No branches match" /> : <EmptyState title={tab === 'retired' ? 'No retired branches' : 'No branches yet'} description={tab === 'retired' ? 'A branch you retire stays here for its history.' : 'Add the company’s first branch.'} />}
-          toolbar={<SearchField value={q} onSearch={setQ} placeholder="Search branches" label="Search branches" className="w-full sm:w-80" />}
+          toolbar={<SearchField key={branchId} value={q} onSearch={(query) => setFilters((current) => ({ ...current, query }))} placeholder="Search branches" label="Search branches" className="w-full sm:w-80" />}
         />
       )}
       {editing ? <BranchDrawer value={editing} codes={rows.map((b) => b.branchCode)} others={rows.filter((b) => b.isActive !== false && b.id !== editing.id)} onClose={() => setEditing(null)} onDone={() => { setEditing(null); req.reload(); }} /> : null}

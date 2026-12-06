@@ -15,7 +15,6 @@ import { featuresFor } from '@platform/auth';
 import { appAccessSends, decideProbation, getProbation, listAssets, policiesFor, saveProbationReview } from './api';
 import { getCelebrationsFor, setCelebrationsFor } from '../api/engagement';
 import Toggle from '../components/Toggle';
-import { todayIst } from '@ui/utils/dates';
 import { Button } from '@ui/components/ui/Primitives';
 
 /*
@@ -84,7 +83,7 @@ export function ProbationSection({ person, canReview, canDecide, onDecided }) {
   const recommended = open?.recommendation;
   return (
     <Part id="probation" title="Probation" writeAllowed={mayReview} action={mayReview && !reviews.loading ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setWriting(true)}>{open ? 'Edit review' : 'Write review'}</button> : null}>
-      <p className="text-sm mb-3">Ends <span className="tabular-nums">{day(person.probationEndDate)}</span>{String(person.probationEndDate).slice(0, 10) < todayIst() ? ', not confirmed yet.' : '.'}</p>
+      <p className="text-sm mb-3">Ends <span className="tabular-nums">{day(person.probationEndDate)}</span>, confirmation pending.</p>
       {reviews.error ? <ErrorState error={reviews.error} onRetry={reviews.reload} compact /> : open ? (
         <dl className="ui-field-grid mb-4" aria-label="Review">
           <div className="ui-field-row sm:col-span-2"><dt className="ui-caption">Goals</dt><dd className="text-sm whitespace-pre-wrap">{open.goals || <span className="ui-muted">Not written</span>}</dd></div>

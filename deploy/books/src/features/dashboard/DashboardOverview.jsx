@@ -894,17 +894,19 @@ export default function DashboardOverview({
   const [customPeriodOpen, setCustomPeriodOpen] = useState(false);
   const [draftCustomFrom, setDraftCustomFrom] = useState(monthStart);
   const [draftCustomTo, setDraftCustomTo] = useState(today);
+  const customDateError = !draftCustomFrom || !draftCustomTo ? 'Enter both dates.'
+    : draftCustomFrom > draftCustomTo ? 'To must be on or after From.' : '';
 
   const homeRange = useMemo(() => {
-    const end = new Date(`${today}T00:00:00`);
+    const end = new Date(`${today}T00:00:00Z`);
     let start;
-    if (homePeriod === 'year') start = new Date(end.getFullYear(), 0, 1);
+    if (homePeriod === 'year') start = new Date(Date.UTC(end.getUTCFullYear(), 0, 1));
     else if (homePeriod === '30days') start = new Date(end.getTime() - 29 * DAY);
     else if (homePeriod === 'custom') {
       const from = String(customFrom || today).slice(0, 10);
       const to = String(customTo || today).slice(0, 10);
-      return from <= to ? { from, to } : { from: to, to: from };
-    } else start = new Date(end.getFullYear(), end.getMonth(), 1);
+      return { from, to };
+    } else start = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1));
     return { from: todayIso(start), to: today };
   }, [homePeriod, customFrom, customTo, today]);
 
@@ -1313,15 +1315,21 @@ export default function DashboardOverview({
                 value={homePeriod}
                 onChange={(event) => {
                   const value = event.target.value;
-                  setHomePeriod(value);
-                  setCustomPeriodOpen(value === 'custom');
                   if (value === 'custom') {
                     setDraftCustomFrom(customFrom);
                     setDraftCustomTo(customTo);
+                    setCustomPeriodOpen(true);
+                  } else {
+                    setHomePeriod(value);
+                    setCustomPeriodOpen(false);
                   }
                 }}
                 onClick={() => {
-                  if (homePeriod === 'custom') setCustomPeriodOpen(true);
+                  if (homePeriod === 'custom' && !customPeriodOpen) {
+                    setDraftCustomFrom(customFrom);
+                    setDraftCustomTo(customTo);
+                    setCustomPeriodOpen(true);
+                  }
                 }}
               >
                 <option value="month">This Month</option>
@@ -1334,11 +1342,12 @@ export default function DashboardOverview({
                   <h2 className="ui-t-sec">Custom Period</h2>
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     <label className="ui-label">From<input type="date" className="ui-input mt-1 w-full text-sm" aria-label="Custom period start" value={draftCustomFrom} max={draftCustomTo || today} onChange={(event) => setDraftCustomFrom(event.target.value)} /></label>
-                    <label className="ui-label">To<input type="date" className="ui-input mt-1 w-full text-sm" aria-label="Custom period end" value={draftCustomTo} min={draftCustomFrom || ''} max={today} onChange={(event) => setDraftCustomTo(event.target.value)} /></label>
+                    <label className="ui-label">To<input type="date" className="ui-input mt-1 w-full text-sm" aria-label="Custom period end" aria-invalid={Boolean(customDateError)} aria-describedby={customDateError ? 'dashboard-period-error' : undefined} value={draftCustomTo} min={draftCustomFrom || ''} max={today} onChange={(event) => setDraftCustomTo(event.target.value)} /></label>
                   </div>
+                  {customDateError ? <p role="alert" id="dashboard-period-error" className="mt-2 text-sm ui-text-neg">{customDateError}</p> : null}
                   <div className="mt-3 flex justify-end gap-2">
                     <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setCustomPeriodOpen(false)}>Cancel</button>
-                    <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={() => { setCustomFrom(draftCustomFrom); setCustomTo(draftCustomTo); setCustomPeriodOpen(false); }}>Apply</button>
+                    <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" data-write-allowed="" disabled={Boolean(customDateError)} onClick={() => { if (customDateError) return; setCustomFrom(draftCustomFrom); setCustomTo(draftCustomTo); setHomePeriod('custom'); setCustomPeriodOpen(false); }}>Apply</button>
                   </div>
                 </div>
               ) : null}

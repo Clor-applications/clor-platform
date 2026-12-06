@@ -7,6 +7,7 @@ import { requireTenantContext } from '../middleware/tenantContext.js';
 import { requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
 import { runDueSchedules } from '../services/recurring.js';
+import { ownDocsWhere } from '../services/access.js';
 import { refuseUnknownLineItems } from '../services/lineItems.js';
 import { sentOnly } from '../utils/sentOnly.js';
 import { validateDraftDimensions } from './quoteDocs.js';
@@ -61,18 +62,30 @@ const out = (r: any) => {
 
 recurringRouter.get('/orgs/:orgId/recurring', VIEW, async (req, res) => {
   if (!orgOk(req, res)) return;
-  const { accountId, orgId } = req.tenant!;
+  const { accountId, orgId, branchId } = req.tenant!;
   const rows = await prisma.recurringSchedule.findMany({
     where: { accountId, orgId },
     orderBy: [{ isActive: 'desc' }, { nextRunDate: 'asc' }],
+    include: { runs: { where: { invoiceId: { not: null } }, take: 1, orderBy: { periodDate: 'desc' }, select: { invoiceId: true } } },
   });
-  res.json({ schedules: rows.map(out) });
+  const invoiceIds = rows.flatMap((row) => row.runs[0]?.invoiceId || []);
+  const invoices = invoiceIds.length ? await prisma.invoice.findMany({
+    where: { id: { in: invoiceIds }, accountId, orgId, branchId, ...ownDocsWhere(req) },
+    select: { id: true, number: true, date: true, status: true },
+  }) : [];
+  const byId = new Map(invoices.map((row) => [row.id, row]));
+  res.json({ schedules: rows.map(({ runs, ...row }) => ({
+    ...out(row), latestInvoice: byId.get(runs[0]?.invoiceId || '') || null,
+  })) });
 });
 
 recurringRouter.post('/orgs/:orgId/recurring', EDIT, async (req, res) => {
   if (!orgOk(req, res)) return;
   const { accountId, orgId, branchId } = req.tenant!;
   const body = scheduleSchema.parse(req.body);
+  if (body.endDate && body.endDate.slice(0, 10) < body.nextRunDate.slice(0, 10)) {
+    return res.status(400).json({ error: 'End date must be on or after the start date.' });
+  }
   if (await refuseUnknownLineItems(res, req.tenant!.accountId, req.tenant!.orgId, (body.template as any)?.items)) return;
   if (body.branchId && !req.tenant!.allowedBranchIds.includes(body.branchId)) return res.status(403).json({ error: 'No access to schedule branch' });
   const dimensionError = await validateDraftDimensions(body.template, Array.isArray(body.template.items) ? body.template.items : [], { accountId, orgId, branchId: body.branchId || branchId });
@@ -111,6 +124,11 @@ recurringRouter.patch('/orgs/:orgId/recurring/:id', EDIT, async (req, res) => {
   if (!existing) return res.status(404).json({ error: 'Schedule not found' });
 
   const body = sentOnly(scheduleSchema.partial().parse(req.body), req.body);
+  const startDate = body.nextRunDate?.slice(0, 10) ?? existing.nextRunDate;
+  const endDate = body.endDate === undefined ? existing.endDate : body.endDate?.slice(0, 10);
+  if ((body.nextRunDate !== undefined || body.endDate !== undefined) && endDate && endDate < startDate) {
+    return res.status(400).json({ error: 'End date must be on or after the start date.' });
+  }
   if (body.template !== undefined && (await refuseUnknownLineItems(res, req.tenant!.accountId, req.tenant!.orgId, (body.template as any)?.items))) return;
   if (body.branchId && !req.tenant!.allowedBranchIds.includes(body.branchId)) return res.status(403).json({ error: 'No access to schedule branch' });
   if (body.template) {

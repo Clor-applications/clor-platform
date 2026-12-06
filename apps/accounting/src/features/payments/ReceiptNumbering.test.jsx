@@ -118,4 +118,29 @@ describe('the receipt number', () => {
     await waitFor(() => expect((saved?.payments || []).length).toBe(1));
     expect(saved.companies[0].docSettings.numbering.receipt.nextNumber).toBe(42);
   });
+  it('reuses the submission after a lost response and issues a fresh key for a new receipt', async () => {
+    createPayment.mockRejectedValueOnce(new Error('Connection closed before the reply arrived'));
+    createPayment.mockResolvedValueOnce({ id: 'posted-1', number: 'RC-41' });
+    const user = userEvent.setup();
+    const show = (name, onSaved = () => {}) => <Host key={name} onSaved={onSaved} />;
+    const saved = vi.fn();
+    const { rerender } = render(show('first', saved));
+    await fill(user);
+    const record = screen.getByRole('button', { name: /Record Receipt/ });
+    await user.click(record);
+    await waitFor(() => expect(createPayment).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(record).toBeEnabled());
+    await user.click(record);
+    await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+    expect(createPayment.mock.calls[1]).toEqual(createPayment.mock.calls[0]);
+    expect(createPayment.mock.calls[0][1].idempotencyKey).toBeTruthy();
+    expect(saved.mock.calls[0][0].payments).toHaveLength(1);
+
+    rerender(show('separate'));
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: /Record Receipt/ }));
+    await waitFor(() => expect(createPayment).toHaveBeenCalledTimes(3));
+    expect(createPayment.mock.calls[2][1].idempotencyKey).not.toBe(createPayment.mock.calls[0][1].idempotencyKey);
+  });
+
 });

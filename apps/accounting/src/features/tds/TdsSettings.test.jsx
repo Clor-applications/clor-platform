@@ -129,3 +129,16 @@ describe('the rates list under Masters', () => {
     expect(screen.getByRole('button', { name: /Add Section/ })).toBeInTheDocument();
   });
 });
+
+
+it('labels TDS defaults and filing fields and keeps them read-only for a Viewer', async () => {
+  const user = userEvent.setup();
+  render(<TdsSettings db={db0} setDb={() => {}} currentCompany={COMPANY} canEdit={false} />);
+  expect(screen.getByLabelText('Threshold Handling')).toBeDisabled();
+  expect(screen.getByLabelText('Round-off')).toBeDisabled();
+  expect(screen.getByRole('button', { name: /^Save$/ })).toBeDisabled();
+  await user.selectOptions(screen.getByLabelText('TDS view'), 'filing');
+  for (const label of ['Responsible Person', 'Designation', 'PAN', 'Email', 'Phone']) {
+    expect(screen.getByLabelText(label)).toBeDisabled();
+  }
+});

@@ -124,6 +124,8 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
 
   const { modes, loading: modesLoading, error: modesError, retry: retryModes } = usePaymentModes(db, companyId);
   const [saving, setSaving] = useState(false);
+  const savingReceipt = useRef(false);
+  const pendingReceipt = useRef(null);
 
   // With exactly one cash/bank ledger there is no choice to make, so treat it
   // as chosen. Derived rather than written into state by an effect: the user's
@@ -508,7 +510,17 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (savingReceipt.current) return;
+    savingReceipt.current = true;
+    try {
+      await saveReceipt();
+    } finally {
+      savingReceipt.current = false;
+      setSaving(false);
+    }
+  };
 
+  const saveReceipt = async () => {
     const amount = receiptAmountFromRows;
     {
       const closed = blockIfClosed(db, currentCompany.id, formData.date, 'This receipt');
@@ -601,7 +613,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
     }
     const customerName = customer?.name || customer?.displayName || customer?.companyName || customer?.legalName || '';
 
-    const paymentId = editing ? initialData.id : getNextNumericId(db.payments);
+    let paymentId = editing ? initialData.id : getNextNumericId(db.payments);
 
     // Post to the server first: it allocates the number and writes the
     // double-entry. Only invoices that exist on the server can be allocated
@@ -646,16 +658,30 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
             computed.otherCharges > 0 ? { kind: 'OTHER', amount: round2(computed.otherCharges) } : null,
           ].filter(Boolean),
         };
-        posted = editing
-          ? await updateReceipt(String(initialData.backendPaymentId), payload)
-          : await createPayment(payload);
+        if (editing) {
+          posted = await updateReceipt(String(initialData.backendPaymentId), payload);
+        } else {
+          // A retry within this form keeps the first request and voucher
+          // number, even if a refreshed register advances the displayed series.
+          const fingerprint = JSON.stringify([
+            companyId, receiptBranchId, formData.narration, usableRows(ledgerRows),
+            { ...payload, number: autoNumbered ? undefined : payload.number },
+          ]);
+          if (pendingReceipt.current?.fingerprint !== fingerprint) {
+            pendingReceipt.current = { fingerprint, key: globalThis.crypto.randomUUID(), payload };
+          }
+          const submission = pendingReceipt.current;
+          posted = await createPayment(submission.payload, { idempotencyKey: submission.key });
+        }
       } catch (err) {
-        setSaving(false);
         notify.error(String(err?.message || 'Unable to record the receipt.'));
         return;
       }
-      setSaving(false);
     }
+
+    const existingReceipt = !editing && posted?.id ? safeArray(db.payments).find((payment) =>
+      payment.companyId === companyId && String(payment.backendPaymentId) === String(posted.id)) : null;
+    if (existingReceipt) paymentId = existingReceipt.id;
 
     // Prefer the server's series number over a browser-minted one, which two
     // tabs can duplicate.
@@ -726,6 +752,10 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
       const line = receiptRecord.allocations.find((a) => Number(a.voucherId) === Number(inv.id));
       const oldAllocated = editing ? ownAllocation(inv.id) : 0;
       if (!line && !oldAllocated) return inv;
+      if (existingReceipt && inv.backendInvoiceId) return inv;
+      const settled = posted?.settlements?.find((row) =>
+        row.docType === 'INVOICE' && String(row.docId) === String(inv.backendInvoiceId));
+      if (settled) return { ...inv, paidAmount: settled.paidAmount, status: settled.status };
 
       const total = Number(inv.total ?? 0);
       const alreadyPaid = Number(inv.paidAmount ?? 0);
@@ -756,8 +786,8 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
      * and an expectation that never arrives would otherwise sit in the books
      * as tax somebody else had paid on our behalf.
      */
-    const tdsEvents = safeArray(db.tdsTransactions).filter((event) => !editing ||
-      !(String(event.sourceType) === 'receipt' && String(event.sourceId) === String(initialData.id)));
+    const tdsEvents = safeArray(db.tdsTransactions).filter((event) => (!editing && !existingReceipt) ||
+      !(String(event.sourceType) === 'receipt' && String(event.sourceId) === String(paymentId)));
     const tdsEvent =
       computed.tds > 0 && tdsNatureCode
         ? {
@@ -823,8 +853,8 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
       ...allocationJournal,
       tdsTransactions: tdsEvent ? [...tdsEvents, tdsEvent] : db.tdsTransactions,
       invoices: nextInvoices,
-      payments: editing
-        ? safeArray(db.payments).map((payment) => String(payment.id) === String(initialData.id) && payment.companyId === companyId ? receiptRecord : payment)
+      payments: editing || existingReceipt
+        ? safeArray(db.payments).map((payment) => String(payment.id) === String(paymentId) && payment.companyId === companyId ? receiptRecord : payment)
         : [...safeArray(db.payments), receiptRecord],
       /* The series moves past the number this receipt took, so the next one
          does not open on a number already in the book. */
@@ -837,6 +867,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
       }),
     });
 
+    pendingReceipt.current = null;
     onSaved?.(receiptRecord);
 
     notify.success(editing ? 'Receipt updated.' : computed.advance > 0 ? 'Receipt recorded (with advance)!' : 'Receipt recorded!');

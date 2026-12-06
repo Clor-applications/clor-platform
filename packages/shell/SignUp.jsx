@@ -26,21 +26,35 @@ export default function SignUp({ onHome, onSignIn }) {
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [errorField, setErrorField] = useState('');
   const [checkEmail, setCheckEmail] = useState(false);
 
   const set = (patch) => {
     setForm((f) => ({ ...f, ...patch }));
     setError('');
+    setErrorField('');
   };
+
+  const failField = (id, message) => {
+    setError(message);
+    setErrorField(id);
+    document.getElementById(id)?.focus();
+  };
+
+  const invalid = (id) => errorField === id || undefined;
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!form.name.trim()) return setError('Enter your name.');
-    if (!form.email.trim()) return setError('Enter your email address.');
-    if (form.password.length < 8) return setError('Use at least 8 characters for the password.');
+    if (!form.name.trim()) return failField('signup-name', 'Enter your name.');
+    if (!form.email.trim()) return failField('signup-email', 'Enter your email address.');
+    if (e.currentTarget.elements.namedItem('signup-email').validity.typeMismatch) {
+      return failField('signup-email', 'Enter a valid email address.');
+    }
+    if (form.password.length < 8) return failField('signup-password', 'Use at least 8 characters for the password.');
 
     setBusy(true);
     setError('');
+    setErrorField('');
     try {
       const result = await signUp({
         fullName: form.name.trim(),
@@ -84,11 +98,13 @@ export default function SignUp({ onHome, onSignIn }) {
         </span>
       }
     >
-      <form onSubmit={submit} className="space-y-5">
+      <form onSubmit={submit} noValidate className="space-y-5">
         <div>
           <label className="ui-label" htmlFor="signup-name">Your name</label>
           <input
             id="signup-name"
+            aria-invalid={invalid('signup-name')}
+            aria-describedby={invalid('signup-name') ? 'signup-error' : undefined}
             className="ui-input h-11 w-full"
             value={form.name}
             onChange={(e) => set({ name: e.target.value })}
@@ -101,6 +117,8 @@ export default function SignUp({ onHome, onSignIn }) {
           <label className="ui-label" htmlFor="signup-email">Email address</label>
           <input
             id="signup-email"
+            aria-invalid={invalid('signup-email')}
+            aria-describedby={invalid('signup-email') ? 'signup-error' : undefined}
             type="email"
             className="ui-input h-11 w-full"
             value={form.email}
@@ -113,17 +131,18 @@ export default function SignUp({ onHome, onSignIn }) {
           <label className="ui-label" htmlFor="signup-password">Password</label>
           <PasswordInput
             id="signup-password"
+            aria-invalid={invalid('signup-password')}
             strength
             className="ui-input h-11 w-full"
             value={form.password}
             onChange={(e) => set({ password: e.target.value })}
             autoComplete="new-password"
-            aria-describedby="signup-password-hint"
+            aria-describedby={invalid('signup-password') ? 'signup-password-hint signup-error' : 'signup-password-hint'}
           />
           <p id="signup-password-hint" className="ui-caption mt-1">At least 8 characters.</p>
         </div>
 
-        {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
+        {error ? <p id="signup-error" role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
 
         {/* Notice, not a checkbox: creating the account is the act of agreeing,
             and a box nobody may leave unticked adds a click and no choice. */}

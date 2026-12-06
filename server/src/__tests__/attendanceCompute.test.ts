@@ -147,6 +147,14 @@ describe('a month for payroll', () => {
     expect(s.lossOfPayDays).toBe(0);
   });
 
+  it('leaves an unfinished shift pending, then counts a missed working day after the shift', () => {
+    const today = '2026-12-05';
+    const future = '2026-12-07';
+    const input = { days: [today, future], records: new Map([[future, { status: 'ABSENT' as const, lateMinutes: 0, overtimeMinutes: 0, overtimeApproved: false }]]), shift: () => DEFAULT_SHIFT, holidays: new Set<string>(), today };
+    expect(monthSummary({ ...input, now: at('08:00', today) })).toMatchObject({ notYet: 2, absent: 0, payableDays: 0, lossOfPayDays: 0 });
+    expect(monthSummary({ ...input, now: at('19:00', today) })).toMatchObject({ notYet: 1, absent: 1, payableDays: 0, lossOfPayDays: 1 });
+  });
+
   it('does not pay a past working day that has a check-in and no check-out', () => {
     const open = { status: 'PRESENT', lateMinutes: 0, overtimeMinutes: 0, overtimeApproved: false, checkIn: at('09:00', '2026-10-13'), checkOut: null };
     const sunday = { ...open, checkIn: at('09:00', '2026-10-18') };

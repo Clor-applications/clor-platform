@@ -17,6 +17,28 @@ import { isSampleOrg } from './sampleIdentity.js';
 export type NotificationLink = { app: string; screen?: string; params?: Record<string, string> };
 export type Notice = { kind: string; title: string; body?: string | null; link?: NotificationLink | null };
 
+const noticeIdentity = (n: { kind: string; title: string; linkJson: string | null; body: string | null }) => JSON.stringify([n.kind, n.title, n.linkJson, n.body]);
+export const awakeNotices = () => ({ OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: new Date() } }] });
+
+export async function unreadNotices(orgId: string, userId: string) {
+  const rows = await platformPrisma.notification.findMany({ where: { orgId, userId, readAt: null, ...awakeNotices() }, select: { kind: true, title: true, linkJson: true, body: true } });
+  return new Set(rows.map(noticeIdentity));
+}
+
+export async function notificationInbox(orgId: string, userId: string, take: number) {
+  const [rows, unread] = await Promise.all([
+    platformPrisma.notification.findMany({ where: { orgId, userId, ...awakeNotices() }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take * 3 }),
+    unreadNotices(orgId, userId),
+  ]);
+  const latest = new Map<string, (typeof rows)[number]>();
+  for (const row of rows) {
+    const key = noticeIdentity(row);
+    if (!latest.has(key)) latest.set(key, unread.has(key) ? { ...row, readAt: null } : row);
+    if (latest.size === take) break;
+  }
+  return { rows: [...latest.values()], unread: unread.size };
+}
+
 /** Users of the organisation holding this permission (MODULE::Resource::ACTION), or any ADMIN role. */
 export async function usersWithPermission(accountId: string, orgId: string, permission: string): Promise<string[]> {
   const [module, subModule, action] = String(permission || '').split('::');

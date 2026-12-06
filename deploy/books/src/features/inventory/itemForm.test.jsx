@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../api/attachments', () => ({ listAttachments: async () => ({ attachments: [] }) }));
 
 vi.mock('../../permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: () => true }) }));
 
@@ -58,7 +60,7 @@ describe('what the form shows follows what the item is', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Service' }));
     expect(inventory()).toBeNull();
     expect(screen.queryByLabelText('Opening Stock')).toBeNull();
-    expect(screen.queryByLabelText(/^Branch/)).toBeNull();
+    expect(screen.queryByLabelText(/^Location/)).toBeNull();
   });
 
   it('asks nothing about opening stock for goods nobody counts', () => {
@@ -96,12 +98,30 @@ describe('what the form shows follows what the item is', () => {
 });
 
 describe('where the opening stock goes', () => {
+  it('preserves legacy opening stock when saving an unrelated reorder edit', async () => {
+    const item = {
+      id: 4, companyId: 1, name: 'Masala tea', code: '20001', type: 'Goods', taxability: 'Exempt',
+      category: 'Beverages', openingQty: 10, openingRate: 12.5, openingWarehouseId: 9,
+    };
+    const setDb = vi.fn();
+    renderForm({ initialData: item, db: { ...db, items: [item] }, setDb });
+    expect(screen.getByLabelText(/^Location/)).toHaveValue('1');
+    expect(screen.getByLabelText(/^Warehouse/)).toHaveValue('9');
+    expect(screen.getByLabelText('Opening Stock Rate')).toHaveValue(12.5);
+
+    fireEvent.change(screen.getByLabelText('Reorder level'), { target: { value: '4' } });
+    fireEvent.submit(screen.getByLabelText(/^Item Name/).closest('form'));
+    await waitFor(() => expect(setDb).toHaveBeenCalledTimes(1));
+    expect(setDb.mock.calls[0][0].items[0]).toMatchObject({
+      reorderLevel: 4, category: 'Beverages', openingQty: 10, openingRate: 12.5, openingWarehouseId: '9',
+    });
+  });
   it('offers only the warehouses of the branch chosen', () => {
     renderForm();
     const warehouse = screen.getByLabelText(/^Warehouse/);
     expect(warehouse).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText(/^Branch/), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText(/^Location/), { target: { value: '1' } });
     expect([...screen.getByLabelText(/^Warehouse/).options].map((o) => o.textContent)).toEqual([
       'Select warehouse',
       'Bengaluru store',
@@ -110,12 +130,12 @@ describe('where the opening stock goes', () => {
 
   it('drops the warehouse when the branch changes under it', () => {
     renderForm();
-    fireEvent.change(screen.getByLabelText(/^Branch/), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText(/^Location/), { target: { value: '1' } });
     fireEvent.change(screen.getByLabelText(/^Warehouse/), { target: { value: '9' } });
     expect(screen.getByLabelText(/^Warehouse/).value).toBe('9');
 
     /* Bengaluru's store is not a place Chennai's stock can be. */
-    fireEvent.change(screen.getByLabelText(/^Branch/), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText(/^Location/), { target: { value: '2' } });
     expect(screen.getByLabelText(/^Warehouse/).value).toBe('');
   });
 
@@ -136,7 +156,7 @@ describe('where the opening stock goes', () => {
     fireEvent.submit(screen.getByLabelText(/^Item Name/).closest('form'));
 
     expect(setDb).not.toHaveBeenCalled();
-    expect(screen.getByText('Choose the branch this stock is in')).toBeInTheDocument();
+    expect(screen.getByText('Choose the location this stock is in')).toBeInTheDocument();
   });
 });
 

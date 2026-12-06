@@ -67,12 +67,13 @@ describe('Workspace → Invitations', () => {
   it('offers resend and withdraw only while an invitation is open', async () => {
     api.listInvitations.mockResolvedValue({
       invitations: [
-        { id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2026-11-01', lastSentAt: '2026-10-25' },
+        { id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2026-11-01', lastSentAt: '2026-10-25', companies: [{ orgId: 'c2', name: 'Anand Exports' }] },
         { id: 'b', email: 'done@x.in', accountRole: 'MEMBER', status: 'ACCEPTED', acceptedAt: '2026-10-25', lastSentAt: '2026-10-24' },
       ],
     });
     render(<Invitations tenant={tenant} companies={companies} />);
     await screen.findByText('open@x.in');
+    expect(screen.getByRole('row', { name: /open@x.in.*Anand Exports/ })).toBeInTheDocument();
     expect(screen.getByText('Invited')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Resend/ })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: /Withdraw/ }));

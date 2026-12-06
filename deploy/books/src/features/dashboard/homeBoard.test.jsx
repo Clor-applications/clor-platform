@@ -74,6 +74,53 @@ describe('the screen follows the state of the books', () => {
     expect(screen.getByRole('region', { name: 'Recent Transactions' })).toBeInTheDocument();
   });
 
+
+  it('keeps same-day income and expenses together across adjacent chart dates', () => {
+    const firstDay = '2026-10-10';
+    const nextDay = '2026-10-11';
+    renderHome({
+      ...running,
+      invoices: [{ ...running.invoices[0], date: firstDay, total: 1250 }],
+      bills: [{ ...running.bills[0], date: firstDay, total: 540 }, { ...running.bills[0], id: 2, date: nextDay, total: 325 }],
+    });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Dashboard period' }), { target: { value: 'custom' } });
+    fireEvent.change(screen.getByLabelText('Custom period start'), { target: { value: firstDay } });
+    fireEvent.change(screen.getByLabelText('Custom period end'), { target: { value: nextDay } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    const chart = within(screen.getByRole('region', { name: 'Income vs Expense' }));
+    const barsFor = (day) => within(chart.getByText(new Date(day).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })).parentElement);
+    expect(barsFor(firstDay).getByTitle(/Income .*1,250/)).toBeVisible();
+    expect(barsFor(firstDay).getByTitle(/Expense .*540/)).toBeVisible();
+    expect(barsFor(nextDay).getByTitle(/Expense .*325/)).toBeVisible();
+    expect(barsFor(nextDay).queryByTitle(/Income .*1,250/)).toBeNull();
+  });
+  it('uses ledger profit and includes a credit note only in the period where it was posted', () => {
+    const sameDay = '2026-10-10';
+    renderHome({
+      ...running,
+      invoices: [{ ...running.invoices[0], date: '2026-09-24', total: 500 }],
+      bills: [],
+      chartOfAccounts: [
+        { id: 1, companyId: 1, name: 'Sales Revenue', type: 'Income' },
+        { id: 2, companyId: 1, name: 'Purchases', type: 'Expense' },
+        { id: 3, companyId: 1, name: 'Accounts Receivable', type: 'Asset' },
+      ],
+      journalEntries: [
+        { id: 20, companyId: 1, date: sameDay, lines: [{ accountId: 1, credit: 1472 }, { accountId: 2, debit: 304 }] },
+      ],
+      creditNotes: [
+        { id: 21, companyId: 1, number: 'CN-1', date: sameDay, status: 'Open', subtotal: 240 },
+        { id: 22, companyId: 1, number: 'CN-2', date: sameDay, status: 'Cancelled', subtotal: 57 },
+        { id: 23, companyId: 1, number: 'CN-3', date: '2026-10-09', status: 'Open', subtotal: 15 },
+      ],
+    });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Dashboard period' }), { target: { value: 'custom' } });
+    fireEvent.change(screen.getByLabelText('Custom period start'), { target: { value: sameDay } });
+    fireEvent.change(screen.getByLabelText('Custom period end'), { target: { value: sameDay } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(screen.getByRole('region', { name: 'Net Profit' }).textContent).toMatch(/928/);
+  });
+
   it('changes the dashboard period and exposes custom dates without a settings button', () => {
     renderHome(running);
     const period = screen.getByRole('combobox', { name: 'Dashboard period' });
@@ -81,9 +128,17 @@ describe('the screen follows the state of the books', () => {
     expect(screen.queryByLabelText('Custom period start')).toBeNull();
     fireEvent.change(period, { target: { value: 'custom' } });
     expect(screen.getByRole('dialog', { name: 'Select custom period' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Custom period start')).toBeInTheDocument();
-    expect(screen.getByLabelText('Custom period end')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    const from = screen.getByLabelText('Custom period start');
+    const to = screen.getByLabelText('Custom period end');
+    const apply = screen.getByRole('button', { name: 'Apply' });
+    fireEvent.change(from, { target: { value: '2026-12-05' } });
+    fireEvent.change(to, { target: { value: '2026-12-04' } });
+    expect(period).toHaveValue('month');
+    expect(to).toHaveAccessibleDescription('To must be on or after From.');
+    expect(apply).toBeDisabled();
+    fireEvent.change(to, { target: { value: '2026-12-05' } });
+    fireEvent.click(apply);
+    expect(period).toHaveValue('custom');
     expect(screen.queryByRole('dialog', { name: 'Select custom period' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull();
   });

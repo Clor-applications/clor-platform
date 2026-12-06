@@ -12,7 +12,7 @@ import { alertSettings, assessCollection, assessReader, collectionFacts, readerF
 import { readerSupports, sendPersonTo, servesArea } from '../services/attendance/readerSync.js';
 import { pinMatcher } from '../services/attendance/punches.js';
 import { biometricPolicy, sendableWhere } from '../services/attendance/biometrics.js';
-import { vendorsWith } from '../services/attendance/drivers.js';
+import { fileImportStatus, vendorsWith } from '../services/attendance/drivers.js';
 
 /**
  * Running a fleet of readers: how each one is (health, capacity, clock,
@@ -34,12 +34,13 @@ readerOpsRouter.get(`${base}/reader-health`, can(PermissionAction.VIEW), async (
   const { accountId, orgId } = req.tenant!;
   const now = new Date();
   const settings = await alertSettings(orgId);
-  const [facts, collection, alerts, lastPunches, areas] = await Promise.all([
+  const [facts, collection, alerts, lastPunches, areas, files] = await Promise.all([
     readerFacts(orgId, await peoplePrisma.attendanceDevice.findMany({ where: { accountId, orgId, vendor: { in: vendorsWith('users') } }, orderBy: { name: 'asc' } })),
     collectionFacts(orgId, settings.noPunchAfterHour, now),
     peoplePrisma.readerAlert.findMany({ where: { orgId, OR: [{ resolvedAt: null }, { resolvedAt: { gte: new Date(now.getTime() - 7 * 86_400_000) } }] }, orderBy: { openedAt: 'desc' }, take: 100 }),
     peoplePrisma.devicePunch.groupBy({ by: ['deviceId'], where: { orgId }, _max: { at: true } }),
     peoplePrisma.area.findMany({ where: { orgId }, select: { id: true, name: true } }),
+    peoplePrisma.attendanceDevice.findMany({ where: { accountId, orgId, vendor: 'FILE' }, select: { id: true, name: true, lastSeenAt: true, isActive: true }, orderBy: { name: 'asc' } }),
   ]);
   const areaName = new Map(areas.map((a) => [a.id, a.name]));
   res.json({
@@ -47,6 +48,7 @@ readerOpsRouter.get(`${base}/reader-health`, can(PermissionAction.VIEW), async (
     settings,
     collection: assessCollection(collection, now) || [],
     punchesToday: collection.punchesToday,
+    fileSources: files.map(({ id, name, lastSeenAt, isActive }) => ({ id, name, lastImportedAt: lastSeenAt, status: fileImportStatus(lastSeenAt, isActive) })),
     readers: facts.map(({ device: d, facts: f, pending }) => {
       const issues = assessReader(f, now, { offlineMinutes: settings.offlineAlertMinutes });
       return {

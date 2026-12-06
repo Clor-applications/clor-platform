@@ -18,7 +18,7 @@ export default function useEnabledCurrencies(company = null) {
       setEnabled([]);
       return;
     }
-    listCurrencies().then((data) => {
+    Promise.resolve().then(listCurrencies).then((data) => {
       setBaseCurrency(String(data?.baseCurrency || fallbackBase).toUpperCase());
       setEnabled(Array.isArray(data?.currencies) ? data.currencies.filter((currency) => currency?.isActive !== false) : []);
     }).catch(() => {

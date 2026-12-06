@@ -440,7 +440,7 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
    * no way to ask for anything else. Same rows, same columns, three formats.
    */
   const exportRowsForView = () =>
-    items
+    shownItems
       .map((it) => {
         const r = summaryByItemId.get(String(it.id));
         const safeRate = valuationRate(it);
@@ -518,18 +518,17 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, summaryByItemId]);
 
+  const stockValue = round2(shownItems.reduce((value, item) => value + round2(closingOf(item) * valuationRate(item)), 0));
   const stockKpis = (() => {
-    let stockValue = 0;
     let outOfStock = 0;
     let negative = 0;
     for (const it of items) {
       const row = summaryByItemId.get(String(it.id));
       const closing = Number(row?.closingQty ?? 0);
-      stockValue += closing * valuationRate(it);
       if (closing === 0) outOfStock += 1;
       if (closing < 0) negative += 1;
     }
-    return { stockValue: round2(stockValue), outOfStock, negative };
+    return { outOfStock, negative };
   })();
   const wholeMoney = (value) => `₹${formatNumber(Math.round(Number(value || 0)), currentCompany, { maximumFractionDigits: 0 })}`;
 
@@ -604,7 +603,7 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
       }}
       cards={[
         { label: 'Items', value: items.length, count: true, tone: 'draft', Icon: Package },
-        { label: 'Stock value', value: wholeMoney(stockKpis.stockValue), tone: 'sent', Icon: Boxes },
+        { label: 'Stock value', value: stockValue, tone: 'sent', Icon: Boxes },
         { label: 'In stock', value: invCounts.IN ?? 0, count: true, tone: 'paid', Icon: PackageCheck },
         { label: 'Out of stock', value: stockKpis.outOfStock, count: true, tone: 'outstanding', Icon: PackageX },
         { label: 'Negative', value: stockKpis.negative, count: true, tone: 'overdue', Icon: AlertTriangle },
@@ -750,7 +749,7 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
         count={shownItems.length}
         totalCount={allStockItems.length}
         noun="items"
-        figures={[{ label: 'Stock value', value: wholeMoney(stockKpis.stockValue) }]}
+        figures={[{ label: 'Stock value', value: stockValue }]}
       />
       <Drawer open={configurationOpen} onClose={() => setConfigurationOpen(false)} title="Inventory configuration" actions={<button type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={saveConfiguration}>Save</button>}>
         <div className="space-y-5">

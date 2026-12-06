@@ -18,6 +18,7 @@ const getJournalEntries = vi.fn();
 const getLedgerAccounts = vi.fn(async () => ({ accounts: [] }));
 const getFiscalYears = vi.fn();
 const listPosDayCloses = vi.fn();
+const listBankBook = vi.fn();
 
 vi.mock('../api/masters', () => ({
   COLLECTION_FOR_KIND: { UOM: 'uoms', PRICE_LIST: 'priceLists' },
@@ -30,7 +31,7 @@ vi.mock('../api/masters', () => ({
   listOrgMasters: (...a) => api.listOrgMasters(...a),
 }));
 vi.mock('../api/payments', () => ({ listPayments: (...a) => listPayments(...a) }));
-vi.mock('../api/bankBook', () => ({ listBankBook: async () => ({ entries: [] }) }));
+vi.mock('../api/bankBook', () => ({ listBankBook: (...args) => listBankBook(...args) }));
 vi.mock('../api/posDayClose', () => ({ listPosDayCloses: (...a) => listPosDayCloses(...a) }));
 vi.mock('../api/recurring', () => ({ listSchedules: (...a) => api.listSchedules(...a) }));
 vi.mock('../api/ledger', () => ({
@@ -48,6 +49,10 @@ vi.mock('../api/purchaseDocs', () => ({
 vi.mock('../api/invoices', () => ({ listInvoicesApi: (...a) => listInvoicesApi(...a) }));
 
 import { useServerDocSync } from './useServerDocSync';
+import { buildLedgerStatement } from '../../../../apps/accounting/src/data/db';
+import { buildCatalogReport } from '../../../../apps/accounting/src/features/reports/reportCatalogModel';
+import { buildTrialBalance } from '../../../../apps/accounting/src/features/reports/trialBalanceModel';
+import { buildProfitLoss } from '../../../../apps/accounting/src/features/reports/profitLossModel';
 
 const Harness = ({ setDb, companyId = 1 }) => {
   useServerDocSync({ enabled: true, currentCompanyId: companyId, setDb });
@@ -73,6 +78,7 @@ beforeEach(() => {
   getJournalEntries.mockReset().mockResolvedValue({ entries: [] });
   getFiscalYears.mockReset().mockResolvedValue({ fiscalYears: [] });
   listPosDayCloses.mockReset().mockResolvedValue({ dayCloses: [] });
+  listBankBook.mockReset().mockResolvedValue({ entries: [] });
   api.listOrgMasters.mockResolvedValue({ masters: [] });
   api.listSchedules.mockResolvedValue({ schedules: [] });
 });
@@ -85,6 +91,27 @@ beforeEach(() => {
  * side against a full bank statement.
  */
 describe('collections that were written through but never read back', () => {
+  it('restores a cash receipt and its invoice allocation on reload', async () => {
+    listInvoicesApi.mockResolvedValue([{ id: 'saved-invoice', number: 'INV-2', status: 'Partially Paid', paidAmount: 5 }]);
+    listPayments.mockImplementation(async ({ direction }) => direction === 'RECEIPT' ? [{
+      id: 'cash-receipt', number: 'RCPT-1', direction: 'RECEIPT', date: '2026-12-03', branchId: 'branch-1',
+      status: 'POSTED', amount: 5, ledgerAccountId: 'cash-server', ledgerAccountName: 'QA Cash Ledger',
+      ledgerControlKind: 'CASH', partyName: 'QA Customer', partyType: 'CUSTOMER',
+      allocations: [{ docType: 'INVOICE', docId: 'saved-invoice', amount: 5 }],
+    }] : []);
+    const book = await hydrate({
+      chartOfAccounts: [{ id: 80, companyId: 1, name: 'QA Cash Ledger', type: 'asset', serverLedgerAccountId: 'cash-server' }],
+      payments: [{ id: 8, companyId: 1, backendPaymentId: 'cash-receipt', number: 'RCPT-1' }],
+    });
+    expect(book.payments).toEqual([expect.objectContaining({
+      id: 8, receiptNo: 'RCPT-1', direction: 'IN', branchId: 'branch-1', status: 'POSTED',
+      amount: 5, netCashAmount: 5, mode: 'Cash', ledgerAccountName: 'QA Cash Ledger',
+      advanceAmount: 0, allocations: [expect.objectContaining({ voucherId: book.invoices[0].id, documentNumber: 'INV-2', amount: 5 })],
+    })]);
+    expect(buildLedgerStatement(book, 1, 80).rows).toContainEqual(expect.objectContaining({ voucherNo: 'RCPT-1', debit: 5 }));
+  });
+
+
   it('keeps the fields required to edit a hydrated expense', async () => {
     listDocsApi.mockImplementation(async (kind) => kind === 'expense' ? [{
       id: 'expense-server-1',
@@ -135,6 +162,18 @@ describe('collections that were written through but never read back', () => {
     const book = await hydrate();
     expect(book.salesmen[0].name).toBe('Ravi');
     expect(book.salesmen[0].commissionPct).toBe(2.5);
+  });
+
+  it('hydrates the vendor MSME registration and refreshes a known vendor by its saved party ID', async () => {
+    api.listVendors.mockResolvedValue({ vendors: [
+      { id: 'qa-vendor', displayName: 'QA Vendor', msmeNumber: 'UDYAM-QA-01' },
+      { id: 'unregistered-vendor', displayName: 'Other Vendor', msmeNumber: null },
+    ] });
+    const book = await hydrate({ vendors: [
+      { id: 84, companyId: 1, backendPartyId: 'unregistered-vendor', name: 'Other Vendor', msmeNumber: 'OLD', msmeRegistered: true },
+    ] });
+    expect(book.vendors).toContainEqual(expect.objectContaining({ companyId: 1, backendPartyId: 'qa-vendor', msmeNumber: 'UDYAM-QA-01', msmeRegistered: true }));
+    expect(book.vendors).toContainEqual(expect.objectContaining({ id: 84, backendPartyId: 'unregistered-vendor', msmeNumber: '', msmeRegistered: false }));
   });
 
   it('brings fixed assets back', async () => {
@@ -263,6 +302,23 @@ describe('recurring schedules', () => {
   });
 });
 
+it('restores bank statement evidence and selects it with the local bank ledger after reload', async () => {
+  getLedgerAccounts.mockResolvedValueOnce({ accounts: [
+    { id: 'srv-bank', code: '1300', name: 'Bank Accounts', accountType: 'ASSET', controlKind: 'BANK' },
+  ] });
+  listBankBook.mockResolvedValueOnce({ entries: [{
+    id: 'statement-row', ledgerAccountId: 'srv-bank', branchId: 'head-office', date: '2026-12-02',
+    direction: 'OUT', amount: 11.23, reference: 'QA-RECO-OUT-01', source: 'STATEMENT',
+    statementImport: { batchId: 'statement-batch', fileName: 'December.csv', row: 2, originalDate: '02-12-2026' },
+  }] });
+  const book = await hydrate({ chartOfAccounts: [{ id: 42, companyId: 1, name: 'Bank Accounts', code: '1300', type: 'Asset' }] });
+  expect(book.bankTransactions).toEqual([expect.objectContaining({
+    backendBankEntryId: 'statement-row', cashBankAccountId: '42', date: '2026-12-02', amount: 11.23,
+    reference: 'QA-RECO-OUT-01', imported: true, importBatchId: 'statement-batch', importFileName: 'December.csv',
+    sourceRow: 2, originalDate: '02-12-2026', branchId: 'head-office',
+  })]);
+});
+
 describe('journal entries', () => {
   const serverJv = {
     id: 'srv-jv-1',
@@ -276,6 +332,82 @@ describe('journal entries', () => {
       { ledgerAccountId: 'srv-bank', debit: 0, credit: 25000, ledgerAccount: { code: '1100', name: 'Bank' } },
     ],
   };
+
+  it('projects Payroll into branch and period reports by ledger ID, once per voucher', async () => {
+    const payroll = {
+      ...serverJv,
+      id: 'salary-post',
+      entryNo: 'PAY-000001',
+      date: '2026-12-31',
+      branchId: 'head-office',
+      sourceDocType: 'PAYROLL_RUN',
+      status: 'REVERSED',
+      reversedById: 'salary-reversal',
+      lines: [
+        { ledgerAccountId: 'pay-expense', debit: 25000, credit: 0, ledgerAccount: { code: '5100', name: 'Indirect Expenses' } },
+        { ledgerAccountId: 'pay-payable', debit: 0, credit: 25000, ledgerAccount: { code: '2000', name: 'Accounts Payable' } },
+      ],
+    };
+    const contra = {
+      ...payroll, id: 'salary-reversal', entryNo: 'PAY-000002', date: '2027-01-01', status: 'POSTED', reversedById: null,
+      reversesId: payroll.id, lines: payroll.lines.map(line => ({ ...line, debit: line.credit, credit: line.debit })),
+    };
+    getLedgerAccounts.mockResolvedValueOnce({ accounts: [
+      { id: 'pay-expense', code: '5100', name: 'Indirect Expenses', accountType: 'EXPENSE', controlKind: 'EXPENSES' },
+      { id: 'pay-payable', code: '2000', name: 'Accounts Payable', accountType: 'LIABILITY' },
+    ] });
+    getJournalEntries.mockImplementation(async (_limit, type) => ({ entries: type === 'MANUAL' ? [] : [payroll, payroll, contra] }));
+    const book = await hydrate({ chartOfAccounts: [
+      { id: 1, companyId: 1, code: '5100', name: 'Operating Expenses', type: 'Expense', main: 'P&L', isSystem: true },
+      { id: 2, companyId: 1, code: '2000', name: 'Accounts Payable', type: 'Liability', main: 'Balance Sheet' },
+    ] });
+
+    const december = { start: '2026-12-01', end: '2026-12-31' };
+    const january = { start: '2027-01-01', end: '2027-01-31' };
+    expect(getJournalEntries).toHaveBeenCalledWith(500, 'PAYROLL_RUN', 0, true);
+    expect(book.journalEntries).toEqual([]);
+    expect(book.payrollJournalEntries).toHaveLength(2);
+    expect(buildLedgerStatement(book, 1, 1).rows).toEqual([]);
+    const ledgerSummary = buildCatalogReport(book, 1, 'Ledger Summary', december);
+    expect(ledgerSummary.rows.filter((row) => row.code === '5100')).toEqual([
+      expect.objectContaining({ ledger: 'Indirect Expenses', debit: 25000 }),
+    ]);
+    expect(ledgerSummary.rows.find((row) => row.ledger === 'Operating Expenses')?.code).toBe('SYS-OPERATING-EXPENSES');
+    expect(buildLedgerStatement(book, 1, 2).rows.map(row => [row.voucherNo, row.debit, row.credit])).toEqual([
+      ['PAY-000001', 0, 25000], ['PAY-000002', 25000, 0],
+    ]);
+    expect(buildTrialBalance(book, 1, december).totals).toMatchObject({ debit: 25000, credit: 25000 });
+    expect(buildProfitLoss(book, 1, december, january, ['head-office']).current.indirectExpenses).toBe(25000);
+    expect(buildProfitLoss(book, 1, december, january, ['head-office']).previous.indirectExpenses).toBe(-25000);
+    expect(buildProfitLoss(book, 1, december, january, ['other-branch']).current.indirectExpenses).toBe(0);
+  });
+
+  it('shows a hydrated manual journal in December and in the same expense drilldown', async () => {
+    const entry = {
+      ...serverJv,
+      branchId: 'head-office',
+      date: '2026-12-04',
+      entryNo: 'JE-1',
+      lines: [
+        { ledgerAccountId: 'expense-5100', debit: 17.35, credit: 0, ledgerAccount: { code: '5100', name: 'Indirect Expenses' } },
+        { ledgerAccountId: 'outstanding', debit: 0, credit: 17.35, ledgerAccount: { code: '1901', name: 'Outstanding Expenses' } },
+      ],
+    };
+    getJournalEntries.mockImplementation(async (_limit, type) => ({ entries: type === 'MANUAL' ? [entry] : [] }));
+    getLedgerAccounts.mockResolvedValueOnce({ accounts: [
+      { id: 'expense-5100', code: '5100', name: 'Indirect Expenses', accountType: 'EXPENSE' },
+      { id: 'outstanding', code: '1901', name: 'Outstanding Expenses', accountType: 'LIABILITY' },
+      { id: 'tds-payable', code: '2050', name: 'TDS Payable', accountType: 'LIABILITY' },
+    ] });
+    const book = await hydrate({ chartOfAccounts: [{ id: 1, companyId: 1, code: '2050', name: 'Outstanding Expenses', type: 'Liability' }] });
+    const december = { start: '2026-12-01', end: '2026-12-31' };
+    expect(buildLedgerStatement(book, 1, 1).rows).toEqual([expect.objectContaining({ voucherNo: 'JE-1', credit: 17.35 })]);
+    const model = buildProfitLoss(book, 1, december, december, ['head-office']);
+    expect(model.current.indirectExpenses).toBe(17.35);
+    const expense = model.sections.indirectExpenses.find((ledger) => ledger.current === 17.35);
+    expect(buildLedgerStatement(book, 1, expense.id).rows).toEqual([expect.objectContaining({ voucherNo: 'JE-1', debit: 17.35 })]);
+    expect(buildProfitLoss(book, 1, december, december, ['other-branch']).current.indirectExpenses).toBe(0);
+  });
 
   it('brings a journal raised on another machine into this book', async () => {
     getJournalEntries.mockResolvedValue({ entries: [serverJv] });

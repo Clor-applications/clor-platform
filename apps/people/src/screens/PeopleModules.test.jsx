@@ -11,6 +11,8 @@ const auth = vi.hoisted(() => ({ billingFor: vi.fn(), setFeature: vi.fn() }));
 vi.mock('@platform/auth', () => auth);
 vi.mock('@platform/context', () => ({ orgId: () => 'o1', branchId: () => 'b1' }));
 vi.mock('@ui/components/ui/notify', () => ({ notify: { success: vi.fn(), error: vi.fn() } }));
+const permissions = vi.hoisted(() => ({ permissions: { has: vi.fn() } }));
+vi.mock('@ui/permissions/usePermissions', () => ({ usePermissions: () => permissions }));
 
 const FEATURES = [
   { key: 'peopleHiring', label: 'Hiring', description: 'Jobs and candidates', enabled: true, entitled: true },
@@ -21,6 +23,7 @@ const FEATURES = [
 
 beforeEach(() => {
   vi.clearAllMocks();
+  permissions.permissions.has.mockReturnValue(true);
   http.apiFetch.mockResolvedValue({ features: FEATURES });
   auth.billingFor.mockResolvedValue({ restricted: true, ownedApps: ['people', 'payroll', 'accounting'] });
   auth.setFeature.mockResolvedValue({});
@@ -42,4 +45,13 @@ it('switches a module', async () => {
   render(<PeopleModules />);
   fireEvent.click(await screen.findByRole('switch', { name: 'Benefits & assets' }));
   await waitFor(() => expect(auth.setFeature).toHaveBeenCalledWith('o1', 'b1', 'peopleBenefits', true));
+});
+
+it('lets viewers see the current state with the switches disabled', async () => {
+  permissions.permissions.has.mockReturnValue(false);
+  render(<PeopleModules />);
+  const toggle = await screen.findByRole('switch', { name: 'Hiring' });
+  expect(toggle).toBeDisabled();
+  expect(toggle).toHaveAttribute('aria-checked', 'true');
+  expect(auth.setFeature).not.toHaveBeenCalled();
 });

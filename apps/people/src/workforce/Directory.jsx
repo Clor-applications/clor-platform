@@ -367,7 +367,7 @@ export default function Directory({ params = {}, updateParams, openScreen }) {
       ) : null}
 
       {filtersOpen ? <FiltersDrawer params={p} lists={lists} managers={managers} noticeHidden={Boolean(counts.data?.leavingsHidden)} onClose={() => setFiltersOpen(false)} onApply={(f) => { set({ ...f, page: null }, true); setFiltersOpen(false); }} /> : null}
-      {exportOpen ? <ExportDrawer counts={{ view: total, all: counts.data ? counts.data.total : null, selected: selected.size }} filtered={Boolean(p.q || filtersOn || tab === 'team')} onClose={() => setExportOpen(false)} onExport={doExport} /> : null}
+      {exportOpen ? <ExportDrawer counts={{ view: total, all: counts.data?.directoryCurrent ?? null, selected: selected.size }} filtered={Boolean(p.q || filtersOn || tab === 'team')} onClose={() => setExportOpen(false)} onExport={doExport} /> : null}
       {bulk ? <BulkDrawer count={selected.size} ids={[...selected]} lists={lists} managers={managers} value={bulk} onChange={setBulk} onClose={() => setBulk(null)}
         onSend={async () => {
           try {
@@ -439,7 +439,7 @@ function ExportDrawer({ counts, filtered, onClose, onExport }) {
   const picked = chosen ?? new Set((columns.data || []).filter((c) => c.default).map((c) => c.key));
   const scopes = [
     ['filtered', filtered ? 'This view' : 'Everyone shown', counts.view],
-    ...(filtered && counts.all != null ? [['all', 'Everyone you can see', counts.all]] : []),
+    ...(filtered && counts.all != null ? [['all', 'Current and upcoming employees', counts.all]] : []),
     ...(counts.selected ? [['selected', 'Ticked rows', counts.selected]] : []),
   ];
   const toggle = (k) => { const next = new Set(picked); if (next.has(k)) next.delete(k); else next.add(k); setChosen(next); };
@@ -459,6 +459,7 @@ function ExportDrawer({ counts, filtered, onClose, onExport }) {
               <label key={k} className="ui-choice-row"><input type="radio" name="export-scope" checked={scope === k} disabled={!n} onChange={() => setScope(k)} /><span className="flex-1">{label}</span><span className="tabular-nums ui-muted">{n ?? '…'}</span></label>
             ))}
           </div>
+          {filtered && counts.all != null ? <p className="ui-caption">The current and upcoming scope includes future joiners. Former employees can be exported from the Left view.</p> : null}
         </section>
         <section aria-label="Columns">
           <div className="flex items-baseline gap-3"><h3 className="ui-filter-group-title">Columns</h3><span className="ui-caption tabular-nums">{picked.size} chosen</span>
@@ -587,7 +588,7 @@ function FiltersDrawer({ params, lists, managers, noticeHidden = false, onClose,
       footer={<>
         <button type="button" className="ui-btn ui-btn-ghost mr-auto" onClick={() => { setDraft(Object.fromEntries(FILTER_KEYS.map((k) => [k, '']))); setFromValid(true); setToValid(true); setDateReset((n) => n + 1); }}>Reset</button>
         <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button>
-        <button type="button" className="ui-btn ui-btn-primary" disabled={!datesValid} onClick={() => onApply(Object.fromEntries(FILTER_KEYS.map((k) => [k, draft[k] || null])))}>Apply filters</button>
+        <button type="button" className="ui-btn ui-btn-primary" data-write-allowed="" disabled={!datesValid} onClick={() => onApply(Object.fromEntries(FILTER_KEYS.map((k) => [k, draft[k] || null])))}>Apply filters</button>
       </>}>
       {/* Grouped by what a person asks: who they are in the job, where they sit, who they report to, when they joined. */}
       <div className="ui-filter-groups">

@@ -8,7 +8,7 @@ import { PEOPLE_MODULE, PEOPLE_RESOURCE, peopleRouteOk } from '../services/peopl
 import { CaseKeyMissing } from '../services/people/caseBox.js';
 import { z } from 'zod';
 import { check, flag, id, idParams, list, rawText, text } from '../middleware/validate.js';
-import { CaseError, addEvidence, advance, annualReport, committeeOf, intake, myCases, onPoshCommittee, openCase, openEvidence, saveCommittee } from '../services/people/privateCases.js';
+import { CaseError, addEvidence, advance, annualReport, committeeOf, intake, intakeAvailability, myCases, onPoshCommittee, openCase, openEvidence, saveCommittee } from '../services/people/privateCases.js';
 import { ourFault } from '../middleware/errors.js';
 
 /**
@@ -61,6 +61,11 @@ peoplePrivateCasesRouter.post(base, can(PermissionAction.CREATE), check({ body: 
   } catch (e) {
     sendError(res, e);
   }
+});
+
+peoplePrivateCasesRouter.get(`${base}/intake-availability`, can(PermissionAction.CREATE), async (req, res) => {
+  if (!(await peopleRouteOk(req, res))) return;
+  res.json(await intakeAvailability(req.tenant!.orgId));
 });
 
 peoplePrivateCasesRouter.get(`${base}/committee/:kind`, can(PermissionAction.VIEW), check({ params: KIND_PARAMS }), async (req, res) => {

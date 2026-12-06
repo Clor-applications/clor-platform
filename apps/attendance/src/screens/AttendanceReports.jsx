@@ -381,6 +381,17 @@ function Scheduled({ catalogue, form, active }) {
   };
   useEffect(() => { load(); }, [load]);
   const start = () => setDraft({ reportId: active?.id || catalogue.reports[0].id, cadence: 'WEEKLY', dayOfWeek: 1, dayOfMonth: 1, hour: 7, recipients: '', params: { ...(form.departmentId ? { departmentId: form.departmentId } : {}), ...(form.employeeId ? { employeeId: form.employeeId } : {}), ...(form.areaId ? { areaId: form.areaId } : {}), ...(form.contractorId ? { contractorId: form.contractorId } : {}) } });
+  const filterValue = (key, id) => {
+    const fields = {
+      departmentId: ['Department', catalogue.departments],
+      employeeId: ['Person', catalogue.employees],
+      areaId: ['Site', catalogue.areas],
+      contractorId: ['Contractor', catalogue.contractors],
+    };
+    const [label, options] = fields[key] || [key, []];
+    const selected = options?.find((option) => option.id === id);
+    return `${label}: ${selected ? [selected.name, selected.code].filter(Boolean).join(' · ') : 'Selected option unavailable'}`;
+  };
   const save = async (e) => {
     e.preventDefault();
     setBusy('save');
@@ -451,7 +462,7 @@ function Scheduled({ catalogue, form, active }) {
             <label className="block"><span className="ui-label">At (hour, IST)</span><input type="number" min={0} max={23} className="ui-input w-full" value={draft.hour} onChange={(e) => setDraft({ ...draft, hour: Number(e.target.value) })} /></label>
             <label className="block md:col-span-3"><span className="ui-label">To</span><input className="ui-input w-full" required placeholder="owner@company.in, hr@company.in" value={draft.recipients} onChange={(e) => setDraft({ ...draft, recipients: e.target.value })} /></label>
           </div>
-          {Object.keys(draft.params).length ? <p className="ui-caption">With the filters chosen above ({Object.entries(draft.params).map(([k, v]) => `${{ departmentId: 'department', employeeId: 'person', areaId: 'site', contractorId: 'contractor' }[k] || k}: ${v}`).join(', ')}).</p> : null}
+          {Object.keys(draft.params).length ? <p className="ui-caption">With the filters chosen above ({Object.entries(draft.params).map(([k, v]) => filterValue(k, v)).join(', ')}).</p> : null}
           <div className="flex gap-2">
             <button type="submit" className="ui-btn ui-btn-primary ui-btn-sm" disabled={busy === 'save'}>Schedule</button>
             <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setDraft(null)}>Cancel</button>

@@ -1,6 +1,8 @@
 import InvoiceJournal, { JournalTabs } from '../sales/InvoiceJournal';
 import { rowActionProps } from '../../components/table/rowActionProps';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { confirmStockTransferReceipt, deleteStockDocOnServer } from './useStockSync';
+import { syncFieldsOf } from './stockSync';
 import { createPortal } from 'react-dom';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { postJournalToLedger } from '../../utils/journalSync';
@@ -10,6 +12,7 @@ import { Check, Download, Pencil, Plus, Trash2, Truck, X } from 'lucide-react';
 import AttachmentControl from '../../components/AttachmentControl';
 import { EmptyState, StatusPill, TableTotals } from '../../components/ui/Primitives';
 import DocumentListShell from '../../components/list/DocumentListShell';
+import { usePermissions } from '../../permissions/usePermissions';
 import { PermissionButton } from '../../permissions/ActionGuard';
 
 import { computeInventorySummaryByItemId, isStockItem } from '../../utils/inventory';
@@ -238,7 +241,7 @@ export const StockTransferEditor = ({
     return list
       .slice()
       .sort((a, b) => getBranchLabel(a).localeCompare(getBranchLabel(b)))
-      .map((b) => ({ value: normalizeId(b?.id), label: getBranchLabel(b) || `Location ${normalizeId(b?.id)}` }));
+      .map((b) => ({ value: normalizeId(b?.id), label: getBranchLabel(b) || `Location ${normalizeId(b?.id)}`, service: b?.branchType === 'SERVICE' }));
   }, [allBranches, branches]);
 
   const destinationWarehouseOptionsForBranch = useMemo(() => {
@@ -259,6 +262,10 @@ export const StockTransferEditor = ({
     if (!bid) return [];
     return destinationWarehouseOptionsForBranch.get(bid) || [];
   }, [form.sourceBranchId, form.targetBranchId, transferMode, destinationWarehouseOptionsForBranch]);
+  const selectedDestinationBranchId = normalizeId(transferMode === 'warehouse' ? form.sourceBranchId : form.targetBranchId);
+  const targetIsService = branchById.get(selectedDestinationBranchId)?.branchType === 'SERVICE';
+  const destinationIssue = targetIsService ? 'Service locations cannot receive stock. Choose a Trading or Both location.'
+    : selectedDestinationBranchId && !targetBranchWarehouseOptions.length ? 'This location has no warehouse. Add one in Settings → Warehouses before transferring stock.' : '';
 
   /**
    * The warehouses the stock can leave from.
@@ -376,6 +383,7 @@ export const StockTransferEditor = ({
     }
 
     if (!sourceWarehouseId) return 'From Warehouse is required';
+    if (destinationIssue) return destinationIssue;
     if (!targetWarehouseId) return 'To Warehouse is required';
     if (sourceWarehouseId === targetWarehouseId) {
       return 'From and To warehouse cannot be the same';
@@ -558,7 +566,7 @@ export const StockTransferEditor = ({
       setDb((prev) => {
         const list = safeArray(prev?.stockTransfers);
         const exists = list.some((t) => normalizeId(t?.id) === normalizeId(next.id));
-        const nextList = exists ? list.map((t) => (normalizeId(t?.id) === normalizeId(next.id) ? next : t)) : [...list, next];
+        const nextList = exists ? list.map((t) => (normalizeId(t?.id) === normalizeId(next.id) ? { ...next, ...syncFieldsOf(t) } : t)) : [...list, next];
         const companies = bumpCompanyNextNumber({
           db: prev,
           companyId: currentCompany?.id,
@@ -701,8 +709,8 @@ export const StockTransferEditor = ({
       <section className="stock-transfer-details-panel">
         <div className="stock-transfer-locations">
           <div>
-            <label className="ui-label">Location</label>
-            <select
+            <label className="ui-label" htmlFor="transfer-source-location">Source location *</label>
+            <select id="transfer-source-location"
               className="ui-select w-full"
               value={normalizeId(form.sourceBranchId)}
               onChange={(e) => {
@@ -717,8 +725,8 @@ export const StockTransferEditor = ({
             </select>
           </div>
           <div>
-            <label className="ui-label">Transfer from</label>
-            <select
+            <label className="ui-label" htmlFor="transfer-source-warehouse">Source warehouse *</label>
+            <select id="transfer-source-warehouse"
               value={normalizeId(form.sourceWarehouseId)}
               onChange={(e) => {
                 const nextId = normalizeId(e.target.value);
@@ -754,16 +762,16 @@ export const StockTransferEditor = ({
             />
           </div>
           <div>
-            <label className="ui-label">Date *</label>
-            <input type="date" value={form.date} onChange={(e) => setForm((p) => ({ ...p, date: e.target.value }))} className="ui-input w-full" required disabled={readOnly} />
+            <label className="ui-label" htmlFor="transfer-date">Transfer date *</label>
+            <input id="transfer-date" type="date" value={form.date} onChange={(e) => setForm((p) => ({ ...p, date: e.target.value }))} className="ui-input w-full" required disabled={readOnly} />
           </div>
           <div>
-            <label className="ui-label">Ref no.</label>
-            <input type="text" value={form.refNo || ''} onChange={(e) => setForm((p) => ({ ...p, refNo: e.target.value }))} className="ui-input w-full" placeholder="Optional" disabled={readOnly} />
+            <label className="ui-label" htmlFor="transfer-refNo">Reference no.</label>
+            <input id="transfer-refNo" type="text" value={form.refNo || ''} onChange={(e) => setForm((p) => ({ ...p, refNo: e.target.value }))} className="ui-input w-full" placeholder="Optional" disabled={readOnly} />
           </div>
           <div>
-            <label className="ui-label">Ref date</label>
-            <input type="date" value={form.refDate || ''} onChange={(e) => setForm((p) => ({ ...p, refDate: e.target.value }))} className="ui-input w-full" disabled={readOnly} />
+            <label className="ui-label" htmlFor="transfer-refDate">Reference date</label>
+            <input id="transfer-refDate" type="date" value={form.refDate || ''} onChange={(e) => setForm((p) => ({ ...p, refDate: e.target.value }))} className="ui-input w-full" disabled={readOnly} />
           </div>
         </div>
 
@@ -774,17 +782,18 @@ export const StockTransferEditor = ({
             {transferMode === 'branch' ? (
               <>
                 <div>
-                  <label className="ui-label">Transfer to location *</label>
-                  <select value={form.targetBranchId} onChange={(e) => setForm((p) => ({ ...p, targetBranchId: String(e.target.value || '').trim(), targetWarehouseId: '' }))} className="ui-select w-full ui-surface" required disabled={readOnly}>
+                  <label className="ui-label" htmlFor="transfer-target-location">Transfer to location *</label>
+                  <select id="transfer-target-location" value={form.targetBranchId} onChange={(e) => setForm((p) => ({ ...p, targetBranchId: String(e.target.value || '').trim(), targetWarehouseId: '' }))} className="ui-select w-full ui-surface" required disabled={readOnly}>
                     <option value="">Select location</option>
-                    {destinationBranchOptions.map((o) => <option key={o.value} value={o.value} disabled={normalizeId(o.value) === normalizeId(form.sourceBranchId)}>{o.label}</option>)}
+                    {destinationBranchOptions.map((o) => <option key={o.value} value={o.value} disabled={o.service || normalizeId(o.value) === normalizeId(form.sourceBranchId)}>{o.label}{o.service ? ' (Service location)' : ''}</option>)}
                   </select>
                 </div>
               </>
             ) : null}
             <div>
-              <label className="ui-label">Transfer to warehouse *</label>
-              <select
+              <label className="ui-label" htmlFor="transfer-target-warehouse">Transfer to warehouse *</label>
+              <select id="transfer-target-warehouse"
+                aria-describedby={destinationIssue ? 'transfer-destination-note' : undefined}
                 value={form.targetWarehouseId}
                 onChange={(e) => {
                   const nextId = String(e.target.value || '').trim();
@@ -792,11 +801,12 @@ export const StockTransferEditor = ({
                 }}
                 className="ui-select w-full ui-surface"
                 required
-                disabled={readOnly || !normalizeId(transferMode === 'warehouse' ? form.sourceBranchId : form.targetBranchId)}
+                disabled={readOnly || !selectedDestinationBranchId || Boolean(destinationIssue)}
               >
                 <option value="">{normalizeId(transferMode === 'warehouse' ? form.sourceBranchId : form.targetBranchId) ? 'Select warehouse' : 'Select location first'}</option>
                 {targetBranchWarehouseOptions.map((o) => <option key={o.value} value={o.value} disabled={normalizeId(o.value) === normalizeId(form.sourceWarehouseId)}>{o.label}</option>)}
               </select>
+              {destinationIssue ? <p id="transfer-destination-note" className="ui-caption mt-1">{destinationIssue}</p> : null}
             </div>
             <div className="stock-transfer-address-text stock-transfer-address-beside text-xs ui-muted">
               {transferMode === 'branch' && selectedTargetBranch ? addressLines(selectedTargetBranch).map((line, index) => <div key={index}>{line}</div>) : null}
@@ -1012,7 +1022,7 @@ export const StockTransferEditor = ({
  * Transfer In: the receiving warehouse counts what actually arrived. Anything
  * other than the dispatched quantity is a mismatch the sender has to resolve.
  */
-const ReceiveTransferForm = ({ transfer, db, currentCompany, onConfirm, onCancel }) => {
+export const ReceiveTransferForm = ({ transfer, db, currentCompany, onConfirm, onCancel }) => {
   const itemsById = useMemo(() => {
     const map = new Map();
     for (const it of safeArray(db?.items)) {
@@ -1032,13 +1042,17 @@ const ReceiveTransferForm = ({ transfer, db, currentCompany, onConfirm, onCancel
     }))
   );
   const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const confirming = useRef(false);
 
-  const anyMismatch = rows.some((r) => Math.abs(toNum(r.received) - r.sent) > 0.0001);
+  const invalidQuantity = (row) => row.received === '' || !Number.isFinite(Number(row.received)) || Number(row.received) < 0 || Number(row.received) > row.sent;
+  const invalid = rows.some(invalidQuantity);
+  const short = rows.some((row) => !invalidQuantity(row) && Number(row.received) < row.sent);
 
   return (
     <div className="space-y-6">
       <div className="text-sm ui-muted">
-        Confirm what physically arrived. Short or excess quantities are flagged for resolution.
+        Enter what arrived, up to the quantity sent. A short receipt needs a resolution before the transfer closes.
       </div>
 
       <div className="border rounded-xl overflow-hidden">
@@ -1071,13 +1085,18 @@ const ReceiveTransferForm = ({ transfer, db, currentCompany, onConfirm, onCancel
                     <input
                       type="number"
                       min="0"
+                      max={r.sent}
                       step="0.01"
+                      aria-label={`Received for ${item?.name || `item ${r.itemId}`}`}
+                      aria-describedby={`transfer-received-limit-${idx}`}
+                      aria-invalid={invalidQuantity(r) || undefined}
                       value={r.received}
                       onChange={(e) =>
                         setRows((prev) => prev.map((x, i) => (i === idx ? { ...x, received: e.target.value } : x)))
                       }
                       className="ui-input w-24 px-2 py-1 text-right"
                     />
+                    <p className="ui-caption mt-1" id={`transfer-received-limit-${idx}`}>{`Enter 0 to ${r.sent}`}</p>
                   </td>
                   <td className={`px-4 py-2.5 text-right font-semibold ${Math.abs(diff) > 0.0001 ? 'text-[rgb(var(--warn-ink))]' : 'ui-muted'}`}>
                     {diff === 0 ? '—' : diff > 0 ? `+${diff}` : diff}
@@ -1090,84 +1109,38 @@ const ReceiveTransferForm = ({ transfer, db, currentCompany, onConfirm, onCancel
       </div>
 
       <div>
-        <label className="ui-label">Note (optional)</label>
-        <input type="text" value={note} onChange={(e) => setNote(e.target.value)} className="ui-input w-full" placeholder="Damaged in transit, short packed…" />
+        <label className="ui-label" htmlFor="stocktransfermodule-note-optional">Note (optional)</label>
+        <input id="stocktransfermodule-note-optional" type="text" value={note} onChange={(e) => setNote(e.target.value)} className="ui-input w-full" placeholder="Damaged in transit, short packed…" />
       </div>
 
-      {anyMismatch ? (
-        <div className="ui-pill ui-pill-warn">Quantities differ — the transfer will need a resolution before it closes.</div>
+      {invalid ? <p role="alert" className="ui-caption">Enter a received quantity between zero and the quantity sent on each row.</p> : null}
+      {short && !invalid ? (
+        <div className="ui-pill ui-pill-warn">A short receipt needs a resolution before the transfer closes.</div>
       ) : null}
 
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onCancel} className="ui-btn ui-btn-secondary">Cancel</button>
+        <button type="button" onClick={onCancel} disabled={saving} className="ui-btn ui-btn-secondary">Cancel</button>
         <button
           type="button"
-          onClick={() => {
-            if (rows.some((r) => !Number.isFinite(Number(r.received)) || Number(r.received) < 0 || Number(r.received) > r.sent)) {
-              notify.error('Received quantity must be between zero and the quantity sent.');
-              return;
+          disabled={saving || invalid}
+          onClick={async () => {
+            if (confirming.current || invalid) return;
+            confirming.current = true;
+            setSaving(true);
+            try {
+              await onConfirm(rows.map((r) => ({ itemId: r.itemId, receivedQty: round2(Number(r.received)) })), note);
+            } finally {
+              confirming.current = false;
+              setSaving(false);
             }
-            onConfirm(rows.map((r) => ({ itemId: r.itemId, receivedQty: round2(Number(r.received)) })), note);
           }}
           className="ui-btn ui-btn-primary"
         >
-          Confirm Receipt
+          {saving ? 'Confirming receipt…' : 'Confirm Receipt'}
         </button>
       </div>
     </div>
   );
-};
-
-const TransferDocument = ({ transfer, company, sourceBranch, targetBranch, sourceWarehouse, targetWarehouse, lines, show, templateConfig }) => {
-  const companyProfile = company?.profile?.companySettings || {};
-  const companyAddress = [companyProfile.regAddress1, companyProfile.regAddress2, companyProfile.regCity, companyProfile.regStateName, companyProfile.regPincode].filter(Boolean);
-  const sourceAddress = addressLines(sourceWarehouse).length ? addressLines(sourceWarehouse) : addressLines(sourceBranch);
-  const targetAddress = addressLines(targetWarehouse).length ? addressLines(targetWarehouse) : addressLines(targetBranch);
-  const branchTransfer = normalizeId(transfer?.sourceBranchId) !== normalizeId(transfer?.targetBranchId);
-  const totalQty = lines.reduce((sum, line) => sum + line.qty, 0);
-  const totalValue = lines.reduce((sum, line) => sum + toNum(line.raw?.amount ?? line.raw?.taxable), 0);
-  const preparedBy = transfer?.createdByName || transfer?.createdBy || '—';
-  const approvedBy = transfer?.approvedByName || '—';
-  const receivedBy = transfer?.receivedByName || '—';
-  const status = canonicalStatus(transfer);
-  const stage = statusForViewer(transfer);
-  const title = String(templateConfig?.printTitle || '').trim() || `${branchTransfer ? 'Location' : 'Warehouse'} Transfer ${status === TRANSFER_STATUS.DRAFT ? 'Draft' : status === TRANSFER_STATUS.OUT ? 'Out' : status === TRANSFER_STATUS.CANCELLED || status === TRANSFER_STATUS.REJECTED ? '' : 'In'}`.trim();
-  const hasReceipt = lines.some((line) => line.raw?.receivedQty != null);
-  const logistics = [
-    ['Mode of transport', transfer?.transportMode],
-    ['Vehicle no.', transfer?.vehicleNo],
-    ['Expected receipt', transfer?.expectedReceiptDate ? formatDateIn(transfer.expectedReceiptDate, company) : ''],
-  ].filter(([, value]) => value);
-
-  return <article className={`transfer-approval-doc ${templateConfig?.templateId === 'compact' ? 'transfer-approval-compact' : ''}`}>
-    <div className="transfer-approval-identity">
-      <div>
-        {show('companyLogo') ? <img className="transfer-approval-logo" src="/clor-wordmark-transparent.png" alt="CLOR" /> : null}
-        <strong className="transfer-approval-company">{company?.legalName || company?.name || 'Company'}</strong>
-        {show('companyAddress') && companyAddress.length ? <p>{companyAddress.join(', ')}</p> : null}
-        {show('companyGstin') && (company?.gstin || companyProfile.gstin) ? <p>GSTIN: {company?.gstin || companyProfile.gstin}</p> : null}
-      </div>
-      <div className="transfer-approval-meta">
-        <h2>{title}</h2>
-        <dl><dt>Transfer No.</dt><dd>{transfer?.number || '—'}</dd><dt>Transfer Date</dt><dd>{formatDateIn(transfer?.date, company) || '—'}</dd><dt>Status</dt><dd>{stage}</dd></dl>
-      </div>
-    </div>
-    {show('warehouseDetails') ? <div className="transfer-approval-route">
-      <section><span className="transfer-approval-route-label">From</span><strong>{getBranchLabel(sourceBranch) || transfer?.sourceBranchName || '—'}</strong><b>{getWarehouseLabel(sourceWarehouse) || transfer?.sourceWarehouseName || '—'}</b>{sourceAddress.map((line, index) => <small key={index}>{line}</small>)}</section>
-      <span className="transfer-approval-arrow" aria-hidden="true">→</span>
-      <section><span className="transfer-approval-route-label">To</span><strong>{getBranchLabel(targetBranch) || transfer?.targetBranchName || '—'}</strong><b>{getWarehouseLabel(targetWarehouse) || transfer?.targetWarehouseName || '—'}</b>{targetAddress.map((line, index) => <small key={index}>{line}</small>)}</section>
-    </div> : null}
-    {show('referenceNumber') && transfer?.refNo ? <p className="transfer-approval-reference">Reference: {transfer.refNo}{transfer.refDate ? ` · ${formatDateIn(transfer.refDate, company)}` : ''}</p> : null}
-    <div className="transfer-approval-table-wrap"><table><colgroup><col style={{ width: '4%' }} /><col style={{ width: '14%' }} /><col style={{ width: branchTransfer ? hasReceipt ? '31%' : '40%' : hasReceipt ? '58%' : '67%' }} /><col style={{ width: '7%' }} /><col style={{ width: '8%' }} />{hasReceipt ? <col style={{ width: '9%' }} /> : null}{branchTransfer ? <><col style={{ width: '12%' }} /><col style={{ width: '15%' }} /></> : null}</colgroup><thead><tr><th>#</th><th>Item Code</th><th>Description</th><th>Unit</th><th className="ui-num">Sent</th>{hasReceipt ? <th className="ui-num">Received</th> : null}{branchTransfer ? <><th className="ui-num">Rate</th><th className="ui-num">Value</th></> : null}</tr></thead><tbody>
-      {lines.map((line, index) => <tr key={`${line.itemId}-${index}`}><td>{index + 1}</td><td>{line.code || '—'}</td><td>{line.name}</td><td>{line.unit || '—'}</td><td className="ui-num">{formatNumber(line.qty, company)}</td>{hasReceipt ? <td className="ui-num">{line.raw?.receivedQty == null ? '—' : formatNumber(toNum(line.raw.receivedQty), company)}</td> : null}{branchTransfer ? <><td className="ui-num">{formatMoney(line.raw?.rate || 0, company)}</td><td className="ui-num">{formatMoney(line.raw?.amount ?? line.raw?.taxable ?? 0, company)}</td></> : null}</tr>)}
-    </tbody><tfoot><tr><th colSpan="4">Total</th><th className="ui-num">{formatNumber(totalQty, company)}</th>{hasReceipt ? <th className="ui-num">{formatNumber(lines.reduce((sum, line) => sum + toNum(line.raw?.receivedQty), 0), company)}</th> : null}{branchTransfer ? <><th /><th className="ui-num">{formatMoney(totalValue, company)}</th></> : null}</tr></tfoot></table></div>
-    {transfer?.receiptNote || transfer?.mismatchResolution ? <div className="transfer-approval-receipt"><strong>Receipt</strong><p>{transfer?.receiptNote || (transfer.mismatchResolution === 'LOSS' ? 'Shortfall written off as loss' : 'Shortfall returned to source')}</p></div> : null}
-    {((show('narration') && transfer?.reason) || logistics.length) ? <div className="transfer-approval-notes">
-      {show('narration') && transfer?.reason ? <section><strong>Remarks</strong><p>{transfer.reason}</p></section> : null}
-      {logistics.length ? <section><strong>Logistics</strong>{logistics.map(([label, value]) => <p key={label}>{label}: {value}</p>)}</section> : null}
-    </div> : null}
-    <div className="transfer-approval-signoffs"><div><span>Prepared by</span><strong>{preparedBy}</strong><small>{transfer?.createdAt ? formatDateIn(transfer.createdAt, company) : formatDateIn(transfer?.date, company)}</small></div><div><span>Approved by</span><strong>{approvedBy}</strong>{transfer?.approvedAt ? <small>{formatDateIn(transfer.approvedAt, company)}</small> : null}</div><div><span>Received by</span><strong>{receivedBy}</strong>{transfer?.receivedAt ? <small>{formatDateIn(transfer.receivedAt, company)}</small> : null}</div></div>
-  </article>;
 };
 
 const StockTransferDetails = ({ transfer, branches, warehouses, db, currentCompany, templateConfig = {} }) => {
@@ -1395,6 +1368,10 @@ export const StockTransfersList = ({
   actor,
 }) => {
   const companyId = currentCompany?.id;
+  const { can } = usePermissions();
+  const canCreate = can('INVENTORY::Stock Transfer::CREATE');
+  const receiptDb = useRef(db);
+  receiptDb.current = db;
 
   const transferPeriod = usePeriodFilter();
   const [searchText, setSearchText] = useState('');
@@ -1538,7 +1515,7 @@ export const StockTransfersList = ({
     };
   }, [openMenu?.id]);
 
-  const openCreate = () => onNew?.();
+  const openCreate = () => { if (canCreate) onNew?.(); };
   const openEdit = (transfer) => onEdit?.(transfer);
 
   const pendingIn = useMemo(() => {
@@ -1554,6 +1531,8 @@ export const StockTransfersList = ({
     if (locked) { notify.error(locked); return; }
     const ok = await confirmDialog({ title: 'Please confirm', message: `Delete stock transfer ${transfer?.number || ''}?`, confirmLabel: 'Yes, continue' });
     if (!ok) return;
+    const stored = safeArray(db?.stockTransfers).find((t) => normalizeId(t?.id) === normalizeId(transfer?.id)) || transfer;
+    if (!(await deleteStockDocOnServer('stockTransfers', stored))) return;
 
     setDb((prev) => {
       const list = safeArray(prev?.stockTransfers);
@@ -1596,23 +1575,38 @@ export const StockTransfersList = ({
         db={db}
         currentCompany={currentCompany}
         onCancel={() => openModal(null)}
-        onConfirm={(received, note) => {
+        onConfirm={async (received, note) => {
+          const closed = blockIfClosed(db, currentCompany?.id, transfer?.date, 'This transfer');
+          if (closed) {
+            notify.error(closed);
+            return;
+          }
           const lines = safeArray(transfer?.lines).map((l, index) => ({
             ...l, receivedQty: received[index]?.receivedQty ?? toNum(l?.qty || 0),
           }));
           const short = lines.some((l) => Math.abs(toNum(l.receivedQty) - toNum(l.qty)) > 0.0001);
-          patchTransfer(transfer, {
+          const datedAt = new Date().toISOString();
+          const patch = {
             lines,
             status: short ? TRANSFER_STATUS.SHORT : TRANSFER_STATUS.IN,
-            receivedAt: new Date().toISOString(),
-            receivedById: actor?.id || '',
-            receivedByName: actor?.name || '',
-            approvedAt: new Date().toISOString(),
-            approvedById: actor?.id || '',
-            approvedByName: actor?.name || '',
-            receivedDate: new Date().toISOString().slice(0, 10),
+            receivedAt: datedAt,
+            receivedDate: datedAt.slice(0, 10),
             receiptNote: String(note || '').trim(),
-          });
+          };
+          try {
+            const current = receiptDb.current;
+            const row = safeArray(current?.stockTransfers).find((t) => t.id === transfer.id) || transfer;
+            const { stored, replayed } = await confirmStockTransferReceipt(row, patch, current, companyId);
+            patchTransfer(transfer, stored);
+            if (replayed) {
+              openModal(null);
+              notify.info('This transfer receipt was already saved.');
+              return;
+            }
+          } catch (e) {
+            notify.error(e?.message || 'Could not save this receipt. Try again.');
+            return;
+          }
           openModal(null);
           notify[short ? 'info' : 'success'](
             short
@@ -1984,9 +1978,9 @@ export const StockTransfersList = ({
         });
       }}
       primary={
-        <button type="button" onClick={openCreate} className="ui-btn ui-btn-primary">
+        <PermissionButton permission="INVENTORY::Stock Transfer::CREATE" onClick={openCreate} className="ui-btn ui-btn-primary">
           <Plus size={16} aria-hidden="true" /> New {mode === 'branch' ? 'Location Transfer' : 'Warehouse Transfer'}
-        </button>
+        </PermissionButton>
       }
       tabs={TRANSFER_TABS}
       tabsLabel="Transfer status"
@@ -2044,7 +2038,7 @@ export const StockTransfersList = ({
                           : 'Moving stock between warehouses or locations starts with a transfer out; the receiving location confirms what arrived.'
                       }
                       routes={
-                        transfersInScope.length
+                        transfersInScope.length || !canCreate
                           ? undefined
                           : [
                               {

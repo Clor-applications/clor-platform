@@ -1,3 +1,4 @@
+import { matchesPartyDocument } from '../../utils/partyStanding';
 import InvoiceJournal, { JournalTabs, cashJournalRows } from '../sales/InvoiceJournal';
 import React, { useMemo, useState, useRef } from 'react';
 import { useDocumentFormKeys } from '../../components/ui/useDocumentFormKeys';
@@ -25,6 +26,16 @@ import { natureForSection } from '../tds/ruleMaster';
 import { tdsGroupSide } from '../../utils/tdsLedgers';
 
 const safeArray = (v) => (Array.isArray(v) ? v : []);
+const normalizedName = (value) => String(value || '').trim().toLowerCase();
+
+const matchesVendorLedger = (account, vendor) => {
+  if (vendor.accountId && String(vendor.accountId) === String(account.id)) return true;
+  if (account.vendorId && String(account.vendorId) === String(vendor.id)) return true;
+  if (account.partyId && vendor.backendPartyId) return String(account.partyId) === String(vendor.backendPartyId);
+  const name = normalizedName(account.name);
+  return Boolean(name) && [vendor.name, vendor.displayName].some((value) => normalizedName(value) === name);
+};
+
 
 /**
  * What is still owed on a bill, after debit notes.
@@ -37,8 +48,8 @@ const safeArray = (v) => (Array.isArray(v) ? v : []);
 const getDocBalance = (doc, notes) => payableOutstanding(doc, notes).outstanding;
 
 const canPayDoc = (doc, notes) => {
-  const rawStatus = String(doc?.status || '').trim();
-  if (rawStatus === 'Draft') return false;
+  const status = String(doc?.status || '').trim().toLowerCase();
+  if (['draft', 'cancelled', 'pending approval', 'rejected'].includes(status)) return false;
   return getDocBalance(doc, notes) > 0.0001;
 };
 
@@ -149,7 +160,11 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
   const ledgerAccountId =
     resolvedRequestedMode?.id || (modes.length === 1 ? modes[0].id : '') || impliedByBook;
 
-  const [allocations, setAllocations] = useState(() => ({}));
+  const [allocations, setAllocations] = useState(() => {
+    const billId = initialData?.allocateBillId;
+    const amount = Number(initial.amount);
+    return billId != null && amount > 0 ? { [`bill:${billId}`]: { selected: true, amount: round2(amount) } } : {};
+  });
   /* Where the money goes when it is not a bill: GST, a late fee, a bank
      charge, an employee reimbursement. One row per account. */
   /*
@@ -161,15 +176,13 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
    * was trying to settle is not even listed.
    */
   const [ledgerRows, setLedgerRows] = useState(() => {
-    const seeded = safeArray(db?.vendors).find((v) => {
-      if (Number(v?.companyId) !== companyId) return false;
-      if (initial.vendorId !== '' && Number(v.id) === Number(initial.vendorId)) return true;
-      const want = String(initialData?.vendorName || '').trim().toLowerCase();
-      return Boolean(want) && String(v?.name || '').trim().toLowerCase() === want;
-    });
-    const accountId = String(seeded?.accountId ?? '').trim();
+    const seeded = safeArray(db?.vendors).find((vendor) => Number(vendor.companyId) === companyId && matchesPartyDocument({ ...initialData, companyId }, vendor, 'vendorId'));
+    const account = seeded && safeArray(db?.chartOfAccounts).find(
+      (row) => Number(row.companyId) === companyId && matchesVendorLedger(row, seeded),
+    );
+    const accountId = String(account?.id ?? seeded?.accountId ?? '').trim();
     if (!accountId) return [emptyAllocationRow()];
-    return [{ ...emptyAllocationRow(), ledgerId: accountId }];
+    return [{ ...emptyAllocationRow(), ledgerId: accountId, amount: initial.amount }];
   });
 
   const bills = useMemo(() => {
@@ -206,13 +219,15 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
    */
   const vendorByAccountId = useMemo(() => {
     const out = new Map();
-    for (const v of safeArray(db?.vendors)) {
-      if (Number(v?.companyId) !== companyId) continue;
-      const acc = String(v?.accountId ?? '').trim();
-      if (acc) out.set(acc, v);
+    const accounts = safeArray(db?.chartOfAccounts).filter((account) => Number(account.companyId) === companyId);
+    for (const vendor of safeArray(db?.vendors)) {
+      if (Number(vendor.companyId) !== companyId) continue;
+      const account = accounts.find((row) => matchesVendorLedger(row, vendor));
+      const key = String(account?.id ?? vendor.accountId ?? '').trim();
+      if (key) out.set(key, vendor);
     }
     return out;
-  }, [db?.vendors, companyId]);
+  }, [db?.vendors, db?.chartOfAccounts, companyId]);
 
   const partyRowIndex = useMemo(
     () => ledgerRows.findIndex((r) => vendorByAccountId.has(String(r?.ledgerId ?? '').trim())),
@@ -224,11 +239,10 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
   const partyVendorId = partyVendor ? Number(partyVendor.id) : NaN;
 
   const outstandingDocs = useMemo(() => {
-    const vid = Number(partyVendorId);
-    if (!Number.isFinite(vid) || !vid) return [];
+    if (!partyVendor) return [];
 
     const billRows = bills
-      .filter((b) => Number(b.vendorId) === vid)
+      .filter((bill) => matchesPartyDocument(bill, partyVendor, 'vendorId'))
       .filter((b) => canPayDoc(b, debitNotes))
       .map((b) => ({
         key: `bill:${b.id}`,
@@ -249,7 +263,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
       }));
 
     const expenseRows = expenses
-      .filter((e) => Number(e.vendorId) === vid)
+      .filter((expense) => matchesPartyDocument(expense, partyVendor, 'vendorId'))
       .filter((e) => canPayDoc(e, debitNotes))
       .map((e) => ({
         key: `expense:${e.id}`,
@@ -280,7 +294,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
       if (da !== dbb) return da < dbb ? -1 : 1;
       return Number(a.id) - Number(b.id);
     });
-  }, [bills, expenses, debitNotes, partyVendorId]);
+  }, [bills, expenses, debitNotes, partyVendor]);
 
   /*
    * What the payment is for is what it is worth.

@@ -213,6 +213,13 @@ export function CompanyMenuItems({ groups, currentId, onPick }) {
  */
 export const holdsPermission = (permission, granted, extra) => !permission || !granted || [].concat(permission).some((k) => granted.has(k) || Boolean(extra?.has(k)));
 
+function payrollAccessMissing(app, granted) {
+  return Boolean(app && granted && !(app.nav || []).some(({ permission }) =>
+    String(permission || '').startsWith('PAYROLL::') && holdsPermission(permission, granted)));
+}
+
+const PAYROLL_ACCESS_HINT = 'Ask a company administrator for a role with Payroll access.';
+
 /**
  * The permission the screen-wide WriteGuard reads for a nav item: none when
  * the item lists several (any one opens it) or says `writeGuard: false` (the
@@ -310,7 +317,7 @@ function ShellScreens() {
     let off = false;
     Promise.resolve()
       .then(getMyPermissions)
-      .then((d) => !off && setGrants({ key: tenantKey, set: new Set(Array.isArray(d?.permissions) ? d.permissions : []), teamOnly: Boolean(d?.ownDocumentsOnly) && !d?.isAdmin }))
+      .then((d) => !off && setGrants({ key: tenantKey, set: new Set(Array.isArray(d?.permissions) ? d.permissions : []), teamOnly: Boolean(d?.ownDocumentsOnly) && !d?.isAdmin, roles: (d?.roles || []).map((role) => role.name) }))
       .catch(() => undefined);
     return () => {
       off = true;
@@ -502,14 +509,32 @@ function ShellScreens() {
   /* `open` names a screen inside the app (Accounting's settings): carried in the address so it survives the hop to the app's own host. */
   /* `params` travel with it in the address too (Workspace's permissions opened for one app: ?for=payroll). */
   const openApp = (...args) => { confirmLeave(askLeave).then((ok) => ok && openAppNow(...args)); };
-  const pickCompany = (id) => { if (id !== tenant.id) confirmLeave(askLeave).then((ok) => ok && setTenantId(id)); };
+  const companySwitchOrigin = useRef(null);
+  const pickCompany = (id) => {
+    if (id === tenant.id) return;
+    confirmLeave(askLeave).then((ok) => {
+      if (!ok) return;
+      companySwitchOrigin.current = { from: activeAppId, to: id };
+      setTenantId(id);
+    });
+  };
+  useEffect(() => {
+    const switchOrigin = companySwitchOrigin.current;
+    if (!switchOrigin || switchOrigin.to !== tenant?.id || !subscriptions || !activeAppId) return;
+    companySwitchOrigin.current = null;
+    if (switchOrigin.from && switchOrigin.from !== activeAppId) {
+      const from = appById(switchOrigin.from)?.name;
+      const current = appById(activeAppId)?.name;
+      if (from && current) notify.info(`${from} is unavailable in ${tenant.name}. Opened ${current}.`);
+    }
+  }, [tenant?.id, tenant?.name, subscriptions, activeAppId]);
   const openAppNow = (askedId, askedOpen = '', askedParams = {}) => {
     /* A link into Attendance (a notice, another app's button) opens the same screen in People for a company on People. */
     const { app: id, screen: incomingScreen } = landingFor({ app: askedId, screen: askedOpen }, subscriptions || [], { all: listAll });
     const next = appById(id);
     const { open, params } = resolveScreenOpen(next, incomingScreen, askedParams);
     const query = new URLSearchParams();
-    if (id === 'accounting') query.set('app', id);
+    if (!appFromHost() || id === 'accounting') query.set('app', id);
     if (open) query.set('open', open);
     for (const [k, v] of Object.entries(params || {})) {
       if (v != null && v !== '') query.set(open === incomingScreen ? k : `s.${k}`, String(v));
@@ -527,7 +552,9 @@ function ShellScreens() {
     /* Always: the last app's ?open= and #/screen are not this app's screen. A
        hash left behind (Accounting's #/settingsUsers) would send whoever comes
        back to Accounting straight to where they had just been redirected from. */
-    window.history.replaceState(null, '', `${window.location.pathname}${search}`);
+    const address = `${window.location.pathname}${search}`;
+    if (id === activeAppId) window.history.replaceState(null, '', address);
+    else window.history.pushState(null, '', address);
     setChosenAppId(id);
     /* A shell app's screen named outright (a notification's link); Accounting reads the address itself. */
     setScreenKey(open && next?.screens?.[open] ? open : next?.home || null);
@@ -805,14 +832,16 @@ function ShellScreens() {
     lastUrlRef.current = window.location.href;
   }, [screenKey, ownsAddress, activeAppId, liveParams]);
   useEffect(() => {
-    if (!ownsAddress) return undefined;
+    if (!canRouteApp) return undefined;
     /* The shell puts a list back where it was left (round 57); the browser's own guess lands before the rows have drawn. */
     try { if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual'; } catch { /* older browsers */ }
-    const onPop = () => {
+    const onPop = (event) => {
       const { open, app: appInUrl, params } = readScreenSearch(window.location.search);
+      const appAtAddress = appFromHost() || (appInUrl && appById(appInUrl) ? appInUrl : isFrontDoor() ? ADMIN_APP_ID : null);
+      const changingApp = Boolean(appAtAddress && appAtAddress !== activeAppIdRef.current);
+      if (!ownsAddress && !changingApp) return;
       fromHistory.current = true;
-      if (appInUrl && !appFromHost()) setChosenAppId(appInUrl);
-      const sameScreen = open && open === screenKeyRef.current && (!appInUrl || appInUrl === activeAppIdRef.current);
+      const sameScreen = !changingApp && open && open === screenKeyRef.current;
       const changingPayRun = sameScreen && activeAppIdRef.current === 'payroll' && open === 'runs'
         && (params?.runId !== liveParamsRef.current?.runId || params?.startPeriod !== liveParamsRef.current?.startPeriod);
       /* A tab change keeps edits mounted. Changing a pay run can close the record or start form. */
@@ -822,8 +851,13 @@ function ShellScreens() {
         askLeave().then((ok) => { if (ok) { clearUnsaved(); window.history.back(); } });
         return;
       }
+      if (changingApp) setChosenAppId(appAtAddress);
       if (sameScreen) {
         setLiveParams(params);
+        if (event.state?.clorHelpTopic) {
+          setHelpTopic(event.state.clorHelpTopic);
+          setPlatformScreen('help');
+        } else setPlatformScreen((page) => page === 'help' ? null : page);
         return;
       }
       /* Round 57 filtermemory A: the browser's Back finds the list where it was left. */
@@ -831,13 +865,14 @@ function ShellScreens() {
       restorePlace(placeFor(open, params));
       setScreenParams(params);
       setScreenKey(open);
-      setPlatformScreen(null);
+      if (event.state?.clorHelpTopic) setHelpTopic(event.state.clorHelpTopic);
+      setPlatformScreen(event.state?.clorHelpTopic ? 'help' : null);
       setShowMoreApps(false);
       setBrowseModule(null);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
-  }, [ownsAddress]);
+  }, [canRouteApp, ownsAddress]);
 
   /* Signed in at the front door (app.clor.in): go on to the app's own address,
      keeping the company, any ?open= and #/screen so a link into an app still
@@ -922,7 +957,8 @@ function ShellScreens() {
         onHome={() => window.location.assign(MARKETING_URL)}
         onSignIn={(app) => {
           const host = hostForApp(app);
-          const destination = host ? `${window.location.protocol}//${host}/signin` : `/signin${app ? `?app=${encodeURIComponent(app)}` : ''}`;
+          const product = app ? `?app=${encodeURIComponent(app)}&from=trial` : '';
+          const destination = host ? `${window.location.protocol}//${host}/signin${product}` : `/signin${product}`;
           window.location.assign(destination);
         }}
         signedIn={user && !explore ? { name: user.fullName || user.email || '' } : null}
@@ -971,9 +1007,10 @@ function ShellScreens() {
     if (publicPage === 'forgot') {
       return <ForgotPassword onHome={toSite} onSignIn={() => setPublicPage('signin')} />;
     }
-    return <SignIn onHome={toSite} onSignUp={() => {
-      const app = appFromHost() || appIntent();
-      window.location.assign(app ? `/start?app=${encodeURIComponent(app)}` : '/start');
+    const signInApp = appFromHost() || appIntent();
+    const product = new URLSearchParams(window.location.search).get('from') === 'trial' && signInApp ? appById(signInApp)?.name : null;
+    return <SignIn onHome={toSite} product={product} onSignUp={() => {
+      window.location.assign(signInApp ? `/start?app=${encodeURIComponent(signInApp)}` : '/start');
     }} onForgot={() => setPublicPage('forgot')} />;
   }
 
@@ -1005,6 +1042,7 @@ function ShellScreens() {
   if (twoFactorSetupRequired) return <TwoFactorGate />;
 
   const app = appById(activeAppId);
+  const payrollNeedsRole = payrollAccessMissing(appById('payroll'), granted);
   /* Items whose `permission` this person lacks go, and those of a module the company switched off (`feature`), then a settings page left with nothing on it, then any section heading left with nothing under it. */
   const switchedOn = (item) => !item.feature || !tenant?.features || tenant.features[item.feature] !== false;
   const holds = (p) => holdsPermission(p, granted, extraAccess);
@@ -1016,7 +1054,7 @@ function ShellScreens() {
      switch that changes the app leaves last app's screen key behind, and
      honouring it shows "Nothing selected" instead of the new app's home. */
   /* Home, or the first screen this person may open when Home is not theirs (an employee, an outside auditor). */
-  const landing = landingScreen(app, nav);
+  const landing = app?.id === 'payroll' && payrollNeedsRole ? 'payrollAccess' : landingScreen(app, nav);
   const { open: addressedScreen, params: addressedParams } = resolveScreenOpen(app, screenKey, liveParams);
   const startParams = addressedScreen === screenKey ? screenParams : resolveScreenOpen(app, screenKey, screenParams).params;
   const screen = (addressedScreen && app?.screens?.[addressedScreen] && addressedScreen !== app?.home ? addressedScreen : landing) || null;
@@ -1030,11 +1068,23 @@ function ShellScreens() {
               <ArrowLeft size={16} aria-hidden="true" /> Back{app ? ` to ${app.name}` : ''}
             </button>
           </div>
-          <HelpCenter key={helpTopic} initialTopic={helpTopic} apps={mine.map((a) => a.id)} onOpen={(appId, screenKey) => openApp(appId, screenKey || '')} />
+          <HelpCenter key={helpTopic} initialTopic={helpTopic} apps={mine.map((a) => a.id)} payrollNeedsRole={payrollNeedsRole} onOpen={(appId, target, topic) => {
+            if (appId !== activeAppId || !target || app?.Root) { openApp(appId, target || ''); return; }
+            confirmLeave(askLeave).then((ok) => {
+              if (!ok) return;
+              const url = `${window.location.pathname}${screenSearch(window.location.search, { app: appId, open: target, appInHost: Boolean(appFromHost()), params: null })}${window.location.hash}`;
+              window.history.replaceState({ ...window.history.state, clorHelpTopic: topic }, '', window.location.href);
+              window.history.pushState(null, '', url);
+              lastUrlRef.current = window.location.href;
+              goToNow(target);
+            });
+          }} />
         </div>
       </div>
     </ScreenBoundary>
   ) : null;
+  const currentAccount = accounts.find((account) => account.id === tenant.accountId);
+  const canAddCompany = !tenant.supportGrant && currentAccount?.home && ['OWNER', 'ADMIN'].includes(currentAccount.role);
   const helpTarget = activeAppId === 'people' ? peopleLayout.helpTarget : null;
   const helpInHomeHeader = activeAppId === 'admin' && screen === 'home';
   const screenHelp = <ScreenHelp appId={app?.id} screen={screen}
@@ -1113,13 +1163,13 @@ function ShellScreens() {
                 key={a.id}
                 className="ui-app-menu-item items-start gap-2.5 px-2"
                 aria-current={a.id === app.id ? 'true' : undefined}
-                onClick={() => openApp(a.id)}
+                onClick={() => openApp(a.id, a.id === 'payroll' && payrollNeedsRole ? 'payrollAccess' : '')}
               >
                 {/* The app's mark in its own colour, as the bar shows the open one (owner, 17 Nov 2026: "change drop down color"). */}
                 <span className="ui-app-switch-mark shrink-0" style={{ '--app-color': `var(--app-${a.id})` }}><a.icon size={16} aria-hidden="true" /></span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-semibold">{a.name}</span>
-                  <span className="block ui-caption ui-app-blurb">{a.blurb}</span>
+                  <span className="block ui-caption ui-app-blurb">{a.id === 'payroll' && payrollNeedsRole ? PAYROLL_ACCESS_HINT : a.blurb}</span>
                 </span>
                 {a.id === app.id ? <Check size={16} aria-hidden="true" className="mt-1.5 shrink-0" /> : null}
               </MenuItem>
@@ -1361,7 +1411,7 @@ function ShellScreens() {
               <Menu size={18} aria-hidden="true" />
             </button>
           ) : null}
-          <button type="button" className="ui-topbar-logo flex items-center gap-2" aria-label={app ? `CLOR ${app.name}, home` : 'CLOR home'} onClick={() => openApp(mine[0]?.id)}>
+          <button type="button" className="ui-topbar-logo flex items-center gap-2" aria-label={app?.id === 'accounting' ? 'Admin Centre home' : app ? `CLOR ${app.name}, home` : 'CLOR home'} onClick={() => openApp(app?.id === 'accounting' ? ADMIN_APP_ID : mine[0]?.id)}>
             {app ? (
               <AppLogo appId={app.id} name={app.name} height={phone ? 30 : 42}
                 tone={inWorkspace || app.id === 'people' ? 'light' : 'dark'} decorative />
@@ -1546,7 +1596,7 @@ function ShellScreens() {
           <ScreenBoundary appName={app?.name} resetKey={`${app?.id}:${tenant.id}`}>
             {showMoreApps ? (
               <main className="p-6">
-                <MoreApps tenant={tenant} catalog={catalog} onAdd={addApp} onOpen={openApp} />
+                <MoreApps tenant={tenant} catalog={catalog} onAdd={addApp} onOpen={openApp} payrollNeedsRole={payrollNeedsRole} />
               </main>
             ) : (
               <>
@@ -1631,7 +1681,7 @@ function ShellScreens() {
               </p>
             ) : null}
             {showMoreApps ? (
-              <MoreApps tenant={tenant} catalog={catalog} onAdd={addApp} onOpen={openApp} />
+              <MoreApps tenant={tenant} catalog={catalog} onAdd={addApp} onOpen={openApp} payrollNeedsRole={payrollNeedsRole} />
             ) : platformScreen === 'help' ? (
               helpCentre
             ) : platformScreen === 'profile' ? (
@@ -1659,11 +1709,19 @@ function ShellScreens() {
                 text={`${app?.name || 'This app'} has no page at this address. It may have moved, or the link may be mistyped.`}
                 action={landing ? { label: `Go to ${app.name}`, run: () => goTo(landing) } : null}
               />
+            ) : app?.id === 'payroll' && screen === 'payrollAccess' ? (
+              <ScreenState
+                title={payrollNeedsRole ? 'Payroll access required' : 'Payroll access'}
+                text={payrollNeedsRole
+                  ? `You’re signed in to ${tenant.name} as ${user.fullName || user.email || 'your current account'}.${grants.roles?.length ? ` Your company roles are ${grants.roles.join(', ')}.` : ''} ${PAYROLL_ACCESS_HINT}`
+                  : 'Open Payroll or ask your company administrator about access to a particular page.'}
+                action={payrollNeedsRole ? null : { label: 'Open Payroll', run: () => goTo(landing) }}
+              />
             ) : screenDenied ? (
               <ScreenState
                 title={`You can’t open ${screenItem?.label || 'this page'}`}
                 text={`It needs the “${permissionWords([].concat(screenItem.permission)[0])}” permission in ${tenant.name}, and none of your roles here gives it. An administrator of the company can give you a role that does.`}
-                action={landing && landing !== screen ? { label: `Go to ${app.name}`, run: () => goTo(landing) } : null}
+                action={landing && landing !== screen ? { label: app.id === 'payroll' && payrollNeedsRole ? 'About Payroll access' : `Go to ${app.name}`, run: () => goTo(landing) } : null}
               />
             ) : Screen ? (
               <ScreenBoundary appName={app?.name} resetKey={`${app?.id}:${screen}:${tenant.id}`}>
@@ -1778,12 +1836,13 @@ function ShellScreens() {
                           apps={mine}
                           catalog={catalog}
                           companies={tenants.filter((t) => t.accountId && t.accountId === tenant.accountId)}
-                          accountName={accounts.find((x) => x.id === tenant.accountId)?.name || ''}
+                          accountName={currentAccount?.name || ''}
+                          accountRole={currentAccount?.role}
                           openApp={openApp}
                           openMoreApps={() => setShowMoreApps(true)}
                           /* W-R5: the Workspace's Companies page adds a company and switches to one. */
-                          addCompany={tenant.supportGrant ? undefined : createCompany}
-                          switchCompany={(id) => { confirmLeave(askLeave).then((ok) => ok && setTenantId(id)); }}
+                          addCompany={canAddCompany ? createCompany : undefined}
+                          switchCompany={pickCompany}
                           openScreen={(requested, args) => {
                             const { open: key, params } = resolveScreenOpen(app, requested, args);
                             if (!app?.screens?.[key]) return;
@@ -1849,6 +1908,7 @@ function ShellScreens() {
             onClose={() => setPaletteOpen(false)}
             /* An app names what its own search finds (manifest `searchLabel`); the Workspace finds members and companies, not jobs. */
             placeholder={app?.searchLabel ? `${app.searchLabel}…` : app?.searchRecords ? `Search people and screens…` : `Search ${app?.name || 'CLOR'} screens and apps…`}
+            searchScope={app?.searchScope}
             /* Round 55 (recentsearch A): the box opens on the last five searches. Books draws its own palette, so this never reaches it. */
             remember
             /* People by name, code or email (manifest `searchRecords`), as the person types. */
@@ -1892,13 +1952,14 @@ function ShellScreens() {
  * Accounting — which is what lets a Payroll-only company add Accounting
  * without first entering a product it has not bought.
  */
-function MoreApps({ tenant, catalog = APPS, onAdd, onOpen }) {
+function MoreApps({ tenant, catalog = APPS, onAdd, onOpen, payrollNeedsRole }) {
   const has = (id) => (tenant.subscriptions || []).includes(id);
-  /* `catalog` leaves out an app the company has inside another (Attendance, on People): neither opened nor offered apart. */
-  const mineCount = catalog.filter((a) => !a.platform && has(a.id)).length;
+  const attendanceInPeople = has('people') && has('attendance') && !catalog.some((a) => a.id === 'attendance');
+  const products = attendanceInPeople ? [...catalog, appById('attendance')] : catalog;
+  const mineCount = products.filter((a) => !a.platform && has(a.id)).length;
   /* CLOR's app catalogue (operator console): a hidden app is not offered, one coming soon cannot be added yet. An app the company has stays. */
   const catalogue = useAppCatalogue();
-  const listed = catalog.filter((a) => !a.platform)
+  const listed = products.filter((a) => !a.platform)
     .map((a) => {
       const l = listingFor(catalogue, a.id);
       return { ...a, blurb: l?.blurb || a.blurb, available: a.available && (!l || l.status === 'AVAILABLE' || has(a.id)), hidden: l?.status === 'HIDDEN' && !has(a.id) };
@@ -1929,14 +1990,14 @@ function MoreApps({ tenant, catalog = APPS, onAdd, onOpen }) {
               {a.available ? null : <span className="ui-pill ui-pill-neutral">Coming soon</span>}
             </div>
 
-            <p className="mt-1 text-sm ui-muted">{a.blurb}</p>
+            <p className="mt-1 text-sm ui-muted">{a.id === 'payroll' && has(a.id) && payrollNeedsRole ? PAYROLL_ACCESS_HINT : a.id === 'attendance' && attendanceInPeople ? 'Available in People under Time.' : a.blurb}</p>
 
             <div className="mt-4">
               {!a.available ? (
                 <span className="ui-caption">Coming soon.</span>
               ) : has(a.id) ? (
-                <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => onOpen(a.id)}>
-                  Open {a.name}
+                <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => onOpen(a.id, a.id === 'payroll' && payrollNeedsRole ? 'payrollAccess' : a.id === 'attendance' && attendanceInPeople ? 'today' : '')}>
+                  {a.id === 'payroll' && payrollNeedsRole ? 'About Payroll access' : a.id === 'attendance' && attendanceInPeople ? 'Open Attendance in People' : `Open ${a.name}`}
                 </button>
               ) : !owned(a.id) ? (
                 <span className="ui-caption">Not on your plan. Contact CLOR to add it.</span>

@@ -224,6 +224,15 @@ export async function requestChange(who: { accountId: string; orgId: string; emp
     if (data.firstName !== undefined || data.lastName !== undefined) data.name = [data.firstName ?? e.firstName, data.lastName ?? e.lastName].filter(Boolean).join(' ') || e.name;
     await updateEmployee(actor, e, data as any, {});
     saved.push(...direct);
+    // The company audit records field names only. The employee's private values stay in People.
+    const fields = direct.map((field) => SELF_FIELD_LABEL[field]);
+    await platformPrisma.auditLog.create({ data: {
+      accountId: who.accountId, orgId: who.orgId, branchId: e.branchId || '',
+      entity: 'PEOPLE_SELF_SERVICE_PROFILE', entityId: e.id, action: 'UPDATE',
+      message: `${e.name}${e.code ? ` (${e.code})` : ''} updated their own profile. Fields changed: ${fields.join(', ')}`.slice(0, 500),
+      metadata: JSON.stringify({ employeeId: e.id, fields, source: 'Employee app' }),
+      createdByUserId: userId || `${PORTAL_PREFIX}${e.id}`, correlationId: who.correlationId.slice(0, 80),
+    } }).catch((err) => console.error('[audit] Employee profile update not recorded:', err instanceof Error ? err.message : err));
     if (mode === 'NONE') await notifyPermission(who.accountId, who.orgId, 'PEOPLE::Employees::EDIT', { kind: 'people.self_change', title: `${e.name} changed their own details`, body: direct.map((k) => SELF_FIELD_LABEL[k]).join(', '), link: { app: 'people', screen: 'employees', params: { id: e.id } } as any }).catch(() => undefined);
   }
   if (!askHr.length) return { saved, requested: null, request: null };

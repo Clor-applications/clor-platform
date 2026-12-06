@@ -175,25 +175,37 @@ export async function requestDetail(orgId: string, id: string, opts: { forEmploy
   return { ...shapeRequest(r), assigneeName: r.assigneeUserId ? names.get(r.assigneeUserId) || '' : '', messages: msgs.map((m) => shapeMessage(m, names)) };
 }
 
+type CitedPolicy = { title: string; versions: Array<Parameters<typeof inForce>[0][number] & { id: string }> };
+function templateCitation(policy?: CitedPolicy | null) {
+  const version = policy ? inForce(policy.versions) : null;
+  return {
+    policyVersionId: version?.id ?? null,
+    citation: policy && version ? `Policy: ${policy.title}, version ${version.version}, in force from ${version.effectiveFrom}.` : '',
+  };
+}
+
 /** HR answers, notes internally, or inserts a template (DESK-06). The first answer the employee can see stops the reply clock. */
-export async function addMessage(who: Who, id: string, input: { body?: string; internal?: boolean; templateId?: string | null; attachment?: { title?: string; data?: unknown; mime?: unknown } | null; waitForEmployee?: boolean }) {
+export async function addMessage(who: Who, id: string, input: { body?: string; internal?: boolean; templateId?: string | null; templatePreview?: boolean; templatePolicyVersionId?: string | null; attachment?: { title?: string; data?: unknown; mime?: unknown } | null; waitForEmployee?: boolean }) {
   const r = await peoplePrisma.deskRequest.findFirst({ where: { id, orgId: who.orgId, ...inScopeWhere(who.scope) }, include: { employee: { select: { userId: true, name: true } } } });
   if (!r) throw new DeskError('No such request.', 404);
   if (r.status === 'MOVED') throw new DeskError('This request was moved to Private cases.', 409);
-  let body = String(input.body || '').trim().slice(0, 10_000);
+  let body = String(input.body || '').trim().slice(0, input.templatePreview ? 20_000 : 10_000);
   let policyVersionId: string | null = null;
   let templateId: string | null = null;
   if (input.templateId) {
     const t = await peoplePrisma.deskTemplate.findFirst({ where: { id: String(input.templateId), orgId: who.orgId, isActive: true } });
     if (!t) throw new DeskError('No such template.', 404);
+    if (t.category && t.category !== r.category) throw new DeskError('Choose a template for this request category.');
     templateId = t.id;
-    let citation = '';
-    if (t.policyId) {
-      const p = await peoplePrisma.policy.findFirst({ where: { id: t.policyId, orgId: who.orgId }, include: { versions: { where: { status: { in: ['PUBLISHED', 'RETIRED'] } } } } });
-      const v = p ? inForce(p.versions) : null;
-      if (p && v) { policyVersionId = v.id; citation = `\n\nPolicy: ${p.title}, version ${v.version}, in force from ${v.effectiveFrom}.`; }
+    const policy = t.policyId ? await peoplePrisma.policy.findFirst({ where: { id: t.policyId, orgId: who.orgId }, include: { versions: { where: { status: { in: ['PUBLISHED', 'RETIRED'] } } } } }) : null;
+    const rendered = templateCitation(policy);
+    if (input.templatePreview) {
+      if ((input.templatePolicyVersionId ?? null) !== rendered.policyVersionId) throw new DeskError('The cited policy changed. Reopen the request and choose the template again.', 409);
+      if (rendered.citation && body.includes(rendered.citation)) policyVersionId = rendered.policyVersionId;
+    } else {
+      policyVersionId = rendered.policyVersionId;
+      body = [t.body, rendered.citation, body].filter(Boolean).join('\n\n');
     }
-    body = `${t.body}${citation}${body ? `\n\n${body}` : ''}`;
   }
   if (!body && !input.attachment?.data) throw new DeskError('Write something.');
   let attachmentDocId: string | null = null;
@@ -291,9 +303,14 @@ export async function moveToCase(who: Who, id: string, input: { caseId?: string 
 export async function templatesOf(orgId: string) {
   const rows = await peoplePrisma.deskTemplate.findMany({ where: { orgId, isActive: true }, orderBy: { title: 'asc' } });
   const policyIds = [...new Set(rows.map((r) => r.policyId).filter((x): x is string => Boolean(x)))];
-  const policies = policyIds.length ? await peoplePrisma.policy.findMany({ where: { orgId, id: { in: policyIds } }, select: { id: true, title: true } }) : [];
-  const titleOf = new Map(policies.map((p) => [p.id, p.title]));
-  return rows.map((r) => ({ id: r.id, title: r.title, body: r.body, category: r.category, policyId: r.policyId, policyTitle: r.policyId ? titleOf.get(r.policyId) || '' : '' }));
+  const policies = policyIds.length ? await peoplePrisma.policy.findMany({ where: { orgId, id: { in: policyIds } }, select: { id: true, title: true, versions: { where: { status: { in: ['PUBLISHED', 'RETIRED'] } } } } }) : [];
+  const policyById = new Map(policies.map((p) => [p.id, p]));
+  return rows.map((r) => {
+    const policy = r.policyId ? policyById.get(r.policyId) : null;
+    const { citation, policyVersionId } = templateCitation(policy);
+    return { id: r.id, title: r.title, body: r.body, category: r.category, policyId: r.policyId, policyTitle: policy?.title || '',
+      renderedBody: [r.body, citation].filter(Boolean).join('\n\n'), policyVersionId };
+  });
 }
 
 export async function saveTemplate(who: Who, input: { id?: string | null; title?: string; body?: string; category?: string | null; policyId?: string | null; isActive?: boolean }) {

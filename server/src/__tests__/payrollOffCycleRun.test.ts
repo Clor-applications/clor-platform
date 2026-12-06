@@ -220,6 +220,9 @@ describe('an extra pay run beside the regular payroll', () => {
     expect(line(extra, late, 'BASIC')).toBe(12_500);
     expect(line(extra, late, 'EPF')).toBe(1500);
     expect(JSON.parse(chitra.inputSnapshotJson).payableDays).toBe(15);
+    const detail = (await api.get(c, `/runs/${extraId}`).expect(200)).body;
+    expect(detail.slips.find((s: any) => s.employeeId === high)).toMatchObject({ previousNetPay: null, hasPriorPayslip: true });
+    expect(detail.slips.find((s: any) => s.employeeId === late)).toMatchObject({ previousNetPay: null, hasPriorPayslip: false });
   });
 
   it('marks its payslips "Extra pay run", and only its own', async () => {

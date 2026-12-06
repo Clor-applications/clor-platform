@@ -29,9 +29,25 @@ describe('forgot password', () => {
 
   it('needs an email before sending', () => {
     render(<ForgotPassword onHome={() => {}} onSignIn={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: /email me a reset link/i }));
-    expect(screen.getByText('Enter the email you signed up with.')).toBeInTheDocument();
+    const email = screen.getByLabelText('Email address');
+    const submit = screen.getByRole('button', { name: /email me a reset link/i });
+    submit.focus();
+    fireEvent.click(submit);
+    expect(email).toHaveFocus();
+    expect(email).toHaveAttribute('aria-invalid', 'true');
+    expect(email).toHaveAccessibleDescription('Enter the email you signed up with.');
     expect(api.forgotPassword).not.toHaveBeenCalled();
+  });
+
+  it('associates a malformed address with its field and clears the error on input', () => {
+    render(<ForgotPassword onHome={() => {}} onSignIn={() => {}} />);
+    const email = screen.getByLabelText('Email address');
+    fireEvent.change(email, { target: { value: 'not-an-email' } });
+    fireEvent.click(screen.getByRole('button', { name: /email me a reset link/i }));
+    expect(email).toHaveAccessibleDescription('Enter a valid email address.');
+    expect(api.forgotPassword).not.toHaveBeenCalled();
+    fireEvent.input(email, { target: { value: 'owner@example.com' } });
+    expect(email).not.toHaveAttribute('aria-invalid');
   });
 });
 

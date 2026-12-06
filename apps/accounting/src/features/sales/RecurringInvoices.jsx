@@ -1,3 +1,7 @@
+import InvoicePreview from './InvoicePreview';
+import { listInvoicesApi } from '@ui/api/invoices';
+import Modal from '@ui/components/ui/Modal';
+import { isPostedPartyDocument } from '@ui/utils/partyStanding';
 import React, { useEffect, useMemo, useState } from 'react';
 import { listDimensionOptions as listDimensions } from '../../api/dimensions';
 import DimensionLineAllocation from '../../components/DimensionLineAllocation';
@@ -15,7 +19,7 @@ import ItemPicker from '../../components/pickers/ItemPicker';
 import { computeGstForLines } from '@ui/utils/gst';
 import { DocumentNumber, SalesDate, DueDate, MoneyValue, SalesBalance } from '@ui/components/docs';
 import { patchSchedule, removeSchedule, saveSchedule } from '@ui/utils/recurringSync';
-import { runSchedulesNow } from '@ui/api/recurring';
+import { runSchedulesNow, listSchedules } from '@ui/api/recurring';
 import { hasApiSession as hasRecurringSession } from '@ui/api/purchaseDocs';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '@ui/components/list/exportMenu';
 import { DocFormActions, DocFormFootnote } from '@ui/components/DocumentForm';
@@ -39,10 +43,26 @@ const INTERVAL_UNIT = { WEEKLY: 'week(s)', MONTHLY: 'month(s)', QUARTERLY: 'quar
 
 export default function RecurringInvoices({ db, setDb, currentCompany, onNavigate = null, branches = [], warehouses = [] }) {
   const companyId = currentCompany.id;
-  const templates = useMemo(
-    () => (Array.isArray(db.recurringTemplates) ? db.recurringTemplates.filter((t) => t.companyId === companyId) : []),
-    [db.recurringTemplates, companyId]
-  );
+  const [progressVersion, setProgressVersion] = useState(0);
+  const [serverProgress, setServerProgress] = useState(null);
+  const [generatedPreview, setGeneratedPreview] = useState(null);
+  useEffect(() => {
+    if (!hasRecurringSession()) return;
+    let current = true;
+    listSchedules().then(({ schedules }) => {
+      if (current) setServerProgress({ companyId, schedules: new Map((schedules || []).map((row) => [row.id, row])) });
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [companyId, progressVersion]);
+
+  const templates = useMemo(() => (db.recurringTemplates || []).filter((row) => row.companyId === companyId).map((row) => {
+    const remote = serverProgress?.companyId === companyId ? serverProgress.schedules.get(row.backendScheduleId) : null;
+    return remote ? {
+      ...row, generatedCount: remote.generatedCount, latestInvoice: remote.latestInvoice,
+      active: remote.isActive, nextRunDate: remote.nextRunDate, endDate: remote.endDate,
+      maxOccurrences: remote.maxOccurrences,
+    } : row;
+  }), [db.recurringTemplates, companyId, serverProgress]);
   const invoices = useMemo(() => (db.invoices || []).filter((i) => i.companyId === companyId), [db.invoices, companyId]);
 
   const [creatorOpen, setCreatorOpen] = useState(false);
@@ -98,6 +118,10 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
     return new Date(Date.UTC(d.getFullYear(), d.getMonth() + 1, 1)).toISOString().slice(0, 10); // 1st of next month
   });
   const [endDate, setEndDate] = useState('');
+  const endDateInvalid = Boolean(startDate && endDate && endDate < startDate);
+  const repeatableInvoices = invoices.filter(isPostedPartyDocument);
+  const sourceInvoice = repeatableInvoices.find((invoice) => String(invoice.id) === sourceInvoiceId);
+
   const scheduleWarehouses = useMemo(() => {
     const rows = Array.isArray(warehouses) ? warehouses : [];
     const branchId = String(scheduleBranchId || '').trim();
@@ -106,14 +130,27 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
 
   /** Latest generated invoice for a schedule decides its lifecycle stage. */
   const stageOf = (t) => {
-    const generated = invoices
-      .filter((i) => Number(i.recurringTemplateId) === Number(t.id))
+    const generated = invoices.filter((row) => row.recurringTemplateId != null && String(row.recurringTemplateId) === String(t.id))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)));
-    if (!generated.length) return { stage: 'Scheduled', latest: null, count: 0 };
-    const latest = generated[0];
-    const st = String(latest.status || '').toLowerCase();
-    const stage = st === 'paid' ? 'Paid' : st === 'draft' ? 'Generated' : 'Sent';
-    return { stage, latest, count: generated.length };
+    const latest = t.latestInvoice || generated[0] || null;
+    const count = Math.max(Number(t.generatedCount) || 0, generated.length);
+    return { latest, count };
+  };
+
+  const openGeneratedInvoice = async (latest) => {
+    const local = invoices.find((row) => String(row.backendInvoiceId || row.id) === String(latest.id));
+    if (local) {
+      setGeneratedPreview({ companyId, invoice: local });
+      return;
+    }
+    if (!hasRecurringSession()) return;
+    try {
+      const fetched = (await listInvoicesApi()).find((row) => String(row.id) === String(latest.id));
+      if (fetched) setGeneratedPreview({ companyId, invoice: fetched });
+      else notify.error('The generated invoice is unavailable in this scope.');
+    } catch {
+      notify.error('Could not open the generated invoice.');
+    }
   };
 
   const itemsMaster = useMemo(
@@ -163,6 +200,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
   }, [draft.items, draft.customerId, customers, currentCompany?.state]);
 
   const createSchedule = async () => {
+    if (endDateInvalid) return;
     if (!startDate) {
       notify.error('Pick the first run date.');
       return;
@@ -254,7 +292,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
       return;
     }
 
-    const src = invoices.find((i) => Number(i.id) === Number(sourceInvoiceId));
+    const src = sourceInvoice;
     if (!src) {
       notify.error('Pick the invoice to repeat.');
       return;
@@ -334,6 +372,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
     if (t?.backendScheduleId && hasRecurringSession()) {
       try {
         const r = await runSchedulesNow();
+              setProgressVersion((version) => version + 1);
         notify.success(
           r?.raised
             ? `${r.raised} draft invoice${r.raised === 1 ? '' : 's'} raised — review and save to post.`
@@ -351,7 +390,8 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
       let nextId = list.reduce((m, x) => Math.max(m, Number(x?.id || 0)), 0);
       let run = t.nextRunDate;
       let guard = 0;
-      while (run && run <= today && guard < 12 && (!t.endDate || run <= t.endDate)) {
+      while (run && run <= today && guard < 12 && (!t.endDate || run <= t.endDate)
+        && (!t.maxOccurrences || stageOf(t).count + createdCount < Number(t.maxOccurrences))) {
         guard += 1;
         createdCount += 1;
         list.push({
@@ -465,7 +505,9 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
   const perPage = 20;
 
   /** Active, paused, or finished — one word per schedule, from its own state. */
+  const countLimitReached = (t) => Number(t.maxOccurrences) > 0 && stageOf(t).count >= Number(t.maxOccurrences);
   const scheduleStatus = (t) => {
+    if (countLimitReached(t)) return 'Inactive';
     if (t.active === false) return 'Paused';
     const end = String(t.endDate || '').slice(0, 10);
     if (end && end < new Date().toISOString().slice(0, 10)) return 'Inactive';
@@ -766,9 +808,8 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
             <div className="sm:col-span-2">
               <label className="ui-label" htmlFor="recurringinvoices-repeat-this-invoice">Repeat this invoice</label>
               <select id="recurringinvoices-repeat-this-invoice" value={sourceInvoiceId} onChange={(e) => setSourceInvoiceId(e.target.value)} className="ui-select w-full">
-                <option value="">Select invoice</option>
-                {invoices
-                  .filter((i) => String(i.status || '') !== 'Cancelled')
+                <option value="">{repeatableInvoices.length ? 'Select invoice' : 'No issued invoices are available'}</option>
+                {repeatableInvoices
                   .slice()
                   .sort((a, b) => String(b.date).localeCompare(String(a.date)))
                   .slice(0, 100)
@@ -813,7 +854,8 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
             </div>
             <div>
               <label className="ui-label" htmlFor="recurringinvoices-end-date-optional">End date (optional)</label>
-              <input id="recurringinvoices-end-date-optional" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="ui-input w-full" />
+              <input id="recurringinvoices-end-date-optional" type="date" aria-invalid={endDateInvalid || undefined} aria-describedby={endDateInvalid ? 'recurring-end-date-error' : undefined} value={endDate} onChange={(e) => setEndDate(e.target.value)} className="ui-input w-full" />
+              {endDateInvalid ? <p role="alert" id="recurring-end-date-error">End date must be on or after the start date.</p> : null}
             </div>
             <div className="sm:col-span-2">
               {/* An end date and a count are two different instructions.
@@ -885,12 +927,12 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
 
           {/* What each run bills, kept on screen — the running total every
               other document form carries. */}
-          <div className="ui-entry-summary">
+          <div className="ui-entry-summary" aria-label="Amount per run" role="group">
             <span className="ui-t-label">Each run</span>
-            <span className="ui-money-lg">{formatMoney(draftTotals.total || 0, currentCompany)}</span>
+            <span className="ui-money-lg">{formatMoney((mode === 'COPY' ? sourceInvoice?.total : draftTotals.total) || 0, currentCompany)}</span>
             <span className="ui-caption">
-              <span className="ui-money fig">{formatMoney(draftTotals.subtotal || 0, currentCompany)}</span> +{' '}
-              <span className="ui-money fig">{formatMoney(draftTotals.gstTotal || 0, currentCompany)}</span> GST
+              <span className="ui-money fig">{formatMoney((mode === 'COPY' ? sourceInvoice?.subtotal : draftTotals.subtotal) || 0, currentCompany)}</span> +{' '}
+              <span className="ui-money fig">{formatMoney((mode === 'COPY' ? sourceInvoice?.gstTotal : draftTotals.gstTotal) || 0, currentCompany)}</span> GST
             </span>
           </div>
         </div>
@@ -899,6 +941,12 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
   }
 
   return (
+    <>
+    {generatedPreview?.companyId === companyId ? (
+      <Modal title={`Generated invoice ${generatedPreview.invoice.number || ''}`.trim()} maxWidthClass="max-w-5xl" onClose={() => setGeneratedPreview(null)}>
+        <InvoicePreview invoice={generatedPreview.invoice} db={db} currentCompany={currentCompany} />
+      </Modal>
+    ) : null}
     <DocumentListShell
       entity="recurring"
       className="sales-list-page recurring-list-page"
@@ -921,11 +969,12 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
           because a period that has already been billed is claimed and cannot
           be billed again.
         */
-        <button
+        <PermissionButton permission="SALES::Invoices::CREATE"
           type="button"
           onClick={async () => {
             try {
               const r = await runSchedulesNow();
+              setProgressVersion((version) => version + 1);
               notify.success(
                 r?.raised
                   ? `${r.raised} draft invoice${r.raised === 1 ? '' : 's'} raised — review and save to post.`
@@ -938,7 +987,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
           className="ui-btn ui-btn-secondary"
         >
           Run now
-        </button>
+        </PermissionButton>
       }
       moreItems={[
         exportMenuItem('Export schedules'),
@@ -954,7 +1003,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
         if (typeof onNavigate === 'function') onNavigate(k);
       }}
       primary={
-        <PermissionButton permission="SALES::Invoices::CREATE" type="button" onClick={() => setCreatorOpen(true)} className="ui-btn ui-btn-primary">
+        <PermissionButton permission="SALES::Invoices::CREATE" type="button" onClick={() => { setMode('NEW'); setSourceInvoiceId(''); setCreatorOpen(true); }} className="ui-btn ui-btn-primary">
           <Plus size={16} aria-hidden="true" /> New Schedule
         </PermissionButton>
       }
@@ -1039,13 +1088,15 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
                         routes={[
                           {
                             label: 'Write one now',
+                            permission: 'SALES::Invoices::CREATE',
                             description: 'Name it, pick a customer and a cadence.',
-                            onSelect: () => setCreatorOpen(true),
+                            onSelect: () => { setMode('NEW'); setSourceInvoiceId(''); setCreatorOpen(true); },
                           },
                           {
                             label: 'Repeat an invoice',
+                            permission: 'SALES::Invoices::CREATE',
                             description: 'Take one you already raised and set it to come round again.',
-                            onSelect: () => setCreatorOpen(true),
+                            onSelect: () => { setMode('COPY'); setSourceInvoiceId(''); setCreatorOpen(true); },
                           },
                         ]}
                       />
@@ -1053,7 +1104,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
                   </tr>
                 ) : (
                 pagedTemplates.map((t, i) => {
-                  const { stage, count } = stageOf(t);
+                  const { latest, count } = stageOf(t);
                   const status = scheduleStatus(t);
                   return (
                     <tr key={t.id}>
@@ -1066,7 +1117,13 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
                             rather than in a column of its own: it is context
                             for the row, not something the list is sorted by. */}
                         <div className="ui-caption">
-                          {count ? `${count} raised · last ${String(stage).toLowerCase()}` : 'Nothing raised yet'}
+                          {count ? `${count} raised` : 'Nothing raised yet'}
+                          {countLimitReached(t) ? ' · limit reached' : ''}
+                          {latest?.number ? (
+                            <button type="button" className="ui-link ms-2" onClick={() => openGeneratedInvoice(latest)}>
+                              {latest.number} · {latest.status || 'Draft'}
+                            </button>
+                          ) : null}
                         </div>
                       </td>
                       <td className="ui-col-entity">{t.customerName || '—'}</td>
@@ -1077,6 +1134,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
                       </td>
                       <td className="ui-col-date">
                         {status === 'Active' ? <SalesDate value={t.nextRunDate} /> : '—'}
+                        {t.endDate ? <div className="ui-caption">Ends <SalesDate value={t.endDate} /></div> : null}
                       </td>
                       <td className="whitespace-nowrap"><StatusPill status={status} /></td>
                       <td className="ui-action-col">
@@ -1093,26 +1151,26 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
                           </button>
                           {rowMenu === t.id ? (
                             <div className="absolute end-0 mt-1 z-30 ui-card p-1 min-w-[11rem]" role="menu">
-                              <button
+                              <PermissionButton permission="SALES::Invoices::CREATE"
                                 type="button"
                                 role="menuitem"
-                                disabled={t.active === false}
+                                disabled={t.active === false || countLimitReached(t)}
                                 onClick={() => { setRowMenu(null); runNow(t); }}
                                 className="w-full text-left px-3 py-2 rounded-lg text-sm ui-hover-sunken flex items-center gap-2 disabled:opacity-50"
                               >
                                 <RefreshCw size={16} aria-hidden="true" /> Run now
-                              </button>
-                              <button
+                              </PermissionButton>
+                              <PermissionButton permission="SALES::Invoices::CREATE"
                                 type="button"
                                 role="menuitem"
-                                onClick={() => { setRowMenu(null); toggle(t); }}
+                                disabled={countLimitReached(t)} onClick={() => { setRowMenu(null); toggle(t); }}
                                 className="w-full text-left px-3 py-2 rounded-lg text-sm ui-hover-sunken flex items-center gap-2"
                               >
                                 {t.active === false ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}
                                 {t.active === false ? 'Resume' : 'Pause'}
-                              </button>
+                              </PermissionButton>
                               <div className="my-1" style={{ borderTop: '1px solid rgb(var(--border))' }} />
-                              <button
+                              <PermissionButton permission="SALES::Invoices::CREATE"
                                 type="button"
                                 role="menuitem"
                                 onClick={() => { setRowMenu(null); remove(t); }}
@@ -1120,7 +1178,7 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
                                 style={{ color: 'rgb(var(--neg-ink))' }}
                               >
                                 <Trash2 size={16} aria-hidden="true" /> Delete
-                              </button>
+                              </PermissionButton>
                             </div>
                           ) : null}
                         </div>
@@ -1150,5 +1208,6 @@ export default function RecurringInvoices({ db, setDb, currentCompany, onNavigat
             ) : null}
           </div>
     </DocumentListShell>
+    </>
   );
 }

@@ -27,7 +27,7 @@ const journalValue = (entry) => Number(entry.totalDebit ?? (entry.lines || []).r
  * Lifted out of App.jsx when it moved onto the shared list layout — a screen
  * that cannot be rendered on its own cannot be tested on its own either.
  */
-export default function JournalEntriesList({ db, setDb, currentCompany, onNewJournal, onEditJournal, onNavigate = null }) {
+export default function JournalEntriesList({ db, setDb, currentCompany, onNewJournal, onEditJournal, onNavigate = null, canCreate = true, canEdit = true, canDelete = true }) {
   const { isEnabled } = useFeatures();
   const importsOn = isEnabled('imports');
   const [importedEntries, setImportedEntries] = useState([]);
@@ -191,10 +191,11 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
         exportMenuItem('Export journal entries'),
         /* An opening trial balance arrives as a spreadsheet, not as
            four hundred vouchers somebody types. */
-        ...(onNavigate && importsOn ? [{ key: 'dataImport', label: 'Import journal entries', Icon: Upload }] : []),
+        ...(canCreate && onNavigate && importsOn ? [{ key: 'dataImport', label: 'Import journal entries', Icon: Upload }] : []),
       ]}
       onMoreSelect={(k) => {
         if (k === 'dataImport') {
+          if (!canCreate) return;
           onNavigate?.('dataImport', 'JOURNAL');
           return;
         }
@@ -214,7 +215,7 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
         });
       }}
       primary={
-        <button type="button" onClick={onNewJournal} className="ui-btn ui-btn-primary">
+        <button type="button" onClick={onNewJournal} disabled={!canCreate} className="ui-btn ui-btn-primary">
           <Plus size={16} aria-hidden="true" /> New Entry
         </button>
       }
@@ -262,7 +263,7 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
                         : 'A journal entry posts a debit and a matching credit straight to the ledger — for the adjustments no document covers.'
                     }
                     routes={
-                      journalEntries.length
+                      journalEntries.length || !canCreate
                         ? undefined
                         : [
                             {
@@ -290,8 +291,8 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
       </div>
       {actionRow ? <Popover anchorRef={actionAnchorRef} onClose={() => setActionRow(null)} minWidth={150} maxWidth={190}>
         <div role="menu" aria-label={`Actions for ${actionRow.number}`} className="p-1">
-          {!actionRow.imported ? <button type="button" role="menuitem" className="report-menu-item w-full text-left" onClick={() => { const row = actionRow; setActionRow(null); onEditJournal?.(row); }}>Edit</button> : null}
-          <button type="button" role="menuitem" className="report-menu-item w-full text-left text-[rgb(var(--neg))]" onClick={() => { const row = actionRow; setActionRow(null); deleteEntry(row); }}>{actionRow.backendEntryId ? 'Reverse' : 'Delete'}</button>
+          {canCreate && canEdit && !actionRow.imported ? <button type="button" role="menuitem" className="report-menu-item w-full text-left" onClick={() => { const row = actionRow; setActionRow(null); onEditJournal?.(row); }}>Edit</button> : null}
+          {(actionRow.backendEntryId ? canEdit : canDelete) ? <button type="button" role="menuitem" className="report-menu-item w-full text-left text-[rgb(var(--neg))]" onClick={() => { const row = actionRow; setActionRow(null); deleteEntry(row); }}>{actionRow.backendEntryId ? 'Reverse' : 'Delete'}</button> : null}
         </div>
       </Popover> : null}
       <TableTotals

@@ -31,6 +31,7 @@ const at = (c: Ctx) => ({ Authorization: `Bearer ${c.token}`, 'x-org-id': c.orgI
 
 const api = {
   post: (c: Ctx, path: string, body?: unknown) => request(app).post(`/api/orgs/${c.orgId}/payroll${path}`).set(at(c)).send(body as any),
+  put: (c: Ctx, path: string, body?: unknown) => request(app).put(`/api/orgs/${c.orgId}/payroll${path}`).set(at(c)).send(body as any),
   get: (c: Ctx, path: string) => request(app).get(`/api/orgs/${c.orgId}/payroll${path}`).set(at(c)),
 };
 
@@ -131,8 +132,87 @@ async function payrollThroughToPosted(c: Ctx) {
   await api.post(c, `/runs/${runId}/approve`).expect(200);
   await api.post(c, `/runs/${runId}/post`).expect(201);
 
-  return { runId, people };
+  return { runId, people, periodId: period.body.period.id as string };
 }
+
+it('separates calculated pay, approved liabilities and confirmed payments across payroll screens', async () => {
+  const c = await makeOwner();
+  const { runId, people, periodId } = await payrollThroughToPosted(c);
+  const future = await api.post(c, '/periods', { name: 'November 2027', startDate: '2027-11-01', endDate: '2027-11-30' }).expect(201);
+  const futurePeriod = future.body.period.id;
+  const futureRun = (await api.post(c, '/runs', { periodId: futurePeriod }).expect(201)).body.run.id;
+  await api.post(c, `/runs/${futureRun}/calculate`).expect(200);
+  const bonus = (await api.post(c, '/components', { name: 'Bonus', code: 'BONUS', type: 'EARNING', calculationMethod: 'VARIABLE' }).expect(201)).body.component.id;
+  const extraId = (await api.post(c, '/runs', { periodId, kind: 'OFF_CYCLE' }).expect(201)).body.run.id;
+  await api.put(c, `/runs/${extraId}/extra-pay`, { employeeId: people[0], items: [{ componentId: bonus, amount: 25 }] }).expect(200);
+  expect((await api.get(c, '/adjustments').expect(200)).body.adjustments[0]).toMatchObject({ paymentStatus: 'ASSIGNED', paidAmount: 0 });
+  await api.post(c, `/runs/${extraId}/calculate`).expect(200);
+  expect((await api.get(c, '/adjustments').expect(200)).body.adjustments[0]).toMatchObject({ paymentStatus: 'INCLUDED', paidAmount: 0, canCancelIncluded: true });
+
+  const overview = (await api.get(c, '/overview').expect(200)).body.overview;
+  expect(overview.trend).toEqual([expect.objectContaining({ runId, status: 'POSTED', payrollDate: '2026-08-31', payment: { paidCount: 0, unpaidCount: 2, lastPaymentDate: null } })]);
+  expect((await api.get(c, '/reports/periods').expect(200)).body.defaultPeriodId).toBe(periodId);
+  expect((await api.get(c, `/reports/register?periodId=${futurePeriod}`).expect(200)).body.rows).toEqual([]);
+  expect((await api.get(c, `/reports/cost?periodId=${periodId}`).expect(200)).body.totals).toMatchObject({ headcount: 2, gross: 100_000 });
+  expect((await api.get(c, `/reports/variance?periodId=${periodId}`).expect(200)).body).toMatchObject({ count: 2, totalSlips: 2 });
+  expect((await api.get(c, `/reports/register?periodId=${periodId}`).expect(200)).body.rows).toEqual([
+    expect.objectContaining({ runStatus: 'POSTED', paymentStatus: 'UNPAID', grossEarnings: 50_000 }),
+    expect.objectContaining({ runStatus: 'POSTED', paymentStatus: 'UNPAID', grossEarnings: 50_000 }),
+  ]);
+  const slips = (await api.get(c, '/slips').expect(200)).body.slips;
+  expect(slips.filter((s: any) => s.payment.state === 'CALCULATED')).toHaveLength(3);
+  const ready = slips.filter((s: any) => s.payment.state === 'OWED');
+  expect(ready).toHaveLength(2);
+  const preview = (await api.get(c, `/runs/${runId}/payment-preview`).expect(200)).body.preview;
+  expect(ready.reduce((sum: number, s: any) => sum + s.netPay, 0)).toBe(preview.totalAmount);
+  await api.get(c, `/runs/${extraId}/payment-preview`).expect(409);
+
+  await api.post(c, `/runs/${extraId}/submit-review`).expect(200);
+  await api.post(c, `/runs/${extraId}/approve`).expect(200);
+  const approvedCost = (await api.get(c, `/reports/cost?periodId=${periodId}`).expect(200)).body;
+  expect(approvedCost.totals).toMatchObject({ headcount: 2, gross: 100_025 });
+  const variance = (await api.get(c, `/reports/variance?periodId=${periodId}`).expect(200)).body;
+  expect(variance).toMatchObject({ count: 2, totalSlips: 2 });
+  expect(variance.rows.find((row: any) => row.employeeId === people[0]).netPay).toBe(50_025);
+  const register = (await api.get(c, `/reports/register?periodId=${periodId}`).expect(200)).body;
+  expect(register.totals.headcount).toBe(2);
+  expect(register.rows).toHaveLength(3);
+
+  const { body: { payment: { id: paymentId } } } = await api.post(c, '/payments', { runId, paymentDate: '2026-09-02' }).expect(201);
+  const { body: { payment: { lines } } } = await api.get(c, `/payments/${paymentId}`).expect(200);
+  const [first, second] = lines;
+  expect((await api.get(c, `/slips/${first.slipId}`).expect(200)).body.slip.payment.state).toBe('IN_PAYMENT');
+  await api.post(c, `/payments/${paymentId}/settle`, { results: [{ lineId: first.id, status: 'PAID' }] }).expect(200);
+  expect((await api.get(c, `/runs/${runId}`).expect(200)).body.run.payment).toEqual({ paidCount: 1, unpaidCount: 1, lastPaymentDate: '2026-09-02' });
+  expect((await api.get(c, `/slips/${first.slipId}`).expect(200)).body.slip.payment).toEqual({ state: 'PAID', paidDate: '2026-09-02' });
+  expect((await api.get(c, `/slips/${first.slipId}/year-to-date`).expect(200)).body.yearToDate.netPaid).toBe(50_000);
+  expect((await api.get(c, `/slips/${second.slipId}/year-to-date`).expect(200)).body.yearToDate.netPaid).toBe(0);
+  await api.post(c, `/payments/${paymentId}/settle`, { results: [{ lineId: second.id, status: 'PAID' }] }).expect(200);
+  expect((await api.get(c, `/runs/${runId}`).expect(200)).body.run).toMatchObject({ status: 'POSTED', payment: { paidCount: 2, unpaidCount: 0, lastPaymentDate: '2026-09-02' } });
+
+  const extraPayment = (await api.post(c, '/payments', { runId: extraId, paymentDate: '2026-09-03' }).expect(201)).body.payment.id;
+  const extraLine = (await api.get(c, `/payments/${extraPayment}`).expect(200)).body.payment.lines[0];
+  await api.post(c, `/payments/${extraPayment}/settle`, { results: [{ lineId: extraLine.id, status: 'PAID' }] }).expect(200);
+  expect((await api.get(c, '/adjustments').expect(200)).body.adjustments[0]).toMatchObject({ paymentStatus: 'PAID', paidAmount: 25, canCancelIncluded: false });
+});
+
+it('compares approved pay to a named earlier period in the same month', async () => {
+  const c = await makeOwner();
+  const { periodId, people } = await payrollThroughToPosted(c);
+  const previous = await payrollPrisma.payrollPeriod.findUniqueOrThrow({ where: { id: periodId } });
+  const current = (await api.post(c, '/periods', { name: 'September short period', frequency: 'CUSTOM', startDate: '2026-08-20', endDate: '2026-09-03' }).expect(201)).body.period.id;
+  const runId = (await api.post(c, '/runs', { periodId: current }).expect(201)).body.run.id;
+  await api.put(c, `/runs/${runId}/inputs`, { inputs: people.map((employeeId) => ({ employeeId, workingDays: 15, payableDays: 6 })) }).expect(200);
+  await api.post(c, `/runs/${runId}/calculate`).expect(200);
+  await api.post(c, `/runs/${runId}/submit-review`).expect(200);
+  await api.post(c, `/runs/${runId}/approve`).expect(200);
+  const path = `/reports/variance?periodId=${current}`;
+  const report = (await api.get(c, `${path}&threshold=5`).expect(200)).body;
+  expect(report.rows).toHaveLength(2);
+  expect(report.rows[0]).toMatchObject({ previousPeriodName: previous.name, periodName: 'September short period', previousNetPay: 50_000, netPay: 20_000, isNew: false });
+  const filtered = (await api.get(c, `${path}&threshold=500`).expect(200)).body;
+  expect(filtered).toMatchObject({ rows: [], threshold: 500, totalSlips: 2 });
+});
 
 describe('who a payment would pay', () => {
   it('lists everybody on the payroll with a bank account', async () => {

@@ -22,7 +22,7 @@ test('overview and available products preserve the visitor’s product at every 
     const query = slug ? `?app=${slug}` : '';
     const expected = {
       'Sign up': `${app}/start${query}`,
-      'Sign in': `${slug ? app.replace('//app.', `//${slug}.`) : app}/signin`,
+      'Sign in': slug === 'books' ? `${app}/signin?app=accounting` : `${slug ? app.replace('//app.', `//${slug}.`) : app}/signin`,
       'Request a demo': `/demo${query}`,
     };
     const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)[1];

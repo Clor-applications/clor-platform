@@ -1,3 +1,5 @@
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import React, { useCallback, useEffect, useId, useState } from 'react';
 import { ChevronDown, Copy, LockKeyhole, Plus, Trash2 } from '@ui/components/ui/lineIcons';
 
@@ -88,6 +90,7 @@ function Address({ label, value }) {
 }
 
 export default function SsoSettings() {
+  const mayEdit = can(usePermissions(), 'SETTINGS::Users::EDIT');
   const formId = useId();
   const [data, setData] = useState(null);
   const [roles, setRoles] = useState([]);
@@ -132,7 +135,7 @@ export default function SsoSettings() {
   }, [load, loadScim]);
 
   const makeToken = async () => {
-    if (tokenBusy) return;
+    if (!mayEdit || tokenBusy) return;
     setTokenBusy(true);
     try {
       const r = await createScimToken(scimRole || null);
@@ -227,7 +230,7 @@ export default function SsoSettings() {
           description="One sign-in for every CLOR app. People at your email domains are offered “Continue with” their provider; roles and company access stay here."
           actions={
             data ? (
-              <button type="button" className="ws-btn ws-btn--primary" onClick={() => setForm({ ...EMPTY })}>
+              <button type="button" className="ws-btn ws-btn--primary" disabled={!mayEdit} onClick={() => setForm({ ...EMPTY })}>
                 <Plus size={16} aria-hidden="true" /> Add a provider
               </button>
             ) : null
@@ -286,15 +289,15 @@ export default function SsoSettings() {
                       </div>
                       <div className="ws-sso-actions">
                         {unverified ? (
-                          <Button plain className="ws-btn ws-btn--quiet" loading={rowBusy === `${p.id}:verify`} disabled={Boolean(rowBusy)} onClick={() => verify(p)}>
+                          <Button plain className="ws-btn ws-btn--quiet" loading={rowBusy === `${p.id}:verify`} disabled={!mayEdit || Boolean(rowBusy)} onClick={() => verify(p)}>
                             Verify domains
                           </Button>
                         ) : null}
-                        <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(rowBusy) || (!p.enabled && unverified)} aria-busy={rowBusy === `${p.id}:switch` || undefined} onClick={() => toggle(p)}>
+                        <button type="button" className="ws-btn ws-btn--quiet" disabled={!mayEdit || Boolean(rowBusy) || (!p.enabled && unverified)} aria-busy={rowBusy === `${p.id}:switch` || undefined} onClick={() => toggle(p)}>
                           {rowBusy === `${p.id}:switch` ? (p.enabled ? 'Switching off…' : 'Switching on…') : p.enabled ? 'Switch off' : 'Switch on'}
                         </button>
-                        <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(rowBusy)} onClick={() => edit(p)}>Edit</button>
-                        <button type="button" className="ws-btn ws-btn--danger-quiet" disabled={Boolean(rowBusy)} aria-label={`Remove ${p.name}`} onClick={() => remove(p)}><Trash2 size={16} aria-hidden="true" /> Remove</button>
+                        <button type="button" className="ws-btn ws-btn--quiet" disabled={!mayEdit || Boolean(rowBusy)} onClick={() => edit(p)}>Edit</button>
+                        <button type="button" className="ws-btn ws-btn--danger-quiet" disabled={!mayEdit || Boolean(rowBusy)} aria-label={`Remove ${p.name}`} onClick={() => remove(p)}><Trash2 size={16} aria-hidden="true" /> Remove</button>
                       </div>
                     </li>
                   );
@@ -311,7 +314,7 @@ export default function SsoSettings() {
               {suggested.length ? (
                 <div className="ws-sso-actions">
                   {suggested.map(({ preset }) => (
-                    <button key={preset.name} type="button" className="ws-btn ws-btn--quiet" onClick={() => setForm({ ...EMPTY, ...preset })}>Set up {preset.name}</button>
+                    <button key={preset.name} type="button" className="ws-btn ws-btn--quiet" disabled={!mayEdit} onClick={() => setForm({ ...EMPTY, ...preset })}>Set up {preset.name}</button>
                   ))}
                 </div>
               ) : null}
@@ -361,7 +364,7 @@ export default function SsoSettings() {
                             </span>
                           </span>
                           {t.status === 'ACTIVE' ? <span className="sr-only">{word}</span> : <StatusPill tone={CRED_TONE[tone] || 'neutral'}>{word}</StatusPill>}
-                          <button type="button" className="ws-btn ws-btn--danger-quiet ws-btn--small" onClick={() => revoke(t)}>Revoke</button>
+                          <button type="button" className="ws-btn ws-btn--danger-quiet ws-btn--small" disabled={!mayEdit} onClick={() => revoke(t)}>Revoke</button>
                         </div>
                       </li>
                     );
@@ -371,12 +374,12 @@ export default function SsoSettings() {
               {scim ? (
                 <div className="ws-sso-actions ws-sso-token-tools">
                   <Field label="Role for new people">
-                    <select className="ui-select w-full" value={scimRole} onChange={(e) => setScimRole(e.target.value)}>
+                    <select className="ui-select w-full" value={scimRole} disabled={!mayEdit} onChange={(e) => setScimRole(e.target.value)}>
                       <option value="">No role until assigned</option>
                       {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                     </select>
                   </Field>
-                  <Button plain className="ws-btn ws-btn--quiet" loading={tokenBusy} disabled={scimError} onClick={makeToken}>Make a token</Button>
+                  <Button plain className="ws-btn ws-btn--quiet" loading={tokenBusy} disabled={!mayEdit || scimError} onClick={makeToken}>Make a token</Button>
                   {scim.tokens.length ? <button type="button" className="ws-link" onClick={() => requestOpenApp('admin', 'credentials')}>Manage in Keys &amp; tokens</button> : null}
                 </div>
               ) : null}
@@ -401,14 +404,14 @@ export default function SsoSettings() {
         dirty={formDirty}
         widthClass="w-[min(36rem,100vw)]"
         title={form?.id ? `Edit ${form.name || 'provider'}` : 'Add a provider'}
-        actions={form ? (
+        actions={mayEdit && form ? (
           <>
             <button type="button" className="ws-btn ws-btn--quiet" onClick={async () => { if (await askDiscard(formDirty)) setForm(null); }}>Cancel</button>
             <Button plain className="ws-btn ws-btn--primary" loading={busy} type="submit" form={formId}>{form.id ? 'Save' : 'Add provider'}</Button>
           </>
         ) : null}
       >
-        {form ? (
+        {mayEdit && form ? (
           <form id={formId} onSubmit={save} className="ws-sso-form grid gap-4" aria-label={form.id ? 'Edit provider' : 'New provider'}>
             <div className="grid gap-4 md:grid-cols-2">
               <Field label="Kind" wide>

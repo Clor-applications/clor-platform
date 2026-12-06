@@ -1,4 +1,4 @@
-import { payRunStatusTone } from '../components/payRunStatus';
+import { payRunDateText, payRunStatusTone } from '../components/payRunStatus';
 import { DashboardStats } from '@ui/components/ui/DashboardBoard';
 import React, { useCallback, useEffect, useState } from 'react';
 import LoadFailed from '@ui/components/ui/LoadFailed';
@@ -144,7 +144,7 @@ export default function PayrollOverview({ onOpen, openScreen = onOpen }) {
         description={
           currentPeriod
             ? `${currentPeriod.name} · ${dateWords(currentPeriod.startDate)} to ${dateWords(currentPeriod.endDate)}${
-                currentPeriod.paymentDate ? ` · paid on ${dateWords(currentPeriod.paymentDate)}` : ''
+                currentPeriod.paymentDate ? ` · scheduled for ${dateWords(currentPeriod.paymentDate)}` : ''
               }`
             : 'No open period in the pay calendar.'
         }
@@ -257,10 +257,10 @@ export default function PayrollOverview({ onOpen, openScreen = onOpen }) {
       {trend.length ? (
         <div className="ui-list-surface overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3" style={{ borderBottom: '1px solid rgb(var(--border))' }}>
-            <div className="ui-sec-head">What payroll has cost</div>
+            <div className="ui-sec-head">Approved payroll cost</div>
             {change != null ? (
               <span className="ui-caption">
-                {change > 0 ? 'Up' : change < 0 ? 'Down' : 'Level'} {change !== 0 ? `${Math.abs(change)}% ` : ''}on the month before
+                {change > 0 ? 'Up' : change < 0 ? 'Down' : 'Level'} {change !== 0 ? `${Math.abs(change)}% ` : ''}compared with {previous.periodName || previous.number}
               </span>
             ) : null}
           </div>
@@ -271,7 +271,7 @@ export default function PayrollOverview({ onOpen, openScreen = onOpen }) {
                 <tr>
                   <th scope="col">Payroll</th>
                   <th scope="col">Month</th>
-                  <th scope="col" className="ui-col-h-center">Paid on</th>
+                  <th scope="col" className="ui-col-h-center">Payment</th>
                   <th scope="col" className="ui-col-h-right">People</th>
                   <th scope="col" className="ui-col-h-right">Gross</th>
                   <th scope="col" className="ui-col-h-right">Net pay</th>
@@ -283,7 +283,7 @@ export default function PayrollOverview({ onOpen, openScreen = onOpen }) {
                   <tr key={t.runId}>
                     <td className="ui-col-id" data-phone="sub">{t.number}</td>
                     <td className="ui-col-entity" data-phone="name">{t.periodName || '—'}</td>
-                    <td className="ui-col-date ui-col-h-center">{dateWords(t.payrollDate)}</td>
+                    <td className="ui-col-date ui-col-h-center">{payRunDateText(t)}</td>
                     <td className="ui-col-amount">{t.employeeCount}</td>
                     <td className="ui-col-amount">{moneyCell(t.gross)}</td>
                     <td className="ui-col-amount" data-phone="key">{moneyCell(t.net)}</td>

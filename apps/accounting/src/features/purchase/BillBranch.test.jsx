@@ -91,7 +91,7 @@ describe('the branch on a bill', () => {
     renderForm();
     await user.click(fieldNamed('Branch'));
     // A bill always belongs to a real branch, so there is no "All branches".
-    expect(optionLabels()).toEqual(['Bengaluru', 'Hyderabad']);
+    expect(optionLabels()).toEqual([expect.stringMatching(/BLR.*Bengaluru/), expect.stringMatching(/HYD.*Hyderabad/)]);
   });
 
   /*
@@ -111,7 +111,7 @@ describe('the branch on a bill', () => {
     renderForm();
 
     await user.click(fieldNamed('Branch'));
-    await user.click(screen.getByRole('option', { name: 'Bengaluru' }));
+    await user.click(screen.getByRole('option', { name: /BLR.*Bengaluru/ }));
 
     await user.click(fieldNamed('Warehouse *'));
     expect(optionLabels()).toEqual(['Bengaluru Store', 'Bengaluru Yard']);
@@ -123,11 +123,11 @@ describe('the branch on a bill', () => {
 
     // Hyderabad has one warehouse, so the field locks to it and fills it in.
     await user.click(fieldNamed('Branch'));
-    await user.click(screen.getByRole('option', { name: 'Hyderabad' }));
+    await user.click(screen.getByRole('option', { name: /HYD.*Hyderabad/ }));
     expect(screen.getByRole('textbox', { name: 'Warehouse' }).value).toMatch(/Hyderabad Store/);
 
     await user.click(fieldNamed('Branch'));
-    await user.click(screen.getByRole('option', { name: 'Bengaluru' }));
+    await user.click(screen.getByRole('option', { name: /BLR.*Bengaluru/ }));
 
     expect(fieldNamed('Warehouse *')).toHaveTextContent('Select Warehouse');
   });
@@ -140,7 +140,7 @@ describe('the branch on a bill', () => {
     await user.click(screen.getByRole('option', { name: 'Bengaluru Yard' }));
 
     await user.click(fieldNamed('Branch'));
-    await user.click(screen.getByRole('option', { name: 'Bengaluru' }));
+    await user.click(screen.getByRole('option', { name: /BLR.*Bengaluru/ }));
 
     expect(fieldNamed('Warehouse *')).toHaveTextContent('Bengaluru Yard');
   });

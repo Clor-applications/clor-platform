@@ -18,6 +18,7 @@ import { dateWords, daysBetween } from '../../utils/istDate.js';
 import { canonicalState, stateLabel } from '../../constants/stateLevies.js';
 import { minimumWageCheck } from './minimumWage.js';
 import { checksSentence, parseConfig, ruleNeedsCheck, stateRulesThatCount } from './statutory/resolve.js';
+import { SHEET_FREQUENCIES } from './weeklyWages.js';
 
 /**
  * A payroll run: turning a population and a period into payslips.
@@ -62,6 +63,22 @@ const PERIODS_PER_YEAR: Record<string, number> = { MONTHLY: 12, FORTNIGHTLY: 26,
 /** Whole days between two ISO dates, inclusive — the length of a period. */
 export { daysBetween };
 
+export const isWageCycle = (frequency: string) => SHEET_FREQUENCIES.some((cycle) => cycle === frequency);
+
+export async function runScheduleIssue(orgId: string, period: { frequency: string }, payGroupId?: string | null): Promise<RunIssue | null> {
+  if (isWageCycle(period.frequency)) return { severity: 'ERROR', code: 'RUN_PERIOD_CYCLE', message: 'Use Weekly Wages for a weekly or fortnightly period. Choose a monthly or custom period for this payroll.' };
+  if (!payGroupId) return null;
+  const group = await payrollPrisma.payGroup.findFirst({ where: { orgId, id: payGroupId }, select: { frequency: true } });
+  if (!group) return { severity: 'ERROR', code: 'RUN_GROUP_NOT_FOUND', message: 'No such payroll pay group.' };
+  if (isWageCycle(group.frequency)) return { severity: 'ERROR', code: 'RUN_GROUP_CYCLE', message: 'Use Weekly Wages for a weekly or fortnightly pay group. Choose a monthly or custom group for this payroll.' };
+  return null;
+}
+
+async function wageGroupIds(orgId: string) {
+  const groups = await payrollPrisma.payGroup.findMany({ where: { orgId, frequency: { in: [...SHEET_FREQUENCIES] } }, select: { id: true } });
+  return new Set(groups.map((group) => group.id));
+}
+
 /**
  * Who this run is for.
  *
@@ -91,9 +108,10 @@ export async function eligibleEmployees(
     (e) => !e.dateOfLeaving || e.dateOfLeaving >= opts.periodStart
   );
 
-  const profiles = await payrollPrisma.employeePayrollProfile.findMany({
-    where: { orgId, employeeId: { in: stillHere.map((e) => e.id) } },
-  });
+  const [profiles, weeklyGroups] = await Promise.all([
+    payrollPrisma.employeePayrollProfile.findMany({ where: { orgId, employeeId: { in: stillHere.map((e) => e.id) } } }),
+    wageGroupIds(orgId),
+  ]);
   const byEmployee = new Map(profiles.map((p) => [p.employeeId, p]));
 
   return stillHere
@@ -104,6 +122,7 @@ export async function eligibleEmployees(
          validation with a reason. */
       if (!p) return true;
       if (p.payrollStatus !== 'IN_PAYROLL') return false;
+      if (p.payGroupId && weeklyGroups.has(p.payGroupId)) return false;
       if (opts.payGroupId && p.payGroupId && p.payGroupId !== opts.payGroupId) return false;
       return true;
     })
@@ -948,18 +967,18 @@ export function salaryAcross(
 }
 
 /** The days of the period a person was employed: from joining, to leaving. */
-function employedSpan(ctx: LoadedRun, employee: { dateOfJoining?: string | null; dateOfLeaving?: string | null } | undefined) {
+function employedSpan(period: { startDate: string; endDate: string }, employee: { dateOfJoining?: string | null; dateOfLeaving?: string | null } | undefined) {
   const joined = employee?.dateOfJoining ? String(employee.dateOfJoining).slice(0, 10) : '';
   const left = employee?.dateOfLeaving ? String(employee.dateOfLeaving).slice(0, 10) : '';
   return {
-    from: joined && joined > ctx.period.startDate ? joined : ctx.period.startDate,
-    to: left && left < ctx.period.endDate ? left : ctx.period.endDate,
+    from: joined && joined > period.startDate ? joined : period.startDate,
+    to: left && left < period.endDate ? left : period.endDate,
   };
 }
 
 /** The assignment a run pays on: the one in force at the end, at the period's own figure where the salary changed inside it. */
 function paidOn<T extends { annualCtc: unknown; monthlyCtc?: unknown; employeeId: string }>(ctx: LoadedRun, employee: { id: string; dateOfJoining?: string | null; dateOfLeaving?: string | null }, assignment: T) {
-  const across = salaryAcross(ctx.assignments.filter((a) => a.employeeId === employee.id), employedSpan(ctx, employee));
+  const across = salaryAcross(ctx.assignments.filter((a) => a.employeeId === employee.id), employedSpan(ctx.period, employee));
   if (across.annualCtc == null) return { assignment, across };
   return { assignment: { ...assignment, annualCtc: across.annualCtc, monthlyCtc: round2(across.annualCtc / 12) }, across };
 }
@@ -1366,30 +1385,20 @@ export function offCycleExtra(
   return { result, statutory: { ...withExtra.statutory, amounts, results } };
 }
 
+/** The period days and the part of it the employee worked. Shared with the Days tab. */
+export function automaticRunDays(period: Parameters<typeof employedSpan>[0], employee: Parameters<typeof employedSpan>[1]) {
+  const span = employedSpan(period, employee);
+  return { workingDays: daysBetween(period.startDate, period.endDate), payableDays: daysBetween(span.from, span.to) };
+}
+
 /** Days in the period, and the input a run was given for one person. */
 function inputFor(ctx: LoadedRun, employeeId: string) {
   const stored = ctx.inputs.get(employeeId);
-  const periodDays = daysBetween(ctx.period.startDate, ctx.period.endDate);
-  const employee = ctx.employees.get(employeeId);
-
-  /*
-   * Joining or leaving mid-period reduces payable days by default, because
-   * that is what actually happened — somebody who joined on the 16th is not
-   * owed a full month, and expecting payroll staff to work the fraction out by
-   * hand is how a month's salary gets paid to a person who worked a week.
-   */
-  let payable = periodDays;
-  if (employee?.dateOfJoining && employee.dateOfJoining > ctx.period.startDate) {
-    payable -= daysBetween(ctx.period.startDate, employee.dateOfJoining) - 1;
-  }
-  if (employee?.dateOfLeaving && employee.dateOfLeaving < ctx.period.endDate) {
-    payable -= daysBetween(employee.dateOfLeaving, ctx.period.endDate) - 1;
-  }
-  payable = Math.max(0, payable);
+  const automatic = automaticRunDays(ctx.period, ctx.employees.get(employeeId));
 
   return {
-    workingDays: stored ? Number(stored.workingDays) || periodDays : periodDays,
-    payableDays: stored ? Number(stored.payableDays) : payable,
+    workingDays: stored ? Number(stored.workingDays) || automatic.workingDays : automatic.workingDays,
+    payableDays: stored ? Number(stored.payableDays) : automatic.payableDays,
     lwpDays: stored ? Number(stored.lwpDays) || 0 : 0,
     variablePay: stored ? Number(stored.variablePay) || 0 : 0,
     overtimeAmount: stored ? Number(stored.overtimeAmount) || 0 : 0,
@@ -1412,6 +1421,9 @@ export async function validateRun(orgId: string, runId: string): Promise<{ issue
   const ctx = await loadRunContext(orgId, runId);
   const issues: RunIssue[] = [];
   const byEmployee = new Map<string, RunIssue[]>();
+  const scheduleIssue = await runScheduleIssue(orgId, ctx.period, ctx.run.payGroupId);
+  if (scheduleIssue) return { issues: [scheduleIssue], byEmployee };
+  const weeklyGroups = await wageGroupIds(orgId);
   /* Bank details approved in the last 30 days (not the first ones on file), and changes still waiting. */
   const recentBank = await payrollPrisma.bankDetailChange.findMany({
     where: { orgId, employeeId: { in: ctx.members.map((m) => m.employeeId) }, OR: [{ status: 'PENDING' }, { status: 'APPROVED', decidedAt: { gte: new Date(Date.now() - 30 * 86_400_000) }, oldAccountNumber: { not: null } }] },
@@ -1430,6 +1442,21 @@ export async function validateRun(orgId: string, runId: string): Promise<{ issue
       byEmployee.set(issue.employeeId, list);
     }
   };
+
+  const invalidDayInputs = new Set<string>();
+  for (const { employeeId } of ctx.members) {
+    const stored = ctx.inputs.get(employeeId);
+    if (!ctx.extraOnly.has(employeeId) && stored && stored.payableDays.gt(stored.workingDays)) {
+      invalidDayInputs.add(employeeId);
+      const who = ctx.employees.get(employeeId)?.name || 'An employee';
+      add({ severity: 'ERROR', code: 'PAYABLE_EXCEEDS_WORKING', employeeId, message: `${who} has more payable days than working days. Correct the figures in Days.` });
+    }
+    const groupId = ctx.profiles.get(employeeId)?.payGroupId;
+    if (!ctx.extraOnly.has(employeeId) && groupId && weeklyGroups.has(groupId)) {
+      const who = ctx.employees.get(employeeId)?.name || 'An employee';
+      add({ severity: 'ERROR', code: 'RUN_EMPLOYEE_CYCLE', employeeId, message: `${who} belongs to a weekly or fortnightly pay group. Use Weekly Wages for their salary.` });
+    }
+  }
 
   if (ctx.period.isLocked) {
     add({ severity: 'ERROR', code: 'PERIOD_LOCKED', message: `${ctx.period.name} is closed, so no payroll can be run for it.` });
@@ -1679,15 +1706,7 @@ export async function validateRun(orgId: string, runId: string): Promise<{ issue
         message: `${who} has no payable days, so this payslip would be nil.`,
       });
     }
-    if (!extraOnly && input.payableDays > input.workingDays) {
-      add({
-        severity: 'WARNING',
-        code: 'PAYABLE_EXCEEDS_WORKING',
-        employeeId: employee.id,
-        message: `${who} has more payable days than working days.`,
-      });
-    }
-
+    if (invalidDayInputs.has(employee.id)) continue;
     /* The engine is the authority on whether the numbers work, so it is asked
        rather than guessed at — a circular structure or a negative net is found
        here, before anybody presses Calculate. */
@@ -1722,16 +1741,29 @@ export async function validateRun(orgId: string, runId: string): Promise<{ issue
         message: `${who} is on ${structure.name}, which has no components.`,
       });
     } else {
+      const periodsPerYear = PERIODS_PER_YEAR[structure.frequency] ?? 12;
+      const adjustments = ctx.adjustmentsByEmployee.get(employee.id) || [];
+      const taxable = oneOffTaxableOf(ctx, adjustments);
+      const wages = oneOffWagesOf(ctx, adjustments);
       const { result: trial, statutory: trialStatutory } = calculateWithStatutory(
         ctx,
         engine,
         input,
         periodPay,
         profile,
-        PERIODS_PER_YEAR[structure.frequency] ?? 12,
-        oneOffTaxableOf(ctx, ctx.adjustmentsByEmployee.get(employee.id) || []),
-        oneOffWagesOf(ctx, ctx.adjustmentsByEmployee.get(employee.id) || [])
+        periodsPerYear,
+        taxable,
+        wages
       );
+      if (!extraOnly && (input.overtimeHours > 0 || input.overtimeHoursAtRate > 0 || input.overtimeAmount > 0)) {
+        const payableEarnings = new Set(engine.filter((c) => c.type === 'EARNING' && c.includeInNetPay).map((c) => c.componentId));
+        const noOvertime = { ...input, overtimeHours: 0, overtimeHoursAtRate: 0, overtimeAmount: 0 };
+        const baseline = calculateWithStatutory(ctx, engine, noOvertime, periodPay, profile, periodsPerYear, taxable, wages).result;
+        const baselineAmounts = new Map(baseline.lines.map((line) => [line.componentId, line.amount]));
+        if (!trial.lines.some((line) => payableEarnings.has(line.componentId) && line.amount > (baselineAmounts.get(line.componentId) || 0))) {
+          add({ severity: 'WARNING', code: 'OVERTIME_NOT_PAID', employeeId: employee.id, message: `${who}'s overtime adds no earnings. Check that the salary structure has an eligible earning that pays the saved overtime amount or uses OVERTIME_HOURS or OVERTIME_HOURS_AT_RATE.` });
+        }
+      }
       for (const id of stateRulesThatCount(trialStatutory)) rulesUsed.add(id);
       for (const e of trial.errors) {
         add({ severity: 'ERROR', code: e.code, employeeId: employee.id, message: `${who}: ${e.message}` });
@@ -2102,6 +2134,7 @@ export async function calculateRun(orgId: string, runId: string, userId: string)
 
 async function calculateRunLocked(orgId: string, runId: string, userId: string, token: string): Promise<{ slips: CalculatedSlip[]; issues: RunIssue[] }> {
   const { issues } = await validateRun(orgId, runId);
+  const unpaidOvertime = new Set(issues.filter((issue) => issue.code === 'OVERTIME_NOT_PAID').map((issue) => issue.employeeId));
   const blocking = issues.filter((i) => i.severity === 'ERROR');
   if (blocking.length) {
     return { slips: [], issues };
@@ -2416,6 +2449,7 @@ async function calculateRunLocked(orgId: string, runId: string, userId: string, 
           /* An extra only pays no days: the month's salary paid them. */
           ...(extraOnly ? { ...input, workingDays: 0, payableDays: 0, lwpDays: 0, variablePay: 0, overtimeAmount: 0, overtimeHours: 0, overtimeHoursAtRate: 0 } : input),
           periodDays: daysBetween(ctx.period.startDate, ctx.period.endDate),
+          ...(unpaidOvertime.has(employee.id) ? { overtimeNotPaid: true } : {}),
           /* Made by an extra pay run: the payslip says so ("Extra pay run"), and what the person was in it for. */
           ...(ctx.offCycle ? { extraPayRun: true, pays: extraOnly ? 'EXTRA' : 'SALARY' } : {}),
           /* The wages and what counted toward their share, for a leaver's full and final in the same period (fnfRecoveryCap.ts). */

@@ -1,3 +1,4 @@
+import { PermissionButton } from '../../permissions/ActionGuard';
 import { formatDateIn } from '../../utils/dates';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, FileUp, Upload, ChevronLeft, Search, Eye, FileText, XCircle, Pencil } from 'lucide-react';
@@ -215,12 +216,17 @@ export default function ImportCenter({ onBack = null, initialDocType = '', curre
   const [ledgerOptions, setLedgerOptions] = useState([]);
   const [journalSeries, setJournalSeries] = useState([]);
   const isJournal = String(docType).toUpperCase() === 'JOURNAL';
+  const isBill = String(docType || initialDocType).toUpperCase() === 'BILL';
+  const importLabel = isJournal ? 'Import Journals' : isBill ? 'Import Purchase Bills' : 'Import Invoices';
+  const numberLabel = isBill ? 'Bill No' : 'Invoice No';
+  const documentDateLabel = isBill ? 'Bill Date' : 'Invoice Date';
+  const partyLabel = isBill ? 'Vendor' : 'Customer';
   const chartLedgers = useMemo(() => (db?.chartOfAccounts || []).filter((account) =>
     String(account.companyId) === String(currentCompany?.id) && account.active !== false && account.isActive !== false && !account.hiddenFromChart && String(account.name || '').trim()
   ), [db?.chartOfAccounts, currentCompany?.id]);
   const chartOptions = useMemo(() => chartLedgers.map((account) => ({ id: String(account.id), code: String(account.code || '').trim(), name: String(account.name).trim() })), [chartLedgers]);
   const documentLabel = isJournal ? 'journal entries' : String(specs.find((item) => item.docType === docType)?.label || 'documents').toLowerCase();
-  const singularLabel = isJournal ? 'journal entry' : 'invoice';
+  const singularLabel = isJournal ? 'journal entry' : isBill ? 'purchase bill' : 'invoice';
 
   const invoiceCustomFields = useMemo(
     () => String(docType).toUpperCase() === 'INVOICE' ? getVisibleCustomFields(currentCompany, 'invoice') : [],
@@ -259,8 +265,9 @@ export default function ImportCenter({ onBack = null, initialDocType = '', curre
         setSpecs(data?.specs || []);
         const wanted = String(initialDocType || 'INVOICE').toUpperCase();
         const known = (data?.specs || []).some((sp) => String(sp.docType).toUpperCase() === wanted);
-        setDocType(known ? wanted : data?.specs?.[0]?.docType || '');
-        setError('');
+        const billUnavailable = wanted === 'BILL' && !known;
+        setDocType(known ? wanted : billUnavailable ? '' : data?.specs?.[0]?.docType || '');
+        setError(billUnavailable ? 'Purchase bill import is unavailable.' : '');
       } catch (e) {
         if (!cancelled) setError(String(e?.message || 'Could not load import types.'));
       } finally {
@@ -397,7 +404,7 @@ export default function ImportCenter({ onBack = null, initialDocType = '', curre
       }
       const filename = String(docType).toUpperCase() === 'INVOICE'
         ? 'Sales invoice template.csv'
-        : `${docType.toLowerCase()}-template.csv`;
+        : isBill ? 'Purchase bill template.csv' : `${docType.toLowerCase()}-template.csv`;
       saveTextAsFile(template, filename);
       setError('');
     } catch (e) {
@@ -514,8 +521,8 @@ export default function ImportCenter({ onBack = null, initialDocType = '', curre
   return (
     <div className="import-center-page space-y-3">
       <PageHeader
-        entity={isJournal ? 'journal' : 'invoice'}
-        title={isJournal ? 'Import Journals' : String(docType).toUpperCase() === 'INVOICE' ? 'Import Invoices' : 'Import data'}
+        entity={isJournal ? 'journal' : isBill ? 'bill' : 'invoice'}
+        title={isJournal || isBill || String(docType).toUpperCase() === 'INVOICE' ? importLabel : 'Import data'}
         actions={
           /* This screen is reached from a list's More menu, which navigates
              away from that list. Without a way back it was a dead end — the
@@ -528,8 +535,8 @@ export default function ImportCenter({ onBack = null, initialDocType = '', curre
             </button>
           ) : null}
           <button type="button" onClick={onTemplate} disabled={busy || !docType} className="ui-btn ui-btn-secondary"><Download size={16} /> Download Template</button>
-          {batch && reviewCounts.Ready > 0 && (!isJournal || reviewCounts.Errors === 0) && batch.status !== 'COMMITTED' ? <button type="button" onClick={onCommit} disabled={busy} className="ui-btn ui-btn-primary">{busy ? 'Posting…' : isJournal ? `Post ${reviewCounts.Ready} Journals` : 'Import Ready Invoices'}</button> : null}
-          <button type="button" onClick={chooseImportFile} disabled={busy || !docType || !importsOn} className="ui-btn ui-btn-primary"><Upload size={16} /> {isJournal ? 'Import Journals' : 'Import Invoices'}</button>
+          {batch && reviewCounts.Ready > 0 && (!isJournal || reviewCounts.Errors === 0) && batch.status !== 'COMMITTED' ? <button type="button" onClick={onCommit} disabled={busy} className="ui-btn ui-btn-primary">{busy ? 'Posting…' : isJournal ? `Post ${reviewCounts.Ready} Journals` : isBill ? 'Import Ready Purchase Bills' : 'Import Ready Invoices'}</button> : null}
+          <button type="button" onClick={chooseImportFile} disabled={busy || !docType || !importsOn} className="ui-btn ui-btn-primary"><Upload size={16} /> {importLabel}</button>
           <input ref={fileInputRef} type="file" accept=".csv,text/csv" onChange={onPickFile} className="hidden" aria-label={`Choose ${singularLabel} import file`} />
           </>
         }
@@ -547,7 +554,7 @@ export default function ImportCenter({ onBack = null, initialDocType = '', curre
         >
           <span className="ui-t-label block mb-0.5">Data import is switched off</span>
           Enable data import for this company to upload and validate {documentLabel}.
-          <button type="button" className="ui-btn ui-btn-primary mt-2" disabled={busy}
+          <PermissionButton permission="SETTINGS::Company Profile::EDIT" type="button" className="ui-btn ui-btn-primary mt-2" disabled={busy}
             onClick={async () => {
               setBusy(true);
               setError('');
@@ -561,7 +568,7 @@ export default function ImportCenter({ onBack = null, initialDocType = '', curre
               }
             }}>
             {busy ? 'Enabling…' : 'Enable data import'}
-          </button>
+          </PermissionButton>
         </div>
       ) : null}
 
@@ -569,19 +576,19 @@ export default function ImportCenter({ onBack = null, initialDocType = '', curre
         <div className="import-kpi import-kpi-blue"><i><FileText size={21} /></i><span>Total {documentLabel}</span><strong>{reviewCounts.All}</strong><small>{fileName || 'Upload a file to begin'}</small></div>
         <div className="import-kpi import-kpi-green"><i><CheckCircle2 size={21} /></i><span>{isJournal ? 'Ready to post' : 'Ready to import'}</span><strong>{reviewCounts.Ready}</strong><small>Validated {documentLabel}</small></div>
         <div className="import-kpi import-kpi-amber"><i><AlertTriangle size={21} /></i><span>Needs review</span><strong>{reviewCounts['Needs Review']}</strong><small>Awaiting validation</small></div>
-        <div className="import-kpi import-kpi-red"><i><XCircle size={21} /></i><span>Errors</span><strong>{reviewCounts.Errors}</strong><small>{isJournal ? 'Correct before posting' : 'Invoices requiring correction'}</small></div>
+        <div className="import-kpi import-kpi-red"><i><XCircle size={21} /></i><span>Errors</span><strong>{reviewCounts.Errors}</strong><small>{isJournal ? 'Correct before posting' : isBill ? 'Bills requiring correction' : 'Invoices requiring correction'}</small></div>
       </section>
       <div className="import-review-workspace">
       <div className="import-review-toolbar">
         <div className="import-status-tabs" role="tablist" aria-label="Import status">
           {['All', 'Ready', 'Needs Review', 'Errors', ...(reviewCounts.Imported ? ['Imported'] : [])].map((status) => <button key={status} type="button" role="tab" aria-selected={reviewStatus === status} className={reviewStatus === status ? 'is-active' : ''} onClick={() => setReviewStatus(status)}>{status} <b>({reviewCounts[status]})</b></button>)}
         </div>
-        <label className="import-review-search"><Search size={15} /><input aria-label={`Search imported ${documentLabel}`} placeholder={isJournal ? 'Search journal no, date, narration…' : 'Search invoice no, customer, amount…'} value={query} onChange={(e) => setQuery(e.target.value)} /></label>
-        <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={!visibleRows.length} onClick={() => downloadCsv({ fileName: isJournal ? 'Journal import review' : 'Invoice import review', columns: isJournal ? [{ key: 'number', label: 'Journal No' }, { key: 'date', label: 'Date' }, { key: 'narration', label: 'Narration' }, { key: 'debit', label: 'Debit' }, { key: 'credit', label: 'Credit' }, { key: 'status', label: 'Status' }, { key: 'remarks', label: 'Remarks', value: (row) => row.remarks.join('; ') }] : [{ key: 'number', label: 'Invoice No' }, { key: 'date', label: 'Invoice Date' }, { key: 'customer', label: 'Customer' }, { key: 'amount', label: 'Amount' }, { key: 'status', label: 'Status' }, { key: 'remarks', label: 'Remarks', value: (row) => row.remarks.join('; ') }], rows: visibleRows })}><Download size={14} /> Export</button>
+        <label className="import-review-search"><Search size={15} /><input aria-label={`Search imported ${documentLabel}`} placeholder={isJournal ? 'Search journal no, date, narration…' : isBill ? 'Search bill no, vendor, amount…' : 'Search invoice no, customer, amount…'} value={query} onChange={(e) => setQuery(e.target.value)} /></label>
+        <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={!visibleRows.length} onClick={() => downloadCsv({ fileName: isJournal ? 'Journal import review' : isBill ? 'Purchase bill import review' : 'Invoice import review', columns: isJournal ? [{ key: 'number', label: 'Journal No' }, { key: 'date', label: 'Date' }, { key: 'narration', label: 'Narration' }, { key: 'debit', label: 'Debit' }, { key: 'credit', label: 'Credit' }, { key: 'status', label: 'Status' }, { key: 'remarks', label: 'Remarks', value: (row) => row.remarks.join('; ') }] : [{ key: 'number', label: numberLabel }, { key: 'date', label: documentDateLabel }, { key: 'customer', label: partyLabel }, { key: 'amount', label: 'Amount' }, { key: 'status', label: 'Status' }, { key: 'remarks', label: 'Remarks', value: (row) => row.remarks.join('; ') }], rows: visibleRows })}><Download size={14} /> Export</button>
       </div>
       <div className="import-review-scroll">
         <table className={`ui-table ui-table-sticky import-review-table${isJournal ? ' is-journal' : ''}`}>
-          <thead><tr><th scope="col">#</th><th scope="col">{isJournal ? 'Journal No.' : 'Invoice No (File)'}</th><th scope="col">{isJournal ? 'Date' : 'Invoice Date'}</th><th scope="col">{isJournal ? 'Narration' : 'Customer'}</th><th scope="col" className="ui-num">{isJournal ? 'Debit' : 'Amount'}</th><th scope="col" className="ui-num">{isJournal ? 'Credit' : 'GST Amount'}</th><th scope="col">Status</th><th scope="col">Remarks</th>{!isJournal ? <th scope="col">Actions</th> : null}</tr></thead>
+          <thead><tr><th scope="col">#</th><th scope="col">{isJournal ? 'Journal No.' : `${numberLabel} (File)`}</th><th scope="col">{isJournal ? 'Date' : documentDateLabel}</th><th scope="col">{isJournal ? 'Narration' : partyLabel}</th><th scope="col" className="ui-num">{isJournal ? 'Debit' : 'Amount'}</th><th scope="col" className="ui-num">{isJournal ? 'Credit' : 'GST Amount'}</th><th scope="col">Status</th><th scope="col">Remarks</th>{!isJournal ? <th scope="col">Actions</th> : null}</tr></thead>
           <tbody>
             {visibleRows.length ? visibleRows.map((row, index) => <tr key={row.number} className={isJournal ? 'import-journal-clickable' : ''} role={isJournal ? 'button' : undefined} tabIndex={isJournal ? 0 : undefined} aria-label={isJournal ? `${row.status === 'Imported' ? 'View' : 'Edit'} journal entry ${row.number}` : undefined} onClick={isJournal ? () => openJournalRow(row) : undefined} onKeyDown={isJournal ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openJournalRow(row); } } : undefined}>
               <td>{index + 1}</td><td><strong>{row.number}</strong><small className="import-row-file">{fileName || 'Pasted CSV'}</small></td><td>{row.date ? formatDateIn(row.date, currentCompany) : '—'}</td><td>{(isJournal ? row.narration : row.customer) || '—'}</td>
@@ -594,12 +601,12 @@ export default function ImportCenter({ onBack = null, initialDocType = '', curre
       </div>
       </div>
 
-      <Drawer open={false} onClose={() => {}} title="Import Invoices" widthClass="import-upload-drawer">
+      <Drawer open={false} onClose={() => {}} title={importLabel} widthClass="import-upload-drawer">
       <div className="ui-card import-upload-card p-4 space-y-3">
         <div className="import-section-heading">
           <div>
-            <h2>Upload invoices</h2>
-            <p>Upload a CSV file, review every row, and create sales invoices in bulk.</p>
+            <h2>{isBill ? 'Upload purchase bills' : 'Upload invoices'}</h2>
+            <p>Upload a CSV file, review every row, and create {isBill ? 'purchase bills' : 'sales invoices'} in bulk.</p>
           </div>
           <span className="import-file-badge">CSV import</span>
         </div>
@@ -683,7 +690,7 @@ export default function ImportCenter({ onBack = null, initialDocType = '', curre
       </div>
       </Drawer>
 
-      {!isJournal && <Drawer open={Boolean(viewingRow)} onClose={() => setViewingRow(null)} title={`Invoice ${viewingRow?.number || ''}`} widthClass="import-upload-drawer">
+      {!isJournal && <Drawer open={Boolean(viewingRow)} onClose={() => setViewingRow(null)} title={`${isBill ? 'Purchase bill' : 'Invoice'} ${viewingRow?.number || ''}`} widthClass="import-upload-drawer">
         {viewingRow ? <div className="space-y-4"><p className="text-sm ui-muted">{viewingRow.date} · {viewingRow.status}</p>{viewingRow.remarks.length ? <p className="text-sm text-[rgb(var(--neg))]">{viewingRow.remarks.join('; ')}</p> : null}{viewingRow.lines.map((line) => <section key={line.line}><h3 className="text-sm font-semibold mb-2">File line {line.line}</h3><dl className="import-line-details">{Object.entries(line.data).filter(([, value]) => value).map(([key, value]) => <React.Fragment key={key}><dt>{spec?.columns.find((column) => column.key === key)?.label || key}</dt><dd>{value}</dd></React.Fragment>)}</dl></section>)}</div> : null}
       </Drawer>}
 

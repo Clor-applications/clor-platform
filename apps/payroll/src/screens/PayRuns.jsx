@@ -1,4 +1,4 @@
-import { payRunStatusTone } from '../components/payRunStatus';
+import { payRunDateText, payRunStatusTone } from '../components/payRunStatus';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ExceptionTag } from '@ui/components/ui/ExceptionTag';
 import { AlertTriangle, ArrowLeft, CalendarClock, Check, Info, Play } from '@ui/components/ui/lineIcons';
@@ -77,6 +77,7 @@ import { moneyCell } from '@ui/utils/money';
  */
 
 const RUN_STEPS = ["DRAFT", "CALCULATED", "REVIEW", "APPROVED", "LOCKED"];
+const fitsSalaryRun = ({ frequency }) => !["WEEKLY", "FORTNIGHTLY"].includes(frequency);
 
 /** Where this payroll run stands, as steps across the top (owner's round 7 pick). */
 function RunSteps({ status }) {
@@ -182,7 +183,7 @@ export default function PayRuns({ params, updateParams } = {}) {
       .catch((e) => setError(errorWords(e, "load the pay runs")));
     listPayrollPeriods({ openOnly: true })
       .then((rows) => {
-        setPeriods(rows);
+        setPeriods(rows.filter(fitsSalaryRun));
         setPeriodsFailed(false);
       })
       .catch(() => {
@@ -191,7 +192,7 @@ export default function PayRuns({ params, updateParams } = {}) {
       });
     /* No pay groups is a run for everyone, so a refused list costs nothing but the choice. */
     listPayGroups({ activeOnly: true })
-      .then(setPayGroups)
+      .then((groups) => setPayGroups(groups.filter(fitsSalaryRun)))
       .catch(() => setPayGroups([]));
   }, []);
 
@@ -569,7 +570,7 @@ const RunWorkflow = ({ runId, onBack }) => {
       <PageHeader
         entity="payRun"
         title={`${run.number} · ${run.period?.name || "pay run"}`}
-        description={`${run.kind === "OFF_CYCLE" ? "Extra pay run: " : ""}${run.employeeCount} ${run.employeeCount === 1 ? "person" : "people"}, paid on ${dateWords(run.payrollDate)}.`}
+        description={`${run.kind === "OFF_CYCLE" ? "Extra pay run: " : ""}${run.employeeCount} ${run.employeeCount === 1 ? "person" : "people"} · ${payRunDateText(run)}`}
         actions={
           <>
             <button
@@ -584,6 +585,7 @@ const RunWorkflow = ({ runId, onBack }) => {
               run={run}
               busy={busy}
               step={step}
+              daysDirty={daysDirty}
               issues={issues}
               act={act}
               runId={runId}
@@ -633,6 +635,10 @@ const RunWorkflow = ({ runId, onBack }) => {
       <DeductionCapNotice run={run} />
       {/* Entered deductions past the limit: the payroll waits for them to be reduced or a reason. */}
       <OverLimitPanel run={run} onSaved={load} />
+      {editable && run.invalidDays ? (
+        <p role="alert" className="ui-caption ui-text-warn">Payable days cannot be more than working days. Correct the figures in Days and calculate again.</p>
+      ) : null}
+      {run.cycleError ? <p role="alert" className="ui-caption ui-text-warn">{run.cycleError}</p> : null}
       {run.stale && run.status === "CALCULATED" ? <p role="status" className="ui-caption ui-text-warn">{run.stale}</p> : null}
       <NextMonthNote run={run} onSaved={load} />
 
@@ -680,12 +686,7 @@ const RunWorkflow = ({ runId, onBack }) => {
       ) : stage === "inputs" ? (
         <DaysStage
           /* Rows are copied into the stage once; new figures (taken from Attendance, say) remount it. */
-          key={data.employees
-            .map(
-              (m) =>
-                `${m.employeeId}:${m.input?.payableDays ?? ""}:${m.input?.lwpDays ?? ""}:${m.input?.source ?? ""}`,
-            )
-            .join("|")}
+          key={JSON.stringify(daysOf(data))}
           data={data}
           editable={editable}
           runId={runId}
@@ -813,10 +814,12 @@ const posted = (out) => {
   if (out) notify.success(out.replayed ? "Already posted." : "Posted to accounts.");
 };
 
-export const RunPrimaryAction = ({ run, busy, step = "", act, runId, setIssues, onLopMismatch, onPostBlocked, onDone }) => {
+export const RunPrimaryAction = ({ run, busy, step = "", daysDirty = false, act, runId, setIssues, onLopMismatch, onPostBlocked, onDone }) => {
   /* The run screen shows a green note; anywhere else falls back to the toast. */
   const done = (title, next) => (onDone ? onDone({ title, next }) : notify.success(`${title} ${next}`.trim()));
   const working = Boolean(busy);
+  const unsavedDays = daysDirty ? "Save or discard the changes in Days first." : "";
+  const reviewBlock = run.cycleError || (run.invalidDays ? "Correct the payable days in Days and calculate again." : "");
   /* The button that started the work names the step; its siblings wait, disabled. */
   const label = (what, idle) => (busy === what ? step || "Working…" : idle);
   if (
@@ -827,7 +830,8 @@ export const RunPrimaryAction = ({ run, busy, step = "", act, runId, setIssues, 
       <Button
         variant="primary"
         loading={busy === "check this pay run"}
-        disabled={working && busy !== "check this pay run"}
+        disabled={(working && busy !== "check this pay run") || daysDirty}
+        title={unsavedDays || undefined}
         onClick={() => act("check this pay run", checkAndCalculate(run, runId, setIssues, false))}
       >
         {label("check this pay run", "Check and calculate")}
@@ -842,7 +846,8 @@ export const RunPrimaryAction = ({ run, busy, step = "", act, runId, setIssues, 
       <>
         <Button
           loading={busy === "calculate again"}
-          disabled={working && busy !== "calculate again"}
+          disabled={(working && busy !== "calculate again") || daysDirty}
+          title={unsavedDays || undefined}
           onClick={() => act("calculate again", checkAndCalculate(run, runId, setIssues, true))}
         >
           {label("calculate again", "Calculate again")}
@@ -850,8 +855,8 @@ export const RunPrimaryAction = ({ run, busy, step = "", act, runId, setIssues, 
         <Button
           variant="primary"
           loading={busy === "send for review"}
-          disabled={(working && busy !== "send for review") || waitsForReason || Boolean(stale)}
-          title={stale || (waitsForReason ? "Deductions pass the limit: reduce them or record why they stand" : undefined)}
+          disabled={(working && busy !== "send for review") || waitsForReason || Boolean(stale || reviewBlock || unsavedDays)}
+          title={reviewBlock || unsavedDays || stale || (waitsForReason ? "Deductions pass the limit: reduce them or record why they stand" : undefined)}
           onClick={() =>
             act(
               "send for review",
@@ -870,7 +875,8 @@ export const RunPrimaryAction = ({ run, busy, step = "", act, runId, setIssues, 
       <>
         <Button
           loading={busy === "lock"}
-          disabled={working && busy !== "lock"}
+          disabled={(working && busy !== "lock") || Boolean(reviewBlock)}
+          title={reviewBlock || undefined}
           onClick={async () => {
             if (working) return;
             /* Round 59 lockexplain A: what locking does, in plain words, before it happens. */
@@ -913,8 +919,8 @@ export const RunPrimaryAction = ({ run, busy, step = "", act, runId, setIssues, 
         <Button
           variant="primary"
           loading={busy === "approve"}
-          disabled={(working && busy !== "approve") || waitsForReason}
-          title={waitsForReason ? "Deductions pass the limit: reduce them or record why they stand" : undefined}
+          disabled={(working && busy !== "approve") || waitsForReason || Boolean(reviewBlock || unsavedDays)}
+          title={reviewBlock || unsavedDays || (waitsForReason ? "Deductions pass the limit: reduce them or record why they stand" : undefined)}
           onClick={async () => {
             if (working) return;
             const ok = await confirmDialog({
@@ -1050,29 +1056,60 @@ const PeopleStage = ({ data, editable, runId, onChanged }) => {
   );
 };
 
-const DAY_FIELDS = ["workingDays", "payableDays", "lwpDays", "overtimeHours", "variablePay"];
+const DAY_FIELD_LABELS = {
+  workingDays: "Working days",
+  payableDays: "Payable days",
+  lwpDays: "Unpaid days",
+  overtimeHours: "Overtime hours",
+  variablePay: "Variable pay",
+};
+const DAY_FIELDS = Object.keys(DAY_FIELD_LABELS);
+const DAY_FIELD_LIMITS = { workingDays: 366, payableDays: 366, lwpDays: 366, overtimeHours: 744 };
+
 const daysOf = (data) =>
   data.employees
     .filter((m) => m.inclusion === "INCLUDED")
     .map((m) => ({
       employeeId: m.employeeId,
       name: m.employee?.name || "Name missing",
-      workingDays: m.input?.workingDays ?? 30,
-      payableDays: m.input?.payableDays ?? 30,
+      workingDays: m.input?.workingDays ?? m.automaticDays?.workingDays ?? "",
+      payableDays: m.input?.payableDays ?? m.automaticDays?.payableDays ?? "",
       lwpDays: m.input?.lwpDays ?? 0,
       variablePay: m.input?.variablePay ?? 0,
       overtimeHours: m.input?.overtimeHours ?? 0,
+      overtimeAmount: m.input?.overtimeAmount ?? 0,
       source: m.input?.source || null,
       notes: m.input?.notes || "",
     }));
 
+function daysErrors(row) {
+  const errors = {};
+  for (const field of DAY_FIELDS) {
+    const value = Number(row[field]);
+    const max = DAY_FIELD_LIMITS[field];
+    if (!Number.isFinite(value) || value < 0 || (max !== undefined && value > max)) {
+      errors[field] = max === undefined ? "Enter zero or a positive amount." : `Enter a number from 0 to ${max}.`;
+    }
+  }
+  if (!errors.payableDays && !errors.workingDays && Number(row.payableDays) > Number(row.workingDays)) {
+    errors.payableDays = "Payable days cannot be more than working days.";
+  }
+  return errors;
+}
+
 const DaysStage = ({ data, editable, runId, onSaved, onDirty }) => {
   const [rows, setRows] = useState(() => daysOf(data));
-  const [initial] = useState(() => daysOf(data));
-  const dirty = useMemo(
-    () => rows.some((r, i) => DAY_FIELDS.some((f) => String(r[f]) !== String(initial[i]?.[f]))),
+  const [initial, setInitial] = useState(rows);
+  const changed = useMemo(
+    () => rows.flatMap((row, i) => {
+      const before = initial[i];
+      return DAY_FIELDS.some((field) => Number(row[field]) !== Number(before[field])) ? [{ row, before }] : [];
+    }),
     [rows, initial],
   );
+  const dirty = changed.length > 0;
+  const errors = rows.map(daysErrors);
+  const [serverError, setServerError] = useState(null);
   useEffect(() => {
     onDirty?.(dirty);
   }, [dirty, onDirty]);
@@ -1145,28 +1182,39 @@ const DaysStage = ({ data, editable, runId, onSaved, onDirty }) => {
       setTaking(false);
     }
   };
-  const patch = (idx, p) =>
+  const patch = (idx, p) => {
+    setServerError(null);
     setRows((list) => list.map((r, i) => (i === idx ? { ...r, ...p } : r)));
+  };
 
   const save = async () => {
-    if (saving) return;
+    if (saving || taking || errors.some((row) => Object.keys(row).length > 0)) return;
+    if (!dirty) {
+      notify.success("No changes to save.");
+      return;
+    }
     setSaving(true);
     try {
       await saveRunInputs(
         runId,
-        rows.map((r) => ({
-          employeeId: r.employeeId,
-          workingDays: Number(r.workingDays) || 0,
-          payableDays: Number(r.payableDays) || 0,
-          lwpDays: Number(r.lwpDays) || 0,
-          variablePay: Number(r.variablePay) || 0,
-          overtimeHours: Number(r.overtimeHours) || 0,
-        })),
+        changed.map(({ row, before }) => {
+          const overtimeHours = Number(row.overtimeHours);
+          return {
+            employeeId: row.employeeId,
+            workingDays: Number(row.workingDays),
+            payableDays: Number(row.payableDays),
+            lwpDays: Number(row.lwpDays),
+            variablePay: Number(row.variablePay),
+            overtimeAmount: row.overtimeAmount,
+            ...(overtimeHours !== Number(before.overtimeHours) ? { overtimeHours } : {}),
+          };
+        }),
       );
       notify.success("Days saved.");
-      onDirty?.(false);
-      onSaved();
+      await onSaved();
+      setInitial(rows);
     } catch (e) {
+      if (e?.data?.employeeId && DAY_FIELDS.includes(e.data.field)) setServerError(e.data);
       notify.error(errorWords(e, "save those days"));
     } finally {
       setSaving(false);
@@ -1190,7 +1238,7 @@ const DaysStage = ({ data, editable, runId, onSaved, onDirty }) => {
             type="button"
             className="ui-btn ui-btn-secondary"
             onClick={fromAttendance}
-            disabled={taking}
+            disabled={taking || saving}
           >
             {taking ? "Taking…" : "Take days from Attendance"}
           </button>
@@ -1200,7 +1248,7 @@ const DaysStage = ({ data, editable, runId, onSaved, onDirty }) => {
             type="button"
             className="ui-btn ui-btn-secondary"
             onClick={fromLeave}
-            disabled={taking}
+            disabled={taking || saving}
           >
             {taking ? "Taking…" : "Take unpaid leave from People"}
           </button>
@@ -1248,22 +1296,29 @@ const DaysStage = ({ data, editable, runId, onSaved, onDirty }) => {
                         <span className="ui-caption block">Typed</span>
                       ) : null}
                     </td>
-                    {DAY_FIELDS.map((field) => (
+                    {DAY_FIELDS.map((field) => {
+                      const error = errors[idx][field] || (serverError?.employeeId === r.employeeId && serverError.field === field ? serverError.error : "");
+                      const errorId = `payrun-days-${r.employeeId}-${field}-error`;
+                      return (
                       <td key={field} className="ui-col-amount">
                         {/* Text, not a number field: a mouse wheel over a number field changes the days or the pay. */}
                         <input
                           type="text"
                           inputMode="decimal"
-                          disabled={!editable}
+                          disabled={!editable || saving || taking}
                           className="ui-input ui-num w-full min-w-0 px-2 py-1"
-                          aria-label={`${field === "workingDays" ? "Working days" : field === "payableDays" ? "Payable days" : field === "lwpDays" ? "Unpaid days" : field === "overtimeHours" ? "Overtime hours" : "Variable pay"} for ${r.name}`}
+                          aria-label={`${DAY_FIELD_LABELS[field]} for ${r.name}`}
+                          aria-invalid={error ? true : undefined}
+                          aria-describedby={error ? errorId : undefined}
                           value={r[field]}
                           onChange={(e) =>
                             patch(idx, { [field]: e.target.value })
                           }
                         />
+                        {error ? <span id={errorId} className="ui-caption ui-text-warn block">{error}</span> : null}
                       </td>
-                    ))}
+                      );
+                    })}
                   </tr>
                 ))}
             </tbody>
@@ -1276,7 +1331,7 @@ const DaysStage = ({ data, editable, runId, onSaved, onDirty }) => {
             type="button"
             className="ui-btn ui-btn-secondary"
             onClick={save}
-            disabled={saving}
+            disabled={saving || taking}
           >
             {saving ? "Saving…" : "Save days"}
           </button>
@@ -1490,7 +1545,7 @@ const BooksStage = ({ runId, run }) => {
     try {
       const r = await sendPayrollToTally(runId, agentId);
       notify.success(
-        `Sent to ${r.agent}. It reaches Tally within a few minutes; check the result under Attendance → Integrations.`,
+        r.replayed ? `Already sent to ${r.agent}. Check the result under Attendance → Integrations.` : `Sent to ${r.agent}. Check the result under Attendance → Integrations.`,
       );
     } catch (e) {
       notify.error(errorWords(e, "send the entry to Tally"));
@@ -1543,6 +1598,7 @@ const BooksStage = ({ runId, run }) => {
   };
   const ready = preview.balanced && !preview.problems.length;
   const canPost = !preview.alreadyPosted && ready && ["APPROVED", "LOCKED"].includes(run.status);
+  const canExportTally = ["APPROVED", "LOCKED", "PAID", "POSTED"].includes(run.status);
 
   return (
     <div className="space-y-3">
@@ -1631,7 +1687,7 @@ const BooksStage = ({ runId, run }) => {
         ) : (
           <span className="ui-pill ui-pill-neg">Does not balance</span>
         )}
-        {ready ? (
+        {ready && canExportTally ? (
           <span className="flex flex-wrap items-center gap-2">
             <Button onClick={tally} loading={downloading} disabled={Boolean(sending)} title="Tally Prime / ERP 9 import file">
               {downloading ? "Making the file…" : "Download Tally XML"}

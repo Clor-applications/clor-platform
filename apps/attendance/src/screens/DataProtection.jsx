@@ -5,6 +5,8 @@ import { Plus, ShieldCheck, X } from '@ui/components/ui/lineIcons';
 import { PageHeader, SkeletonCard, Button } from '@ui/components/ui/Primitives';
 import { CountLine } from '@ui/components/ui/CountLine';
 import Drawer from '@ui/components/ui/Drawer';
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { getDataProtection, listBreaches, listEmployees, notifyBreach, recordBreach, saveDataProtection, updateBreach } from '../api/attendance';
 import LoadFailed from '@ui/components/ui/LoadFailed';
@@ -60,6 +62,7 @@ function Announcement() {
 }
 
 export default function DataProtection({ openScreen }) {
+  const mayEdit = can(usePermissions(), 'ATTENDANCE::Employee Portal::EDIT');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [breaches, setBreaches] = useState([]);
@@ -76,7 +79,7 @@ export default function DataProtection({ openScreen }) {
   useEffect(() => { load(); }, [load]);
 
   const save = async (body, done) => {
-    if (busy) return;
+    if (!mayEdit || busy) return;
     setBusy(Object.keys(body)[0]);
     try {
       const r = await saveDataProtection(body);
@@ -90,6 +93,7 @@ export default function DataProtection({ openScreen }) {
     }
   };
   const copyOff = async () => {
+    if (!mayEdit) return;
     const n = data.status.templatesStored;
     if (!(await confirmDialog({ title: 'Stop keeping fingerprint and face copies?', message: `CLOR deletes ${n ? `the ${n} cop${n === 1 ? 'y' : 'ies'} it holds` : 'any copies it holds'} now. The readers keep their own; someone enrolled at one reader will need enrolling at the others.`, confirmLabel: 'Stop and delete' }))) return;
     save({ biometricCopy: false }, (r) => `Copying off. ${r.templatesDeleted} cop${r.templatesDeleted === 1 ? 'y' : 'ies'} deleted.`);
@@ -125,12 +129,12 @@ export default function DataProtection({ openScreen }) {
         <div className="ui-form-part-body space-y-3">
         <p className="ui-caption">Who employees reach about their data and grievances. It is printed in their privacy notice (the DPDP Rules ask for a published contact).</p>
         <div className="grid gap-3 md:grid-cols-3">
-          <label className="block"><span className="ui-label">Name or role</span><input className="ui-input w-full" maxLength={120} value={form.privacyContactName} onChange={(e) => setForm({ ...form, privacyContactName: e.target.value })} placeholder="e.g. HR Manager" /></label>
-          <label className="block"><span className="ui-label">Email</span><input type="email" className="ui-input w-full" maxLength={200} value={form.privacyContactEmail} onChange={(e) => setForm({ ...form, privacyContactEmail: e.target.value })} placeholder="privacy@yourcompany.in" /></label>
-          <label className="block"><span className="ui-label">Phone</span><input className="ui-input w-full" maxLength={40} value={form.privacyContactPhone} onChange={(e) => setForm({ ...form, privacyContactPhone: e.target.value })} /></label>
+          <label className="block"><span className="ui-label">Name or role</span><input className="ui-input w-full" maxLength={120} readOnly={!mayEdit} value={form.privacyContactName} onChange={(e) => setForm({ ...form, privacyContactName: e.target.value })} placeholder="e.g. HR Manager" /></label>
+          <label className="block"><span className="ui-label">Email</span><input type="email" className="ui-input w-full" maxLength={200} readOnly={!mayEdit} value={form.privacyContactEmail} onChange={(e) => setForm({ ...form, privacyContactEmail: e.target.value })} placeholder="privacy@yourcompany.in" /></label>
+          <label className="block"><span className="ui-label">Phone</span><input className="ui-input w-full" maxLength={40} readOnly={!mayEdit} value={form.privacyContactPhone} onChange={(e) => setForm({ ...form, privacyContactPhone: e.target.value })} /></label>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="primary" size="sm" loading={busy === 'privacyContactName'} disabled={Boolean(busy)} onClick={() => save({ ...form, publishNotice: true }, () => 'Saved. Employees will be asked to read the updated notice.')}>Save and publish the notice</Button>
+          <Button variant="primary" size="sm" loading={busy === 'privacyContactName'} disabled={!mayEdit || Boolean(busy)} onClick={() => save({ ...form, publishNotice: true }, () => 'Saved. Employees will be asked to read the updated notice.')}>Save and publish the notice</Button>
           {data.settings.privacyNoticeAt ? <span className="ui-caption self-center">Last published {fmt(data.settings.privacyNoticeAt)}</span> : <span className="ui-caption self-center">Not published yet</span>}
         </div>
         </div>
@@ -148,13 +152,13 @@ export default function DataProtection({ openScreen }) {
         {data.settings.biometricCopy ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="ui-caption">On since {fmt(data.settings.biometricCopyAt)} · {s.templatesStored} cop{s.templatesStored === 1 ? 'y' : 'ies'} held · {s.optedOut} withdrew</span>
-            <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={Boolean(busy)} onClick={copyOff}>Stop and delete copies</button>
+            <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={!mayEdit || Boolean(busy)} onClick={copyOff}>Stop and delete copies</button>
           </div>
         ) : (
           <div className="space-y-2">
-            {data.status.biometricGraceUntil ? <p className="text-sm" role="status">{s.templatesStored} cop{s.templatesStored === 1 ? 'y' : 'ies'} kept before this rule {s.templatesStored === 1 ? 'is' : 'are'} not used, and will be deleted on {dateWords(data.status.biometricGraceUntil)} unless you switch copying on. <button type="button" className="ui-link" onClick={copyOff}>Delete now</button></p> : null}
-            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="ui-checkbox mt-0.5" checked={attest} onChange={(e) => setAttest(e.target.checked)} /> <span>Employees were told that CLOR keeps an encrypted copy of their fingerprints and face to put them on all our readers, and they agreed. Each of them can withdraw in the portal.</span></label>
-            <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={!attest || Boolean(busy)} onClick={() => save({ biometricCopy: true, attest: true }, () => 'Copying on. Your confirmation is recorded in the audit log.')}>Switch copying on</button>
+            {data.status.biometricGraceUntil ? <p className="text-sm" role="status">{s.templatesStored} cop{s.templatesStored === 1 ? 'y' : 'ies'} kept before this rule {s.templatesStored === 1 ? 'is' : 'are'} not used, and will be deleted on {dateWords(data.status.biometricGraceUntil)} unless you switch copying on. <button type="button" className="ui-link" disabled={!mayEdit} onClick={copyOff}>Delete now</button></p> : null}
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="ui-checkbox mt-0.5" checked={attest} disabled={!mayEdit} onChange={(e) => setAttest(e.target.checked)} /> <span>Employees were told that CLOR keeps an encrypted copy of their fingerprints and face to put them on all our readers, and they agreed. Each of them can withdraw in the portal.</span></label>
+            <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={!mayEdit || !attest || Boolean(busy)} onClick={() => save({ biometricCopy: true, attest: true }, () => 'Copying on. Your confirmation is recorded in the audit log.')}>Switch copying on</button>
           </div>
         )}
         </div>
@@ -174,14 +178,14 @@ export default function DataProtection({ openScreen }) {
         <div className="ui-form-part-head">
         <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
           <h2 id="breach-h" className="ui-t-sec">Breach register</h2>
-          <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setRecording(true)}><Plus size={14} aria-hidden="true" /> Record a breach</button>
+          <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={!mayEdit} onClick={() => setRecording(true)}><Plus size={14} aria-hidden="true" /> Record a breach</button>
         </div>
         </div>
         <div className="ui-form-part-body space-y-3">
         <p className="ui-caption">If personal data is lost, stolen, or seen by someone who should not: record it here at once. Tell the Data Protection Board without delay and send it the full report within 72 hours of becoming aware, and tell each affected person.</p>
         {breaches.length ? (
           <ul className="divide-y">
-            {breaches.map((b) => <BreachRow key={b.id} b={b} onChanged={load} />)}
+            {breaches.map((b) => <BreachRow key={b.id} b={b} onChanged={load} mayEdit={mayEdit} />)}
           </ul>
         ) : <p className="ui-caption">Nothing recorded.</p>}
         </div>
@@ -236,13 +240,13 @@ export default function DataProtection({ openScreen }) {
         </div>
       </section>
 
-      {recording ? <BreachForm onClose={() => setRecording(false)} onSaved={() => { setRecording(false); load(); }} /> : null}
+      {mayEdit && recording ? <BreachForm onClose={() => setRecording(false)} onSaved={() => { setRecording(false); load(); }} /> : null}
       </div>
     </div>
   );
 }
 
-function BreachRow({ b, onChanged }) {
+function BreachRow({ b, onChanged, mayEdit }) {
   const [busy, setBusy] = useState(false);
   const run = async (fn, ok) => {
     setBusy(true);
@@ -272,7 +276,7 @@ function BreachRow({ b, onChanged }) {
       <p className="ui-caption">
         Board: {b.boardIntimatedAt ? `told ${fmt(b.boardIntimatedAt)}` : 'not told yet'} · report {b.boardReportAt ? `sent ${fmt(b.boardReportAt)}` : `due by ${fmt(b.boardReportDue)}`}{b.boardReference ? ` · ref ${b.boardReference}` : ''} · People: {b.peopleNotifiedAt ? `${b.notifiedCount} emailed ${fmt(b.peopleNotifiedAt)}` : 'not told yet'}
       </p>
-      {b.status === 'OPEN' ? (
+      {mayEdit && b.status === 'OPEN' ? (
         <div className="flex flex-wrap gap-2">
           <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={busy || !b.affected} onClick={tell}>Tell affected people</button>
           {!b.boardIntimatedAt ? <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" disabled={busy} onClick={() => run(() => updateBreach(b.id, { boardIntimatedAt: now() }), () => 'Board intimation noted.')}>Board told now</button> : null}

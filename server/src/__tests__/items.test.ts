@@ -63,6 +63,33 @@ describe('items', () => {
     expect(search.body.items).toHaveLength(1);
   });
 
+  it('round-trips item category and opening stock when an unrelated edit is saved', async () => {
+    const items = `/api/orgs/${owner.orgId}/items`;
+    const { body: { warehouses } } = await request(app)
+      .get(`/api/orgs/${owner.orgId}/warehouses`).set(auth(owner)).expect(200);
+    const opening = {
+      openingQty: 10,
+      openingWarehouseId: warehouses.find((warehouse: any) => warehouse.branchId === owner.branchId).id,
+      openingBranchId: owner.branchId,
+      openingRate: 12.5,
+      openingDate: '2026-12-04',
+    };
+    const { body: { item } } = await request(app).post(items).set(auth(owner))
+      .send({ name: 'Packaging item', category: 'Packaging', ...opening }).expect(201);
+    expect(item).toMatchObject({ category: 'Packaging', ...opening });
+
+    await request(app).patch(`${items}/${item.id}`).set(auth(owner))
+      .send({ reorderLevel: 4, category: 'Retail packaging' }).expect(200);
+    const { body: { items: reloaded } } = await request(app).get(items).set(auth(owner)).expect(200);
+    expect(reloaded.filter((row: any) => row.category === 'Retail packaging')).toEqual([
+      expect.objectContaining({ id: item.id, reorderLevel: 4, ...opening }),
+    ]);
+
+    await request(app).patch(`${items}/${item.id}`).set(auth(owner)).send({ category: '' }).expect(200);
+    const { body: { items: cleared } } = await request(app).get(items).set(auth(owner)).expect(200);
+    expect(cleared.find((row: any) => row.id === item.id)).toMatchObject({ category: '', ...opening });
+  });
+
   it('refuses batch tracking on a service item', async () => {
     const res = await request(app)
       .post(`/api/orgs/${owner.orgId}/items`)
@@ -95,6 +122,22 @@ describe('items', () => {
 });
 
 describe('number series', () => {
+  it('persists a custom voucher format for the selected company and document type', async () => {
+    const path = `/api/orgs/${owner.orgId}/voucher-formats`;
+    const other = await makeOwner();
+    const format = { id: 'secondary-invoice', name: 'QA Invoice Series', prefix: 'QA-S2-', nextNumber: 70, digits: 4,
+      dateFormat: 'none', separator: '-', resetFrequency: 'never', isActive: true };
+    await request(app).put(`${path}/invoice`).set(auth(owner)).send(format).expect(200);
+    expect((await request(app).get(path).set(auth(owner)).expect(200)).body.formats).toEqual([
+      expect.objectContaining({ voucherKey: 'invoice', series: format }),
+    ]);
+    expect((await request(app).get(`/api/orgs/${other.orgId}/voucher-formats`).set(auth(other)).expect(200)).body.formats).toEqual([]);
+    await request(app).put(`${path}/invoice`).set(auth(owner)).send({ ...format, isActive: false }).expect(200);
+    expect((await request(app).get(path).set(auth(owner)).expect(200)).body.formats).toEqual([
+      expect.objectContaining({ voucherKey: 'invoice', series: { ...format, isActive: false } }),
+    ]);
+  });
+
   it('previews the next number without consuming it', async () => {
     const org = await makeOwner();
     const a = await request(app).get(`/api/orgs/${org.orgId}/number-series/next/INVOICE`).set(auth(org)).expect(200);

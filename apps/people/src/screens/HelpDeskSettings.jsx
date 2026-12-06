@@ -78,10 +78,13 @@ function CategoryDrawer({ value, users, queues, onClose, onDone }) {
   const [error, setError] = useState(null);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+  const hours = Number(form.replyHours);
+  const days = Number(form.resolveDays);
+  const hoursError = /^\d+$/.test(form.replyHours) && hours >= 1 && hours <= 720 ? '' : 'Enter a whole number from 1 to 720 hours.';
+  const daysError = /^\d+$/.test(form.resolveDays) && days >= 1 && days <= 90 ? '' : 'Enter a whole number from 1 to 90 working days.';
   const save = async () => {
-    const hours = Number(form.replyHours);
-    const days = Number(form.resolveDays);
-    const problem = !form.label.trim() ? 'Give it a name.' : !form.queue.trim() ? 'Name the queue.' : !(hours >= 1 && hours <= 720) ? 'Reply within 1 to 720 hours.' : !(days >= 1 && days <= 90) ? 'Resolve within 1 to 90 working days.' : null;
+    if (busy || hoursError || daysError) return;
+    const problem = !form.label.trim() ? 'Give it a name.' : !form.queue.trim() ? 'Name the queue.' : null;
     if (problem) { setError({ message: problem }); return; }
     setBusy(true);
     setError(null);
@@ -93,7 +96,7 @@ function CategoryDrawer({ value, users, queues, onClose, onDone }) {
   };
   return (
     <Drawer open onClose={onClose} widthClass="w-[min(36rem,96vw)] ui-drawer-sheet" title={`Edit ${value.label}`} dirty={dirty}
-      footer={<><button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button><Button variant="primary" loading={busy} disabled={!dirty} onClick={save}>Save</Button></>}>
+      footer={<><button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button><Button variant="primary" loading={busy} disabled={!dirty || Boolean(hoursError || daysError)} onClick={save}>Save</Button></>}>
       <form className="ui-form-grid" onSubmit={(e) => { e.preventDefault(); save(); }}>
         {error ? <div className="sm:col-span-2"><ErrorState error={error?.status ? error : null} compact title={error?.status ? undefined : error.message} body={error?.status && error.status < 500 ? error.message : undefined} /></div> : null}
         <label className="block"><span className="ui-label">Name *</span><input className="ui-input w-full" maxLength={80} value={form.label} onChange={(e) => set('label', e.target.value)} autoFocus /></label>
@@ -103,8 +106,8 @@ function CategoryDrawer({ value, users, queues, onClose, onDone }) {
             ? <PopupSelect showValueSubtext={false} label="Queue lead" value={form.leadUserId} placeholder="Nobody" alwaysSearch={users.length > 8} onChange={(v) => set('leadUserId', v || '')} options={[{ value: '', label: 'Nobody' }, ...users.map((u) => ({ value: u.id, label: u.fullName || u.name || u.email }))]} />
             : <p className="text-sm ui-muted">Only someone who can see the user list can choose a lead. Ask an admin.</p>}
         </div>
-        <label className="block"><span className="ui-label">Reply within (hours) *</span><input className="ui-input w-full tabular-nums" inputMode="numeric" value={form.replyHours} onChange={(e) => set('replyHours', e.target.value.replace(/\D/g, ''))} /></label>
-        <label className="block"><span className="ui-label">Resolve within (working days) *</span><input className="ui-input w-full tabular-nums" inputMode="numeric" value={form.resolveDays} onChange={(e) => set('resolveDays', e.target.value.replace(/\D/g, ''))} /></label>
+        <label className="block"><span className="ui-label">Reply within (hours) *</span><input className="ui-input w-full tabular-nums" inputMode="decimal" value={form.replyHours} aria-invalid={Boolean(hoursError)} aria-describedby={hoursError ? 'reply-hours-error' : undefined} onChange={(e) => set('replyHours', e.target.value)} />{hoursError ? <span className="ui-text-neg text-sm" id="reply-hours-error">{hoursError}</span> : null}</label>
+        <label className="block"><span className="ui-label">Resolve within (working days) *</span><input className="ui-input w-full tabular-nums" inputMode="decimal" value={form.resolveDays} aria-invalid={Boolean(daysError)} aria-describedby={daysError ? 'resolve-days-error' : undefined} onChange={(e) => set('resolveDays', e.target.value)} />{daysError ? <span className="ui-text-neg text-sm" id="resolve-days-error">{daysError}</span> : null}</label>
         <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" className="ui-checkbox" checked={form.isActive} onChange={(e) => set('isActive', e.target.checked)} />In use</label>
       </form>
     </Drawer>

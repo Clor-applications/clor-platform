@@ -15,6 +15,7 @@ import { formatPhone } from '@ui/utils/phone';
 import { phoneLinks } from '@ui/components/ui/CallButtons';
 import { leaveToday, monthLine, neighbours, readRecordList } from '@ui/picks/round62';
 import { listAssignments } from '../../../payroll/src/api/payrollPeople';
+import { salaryTimeline } from '../../../payroll/src/components/salaryTimeline';
 
 /*
  * Round 62 picks, an employee's record (owner's picker, chosen 18 Nov 2026). Each part below names its pick.
@@ -147,28 +148,35 @@ export function TimeTab({ person, canLeave, canRecords, openScreen }) {
 
 /* salaryonrecord A: the salary kept hidden until Show, so nobody reads it over a shoulder. */
 export function PayTab({ person, canChange }) {
-  const req = useRequest(() => listAssignments({ employeeId: person.id, status: 'ACTIVE' }), [person.id]);
+  const req = useRequest(() => listAssignments({ employeeId: person.id, currentOrUpcoming: true }), [person.id]);
   /* The record keys this tab by person, so moving to someone else starts hidden again. */
   const [shown, setShown] = useState(false);
-  const a = (req.data || []).sort((x, y) => String(y.effectiveFrom).localeCompare(String(x.effectiveFrom)))[0];
+  const { current, upcoming } = salaryTimeline(req.data || [], todayIst());
   return (
     <div className="space-y-6">
       <section className="ui-record-section" aria-label="Salary">
         <h2 className="pc-section-title">Salary</h2>
-        {req.loading ? <span className="ui-skel ui-skel-text" /> : req.error ? <ErrorState error={req.error} onRetry={req.reload} compact /> : !a ? (
-          <p className="ui-muted">No salary recorded yet.{canChange ? <> <a className="ui-link" href={payrollScreenHref('assignments', { 's.new': person.id })}>Record a salary</a></> : null}</p>
+        {req.loading ? <span className="ui-skel ui-skel-text" /> : req.error ? <ErrorState error={req.error} onRetry={req.reload} compact /> : current ? (
+          <SalaryFacts assignment={current} shown={shown} dateLabel="Since" />
         ) : (
-          <dl className="ui-field-grid">
-            <div className="ui-field"><dt>Yearly CTC</dt><dd className="r62-money tabular-nums">{shown ? rupees(a.annualCtc) : '₹ ••••••'}</dd></div>
-            <div className="ui-field"><dt>Monthly CTC</dt><dd className="r62-money tabular-nums">{shown ? rupees(a.monthlyCtc) : '₹ ••••'}</dd></div>
-            <div className="ui-field"><dt>Since</dt><dd className="tabular-nums">{day(a.effectiveFrom)}</dd></div>
-            {a.structure?.name ? <div className="ui-field"><dt>Structure</dt><dd>{a.structure.name}</dd></div> : null}
-          </dl>
+          <p className="ui-muted">{upcoming ? 'No current salary.' : 'No salary recorded yet.'}{canChange && !upcoming ? <> <a className="ui-link" href={payrollScreenHref('assignments', { 's.employeeId': person.id })}>Record a salary</a></> : null}</p>
         )}
-        {a ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm mt-3" aria-pressed={shown} onClick={() => setShown((s) => !s)}>{shown ? 'Hide' : 'Show'}</button> : null}
+        {upcoming ? <div className="mt-4"><h3 className="pc-section-title">Scheduled salary</h3><SalaryFacts assignment={upcoming} shown={shown} dateLabel="Starts" /></div> : null}
+        {current || upcoming ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm mt-3" aria-pressed={shown} onClick={() => setShown((s) => !s)}>{shown ? 'Hide' : 'Show'}</button> : null}
       </section>
       <p className="ui-caption">Payslips, revisions and tax are in Payroll. <a className="ui-link" href={payrollScreenHref('slips')}>Payslips</a> · <a className="ui-link" href={payrollScreenHref('revisions')}>Salary revisions</a></p>
     </div>
+  );
+}
+
+function SalaryFacts({ assignment, shown, dateLabel }) {
+  return (
+    <dl className="ui-field-grid">
+      <div className="ui-field"><dt>Yearly CTC</dt><dd className="r62-money tabular-nums">{shown ? rupees(assignment.annualCtc) : '₹ ••••••'}</dd></div>
+      <div className="ui-field"><dt>Monthly CTC</dt><dd className="r62-money tabular-nums">{shown ? rupees(assignment.monthlyCtc) : '₹ ••••'}</dd></div>
+      <div className="ui-field"><dt>{dateLabel}</dt><dd className="tabular-nums">{day(assignment.effectiveFrom)}</dd></div>
+      {assignment.structure?.name ? <div className="ui-field"><dt>Structure</dt><dd>{assignment.structure.name}</dd></div> : null}
+    </dl>
   );
 }
 
@@ -188,8 +196,8 @@ export function PrintProfile({ person, salaryAllowed, onClose, onPrint }) {
 
 /* The printed salary line, drawn only while printing with salary ticked. */
 export function PrintSalaryLine({ person }) {
-  const req = useRequest(() => listAssignments({ employeeId: person.id, status: 'ACTIVE' }), [person.id]);
-  const a = (req.data || [])[0];
+  const req = useRequest(() => listAssignments({ employeeId: person.id, currentOrUpcoming: true }), [person.id]);
+  const { current: a } = salaryTimeline(req.data || [], todayIst());
   if (!a) return null;
   return <p className="r62-print-salary tabular-nums">Yearly CTC {rupees(a.annualCtc)} · monthly {rupees(a.monthlyCtc)}</p>;
 }

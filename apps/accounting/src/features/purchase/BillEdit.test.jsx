@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({
   session: false,
   createDocApi: vi.fn(async () => ({ id: 'srv-new', number: 'SRV-NEW' })),
-  updateDocApi: vi.fn(async (_kind, id) => ({ id, number: 'PB-0007' })),
+  updateDocApi: vi.fn(async (_kind, id, payload) => ({ id, number: 'PB-0007', status: payload.status })),
 }));
 
 vi.mock('@ui/permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: () => false }) }));
@@ -15,6 +15,7 @@ vi.mock('@ui/api/purchaseDocs', () => ({
   updateDocApi: api.updateDocApi,
   deleteDocApi: vi.fn(),
   saveSettlementApi: vi.fn(),
+  listDocNumbersApi: vi.fn(async () => []),
   hasApiSession: () => api.session,
 }));
 
@@ -53,7 +54,7 @@ const dbWith = (bill) => ({
   companies: [COMPANY],
   vendors: [{ id: 9, companyId: 1, name: 'Steel Supply Co', displayName: 'Steel Supply Co' }],
   items: [{ id: 11, companyId: 1, name: 'MS Angle 50mm', gstRate: 18, unit: 'Nos', purchasePrice: 100 }],
-  bills: [{ id: 1, companyId: 1, number: 'PB-0001', date: '2026-05-01', items: [] }, bill],
+  bills: [{ id: 1, companyId: 1, number: 'PB-0001', date: '2026-05-01', items: [] }, ...(bill.id ? [bill] : [])],
   purchaseOrders: [],
   batches: [],
   uoms: [],
@@ -85,6 +86,49 @@ describe('editing a bill', () => {
     api.session = false;
     api.createDocApi.mockClear();
     api.updateDocApi.mockClear();
+  });
+
+  it.each(['click', 'Enter'])('persists a fresh draft when activated with %s', async (activation) => {
+    api.session = true;
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    render(<Host bill={existing({ id: undefined, backendDocId: null })} onSaved={onSaved} />);
+    const draft = screen.getByRole('button', { name: 'Save Draft' });
+    if (activation === 'Enter') {
+      draft.focus();
+      await user.keyboard('{Enter}');
+    } else {
+      await user.click(draft);
+    }
+
+    expect(api.createDocApi).toHaveBeenCalledWith('bill', expect.objectContaining({ status: 'Draft' }));
+    expect(onSaved.mock.lastCall[0].bills.at(-1)).toMatchObject({ status: 'Draft', backendDocId: 'srv-new' });
+  });
+
+  it('saves a reopened draft without issuing it', async () => {
+    api.session = true;
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    render(<Host bill={existing({ status: 'Draft' })} onSaved={onSaved} />);
+    await user.click(screen.getByRole('button', { name: 'Save Draft' }));
+
+    expect(api.updateDocApi).toHaveBeenCalledWith('bill', 'srv-3', expect.objectContaining({ status: 'Draft' }));
+    expect(onSaved.mock.lastCall[0].bills.at(-1)).toMatchObject({ status: 'Draft' });
+  });
+
+  it('issues a saved draft through its existing record', async () => {
+    api.session = true;
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    render(<Host bill={existing({ status: 'Draft' })} onSaved={onSaved} />);
+    await user.click(screen.getByRole('button', { name: 'Finalize Bill' }));
+
+    expect(api.updateDocApi).toHaveBeenCalledTimes(1);
+    expect(api.updateDocApi).toHaveBeenCalledWith('bill', 'srv-3', expect.objectContaining({
+      status: 'Unpaid', issueDraft: true,
+    }));
+    expect(api.createDocApi).not.toHaveBeenCalled();
+    expect(onSaved.mock.lastCall[0].bills.at(-1)).toMatchObject({ status: 'Unpaid', backendDocId: 'srv-3' });
   });
 
   it('keeps its number, date and id, and replaces it rather than adding a second bill', async () => {

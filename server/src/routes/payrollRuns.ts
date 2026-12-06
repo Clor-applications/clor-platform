@@ -9,7 +9,7 @@ import { PermissionAction } from '../constants/enums.js';
 import { payrollPrisma } from '../utils/payrollPrisma.js';
 import { peoplePrisma } from '../utils/peoplePrisma.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE, payrollRouteOk } from '../services/payroll/guards.js';
-import { calculateRun, daysBetween, eligibleEmployees, extraItemPrefix, noPanPeopleOnRun, ptAlreadyTakenElsewhere, ptTakenElsewhereGone, validateRun } from '../services/payroll/run.js';
+import { automaticRunDays, calculateRun, daysBetween, eligibleEmployees, extraItemPrefix, noPanPeopleOnRun, ptAlreadyTakenElsewhere, ptTakenElsewhereGone, runScheduleIssue, validateRun } from '../services/payroll/run.js';
 import { randomUUID } from 'node:crypto';
 import { checksSentence, uncheckedRulesOnRun } from '../services/payroll/statutory/resolve.js';
 import { isFeatureEnabled } from '../services/features.js';
@@ -25,7 +25,7 @@ import { Prisma } from '../generated/payroll/index.js';
 import { requirePayrollStepUp, stepUpIfEnrolledRefusal } from '../services/stepUp.js';
 import { emit as emitWebhook } from '../services/attendance/webhooks.js';
 import { eachDay } from '../utils/istDate.js';
-import { LIVE_LINE, paymentLockKey } from '../services/payroll/payment.js';
+import { LIVE_LINE, PAYABLE_RUN, paymentLockKey, runPaymentSummary } from '../services/payroll/payment.js';
 import { gapsAdvice, gapsSentence, statutoryGapsOnRun, unwaived, waiverOf } from '../services/payroll/statutoryGaps.js';
 import { missingRegistrations } from '../services/payroll/statutoryRegistrations.js';
 import { statusWords } from '../utils/statusWords.js';
@@ -53,6 +53,10 @@ const RESOURCE = PAYROLL_RESOURCE.runs;
 
 /** Past this, a run's figures are somebody's decision and stop moving. */
 const EDITABLE = ['DRAFT', 'CALCULATED', 'REVIEW'];
+const PAYABLE_DAYS_ERROR = 'Payable days cannot be more than working days.';
+
+const paysSalary = (kind: string, member: { inclusion: string; pays: string }) =>
+  member.inclusion === 'INCLUDED' && (kind !== 'OFF_CYCLE' || member.pays !== 'EXTRA');
 
 const shape = (row: any, extra: Record<string, unknown> = {}) => ({
   id: row.id,
@@ -174,24 +178,46 @@ payrollRunsRouter.get(
     const run = await runOr404(req, res);
     if (!run) return;
 
-    const [period, members, slips] = await Promise.all([
+    const [period, members, slips, payments] = await Promise.all([
       payrollPrisma.payrollPeriod.findFirst({ where: { orgId, id: run.periodId } }),
       payrollPrisma.payrollRunEmployee.findMany({ where: { orgId, runId: run.id } }),
       payrollPrisma.salarySlip.findMany({ where: { orgId, runId: run.id }, orderBy: { number: 'asc' } }),
+      runPaymentSummary(orgId, [run.id]),
     ]);
 
     const employees = await peoplePrisma.employee.findMany({
       where: { orgId, id: { in: members.map((m) => m.employeeId) } },
-      select: { id: true, name: true, code: true, designation: true, department: true },
+      select: { id: true, name: true, code: true, designation: true, department: true, dateOfJoining: true, dateOfLeaving: true },
     });
     const byEmployee = new Map(employees.map((e) => [e.id, e]));
     const inputs = await payrollPrisma.payrollInput.findMany({ where: { orgId, runId: run.id } });
     const inputByEmployee = new Map(inputs.map((i) => [i.employeeId, i]));
+    const invalidDays = members.some((m) => {
+      const input = inputByEmployee.get(m.employeeId);
+      return paysSalary(run.kind, m) && input?.payableDays.gt(input.workingDays);
+    });
     /* An extra pay run: what was entered to pay each person (extra-pay below). */
     const extras = run.kind === 'OFF_CYCLE' ? await extraItemsOf(orgId, run.id) : new Map<string, any[]>();
+    const withoutComparison = slips.filter((slip) => slip.previousNetPay == null).map((slip) => slip.employeeId);
+    const priorSlips = withoutComparison.length ? await payrollPrisma.salarySlip.findMany({
+      where: {
+        orgId, runId: { not: run.id }, employeeId: { in: withoutComparison }, run: { status: { in: PAYABLE_RUN } },
+        OR: [{ periodId: run.periodId }, { payrollDate: { lte: run.payrollDate } }],
+      },
+      distinct: ['employeeId'],
+      select: { employeeId: true },
+    }) : [];
+    const withPriorSlip = new Set(priorSlips.map((slip) => slip.employeeId));
 
     res.json({
-      run: { ...shape(run, { period }), stale: await runStale(orgId, run), earlierNote: await earlierNoteFor(orgId, run, period) },
+      run: {
+        ...shape(run, { period }),
+        invalidDays,
+        cycleError: period ? (await runScheduleIssue(orgId, period, run.payGroupId))?.message || null : null,
+        payment: payments.get(run.id) || null,
+        stale: await runStale(orgId, run),
+        earlierNote: await earlierNoteFor(orgId, run, period),
+      },
       /* State rules on these payslips nobody has confirmed: the run cannot be approved until they are. */
       statutoryChecks: slips.length ? await uncheckedRulesOnRun(orgId, run.id) : [],
       /* Statutory lines nothing worked out (a scheme off, or no rate): the run cannot be approved until they are, or the owner records they do not apply. */
@@ -208,6 +234,7 @@ payrollRunsRouter.get(
         ...(run.kind === 'OFF_CYCLE' ? { extraPay: extras.get(m.employeeId) || [] } : {}),
         issues: JSON.parse(m.issuesJson || '[]'),
         employee: byEmployee.get(m.employeeId) || null,
+        automaticDays: period ? automaticRunDays(period, byEmployee.get(m.employeeId)) : null,
         input: inputByEmployee.get(m.employeeId)
           ? {
               workingDays: Number(inputByEmployee.get(m.employeeId)!.workingDays),
@@ -234,6 +261,7 @@ payrollRunsRouter.get(
         netPay: Number(s.netPay),
         employerCost: Number(s.employerCost),
         previousNetPay: s.previousNetPay == null ? null : Number(s.previousNetPay),
+        hasPriorPayslip: s.previousNetPay != null || withPriorSlip.has(s.employeeId),
         variancePercent: s.variancePercent == null ? null : Number(s.variancePercent),
         status: s.status,
         paymentStatus: s.paymentStatus,
@@ -319,6 +347,9 @@ payrollRunsRouter.post(
     if (period.isLocked) {
       return res.status(409).json({ error: `${period.name} is closed, so no payroll can be run for it.`, code: 'PERIOD_LOCKED' });
     }
+
+    const scheduleIssue = await runScheduleIssue(orgId, period, body.payGroupId);
+    if (scheduleIssue) return res.status(400).json({ error: scheduleIssue.message, code: scheduleIssue.code });
 
     if (body.kind === 'OFF_CYCLE') return createExtraRun(req, res, body, period);
 
@@ -617,42 +648,49 @@ payrollRunsRouter.put(
         .min(1),
     });
     const parsed = schema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid payroll inputs.' });
-
-    for (const row of parsed.data.inputs) {
-      await payrollPrisma.payrollInput.upsert({
-        where: { runId_employeeId: { runId: run.id, employeeId: row.employeeId } },
-        create: {
-          accountId,
-          orgId,
-          runId: run.id,
-          employeeId: row.employeeId,
-          workingDays: row.workingDays,
-          payableDays: row.payableDays,
-          lwpDays: row.lwpDays,
-          variablePay: row.variablePay,
-          overtimeAmount: row.overtimeAmount,
-          ...(row.overtimeHours !== undefined ? { overtimeHours: row.overtimeHours } : {}),
-          notes: row.notes || null,
-          source: 'MANUAL',
-          createdByUserId: req.auth!.userId,
-        },
-        update: {
-          workingDays: row.workingDays,
-          payableDays: row.payableDays,
-          lwpDays: row.lwpDays,
-          variablePay: row.variablePay,
-          overtimeAmount: row.overtimeAmount,
-          /* Hours typed by hand carry no day rates: the rated figure from Attendance no longer describes them. */
-          ...(row.overtimeHours !== undefined ? { overtimeHours: row.overtimeHours, overtimeHoursAtRate: null } : {}),
-          notes: row.notes || null,
-          source: 'MANUAL',
-          /* Typed days are a decision, not an assumption: nothing for next month to correct. */
-          provisionalDays: 0,
-          provisionalDates: Prisma.DbNull,
-        },
-      });
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const [, index, field] = issue?.path ?? [];
+      const employeeId = typeof index === 'number' ? req.body?.inputs?.[index]?.employeeId : undefined;
+      return res.status(400).json({ error: issue?.message || 'Invalid payroll inputs.', employeeId, field });
     }
+    const invalid = parsed.data.inputs.find(({ payableDays, workingDays }) => payableDays > workingDays);
+    if (invalid) {
+      return res.status(400).json({ error: PAYABLE_DAYS_ERROR, code: 'PAYABLE_EXCEEDS_WORKING', employeeId: invalid.employeeId, field: 'payableDays' });
+    }
+
+    const saved = await payrollPrisma.$transaction(async (tx) => {
+      /* Serialize the write with calculation and approval, which also update the run row. */
+      const ready = await tx.payrollRun.updateMany({
+        where: { orgId, id: run.id, status: run.status, ...leaseFree() },
+        data: { calcLeaseToken: null, calcLeaseUntil: null },
+      });
+      if (!ready.count) return false;
+      for (const row of parsed.data.inputs) {
+        const values = {
+          workingDays: row.workingDays,
+          payableDays: row.payableDays,
+          lwpDays: row.lwpDays,
+          variablePay: row.variablePay,
+          overtimeAmount: row.overtimeAmount,
+          notes: row.notes || null,
+          source: 'MANUAL',
+        };
+        await tx.payrollInput.upsert({
+          where: { runId_employeeId: { runId: run.id, employeeId: row.employeeId } },
+          create: { accountId, orgId, runId: run.id, employeeId: row.employeeId, ...values, overtimeHours: row.overtimeHours, createdByUserId: req.auth!.userId },
+          update: {
+            ...values,
+            /* Changed hours no longer use the rates from Attendance. */
+            ...(row.overtimeHours !== undefined ? { overtimeHours: row.overtimeHours, overtimeHoursAtRate: null } : {}),
+            provisionalDays: 0,
+            provisionalDates: Prisma.DbNull,
+          },
+        });
+      }
+      return true;
+    });
+    if (!saved) return res.status(409).json({ error: 'This payroll is changing. Reload it before saving days.', code: 'RUN_CHANGED' });
     res.json({ ok: true, saved: parsed.data.inputs.length });
   }
 );
@@ -1095,11 +1133,31 @@ const transition = (
           code: 'RUN_WRONG_STATUS',
         });
       }
-      if (run.errorCount > 0) {
+      if (path !== 'reject' && run.errorCount > 0) {
         return res.status(409).json({
           error: `This payroll still has ${run.errorCount} problem${run.errorCount === 1 ? '' : 's'} to resolve.`,
           code: 'RUN_HAS_ERRORS',
         });
+      }
+
+      const advances = to === 'REVIEW' || to === 'APPROVED' || to === 'LOCKED';
+      if (advances) {
+        const period = await payrollPrisma.payrollPeriod.findFirst({ where: { orgId: run.orgId, id: run.periodId }, select: { frequency: true } });
+        if (!period) return res.status(409).json({ error: 'This run has no payroll period.', code: 'RUN_PERIOD_NOT_FOUND' });
+        const scheduleIssue = await runScheduleIssue(run.orgId, period, run.payGroupId);
+        if (scheduleIssue) return res.status(409).json({ error: scheduleIssue.message, code: scheduleIssue.code });
+        const invalid = await payrollPrisma.payrollInput.findMany({
+          where: { orgId: run.orgId, runId: run.id, payableDays: { gt: payrollPrisma.payrollInput.fields.workingDays } },
+          select: { employeeId: true },
+        });
+        if (invalid.length) {
+          const members = await payrollPrisma.payrollRunEmployee.findMany({
+            where: { orgId: run.orgId, runId: run.id, employeeId: { in: invalid.map((r) => r.employeeId) } },
+          });
+          if (members.some((m) => paysSalary(run.kind, m))) {
+            return res.status(409).json({ error: `${PAYABLE_DAYS_ERROR} Correct the figures in Days and calculate again.`, code: 'PAYABLE_EXCEEDS_WORKING' });
+          }
+        }
       }
 
       /* Entered deductions past the share of wages: not sent on or approved until reduced, or until somebody records why they stand. */
@@ -1254,7 +1312,7 @@ const transition = (
        * over-limit reason, so it is checked again.
        */
       const moved = await payrollPrisma.payrollRun.updateMany({
-        where: { id: run.id, status: { in: from }, ...(to === 'REVIEW' || to === 'APPROVED' ? { calculatedAt: run.calculatedAt } : {}) },
+        where: { id: run.id, status: { in: from }, ...(advances ? { updatedAt: run.updatedAt, ...leaseFree() } : {}) },
         data: { status: to, ...stamp(req.auth!.userId, req.body || {}) },
       });
       if (moved.count !== 1) return res.status(409).json({ error: 'Somebody else has just changed this payroll. Reload it.', code: 'RUN_WRONG_STATUS' });

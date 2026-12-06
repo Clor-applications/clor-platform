@@ -1482,7 +1482,7 @@ export const normalizeDB = (db) => {
          *
          * These four are looked up by exact name when a document is posted —
          * `findAccountIdByName('sales revenue')`, `'purchase accounts'`,
-         * `'operating expenses'`, `'cash'`. A signed-up company had none of
+         * `'indirect expenses'`, `'cash'`. A signed-up company had none of
          * them: only the GST accounts, the two control accounts and Suspense
          * were ever created, and the Income and Expense sides of its chart
          * were empty. So every posting to them resolved to an empty id, was
@@ -1518,7 +1518,7 @@ export const normalizeDB = (db) => {
 
         ensureControlAccount(companyId, {
           code: '5100',
-          name: 'Operating Expenses',
+          name: 'Indirect Expenses',
           type: 'Expense',
           subType: 'Expenses',
           main: 'P&L',
@@ -1704,7 +1704,10 @@ export const normalizeDB = (db) => {
       openingStockValue = r2(openingStockValue);
       closingStockValue = r2(closingStockValue);
       const operatingExpensesId =
-        findAccountIdByName('operating expenses') || String(accounts.find((a) => lower(a.type) === 'expense')?.id || '');
+        String(accounts.find((a) => !a.branchId && a.controlKind === 'EXPENSES')?.id || '')
+        || findAccountIdByName('indirect expenses')
+        || findAccountIdByName('operating expenses')
+        || String(accounts.find((a) => lower(a.type) === 'expense')?.id || '');
       const suspenseAccountId =
         findAccountIdByCode('9999') ||
         findAccountIdByName('suspense / uncategorised') ||
@@ -1887,8 +1890,10 @@ export const normalizeDB = (db) => {
 
       // Payments / Receipts (settlement)
       const resolveCashBankAccountId = (p) => {
-        const explicit = p?.cashBankAccountId !== undefined && p?.cashBankAccountId !== null ? String(p.cashBankAccountId) : '';
-        if (explicit && accountById.has(explicit)) return explicit;
+        const keys = [p?.ledgerAccountId, p?.cashBankAccountId].filter(Boolean).map(String);
+        const ledger = accounts.find((row) => [row.id, row.serverLedgerAccountId, row.backendLedgerId]
+          .some((id) => keys.includes(String(id || ''))));
+        if (ledger) return String(ledger.id);
         const mode = lower(p?.mode);
         if (mode === 'cash') return cashAccountId;
         return defaultBankAccountId || cashAccountId;
@@ -1911,7 +1916,7 @@ export const normalizeDB = (db) => {
       );
 
       for (const p of allPayments) {
-        if (Number(p?.companyId) !== companyId) continue;
+        if (Number(p?.companyId) !== companyId || lower(p?.status) === 'reversed') continue;
 
         const dir = lower(p?.direction);
         const amount = Number(p?.amount ?? 0);
@@ -2314,13 +2319,16 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
   };
 
   const cid = Number(companyId);
-  const targetId = String(accountId || '').trim();
-  if (!cid || !targetId) return { account: null, rows: [] };
+  const requestedId = String(accountId || '').trim();
+  if (!cid || !requestedId) return { account: null, rows: [] };
 
   const accounts = safeArray(db?.chartOfAccounts).filter((a) => Number(a?.companyId) === cid);
   const accountById = new Map(accounts.map((a) => [String(a.id), a]));
-  const target = accountById.get(targetId) || null;
+  const target = accountById.get(requestedId) || accounts.find((account) =>
+    [account.serverLedgerAccountId, account.backendLedgerId].some((id) => String(id || '') === requestedId)
+  );
   if (!target) return { account: null, rows: [] };
+  const targetId = String(target.id);
 
   const findAccountIdByName = (nameLower) => {
     const hit = accounts.find((a) => lower(a?.name) === lower(nameLower));
@@ -2334,7 +2342,7 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
   const suspenseId = findAccountIdByCode('9999') || findAccountIdByName('suspense / uncategorised') || findAccountIdByName('suspense');
   const arId = findAccountIdByCode('1100') || findAccountIdByName('accounts receivable') || findAccountIdByName('sundry debtors');
   const apId = findAccountIdByCode('2000') || findAccountIdByName('accounts payable') || findAccountIdByName('sundry creditors');
-  const outstandingExpensesId = findAccountIdByCode('2050') || findAccountIdByName('outstanding expenses') || suspenseId;
+  const outstandingExpensesId = findAccountIdByName('outstanding expenses') || suspenseId;
 
   const customers = safeArray(db?.customers).filter((c) => Number(c?.companyId) === cid);
   const customerById = new Map(customers.map((c) => [String(c.id), c]));
@@ -2416,18 +2424,23 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
   };
 
   const resolveCashBankAccountId = (p) => {
-    const explicit = p?.cashBankAccountId !== undefined && p?.cashBankAccountId !== null ? String(p.cashBankAccountId) : '';
-    if (explicit && accountById.has(explicit)) return explicit;
+    const keys = [p?.ledgerAccountId, p?.cashBankAccountId].filter(Boolean).map(String);
+    const ledger = accounts.find((row) => [row.id, row.serverLedgerAccountId, row.backendLedgerId]
+      .some((id) => keys.includes(String(id || ''))));
+    if (ledger) return String(ledger.id);
     const mode = lower(p?.mode);
     if (mode === 'cash') return findAccountIdByName('cash');
     return findAccountIdByName('hdfc bank') || String(accounts.find((a) => lower(a?.name).includes('bank'))?.id || '') || findAccountIdByName('cash');
   };
 
   // Journal Entries
-  for (const j of safeArray(db?.journalEntries)) {
+  for (const j of [...safeArray(db?.journalEntries), ...safeArray(db?.payrollJournalEntries)]) {
     if (Number(j?.companyId) !== cid) continue;
     const st = lower(j?.status);
-    if (['cancelled', 'rejected', 'pending', 'pending approval', 'reversed'].includes(st)) continue;
+    const payroll = j.sourceDocType === 'PAYROLL_RUN';
+    const durable = Boolean(j.backendEntryId);
+    if (payroll ? !['posted', 'reversed'].includes(st) : ['draft', 'cancelled', 'rejected', 'pending', 'pending approval'].includes(st)) continue;
+    if (st === 'reversed' && !payroll && (!durable || !j.reversedById)) continue;
     const date = j?.date || j?.createdAt || '';
     const voucherNo = j?.number || j?.voucherNo || String(j?.id || '');
     const narration = j?.narration || j?.notes || '';
@@ -2435,19 +2448,20 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
 
     for (const l of lines) {
       const rawId = String(l?.accountId || '').trim();
-      const id = rawId && accountById.has(rawId) ? rawId : suspenseId;
+      const id = rawId && accountById.has(rawId) ? rawId : durable ? '' : suspenseId;
       if (String(id) !== targetId) continue;
       pushRow({
         date,
-        particulars: 'Journal',
-        voucherType: 'Journal',
+        particulars: payroll ? 'Payroll' : 'Journal',
+        voucherType: payroll ? 'Payroll Journal' : 'Journal',
         voucherNo,
-        narration,
+        narration: l.description || narration,
         debit: Number(l?.debit ?? 0),
         credit: Number(l?.credit ?? 0),
         meta: {
-          voucherKey: 'journalEntry',
-          voucherId: j?.id ?? null,
+          voucherKey: payroll ? 'payrollJournal' : 'journalEntry',
+          voucherId: payroll ? j.backendEntryId : j?.id ?? null,
+          branchId: j.branchId || null,
           reference: safeText(j?.refNo || ''),
         },
       });
@@ -2718,7 +2732,10 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
     const vendorAccountId = vendorAccountIdRaw && accountById.has(vendorAccountIdRaw) ? vendorAccountIdRaw : '';
     const creditId = vendorAccountId || outstandingExpensesId || suspenseId;
 
-    const operatingExpensesId = findAccountIdByName('operating expenses') || String(accounts.find((a) => lower(a?.type) === 'expense')?.id || '');
+    const operatingExpensesId = String(accounts.find((a) => !a.branchId && a.controlKind === 'EXPENSES')?.id || '')
+        || findAccountIdByName('indirect expenses')
+        || findAccountIdByName('operating expenses')
+        || String(accounts.find((a) => lower(a?.type) === 'expense')?.id || '');
     const gstInCgstId = findAccountIdByCode('gst-in-cgst') || findAccountIdByName('input cgst');
     const gstInSgstId = findAccountIdByCode('gst-in-sgst') || findAccountIdByName('input sgst');
     const gstInIgstId = findAccountIdByCode('gst-in-igst') || findAccountIdByName('input igst');
@@ -2755,7 +2772,7 @@ export const buildLedgerStatement = (db, companyId, accountId) => {
 
   // Payments / Receipts
   for (const p of safeArray(db?.payments)) {
-    if (Number(p?.companyId) !== cid) continue;
+    if (Number(p?.companyId) !== cid || lower(p?.status) === 'reversed') continue;
     const amount = Number(p?.amount ?? 0);
     if (!Number.isFinite(amount) || amount <= 0) continue;
     const dir = lower(p?.direction);

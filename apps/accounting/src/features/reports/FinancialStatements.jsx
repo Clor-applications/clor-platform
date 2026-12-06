@@ -10,6 +10,7 @@ import { buildLedgerStatement } from '../../data/db';
 import { exportLedgerToExcel, exportLedgerToPdf, printLedger } from '@ui/utils/ledgerExport';
 import { Download } from 'lucide-react';
 import { getBalanceSheet, getProfitLoss } from '@ui/api/ledger';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import { hasApiSession } from '@ui/api/purchaseDocs';
 
 // warehouses/activeWarehouseId are needed by the invoice, bill and note editors
@@ -30,6 +31,7 @@ export const LedgerView = ({
   branches = [],
   activeWarehouseId = '',
 }) => {
+  const { can } = usePermissions();
   const LEDGER_COLUMN_DEFS = [
     { key: 'date', label: 'Date', align: 'left' },
     { key: 'particulars', label: 'Particulars', align: 'left' },
@@ -262,6 +264,10 @@ export const LedgerView = ({
       return;
     }
     if (key === 'journalEntry') {
+      if (!can('ACCOUNTING::Journal Entries::CREATE') || !can('ACCOUNTING::Journal Entries::EDIT')) {
+        handleView(row);
+        return;
+      }
       const je = (Array.isArray(db.journalEntries) ? db.journalEntries : []).find((x) => String(x?.id) === String(id));
       openModal(<JournalEntryForm db={db} setDb={setDb} currentCompany={currentCompany} branches={branches} initialData={je} onClose={() => openModal(null)} />);
       return;
