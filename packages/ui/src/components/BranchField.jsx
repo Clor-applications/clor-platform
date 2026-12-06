@@ -3,7 +3,7 @@ import { Building2, Lock } from '@ui/components/ui/lineIcons';
 
 import PopupSelect from './pickers/PopupSelect';
 import { useFeatures } from '../permissions/useFeatures';
-import { branchLabel as formatBranchLabel } from '../utils/branchLabel';
+import { branchLabelWithCode as formatBranchLabel } from '../utils/branchLabel';
 
 /**
  * Operational branch selector used by transaction forms.

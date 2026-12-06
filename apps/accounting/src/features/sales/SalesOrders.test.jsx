@@ -153,6 +153,18 @@ describe('printing a sales order', () => {
     expect(within(paper).getByText(/not a tax invoice/i)).toBeInTheDocument();
   });
 
+  it('offers to reopen a converted draft while the sales order remains Open', async () => {
+    const order = { ...ORDER, backendDocId: 'sales-order-saved' };
+    const draft = { id: 20, companyId: 1, sourceSalesOrderBackendId: order.backendDocId, status: 'Draft', items: order.items };
+    const db = dbWith({ salesOrders: [order], invoices: [draft] });
+    render(<SalesOrders db={db} setDb={() => {}} currentCompany={COMPANY} onConvertToInvoice={() => {}} />);
+    const actions = screen.getByRole('button', { name: 'Actions for sales order SO-7' });
+    expect(within(actions.closest('tr')).getByText('Open')).toBeInTheDocument();
+    fireEvent.click(actions);
+    expect(await screen.findByRole('menuitem', { name: 'Open Draft Invoice' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Convert to Invoice' })).not.toBeInTheDocument();
+  });
+
   it('keeps row actions inside the three-dot menu', async () => {
     render(<SalesOrders db={dbWith({ salesOrders: [ORDER] })} setDb={() => {}} currentCompany={COMPANY} onConvertToInvoice={() => {}} />);
     expect(screen.queryByRole('menuitem', { name: 'Edit' })).toBeNull();

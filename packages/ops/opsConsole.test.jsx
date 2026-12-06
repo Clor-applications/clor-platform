@@ -78,6 +78,21 @@ describe('the operator console', () => {
     expect(screen.getByText('Sign in form')).toBeInTheDocument();
   });
 
+  it.each(['/ops', '/ops/forgot-password'])('opens and reloads a policy document from %s', (path) => {
+    session.value = { user: null, restoring: false };
+    window.history.replaceState(null, '', path);
+    const view = render(<OpsConsole />);
+    window.history.replaceState(null, '', path + '#/legal/accessibility');
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(screen.getByRole('heading', { name: 'Accessibility' })).toBeInTheDocument();
+    view.unmount();
+    render(<OpsConsole />);
+    expect(screen.getByRole('heading', { name: 'Accessibility' })).toBeInTheDocument();
+    window.history.replaceState(null, '', path);
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(path.endsWith('/forgot-password') ? screen.getByRole('heading', { name: 'Reset your password' }) : screen.getByText('Sign in form')).toBeInTheDocument();
+  });
+
   it('opens staff recovery even when the current session belongs to a customer', async () => {
     api.opsMe.mockRejectedValue(Object.assign(new Error('This is for CLOR staff only.'), { code: 'OPERATOR_ONLY' }));
     render(<OpsConsole />);

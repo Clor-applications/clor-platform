@@ -23,7 +23,7 @@ import { permKey } from '../constants/permissionCatalog.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE } from '../services/payroll/guards.js';
 import { PermissionAction } from '../constants/enums.js';
 import { isDevOrTest } from '../utils/devMode.js';
-import { announcementReaches, departmentNames } from '../services/people/workspace.js';
+import { EVENT_RESPONSES, EVENT_RESPONSE_KIND, announcementReaches, departmentNames } from '../services/people/workspace.js';
 import { isFeatureEnabled } from '../services/features.js';
 import { portalLimiter } from '../middleware/rateLimit.js';
 import { isOvernight, isWeeklyOff, istDate, istTime, nightShiftLabel } from '../services/attendance/compute.js';
@@ -41,7 +41,7 @@ import { REASON_CODES } from '../services/attendance/corrections.js';
 import { KINDS, KIND_WORDS, askRequest, cancelRequest, chainOf, decideRequest, editRequest, rulesFor, shiftChoices, usage as requestUsage } from '../services/attendance/requests.js';
 import { managerStepBy, teamDecidedBy } from '../services/attendance/standIns.js';
 import { daysOfMonth, instants, sendError, today, withNames } from '../services/attendance/days.js';
-import { actorNames, answerLeaveQuestion, cancelOwnLeave, createLeave, decideLeaveCancellation, openQuestionOf, reminderState, remindLeave, dayWords, decideRuleLeave, eligibleFor, decideLeave, editLeave, leaveAudit, leaveChainFor, managerStep, masked, pickRestrictedHoliday, previewOut, restrictedHolidaysFor, shortenLeave, withTypes } from './leave.js';
+import { actorNames, answerLeaveQuestion, cancelOwnLeave, createLeave, decideLeaveCancellation, openQuestionOf, reminderState, remindLeave, dayWords, decideRuleLeave, eligibleFor, decideLeave, editLeave, leaveAudit, leaveChainFor, leaveNoticeBody, managerStep, masked, pickRestrictedHoliday, previewOut, restrictedHolidaysFor, shortenLeave, withTypes } from './leave.js';
 import { balancesFor, leavePeriodOf, leaveYearOf } from '../services/attendance/leaveBalances.js';
 import { periodEnd, periodStart } from '../services/attendance/leaveAccrual.js';
 import { compOffExpiringFor, lapseFor } from '../services/attendance/leaveJobs.js';
@@ -494,10 +494,37 @@ portalRouter.get('/company-updates', async (req, res) => {
   const t = today();
   /* Only what is addressed to me: everyone, or my department, branch, location, or me by name (time depth, gap 20). */
   const names = await departmentNames(e.orgId);
+  const events = records.filter((r) => r.kind === 'events' && announcementReaches(r.details, e, names) && String((r.details as any).endDate || (r.details as any).startDate) >= t);
+  const responses = events.length ? await peoplePrisma.peopleRecord.findMany({ where: { accountId: e.accountId, orgId: e.orgId, kind: EVENT_RESPONSE_KIND, employeeId: e.id, title: { in: events.map((event) => event.id) } }, select: { title: true, status: true } }) : [];
+  const responseOf = new Map(responses.map((response) => [response.title, response.status]));
   res.json({
     announcements: records.filter((r) => r.kind === 'announcements' && announcementReaches(r.details, e, names)).slice(0, 20).map((r) => ({ id: r.id, title: r.title, body: (r.details as any).body, publishedAt: r.updatedAt })),
-    events: records.filter((r) => r.kind === 'events' && String((r.details as any).endDate || (r.details as any).startDate) >= t).map((r) => ({ id: r.id, title: r.title, startDate: (r.details as any).startDate, endDate: (r.details as any).endDate, location: (r.details as any).location, description: (r.details as any).description })),
+    events: events.map((r) => {
+      const d = r.details as { startDate: string; endDate: string; location: string; description: string; rsvp?: boolean };
+      return { id: r.id, title: r.title, startDate: d.startDate, endDate: d.endDate, location: d.location, description: d.description, rsvp: Boolean(d.rsvp), response: responseOf.get(r.id) ?? null };
+    }),
   });
+});
+
+portalRouter.put('/company-updates/events/:id/response', check({ params: idParams, body: z.object({ response: z.enum(EVENT_RESPONSES) }) }), async (req, res) => {
+  const e = req.portal!.employee;
+  const { orgId, accountId } = e;
+  const response: (typeof EVENT_RESPONSES)[number] = req.body.response;
+  if (!(await isFeatureEnabled(accountId, orgId, 'peopleEngage'))) return res.status(404).json({ error: 'This event is unavailable.' });
+  const id = String(req.params.id);
+  const saved = await peopleWrite(orgId, async () => {
+    const event = await peoplePrisma.peopleRecord.findFirst({ where: { id, accountId, orgId, kind: 'events', status: 'SCHEDULED' } });
+    const d = event?.details as { startDate?: string; endDate?: string; rsvp?: boolean } | undefined;
+    if (!d?.rsvp || String(d.endDate || d.startDate || '') < today() || !announcementReaches(d, e, await departmentNames(orgId))) return false;
+    const actor = e.userId || e.id;
+    await peoplePrisma.peopleRecord.upsert({ where: { id: `event-response:${id}:${e.id}` },
+      create: { id: `event-response:${id}:${e.id}`, accountId, orgId, employeeId: e.id, kind: EVENT_RESPONSE_KIND, title: id, status: response, details: {}, createdBy: actor, updatedBy: actor },
+      update: { status: response, updatedBy: actor },
+    });
+    return true;
+  });
+  if (!saved) return res.status(404).json({ error: 'This event is unavailable or its RSVP has closed.' });
+  res.json({ response });
 });
 
 /**
@@ -518,7 +545,7 @@ portalRouter.get('/updates', async (req, res) => {
   const self = new Set([`portal:${e.id}`, ...(e.userId ? [e.userId] : [])]);
   const team = (await peoplePrisma.employee.findMany({ where: { orgId: e.orgId, reportingManagerId: e.id, status: { not: 'LEFT' } }, select: { id: true } })).map((x) => x.id);
   const [leave, corrections, punches, waitLeave, waitCorr, waitPunch, myAsks, lapse] = await Promise.all([
-    peoplePrisma.leaveRequest.findMany({ where: { orgId: e.orgId, employeeId: e.id, status: { in: ['APPROVED', 'REJECTED', 'CANCELLED'] }, updatedAt: { gte: since } }, select: { id: true, status: true, fromDate: true, toDate: true, leaveTypeId: true, reviewNote: true, managerNote: true, history: true, updatedAt: true } }),
+    peoplePrisma.leaveRequest.findMany({ where: { orgId: e.orgId, employeeId: e.id, status: { in: ['APPROVED', 'REJECTED', 'CANCELLED'] }, updatedAt: { gte: since } }, select: { id: true, status: true, fromDate: true, toDate: true, days: true, halfDay: true, leaveTypeId: true, reviewNote: true, managerNote: true, history: true, updatedAt: true } }),
     peoplePrisma.attendanceRequest.findMany({ where: { orgId: e.orgId, employeeId: e.id, status: { in: ['APPROVED', 'REJECTED'] }, updatedAt: { gte: since } }, select: { id: true, status: true, date: true, kind: true, reviewNote: true, managerNote: true, updatedAt: true } }),
     peoplePrisma.devicePunch.findMany({ where: { orgId: e.orgId, employeeId: e.id, outsideSite: true, reviewStatus: { in: ['APPROVED', 'REJECTED'] }, at: { gte: since } }, select: { id: true, reviewStatus: true, localTime: true, at: true } }),
     team.length ? peoplePrisma.leaveRequest.count({ where: { orgId: e.orgId, employeeId: { in: team }, status: 'PENDING', managerApprovedAt: null } }) : 0,
@@ -537,11 +564,15 @@ portalRouter.get('/updates', async (req, res) => {
     return [];
   });
   const types = new Map((await peoplePrisma.leaveType.findMany({ where: { orgId: e.orgId, id: { in: [...new Set(leave.map((l) => l.leaveTypeId))] } }, select: { id: true, name: true } })).map((t) => [t.id, t.name]));
-  const ASK_WORDS: Record<string, string> = { PROFILE_CHANGE: 'Your change to your details', LEAVING: 'Your resignation' };
-  const ASK_DONE: Record<string, string> = { APPROVED: 'was approved.', REJECTED: 'was not approved. See My details.', MORE_INFO: 'needs more information from you. Answer it under My details.' };
+  const ASK_WORDS: Record<string, string> = { PROFILE_CHANGE: 'Your change to your details', LEAVING: 'Your resignation', LETTER_REQUEST: 'Your letter request', DOCUMENT_REQUEST: 'Your document copy request' };
+  const ASK_DONE: Record<string, string> = { APPROVED: 'was approved.', REJECTED: 'was not approved.', MORE_INFO: 'needs more information from you.' };
   const span = (from: string, to: string) => (to && to !== from ? `${dayWords(from)} to ${dayWords(to)}` : dayWords(from));
   const items: Update[] = [];
-  for (const a of myAsks) items.push({ key: `people:${a.id}:${a.status}:${a.updatedAt.getTime()}`, kind: 'people', status: a.status, text: `${ASK_WORDS[a.requestType] || 'Your request'} ${ASK_DONE[a.status]}`, note: null, at: a.updatedAt.toISOString() });
+  for (const a of myAsks) {
+    const where = ['LETTER_REQUEST', 'DOCUMENT_REQUEST'].includes(a.requestType) ? 'Letters' : 'My details';
+    const next = a.status === 'MORE_INFO' ? ` Answer it under ${where}.` : a.status === 'REJECTED' ? ` See ${where}.` : '';
+    items.push({ key: `people:${a.id}:${a.status}:${a.updatedAt.getTime()}`, kind: 'people', status: a.status, text: `${ASK_WORDS[a.requestType] || 'Your request'} ${ASK_DONE[a.status]}${next}`, note: null, at: a.updatedAt.toISOString() });
+  }
   for (const l of leave) {
     const name = types.get(l.leaveTypeId) || 'Leave';
     const history = (Array.isArray(l.history) ? l.history : []) as Array<{ at?: string; by?: string; what?: string; note?: string | null; from?: string; to?: string }>;
@@ -551,7 +582,7 @@ portalRouter.get('/updates', async (req, res) => {
     }
     if (l.status === 'CANCELLED') {
       const last = [...history].reverse().find((h) => h.what === 'CANCELLED' || h.what === 'WITHDRAWN');
-      if (last && !self.has(String(last.by || ''))) items.push({ key: `leave:${l.id}:CANCELLED`, kind: 'leave', status: 'CANCELLED', text: `${name} ${span(l.fromDate, l.toDate)} was cancelled for you.${quoted(last.note)}`, note: last.note || null, at: last.at || l.updatedAt.toISOString() });
+      if (last && !self.has(String(last.by || ''))) items.push({ key: `leave:${l.id}:CANCELLED`, kind: 'leave', status: 'CANCELLED', text: `${name} ${span(l.fromDate, l.toDate)} (${leaveNoticeBody(l, l.days).toLowerCase()}) was cancelled for you.${quoted(last.note)}`, note: last.note || null, at: last.at || l.updatedAt.toISOString() });
     }
     for (const h of history) {
       if (h.what !== 'SHORTENED' || self.has(String(h.by || '')) || !h.at || new Date(h.at) < since) continue;
@@ -856,12 +887,23 @@ portalRouter.get('/leave', check({ query: YEAR_QUERY }), async (req, res) => {
     where: { accountId, orgId, employeeId, fromDate: year === thisYear ? { gte: periodStart(period, year) } : { gte: periodStart(period, year), lte: periodEnd(period, year) } },
     orderBy: [{ fromDate: 'desc' }, { createdAt: 'desc' }],
   });
+  const groups = [...new Set(requests.flatMap((r) => r.groupId ? [r.groupId] : []))];
+  const segments = groups.length ? await peoplePrisma.leaveRequest.findMany({
+    where: { accountId, orgId, employeeId, groupId: { in: groups } },
+    orderBy: { fromDate: 'asc' }, select: { id: true, groupId: true, fromDate: true, toDate: true, status: true },
+  }) : [];
+  const partsByGroup = new Map<string, Array<Omit<(typeof segments)[number], 'groupId'>>>();
+  for (const { groupId, ...segment } of segments) {
+    if (!groupId) continue;
+    if (!partsByGroup.has(groupId)) partsByGroup.set(groupId, []);
+    partsByGroup.get(groupId)!.push(segment);
+  }
   res.json({
     year,
     today: today(),
     types: types.filter((t) => t.isActive && (eligibleFor(t as any, req.portal!.employee as any) || requests.some((r) => r.leaveTypeId === t.id))).map((t) => ({ id: t.id, name: t.name, code: t.code, isPaid: t.isPaid, allowHalfDay: t.allowHalfDay, unit: t.unit, hoursPerDay: t.hoursPerDay ?? null, ...mine.get(t.id), expiring: expiringOf(grants?.get(t.id), mine.get(t.id)?.available, today()) })),
     /* Waiting on the approval engine: who it is with now, "With Ravi (your manager)" (SPEC 5.7). */
-    requests: await Promise.all((await withTypes(orgId, requests)).map(async (r: any) => ({ id: r.id, leaveTypeName: r.leaveTypeName, fromDate: r.fromDate, toDate: r.toDate, days: r.days, halfDay: r.halfDay ?? null, fromTime: r.fromTime ?? null, toTime: r.toTime ?? null, overflowOfId: r.overflowOfId ?? null, reason: r.reason, status: r.status, note: r.reviewNote ?? null, groupId: r.groupId ?? null, withWhom: r.status === 'PENDING' ? await withWhom(orgId, r) : null, ...(r.status === 'APPROVED' && r.cancelAskedAt ? { cancelAsked: true, cancelAskedAt: r.cancelAskedAt, cancelReason: r.cancelReason ?? null } : {}), ...questionAndReminder(r) }))),
+    requests: await Promise.all((await withTypes(orgId, requests)).map(async (r: any) => ({ id: r.id, leaveTypeName: r.leaveTypeName, fromDate: r.fromDate, toDate: r.toDate, days: r.days, halfDay: r.halfDay ?? null, fromTime: r.fromTime ?? null, toTime: r.toTime ?? null, overflowOfId: r.overflowOfId ?? null, reason: r.reason, status: r.status, note: r.reviewNote ?? null, groupId: r.groupId ?? null, segments: partsByGroup.get(r.groupId) ?? [], withWhom: r.status === 'PENDING' ? await withWhom(orgId, r) : null, ...(r.status === 'APPROVED' && r.cancelAskedAt ? { cancelAsked: true, cancelAskedAt: r.cancelAskedAt, cancelReason: r.cancelReason ?? null } : {}), ...questionAndReminder(r) }))),
   });
 });
 

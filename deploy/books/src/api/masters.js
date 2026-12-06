@@ -8,6 +8,15 @@ const orgId = () => {
 const base = () => `/orgs/${encodeURIComponent(orgId())}`;
 const opts = { skipWarehouseHeader: true };
 
+export const listVoucherFormats = (org) =>
+  apiFetch(`/orgs/${encodeURIComponent(org)}/voucher-formats`, { skipBranchHeader: true, ...opts });
+
+export const saveVoucherFormat = (org, voucherKey, series) =>
+  apiFetch(`/orgs/${encodeURIComponent(org)}/voucher-formats/${encodeURIComponent(voucherKey)}`, {
+    method: 'PUT', body: series, skipBranchHeader: true, ...opts,
+  });
+
+
 const q = (search) => (search ? `?search=${encodeURIComponent(search)}` : '');
 
 export const listCustomers = (search, { limit = 0, skip = 0 } = {}) => apiFetch(`${base()}/customers${q(search)}${limit ? `${search ? '&' : '?'}limit=${limit}&skip=${skip}` : ''}`, opts);
@@ -72,7 +81,7 @@ export const toServerCustomer = (c) => ({
   partyGroup: c?.groupName || undefined,
   currency: c?.currency || undefined,
   priceListId: c?.priceListId || undefined,
-  msmeNumber: c?.msmeNumber || undefined,
+  msmeNumber: c?.msmeRegistered === false ? null : c?.msmeNumber || undefined,
   statutoryOther: c?.statutoryOther || undefined,
   notes: c?.notes || undefined,
   openingBalance: Number(c?.openingBalance || 0),

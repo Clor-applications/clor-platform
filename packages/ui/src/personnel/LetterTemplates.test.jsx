@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import LetterTemplates from './LetterTemplates';
+import { PermissionContext } from '@ui/permissions/context';
 
 /*
  * The Letters screen says which letters CLOR issues by itself, and when, and
@@ -29,7 +30,7 @@ const DATA = {
 it('says the company’s appointment letter goes out by itself when someone joins, and saves who signs', async () => {
   api.getLetterTemplates.mockResolvedValue(DATA);
   api.saveLetterSettings.mockResolvedValue({ signatory: 'Meera Shah, HR Manager' });
-  render(<LetterTemplates />);
+  render(<PermissionContext.Provider value={{ permissions: new Set(['PEOPLE::Documents::EDIT']) }}><LetterTemplates /></PermissionContext.Provider>);
   expect(await screen.findByText('Version 2 is in use. CLOR issues it by itself when someone joins.')).toBeTruthy();
   expect(screen.getByText(/Until then, CLOR leaves letters that need a signature for HR to issue by hand/)).toBeTruthy();
   const save = screen.getByRole('button', { name: 'Save' });

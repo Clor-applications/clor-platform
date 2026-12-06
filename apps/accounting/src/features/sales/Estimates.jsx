@@ -1,3 +1,5 @@
+import SourceDocumentPicker from '@ui/components/SourceDocumentPicker';
+import { isPostedPartyDocument } from '@ui/utils/partyStanding';
 import CentrePicker from '../../components/pickers/CentrePicker';
 import DimensionLineAllocation from '../../components/DimensionLineAllocation';
 import { listDimensionOptions as listDimensions } from '../../api/dimensions';
@@ -24,7 +26,7 @@ import { bumpCompanyNextNumber, formatVoucherNumberPreview, getDocSettings, next
 import { getVisibleCustomFields } from '@ui/utils/invoicePrefs';
 import { computeGstForLine, computeGstForLines, getCompanyGstProfile, getPartyGstProfile, isIntraStateSupply } from '@ui/utils/gst';
 import { getCustomerDisplayName } from '@ui/utils/contacts';
-import { createDocApi, hasApiSession as hasDocsApiSession } from '@ui/api/purchaseDocs';
+import { createDocApi, updateDocApi, hasApiSession as hasDocsApiSession } from '@ui/api/purchaseDocs';
 import { getNextNumericId } from '@ui/utils/ids';
 import { useDocumentFormKeys } from '@ui/components/ui/useDocumentFormKeys';
 import { AmountInWordsBand, DocFormActions, DocFormFootnote } from '@ui/components/DocumentForm';
@@ -50,6 +52,10 @@ export const EstimatesList = ({
 }) => {
   const [openMenu, setOpenMenu] = useState(null);
   const [previewEstimate, setPreviewEstimate] = useState(null);
+  const [invoicePickerOpen, setInvoicePickerOpen] = useState(false);
+  const eligibleInvoices = (db.invoices || []).filter((invoice) =>
+    String(invoice.companyId) === String(currentCompany.id) && isPostedPartyDocument(invoice) && invoice.items?.length
+  );
   const menuRef = useRef(null);
 
   const warehouseById = useMemo(() => {
@@ -92,7 +98,7 @@ export const EstimatesList = ({
     if (converted || String(e?.status || '') === 'Converted') return 'Converted';
     const stored = String(e?.status || 'Draft');
     if (stored === 'Cancelled' || stored === 'Expired') return stored;
-    const expiry = String(e?.dueDate || e?.expiryDate || '').slice(0, 10);
+    const expiry = String(e?.dueDate || e?.validUntil || e?.expiryDate || '').slice(0, 10);
     if (expiry && expiry < todayIso() && stored !== 'Draft') return 'Expired';
     return stored;
   };
@@ -122,7 +128,7 @@ export const EstimatesList = ({
       warehouse: (r) => warehouseById.get(String(r?.warehouseId || ''))?.name || r?.warehouseId || '',
       branch: (r) => branchLabel(r, branches, warehouses),
       date: (r) => r.date,
-      due: (r) => r.dueDate || r.expiryDate,
+      due: (r) => r.dueDate || r.validUntil || r.expiryDate,
       total: (r) => r.total,
     }
   );
@@ -177,13 +183,13 @@ export const EstimatesList = ({
     };
   }, [openMenu?.id]);
 
-  const openNewEstimate = () => {
+  const openNewEstimate = (initial = null) => {
     if (typeof onNewEstimate === 'function') {
-      onNewEstimate();
+      onNewEstimate(initial);
       return;
     }
     openModal(
-      <EstimateForm db={db} setDb={setDb} currentCompany={currentCompany} onClose={() => openModal(null)} />,
+      <EstimateForm db={db} setDb={setDb} currentCompany={currentCompany} initialData={initial} onClose={() => openModal(null)} />,
       { title: 'New Quotation', maxWidthClass: 'max-w-5xl' }
     );
   };
@@ -316,7 +322,7 @@ export const EstimatesList = ({
     { key: 'customerName', label: 'Customer' },
     { key: 'branch', label: 'Branch', value: (r) => branchLabel(r, branches, warehouses) },
     { key: 'date', label: 'Date' },
-    { key: 'dueDate', label: 'Valid till' },
+    { key: 'dueDate', label: 'Valid till', value: (row) => row.dueDate || row.validUntil || row.expiryDate || '' },
     { key: 'subtotal', label: 'Taxable', value: (r) => Number(r.subtotal || 0) },
     { key: 'gstTotal', label: 'GST', value: (r) => Number(r.gstTotal || 0) },
     { key: 'total', label: 'Total', value: (r) => Number(r.total || 0) },
@@ -360,7 +366,7 @@ export const EstimatesList = ({
       primary={
         <PermissionButton
           permission="SALES::Estimates::CREATE"
-          onClick={openNewEstimate}
+          onClick={() => openNewEstimate()}
           className="ui-btn ui-btn-primary"
         >
           <Plus size={16} aria-hidden="true" /> New Quotation
@@ -416,7 +422,7 @@ export const EstimatesList = ({
                   {/* A quotation's "due" is its expiry: still open, so it is a
                       live commitment and reads as one. */}
                   <td className="ui-col-date">
-                    <DueDateCell value={est.dueDate} balance={est.total || 0} />
+                    <DueDateCell value={est.dueDate || est.validUntil || est.expiryDate} balance={est.total || 0} />
                   </td>
                   <td className="ui-col-amount"><Money value={est.total} company={currentCompany} /></td>
                   {/*
@@ -479,13 +485,15 @@ export const EstimatesList = ({
                       routes={[
                         {
                           label: 'Quote one now',
+                          permission: 'SALES::Estimates::CREATE',
                           description: 'Pick a customer, add lines, set how long the price holds.',
                           onSelect: () => openNewEstimate(),
                         },
                         {
                           label: 'Start from an invoice',
+                          permission: 'SALES::Estimates::CREATE',
                           description: 'Quote what you have already billed this customer before.',
-                          onSelect: () => openNewEstimate(),
+                          onSelect: () => setInvoicePickerOpen(true),
                         },
                       ]}
                     />
@@ -511,6 +519,17 @@ export const EstimatesList = ({
         figures={[{ label: 'Value', value: formatMoney(estimates.reduce((t, e) => t + Number(e.total || 0), 0), currentCompany) }]}
       />
 
+      {invoicePickerOpen ? (
+        <SourceDocumentPicker title="Start from an invoice" label="Invoice to copy"
+          documents={eligibleInvoices} emptyMessage="No issued invoices with line items are available in this company."
+          continueLabel="Continue to quotation" onClose={() => setInvoicePickerOpen(false)}
+          onSelect={(invoice) => {
+            setInvoicePickerOpen(false);
+            openNewEstimate({ customerId: invoice.customerId, items: invoice.items.map((line) => ({ ...line })) });
+          }}
+        />
+      ) : null}
+
       {previewEstimate ? (
         <Modal
           title={`Quotation ${previewEstimate.number || ''}`.trim()}
@@ -528,7 +547,7 @@ export const EstimatesList = ({
               doc={previewEstimate}
               party={(db.customers || []).find((c) => String(c.id) === String(previewEstimate.customerId)) || null}
               partyLabel="Quotation For"
-              metaRows={[{ label: 'Valid until', value: previewEstimate.dueDate }]}
+              metaRows={[{ label: 'Valid until', value: previewEstimate.dueDate || previewEstimate.validUntil || previewEstimate.expiryDate }]}
               sideRows={[{ label: 'GSTIN', value: previewEstimate.customerGstin }]}
               footNote="This is a quotation, not a tax invoice. Prices hold until the date shown and are subject to the terms agreed."
             />
@@ -556,7 +575,7 @@ export const EstimatesList = ({
 
             return (
               <>
-                <button
+                <PermissionButton permission="SALES::Estimates::EDIT"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -565,7 +584,7 @@ export const EstimatesList = ({
                   className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                 >
                   <span className="ui-muted">Edit</span>
-                </button>
+                </PermissionButton>
 
                 <button
                   type="button"
@@ -580,7 +599,7 @@ export const EstimatesList = ({
                   <span>Print</span>
                 </button>
 
-                <button
+                <PermissionButton permission="SALES::Estimates::CREATE"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -590,9 +609,9 @@ export const EstimatesList = ({
                 >
                   <Copy size={16} className="ui-muted" />
                   <span>Duplicate</span>
-                </button>
+                </PermissionButton>
 
-                <button
+                <PermissionButton permission="SALES::Invoices::CREATE"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -608,11 +627,11 @@ export const EstimatesList = ({
                 >
                   <FileText size={16} className={isConverted ? 'ui-subtle' : 'ui-muted'} />
                   <span>{isConverted ? 'Converted to invoice' : 'Convert to Invoice'}</span>
-                </button>
+                </PermissionButton>
 
                 <div className="border-t ui-border-c" />
 
-                <button
+                <PermissionButton permission="SALES::Estimates::DELETE"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -622,7 +641,7 @@ export const EstimatesList = ({
                 >
                   <Trash2 size={16} className="text-[rgb(var(--neg))]" />
                   <span>Delete</span>
-                </button>
+                </PermissionButton>
               </>
             );
           })()}
@@ -673,6 +692,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
             quantity: Number.isFinite(quantity) ? quantity : 1,
             rate: Number.isFinite(rate) ? rate : 0,
             gstRate: Number.isFinite(gstRate) ? gstRate : 0,
+            discountPct: Number(it.discountPct) || 0,
             hsnSac: it.hsnSac || '',
             amount: Number.isFinite(amount) ? amount : 0,
             dimensions: Array.isArray(it.dimensions) ? it.dimensions : [],
@@ -687,7 +707,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
     return {
       number: nextNumber,
       date: initialData?.date || defaultDate,
-      dueDate: initialData?.dueDate || defaultDueDate,
+      dueDate: initialData?.dueDate || initialData?.validUntil || initialData?.expiryDate || defaultDueDate,
       customerId: initialData?.customerId !== undefined && initialData?.customerId !== null ? String(initialData.customerId) : '',
       salesmanId: initialData?.salesmanId ?? '',
       dimensions: Array.isArray(initialData?.dimensions) ? initialData.dimensions : [],
@@ -857,7 +877,26 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
       customFields: { ...(formData.customFields || {}) },
     };
 
+    const apiEstimate = {
+      date: nextEstimateCore.date,
+      validUntil: nextEstimateCore.dueDate || null,
+      partyName: nextEstimateCore.customerName || 'Customer',
+      subtotal: Number(nextEstimateCore.subtotal || 0),
+      gstTotal: Number(nextEstimateCore.gstTotal || 0),
+      total: Number(nextEstimateCore.total || 0),
+      items: nextEstimateCore.items || [],
+      salesmanId: formData.salesmanId || undefined,
+    };
+
     if (isEdit) {
+      if (initialData.backendDocId && hasDocsApiSession()) {
+        try {
+          await updateDocApi('estimate', initialData.backendDocId, apiEstimate, nextEstimateCore.branchId);
+        } catch (err) {
+          notify.error(String(err?.message || 'Quotation not saved to the server.'));
+          return;
+        }
+      }
       const updatedAt = new Date().toISOString();
       setDb({
         ...db,
@@ -883,18 +922,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
     let serverNumber = '';
     if (hasDocsApiSession()) {
       try {
-        const saved = await createDocApi('estimate', {
-          number: estimateNumber || undefined,
-          date: nextEstimateCore.date,
-          validUntil: nextEstimateCore.validUntil || null,
-          partyName: nextEstimateCore.customerName || 'Customer',
-          subtotal: Number(nextEstimateCore.subtotal || 0),
-          gstTotal: Number(nextEstimateCore.gstTotal || 0),
-          total: Number(nextEstimateCore.total || 0),
-          status: 'Draft',
-          items: nextEstimateCore.items || [],
-                  salesmanId: formData.salesmanId || undefined,
-});
+        const saved = await createDocApi('estimate', { ...apiEstimate, number: estimateNumber || undefined, status: 'Draft' });
         backendDocId = saved?.id || null;
         serverNumber = String(saved?.number || '');
       } catch (err) {
@@ -1100,6 +1128,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
                     <td className="px-3 py-2">
                       <input
                         type="text"
+                        aria-label={`Description for line ${idx + 1}`}
                         value={item.description}
                         onChange={(e) => updateItem(idx, 'description', e.target.value)}
                         className="ui-input w-full min-w-0 px-2 py-1"
@@ -1109,6 +1138,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
                     <td className="px-3 py-2">
                       <input
                         type="number"
+                        aria-label={`Quantity for line ${idx + 1}`}
                         value={item.quantity}
                         onChange={(e) => updateItem(idx, 'quantity', e.target.value)}
                         className="ui-input w-full min-w-0 px-2 py-1"
@@ -1123,6 +1153,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
                     <td className="px-3 py-2">
                       <input
                         type="number"
+                        aria-label={`Rate for line ${idx + 1}`}
                         value={item.rate}
                         onChange={(e) => updateItem(idx, 'rate', e.target.value)}
                         className="ui-input w-full min-w-0 px-2 py-1"

@@ -305,20 +305,20 @@ describe('approved after its month was final', () => {
   });
 });
 
-describe('once a payroll has paid it', () => {
-  const paid = async (c: Ctx, ids: Awaited<ReturnType<typeof setUp>>) => {
+describe('once a payroll includes an adjustment', () => {
+  const included = async (c: Ctx, ids: Awaited<ReturnType<typeof setUp>>) => {
     const bonus = await api
       .post(c, '/adjustments', { employeeId: ids.employeeId, componentId: ids.bonusId, periodId: ids.marchId, amount: 15_000 })
       .expect(201);
     await api.post(c, `/adjustments/${bonus.body.adjustment.id}/approve`).expect(200);
-    await runPayroll(c, ids.marchId);
-    return bonus.body.adjustment.id;
+    const runId = await runPayroll(c, ids.marchId);
+    return { id: bonus.body.adjustment.id, runId };
   };
 
   it('cannot be edited', async () => {
     const c = await makeOwner();
     const ids = await setUp(c);
-    const id = await paid(c, ids);
+    const { id } = await included(c, ids);
 
     const refused = await api.put(c, `/adjustments/${id}`, {
       employeeId: ids.employeeId, componentId: ids.bonusId, periodId: ids.marchId, amount: 99_000,
@@ -327,10 +327,24 @@ describe('once a payroll has paid it', () => {
     expect(refused.body.code).toBe('ADJUSTMENT_NOT_EDITABLE');
   });
 
-  it('cannot be cancelled or deleted', async () => {
+  it('can be cancelled before approval, and recalculation removes it from the payslip', async () => {
     const c = await makeOwner();
     const ids = await setUp(c);
-    const id = await paid(c, ids);
+    const { id, runId } = await included(c, ids);
+    expect((await api.get(c, '/adjustments').expect(200)).body.adjustments[0]).toMatchObject({ id, paymentStatus: 'INCLUDED', paidAmount: 0, canCancelIncluded: true });
+    await api.post(c, `/adjustments/${id}/cancel`).expect(200);
+    await api.post(c, `/runs/${runId}/submit-review`).expect(409);
+    await api.post(c, `/runs/${runId}/calculate`).expect(200);
+    expect((await api.get(c, `/slips?runId=${runId}`).expect(200)).body.slips[0].grossEarnings).toBe(50_000);
+    expect((await api.get(c, '/adjustments').expect(200)).body.adjustments[0]).toMatchObject({ id, status: 'CANCELLED', paidAmount: 0 });
+  });
+
+  it('cannot be cancelled or deleted after payroll approval', async () => {
+    const c = await makeOwner();
+    const ids = await setUp(c);
+    const { id, runId } = await included(c, ids);
+    await api.post(c, `/runs/${runId}/submit-review`).expect(200);
+    await api.post(c, `/runs/${runId}/approve`).expect(200);
 
     const cancel = await api.post(c, `/adjustments/${id}/cancel`);
     expect(cancel.status).toBe(409);

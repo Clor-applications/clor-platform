@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@ui/permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: () => true }) }));
@@ -96,6 +96,24 @@ describe('what the form shows follows what the item is', () => {
 });
 
 describe('where the opening stock goes', () => {
+  it('preserves legacy opening stock when saving an unrelated reorder edit', async () => {
+    const item = {
+      id: 4, companyId: 1, name: 'Masala tea', code: '20001', type: 'Goods', taxability: 'Exempt',
+      category: 'Beverages', openingQty: 10, openingRate: 12.5, openingWarehouseId: 9,
+    };
+    const setDb = vi.fn();
+    renderForm({ initialData: item, db: { ...db, items: [item] }, setDb });
+    expect(screen.getByLabelText(/^(Branch|Location)/)).toHaveValue('1');
+    expect(screen.getByLabelText(/^Warehouse/)).toHaveValue('9');
+    expect(screen.getByLabelText('Opening Stock Rate')).toHaveValue(12.5);
+
+    fireEvent.change(screen.getByLabelText('Reorder level'), { target: { value: '4' } });
+    fireEvent.submit(screen.getByLabelText(/^Item Name/).closest('form'));
+    await waitFor(() => expect(setDb).toHaveBeenCalledTimes(1));
+    expect(setDb.mock.calls[0][0].items[0]).toMatchObject({
+      reorderLevel: 4, category: 'Beverages', openingQty: 10, openingRate: 12.5, openingWarehouseId: '9',
+    });
+  });
   it('offers only the warehouses of the branch chosen', () => {
     renderForm();
     const warehouse = screen.getByLabelText(/^Warehouse/);

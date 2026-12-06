@@ -3,6 +3,9 @@ import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
 import InvoicePreview from './InvoicePreview';
 import InvoiceJournal from './InvoiceJournal';
 import DocumentActivityDrawer from '../../components/DocumentActivityDrawer';
+import DocumentPrintView from '../../components/DocumentPrintView';
+import Modal from '../../components/ui/Modal';
+import { usePermissions } from '../../permissions/usePermissions';
 import EntryAttachments from '../../components/EntryAttachments';
 import { PermissionButton } from '../../permissions/ActionGuard';
 
@@ -11,6 +14,15 @@ import { formatMoney } from '../../utils/money';
 
 export default function InvoiceDetailPage({ invoice, db, currentCompany, status, actions, onBack, onEdit, onReceipt, onPrevious, onNext }) {
   const [tab, setTab] = useState('invoice');
+  const [showSourceOrder, setShowSourceOrder] = useState(false);
+  const { can } = usePermissions();
+  const backendOrderId = String(invoice.sourceSalesOrderBackendId || '');
+  const localOrderId = String(invoice.sourceSalesOrderId || '');
+  const hasSourceOrder = Boolean(backendOrderId || localOrderId);
+  const sourceOrder = can('SALES::Sales Orders::VIEW') && hasSourceOrder
+    ? (db.salesOrders || []).find((order) => String(order.companyId) === String(currentCompany.id) &&
+      (backendOrderId ? String(order.backendDocId) === backendOrderId : String(order.id) === localOrderId && (!invoice.refNo || order.number === invoice.refNo)))
+    : null;
   const customer = (db.customers || []).find(row => String(row.id) === String(invoice.customerId));
   const receiptRecords = [...(db.receipts || []), ...(db.payments || []).filter(row => row.voucherType === 'receipt' || row.direction === 'IN')];
   const receipts = [...new Map(receiptRecords.map(row => [String(row.id), row])).values()].filter(row => String(row.companyId) === String(currentCompany.id))
@@ -30,11 +42,23 @@ export default function InvoiceDetailPage({ invoice, db, currentCompany, status,
       <div className="flex flex-wrap items-center gap-2">
 
 
-        <PermissionButton perm="SALES::Sales Invoices::EDIT" type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={onEdit}>Edit</PermissionButton>
-        {canReceive && <PermissionButton perm="ACCOUNTING::Receipts::CREATE" type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={onReceipt}>Record receipt</PermissionButton>}
+        <PermissionButton permission="SALES::Invoices::EDIT" type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={onEdit}>Edit</PermissionButton>
+        {canReceive && <PermissionButton permission="SALES::Receipts::CREATE" type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={onReceipt}>Record receipt</PermissionButton>}
         {actions}
       </div>
     </header>
+    {hasSourceOrder ? (
+      <div className="ui-card px-4 py-2 text-sm">
+        {sourceOrder ? <button type="button" className="ui-link" onClick={() => setShowSourceOrder(true)}>Open sales order {sourceOrder.number}</button> : (
+          <span>Sales order {invoice.refNo || 'reference'} is unavailable in this scope.</span>
+        )}
+      </div>
+    ) : null}
+    {showSourceOrder && sourceOrder ? (
+      <Modal title={`Sales order ${sourceOrder.number}`} onClose={() => setShowSourceOrder(false)}>
+        <DocumentPrintView db={db} currentCompany={currentCompany} docTitle="SALES ORDER" doc={sourceOrder} party={customer} partyLabel="Customer" />
+      </Modal>
+    ) : null}
     <div className="grid min-w-0 grid-cols-1 gap-4 2xl:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0 space-y-3">
         <nav className="ui-card flex flex-wrap gap-1 p-1" aria-label="Invoice sections">

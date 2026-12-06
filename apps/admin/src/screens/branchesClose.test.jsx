@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PermissionContext } from '@ui/permissions/context';
 
 const api = vi.hoisted(() => ({ listBranches: vi.fn(), createBranch: vi.fn(), updateBranch: vi.fn(), deleteBranch: vi.fn(), apiFetch: vi.fn() }));
 vi.mock('@platform/admin/admin', () => ({
@@ -10,7 +11,6 @@ vi.mock('@platform/admin/admin', () => ({
 }));
 vi.mock('@platform/http', () => ({ apiFetch: (...a) => api.apiFetch(...a) }));
 vi.mock('@platform/context', () => ({ orgId: () => 'org1', hasApp: () => false, platformContext: () => ({ apps: [] }) }));
-vi.mock('@ui/permissions/ActionGuard', () => ({ PermissionButton: ({ permission: _p, ...props }) => <button type="button" {...props} /> }));
 vi.mock('@ui/components/ui/Drawer', () => ({ default: ({ open, title, actions, children }) => (open ? <div role="dialog" aria-label={title}>{actions}{children}</div> : null) }));
 vi.mock('@ui/components/ui/notify', () => ({ notify: { success: vi.fn(), error: vi.fn() }, confirmDialog: vi.fn(async () => true) }));
 
@@ -40,6 +40,33 @@ describe('Branches', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Head Office' }));
     const drawer = within(screen.getByRole('dialog', { name: 'Head Office' }));
     expect(drawer.getByText('MG Road')).toBeInTheDocument();
+  });
+
+  it.each([false, true])('checks edit access on branch row actions and the details drawer (%s)', async (editor) => {
+    const permissions = new Set(['MASTERS::Company/Branch setup::VIEW']);
+    if (editor) permissions.add('MASTERS::Company/Branch setup::EDIT');
+    render(
+      <PermissionContext.Provider value={{ loading: false, permissions, can: (key) => permissions.has(key) }}>
+        <SettingsBranches orgId="org1" company={{}} />
+      </PermissionContext.Provider>
+    );
+    const branch = await screen.findByRole('button', { name: 'Head Office' });
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Head Office' }));
+    const edit = screen.getByRole('button', { name: 'Edit' });
+    const status = screen.getByRole('button', { name: 'Mark inactive' });
+    if (editor) {
+      expect(edit).not.toHaveAttribute('aria-disabled');
+      expect(status).not.toHaveAttribute('aria-disabled');
+      fireEvent.click(edit);
+      expect(screen.getByRole('dialog', { name: 'Edit branch' })).toBeVisible();
+    } else {
+      expect(edit).toHaveAttribute('aria-disabled', 'true');
+      expect(status).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(status);
+      expect(api.updateBranch).not.toHaveBeenCalled();
+      fireEvent.click(branch);
+      expect(within(screen.getByRole('dialog', { name: 'Head Office' })).getByRole('button', { name: 'Edit' })).toHaveAttribute('aria-disabled', 'true');
+    }
   });
 
   it('lets the reader clear the search and state filter together', async () => {

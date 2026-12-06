@@ -8,8 +8,9 @@ import { requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
 import { peoplePrisma } from '../utils/peoplePrisma.js';
 import { ATTENDANCE_MODULE, ATTENDANCE_RESOURCE, attendanceRouteOk } from '../services/attendance/guards.js';
-import { isWeeklyOff, istDate, istTime } from '../services/attendance/compute.js';
+import { isWeeklyOff, istDate, istTime, shiftStillOpen } from '../services/attendance/compute.js';
 import { FACE, ONLINE_WINDOW_MS } from '../services/attendance/adms.js';
+import { can as driverCan, fileImportStatus } from '../services/attendance/drivers.js';
 import { ISO_DATE, daysOfMonth, monthRows, periodContext, today } from '../services/attendance/days.js';
 import { overtimeDaysOver } from '../services/attendance/overtimeFigures.js';
 import { hasOvertimeCaps } from '../services/attendance/overtimePolicy.js';
@@ -59,7 +60,7 @@ export const REPORTS = [
   { id: 'overtime', group: 'Statutory Registers', name: 'Overtime Register', description: 'Statutory register: overtime worked, approved or not, with totals per person.', params: ['from', 'to', 'department'] },
   { id: 'leave', group: 'Statutory Registers', name: 'Leave Register', description: 'Statutory register: leave approved in the period, paid and unpaid.', params: ['from', 'to', 'department'] },
   { id: 'department', group: 'Workforce', name: 'Department Attendance', description: 'Per department: headcount, present, absent, late and overtime for a month.', params: ['month'] },
-  { id: 'readers', group: 'Devices', name: 'Reader Health', description: 'Each biometric reader: online, last seen, punches, failed commands.', params: [] },
+  { id: 'readers', group: 'Devices', name: 'Reader Health', description: 'Reader connection health, file import status, punches and failed commands.', params: [] },
   { id: 'biometrics', group: 'Devices', name: 'Biometric Enrolment', description: 'Who has fingerprints and a face enrolled, and who has none.', params: [] },
   { id: 'first-last', group: 'Attendance', name: 'First & Last Punch', description: 'Per person per day: the first punch, the last, and how many between.', params: ['from', 'to', 'department'] },
   { id: 'missed', group: 'Attendance', name: 'Missed Punches', description: 'Days with an in and no out. The ones to chase before payroll.', params: ['from', 'to', 'department'] },
@@ -110,11 +111,12 @@ const quietNote = (days: string[]) =>
 
 /** Each person's mark for a day, the same way the month summary counts it. */
 function dayStatus(ctx: Awaited<ReturnType<typeof periodContext>>, p: { id: string; areaId?: string | null }, date: string) {
+  if (date > ctx.today) return null;
   const r = ctx.recordsOf.get(p.id)?.get(date);
   if (r) return r.status;
   if (ctx.holidaysFor(p as any).has(date)) return 'HOLIDAY';
   if (isWeeklyOff(ctx.shiftOn(p.id, date).rule, date)) return 'WEEKLY_OFF';
-  if (date > ctx.today) return null;
+  if (date === ctx.today && shiftStillOpen(date, ctx.shiftOn(p.id, date).rule, ctx.now)) return null;
   /* Before the company kept attendance on CLOR: not tracked, not absent (#5). */
   if (ctx.untracked(p.id, date)) return null;
   return 'ABSENT';
@@ -295,7 +297,7 @@ export async function build(id: string, accountId: string, orgId: string, q: any
   }
 
   if (id === 'monthly') {
-    const rows = await monthRows(accountId, orgId, month);
+    const rows = await monthRows(accountId, orgId, month, { earnedToDate: true });
     const scoped = departmentId || scope.areaId || scope.contractorId || employeeId;
     const ids = scoped ? new Set((await peoplePrisma.employee.findMany({ where: { orgId }, select: { id: true, departmentId: true, areaId: true, contractorId: true } })).filter(inScope(scope)).map((e) => e.id)) : null;
     const shown = ids ? rows.filter((r) => ids.has(r.employeeId)) : rows;
@@ -307,7 +309,8 @@ export async function build(id: string, accountId: string, orgId: string, q: any
         { key: 'code', label: 'Employee ID' },
         { key: 'name', label: 'Name' },
         { key: 'department', label: 'Department' },
-        { key: 'totalDays', label: 'Days', align: 'end' },
+        { key: 'totalDays', label: 'Days in employment period', align: 'end' },
+        { key: 'notYet', label: 'Days to come', align: 'end' },
         { key: 'present', label: 'Present', align: 'end' },
         { key: 'halfDays', label: 'Half days', align: 'end' },
         { key: 'absent', label: 'Absent', align: 'end' },
@@ -316,7 +319,7 @@ export async function build(id: string, accountId: string, orgId: string, q: any
         { key: 'holidays', label: 'Holidays', align: 'end' },
         { key: 'weeklyOffs', label: 'Weekly offs', align: 'end' },
         { key: 'lossOfPayDays', label: 'Loss of pay', align: 'end' },
-        { key: 'payableDays', label: 'Payable', align: 'end' },
+        { key: 'payableDays', label: 'Payable to date', align: 'end' },
         { key: 'lateCount', label: 'Late days', align: 'end' },
       ],
       rows: shown,
@@ -549,12 +552,23 @@ export async function build(id: string, accountId: string, orgId: string, q: any
           peoplePrisma.deviceCommand.count({ where: { orgId, deviceId: d.id, status: { in: ['PENDING', 'SENT'] } } }),
           peoplePrisma.devicePunch.findFirst({ where: { orgId, deviceId: d.id }, orderBy: { at: 'desc' }, select: { localTime: true } }),
         ]);
-        const online = Boolean(d.lastSeenAt && Date.now() - d.lastSeenAt.getTime() < ONLINE_WINDOW_MS);
+        const live = driverCan(d.vendor, 'users');
+        const pulls = driverCan(d.vendor, 'pull');
+        const lastContact = pulls ? d.lastFetchedAt : d.lastSeenAt;
+        const online = Boolean(lastContact && Date.now() - lastContact.getTime() < ONLINE_WINDOW_MS);
+        let status = 'Switched off';
+        if (d.isActive) {
+          if (d.vendor === 'FILE') status = fileImportStatus(d.lastSeenAt, true);
+          else if (d.lastError) status = 'Needs attention';
+          else if (live) status = online ? 'Online' : 'Offline';
+          else if (pulls) status = lastContact ? 'Collected' : 'Not collected yet';
+          else status = lastContact ? 'Received punches' : 'Nothing received yet';
+        }
         return {
           name: d.name,
           serial: d.serialNumber,
-          status: !d.isActive ? 'Switched off' : online ? 'Online' : 'Offline',
-          lastSeen: d.lastSeenAt ? `${istDate(d.lastSeenAt)} ${istTime(d.lastSeenAt)}` : 'Never',
+          status,
+          lastSeen: lastContact ? `${istDate(lastContact)} ${istTime(lastContact)}` : '—',
           lastPunch: lastPunch?.localTime || '—',
           today: todayPunches,
           waiting,
@@ -570,7 +584,7 @@ export async function build(id: string, accountId: string, orgId: string, q: any
         { key: 'name', label: 'Reader' },
         { key: 'serial', label: 'Serial' },
         { key: 'status', label: 'Status' },
-        { key: 'lastSeen', label: 'Last seen' },
+        { key: 'lastSeen', label: 'Last connection or import' },
         { key: 'lastPunch', label: 'Last punch' },
         { key: 'today', label: 'Punches today', align: 'end' },
         { key: 'waiting', label: 'Commands waiting', align: 'end' },
@@ -578,7 +592,7 @@ export async function build(id: string, accountId: string, orgId: string, q: any
         { key: 'model', label: 'Model' },
       ],
       rows,
-      notes: ['A reader is offline after 3 minutes without a heartbeat (it sends one every 30 seconds).'],
+      notes: ['Live readers are offline after 3 minutes without a heartbeat. File sources show their last import and have no heartbeat.'],
     };
   }
 

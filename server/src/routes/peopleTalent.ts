@@ -298,9 +298,14 @@ peopleTalentRouter.get(`${base}/cycles`, growthOn, can(PermissionAction.VIEW, R.
   res.json({ cycles: await growth.listCycles(req.tenant!.orgId), hr: await has(req, 'EDIT', R.performance) });
 }));
 peopleTalentRouter.post(`${base}/cycles`, growthOn, can(PermissionAction.EDIT, R.performance), check({ body: CYCLE }), handle(async (req, res) => {
-  const c = await growth.createCycle(await viewer(req), req.body || {});
+  const c = await growth.saveCycle(await viewer(req), req.body || {});
   await audit(req, 'ReviewCycle', c.id, 'CREATE', `Review cycle: ${c.name}`);
   res.status(201).json({ cycle: c });
+}));
+peopleTalentRouter.put(`${base}/cycles/:id`, growthOn, can(PermissionAction.EDIT, R.performance), check({ params: idParams, body: CYCLE }), handle(async (req, res) => {
+  const cycle = await growth.saveCycle(await viewer(req), req.body || {}, String(req.params.id));
+  await audit(req, 'ReviewCycle', cycle.id, 'UPDATE', `Review cycle updated: ${cycle.name}`);
+  res.json({ cycle });
 }));
 peopleTalentRouter.post(`${base}/cycles/:id/move`, growthOn, can(PermissionAction.EDIT, R.performance), check({ params: idParams, body: z.object({ to: text(40).nullish() }) }), handle(async (req, res) => {
   const r = await growth.moveCycle(await viewer(req), String(req.params.id), String(req.body?.to || ''));

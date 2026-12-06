@@ -125,6 +125,49 @@ describe('double-entry posting', () => {
     expect(tb.body.totals.balanced).toBe(true);
   });
 
+  it('keeps manual journals and lines through a fresh read, a retry and the scoped company archive', async () => {
+    const url = `/api/orgs/${A.orgId}/ledger`;
+    const date = '2026-12-04';
+    const body = {
+      date,
+      narration: 'Journal durability fixture',
+      requestId: '6e67b618-84d1-4d67-9a31-f081d225d202',
+      lines: [
+        { chartAccount: { name: 'Indirect Expenses', code: '5100', accountType: 'EXPENSE' }, debit: 19.41 },
+        { chartAccount: { name: 'Outstanding Expenses', code: '2050', accountType: 'LIABILITY' }, credit: 19.41 },
+      ],
+    };
+    const first = (await request(app).post(`${url}/entries`).set(auth(A)).send(body).expect(201)).body.entry;
+    const retry = (await request(app).post(`${url}/entries`).set(auth(A)).send(body).expect(201)).body.entry;
+    expect(retry.id).toBe(first.id);
+    const another = (await request(app).post(`${url}/entries`).set(auth(A)).send({
+      ...body, requestId: 'ff5561fb-926d-4c92-af73-cfbf196395ff', narration: 'Another durable journal',
+    }).expect(201)).body.entry;
+    expect(another.entryNo).not.toBe(first.entryNo);
+
+    const listed = (await request(app).get(`${url}/entries?docType=MANUAL`).set(auth(A)).expect(200)).body.entries;
+    const saved = listed.filter((entry: any) => entry.id === first.id);
+    expect(saved).toHaveLength(1);
+    expect(saved[0].lines).toEqual(expect.arrayContaining([
+      expect.objectContaining({ debit: 19.41, ledgerAccount: expect.objectContaining({ name: 'Indirect Expenses' }) }),
+      expect.objectContaining({ credit: 19.41, ledgerAccount: expect.objectContaining({ name: 'Outstanding Expenses' }) }),
+    ]));
+    const outstanding = saved[0].lines.find((line: any) => line.credit === 19.41);
+    expect(outstanding.ledgerAccount.code).not.toBe('2050');
+    const detail = await request(app).get(`${url}/accounts/${outstanding.ledgerAccountId}/lines?from=${date}&to=${date}`).set(auth(A)).expect(200);
+    expect(detail.body.rows.filter((row: any) => row.entryNo === first.entryNo)).toHaveLength(1);
+
+    const report = await request(app).get(`${url}/trial-balance?from=${date}&to=${date}`).set(auth(A)).expect(200);
+    expect(report.body.rows.find((row: any) => row.accountId === outstanding.ledgerAccountId)?.credit).toBe(38.82);
+    const profitLoss = await request(app).get(`${url}/profit-loss?from=${date}&to=${date}`).set(auth(A)).expect(200);
+    expect(profitLoss.body.totals).toMatchObject({ expenses: 38.82, netProfit: -38.82 });
+    const archive = (await request(app).get(`/api/orgs/${A.orgId}/export?scope=data`).set(auth(A)).expect(200)).body.data;
+    expect(archive.journalEntries.filter((entry: any) => entry.id === first.id)).toHaveLength(1);
+    expect(archive.journalLines.filter((line: any) => line.entryId === first.id)).toHaveLength(2);
+    const otherArchive = (await request(app).get(`/api/orgs/${B.orgId}/export?scope=data`).set(auth(B)).expect(200)).body.data;
+    expect(otherArchive.journalEntries.some((entry: any) => entry.id === first.id)).toBe(false);
+  });
+
   it('posts a balanced manual entry and hands it back as MANUAL', async () => {
     // What the Journal screen depends on: the entry comes back marked MANUAL,
     // numbered, with each line's account and its note intact. The browser

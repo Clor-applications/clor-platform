@@ -1,3 +1,4 @@
+import { PermissionButton } from '../../permissions/ActionGuard';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Search } from 'lucide-react';
@@ -68,7 +69,7 @@ function setToPermissions(s) {
 }
 
 export function SettingsRoles({ orgId }) {
-  const { reload: reloadMyPermissions } = usePermissions();
+  const { can, reload: reloadMyPermissions } = usePermissions();
   const [roles, setRoles] = useState([]);
   const [catalog, setCatalog] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -116,6 +117,7 @@ export function SettingsRoles({ orgId }) {
   }, []);
 
   const openCreate = () => {
+    if (!can('SETTINGS::Roles::CREATE')) return;
     setEditRole(null);
     setForm({ name: '', description: '', permissions: new Set() });
     setViewRoleId(null);
@@ -132,6 +134,7 @@ export function SettingsRoles({ orgId }) {
   };
 
   const openEdit = (r) => {
+    if (!can('SETTINGS::Roles::EDIT')) return;
     setEditRole(r);
     setViewRoleId(null);
     const normalized = normalizeRolePermissions(r.permissions || r._normalizedPermissions);
@@ -145,6 +148,7 @@ export function SettingsRoles({ orgId }) {
 
   const onSubmit = async (e) => {
     e.preventDefault();
+    if (!can(editRole ? 'SETTINGS::Roles::EDIT' : 'SETTINGS::Roles::CREATE')) return;
     setSaving(true);
     setError('');
     try {
@@ -186,6 +190,7 @@ export function SettingsRoles({ orgId }) {
   };
 
   const removeRole = async (id) => {
+    if (!can('SETTINGS::Roles::DELETE')) return;
     if (!await confirmDialog({ title: 'Please confirm', message: 'Delete this role?', confirmLabel: 'Yes, continue' })) return;
     try {
       await deleteRole(orgId, id);
@@ -231,9 +236,9 @@ export function SettingsRoles({ orgId }) {
           rows: filteredRoles,
         })}
       />
-      <button type="button" onClick={openCreate} className="ui-btn ui-btn-primary">
+      <PermissionButton permission="SETTINGS::Roles::CREATE" disabled={!can('SETTINGS::Roles::CREATE')} type="button" onClick={openCreate} className="ui-btn ui-btn-primary">
         <Plus size={16} aria-hidden="true" /> Create Role
-      </button>
+      </PermissionButton>
     </div>
   );
 
@@ -251,7 +256,7 @@ export function SettingsRoles({ orgId }) {
         actions={selectedRole ? (
           <>
             <button type="button" onClick={closeView} className="ui-btn ui-btn-secondary">Close</button>
-            <button
+            <PermissionButton permission="SETTINGS::Roles::EDIT" disabled={!can('SETTINGS::Roles::EDIT')}
               type="button"
               onClick={() => {
                 closeView();
@@ -260,7 +265,7 @@ export function SettingsRoles({ orgId }) {
               className="ui-btn ui-btn-primary"
             >
               Edit
-            </button>
+            </PermissionButton>
           </>
         ) : null}
       >
@@ -279,7 +284,7 @@ export function SettingsRoles({ orgId }) {
       </Drawer>
 
       <Drawer
-        open={showForm}
+        open={showForm && can(editRole ? 'SETTINGS::Roles::EDIT' : 'SETTINGS::Roles::CREATE')}
         onClose={() => setShowForm(false)}
         title={editRole ? 'Edit Role' : 'Create Role'}
         widthClass="w-[min(66rem,96vw)]"
@@ -369,7 +374,7 @@ export function SettingsRoles({ orgId }) {
                           >
                             View
                           </button>
-                          <button
+                          <PermissionButton permission="SETTINGS::Roles::EDIT" disabled={!can('SETTINGS::Roles::EDIT')}
                             type="button"
                             className="w-full text-left px-3 py-2 text-sm ui-hover-sunken"
                             onClick={() => {
@@ -378,8 +383,8 @@ export function SettingsRoles({ orgId }) {
                             }}
                           >
                             Edit
-                          </button>
-                          <button
+                          </PermissionButton>
+                          <PermissionButton permission="SETTINGS::Roles::DELETE" disabled={!can('SETTINGS::Roles::DELETE')}
                             type="button"
                             className="w-full text-left px-3 py-2 text-sm text-[rgb(var(--neg))] ui-hover-sunken"
                             onClick={() => {
@@ -388,7 +393,7 @@ export function SettingsRoles({ orgId }) {
                             }}
                           >
                             Delete
-                          </button>
+                          </PermissionButton>
                         </Popover>
                       )}
                     </div>

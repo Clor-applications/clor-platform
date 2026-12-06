@@ -27,7 +27,7 @@ import { todayIst } from '@ui/utils/dates';
 
 export default function OrgChart({ openScreen, params = {}, updateParams }) {
   /* As of a past date (FND-03): who reported to whom then. Open positions are today's, so a past view leaves them out. */
-  const asOfDay = params.view === 'departments' ? '' : params.asOf || '';
+  const asOfDay = params.asOf || '';
   const req = useRequest(async () => {
     const chart = await getOrgChart({ asOf: asOfDay });
     if (!Array.isArray(chart?.nodes)) throw new Error('The org chart data could not be read.');
@@ -146,12 +146,13 @@ export default function OrgChart({ openScreen, params = {}, updateParams }) {
         {viewTabs}
         <div className="oc-fields">
           {view === 'reporting' ? <SearchField value={query} onSearch={setQuery} delay={150} placeholder="Search people" label="Find in the org chart" /> : null}
-          {view === 'departments' ? <SearchField value={deptQuery} onSearch={setDeptQuery} delay={150} placeholder="Search departments or people" label="Search departments or people" /> : asOfPicker}
+          {view === 'departments' ? <SearchField value={deptQuery} onSearch={setDeptQuery} delay={150} placeholder="Search departments or people" label="Search departments or people" /> : null}
+          {asOfPicker}
         </div>
       </div>
       {chartView ? <OrgTreeChart chart={chart} closed={closed} toggle={toggle} openScreen={openScreen} lead={headcount}
         onExpandAll={() => setClosed(new Set())} onCollapseAll={() => setClosed(new Set(managers))} /> : null}
-      {view === 'departments' ? <DepartmentView nodes={nodes} openScreen={openScreen} query={printAll ? '' : deptQuery} printAll={printAll} /> : chartView ? null : nodes.length === 0 ? (
+      {view === 'departments' ? <>{headcount}<DepartmentView nodes={nodes} openScreen={openScreen} query={printAll ? '' : deptQuery} printAll={printAll} /></> : chartView ? null : nodes.length === 0 ? (
         asOfDay
           ? <EmptyState title={`Nobody here on ${formatDate(asOfDay)}`} description="Nobody had joined by then." action={<button type="button" className="ui-btn ui-btn-secondary" onClick={() => updateParams?.({ asOf: null })}>Show today</button>} />
           : <EmptyState title="Nobody yet" description="The chart draws itself from who reports to whom. Add employees, each with a manager, and it appears here." action={openScreen ? <button type="button" className="ui-btn ui-btn-secondary" onClick={() => openScreen('employeeNew')}>Add employee</button> : null} />

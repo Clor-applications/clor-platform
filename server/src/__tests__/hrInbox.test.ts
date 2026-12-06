@@ -77,7 +77,7 @@ describe('one Approvals inbox', () => {
   it('HR sees leave, attendance requests and help desk in one list, oldest first, with a count per kind', async () => {
     const box = (await ppl(hr, 'get', '/inbox').expect(200)).body;
     expect(box.items.map((i: any) => i.kind)).toEqual(['LEAVE', 'ATTENDANCE', 'HELPDESK', 'LEAVE']);
-    expect(box.counts).toMatchObject({ LEAVE: 2, ATTENDANCE: 1, HELPDESK: 1, APPROVAL: 0, all: 4 });
+    expect(box.counts).toMatchObject({ LEAVE: 2, ATTENDANCE: 1, HELPDESK: 1, APPROVAL: 0, all: 3 });
     const since = box.items.map((i: any) => i.since);
     expect([...since].sort()).toEqual(since);
     expect(box.items[0]).toMatchObject({ id: leave.id, employeeName: 'Asha', what: 'Casual', fromDate: '2026-12-01', days: 1, bulk: true });

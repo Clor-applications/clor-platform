@@ -24,7 +24,7 @@ import { useFieldErrors } from '@ui/components/ui/useFieldErrors';
  * decided from that — not from anything an application told us.
  */
 /* `door` names a door with its own picture and line under the title: 'ops' is the operator console. */
-export default function SignIn({ onHome, onSignUp, onForgot, brand, door, subtitle = 'One door into every app this company has.' }) {
+export default function SignIn({ onHome, onSignUp, onForgot, brand, door, product, subtitle = 'One door into every app this company has.' }) {
   const { signIn } = useSession();
   /* After the password, for someone with two-step sign-in on: the challenge to answer with a code, and the ways they have (app, text message). */
   const [challenge, setChallenge] = useState(null);
@@ -121,7 +121,7 @@ export default function SignIn({ onHome, onSignUp, onForgot, brand, door, subtit
         challenge={challenge.challenge}
         methods={challenge.methods}
         phone={challenge.phone}
-        frame={(p) => <AuthLayout scene={door || 'twoStep'} onHome={onHome} brand={brand} {...p} />}
+        frame={(p) => <AuthLayout scene={door || 'twoStep'} onHome={onHome} brand={brand} legalNewTab {...p} />}
         onExpired={(message) => {
           setChallenge(null);
           setPassword('');
@@ -139,7 +139,7 @@ export default function SignIn({ onHome, onSignUp, onForgot, brand, door, subtit
   return (
     <AuthLayout
       scene={door || 'signin'}
-      title="Sign in"
+      title={product ? `Sign in to CLOR ${product}` : 'Sign in'}
       subtitle={brand || door ? subtitle : null}
       onHome={onHome}
       brand={brand}
@@ -147,7 +147,7 @@ export default function SignIn({ onHome, onSignUp, onForgot, brand, door, subtit
         onSignUp ? <span className="ui-muted">
           No account yet?{' '}
           <button type="button" className="ui-link font-medium" onClick={onSignUp}>
-            Sign up
+            {product ? `Sign up for ${product}` : 'Sign up'}
           </button>
         </span> : null
       }

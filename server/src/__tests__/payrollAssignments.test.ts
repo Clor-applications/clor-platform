@@ -17,6 +17,7 @@ import request from 'supertest';
 
 const { buildApp } = await import('../app.js');
 const { payrollPrisma } = await import('../utils/payrollPrisma.js');
+const { todayIst } = await import('../utils/istDate.js');
 
 const app = buildApp().listen(0, '127.0.0.1');
 afterAll(async () => {
@@ -80,6 +81,26 @@ const newEmployee = (over: Record<string, unknown> = {}) => ({
   dateOfJoining: '2025-01-01',
   status: 'ACTIVE',
   ...over,
+});
+
+it('returns the applicable and next scheduled salary for the roster handoff', async () => {
+  const today = new Date(`${todayIst()}T00:00:00Z`);
+  const on = (days: number) => new Date(today.getTime() + days * 86400000).toISOString().slice(0, 10);
+  const employeeId = (await employees.create(owner, newEmployee()).expect(201)).body.employee.id;
+  const salaries = [];
+  for (const [days, annualCtc] of [[-20, 240_000], [-10, 300_000], [10, 360_000], [20, 420_000]]) {
+    const { body } = await assignments.create(owner, { employeeId, structureId, effectiveFrom: on(days), annualCtc }).expect(201);
+    salaries.push(body.assignment);
+  }
+  const roster = await assignments.list(owner, `?employeeId=${employeeId}&currentOrUpcoming=true`).expect(200);
+  expect(roster.body.assignments).toEqual([
+    expect.objectContaining({ id: salaries[1].id, status: 'SUPERSEDED', effectiveTo: on(9) }),
+    expect.objectContaining({ id: salaries[2].id, status: 'SUPERSEDED', effectiveFrom: on(10) }),
+  ]);
+  const onToday = await assignments.effective(owner, employeeId, on(0)).expect(200);
+  const onNext = await assignments.effective(owner, employeeId, on(10)).expect(200);
+  expect(onToday.body.assignment.id).toBe(salaries[1].id);
+  expect(onNext.body.assignment.id).toBe(salaries[2].id);
 });
 
 beforeAll(async () => {

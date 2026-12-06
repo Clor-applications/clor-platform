@@ -92,6 +92,12 @@ export default function AddEmployee({ params = {}, updateParams, openScreen }) {
   const locallySavedDraft = useRef(null);
   const [loading, setLoading] = useState(Boolean(params.draft));
   const [errors, setErrors] = useState({});
+  const invalidDates = useRef(new Set());
+  const trackDate = (key) => (valid) => {
+    if (valid) invalidDates.current.delete(key);
+    else invalidDates.current.add(key);
+  };
+
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(null);
   const [duplicates, setDuplicates] = useState(null);
@@ -200,7 +206,12 @@ export default function AddEmployee({ params = {}, updateParams, openScreen }) {
   };
   const emailHints = useEmailSuggestions(form.workEmail, form.firstName, form.lastName);
   const relationHints = useSuggestions('relation');
-  const field = (k) => ({ value: form[k], onChange: (v) => { setValue(k, v, { shouldDirty: true }); if (errors[k]) setErrors((e) => { const n = { ...e }; delete n[k]; return n; }); },
+  const field = (k) => ({ value: form[k], onChange: (v) => {
+    const child = { jobPositionId: 'jobRoleId', teamId: 'seatId' }[k];
+    if (child && v !== getValues(k)) setValue(child, '', { shouldDirty: true });
+    setValue(k, v, { shouldDirty: true });
+    if (errors[k] || errors[child]) setErrors((e) => { const n = { ...e }; delete n[k]; if (child) delete n[child]; return n; });
+  },
     /* Round 56 (errortiming A): a mistake shows when the field is left, under it; an empty field is not nagged until Continue. */
     onBlur: () => { const f = latest.current.form; const msg = f[k] ? check(latest.current.stepKey, f)[k] : null; if (msg) setErrors((e) => (e[k] === msg ? e : { ...e, [k]: msg })); } });
   latest.current = { form, stepKey };
@@ -221,6 +232,10 @@ export default function AddEmployee({ params = {}, updateParams, openScreen }) {
       }
     }
     const e = check(stepKey, f);
+    for (const key of invalidDates.current) {
+      if (FIELD_STEP[key] !== stepKey || (key === 'probationEndDate' && !dates.probation) || (key === 'contractEndDate' && !dates.contract)) continue;
+      e[key] ||= 'Correct the date or clear the field if it is optional.';
+    }
     setErrors(e);
     if (Object.keys(e).length) {
       setTimeout(() => bodyRef.current?.querySelector('[aria-invalid="true"]')?.focus(), 0);
@@ -384,7 +399,7 @@ export default function AddEmployee({ params = {}, updateParams, openScreen }) {
             <Text id="preferredName" label="Preferred name" optional nameCase {...field('preferredName')} />
             <Text id="email" label="Personal email" optional type="email" inputMode="email" {...field('email')} error={errors.email} />
             <Text id="workPhone" label="Work phone" optional type="tel" inputMode="tel" {...field('workPhone')} />
-            <DateField id="dateOfBirth" label="Date of birth" optional max={todayIst()} {...field('dateOfBirth')} error={errors.dateOfBirth} />
+            <DateField id="dateOfBirth" onValidityChange={trackDate('dateOfBirth')} label="Date of birth" optional max={todayIst()} {...field('dateOfBirth')} error={errors.dateOfBirth} />
             <UnderEighteen dob={form.dateOfBirth} on={form.dateOfJoining || todayIst()} className="sm:col-span-2" />
             <SelectField id="gender" label="Gender" optional options={[{ value: '', label: 'Not set' }, ...Object.entries(GENDER_WORDS).map(([value, label]) => ({ value, label }))]} {...field('gender')} />
             <Text id="guardianName" label="Father / husband name" optional nameCase {...field('guardianName')} />
@@ -401,11 +416,11 @@ export default function AddEmployee({ params = {}, updateParams, openScreen }) {
           <Step title="Employment">
             <Text id="code" label="Employee ID" required {...field('code')} error={errors.code} max={40} />
             <SelectField id="employeeTypeId" label="Employment type" optional options={opts(lists.types)} {...field('employeeTypeId')} />
-            <DateField id="dateOfJoining" label="Joining date" required {...field('dateOfJoining')} error={errors.dateOfJoining} />
+            <DateField id="dateOfJoining" onValidityChange={trackDate('dateOfJoining')} label="Joining date" required {...field('dateOfJoining')} error={errors.dateOfJoining} />
             <SelectField id="hours" label="Hours" options={Object.entries(HOURS_WORDS).map(([value, label]) => ({ value, label }))} {...field('hours')} />
             <SelectField id="workTypeId" label="Work mode" optional options={opts(lists.workTypes)} {...field('workTypeId')} />
-            {dates.probation ? <DateField id="probationEndDate" label="Probation ends" optional min={form.dateOfJoining || ''} {...field('probationEndDate')} error={errors.probationEndDate} hint={probationHint(form, suggestedProbation, probationMonths)} /> : null}
-            {dates.contract ? <DateField id="contractEndDate" label={dates.contractLabel} optional min={form.dateOfJoining || ''} {...field('contractEndDate')} error={errors.contractEndDate} /> : null}
+            {dates.probation ? <DateField id="probationEndDate" onValidityChange={trackDate('probationEndDate')} label="Probation ends" optional min={form.dateOfJoining || ''} {...field('probationEndDate')} error={errors.probationEndDate} hint={probationHint(form, suggestedProbation, probationMonths)} /> : null}
+            {dates.contract ? <DateField id="contractEndDate" onValidityChange={trackDate('contractEndDate')} label={dates.contractLabel} optional min={form.dateOfJoining || ''} {...field('contractEndDate')} error={errors.contractEndDate} /> : null}
           </Step>
         ) : null}
 
@@ -417,13 +432,13 @@ export default function AddEmployee({ params = {}, updateParams, openScreen }) {
             <SelectField id="reportingManagerId" label="Manager" optional options={[{ value: '', label: 'Not set' }, ...people.map((e) => ({ value: e.id, label: e.code ? `${e.name} (${e.code})` : e.name }))]} {...field('reportingManagerId')} />
             {moreToggle('organization')}
             {opened('organization') ? <>
-            {lists.roles.length ? <SelectField id="jobRoleId" label="Job role" optional options={opts(within(lists.roles, 'jobPositionId', form.jobPositionId, form.jobRoleId))} {...field('jobRoleId')} /> : null}
+            {lists.roles.length ? <SelectField id="jobRoleId" label="Job role" optional options={opts(lists.roles.filter((role) => !role.jobPositionId || role.jobPositionId === form.jobPositionId))} {...field('jobRoleId')} /> : null}
             {lists.areas.length ? <SelectField id="areaId" label="Location" optional options={opts(lists.areas)} {...field('areaId')} /> : null}
             {lists.establishments.length ? <SelectField id="establishmentId" label="Work site" optional options={opts(lists.establishments)} {...field('establishmentId')} /> : null}
             <SelectField id="dottedManagerId" label="Secondary manager" optional options={[{ value: '', label: 'Not set' }, ...people.map((e) => ({ value: e.id, label: e.code ? `${e.name} (${e.code})` : e.name }))]} {...field('dottedManagerId')} />
             {lists.units.length ? <SelectField id="businessUnitId" label="Business unit" optional options={opts(lists.units)} {...field('businessUnitId')} /> : null}
             {lists.teams.length ? <SelectField id="teamId" label="Team" optional options={opts(within(lists.teams, 'departmentId', form.departmentId, form.teamId))} {...field('teamId')} /> : null}
-            {lists.seats.length ? <SelectField id="seatId" label="Position" optional options={opts(within(lists.seats, 'teamId', form.teamId, form.seatId))} {...field('seatId')} /> : null}
+            {lists.seats.length ? <SelectField id="seatId" label="Position" optional options={opts(lists.seats.filter((seat) => !seat.teamId || seat.teamId === form.teamId))} {...field('seatId')} /> : null}
             {lists.tags.length ? (
               <fieldset className="sm:col-span-2">
                 <legend className="ui-label">Tags</legend>
@@ -608,12 +623,12 @@ function Text({ id, label, required, help, error, value, onChange, onBlur, type 
   );
 }
 
-function DateField({ id, label, required, error, value, onChange, min = '', max = '', hint = '' }) {
+function DateField({ id, label, required, error, value, onChange, onValidityChange, min = '', max = '', hint = '' }) {
   const described = [error ? `${id}-err` : null, hint && !error ? `${id}-hint` : null].filter(Boolean).join(' ') || undefined;
   return (
     <div>
       <Label id={id} label={label} required={required} />
-      <DatePicker id={id} value={value} onChange={onChange} min={min} max={max} required={required} invalid={Boolean(error)} describedBy={described} />
+      <DatePicker id={id} value={value} onChange={onChange} onValidityChange={onValidityChange} min={min} max={max} required={required} invalid={Boolean(error)} describedBy={described} />
       {error ? <p id={`${id}-err`} className="ui-field-error">{error}</p> : null}
       {hint && !error ? <p id={`${id}-hint`} className="ui-caption mt-1">{hint}</p> : null}
     </div>

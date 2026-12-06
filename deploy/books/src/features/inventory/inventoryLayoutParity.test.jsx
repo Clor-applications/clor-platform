@@ -1,3 +1,4 @@
+import { PermissionContext } from '../../permissions/context';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -11,7 +12,7 @@ import InventoryModule from './InventoryModule';
 import StockAdjustments from './StockAdjustments';
 import ReorderAlerts from './ReorderAlerts';
 import BatchStock from './BatchStock';
-import { StockTransfersList } from './StockTransferModule';
+import { StockTransferEditor, StockTransfersList } from './StockTransferModule';
 
 const COMPANY = { id: 1, name: 'Neev Steels', state: 'Karnataka' };
 const warehouses = [
@@ -259,4 +260,50 @@ describe('the inventory filter band', () => {
     expect(screen.getByLabelText(/^From$/i)).toBeTruthy();
     expect(screen.getByLabelText(/^To$/i)).toBeTruthy();
   });
+});
+
+
+it('shows the exact value of seven units at ₹12.50 in Inventory', () => {
+  const item = { ...db.items[0], id: 90, name: 'Valuation fixture', openingQty: 10, openingWarehouseId: 1, purchasePrice: 12.5 };
+  const snapshot = {
+    ...db, items: [item], invoices: [], bills: [], stockTransfers: [],
+    stockAdjustments: [{ id: 90, companyId: 1, warehouseId: 1, itemId: 90, date: new Date().toISOString().slice(0, 10), qtyDelta: -3 }],
+  };
+  render(<InventoryModule db={snapshot} setDb={noop} currentCompany={COMPANY} warehouses={warehouses} />);
+  expect(screen.getByTitle('₹87.50')).toBeInTheDocument();
+});
+
+it('shares the stock-transfer create grant between the heading and the empty-state shortcut', () => {
+  const onNew = vi.fn();
+  const props = { db: { ...db, stockTransfers: [] }, currentCompany: COMPANY, warehouses, branches, mode: 'branch', onNew, setDb: noop, openModal: noop };
+  const mount = (keys) => (
+    <PermissionContext.Provider value={{ loading: false, permissions: new Set(keys), can: (key) => keys.includes(key) }}>
+      <StockTransfersList {...props} />
+    </PermissionContext.Provider>
+  );
+  const key = 'INVENTORY::Stock Transfer';
+  const { rerender } = render(mount([key + '::VIEW']));
+  const header = screen.getByRole('button', { name: /New .+ Transfer/ });
+  expect(header).toHaveAttribute('aria-disabled', 'true');
+  fireEvent.click(header);
+  expect(onNew).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: /Send stock out/ })).toBeNull();
+  rerender(mount([key + '::VIEW', key + '::CREATE']));
+  fireEvent.click(screen.getByRole('button', { name: /Send stock out/ }));
+  expect(onNew).toHaveBeenCalledOnce();
+});
+
+
+it.each(['warehouse', 'branch'])('names required and optional inputs in the %s transfer editor', (mode) => {
+  render(<StockTransferEditor db={db} currentCompany={COMPANY} branches={branches}
+    warehouses={warehouses} setDb={noop} mode={mode} />);
+  expect(screen.getByRole('combobox', { name: /^Source (branch|location)/ })).toBeRequired();
+  expect(screen.getByRole('combobox', { name: /^Source warehouse/ })).toBeRequired();
+  expect(screen.getByRole('combobox', { name: /^Transfer to warehouse/ })).toBeRequired();
+  if (mode === 'branch') {
+    expect(screen.getByRole('combobox', { name: /^Transfer to (branch|location)/ })).toBeRequired();
+  }
+  expect(screen.getByLabelText(/^Transfer date/)).toBeRequired();
+  expect(screen.getByLabelText('Reference date')).not.toBeRequired();
+  expect(screen.getByLabelText('Reference no.')).not.toBeRequired();
 });

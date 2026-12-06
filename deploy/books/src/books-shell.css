@@ -50,7 +50,9 @@
   .books-company-menu { position: fixed; top: 3rem; inset-inline: auto .5rem; max-width: calc(100vw - 1rem) !important; }
   .books-bar-account [aria-label^="Notifications"] + [role="menu"] { position: fixed; top: 3rem; right: .5rem; max-width: calc(100vw - 1rem); }
 }
+@media (max-width: 480px) { .books-bar-button.books-help-link { display: none; } }
 @media (max-width: 359px) { .books-company-trigger > svg:first-child { display: none; } }
+@media (max-width: 359px) { .books-company-name { display: none; } }
 .books-home { width: 100%; min-width: 0; padding: clamp(.875rem, 1.55vw, 1.5rem); display: grid; gap: 1.25rem; color: #1b1e23; container-type: inline-size; }
 .books-home-heading, .books-finance-heading { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
 .books-home-heading h1 { margin: 0; font-family: inherit; font-size: clamp(1.65rem, 2vw, 2rem) !important; line-height: 1.15 !important; font-weight: 650 !important; letter-spacing: -.03em; }

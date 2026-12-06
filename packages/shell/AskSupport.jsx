@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Send } from "@ui/components/ui/lineIcons";
 
 import Modal from "@ui/components/ui/Modal";
-import { notify } from "@ui/components/ui/notify";
+import { confirmDialog, notify } from "@ui/components/ui/notify";
 import { openTicket } from "@platform/admin/account";
 import { appFromHost } from "../platform/appHosts";
 
@@ -36,6 +36,11 @@ export default function AskSupport({ onClose }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const ready = ticketReady(subject, body);
+  const dirty = Boolean(subject || body || urgent);
+  const cancel = async () => {
+    if (busy) return;
+    if (!dirty || await confirmDialog({ title: 'Discard your changes?', message: 'What you entered here has not been saved.', confirmLabel: 'Discard', cancelLabel: 'Keep editing', stayFirst: true })) onClose();
+  };
 
   const send = async (e) => {
     e.preventDefault();
@@ -67,13 +72,14 @@ export default function AskSupport({ onClose }) {
       title="Ask CLOR support"
       onClose={onClose}
       maxWidthClass="max-w-lg"
-      dirty={Boolean(subject || body)}
+      dirty={dirty}
+      busy={busy}
       footer={
         <div className="flex justify-end gap-2">
           <button
             type="button"
             className="ui-btn ui-btn-secondary"
-            onClick={onClose}
+            onClick={cancel}
           >
             Cancel
           </button>

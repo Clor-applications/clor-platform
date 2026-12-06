@@ -169,6 +169,7 @@ export function useInvitationForm({ tenant, companies, open, close, onSent }) {
 }
 
 export default function Invitations({ tenant, companies = [], params }) {
+  const companyNames = new Map([...(tenant ? [tenant] : []), ...companies].map((company) => [company.id, company.name]));
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -317,6 +318,7 @@ export default function Invitations({ tenant, companies = [], params }) {
                 <tr>
                   <th>Email</th>
                   <th>Account role</th>
+                  <th>Companies</th>
                   <th>Status</th>
                   <th>When</th>
                   <th><span className="sr-only">Actions</span></th>
@@ -326,10 +328,12 @@ export default function Invitations({ tenant, companies = [], params }) {
                 {shown.map((r) => {
                   const [label, pill] = STATUS[r.status] || [r.status, 'ws-pill'];
                   const open = r.status === 'PENDING' || r.status === 'EXPIRED';
+                  const assigned = Array.isArray(r.companies) ? r.companies.map((c) => c.name || c.orgId) : (r.grants || []).map((g) => companyNames.get(g.orgId) || g.orgId);
                   return (
                     <tr key={r.id}>
                       <td><strong style={{ fontWeight: 600 }}>{r.email}</strong></td>
                       <td>{ROLE_LABEL[r.accountRole] || r.accountRole}</td>
+                      <td>{assigned.length ? assigned.join(', ') : '—'}</td>
                       <td>{r.status === 'ACCEPTED' ? <span className="sr-only">{label}</span> : <span className={pill}>{label}</span>}</td>
                       <td>{r.status === 'ACCEPTED' ? `Joined ${day(r.acceptedAt)}` : r.status === 'PENDING' ? <>{r.lastSentAt ? <span className="block">Invited {day(r.lastSentAt)}</span> : null}<span className="ws-cell-sub">Expires {day(r.expiresAt)}</span></> : `Sent ${day(r.lastSentAt)}`}</td>
                       <td className="num">

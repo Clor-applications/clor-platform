@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
@@ -52,6 +53,12 @@ const entrySchema = z.object({
   reference: z.string().max(200).optional().nullable(),
   source: z.enum(['MANUAL', 'STATEMENT']).optional(),
   linkedPaymentId: z.string().optional().nullable(),
+  statementImport: z.object({
+    batchId: z.string().trim().min(1).max(120),
+    fileName: z.string().trim().min(1).max(500),
+    row: z.number().int().positive(),
+    originalDate: z.string().trim().min(1).max(100),
+  }).optional(),
 });
 
 const out = (r: any) => ({
@@ -61,13 +68,18 @@ const out = (r: any) => ({
 
 bankBookRouter.get('/orgs/:orgId/bank-book', VIEW, async (req, res) => {
   if (!orgOk(req, res)) return;
-  const { accountId, orgId } = req.tenant!;
+  const { accountId, orgId, allowedBranchIds } = req.tenant!;
   const ledgerAccountId = String(req.query.ledgerAccountId || '').trim();
 
   const rows = await prisma.bankBookEntry.findMany({
-    where: { accountId, orgId, ...(ledgerAccountId ? { ledgerAccountId } : {}) },
-    orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+    where: {
+      accountId, orgId,
+      OR: [{ branchId: null }, { branchId: { in: allowedBranchIds } }],
+      ...(ledgerAccountId ? { ledgerAccountId } : {}),
+    },
+    orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
     take: Math.min(2000, Math.max(1, Number(req.query.limit) || 1000)),
+    skip: Math.max(0, Number(req.query.offset) || 0),
   });
   res.json({ entries: rows.map(out) });
 });
@@ -76,28 +88,52 @@ bankBookRouter.post('/orgs/:orgId/bank-book', EDIT, async (req, res) => {
   if (!orgOk(req, res)) return;
   const { accountId, orgId, branchId } = req.tenant!;
   const body = entrySchema.parse(req.body);
-  await assertPeriodUnlocked({ accountId, orgId, userId: req.auth!.userId, module: 'cashBank', date: body.date });
+  const userId = req.auth!.userId;
+  const data = {
+    accountId,
+    orgId,
+    branchId,
+    ledgerAccountId: body.ledgerAccountId,
+    contraLedgerAccountId: body.contraLedgerAccountId ?? null,
+    direction: body.direction,
+    date: body.date,
+    amount: dec(Math.abs(body.amount))!,
+    narration: body.narration ?? null,
+    reference: body.reference ?? null,
+    source: body.source ?? 'MANUAL',
+    linkedPaymentId: body.linkedPaymentId ?? null,
+    createdByUserId: userId,
+  };
 
-  const row = await prisma.bankBookEntry.create({
-    data: {
-      accountId,
-      orgId,
-      branchId: branchId || null,
-      ledgerAccountId: body.ledgerAccountId,
-      contraLedgerAccountId: body.contraLedgerAccountId ?? null,
-      direction: body.direction,
-      date: body.date,
-      // Stored as a magnitude; direction carries the sign. A negative amount
-      // with direction OUT would mean money coming in, said twice and
-      // contradicting itself.
-      amount: dec(Math.abs(body.amount))!,
-      narration: body.narration ?? null,
-      reference: body.reference ?? null,
-      source: body.source ?? 'MANUAL',
-      linkedPaymentId: body.linkedPaymentId ?? null,
-      createdByUserId: req.auth!.userId,
-    },
-  });
+  if (body.source === 'STATEMENT' && body.statementImport) {
+    const date = new Date(`${body.date}T00:00:00.000Z`);
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== body.date || !data.amount.greaterThan(0)) {
+      return res.status(400).json({ error: 'Statement rows require a valid date and positive amount.' });
+    }
+    const account = await prisma.ledgerAccount.findFirst({
+      where: { accountId, orgId, id: body.ledgerAccountId, isActive: true, controlKind: { in: ['BANK', 'CASH'] }, OR: [{ branchId: null }, { branchId }] },
+      select: { id: true },
+    });
+    if (!account) return res.status(400).json({ error: 'Choose an active bank or cash ledger in this company and branch.' });
+
+    const normalized = (value?: string | null) => (value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const reference = normalized(body.reference) || normalized(body.narration);
+    const statementKey = createHash('sha256').update(JSON.stringify([body.date, body.direction, data.amount.toFixed(2), reference])).digest('hex');
+    const identity = { orgId, ledgerAccountId: body.ledgerAccountId, statementKey };
+    const { row, duplicate } = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`statement:${orgId}:${body.ledgerAccountId}:${statementKey}`}, 0))`;
+      const existing = await tx.bankBookEntry.findUnique({ where: { orgId_ledgerAccountId_statementKey: identity } });
+      if (existing) return { row: existing, duplicate: true };
+      await assertPeriodUnlocked({ accountId, orgId, userId, module: 'cashBank', date: body.date, db: tx });
+      const row = await tx.bankBookEntry.create({ data: { ...data, statementKey, statementImport: body.statementImport } });
+      return { row, duplicate: false };
+    });
+    const entry = row.branchId == null || req.tenant!.allowedBranchIds.includes(row.branchId) ? out(row) : undefined;
+    return res.status(duplicate ? 200 : 201).json({ entry, duplicate });
+  }
+
+  await assertPeriodUnlocked({ accountId, orgId, userId, module: 'cashBank', date: body.date });
+  const row = await prisma.bankBookEntry.create({ data });
   res.status(201).json({ entry: out(row) });
 });
 
@@ -110,6 +146,14 @@ bankBookRouter.patch('/orgs/:orgId/bank-book/:id', EDIT, async (req, res) => {
   if (!existing) return res.status(404).json({ error: 'Entry not found' });
 
   const body = sentOnly(entrySchema.partial().parse(req.body), req.body);
+  if (existing.source === 'STATEMENT' && (
+    (body.ledgerAccountId !== undefined && body.ledgerAccountId !== existing.ledgerAccountId)
+    || (body.direction !== undefined && body.direction !== existing.direction)
+    || (body.date !== undefined && body.date !== existing.date)
+    || (body.amount !== undefined && !existing.amount.equals(dec(Math.abs(body.amount))!))
+    || (body.narration !== undefined && (body.narration || null) !== existing.narration)
+    || (body.reference !== undefined && (body.reference || null) !== existing.reference)
+  )) return res.status(409).json({ error: 'The original statement date, amount and reference cannot be changed. Update the allocation instead.' });
   await assertPeriodUnlocked({ accountId, orgId, userId: req.auth!.userId, module: 'cashBank', date: existing.date });
   if (body.date && body.date !== existing.date) await assertPeriodUnlocked({ accountId, orgId, userId: req.auth!.userId, module: 'cashBank', date: body.date });
   const row = await prisma.bankBookEntry.update({

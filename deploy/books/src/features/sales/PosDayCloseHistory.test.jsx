@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../api/invoices', () => ({ createInvoiceApi: vi.fn() }));
@@ -6,6 +6,7 @@ vi.mock('../../api/posDayClose', () => ({ createPosDayClose: vi.fn() }));
 vi.mock('../../api/purchaseDocs', () => ({ hasApiSession: () => false }));
 
 import PosScreen from './PosScreen';
+import { formatDateIn } from '../../utils/dates';
 
 const COMPANY = { id: 1, name: 'Neev Kirana', state: 'Karnataka' };
 
@@ -33,7 +34,7 @@ describe('recent day closes', () => {
       />
     );
 
-    const row = screen.getByText('2026-09-08').closest('tr');
+    const row = screen.getByText(formatDateIn('2026-09-08', COMPANY)).closest('tr');
     expect(row).toBeTruthy();
     expect(row.textContent).toMatch(/12/);
     expect(row.textContent).toMatch(/Short/);
@@ -49,7 +50,7 @@ describe('recent day closes', () => {
       />
     );
 
-    expect(screen.getByText('2026-09-07').closest('tr').textContent).toMatch(/Tallied/);
+    expect(screen.getByText(formatDateIn('2026-09-07', COMPANY)).closest('tr').textContent).toMatch(/Tallied/);
   });
 
   it('leaves another company\'s till out of it', () => {
@@ -63,5 +64,29 @@ describe('recent day closes', () => {
 
     expect(screen.queryByText('2026-09-06')).toBeNull();
     expect(screen.queryByText(/Recent day closes/i)).toBeNull();
+  });
+});
+
+
+describe('cart discounts', () => {
+  it('uses the same discounted number for a line, total and charge after recall', () => {
+    const db = dbWith([]);
+    db.items[0] = { ...db.items[0], name: 'Counter service', salePrice: 1250, gstRate: 0 };
+    render(<PosScreen db={db} setDb={() => {}} currentCompany={COMPANY} />);
+    fireEvent.click(screen.getByRole('button', { name: /Counter service/ }));
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Counter service quantity' }), { target: { value: 2 } });
+    const charge = (amount) => screen.getByRole('button', { name: new RegExp(`^Charge .*${amount}`) });
+    const discount = (percent) => fireEvent.change(screen.getByRole('spinbutton', { name: 'Counter service discount' }), { target: { value: percent } });
+    expect(charge('2,500')).toBeInTheDocument();
+    discount(10);
+    expect(charge('2,250')).toBeInTheDocument();
+    expect(screen.getAllByText(/2,250/).length).toBeGreaterThan(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Hold' }));
+    fireEvent.click(screen.getByRole('button', { name: /Recall/ }));
+    expect(charge('2,250')).toBeInTheDocument();
+    discount(100);
+    expect(charge('0\\b')).toBeInTheDocument();
+    discount(0);
+    expect(charge('2,500')).toBeInTheDocument();
   });
 });

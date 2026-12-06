@@ -70,7 +70,8 @@ export default function TimeOverview({ peopleTimePage, openScreen }) {
       breadcrumb={homeCrumbs()}
       title="Who's away"
       description={peopleTimePage ? undefined : "Who is away today, who is away in the next seven days, and the leave waiting for a decision."}
-      secondary={peopleTimePage && <SearchField value={query} onSearch={setQuery} placeholder="Search employees" label="Search who's away" className="w-full sm:w-64" />}
+      toolbarInHeading={peopleTimePage}
+      toolbar={peopleTimePage && <SearchField value={query} onSearch={setQuery} placeholder="Search employees" label="Search who's away" />}
       primary={can(perms, 'ATTENDANCE::Leave Requests::CREATE') ? { label: 'Enter leave', icon: Plus, onClick: () => setAdding(true) } : null}
     />
   );

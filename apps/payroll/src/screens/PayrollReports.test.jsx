@@ -20,16 +20,26 @@ const REGISTER = {
     { slipId: 's1', employeeName: 'Asha', employeeCode: 'E1', amounts: { BASIC: 20000, HRA: 8000, PF: 1800 }, grossEarnings: 28000, totalDeductions: 1800, netPay: 26200 },
     { slipId: 's2', employeeName: 'Ravi', employeeCode: 'E2', amounts: { BASIC: 15000, PF: 1800 }, grossEarnings: 15000, totalDeductions: 1800, netPay: 13200 },
   ],
-  totals: { amounts: { BASIC: 35000, HRA: 8000, PF: 3600 }, grossEarnings: 43000, totalDeductions: 3600, netPay: 39400 },
+  totals: { headcount: 2, amounts: { BASIC: 35000, HRA: 8000, PF: 3600 }, grossEarnings: 43000, totalDeductions: 3600, netPay: 39400 },
 };
 
-vi.mock('../api/payrollCalendar', () => ({ listPayrollPeriods: vi.fn().mockResolvedValue([{ id: 'period-1', name: 'October 2026' }]) }));
 vi.mock('../api/payrollReports', () => ({
+  listReportPeriods: vi.fn().mockResolvedValue({ periods: [{ id: 'future', name: 'Future payroll' }, { id: 'period-1', name: 'October 2026', startDate: '2026-10-01', endDate: '2026-10-31', frequency: 'MONTHLY' }], defaultPeriodId: 'period-1' }),
   getSalaryRegister: vi.fn(async () => REGISTER),
   getStatutoryReport: vi.fn(), getVarianceReport: vi.fn(), getCostReport: vi.fn(), getFilings: vi.fn(),
 }));
 vi.mock('@ui/components/ui/notify', () => ({ notify: { success: vi.fn(), error: vi.fn() }, confirmDialog: vi.fn() }));
 vi.mock('@platform/context', async (orig) => ({ ...(await orig()), requestOpenScreen: vi.fn() }));
+
+it('opens the statutory report for the month passed by the compliance calendar', async () => {
+  const { getStatutoryReport } = await import('../api/payrollReports');
+  getStatutoryReport.mockResolvedValueOnce({ schemes: [] });
+  render(<PayrollReports params={{ report: 'statutory', month: '2026-10' }} />);
+  await screen.findByText('October 2026', { selector: 'option' });
+  expect(document.getElementById('report-kind')).toHaveValue('statutory');
+  expect(document.getElementById('report-period')).toHaveValue('period-1');
+  await vi.waitFor(() => expect(getStatutoryReport).toHaveBeenCalledWith({ periodId: 'period-1' }));
+});
 
 it('opens short, a row opens into its parts, and every part shows the full table', async () => {
   const user = userEvent.setup();
@@ -96,4 +106,21 @@ it('shows employer cost as shares of the same total in the report table', async 
   expect(within(share).getByText('75%')).toBeVisible();
   expect(within(share).getByText('₹75,000.00')).toBeVisible();
   expect(within(screen.getByRole('table')).getByText('₹1,00,000.00')).toBeVisible();
+});
+
+it('shows the actual comparison period and explains an empty threshold result', async () => {
+  const { getVarianceReport } = await import('../api/payrollReports');
+  const row = { slipId: 's1', employeeName: 'Asha', previousPeriodName: 'October mid-month', previousNetPay: 2419, netPay: 13004, percent: 437.56, change: 10585 };
+  getVarianceReport.mockImplementation(async ({ threshold }) => ({
+    threshold, totalSlips: 1, count: threshold <= row.percent ? 1 : 0, rows: threshold <= row.percent ? [row] : [],
+  }));
+  const user = userEvent.setup();
+  render(<PayrollReports />);
+  await user.selectOptions(await screen.findByLabelText('Report'), 'variance');
+  expect(await screen.findByText('October mid-month')).toBeVisible();
+  expect(screen.queryByRole('columnheader', { name: 'Last month' })).toBeNull();
+  const threshold = screen.getByLabelText('Bigger than');
+  await user.clear(threshold);
+  await user.type(threshold, '500');
+  expect(await screen.findByText('No changes meet the threshold')).toBeVisible();
 });

@@ -13,6 +13,7 @@ import { valueEncashments } from '../services/attendance/leaveEncashment.js';
 import { forLiveEmployee } from '../services/payroll/employeeLock.js';
 import { recordAudit } from '../services/auditTrail.js';
 import { ensureRecoveryBase } from '../services/payroll/recoveryChain.js';
+import { leaseFree } from '../services/payroll/run.js';
 
 /**
  * One-off earnings and deductions: a bonus, an arrear, a fine, a recovery.
@@ -43,6 +44,16 @@ const RESOURCE = PAYROLL_RESOURCE.adjustments;
 
 /** Past this, the adjustment is history rather than a plan. */
 const EDITABLE = ['DRAFT', 'APPROVED'];
+const EDITABLE_RUN = ['DRAFT', 'CALCULATED', 'REVIEW'];
+
+function adjustmentAmounts(json: string) {
+  try {
+    const snapshot = JSON.parse(json) as { id: string; amount: number }[];
+    return new Map(Array.isArray(snapshot) ? snapshot.map((entry) => [entry.id, entry.amount]) : []);
+  } catch {
+    return new Map<string, number>();
+  }
+}
 
 const shape = (a: any, extra: Record<string, unknown> = {}) => ({
   id: a.id,
@@ -105,9 +116,11 @@ payrollAdjustmentsRouter.get(
 
     const employeeIds = [...new Set(rows.map((r) => r.employeeId))];
     const componentIds = [...new Set(rows.map((r) => r.componentId))];
-    const runIds = [...new Set(rows.map((r) => r.consumedByRunId).filter(Boolean) as string[])];
+    const references = [...new Set(rows.flatMap((r) => r.consumedByRunId ? [r.consumedByRunId] : []))];
+    const runIds = references.filter((id) => !id.startsWith('settlement:'));
+    const settlementIds = references.filter((id) => id.startsWith('settlement:')).map((id) => id.slice('settlement:'.length));
 
-    const [people, components, periods, runs] = await Promise.all([
+    const [people, components, periods, runs, slips, settlements] = await Promise.all([
       employeeIds.length
         ? peoplePrisma.employee.findMany({ where: { orgId, id: { in: employeeIds } }, select: { id: true, name: true, code: true } })
         : Promise.resolve([]),
@@ -116,28 +129,48 @@ payrollAdjustmentsRouter.get(
         : Promise.resolve([]),
       payrollPrisma.payrollPeriod.findMany({ where: { orgId }, select: { id: true, name: true, startDate: true } }),
       runIds.length
-        ? payrollPrisma.payrollRun.findMany({ where: { orgId, id: { in: runIds } }, select: { id: true, number: true } })
+        ? payrollPrisma.payrollRun.findMany({ where: { orgId, id: { in: runIds } }, select: { id: true, number: true, status: true } })
+        : Promise.resolve([]),
+      runIds.length
+        ? payrollPrisma.salarySlip.findMany({
+          where: { orgId, runId: { in: runIds }, employeeId: { in: employeeIds }, status: { not: 'CANCELLED' } },
+          select: { runId: true, employeeId: true, paymentStatus: true, adjustmentSnapshotJson: true },
+        })
+        : Promise.resolve([]),
+      settlementIds.length
+        ? payrollPrisma.finalSettlement.findMany({ where: { orgId, id: { in: settlementIds } }, select: { id: true, status: true } })
         : Promise.resolve([]),
     ]);
     const byPerson = new Map(people.map((p) => [p.id, p]));
     const byComponent = new Map(components.map((c) => [c.id, c]));
     const byPeriod = new Map(periods.map((p) => [p.id, p]));
-    const byRun = new Map(runs.map((r) => [r.id, r.number]));
+    const byRun = new Map(runs.map((r) => [r.id, r]));
+    const bySettlement = new Map(settlements.map((s) => [`settlement:${s.id}`, s]));
+    const bySlip = new Map(slips.map((s) => [`${s.runId}:${s.employeeId}`, { ...s, amounts: adjustmentAmounts(s.adjustmentSnapshotJson) }]));
     const final = await carriersFinal(orgId, [...new Set(rows.map((r) => r.carriedByRunId).filter(Boolean) as string[])]);
 
     res.json({
-      adjustments: rows.map((r) =>
-        shape(r, {
+      adjustments: rows.map((r) => {
+        const reference = r.consumedByRunId || '';
+        const run = byRun.get(reference);
+        const slip = bySlip.get(`${reference}:${r.employeeId}`);
+        const settlement = bySettlement.get(reference);
+        const amountOnSlip = slip?.amounts.get(r.id);
+        const paid = settlement?.status === 'PAID' || (slip?.paymentStatus === 'PAID' && amountOnSlip != null);
+        return shape(r, {
           employeeName: byPerson.get(r.employeeId)?.name || 'Unknown employee',
           employeeCode: byPerson.get(r.employeeId)?.code || '',
           componentName: byComponent.get(r.componentId)?.name || 'Unknown component',
           componentCode: byComponent.get(r.componentId)?.code || '',
           periodName: byPeriod.get(r.periodId)?.name || '',
-          consumedByRunNumber: r.consumedByRunId ? byRun.get(r.consumedByRunId) || '' : '',
+          consumedByRunNumber: run?.number || (settlement ? 'Full and final settlement' : ''),
+          paymentStatus: r.status === 'CONSUMED' ? (paid ? 'PAID' : amountOnSlip != null ? 'INCLUDED' : 'ASSIGNED') : null,
+          paidAmount: paid ? amountOnSlip ?? Number(r.amount) : 0,
+          canCancelIncluded: r.status === 'CONSUMED' && !paid && Boolean(run && EDITABLE_RUN.includes(run.status)),
           /* Carried forward by a payroll: cancelled only with a reason, corrected only once that payroll is final. */
           carried: r.carriedByRunId ? { final: final.has(r.carriedByRunId) } : null,
-        })
-      ),
+        });
+      }),
     });
   }
 );
@@ -288,7 +321,7 @@ payrollAdjustmentsRouter.put(
       return res.status(409).json({
         error:
           existing.status === 'CONSUMED'
-            ? 'This has already been paid on a payslip. Add a correcting adjustment rather than editing this one.'
+            ? 'This adjustment is included in payroll. Cancel and recalculate while the payroll is open, or record a correcting adjustment after approval.'
             : 'This adjustment was cancelled.',
         code: 'ADJUSTMENT_NOT_EDITABLE',
       });
@@ -382,7 +415,7 @@ payrollAdjustmentsRouter.post(
     const existing = await payrollPrisma.payrollAdjustment.findFirst({ where: { accountId, orgId, id: String(req.params.id) } });
     if (!existing) return res.status(404).json({ error: 'No such adjustment.' });
     if (existing.status === 'CONSUMED') {
-      return res.status(409).json({ error: 'This has already been paid.', code: 'ADJUSTMENT_CONSUMED' });
+      return res.status(409).json({ error: 'This adjustment is already assigned to a payroll or settlement.', code: 'ADJUSTMENT_CONSUMED' });
     }
     if (existing.status === 'CANCELLED') {
       return res.status(409).json({ error: 'This adjustment was cancelled.', code: 'ADJUSTMENT_CANCELLED' });
@@ -414,13 +447,6 @@ payrollAdjustmentsRouter.post(
 
     const existing = await payrollPrisma.payrollAdjustment.findFirst({ where: { accountId, orgId, id: String(req.params.id) } });
     if (!existing) return res.status(404).json({ error: 'No such adjustment.' });
-    if (existing.status === 'CONSUMED') {
-      return res.status(409).json({
-        error: 'This has already been paid on a payslip. Add a correcting adjustment rather than cancelling this one.',
-        code: 'ADJUSTMENT_CONSUMED',
-      });
-    }
-
     /* Cancelling part of a recovery People sent: its starting figure first, so the cancelled amount is open again in People, once. */
     if (existing.id.startsWith('advance-recover:') || existing.carriedFromId || existing.reference?.startsWith('advance-recover:')) await ensureRecoveryBase(orgId, existing.id);
 
@@ -428,18 +454,35 @@ payrollAdjustmentsRouter.post(
     if (existing.carriedByRunId) {
       const reason = String(req.body?.reason || '').trim().slice(0, 200);
       if (reason.length < 5) return res.status(400).json({ error: 'This is money still owed, carried forward. Say why it is cancelled.', code: 'REASON_NEEDED' });
-      const n = await payrollPrisma.payrollAdjustment.updateMany({ where: { id: existing.id, status: existing.status, amount: existing.amount }, data: { status: 'CANCELLED', reason: `${existing.reason || 'Carried forward'}. Cancelled: ${reason}`.slice(0, 240) } });
+      const n = await cancelAdjustment(orgId, existing, `${existing.reason || 'Carried forward'}. Cancelled: ${reason}`.slice(0, 240));
+      if (n === null) return res.status(409).json({ error: 'This adjustment belongs to a payroll or settlement that cannot be changed. Record a correcting adjustment.', code: 'ADJUSTMENT_CONSUMED' });
       if (!n.count) return res.status(409).json({ error: 'Somebody else has just changed this adjustment. Reload it.', code: 'ADJUSTMENT_CHANGED' });
       await recordAudit(req, { entity: 'PAYROLL_ADJUSTMENT', entityId: existing.id, action: 'CANCEL_CARRIED', message: `Cancelled a carried deduction of ₹${Number(existing.amount).toLocaleString('en-IN')}: ${reason}`, metadata: { employeeId: existing.employeeId, amount: Number(existing.amount), reason } });
       return res.json({ adjustment: shape(await payrollPrisma.payrollAdjustment.findUniqueOrThrow({ where: { id: existing.id } })) });
     }
 
     /* Only the row as it was read: one a payroll took meanwhile stays taken, and People does not see it owed again. */
-    const n = await payrollPrisma.payrollAdjustment.updateMany({ where: { id: existing.id, status: existing.status, amount: existing.amount }, data: { status: 'CANCELLED' } });
+    const n = await cancelAdjustment(orgId, existing);
+    if (n === null) return res.status(409).json({ error: 'This adjustment belongs to a payroll or settlement that cannot be changed. Record a correcting adjustment.', code: 'ADJUSTMENT_CONSUMED' });
     if (!n.count) return res.status(409).json({ error: 'This adjustment changed while you were cancelling it (a payroll or a full and final may have taken it). Reload it.', code: 'ADJUSTMENT_CHANGED' });
     res.json({ adjustment: shape(await payrollPrisma.payrollAdjustment.findUniqueOrThrow({ where: { id: existing.id } })) });
   }
 );
+
+async function cancelAdjustment(orgId: string, existing: NonNullable<Awaited<ReturnType<typeof payrollPrisma.payrollAdjustment.findFirst>>>, reason?: string) {
+  const where = { orgId, id: existing.id, status: existing.status, amount: existing.amount, consumedByRunId: existing.consumedByRunId };
+  const data = { status: 'CANCELLED', reason };
+  if (existing.status !== 'CONSUMED') return payrollPrisma.payrollAdjustment.updateMany({ where, data });
+  if (!existing.consumedByRunId || existing.consumedByRunId.startsWith('settlement:')) return null;
+  return payrollPrisma.$transaction(async (tx) => {
+    const run = await tx.payrollRun.updateMany({
+      where: { orgId, id: existing.consumedByRunId!, status: { in: EDITABLE_RUN }, ...leaseFree() },
+      data: { updatedAt: new Date() },
+    });
+    if (!run.count) return null;
+    return tx.payrollAdjustment.updateMany({ where, data: { ...data, consumedByRunId: null } });
+  });
+}
 
 /**
  * Delete, but only something nobody has acted on.

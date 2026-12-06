@@ -72,6 +72,26 @@ it('after the cutoff, says why instead of offering to confirm', async () => {
   expect(screen.queryByRole('button', { name: 'These days are right' })).toBeNull();
 });
 
+it('opens the correction preset for a day without punches and leaves pending rows informational', async () => {
+  const onFix = vi.fn();
+  getMonthReview.mockResolvedValue({
+    month: '2026-10', summary, pendingOvertime: 0, confirmation: null,
+    unresolved: [
+      { date: '2026-10-11', kind: 'NO_PUNCHES', text: 'No punches on a working day', action: 'FIX' },
+      { date: '2026-10-10', kind: 'FIX_WAITING', text: 'Your correction is waiting for a decision', action: 'NONE' },
+      { date: '2026-10-09', kind: 'NO_OUT', text: 'In at 09:12, no punch out', action: 'FIX', checkIn: '09:12' },
+    ],
+  });
+  render(<MonthReview guard={guard} onFix={onFix} />);
+  const corrections = await screen.findAllByRole('button', { name: /ask for a correction for/i });
+  expect(corrections).toHaveLength(2);
+  fireEvent.click(corrections[0]);
+  expect(onFix).toHaveBeenLastCalledWith({ date: '2026-10-11', what: 'NO_PUNCHES', checkIn: undefined });
+  fireEvent.click(corrections[1]);
+  expect(onFix).toHaveBeenLastCalledWith({ date: '2026-10-09', what: 'NO_OUT', checkIn: '09:12' });
+  expect(screen.queryByText(/My days above/)).toBeNull();
+});
+
 it('hides the previous month’s totals and actions while an out-of-employment month loads', async () => {
   let finishReview;
   getMonthReview.mockResolvedValueOnce({ month: '2026-10', summary, unresolved: [], pendingOvertime: 0, canConfirm: true, confirmation: null })

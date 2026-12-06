@@ -121,6 +121,21 @@ const requestOf = async (kind: 'claims' | 'advances', id: string) => {
 };
 
 describe('bills from the employee app', () => {
+  it('refuses to send an unexplained no-receipt draft and accepts a bill with an explanation', async () => {
+    const employee = (await api(hr).post('/people/employees', { name: 'Receipt fixture', code: 'NO-RECEIPT', dateOfJoining: '2024-01-01' }).expect(201)).body.employee;
+    const employeeApp = await portalOf(hr, employee);
+    const input = { spentOn: daysAgo(2), categoryId: travel, amount: 120, merchant: 'Taxi without receipt' };
+    const line = (await employeeApp.post('/lines', input).expect(201)).body;
+    const draft = (await employeeApp.get('/').expect(200)).body.draft;
+    const refused = await employeeApp.post(`/claims/${draft.id}/submit`, {}).expect(400);
+    expect(refused.body.code).toBe('RECEIPT_NOTE_REQUIRED');
+    expect((await employeeApp.get('/').expect(200)).body.draft.id).toBe(draft.id);
+    await employeeApp.del(`/lines/${line.lineId}`).expect(200);
+    await employeeApp.post('/lines', { ...input, note: 'Driver did not supply a receipt.' }).expect(201);
+    const explained = (await employeeApp.get('/').expect(200)).body.draft;
+    await employeeApp.post(`/claims/${explained.id}/submit`, {}).expect(200);
+  });
+
   it('adds bills with their photos into a draft; the same photo, a fake file and a lookalike bill are caught', async () => {
     const first = await me.post('/lines', { spentOn: daysAgo(2), categoryId: travel, amount: 450, merchant: 'Uber', bill: bill(1), billName: 'uber.png' }).expect(201);
     expect(first.body.claimId).toBeTruthy();
@@ -191,7 +206,7 @@ describe('an advance, a claim against it, the manager in the inbox, and paying w
     ]);
     expect([x.status, y.status].sort()).toEqual([200, 409]);
     const reqId = await requestOf('claims', claimId);
-    expect(await runInTenant(hr.orgId, () => peoplePrisma.approvalRequest.count({ where: { orgId: hr.orgId, requestType: 'EXPENSE_CLAIM' } }))).toBe(1);
+    expect(await runInTenant(hr.orgId, () => peoplePrisma.approvalRequest.count({ where: { orgId: hr.orgId, requestType: 'EXPENSE_CLAIM', payload: { path: ['claimId'], equals: claimId } } }))).toBe(1);
 
     /* The manager opens it from the inbox: the bills, the advance. Someone it does not wait on sees nothing. */
     const detail = (await api(manager).get(`/people/money/requests/${reqId}`).expect(200)).body;
@@ -348,6 +363,33 @@ describe('one advance, two claims approved at once', () => {
 });
 
 describe('salary advance from the employee app', () => {
+  it('ignores unapproved loan drafts and separates approved loans from active repayments', async () => {
+    const preview = () => me.post('/salary-advance/preview', { amount: 23000, months: 1 }).expect(200);
+    const before = (await preview()).body;
+    const accountId = (await runInTenant(hr.orgId, () => peoplePrisma.employee.findFirstOrThrow({ where: { id: asha.id } }))).accountId;
+    const loan = await runInTenant(hr.orgId, () => payrollPrisma.payrollLoan.create({ data: {
+      accountId, orgId: hr.orgId, employeeId: asha.id, number: 'QA-83',
+      principal: 3000, installmentCount: 3, startDate: today(), createdByUserId: hr.userId,
+    } }));
+    try {
+      expect((await preview()).body).toMatchObject({ fits: before.fits, monthlyRoom: before.monthlyRoom, mostYouCanAsk: before.mostYouCanAsk });
+      expect((await me.get('/').expect(200)).body.salaryAdvance.loans).toEqual([]);
+
+      const setStatus = (status: string, outstandingBalance = 0) => runInTenant(hr.orgId, () => payrollPrisma.payrollLoan.update({
+        where: { id: loan.id }, data: { status, installmentAmount: 1000, outstandingBalance },
+      }));
+      await setStatus('APPROVED');
+      expect((await preview()).body).toMatchObject({ monthlyRoom: before.monthlyRoom - 1000 });
+      expect((await me.get('/').expect(200)).body.salaryAdvance.loans).toMatchObject([{ status: 'APPROVED', next: null, principal: 3000 }]);
+
+      await setStatus('ACTIVE', 3000);
+      expect((await preview()).body).toMatchObject({ monthlyRoom: before.monthlyRoom - 1000 });
+      expect((await me.get('/').expect(200)).body.salaryAdvance.loans).toMatchObject([{ status: 'ACTIVE', outstanding: 3000 }]);
+    } finally {
+      await runInTenant(hr.orgId, () => payrollPrisma.payrollLoan.delete({ where: { id: loan.id } }));
+    }
+  });
+
   it('shows the cap in plain words, refuses over it, and becomes a Payroll loan once approved', async () => {
     const start = (await me.get('/').expect(200)).body.salaryAdvance;
     expect(start.available).toBe(true);

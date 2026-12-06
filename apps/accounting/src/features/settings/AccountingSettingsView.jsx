@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
-import { GST_STATE_BY_CODE, getCompanyGstProfile, getGstStateFromGstin, isCompanyGstEnabled } from '@ui/utils/gst';
+import { GST_STATE_BY_CODE, getCompanyGstProfile, getCompanyStateCode, getGstStateFromGstin, isCompanyGstEnabled } from '@ui/utils/gst';
 import { orgId as platformOrgId, selectedBranchId, selectWarehouse } from '@platform/context';
 import { apiFetch } from '@platform/http';
 import { rememberCompanyDisplaySettings } from '@ui/utils/money';
 import { CURRENCY_CATALOG } from '@ui/utils/currencyCatalog';
 import { Download, MoreVertical, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import CompanyProfileForm from './CompanyProfileForm';
 import CompanyProfileDetails from './CompanyProfileDetails';
 import PopupSelect from '@ui/components/pickers/PopupSelect';
@@ -341,6 +342,8 @@ export const CompanyProfile = ({ db, setDb, currentCompany }) => {
 };
 
 export const GstRegistrationsSettings = ({ db, setDb, currentCompany }) => {
+  const permissions = usePermissions();
+  const canEdit = permissions.permissions.size === 0 || permissions.can('SETTINGS::Tax Settings::EDIT');
   const profile = currentCompany?.profile && typeof currentCompany.profile === 'object' ? currentCompany.profile : {};
   const tax = profile?.taxCompliances && typeof profile.taxCompliances === 'object' ? profile.taxCompliances : {};
   const gstEnabled = isCompanyGstEnabled(currentCompany);
@@ -377,6 +380,7 @@ export const GstRegistrationsSettings = ({ db, setDb, currentCompany }) => {
   const visibleRows = rows.filter((row) => [row.gstin, row.state, row.registrationType, row.periodicity, row.status].some((value) => String(value || '').toLowerCase().includes(query.trim().toLowerCase())));
 
   const openRecord = (row, edit = false) => {
+    if (edit && !canEdit) return;
     setSelectedId(String(row.id));
     setDraft({ ...row });
     setEditing(edit);
@@ -384,10 +388,12 @@ export const GstRegistrationsSettings = ({ db, setDb, currentCompany }) => {
   };
   const closeDrawer = () => { setSelectedId(''); setDraft(null); setEditing(false); };
   const addRegistration = () => {
+    if (!canEdit) return;
     const row = { ...primarySeed, id: `gst-${Date.now()}`, primary: false, gstin: '', state: '', registrationType: 'Regular' };
     setSelectedId(row.id); setDraft(row); setEditing(true);
   };
   const enableGst = () => {
+    if (!canEdit) return;
     const row = { ...primarySeed, id: 'primary', primary: true, status: 'Active', gstin: '', state: '', registrationType: 'Regular' };
     setSelectedId(row.id); setDraft(row); setEditing(true);
   };
@@ -407,6 +413,7 @@ export const GstRegistrationsSettings = ({ db, setDb, currentCompany }) => {
     });
   };
   const saveDraft = () => {
+    if (!canEdit) return;
     const gstin = String(draft?.gstin || '').trim().toUpperCase();
     const state = getGstStateFromGstin(gstin) || String(draft?.state || '').trim();
     if (!gstin) return notify.error('GSTIN is mandatory to enable GST.');
@@ -419,6 +426,7 @@ export const GstRegistrationsSettings = ({ db, setDb, currentCompany }) => {
     setEditing(false); setDraft(saved);
   };
   const removeRegistration = async (row) => {
+    if (!canEdit) return;
     setMenuId('');
     if (row.primary) return notify.error('The primary GST registration cannot be deleted.');
     if (!await confirmDialog({ title: 'Delete GST registration?', message: `Delete ${row.gstin || 'this registration'}?`, confirmLabel: 'Delete' })) return;
@@ -432,7 +440,7 @@ export const GstRegistrationsSettings = ({ db, setDb, currentCompany }) => {
         <div className="ui-card p-5">
           <div className="ui-t-sec">GST is not enabled</div>
           <p className="ui-muted mt-1 text-sm">Enable GST and enter the Head Office registration details. The first registration becomes the default HO GST; additional registrations can be added here later.</p>
-          <button type="button" className="ui-btn ui-btn-primary mt-4" onClick={enableGst}><Plus size={14} /> Enable GST</button>
+          <button type="button" className="ui-btn ui-btn-primary mt-4" disabled={!canEdit} onClick={enableGst}><Plus size={14} /> Enable GST</button>
         </div>
       ) : null}
       {gstEnabled ? <>
@@ -441,7 +449,7 @@ export const GstRegistrationsSettings = ({ db, setDb, currentCompany }) => {
         <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
           <div className="relative w-full max-w-xs"><Search size={14} className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 ui-muted" /><input value={query} onChange={(event) => setQuery(event.target.value)} className="ui-input w-full bg-[rgb(var(--surface))] ps-8" placeholder="Search GST registrations" /></div>
           <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => exportRows({ fileName: 'GST Registrations', label: 'registration(s)', columns: [{ key: 'gstin', label: 'GSTIN' }, { key: 'state', label: 'State' }, { key: 'registrationType', label: 'Registration Type' }, { key: 'periodicity', label: 'Periodicity' }, { key: 'status', label: 'Status' }], rows: visibleRows })}><Download size={14} /> Export</button>
-          <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={addRegistration}><Plus size={14} /> Add Other GST</button>
+          <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" disabled={!canEdit} onClick={addRegistration}><Plus size={14} /> Add Other GST</button>
         </div>
       </div>
       <div className="branch-table-wrap ui-surface border rounded-lg overflow-hidden">
@@ -452,7 +460,7 @@ export const GstRegistrationsSettings = ({ db, setDb, currentCompany }) => {
             <td className="ui-td ui-mono"><button type="button" className="hover:underline" onClick={() => openRecord(row)}>{row.gstin || 'Add details'}</button></td>
             <td className="ui-td">{row.state || ''}</td><td className="ui-td">{row.registrationType || ''}</td><td className="ui-td">{row.periodicity || ''}</td>
             <td className="ui-td"><span className={row.status === 'Inactive' ? 'ui-pill ui-pill-neutral' : 'ui-pill ui-pill-pos'}>{row.status || 'Active'}</span></td>
-            <td className="ui-td text-right relative"><button type="button" className="ui-icon-btn" aria-label={`Actions for ${row.gstin || row.state || 'GST registration'}`} onClick={() => setMenuId((current) => current === row.id ? '' : row.id)}><MoreVertical size={15} /></button>{menuId === row.id ? <div className="absolute end-9 top-1 z-30 w-44 rounded border bg-[rgb(var(--surface))] p-1 shadow-lg"><button type="button" className="report-menu-item flex items-center gap-2" onClick={() => openRecord(row, true)}><Pencil size={14} /> Edit</button><button type="button" className="report-menu-item flex items-center gap-2 text-[rgb(var(--neg))]" onClick={() => removeRegistration(row)}><Trash2 size={14} /> Delete</button></div> : null}</td>
+            <td className="ui-td text-right relative"><button type="button" className="ui-icon-btn" disabled={!canEdit} aria-label={`Actions for ${row.gstin || row.state || 'GST registration'}`} onClick={() => setMenuId((current) => current === row.id ? '' : row.id)}><MoreVertical size={15} /></button>{menuId === row.id ? <div className="absolute end-9 top-1 z-30 w-44 rounded border bg-[rgb(var(--surface))] p-1 shadow-lg"><button type="button" className="report-menu-item flex items-center gap-2" onClick={() => openRecord(row, true)}><Pencil size={14} /> Edit</button><button type="button" className="report-menu-item flex items-center gap-2 text-[rgb(var(--neg))]" onClick={() => removeRegistration(row)}><Trash2 size={14} /> Delete</button></div> : null}</td>
           </tr>)}</tbody>
         </table>
       </div>
@@ -460,8 +468,8 @@ export const GstRegistrationsSettings = ({ db, setDb, currentCompany }) => {
 
       {selectedId ? <button type="button" className="settings-drawer-backdrop" aria-label="Close GST details" onClick={closeDrawer} /> : null}
       {selectedId && draft ? <aside className="settings-side-drawer branch-detail-card space-y-3">
-        <div className="settings-drawer-heading flex items-center justify-between"><div><div className="ui-t-sec">{editing ? (draft.primary ? 'GST Details' : 'Other GST Details') : 'GST Details'}</div><div className="ui-caption">Registration and filing information</div></div><div className="flex gap-2">{!editing ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setEditing(true)}><Pencil size={14} /> Edit</button> : null}<button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={closeDrawer}>Close</button></div></div>
-        {editing ? <div className="branch-editor-form space-y-3">
+        <div className="settings-drawer-heading flex items-center justify-between"><div><div className="ui-t-sec">{editing ? (draft.primary ? 'GST Details' : 'Other GST Details') : 'GST Details'}</div><div className="ui-caption">Registration and filing information</div></div><div className="flex gap-2">{!editing && canEdit ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setEditing(true)}><Pencil size={14} /> Edit</button> : null}<button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={closeDrawer}>Close</button></div></div>
+        {editing && canEdit ? <div className="branch-editor-form space-y-3">
           <section className="branch-editor-section grid grid-cols-2 gap-3"><div className="branch-editor-section-title col-span-2">GST Registration Details</div>
             <div><label className="ui-label">Registration Status</label><select className="ui-select w-full" value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value })}><option>Active</option><option>Inactive</option></select></div>
             <div><label className="ui-label">Registration Type</label><select className="ui-select w-full" value={draft.registrationType} onChange={(event) => setDraft({ ...draft, registrationType: event.target.value })}><option>Regular</option><option>Composition</option><option>SEZ</option></select></div>
@@ -475,7 +483,7 @@ export const GstRegistrationsSettings = ({ db, setDb, currentCompany }) => {
             <div><label className="ui-label">Mode of Filing</label><select className="ui-select w-full" value={draft.filingMode} onChange={(event) => setDraft({ ...draft, filingMode: event.target.value })}><option>Not Applicable</option><option>Online</option><option>Offline</option></select></div>
             <label className="flex items-center gap-2 self-end text-sm"><input type="checkbox" className="ui-checkbox" checked={Boolean(draft.eInvoiceApplicable)} onChange={(event) => setDraft({ ...draft, eInvoiceApplicable: event.target.checked })} /> e-Invoicing applicable</label>
           </section>
-          <div className="flex justify-end gap-2"><button type="button" className="ui-btn ui-btn-secondary" onClick={closeDrawer}>Cancel</button><button type="button" className="ui-btn ui-btn-primary" onClick={saveDraft}>Save</button></div>
+          <div className="flex justify-end gap-2"><button type="button" className="ui-btn ui-btn-secondary" onClick={closeDrawer}>Cancel</button><button type="button" className="ui-btn ui-btn-primary" disabled={!canEdit} onClick={saveDraft}>Save</button></div>
         </div> : <div className="grid grid-cols-2 gap-3">{[['Registration Status', draft.status], ['State', draft.state], ['Registration Type', draft.registrationType], ['GSTIN/UIN', draft.gstin], ['GSTR-1 Periodicity', draft.periodicity], ['GST Username', draft.username], ['Mode of Filing', draft.filingMode], ['e-Invoicing', draft.eInvoiceApplicable ? 'Yes' : 'No']].map(([label, value]) => <div key={label}><div className="ui-detail-label">{label}</div><div className="ui-detail-value">{value || ''}</div></div>)}</div>}
       </aside> : null}
     </div>
@@ -483,6 +491,8 @@ export const GstRegistrationsSettings = ({ db, setDb, currentCompany }) => {
 };
 
 export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company', showSidebar = true }) => {
+  const permissions = usePermissions();
+  const mayEditCompany = Boolean(permissions?.can?.('SETTINGS::Company Profile::EDIT'));
   const [activeTab, setActiveTab] = useState(() => (String(initialTab || 'company') === 'tax' ? 'tax' : 'company'));
   /*
    * Company Profile sat permanently open as a form, while its two neighbours
@@ -529,7 +539,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
     regAddress1: companySettings.regAddress1 || '',
     regAddress2: companySettings.regAddress2 || '',
     regCity: companySettings.regCity || '',
-    regStateCode: companySettings.regStateCode || '',
+    regStateCode: getCompanyStateCode(currentCompany),
     regPincode: companySettings.regPincode || '',
     regCountry: companySettings.regCountry || 'India',
     cin: companySettings.cin || '',
@@ -562,7 +572,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
       regAddress1: nextCompanySettings.regAddress1 || '',
       regAddress2: nextCompanySettings.regAddress2 || '',
       regCity: nextCompanySettings.regCity || '',
-      regStateCode: nextCompanySettings.regStateCode || '',
+      regStateCode: getCompanyStateCode(currentCompany),
       regPincode: nextCompanySettings.regPincode || '',
       regCountry: nextCompanySettings.regCountry || 'India',
       cin: nextCompanySettings.cin || '',
@@ -578,6 +588,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
   const updateForm = async (patch) => setForm((p) => ({ ...p, ...patch }));
 
   const saveCompanySettings = async () => {
+    if (!mayEditCompany) return false;
     const companyName = String(form.companyName || '').trim();
     const legalName = String(form.legalName || '').trim();
     const regAddress1 = String(form.regAddress1 || '').trim();
@@ -2181,7 +2192,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
             <div className="company-profile-view relative">
               <div className="company-profile-actions flex flex-wrap items-center justify-between gap-2">
                 <h2 className="ui-t-sec">{currentCompany?.name || 'Company Profile'}</h2>
-                {editingCompany ? (
+                {editingCompany && mayEditCompany ? (
                   <div className="flex items-center gap-2">
                     <button type="button" onClick={() => setEditingCompany(false)} className="ui-btn ui-btn-ghost">
                       Cancel
@@ -2197,14 +2208,14 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
                       {saving ? 'Saving…' : 'Save'}
                     </button>
                   </div>
-                ) : (
+                ) : mayEditCompany ? (
                   <button type="button" onClick={() => setEditingCompany(true)} className="ui-btn ui-btn-secondary">
                     <Pencil size={14} aria-hidden="true" /> Edit
                   </button>
-                )}
+                ) : null}
               </div>
 
-              {editingCompany ? (
+              {editingCompany && mayEditCompany ? (
                 <CompanyProfileForm
                   form={form}
                   updateForm={updateForm}

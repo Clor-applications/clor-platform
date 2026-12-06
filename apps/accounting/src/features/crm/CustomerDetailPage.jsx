@@ -1,3 +1,4 @@
+import { isPostedPartyDocument, matchesPartyDocument, openPartyDocument } from '@ui/utils/partyStanding';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownRight, ArrowLeft, ArrowUpRight, CalendarDays, CreditCard,
@@ -257,22 +258,23 @@ export default function CustomerDetailPage({ db, currentCompany, customer, onBac
       ? storedCode
       : nextCustomerCode((db?.customers || []).filter((row) => String(row.id) !== customerId));
 
+  const partyKey = isVendor ? 'vendorId' : 'customerId';
   const invoices = useMemo(() => (isVendor ? db?.bills || [] : db?.invoices || []).filter((row) =>
-    row.companyId === currentCompany?.id && String(isVendor ? row.vendorId : row.customerId) === customerId
-  ), [db?.bills, db?.invoices, currentCompany?.id, customerId, isVendor]);
+    isPostedPartyDocument(row) && matchesPartyDocument(row, customer, partyKey)
+  ), [db?.bills, db?.invoices, customer, partyKey, isVendor]);
   const receipts = useMemo(() => (db?.payments || []).filter((row) =>
-    row.companyId === currentCompany?.id && String(isVendor ? row.vendorId : row.customerId) === customerId &&
+    isPostedPartyDocument(row) && matchesPartyDocument(row, customer, partyKey) &&
     (isVendor || ['receipt', 'receipts'].includes(String(row.type || row.voucherType || 'receipt').toLowerCase()))
-  ), [db?.payments, currentCompany?.id, customerId, isVendor]);
+  ), [db?.payments, customer, partyKey, isVendor]);
   const creditNotes = useMemo(() => (isVendor ? db?.debitNotes || [] : db?.creditNotes || []).filter((row) =>
-    row.companyId === currentCompany?.id && String(isVendor ? row.vendorId : row.customerId) === customerId
-  ), [db?.creditNotes, db?.debitNotes, currentCompany?.id, customerId, isVendor]);
+    isPostedPartyDocument(row) && matchesPartyDocument(row, customer, partyKey)
+  ), [db?.creditNotes, db?.debitNotes, customer, partyKey, isVendor]);
   const debitNotes = useMemo(() => (db?.debitNotes || []).filter((row) =>
-    row.companyId === currentCompany?.id && String(row.customerId) === customerId
-  ), [db?.debitNotes, currentCompany?.id, customerId]);
+    isPostedPartyDocument(row) && matchesPartyDocument(row, customer)
+  ), [db?.debitNotes, customer]);
   const salesReturns = useMemo(() => (db?.salesReturns || []).filter((row) =>
-    row.companyId === currentCompany?.id && String(row.customerId) === customerId
-  ), [db?.salesReturns, currentCompany?.id, customerId]);
+    isPostedPartyDocument(row) && matchesPartyDocument(row, customer)
+  ), [db?.salesReturns, customer]);
 
   const transactions = useMemo(() => {
     const invoiceRows = invoices.map((row) => ({
@@ -332,8 +334,9 @@ export default function CustomerDetailPage({ db, currentCompany, customer, onBac
     .reduce((sum, row) => sum + num(row.total), 0);
   const totalReceipts = receipts.reduce((sum, row) => sum + num(row.amount || row.total), 0);
   const totalCreditNotes = creditNotes.reduce((sum, row) => sum + num(row.total || row.amount), 0);
-  const outstanding = Math.max(0, invoices.reduce((sum, row) => sum + Math.max(0, num(row.total) - num(row.paidAmount)), 0));
-  const openInvoices = invoices.filter((row) => num(row.total) - num(row.paidAmount) > 0.0001);
+  const dueOn = (row) => openPartyDocument(row, creditNotes, partyKey);
+  const outstanding = invoices.reduce((sum, row) => sum + dueOn(row), 0);
+  const openInvoices = invoices.filter((row) => dueOn(row) > 0.0001);
   const settledInvoices = invoices.filter((row) => num(row.total) > 0 && num(row.paidAmount) >= num(row.total));
   const averagePaymentDays = settledInvoices.length
     ? Math.round(settledInvoices.reduce((sum, row) => {
@@ -604,7 +607,7 @@ export default function CustomerDetailPage({ db, currentCompany, customer, onBac
                   <div className="flex items-center justify-between gap-3"><div><h3 className="font-bold">Top 5 outstanding {isVendor ? 'bills' : 'invoices'}</h3><p className="mt-1 text-sm ui-subtle">Oldest open balances</p></div><span className="rounded-full border px-3 py-1 text-xs font-medium ui-link ui-border-c">{openInvoices.length} open</span></div>
                   <div className="mt-4 overflow-x-auto">
                     <table className="w-full text-sm"><thead><tr className="border-b text-left text-xs ui-subtle ui-border-c"><th className="py-2">Invoice</th><th className="py-2">Date</th><th className="py-2 text-right">Outstanding</th></tr></thead><tbody>
-                      {[...openInvoices].sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).slice(0, 5).map((invoice) => <tr key={invoice.id} className="border-b last:border-0 ui-border-c"><td className="py-3 font-medium ui-link">{invoice.number || '—'}</td><td className="py-3"><DocDate value={invoice.date} /></td><td className="ui-money py-3 text-right">{formatMoney(Math.max(0, num(invoice.total) - num(invoice.paidAmount)), currentCompany)}</td></tr>)}
+                      {[...openInvoices].sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).slice(0, 5).map((invoice) => <tr key={invoice.id} className="border-b last:border-0 ui-border-c"><td className="py-3 font-medium ui-link">{invoice.number || '—'}</td><td className="py-3"><DocDate value={invoice.date} /></td><td className="ui-money py-3 text-right">{formatMoney(dueOn(invoice), currentCompany)}</td></tr>)}
                       {!openInvoices.length ? <tr><td colSpan={3} className="py-8 text-center ui-subtle">No outstanding {isVendor ? 'bills' : 'invoices'}</td></tr> : null}
                     </tbody></table>
                   </div>

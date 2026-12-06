@@ -8,7 +8,7 @@ import React from 'react';
 const DRAFT_SLIP = new Set(['DRAFT', 'CALCULATED']);
 const DRAFT_RUN = new Set(['DRAFT', 'CALCULATED', 'REVIEW']);
 
-export const isDraftSlip = (slip) => Boolean(slip) && (DRAFT_SLIP.has(slip.status) || DRAFT_RUN.has(slip.run?.status));
+export const isDraftSlip = (slip) => Boolean(slip) && (slip.run?.status ? DRAFT_RUN.has(slip.run.status) : DRAFT_SLIP.has(slip.status));
 
 export default function DraftStrip({ slip }) {
   if (!isDraftSlip(slip)) return null;

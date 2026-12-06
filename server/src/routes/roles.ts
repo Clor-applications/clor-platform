@@ -61,7 +61,7 @@ const permissionInput = z.union([
 ]);
 
 const roleSchema = z.object({
-  name: z.string().min(1).max(80),
+  name: z.string().trim().min(1).max(80),
   description: z.string().max(300).optional().nullable(),
   roleType: z.enum(['ADMIN', 'ACCOUNTANT', 'SALES', 'CUSTOM']).default('CUSTOM'),
   // optional branch-scoped role
@@ -70,6 +70,16 @@ const roleSchema = z.object({
   ownDocumentsOnly: z.boolean().optional(),
   permissions: z.array(permissionInput).default([]),
 });
+
+const roleNameTakenError = { code: 'ROLE_NAME_IN_USE', error: 'A role in this company already has that name. Choose a different name.' };
+
+async function roleNameTaken(tx: Pick<typeof platformPrisma, '$executeRaw' | 'role'>, accountId: string, orgId: string, name: string, exceptId?: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`company-role-name:${orgId}`}))`;
+  return Boolean(await tx.role.findFirst({
+    where: { accountId, orgId, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) },
+    select: { id: true },
+  }));
+}
 
 type GrantInput = z.infer<typeof permissionInput>;
 
@@ -192,6 +202,7 @@ rolesRouter.post('/orgs/:orgId/roles', requirePermission('SETTINGS', PermissionA
   const idByKey = keys.size ? await permissionIdsByKey() : new Map<string, string>();
 
   const role = await platformPrisma.$transaction(async (tx) => {
+    if (await roleNameTaken(tx, accountId, orgId, body.name)) return null;
     const created = await tx.role.create({
       data: {
         accountId,
@@ -214,6 +225,7 @@ rolesRouter.post('/orgs/:orgId/roles', requirePermission('SETTINGS', PermissionA
     }
     return created;
   });
+  if (!role) return res.status(409).json(roleNameTakenError);
 
   const full = await roleWithPermissions(role.id);
   res.status(201).json({ role: full });
@@ -298,7 +310,8 @@ rolesRouter.patch('/orgs/:orgId/roles/:roleId', requirePermission('SETTINGS', Pe
   const idByKey = keys && keys.size ? await permissionIdsByKey() : new Map<string, string>();
 
   try {
-    await platformPrisma.$transaction(async (tx) => {
+    const updated = await platformPrisma.$transaction(async (tx) => {
+      if (body.name && body.name !== role.name && (await roleNameTaken(tx, accountId, orgId, body.name, roleId))) return false;
       await tx.role.update({
         where: { id: roleId },
         data: {
@@ -314,7 +327,7 @@ rolesRouter.patch('/orgs/:orgId/roles/:roleId', requirePermission('SETTINGS', Pe
       // held it, directly or through a profile.
       if (role.roleType === RoleType.ADMIN && !isAdminRole) await assertAnAdminRemains(tx, accountId, orgId);
 
-      if (!keys) return;
+      if (!keys) return true;
 
       /*
        * Replace the set by diffing it. Clearing and re-inserting lost the field
@@ -339,7 +352,9 @@ rolesRouter.patch('/orgs/:orgId/roles/:roleId', requirePermission('SETTINGS', Pe
       }
       const toRemove = current.filter((c) => !wantedIds.has(c.permissionId)).map((c) => c.id);
       if (toRemove.length) await tx.rolePermission.deleteMany({ where: { id: { in: toRemove } } });
+      return true;
     });
+    if (!updated) return res.status(409).json(roleNameTakenError);
   } catch (err) {
     if (err instanceof LastAdminError) return res.status(409).json(LAST_ADMIN_ERROR);
     throw err;

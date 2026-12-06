@@ -42,6 +42,17 @@ const entries = async (orgId: string, where: Record<string, unknown> = {}) => {
 };
 
 describe('the audit log', () => {
+  it('finds a submitted policy by its title and returns its stable record reference', async () => {
+    const c = await makeOwner();
+    const policies = `/api/orgs/${c.orgId}/people/policies`;
+    const policy = (await request(app).post(policies).set(at(c)).send({ title: 'Synthetic QA leave policy', category: 'LEAVE' }).expect(201)).body.policy;
+    await request(app).post(`${policies}/${policy.id}/versions`).set(at(c)).send({ body: 'This is a synthetic policy for audit verification.', effectiveFrom: '2026-01-01' }).expect(201);
+    await request(app).post(`${policies}/${policy.id}/versions/1/submit`).set(at(c)).send({}).expect(200);
+    await entries(c.orgId);
+    const audit = (await request(app).get(`/api/orgs/${c.orgId}/audit`).query({ app: 'people', q: 'Synthetic QA leave policy' }).set(at(c)).expect(200)).body.entries;
+    expect(audit).toEqual(expect.arrayContaining([expect.objectContaining({ entityId: policy.id, message: 'Submitted a policy version for publication', reference: 'Synthetic QA leave policy' })]));
+  });
+
   it('records a corrected day in words people can read', async () => {
     const c = await makeOwner();
     const p = (await request(app).post(`/api/orgs/${c.orgId}/people/employees`).set(at(c)).send({ name: 'Ravi', code: 'A1', dateOfJoining: '2026-01-01' }).expect(201)).body.employee;

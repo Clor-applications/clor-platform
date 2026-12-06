@@ -202,7 +202,7 @@ function PrivacyNotice() {
         <ul>
           <li>
             <strong>See your data:</strong> download everything held about your account from <em>Profile → Your data
-            and privacy</em>. A business can export its own records from <em>Settings → Backup</em> in Accounting, or ask us for an export.
+            and privacy</em>. A business can export its own records from <em>Admin center → Settings → Data &amp; closing</em>, or ask us for an export.
           </li>
           <li>
             <strong>Correct it:</strong> edit your name, username, phone and picture in your profile; ask us, or your

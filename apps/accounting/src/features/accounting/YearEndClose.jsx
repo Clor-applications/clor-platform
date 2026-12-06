@@ -1,4 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import Modal from '@ui/components/ui/Modal';
+import FixedAssets from './FixedAssets';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Lock, Unlock, CalendarCheck } from 'lucide-react';
 import { PageHeader } from '@ui/components/ui/Primitives';
 import { notify, confirmDialog } from '@ui/components/ui/notify';
@@ -8,26 +10,16 @@ import { fyNameFor, setBookLockOnServer } from '@ui/utils/bookLockSync';
 import { financialYearLockThrough } from '@ui/utils/bookClose';
 import { selectedBranchId } from '@platform/context';
 
-/**
- * Year-end close: the clean cut-over every April.
- *
- * 1. The FY's income and expense totals are computed from documents and
- *    prefill the net profit (editable — the CA may adjust).
- * 2. "Draft closing journal" books P&L → Capital Account.
- * 3. "Lock the year" freezes it: new invoices, bills and journal entries
- *    dated inside a locked period are refused at save time.
- */
-const num = (v) => {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
-};
+import { getProfitLoss } from '@ui/api/ledger';
+import { hasApiSession } from '@ui/api/purchaseDocs';
+import { buildProfitLoss } from '../reports/profitLossModel';
 
 export const isDateLocked = (db, companyId, date) => {
   const through = financialYearLockThrough(db, companyId, date);
   return Boolean(through && String(date || '').slice(0, 10) <= through);
 };
 
-export default function YearEndClose({ db, setDb, currentCompany }) {
+export default function YearEndClose({ db, setDb, currentCompany, canLock = true, canDraft = true, canViewAssets = false, canEditAssets = false }) {
   const companyId = currentCompany.id;
   const branchId = String(selectedBranchId() || '').trim();
   // The year being closed is the PREVIOUS FY once we're past April, but the
@@ -37,35 +29,45 @@ export default function YearEndClose({ db, setDb, currentCompany }) {
     d.setFullYear(d.getFullYear() - 1);
     return d.toISOString().slice(0, 10);
   }, []);
+  const [assetsOpen, setAssetsOpen] = useState(false);
   const [fyDate, setFyDate] = useState(lastYearDate);
   const fy = useMemo(() => fyRange(fyDate), [fyDate]);
 
-  const totals = useMemo(() => {
-    const inFy = (d) => {
-      const x = String(d || '').slice(0, 10);
-      return x >= fy.from && x <= fy.to;
-    };
-    const live = (d) => !['draft', 'cancelled'].includes(String(d.status || '').toLowerCase());
-    const income =
-      (db.invoices || []).filter((d) => d.companyId === companyId && live(d) && inFy(d.date)).reduce((s, d) => s + num(d.subtotal) + num(d.otherChargesTotal), 0) -
-      (db.creditNotes || []).filter((d) => d.companyId === companyId && inFy(d.date)).reduce((s, d) => s + num(d.subtotal), 0);
-    const expense =
-      (db.bills || []).filter((d) => d.companyId === companyId && live(d) && inFy(d.date)).reduce((s, d) => s + num(d.subtotal), 0) +
-      (db.expenses || []).filter((d) => d.companyId === companyId && live(d) && inFy(d.date)).reduce((s, d) => s + num(d.taxableTotal ?? d.subtotal ?? d.amount), 0) -
-      (db.debitNotes || []).filter((d) => d.companyId === companyId && inFy(d.date)).reduce((s, d) => s + num(d.subtotal), 0);
-    return { income: Math.round(income * 100) / 100, expense: Math.round(expense * 100) / 100 };
-  }, [db, companyId, fy]);
+  const connected = hasApiSession();
+  const previewKey = `${companyId}:${fy.from}:${fy.to}`;
+  const [preview, setPreview] = useState(null);
+  const [previewRetry, setPreviewRetry] = useState(0);
+  useEffect(() => {
+    if (!connected) return;
+    let active = true;
+    getProfitLoss({ from: fy.from, to: fy.to, allBranches: true }).then(
+      (report) => { if (active) setPreview({ key: previewKey, totals: report.totals }); },
+      () => { if (active) setPreview({ key: previewKey, error: true }); },
+    );
+    return () => { active = false; };
+  }, [connected, fy.from, fy.to, previewKey, previewRetry]);
+
+  const localTotals = useMemo(() => {
+    if (connected) return null;
+    const range = { start: fy.from, end: fy.to };
+    const { current } = buildProfitLoss(db, companyId, range, range);
+    return { income: current.sales + current.indirectIncome, expenses: current.cogs + current.indirectExpenses, netProfit: current.netProfit };
+  }, [connected, db, companyId, fy.from, fy.to]);
+
+  const currentPreview = preview?.key === previewKey ? preview : null;
+  const totals = connected ? currentPreview?.totals : localTotals;
 
   const [netOverride, setNetOverride] = useState('');
   // On by default: a year that carries on from the last one's count is the
   // unusual choice, not the normal one.
   const [restartNumbering, setRestartNumbering] = useState(true);
-  const net = netOverride === '' ? Math.round((totals.income - totals.expense) * 100) / 100 : Number(netOverride) || 0;
+  const net = totals ? netOverride === '' ? totals.netProfit : Number(netOverride) || 0 : null;
 
   const lock = (db.fyLocks || []).find((l) => l.companyId === companyId && (l.fyName || fyNameFor(l.upTo)) === fyNameFor(fy.to)) || null;
   const money = (v) => formatMoney(Number(v || 0), currentCompany);
 
   const draftClosingJournal = () => {
+    if (!canDraft) return;
     if (!branchId) { notify.error('Select a branch before drafting a closing journal.'); return; }
     if (!net) {
       notify.error('Net result is zero — nothing to transfer.');
@@ -87,6 +89,7 @@ export default function YearEndClose({ db, setDb, currentCompany }) {
           companyId,
           branchId,
           number: `JE-CLOSE-${nextId}`,
+          status: 'Draft',
           date: fy.to,
           narration: `${fy.label} closing: net ${profit ? 'profit' : 'loss'} transferred to Capital Account`,
           lines,
@@ -100,6 +103,7 @@ export default function YearEndClose({ db, setDb, currentCompany }) {
   };
 
   const lockYear = async () => {
+    if (!canLock) return;
     const ok = await confirmDialog({
       title: `Lock ${fy.label}`,
       message: `Freeze all books up to ${fy.to}? New invoices, bills and journal entries dated on or before that day will be refused. You can unlock later.`,
@@ -195,6 +199,7 @@ export default function YearEndClose({ db, setDb, currentCompany }) {
   };
 
   const closePeriod = async () => {
+    if (!canLock) return;
     const upTo = String(closeUpto || '').slice(0, 10);
     if (!upTo) {
       notify.error('Pick the last date to close.');
@@ -221,6 +226,7 @@ export default function YearEndClose({ db, setDb, currentCompany }) {
   };
 
   const unlockYear = async () => {
+    if (!canLock) return;
     if (needReason()) return;
     const ok = await confirmDialog({ title: 'Unlock books', message: `Remove the lock at ${lock.upTo}?`, confirmLabel: 'Unlock' });
     if (!ok) return;
@@ -250,6 +256,7 @@ export default function YearEndClose({ db, setDb, currentCompany }) {
               id="close-upto"
               type="date"
               value={closeUpto}
+              disabled={!canLock}
               onChange={(e) => setCloseUpto(e.target.value)}
               className="ui-input"
             />
@@ -262,22 +269,23 @@ export default function YearEndClose({ db, setDb, currentCompany }) {
                   id="reopen-reason"
                   type="text"
                   value={reopenReason}
+                  disabled={!canLock}
                   onChange={(e) => setReopenReason(e.target.value)}
                   maxLength={500}
                   placeholder="Why the books reopen"
                   className="ui-input"
                 />
               </div>
-              <button type="button" onClick={closePeriod} className="ui-btn ui-btn-secondary">
+              <button type="button" onClick={closePeriod} disabled={!canLock} className="ui-btn ui-btn-secondary">
                 <Lock size={14} aria-hidden="true" /> Move the close date
               </button>
-              <button type="button" onClick={unlockYear} className="ui-btn ui-btn-secondary">
+              <button type="button" onClick={unlockYear} disabled={!canLock} className="ui-btn ui-btn-secondary">
                 <Unlock size={14} aria-hidden="true" /> Reopen the books
               </button>
               <span className="ui-badge-warn rounded-full px-2 py-1 text-xs">Closed up to {lock.upTo}</span>
             </>
           ) : (
-            <button type="button" onClick={closePeriod} className="ui-btn ui-btn-primary">
+            <button type="button" onClick={closePeriod} disabled={!canLock} className="ui-btn ui-btn-primary">
               <Lock size={14} aria-hidden="true" /> Close the books
             </button>
           )}
@@ -287,7 +295,7 @@ export default function YearEndClose({ db, setDb, currentCompany }) {
       <div className="ui-card flex flex-wrap items-end gap-3 p-4">
         <div>
           <label className="ui-label" htmlFor="yearendclose-close-the-fy-containing">Close the FY containing</label>
-          <input id="yearendclose-close-the-fy-containing" type="date" value={fyDate} onChange={(e) => setFyDate(e.target.value)} className="ui-input" />
+          <input id="yearendclose-close-the-fy-containing" type="date" value={fyDate} onChange={(e) => { setFyDate(e.target.value); setNetOverride(''); }} className="ui-input" />
         </div>
         <div className="pb-2 text-sm font-medium">{fy.label} · {fy.from} → {fy.to}</div>
         {lock ? (
@@ -297,20 +305,29 @@ export default function YearEndClose({ db, setDb, currentCompany }) {
         ) : null}
       </div>
 
+      {connected && !totals && (currentPreview?.error ? (
+        <p role="alert" className="ui-card p-4">
+          Books could not load the selected year's ledger balances.
+          <button type="button" className="ui-btn ui-btn-secondary ml-2" onClick={() => {
+            setPreview(null);
+            setPreviewRetry((value) => value + 1);
+          }}>Retry</button>
+        </p>
+      ) : <p role="status" className="ui-card p-4">Loading ledger balances…</p>)}
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="ui-card p-4">
           <div className="ui-caption">Income ({fy.label})</div>
-          <div className="ui-money-lg ui-amount-pos">{money(totals.income)}</div>
-          <div className="ui-caption mt-0.5">Invoice + other-charge values, net of credit notes.</div>
+          <div className="ui-money-lg ui-amount-pos">{totals ? money(totals.income) : '—'}</div>
+          <div className="ui-caption mt-0.5">Income posted to the ledger for this financial year.</div>
         </div>
         <div className="ui-card p-4">
           <div className="ui-caption">Expenses</div>
-          <div className="ui-money-lg">{money(totals.expense)}</div>
-          <div className="ui-caption mt-0.5">Bills + expenses, net of debit notes.</div>
+          <div className="ui-money-lg">{totals ? money(totals.expenses) : '—'}</div>
+          <div className="ui-caption mt-0.5">Expenses posted to the ledger, including journal entries.</div>
         </div>
         <div className="ui-card p-4">
           <div className="ui-caption">Net {net >= 0 ? 'profit' : 'loss'} to transfer</div>
-          <div className={`ui-money-lg ${net >= 0 ? 'ui-amount-pos' : 'ui-amount-neg'}`}>{money(Math.abs(net))}</div>
+          <div className={`ui-money-lg ${net >= 0 ? 'ui-amount-pos' : 'ui-amount-neg'}`}>{totals ? money(Math.abs(net)) : '—'}</div>
           <input
             type="number"
             step="0.01"
@@ -318,6 +335,7 @@ export default function YearEndClose({ db, setDb, currentCompany }) {
             onChange={(e) => setNetOverride(e.target.value)}
             className="ui-input mt-1 w-40 px-2 text-sm ui-ctl-compact"
             placeholder="Override (CA adjusted)"
+            disabled={!totals || !canDraft}
           />
         </div>
       </div>
@@ -326,21 +344,23 @@ export default function YearEndClose({ db, setDb, currentCompany }) {
         <div className="text-sm font-semibold">Close-out steps</div>
         <ol className="list-decimal space-y-2 pl-5 text-sm">
           <li>
-            Book depreciation first (Fixed Assets → Draft depreciation journal), then any CA adjustments as journal entries.
+            {canViewAssets
+              ? <><button type="button" className="ui-btn ui-btn-secondary ui-btn-sm text-xs" onClick={() => setAssetsOpen(true)}>Open Fixed Assets</button><span className="ui-muted ml-2">Draft the depreciation journal for {fy.label}, then enter any CA adjustments.</span></>
+              : <span>Ask someone with ledger access to review Fixed Assets and book depreciation for {fy.label} before closing.</span>}
           </li>
           <li>
-            <button type="button" onClick={draftClosingJournal} className="ui-btn ui-btn-secondary ui-btn-sm text-xs">
-              <CalendarCheck size={14} aria-hidden="true" /> Draft closing journal ({money(Math.abs(net))})
+            <button type="button" onClick={draftClosingJournal} disabled={!totals || !canDraft} className="ui-btn ui-btn-secondary ui-btn-sm text-xs">
+              <CalendarCheck size={14} aria-hidden="true" /> Draft closing journal{totals ? ` (${money(Math.abs(net))})` : ''}
             </button>
             <span className="ui-muted ml-2">P&amp;L → Capital Account, dated {fy.to}.</span>
           </li>
           <li>
             {lock ? (
-              <button type="button" onClick={unlockYear} className="ui-btn ui-btn-secondary ui-btn-sm text-xs">
+              <button type="button" onClick={unlockYear} disabled={!canLock} className="ui-btn ui-btn-secondary ui-btn-sm text-xs">
                 <Unlock size={14} aria-hidden="true" /> Unlock books
               </button>
             ) : (
-              <button type="button" onClick={lockYear} className="ui-btn ui-btn-primary ui-btn-sm text-xs">
+              <button type="button" onClick={lockYear} disabled={!totals || !canLock} className="ui-btn ui-btn-primary ui-btn-sm text-xs">
                 <Lock size={14} aria-hidden="true" /> Lock the year (freeze up to {fy.to})
               </button>
             )}
@@ -349,7 +369,7 @@ export default function YearEndClose({ db, setDb, currentCompany }) {
               <label className="mt-2 flex items-center gap-2 text-xs">
                 <input
                   type="checkbox"
-                  checked={restartNumbering}
+                  checked={restartNumbering} disabled={!canLock}
                   onChange={(e) => setRestartNumbering(e.target.checked)}
                 />
                 Restart every numbering series at 1 for the new year, keeping each prefix and width
@@ -358,6 +378,9 @@ export default function YearEndClose({ db, setDb, currentCompany }) {
           </li>
         </ol>
       </div>
+      {assetsOpen && canViewAssets && <Modal title={`Fixed Assets · ${fy.label}`} onClose={() => setAssetsOpen(false)}>
+        <FixedAssets db={db} setDb={setDb} currentCompany={currentCompany} financialYearDate={fy.to} canEdit={canEditAssets} canDraft={canDraft} />
+      </Modal>}
     </div>
   );
 }

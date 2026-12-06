@@ -92,7 +92,9 @@ export async function recomputeDeviceDay(accountId: string, orgId: string, emplo
   };
   if ((await closedMonths(orgId, [date.slice(0, 7)])).size) return leftPending();
   const existing = await peoplePrisma.attendanceRecord.findUnique({ where: { employeeId_date: { employeeId: employee.id, date } } });
-  if (existing && DECIDED.has(existing.source)) {
+  // The leave-created half-day row accounts for the approved half while the reader still records work on the other half.
+  const partialLeave = existing?.source === 'LEAVE' && existing.status === 'HALF_DAY' && existing.leaveRequestId;
+  if (existing && DECIDED.has(existing.source) && !partialLeave) {
     /* The day stays as decided. With reader trust on, the punch is raised for HR instead of vanishing (O-11). */
     await notePunchOnDecidedDay(accountId, orgId, existing);
     return null;

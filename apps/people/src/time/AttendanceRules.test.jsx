@@ -75,6 +75,22 @@ it('settings: someone who may not change them sees no Save', async () => {
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
 });
 
+it('rejects a blank response window and preserves the saved value until a valid save', async () => {
+  const saved = { ...RULES, absence: { ...RULES.absence, replyDays: 8 } };
+  api.getAttendanceRules.mockResolvedValue({ rules: saved, leaveTypes: [], version: 1, canEdit: true });
+  api.saveAttendanceRules.mockImplementation(async (body) => ({ rules: { ...saved, absence: body.absence }, version: 2 }));
+  render(<AttendanceRules />);
+  const days = await screen.findByRole('spinbutton', { name: 'Days to answer a notice' });
+  expect(days).toHaveValue(8);
+  fireEvent.change(days, { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(days).toHaveAccessibleDescription('Enter a whole number from 1 to 30.');
+  expect(api.saveAttendanceRules).not.toHaveBeenCalled();
+  fireEvent.change(days, { target: { value: '30' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(api.saveAttendanceRules).toHaveBeenCalledWith(expect.objectContaining({ absence: expect.objectContaining({ replyDays: 30 }) })));
+});
+
 const MARKS = {
   month: '2026-09', ended: true, canApply: true, rules: { ...RULES.marks, on: true },
   totals: { people: 2, due: 1, days: 1, lossOfPayDays: 0.5, fromLeaveDays: 0.5, waived: 0, applied: 1 },

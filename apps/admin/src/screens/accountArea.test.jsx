@@ -31,6 +31,11 @@ import AccountOverview from './AccountOverview';
 import BillingPreview from './BillingPreview';
 import SsoSettings from './SsoSettings';
 import { getProviders, getScim, updateProvider } from '@platform/admin/security';
+import { PermissionContext } from '@ui/permissions/context';
+
+function renderSso(canEdit = true) {
+  return render(<PermissionContext.Provider value={{ permissions: new Set(canEdit ? ['SETTINGS::Users::EDIT'] : []) }}><SsoSettings /></PermissionContext.Provider>);
+}
 
 const COMPANY = { id: 1, name: 'Neev Steels' };
 
@@ -147,16 +152,17 @@ describe('single sign-on', () => {
    * claims a provider is live before its domains are verified.
    */
   it('shows the server’s sign-in methods, with each provider’s real state', async () => {
-    render(<SsoSettings />);
+    renderSso(false);
     expect(await screen.findByText('Email and password')).toBeInTheDocument();
     expect(screen.getByText('Okta')).toBeInTheDocument();
     expect(screen.getByText(/okta\.example\.in — not verified/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Verify domains' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add a provider' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Switch on' })).toBeDisabled();
   });
 
   it('adds a provider switched off, to be verified first', async () => {
-    render(<SsoSettings />);
+    renderSso();
     fireEvent.click(await screen.findByRole('button', { name: 'Add a provider' }));
     expect(screen.getByText(/Added switched off until its domains are verified/)).toBeInTheDocument();
   });
@@ -164,14 +170,14 @@ describe('single sign-on', () => {
   /* Audit 21 Nov 2026: a failed read left a skeleton forever. */
   it('says the sign-in methods did not load and offers a retry', async () => {
     getProviders.mockRejectedValueOnce(new Error('down'));
-    render(<SsoSettings />);
+    renderSso();
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Okta')).toBeInTheDocument();
   });
 
   it('offers a directory sync retry before enabling token setup', async () => {
     getScim.mockRejectedValueOnce(new Error('down'));
-    render(<SsoSettings />);
+    renderSso();
     expect(await screen.findByText('Directory sync could not be loaded.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Make a token' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -188,7 +194,7 @@ describe('single sign-on', () => {
     });
     vi.mocked(confirmDialog).mockResolvedValueOnce(true);
     updateProvider.mockImplementationOnce(() => new Promise(() => {}));
-    render(<SsoSettings />);
+    renderSso();
     fireEvent.click(await screen.findByRole('button', { name: 'Switch off' }));
     await waitFor(() => expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Switch off Okta single sign-on?', tone: 'danger' })));
     expect(await screen.findByRole('button', { name: 'Switching off…' })).toBeDisabled();

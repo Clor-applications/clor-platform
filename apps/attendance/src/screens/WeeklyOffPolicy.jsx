@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import { EmptyState, PageHeader, SkeletonCard, StatusPill, Button } from '@ui/components/ui/Primitives';
 import { notify } from '@ui/components/ui/notify';
 import { listShifts, updateShift } from '../api/attendance';
@@ -24,6 +26,7 @@ const toCsv = (set) => [...set].sort().join(',');
  * (TIME-LEAVE-DECISIONS M2); this screen and Shifts link to it.
  */
 export default function WeeklyOffPolicy({ openScreen }) {
+  const mayEdit = can(usePermissions(), 'ATTENDANCE::Shifts::EDIT');
   const [shifts, setShifts] = useState(null);
   const [error, setError] = useState('');
   const [drafts, setDrafts] = useState({});
@@ -39,6 +42,7 @@ export default function WeeklyOffPolicy({ openScreen }) {
   const current = (s) => drafts[s.id] || { weeklyOffDays: s.weeklyOffDays || '', offSaturdays: s.offSaturdays || '' };
   const dirty = (s) => Boolean(drafts[s.id]) && (drafts[s.id].weeklyOffDays !== (s.weeklyOffDays || '') || drafts[s.id].offSaturdays !== (s.offSaturdays || ''));
   const toggle = (s, field, key) => {
+    if (!mayEdit) return;
     const c = current(s);
     const set = toSet(c[field]);
     if (set.has(key)) set.delete(key);
@@ -46,6 +50,7 @@ export default function WeeklyOffPolicy({ openScreen }) {
     setDrafts((d) => ({ ...d, [s.id]: { ...c, [field]: toCsv(set) } }));
   };
   const save = async (s) => {
+    if (!mayEdit) return;
     setSaving(s.id);
     try {
       await updateShift(s.id, shiftBody(s, current(s)));
@@ -107,16 +112,16 @@ export default function WeeklyOffPolicy({ openScreen }) {
                         </td>
                         {mondayFirst(DAYS).map(({ label: d, index: i }) => (
                           <td key={d} className="text-center">
-                            <input type="checkbox" className="ui-checkbox" checked={off.has(String(i))} onChange={() => toggle(s, 'weeklyOffDays', String(i))} aria-label={`${s.name}: ${d} off`} />
+                            <input type="checkbox" className="ui-checkbox" checked={off.has(String(i))} disabled={!mayEdit} onChange={() => toggle(s, 'weeklyOffDays', String(i))} aria-label={`${s.name}: ${d} off`} />
                           </td>
                         ))}
                         {NTH.map((n, i) => (
                           <td key={n} className="text-center">
-                            <input type="checkbox" className="ui-checkbox" checked={sats.has(String(i + 1))} disabled={off.has('6')} onChange={() => toggle(s, 'offSaturdays', String(i + 1))} aria-label={`${s.name}: ${n} Saturday off`} />
+                            <input type="checkbox" className="ui-checkbox" checked={sats.has(String(i + 1))} disabled={!mayEdit || off.has('6')} onChange={() => toggle(s, 'offSaturdays', String(i + 1))} aria-label={`${s.name}: ${n} Saturday off`} />
                           </td>
                         ))}
                         <td className="text-end">
-                          {dirty(s) ? (
+                          {mayEdit && dirty(s) ? (
                             <Button variant="secondary" size="sm" loading={saving === s.id} data-write onClick={() => save(s)}>
                               Save
                             </Button>

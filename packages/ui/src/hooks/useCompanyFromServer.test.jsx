@@ -1,7 +1,11 @@
-import { render } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { render, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 
 import { useCompanyFromServer } from './useCompanyFromServer';
+import { getVoucherSeries, formatVoucherNumberPreview } from '../utils/docSettings';
+import { listVoucherFormats } from '../api/masters';
+
+vi.mock('../api/masters', () => ({ listVoucherFormats: vi.fn(async () => ({ formats: [] })) }));
 
 const ORG = {
   orgId: 'org-1',
@@ -37,6 +41,26 @@ const run = (start, { orgs = [ORG], activeOrgId = 'org-1', enabled = true } = {}
  * books that existed the whole time.
  */
 describe('rebuilding the company from the server', () => {
+  it('hydrates the exact company invoice series into clean Books settings', async () => {
+    listVoucherFormats.mockResolvedValueOnce({ formats: [{ voucherKey: 'invoice', updatedAt: '2026-12-04T00:00:00Z',
+      series: { id: 'qa-series', name: 'QA Invoice Series', nextNumber: 70, digits: 4, prefix: 'QA-S2-', dateFormat: 'none' } }] });
+    let book = { companies: [{ id: 2, name: 'Other', profile: { backendCompanyId: 'org-2' } }] };
+    const setDb = (update) => { book = update(book); };
+    const Harness = () => {
+      useCompanyFromServer({ enabled: true, orgs: [ORG], activeOrgId: 'org-1', setDb });
+      return null;
+    };
+    render(<Harness />);
+    await waitFor(() => expect(listVoucherFormats).toHaveBeenCalledWith('org-1'));
+    await waitFor(() => {
+      const current = book.companies.find((company) => company.profile.backendCompanyId === 'org-1');
+      const series = getVoucherSeries(current, 'invoice').find((option) => option.id === 'qa-series');
+      expect(series?.name).toBe('QA Invoice Series');
+      expect(formatVoucherNumberPreview(series)).toBe('QA-S2-0070');
+      expect(getVoucherSeries(book.companies[0], 'invoice')).toHaveLength(1);
+    });
+  });
+
   it('creates it when the browser has never seen these books', () => {
     const book = run({ companies: [] });
 

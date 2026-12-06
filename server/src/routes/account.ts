@@ -25,9 +25,9 @@ import { PermissionAction } from '../constants/enums.js';
 import { resolveAccess } from '../services/access.js';
 import { InvitationError, createInvitation, listInvitations, resendInvitation, revokeInvitation } from '../services/accountInvitations.js';
 import { entitlementFor } from '../services/entitlements.js';
-import { outsideTenant, runInTenant } from '../utils/tenantScope.js';
-import { getFeatures } from '../services/features.js';
-import { appAccess, getSubscription } from '../services/subscriptions.js';
+import { outsideTenant } from '../utils/tenantScope.js';
+import { enabledAppsByCompany } from '../services/companyApps.js';
+import { getSubscription } from '../services/subscriptions.js';
 import { accountEntities, dataHealth, monthlyRunRate, subscriptionWatch } from '../services/accountHealth.js';
 
 /**
@@ -117,13 +117,7 @@ accountRouter.get('/account/overview', ACCOUNT_VIEW, (req, res) =>
    * account owns), so the Workspace can say it for every company. Each
    * company's switches are its own rows, read inside that company.
    */
-  const access = await appAccess(accountId);
-  const appsByOrg = new Map<string, string[]>();
-  for (const o of orgs) {
-    const f = (await runInTenant(o.id, () => getFeatures(accountId, o.id))) as Record<string, boolean>;
-    const apps = ['accounting', ...(['people', 'attendance', 'payroll'] as const).filter((k) => f[k])];
-    appsByOrg.set(o.id, access.restricted ? apps.filter((a) => access.ownedApps.includes(a)) : apps);
-  }
+  const appsByOrg = await enabledAppsByCompany(accountId, orgIds);
 
   /*
    * The Overview's account-wide figures: what the account is set up as, what

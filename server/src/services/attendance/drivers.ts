@@ -156,6 +156,8 @@ export const can = (vendor: string | null | undefined, capability: Capability) =
 /** The vendors whose driver can do this — for Prisma `vendor: { in: … }` filters. */
 export const vendorsWith = (capability: Capability) => DRIVERS.filter((d) => d.capabilities.includes(capability)).map((d) => d.vendor);
 
+export const fileImportStatus = (lastImport: Date | null, active: boolean) => !active ? 'Switched off' : lastImport ? 'File imported' : 'Nothing imported yet';
+
 /** What the Readers screen needs to offer the right choices. */
 export const publicDrivers = () =>
   DRIVERS.filter((d) => d.addable).map(({ vendor, label, blurb, capabilities, unverified }) => ({ vendor, label, blurb, capabilities, unverified: !!unverified, support: supportOf(vendor) }));

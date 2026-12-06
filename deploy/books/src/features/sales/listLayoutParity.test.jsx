@@ -1,3 +1,5 @@
+vi.mock('../../api/dimensions', () => ({ listDimensions: vi.fn(async () => []) }));
+import { PermissionContext } from '../../permissions/context';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -20,7 +22,7 @@ vi.mock('../../api/recurring', () => ({
   updateSchedule: vi.fn(async () => ({})),
 }));
 
-import { EstimatesList, CreditNotesList } from './index';
+import { EstimatesList, CreditNotesList, InvoicesList } from './index';
 import SalesOrders from './SalesOrders';
 import DeliveryChallans from './DeliveryChallans';
 import RecurringInvoices from './RecurringInvoices';
@@ -219,5 +221,117 @@ describe('the recurring schedule narrowings remain compact', () => {
     );
     fireEvent.click(screen.getByLabelText('Sort and filter Next invoice date'));
     expect(screen.getAllByLabelText('Next invoice date from')).toHaveLength(2);
+  });
+});
+
+describe('sales action permissions', () => {
+  const viewer = {
+    loading: false,
+    permissions: new Set(['SALES::Invoices::VIEW']),
+    can: (permission) => permission.endsWith('::VIEW'),
+  };
+
+  it('keeps invoice writes disabled and the document download reachable for a Viewer', () => {
+    const openModal = vi.fn();
+    const onEditInvoice = vi.fn();
+    const invoice = { id: 71, companyId: COMPANY.id, number: 'INV-1', date: '2026-09-01',
+      customerId: 5, customerName: 'Acme Traders', total: 11800, status: 'Draft', items: [] };
+    render(<PermissionContext.Provider value={viewer}>
+      <InvoicesList db={{ ...db, invoices: [invoice] }} setDb={noop} openModal={openModal}
+        currentCompany={COMPANY} onEditInvoice={onEditInvoice} />
+    </PermissionContext.Provider>);
+    fireEvent.contextMenu(screen.getByText('INV-1').closest('tr'));
+    for (const name of ['Edit', 'Duplicate', 'Cancel', 'Delete']) {
+      const button = screen.getByRole('button', { name, exact: true });
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(button);
+    }
+    expect(onEditInvoice).not.toHaveBeenCalled();
+    expect(openModal).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Print & Download' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('keeps sales order shortcuts, challan conversion, and recurring changes read-only', () => {
+    const onNewOrder = vi.fn();
+    const views = (page) => <PermissionContext.Provider value={viewer}>{page}</PermissionContext.Provider>;
+    const { rerender } = render(views(
+      <SalesOrders db={{ ...db, salesOrders: [] }} setDb={noop} currentCompany={COMPANY} onNewOrder={onNewOrder} />,
+    ));
+    for (const name of [/New Sales Order/, /Take an order now/, /Start from a quotation/]) {
+      const button = screen.getByRole('button', { name });
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(button);
+    }
+    expect(onNewOrder).not.toHaveBeenCalled();
+
+    rerender(views(<DeliveryChallans db={db} setDb={noop} currentCompany={COMPANY} />));
+    expect(screen.getByRole('button', { name: /Convert to Invoice/ })).toHaveAttribute('aria-disabled', 'true');
+
+    rerender(views(<RecurringInvoices db={db} setDb={noop} currentCompany={COMPANY} />));
+    expect(screen.getByRole('button', { name: /Run now/ })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: /New Schedule/ })).toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
+describe('recurring invoice source and dates', () => {
+  it('opens the repeat shortcut in copy mode and shows subtotals and tax from the selected source', () => {
+    const invoices = [
+      { id: 1, companyId: 1, date: '2026-10-05', number: 'INV-X', customerName: 'Acme', status: 'Unpaid', subtotal: 1000, gstTotal: 250, total: 1250 },
+      { id: 2, companyId: 1, date: '2026-10-06', number: 'INV-Y', customerName: 'Acme', status: 'Unpaid', subtotal: 50, gstTotal: 5, total: 55 },
+    ];
+    render(<RecurringInvoices db={{ ...db, invoices }} setDb={noop} currentCompany={COMPANY} />);
+    fireEvent.click(screen.getByRole('button', { name: /Repeat an invoice/ }));
+    const source = screen.getByRole('combobox', { name: 'Repeat this invoice' });
+    const summary = screen.getByRole('group', { name: 'Amount per run' });
+    fireEvent.change(source, { target: { value: '1' } });
+    expect(summary).toHaveTextContent('1,250.00');
+    expect(summary).toHaveTextContent('1,000.00');
+    expect(summary).toHaveTextContent('250.00 GST');
+    fireEvent.change(source, { target: { value: '2' } });
+    expect(summary).toHaveTextContent('55.00');
+    expect(summary).not.toHaveTextContent('1,250.00');
+    fireEvent.change(source, { target: { value: '' } });
+    expect(summary).toHaveTextContent('0.00');
+  });
+
+  it('keeps the dates in the form when the end date precedes the start date', () => {
+    const setDb = vi.fn();
+    render(<RecurringInvoices db={db} setDb={setDb} currentCompany={COMPANY} />);
+    fireEvent.click(screen.getByRole('button', { name: 'New Schedule' }));
+    const start = screen.getByLabelText('Start date', { exact: true });
+    const end = screen.getByLabelText('End date (optional)', { exact: true });
+    fireEvent.change(start, { target: { value: '2027-01-01' } });
+    fireEvent.change(end, { target: { value: '2026-12-31' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Schedule' }));
+    expect(end).toHaveAccessibleDescription('End date must be on or after the start date.');
+    expect(end).toHaveValue('2026-12-31');
+    expect(start).toHaveValue('2027-01-01');
+    expect(setDb).not.toHaveBeenCalled();
+  });
+});
+
+describe('document shortcuts select their source', () => {
+  it('shows no accepted quotation for a draft-only company and prefills an accepted quotation', () => {
+    const source = { ...db.estimates[0], customerId: 5, items: [{ itemId: 11, description: 'Steel', quantity: 3, rate: 250, gstRate: 18 }] };
+    const make = (estimates) => <SalesOrders db={{ ...db, salesOrders: [], estimates }} setDb={noop} currentCompany={COMPANY} />;
+    const { rerender } = render(make([{ ...source, status: 'Draft' }]));
+    fireEvent.click(screen.getByRole('button', { name: /Start from a quotation/ }));
+    expect(screen.getByText('No accepted quotations with line items are available.')).toBeInTheDocument();
+    rerender(make([{ ...source, status: 'Accepted' }]));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Accepted quotation' }), { target: { value: String(source.id) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to sales order' }));
+    expect(screen.getByRole('button', { name: 'Create Sales Order' })).toBeInTheDocument();
+    expect(screen.getAllByDisplayValue('Steel').length).toBeGreaterThan(0);
+    expect(screen.getAllByDisplayValue('250').length).toBeGreaterThan(0);
+  });
+
+  it('offers existing confirmed sales orders and carries their lines into a new challan', () => {
+    const source = { ...db.salesOrders[0], status: 'Open', customerId: 5, items: [{ itemId: 11, description: 'Steel', quantity: 3, rate: 250 }] };
+    render(<DeliveryChallans db={{ ...db, salesOrders: [source], deliveryChallans: [] }} setDb={noop} currentCompany={COMPANY} />);
+    fireEvent.click(screen.getByRole('button', { name: /Against a sales order/ }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Sales order to deliver' }), { target: { value: String(source.id) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to challan' }));
+    expect(screen.getByRole('button', { name: 'Create Challan' })).toBeInTheDocument();
+    expect(screen.getAllByDisplayValue('250').length).toBeGreaterThan(0);
   });
 });

@@ -224,6 +224,17 @@ describe('help desk', () => {
     expect(m.body.endsWith('Hope that helps.')).toBe(true);
     const v2 = await runInTenant(hr.orgId, () => peoplePrisma.policyVersion.findFirst({ where: { policyId: p.id, version: 2 } }));
     expect(m.policyVersionId).toBe(v2?.id);
+    const unrelated = (await people(hr).post('/desk', { employeeId: e.id, category: 'IT', subject: 'Replacement laptop', description: 'The battery failed.' }).expect(201)).body.request;
+    await people(hr).post(`/desk/${unrelated.id}/messages`, { templateId: t.id }).expect(400);
+    const generic = (await people(hr).post('/desk/templates', { title: 'Acknowledgement', body: 'Thanks for writing.' }).expect(201)).body.template;
+    const templates = (await people(hr).get('/desk/templates').expect(200)).body.templates;
+    const preview = templates.find((item: any) => item.id === t.id);
+    expect(preview.renderedBody).toContain('Policy: Leave policy, version 2, in force from 2026-10-01.');
+    const edited = preview.renderedBody.replace('your balance shows in the app.', 'check your balance tomorrow.');
+    const saved = (await people(hr).post(`/desk/${r.id}/messages`, { body: edited, templateId: t.id, templatePreview: true, templatePolicyVersionId: preview.policyVersionId }).expect(201)).body.message;
+    expect(saved).toMatchObject({ body: edited, policyVersionId: v2?.id });
+    const thanks = (await people(hr).post(`/desk/${unrelated.id}/messages`, { body: 'Thank you for reporting this.', templateId: generic.id, templatePreview: true }).expect(201)).body.message;
+    expect(thanks.body).toBe('Thank you for reporting this.');
   });
 });
 

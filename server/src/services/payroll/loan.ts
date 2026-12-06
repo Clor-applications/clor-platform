@@ -79,17 +79,18 @@ export function buildSchedule(opts: { principal: number; annualInterestRate: num
  * calendar is its own: a schedule that assumed calendar months would drift for
  * anybody on a weekly or fortnightly cycle.
  */
-async function periodsFrom(orgId: string, startPeriodId: string, count: number) {
+export async function periodsFrom(orgId: string, startPeriodId: string, count: number) {
   const start = await payrollPrisma.payrollPeriod.findFirst({ where: { orgId, id: startPeriodId } });
   if (!start) throw new PayrollLoanError('NO_PERIOD', 'No such payroll period.', 404);
 
+  if (count <= 1) return [start.id];
   const rows = await payrollPrisma.payrollPeriod.findMany({
-    where: { orgId, startDate: { gte: start.startDate } },
+    where: { orgId, frequency: start.frequency, startDate: { gt: start.startDate } },
     orderBy: { startDate: 'asc' },
-    take: count,
+    take: count - 1,
     select: { id: true },
   });
-  return rows.map((r) => r.id);
+  return [start.id, ...rows.map((r) => r.id)];
 }
 
 /**

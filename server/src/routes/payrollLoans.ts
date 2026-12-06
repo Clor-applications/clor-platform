@@ -8,7 +8,8 @@ import { PermissionAction } from '../constants/enums.js';
 import { payrollPrisma } from '../utils/payrollPrisma.js';
 import { peoplePrisma } from '../utils/peoplePrisma.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE, payrollRouteOk } from '../services/payroll/guards.js';
-import { PayrollLoanError, approveLoan, buildSchedule, summarise } from '../services/payroll/loan.js';
+import { PayrollLoanError, approveLoan, buildSchedule, periodsFrom, summarise } from '../services/payroll/loan.js';
+import { round2 } from '../utils/money.js';
 import { forLiveEmployee } from '../services/payroll/employeeLock.js';
 import { ownPayRefusal } from '../services/payroll/ownPay.js';
 import { declineSkip } from '../services/payroll/skipAsk.js';
@@ -129,7 +130,7 @@ payrollLoansRouter.get(
 
     const [person, periods, component, slips] = await Promise.all([
       peoplePrisma.employee.findFirst({ where: { orgId, id: loan.employeeId }, select: { name: true, code: true } }),
-      payrollPrisma.payrollPeriod.findMany({ where: { orgId }, select: { id: true, name: true, isLocked: true } }),
+      payrollPrisma.payrollPeriod.findMany({ where: { orgId }, select: { id: true, name: true, isLocked: true, paymentDate: true, endDate: true } }),
       loan.recoveryComponentId
         ? payrollPrisma.salaryComponent.findFirst({ where: { orgId, id: loan.recoveryComponentId }, select: { name: true } })
         : Promise.resolve(null),
@@ -139,21 +140,36 @@ payrollLoansRouter.get(
       }),
     ]);
     const byPeriod = new Map(periods.map((p) => [p.id, p.name]));
+    const dateByPeriod = new Map(periods.map((p) => [p.id, p.paymentDate || p.endDate]));
     const bySlip = new Map(slips.map((s) => [s.id, s.number]));
     /* Months whose payroll is done: an instalment still due in one is taken by the next payroll (loan.ts recoveriesDue). */
     const group = (await payrollPrisma.employeePayrollProfile.findFirst({ where: { orgId, employeeId: loan.employeeId }, select: { payGroupId: true } }))?.payGroupId ?? null;
     const doneRuns = await payrollPrisma.payrollRun.findMany({ where: { orgId, status: { in: ['APPROVED', 'LOCKED', 'PAID', 'POSTED'] }, OR: [{ payGroupId: null }, ...(group ? [{ payGroupId: group }] : [])] }, select: { periodId: true } });
     const done = new Set([...periods.filter((p) => p.isLocked).map((p) => p.id), ...doneRuns.map((r) => r.periodId)]);
 
+    let repaymentPreview = null;
+    if (loan.status === 'DRAFT') {
+      const terms = buildSchedule({ principal: Number(loan.principal), annualInterestRate: Number(loan.interestRate), installmentCount: loan.installmentCount });
+      const start = loan.recoveryStartPeriodId;
+      const ids = start && byPeriod.has(start) ? await periodsFrom(orgId, start, terms.length) : [];
+      repaymentPreview = {
+        recoveryStartPeriodName: start ? byPeriod.get(start) || null : null,
+        total: round2(terms.reduce((sum, row) => sum + row.dueAmount, 0)),
+        installments: terms.map((row, index) => ({ ...row, periodId: ids[index] || null, periodName: byPeriod.get(ids[index]) || null, dueDate: dateByPeriod.get(ids[index]) || null })),
+      };
+    }
+
     res.json({
       loan: shape(loan, {
         employeeName: person?.name || 'Unknown employee',
         employeeCode: person?.code || '',
         recoveryComponentName: component?.name || '',
+        repaymentPreview,
         ...summarise(loan, loan.installments),
         installments: loan.installments.map((i) =>
           shapeInstallment(i, {
             periodName: i.periodId ? byPeriod.get(i.periodId) || '' : '',
+            dueDate: i.periodId ? dateByPeriod.get(i.periodId) || null : null,
             carriedFromPeriodName: i.carriedFromPeriodId ? byPeriod.get(i.carriedFromPeriodId) || '' : '',
             slipNumber: i.slipId ? bySlip.get(i.slipId) || '' : '',
             periodDone: Boolean(i.status === 'PENDING' && i.periodId && done.has(i.periodId)),
@@ -254,7 +270,7 @@ payrollLoansRouter.post(
     const count = await payrollPrisma.payrollLoan.count({ where: { orgId } });
     const number = `LN-${parsed.data.startDate.slice(0, 4)}-${String(count + 1).padStart(4, '0')}`;
 
-    const row = await forLiveEmployee(orgId, parsed.data.employeeId, (tx) => tx.payrollLoan.create({
+    const row = await forLiveEmployee<Awaited<ReturnType<typeof payrollPrisma.payrollLoan.create>>>(orgId, parsed.data.employeeId, (tx) => tx.payrollLoan.create({
       data: {
         accountId,
         orgId,
@@ -277,6 +293,7 @@ payrollLoansRouter.post(
       },
     }));
 
+    await recordAudit(req, { entity: 'PAYROLL_LOAN', entityId: row.id, action: 'CREATE', message: `Created draft loan ${row.number}`, metadata: { loanNumber: row.number, employeeId: row.employeeId } });
     res.status(201).json({ loan: shape(row) });
   }
 );

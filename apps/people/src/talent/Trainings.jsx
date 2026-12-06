@@ -229,11 +229,14 @@ function TrainingForm({ value, rows, onClose, onSaved }) {
   }), [value]);
   const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
+  const [fromValid, setFromValid] = useState(true);
+  const [toValid, setToValid] = useState(true);
   const [error, setError] = useState(null);
   const inFlight = useRef(false);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
   const save = async () => {
+    if (!fromValid || !toValid) return;
     if (inFlight.current) return;
     if (!form.title.trim()) { setError({ message: 'Name the training.' }); return; }
     inFlight.current = true;
@@ -244,14 +247,14 @@ function TrainingForm({ value, rows, onClose, onSaved }) {
   };
   return (
     <Drawer open onClose={onClose} widthClass={SHEET} dirty={dirty} title={value.id ? `Edit ${value.title}` : 'New training'}
-      footer={<Footer onCancel={onClose} onSave={save} busy={busy} label="Save" disabled={Boolean(value.id) && !dirty} />}>
+      footer={<Footer onCancel={onClose} onSave={save} busy={busy} label="Save" disabled={!fromValid || !toValid || (Boolean(value.id) && !dirty)} />}>
       <form className="ui-form-grid" onSubmit={(e) => { e.preventDefault(); if (busy) return; save(); }}>
         <FormError error={error} />
         <label className="block sm:col-span-2"><span className="ui-label">Training *</span><SuggestInput autoFocus maxLength={200} value={form.title} onChange={(v) => set({ title: v })} suggestions={[...usedValues(rows, (r) => r.title), 'Fire safety', 'First aid', 'POSH awareness', 'Forklift operation']} /></label>
         <div><PopupSelect showValueSubtext={false} label="How" value={form.kind} onChange={(v) => set({ kind: v || 'INTERNAL' })} options={KINDS.map(([v, l]) => ({ value: v, label: l }))} /></div>
         <label className="block"><span className="ui-label">Provider</span><SuggestInput maxLength={200} value={form.provider} onChange={(v) => set({ provider: v })} suggestions={usedValues(rows, (r) => r.provider)} /></label>
-        <div><label className="ui-label" htmlFor="training-from">From</label><DatePicker id="training-from" value={form.startDate} onChange={(d) => set({ startDate: d || '' })} /></div>
-        <div><label className="ui-label" htmlFor="training-to">To</label><DatePicker id="training-to" min={form.startDate} value={form.endDate} onChange={(d) => set({ endDate: d || '' })} /></div>
+        <div><label className="ui-label" htmlFor="training-from">From</label><DatePicker id="training-from" onValidityChange={setFromValid} value={form.startDate} onChange={(d) => set({ startDate: d || '' })} /></div>
+        <div><label className="ui-label" htmlFor="training-to">To</label><DatePicker id="training-to" onValidityChange={setToValid} min={form.startDate} value={form.endDate} onChange={(d) => set({ endDate: d || '' })} /></div>
         <label className="block"><span className="ui-label">Hours</span><input className="ui-input w-full tabular-nums" inputMode="decimal" value={form.hours} onChange={(e) => set({ hours: e.target.value.replace(/[^\d.]/g, '') })} /></label>
         <label className="block"><span className="ui-label">Certificate good for (months)</span><input className="ui-input w-full tabular-nums" inputMode="numeric" placeholder="Blank if it does not lapse" value={form.validMonths} onChange={(e) => set({ validMonths: e.target.value.replace(/\D/g, '').slice(0, 3) })} /></label>
         <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" className="ui-checkbox" checked={form.mandatory} onChange={(e) => set({ mandatory: e.target.checked })} />Everyone named must do it</label>

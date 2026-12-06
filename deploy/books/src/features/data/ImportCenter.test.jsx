@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FeatureContext } from '../../permissions/featureContext';
 import { setFeatures } from '../../api/features';
-import { stageImport, validateImport, commitImport } from '../../api/imports';
+import { stageImport, validateImport, commitImport, downloadTemplate, listImportSpecs } from '../../api/imports';
 import { createLedgerAccount, getLedgerAccounts } from '../../api/ledger';
 import ImportCenter, { buildImportReviewRows, normalizeJournalTemplate, updateImportJournal, updateImportLines } from './ImportCenter';
 
@@ -16,6 +16,7 @@ vi.mock('../../api/imports', () => ({
   listImportSpecs: vi.fn(async () => ({ specs: [
     { docType: 'JOURNAL', label: 'Journal', groupBy: 'entry_ref', columns: [] },
     { docType: 'INVOICE', label: 'Invoice', columns: [] },
+    { docType: 'BILL', label: 'Purchase bills', groupBy: 'bill_no', columns: [] },
   ] })),
   listJournalImportSeries: vi.fn(async () => [{ id: 'series-1', name: 'Default series' }]),
   commitImport: vi.fn(), downloadTemplate: vi.fn(), stageImport: vi.fn(), validateImport: vi.fn(),
@@ -185,5 +186,48 @@ describe('journal import review', () => {
     expect(screen.getByRole('dialog', { name: 'Journal Entry JV-1' })).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Journal Entry JV-1' })).toHaveTextContent('JE-00001');
     expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument();
+  });
+});
+
+describe('purchase bill import', () => {
+  it('loads the vendor template and passes a separate bill CSV to the bill import API', async () => {
+    const csv = 'bill_no,date,vendor_name,vendor_gstin,description,quantity,rate\nB-1,2026-12-02,Steel Depot,,Materials,1,40';
+    const createObjectURL = URL.createObjectURL;
+    const revokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:purchase-bill');
+    URL.revokeObjectURL = vi.fn();
+    const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+      expect(this.download).toBe('Purchase bill template.csv');
+    });
+    try {
+      vi.mocked(downloadTemplate).mockResolvedValueOnce(csv);
+      vi.mocked(stageImport).mockResolvedValueOnce({ batch: { id: 'bill-batch' } });
+      vi.mocked(validateImport).mockResolvedValueOnce({ batch: { id: 'bill-batch', status: 'VALIDATED' }, issues: [] });
+      render(<ImportCenter initialDocType="BILL" />);
+      expect(await screen.findByRole('heading', { name: 'Import Purchase Bills' })).toBeInTheDocument();
+      expect(screen.getByRole('columnheader', { name: 'Bill No (File)' })).toBeInTheDocument();
+      expect(screen.getByRole('columnheader', { name: 'Vendor' })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Download Template' }));
+      expect(downloadTemplate).toHaveBeenCalledWith('BILL');
+      expect(save).toHaveBeenCalledOnce();
+
+      const file = new File([csv], 'bills.csv', { type: 'text/csv' });
+      Object.defineProperty(file, 'text', { value: async () => csv });
+      await userEvent.upload(screen.getByLabelText('Choose purchase bill import file'), file);
+      await waitFor(() => expect(stageImport).toHaveBeenCalledWith({ docType: 'BILL', csv, fileName: 'bills.csv' }));
+      expect(await screen.findByText('Steel Depot')).toBeInTheDocument();
+    } finally {
+      save.mockRestore();
+      URL.createObjectURL = createObjectURL;
+      URL.revokeObjectURL = revokeObjectURL;
+    }
+  });
+
+  it('shows when bill import is unavailable without opening the sales invoice mode', async () => {
+    vi.mocked(listImportSpecs).mockResolvedValueOnce({ specs: [{ docType: 'INVOICE', label: 'Invoice', columns: [] }] });
+    render(<ImportCenter initialDocType="BILL" />);
+    expect(await screen.findByText('Purchase bill import is unavailable.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Import Purchase Bills' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Download Template' })).toBeDisabled();
   });
 });

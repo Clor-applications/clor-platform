@@ -6,6 +6,8 @@ import { useListSearch } from '@ui/components/ListToolbar';
 import DocumentListShell from '@ui/components/list/DocumentListShell';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '@ui/components/list/exportMenu';
 import { SkeletonCard, EmptyState, Button } from '@ui/components/ui/Primitives';
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import Drawer from '@ui/components/ui/Drawer';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { createContractor, deleteContractor, listContractors, updateContractor } from '@ui/personnel/api';
@@ -48,6 +50,7 @@ const EXPORT_COLUMNS = [
  * everyone else — so the workforce present today is one look away.
  */
 export default function Contractors({ openScreen } = {}) {
+  const mayCreate = can(usePermissions(), 'PEOPLE::Org Structure::CREATE');
   const [all, setAll] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [editing, setEditing] = useState(null);
@@ -85,7 +88,7 @@ export default function Contractors({ openScreen } = {}) {
     <DocumentListShell
       entity="employee"
       title="Contractors"
-      moreItems={[exportMenuItem('Export'), ...(openScreen ? [{ key: 'import', label: 'Import from a spreadsheet', Icon: Upload }] : [])]}
+      moreItems={[exportMenuItem('Export'), ...(mayCreate && openScreen ? [{ key: 'import', label: 'Import from a spreadsheet', Icon: Upload }] : [])]}
       onMoreSelect={(k) => {
         if (k === 'import') return openScreen('dataImport', { kind: 'contractors' });
         const format = exportFormatFromKey(k);
@@ -95,7 +98,7 @@ export default function Contractors({ openScreen } = {}) {
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search contractors…', label: 'Search contractors' }}
-      primary={<button type="button" className="ui-btn ui-btn-primary" onClick={add}><Plus size={16} aria-hidden="true" /> New contractor</button>}
+      primary={mayCreate ? <button type="button" className="ui-btn ui-btn-primary" onClick={add}><Plus size={16} aria-hidden="true" /> New contractor</button> : null}
       countLine={countItems([
         { label: 'Active', value: figures.active, count: true, tone: 'all', Icon: HardHat },
         { label: 'Workers', value: figures.workers, count: true, tone: 'sent', Icon: Users },
@@ -135,7 +138,7 @@ export default function Contractors({ openScreen } = {}) {
                         icon={HardHat}
                         title={status === 'INACTIVE' ? 'No inactive contractors' : 'No contractors'}
                         description={status === 'INACTIVE' ? 'Pick Active to see the ones in use.' : 'Add the agencies and labour contractors who supply people.'}
-                        routes={status === 'INACTIVE' ? undefined : [{ label: 'New contractor', description: 'Add the agencies and labour contractors who supply people.', onSelect: add }]}
+                        routes={!mayCreate || status === 'INACTIVE' ? undefined : [{ label: 'New contractor', description: 'Add the agencies and labour contractors who supply people.', onSelect: add }]}
                       />
                     )}
                   </td>

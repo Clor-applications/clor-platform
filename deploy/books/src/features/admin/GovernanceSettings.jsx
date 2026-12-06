@@ -32,7 +32,7 @@ const ENTITY_TYPES = [
 ];
 
 /** Role profiles, approval thresholds and per-user document restrictions. */
-export const GovernanceSettings = ({ initialTab = 'profiles' }) => {
+export const GovernanceSettings = ({ initialTab = 'profiles', canEditRules = true }) => {
   const [tab, setTab] = useState(initialTab);
 
   const [roles, setRoles] = useState([]);
@@ -301,7 +301,7 @@ export const GovernanceSettings = ({ initialTab = 'profiles' }) => {
                 </div>
                 <div className="flex items-center gap-2">
                   <span className={`ui-pill ${r.isActive ? 'ui-pill-pos' : 'ui-pill-neutral'}`}>{r.isActive ? 'Active' : 'Inactive'}</span>
-                  <button type="button" className="ui-btn ui-btn-secondary" onClick={() => {
+                  <button type="button" className="ui-btn ui-btn-secondary" disabled={!canEditRules} onClick={() => {
                     setEditingRuleId(r.id);
                     setNewRule({ docType: r.docType, name: r.name, minAmount: Number(r.minAmount), maxAmount: r.maxAmount == null ? null : Number(r.maxAmount), approverRoleId: r.approverRoleId, branchId: r.branchId, sequence: r.sequence, blocksPosting: r.blocksPosting, isActive: r.isActive });
                   }}>Edit</button>
@@ -313,7 +313,7 @@ export const GovernanceSettings = ({ initialTab = 'profiles' }) => {
             ))
           )}
 
-          <div className="ui-card p-4 space-y-3">
+          <fieldset className="ui-card p-4 space-y-3" disabled={!canEditRules}>
             <div className="ui-title text-sm">{editingRuleId ? 'Edit approval rule' : 'New approval rule'}</div>
             <div className="grid gap-3 sm:grid-cols-4">
               <div>
@@ -407,7 +407,7 @@ export const GovernanceSettings = ({ initialTab = 'profiles' }) => {
             {editingRuleId && <button type="button" className="ui-btn ui-btn-ghost ml-2" onClick={() => {
               setEditingRuleId(''); setNewRule({ docType: 'INVOICE', name: '', minAmount: 50000, maxAmount: null, approverRoleId: '', sequence: 1, isActive: true });
             }}>Cancel</button>}
-          </div>
+          </fieldset>
         </div>
       ) : null}
 

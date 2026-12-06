@@ -33,6 +33,9 @@ const isKind = (k: string): k is Kind => Object.prototype.hasOwnProperty.call(KI
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const UID = /^[A-Za-z0-9._:-]{6,80}$/;
+const RECEIPT_STATUSES = new Set(['Transfer In', 'Short Received', 'Closed', 'Received', 'Approved']);
+const IN_TRANSIT_STATUSES = new Set(['Transferred Out', 'In Transit']);
+const stockConflict = { error: 'This stock document changed. Reload it before trying again.', code: 'conflict' };
 /** A document's payload is a screen's record, not a file store. */
 const MAX_PAYLOAD_CHARS = 200_000;
 
@@ -42,6 +45,7 @@ const docSchema = z.object({
   status: z.string().trim().max(40).optional().nullable(),
   warehouseId: z.string().trim().min(1).optional().nullable(),
   targetWarehouseId: z.string().trim().min(1).optional().nullable(),
+  confirmReceipt: z.boolean().optional(),
   payload: z.record(z.string(), z.any()),
 });
 
@@ -169,6 +173,24 @@ stockDocumentsRouter.put('/orgs/:orgId/stock-documents/:kind/:uid', async (req, 
   for (const w of ends) if (await userMayUseWarehouse(accountId, orgId, userId, w)) mayUse = true;
   if (!mayUse) return res.status(403).json({ error: 'No access to warehouse' });
 
+  if (body.confirmReceipt) {
+    if (kind !== 'TRANSFER' || !['Transfer In', 'Short Received'].includes(body.status || '')) {
+      return res.status(400).json({ error: 'Confirm a transfer with a received quantity.' });
+    }
+    if (!body.targetWarehouseId || !(await userMayUseWarehouse(accountId, orgId, userId, body.targetWarehouseId))) {
+      return res.status(403).json({ error: 'Only the receiving warehouse can confirm the receipt.' });
+    }
+    if (!existing) return res.status(409).json(stockConflict);
+    if (RECEIPT_STATUSES.has(existing.status || '')) {
+      return res.json({ document: out(existing), replayed: true });
+    }
+    if (!IN_TRANSIT_STATUSES.has(existing.status || '') || existing.warehouseId !== body.warehouseId || existing.targetWarehouseId !== body.targetWarehouseId) {
+      return res.status(409).json(stockConflict);
+    }
+  } else if (kind === 'TRANSFER' && existing && RECEIPT_STATUSES.has(existing.status || '') && !RECEIPT_STATUSES.has(body.status || '')) {
+    return res.status(409).json(stockConflict);
+  }
+
   /*
    * Closed periods. Changing a document on or before a lock is refused, and
    * so is moving one onto such a date. A first upload of a document the
@@ -202,12 +224,13 @@ stockDocumentsRouter.put('/orgs/:orgId/stock-documents/:kind/:uid', async (req, 
   };
   try {
     const row = existing
-      ? await prisma.stockDocument.update({ where: { id: existing.id }, data })
+      ? await prisma.stockDocument.update({ where: { id: existing.id, ...(kind === 'TRANSFER' ? { updatedAt: existing.updatedAt } : {}) }, data })
       : await prisma.stockDocument.create({ data: { ...data, accountId, orgId, kind, uid, createdByUserId: userId } });
     res.status(existing ? 200 : 201).json({ document: out(row) });
   } catch (e: any) {
     // Two devices uploading the same new document at once: the second is an update.
     if (String(e?.code) === 'P2002') return res.status(409).json({ error: 'Saved by another device a moment ago — reload and retry', code: 'conflict' });
+    if (kind === 'TRANSFER' && String(e?.code) === 'P2025') return res.status(409).json(stockConflict);
     throw e;
   }
 });

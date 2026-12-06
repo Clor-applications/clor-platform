@@ -94,6 +94,7 @@ const makeUsdInvoice = async (total: number, date = '2026-05-10') => {
       currency: 'USD',
       exchangeRate: 80, // entered on the invoice: the 1 May rate
       customerName: 'Overseas Ltd',
+      status: 'Unpaid',
       subtotal: total,
       gstTotal: 0,
       total,

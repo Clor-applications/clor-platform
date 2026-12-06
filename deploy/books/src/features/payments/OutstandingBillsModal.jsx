@@ -60,7 +60,7 @@ export const OutstandingBillsModal = ({
       .filter(([k]) => String(k) !== String(bill.id))
       .reduce((t, [, v]) => t + (v?.selected ? Number(v.amount) || 0 : 0), 0);
     const room = Math.max(0, Number(available || 0) - placedElsewhere);
-    const fill = room > 0 ? Math.min(bill.outstanding, room) : bill.outstanding;
+    const fill = Number(available) > 0 ? Math.min(bill.outstanding, room) : bill.outstanding;
     set(bill.id, { selected: true, amount: String(Math.round(fill * 100) / 100) });
   };
 
@@ -108,7 +108,13 @@ export const OutstandingBillsModal = ({
     return row?.selected && Number(row.amount) > b.outstanding + 0.004;
   });
 
+  const exceedsAvailable = Number(available) > 0 && summary.total > Number(available) + 0.004;
+  const selectedNumbers = bills
+    .filter((bill) => draft[String(bill.id)]?.selected && Number(draft[String(bill.id)].amount) > 0)
+    .map((bill) => bill.number || noun);
+
   const apply = () => {
+    if (exceedsAvailable) return;
     const out = {};
     for (const bill of bills) {
       const row = draft[String(bill.id)];
@@ -207,7 +213,13 @@ export const OutstandingBillsModal = ({
           </div>
         </div>
 
-        {overRows.length ? (
+        {exceedsAvailable ? (
+          <p className="text-sm text-[rgb(var(--neg))]" role="alert">
+            {selectedNumbers.join(', ')} exceed{selectedNumbers.length === 1 ? 's' : ''} the {noun === 'invoice' ? 'receipt' : 'payment'} amount by {money(summary.total - Number(available))}. Reduce the allocation.
+          </p>
+        ) : null}
+
+        {overRows.length && !exceedsAvailable ? (
           <p className="text-sm" style={{ color: 'rgb(var(--neg))' }} role="alert">
             {overRows.length === 1
               ? `${overRows[0].number || 'One bill'} is allocated more than it is owed.`
@@ -237,7 +249,7 @@ export const OutstandingBillsModal = ({
             <button type="button" onClick={onClose} className="ui-btn ui-btn-secondary">
               Cancel
             </button>
-            <button type="button" onClick={apply} className="ui-btn ui-btn-primary">
+            <button type="button" onClick={apply} disabled={exceedsAvailable} className="ui-btn ui-btn-primary">
               Apply Allocation
             </button>
           </div>

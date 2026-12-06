@@ -8,6 +8,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { requireTenantContext, warehouseRefusal } from '../middleware/tenantContext.js';
 import { requirePermission } from '../middleware/rbac.js';
 import { ownDocsWhere } from '../services/access.js';
+import { recordAudit } from '../services/auditTrail.js';
 import { PermissionAction } from '../constants/enums.js';
 import { billPostingLines,
   creditNotePostingLines,
@@ -152,6 +153,7 @@ const docSchema = z.object({
   gstTotal: z.number().optional(),
   total: z.number().optional(),
   status: z.string().optional(),
+  issueDraft: z.boolean().optional(),
   category: z.string().optional().nullable(),
   description: z.string().optional().nullable(),
   /** Where the goods came in, or went back out. Dropped before, so every
@@ -182,6 +184,7 @@ const num = (v: any) => {
 };
 
 const KNOWN_BODY_KEYS = Object.keys(docSchema.shape);
+const isDraft = (status: unknown) => String(status || '').trim().toLowerCase() === 'draft';
 
 /**
  * Fields an entry form collects that the document has no column for.
@@ -219,6 +222,55 @@ const storedItems = (row: any): any[] => {
   try { const items = JSON.parse(String(row?.itemsJson || '[]')); return Array.isArray(items) ? items : []; }
   catch { return []; }
 };
+
+const creditable = (status: unknown) =>
+  !['draft', 'cancelled', 'pending approval', 'rejected'].includes(String(status || '').trim().toLowerCase());
+
+async function checkCreditSource(
+  tx: Prisma.TransactionClient,
+  scope: { accountId: string; orgId: string },
+  body: z.infer<typeof docSchema>,
+  existingId?: string,
+) {
+  if (!body.againstDocId) return body;
+  // Lock the source across the remaining-quantity check and note write.
+  await tx.$queryRaw`SELECT id FROM "Invoice"
+    WHERE id = ${body.againstDocId} AND "accountId" = ${scope.accountId} AND "orgId" = ${scope.orgId}
+    FOR UPDATE`;
+  const invoice = await tx.invoice.findFirst({ where: { ...scope, id: body.againstDocId } });
+  if (!invoice || !creditable(invoice.status)) {
+    throw new ApprovalError('Select an issued invoice before creating a credit note.', 409);
+  }
+  const notes = await tx.creditNote.findMany({
+    where: { ...scope, againstDocId: invoice.id, ...(existingId ? { id: { not: existingId } } : {}) },
+  });
+  const liveNotes = notes.filter((note) => !['cancelled', 'rejected'].includes(String(note.status || '').trim().toLowerCase()));
+  const remaining = new Map<string, number>();
+  const add = (line: { itemId?: string | null; quantity?: number | null }, factor: number) => {
+    const key = String(line.itemId || '');
+    remaining.set(key, (remaining.get(key) || 0) + factor * num(line.quantity));
+    return key;
+  };
+  for (const line of storedItems(invoice)) add(line, 1);
+  for (const note of liveNotes) for (const line of storedItems(note)) add(line, -1);
+  for (const line of body.items) {
+    if (num(line.quantity) <= 0 || (remaining.get(add(line, -1)) ?? 0) < -0.0001) {
+      throw new ApprovalError(`The credit exceeds the remaining quantity on invoice ${invoice.number}.`, 409);
+    }
+  }
+  const originalPaise = Math.round(num(invoice.total) * 100);
+  const creditedPaise = liveNotes.reduce((sum, note) => sum + Math.round(num(note.total) * 100), 0);
+  if (Math.round(num(body.total) * 100) > originalPaise - creditedPaise) {
+    throw new ApprovalError(`The credit exceeds the remaining amount on invoice ${invoice.number}.`, 409);
+  }
+  return {
+    ...body,
+    refNo: invoice.number,
+    refDate: invoice.date,
+    partyId: invoice.customerId || body.partyId,
+    partyName: invoice.customerName || body.partyName,
+  };
+}
 
 const inheritedGroups = (groups: any[]) => (groups || []).flatMap((group) => {
   if (!group || !Array.isArray(group.allocations) || !group.allocations.length) return [];
@@ -332,7 +384,22 @@ function register(kind: DocKind) {
         skip: Math.max(0, Number(req.query.offset) || 0),
       });
 
-      res.json({ [cfg.path.replace(/-/g, '_')]: rows.map(normalize), documents: rows.map(normalize) });
+      let documents = rows.map(normalize);
+      if (kind === 'CREDIT_NOTE') {
+        const missing = [...new Set<string>(rows.flatMap((row: any) => !row.refNo && row.againstDocId ? [row.againstDocId] : []))];
+        if (missing.length) {
+          const sources = await prisma.invoice.findMany({
+            where: { accountId, orgId, id: { in: missing } },
+            select: { id: true, number: true, date: true },
+          });
+          const byId = new Map(sources.map((invoice) => [invoice.id, invoice]));
+          documents = documents.map((document: any) => {
+            const source = byId.get(document.againstDocId);
+            return source ? { ...document, refNo: source.number, refDate: document.refDate || source.date } : document;
+          });
+        }
+      }
+      res.json({ [cfg.path.replace(/-/g, '_')]: documents, documents });
     }
   );
 
@@ -344,7 +411,15 @@ function register(kind: DocKind) {
       if (!(await featureOn(req, res))) return;
       const { accountId, orgId, branchId } = req.tenant!;
       const userId = req.auth!.userId;
-      const body = await withReturnDimensions(kind, accountId, orgId, docSchema.parse(req.body));
+      const parsed = docSchema.parse(req.body);
+      if (kind === 'CREDIT_NOTE' && req.body?.settlementMode === 'DOCUMENT' && !parsed.againstDocId) {
+        const number = String(parsed.refNo || '').trim();
+        const source = number && await prisma.invoice.findFirst({ where: { accountId, orgId, number }, select: { id: true } });
+        if (!source) return res.status(409).json({ error: 'Select an issued invoice before creating a credit note.' });
+        parsed.againstDocId = source.id;
+      }
+      const body = await withReturnDimensions(kind, accountId, orgId, parsed);
+      const draftBill = kind === 'BILL' && isDraft(body.status);
       const warehouseRefused = await warehouseRefusal(req, body.warehouseId);
       if (warehouseRefused) return res.status(warehouseRefused.status).json(warehouseRefused.body);
       if (await refuseUnknownLineItems(res, req.tenant!.accountId, req.tenant!.orgId, body.items)) return;
@@ -355,7 +430,7 @@ function register(kind: DocKind) {
       const createPeriodModule = periodLockModuleForSource(kind);
       if (createPeriodModule) await assertPeriodUnlocked({ accountId, orgId, userId, module: createPeriodModule, date: body.date });
 
-      await ensureLedgerSetup(accountId, orgId, userId);
+      if (!draftBill) await ensureLedgerSetup(accountId, orgId, userId);
 
       // The ledger is single-currency: resolve the rate before writing, so a
       // document whose rate is unknown never reaches the books at a wrong
@@ -377,6 +452,7 @@ function register(kind: DocKind) {
       let created: any;
       try {
       created = await prisma.$transaction(async (tx) => {
+        const doc = kind === 'CREDIT_NOTE' ? await checkCreditSource(tx, { accountId, orgId }, body) : body;
         const number =
           String(body.number || '').trim() ||
           (await allocateNumber(tx as any, { accountId, orgId, branchId, docType: kind, userId, date: body.date }))
@@ -396,11 +472,11 @@ function register(kind: DocKind) {
             number,
             date: body.date,
             dueDate: body.dueDate ?? null,
-            refNo: body.refNo ?? null,
-            refDate: body.refDate ?? null,
+            refNo: doc.refNo ?? null,
+            refDate: doc.refDate ?? null,
             againstDocId: body.againstDocId ?? null,
-            partyId: body.partyId ?? null,
-            partyName: body.partyName,
+            partyId: doc.partyId ?? null,
+            partyName: doc.partyName,
             partyGstin: body.partyGstin ?? null,
             placeOfSupplyState: body.placeOfSupplyState ?? null,
             taxType: body.taxType ?? null,
@@ -410,7 +486,7 @@ function register(kind: DocKind) {
             igstTotal: new Prisma.Decimal(num(body.igstTotal).toFixed(2)),
             gstTotal: new Prisma.Decimal(num(body.gstTotal).toFixed(2)),
             total: new Prisma.Decimal(num(body.total).toFixed(2)),
-            status: body.status || 'Unpaid',
+            status: draftBill ? 'Draft' : body.status || 'Unpaid',
             itemsJson: JSON.stringify(body.items || []),
             extrasJson: extrasOf({ ...req.body, dimensions: body.dimensions }),
             currency: docCurrency,
@@ -423,9 +499,12 @@ function register(kind: DocKind) {
         );
       });
       } catch (e: any) {
+        if (e instanceof ApprovalError) return res.status(e.status).json({ error: e.message });
         if (e instanceof InsufficientStock) return res.status(e.status).json({ error: e.message, code: e.code, shortages: e.shortages });
         throw e;
       }
+
+      if (draftBill) return res.status(201).json({ document: normalize(created) });
 
       let approval;
       try {
@@ -457,14 +536,14 @@ function register(kind: DocKind) {
           userId,
           date: body.date,
           journalCode: cfg.journalCode,
-          narration: `${cfg.resource} ${created.number} - ${body.partyName}${
+          narration: `${cfg.resource} ${created.number} - ${created.partyName}${
             fxRate === 1 ? '' : ` (${docCurrency} at ${fxRate})`
           }`,
           sourceDocType: kind,
           sourceDocId: created.id,
           lines: cfg.lines({
-            partyId: body.partyId ?? null,
-            partyName: body.partyName,
+            partyId: created.partyId ?? null,
+            partyName: created.partyName,
             subtotal: toBase(num(body.subtotal), fxRate),
             cgstTotal: toBase(num(body.cgstTotal), fxRate),
             sgstTotal: toBase(num(body.sgstTotal), fxRate),
@@ -484,6 +563,7 @@ function register(kind: DocKind) {
         return res.status(Number(e?.status || 400)).json({ error: `Not saved: ${String(e?.message || e)}` });
       }
 
+      if (kind === 'CREDIT_NOTE') await recordAudit(req, { entity: 'CREDIT_NOTE', entityId: created.id, action: 'CREATE', message: `Created credit note ${created.number}`, metadata: { creditNoteNumber: created.number } });
       res.status(201).json({ document: normalize(created) });
     }
   );
@@ -514,7 +594,18 @@ function register(kind: DocKind) {
         return res.status(409).json({ error: 'This document is awaiting approval and cannot be edited' });
       }
 
-      const body = await withReturnDimensions(kind, accountId, orgId, docSchema.parse(req.body));
+      const parsed = docSchema.parse(req.body);
+      if (kind === 'CREDIT_NOTE' && existing.againstDocId) parsed.againstDocId = existing.againstDocId;
+      const body = await withReturnDimensions(kind, accountId, orgId, parsed);
+      const wasDraft = kind === 'BILL' && isDraft(existing.status);
+      const issuing = wasDraft && body.issueDraft === true;
+      if (kind === 'BILL' && body.issueDraft && !wasDraft) {
+        if (!['unpaid', 'partial', 'partially paid', 'paid', 'overdue'].includes(String(existing.status).toLowerCase())) {
+          return res.status(409).json({ error: 'Only a draft bill can be issued' });
+        }
+        return res.json({ document: normalize(existing) });
+      }
+      const remainsDraft = wasDraft && !issuing;
       if (await refuseUnknownLineItems(res, accountId, orgId, body.items)) return;
       /* The figures must agree with the lines before anything is kept or posted. */
       const totalsProblem = checkDocTotals({ ...body, otherCharges: req.body?.otherCharges, otherChargesTotal: req.body?.otherChargesTotal, invoiceDiscountApplied: req.body?.invoiceDiscountApplied });
@@ -546,7 +637,7 @@ function register(kind: DocKind) {
         }
       }
 
-      await ensureLedgerSetup(accountId, orgId, userId);
+      if (!remainsDraft) await ensureLedgerSetup(accountId, orgId, userId);
       const baseCurrency = await baseCurrencyFor(accountId, orgId);
       const multiCurrencyOn = await isFeatureEnabled(accountId, orgId, 'multiCurrency');
       const docCurrency = multiCurrencyOn ? String(body.currency || existing.currency || baseCurrency).toUpperCase() : baseCurrency;
@@ -566,8 +657,10 @@ function register(kind: DocKind) {
       };
 
       try {
+        let notifyApproval: (() => Promise<void>) | undefined;
         const updated = await prisma.$transaction(
           async (tx) => {
+            const doc = kind === 'CREDIT_NOTE' ? await checkCreditSource(tx, { accountId, orgId }, body, existing.id) : body;
             const entries = await tx.journalEntry.findMany({
               where: { accountId, orgId, sourceDocType: kind, sourceDocId: existing.id, status: 'POSTED', reversesId: null },
               select: { id: true },
@@ -586,17 +679,17 @@ function register(kind: DocKind) {
               { orgId, lines: cfg.model === 'debitNote' ? body.items : [], warehouseId: nextWarehouseId },
               () =>
                 (tx as any)[cfg.model].update({
-                  where: { id: existing.id },
+                  where: { id: existing.id, ...(wasDraft ? { status: existing.status } : {}) },
                   data: {
                     warehouseId: nextWarehouseId,
                     number: requestedNumber,
                     date: body.date,
                     dueDate: body.dueDate ?? null,
-                    refNo: body.refNo ?? null,
-                    refDate: body.refDate ?? null,
+                    refNo: doc.refNo ?? null,
+                    refDate: doc.refDate ?? null,
                     againstDocId: body.againstDocId ?? null,
-                    partyId: body.partyId ?? null,
-                    partyName: body.partyName,
+                    partyId: doc.partyId ?? null,
+                    partyName: doc.partyName,
                     partyGstin: body.partyGstin ?? null,
                     placeOfSupplyState: body.placeOfSupplyState ?? null,
                     taxType: body.taxType ?? null,
@@ -606,7 +699,7 @@ function register(kind: DocKind) {
                     igstTotal: new Prisma.Decimal(num(body.igstTotal).toFixed(2)),
                     gstTotal: new Prisma.Decimal(num(body.gstTotal).toFixed(2)),
                     total: new Prisma.Decimal(num(body.total).toFixed(2)),
-                    status: existing.status,
+                    status: issuing ? 'Unpaid' : existing.status,
                     itemsJson: JSON.stringify(body.items || []),
                     extrasJson: Object.keys(nextExtras).length ? JSON.stringify(nextExtras) : null,
                     currency: docCurrency,
@@ -617,6 +710,20 @@ function register(kind: DocKind) {
                 })
             );
 
+            if (remainsDraft) return row;
+            if (issuing) {
+              const approval = await evaluateApproval({
+                accountId, orgId, branchId, userId, docType: kind, docId: row.id, amount: num(body.total),
+              }, tx);
+              if (approval.required) {
+                notifyApproval = approval.notifyAfterCommit;
+                return tx.bill.update({
+                  where: { id: row.id },
+                  data: { status: 'Pending Approval', extrasJson: JSON.stringify({ ...nextExtras, heldStatus: 'Unpaid' }) },
+                });
+              }
+            }
+
             await postEntry(
               {
                 accountId,
@@ -625,12 +732,12 @@ function register(kind: DocKind) {
                 userId,
                 date: body.date,
                 journalCode: cfg.journalCode,
-                narration: `${cfg.resource} ${requestedNumber} - ${body.partyName}${fxRate === 1 ? '' : ` (${docCurrency} at ${fxRate})`}`,
+                narration: `${cfg.resource} ${requestedNumber} - ${doc.partyName}${fxRate === 1 ? '' : ` (${docCurrency} at ${fxRate})`}`,
                 sourceDocType: kind,
                 sourceDocId: existing.id,
                 lines: cfg.lines({
-                  partyId: body.partyId ?? null,
-                  partyName: body.partyName,
+                  partyId: doc.partyId ?? null,
+                  partyName: doc.partyName,
                   subtotal: toBase(num(body.subtotal), fxRate),
                   cgstTotal: toBase(num(body.cgstTotal), fxRate),
                   sgstTotal: toBase(num(body.sgstTotal), fxRate),
@@ -647,9 +754,17 @@ function register(kind: DocKind) {
           },
           { timeout: 20_000 }
         );
+        await notifyApproval?.();
         res.json({ document: normalize(updated) });
       } catch (e: any) {
         if (e instanceof InsufficientStock) return res.status(e.status).json({ error: e.message, code: e.code, shortages: e.shortages });
+        if (wasDraft && String(e?.code) === 'P2025') {
+          const latest = await table().findFirst({ where: { id: existing.id, accountId, orgId, branchId, ...ownDocsWhere(req) } });
+          if (issuing && latest && !isDraft(latest.status) && latest.status !== 'Cancelled') {
+            return res.json({ document: normalize(latest) });
+          }
+          return res.status(409).json({ error: 'This draft changed. Reload the bill before trying again.' });
+        }
         if (String(e?.code) === 'P2002') return res.status(409).json({ error: `Number "${requestedNumber}" is already used by another document.` });
         return res.status(Number(e?.status || 400)).json({ error: `Not saved: ${String(e?.message || e)}` });
       }

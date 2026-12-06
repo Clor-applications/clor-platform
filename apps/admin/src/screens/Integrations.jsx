@@ -14,6 +14,7 @@ const WHERE = { people: 'People', attendance: 'Attendance', admin: 'Admin center
 const STATUS = {
   attention: { label: 'Needs attention', tone: 'danger' },
   off: { label: 'Not in use', tone: 'off' },
+  import: { label: 'File import', tone: 'off' },
 };
 
 // The API returns configured connections. This list adds the options that can still be set up.

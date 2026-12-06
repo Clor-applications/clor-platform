@@ -19,6 +19,7 @@ import './apps/people/src/people-workspace.css';
 import { SessionProvider } from './packages/shell/session';
 import Shell from './packages/shell/Shell';
 import { booksLinkFromFrontDoor } from './packages/shell/orgUrl';
+import { refreshAdminAppsBuild } from './packages/shell/adminBuildOnRestore';
 import TipLayer from './packages/ui/src/components/ui/TipLayer';
 import { OldBrowserPage, browserIsTooOld } from './packages/ui/src/components/ui/OldBrowser';
 import { installStrayDropGuard } from './packages/ui/src/components/ui/FileDrop';
@@ -75,6 +76,13 @@ window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault();
   window.location.reload();
 });
+
+if (import.meta.env.PROD) {
+  window.addEventListener('pageshow', (event) => {
+    void refreshAdminAppsBuild({ event, location: window.location, document });
+  });
+}
+
 
 /*
  * A customer following an invoice link (`/?share=<token>`, A-32).

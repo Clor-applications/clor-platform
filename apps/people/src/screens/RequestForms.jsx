@@ -59,6 +59,7 @@ export default function RequestForms() {
   const offTemplates = (data?.templates || []).filter((t) => !t.on);
 
   const switchOn = async (t) => {
+    if (!canEdit || busy) return;
     setBusy(t.key);
     try {
       const f = await switchOnTemplate(t.key);
@@ -91,10 +92,10 @@ export default function RequestForms() {
       />
       {canEdit && offTemplates.length ? (
         <div className="flex flex-wrap items-center gap-2" aria-label="Ready-made request types">
-          <span className="ui-caption">Ready-made</span>
+          <span className="ui-caption">Ready-made types open immediately when activated.</span>
           {offTemplates.map((t) => (
             <button key={t.key} type="button" className="ui-btn ui-btn-secondary ui-btn-sm" title={t.description} disabled={busy === t.key} onClick={() => switchOn(t)}>
-              <Plus size={14} aria-hidden="true" /> {t.name}
+              <Plus size={14} aria-hidden="true" /> Activate {t.name}
             </button>
           ))}
         </div>
@@ -142,13 +143,13 @@ function FormDrawer({ start, departments, canEdit, taken, ideas, onClose, onSave
 
   const save = async (e) => {
     e.preventDefault();
-    if (problem || saving) return;
+    if (!canEdit || problem || saving) return;
     setSaving(true);
     setError('');
     try {
       if (form.id) await updateForm(form.id, toBody(form));
       else await createForm(toBody(form));
-      notify.success(form.id ? 'Saved.' : `${form.name.trim()} is open for requests.`);
+      notify.success(form.active ? `${form.name.trim()} is open for requests.` : `${form.name.trim()} is saved and closed to new requests.`);
       onSaved();
     } catch (err) {
       setError(errorWords(err, 'save the changes'));

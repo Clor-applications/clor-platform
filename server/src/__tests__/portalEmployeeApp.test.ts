@@ -72,6 +72,9 @@ describe('the employee app feed (/portal/updates)', () => {
     const cancelledByHr = await ask(plus(monday, 1), plus(monday, 1));
     await att(c, 'post', `/leave/requests/${cancelledByHr.id}/approve`, {}).expect(200);
     await att(c, 'post', `/leave/requests/${cancelledByHr.id}/cancel`, {}).expect(200);
+    const half = (await me.post('/leave', { leaveTypeId: typeId, fromDate: plus(monday, 1), toDate: plus(monday, 1), halfDay: 'FIRST', reason: 'Medical appointment' }).expect(201)).body.request;
+    await att(c, 'post', `/leave/requests/${half.id}/approve`, {}).expect(200);
+    await att(c, 'post', `/leave/requests/${half.id}/cancel`, {}).expect(200);
     const shortened = await ask(plus(monday, 7), plus(monday, 10));
     await att(c, 'post', `/leave/requests/${shortened.id}/approve`, {}).expect(200);
     await att(c, 'post', `/leave/requests/${shortened.id}/shorten`, { toDate: plus(monday, 8) }).expect(200);
@@ -83,7 +86,8 @@ describe('the employee app feed (/portal/updates)', () => {
     const rej: any = byKey.get(`leave:${rejected.id}:REJECTED`);
     expect(rej).toMatchObject({ kind: 'leave', status: 'REJECTED', note: 'Stock count that day' });
     expect(rej.text).toMatch(/^Casual .* was rejected\. “Stock count that day”$/);
-    expect(byKey.get(`leave:${cancelledByHr.id}:CANCELLED`)).toMatchObject({ status: 'CANCELLED' });
+    expect(byKey.get(`leave:${cancelledByHr.id}:CANCELLED`)).toMatchObject({ status: 'CANCELLED', text: expect.stringContaining('(1 day)') });
+    expect(byKey.get(`leave:${half.id}:CANCELLED`)).toMatchObject({ status: 'CANCELLED', text: expect.stringContaining('(half a day, first half)') });
     const short: any = byKey.get(`leave:${shortened.id}:SHORTENED:${plus(monday, 8)}`);
     expect(short.text).toMatch(/now ends .*, not /);
     expect(byKey.get(`leave:${shortened.id}:APPROVED`)).toBeTruthy();

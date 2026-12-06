@@ -46,6 +46,7 @@ beforeAll(async () => {
 const invoiceBody = () => ({
   date: '2026-07-10',
   customerName: 'Acme Traders',
+  status: 'Unpaid',
   subtotal: 1000,
   gstTotal: 0,
   total: 1000,

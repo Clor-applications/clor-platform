@@ -9,7 +9,7 @@ import { PermissionAction } from '../constants/enums.js';
 import { payrollPrisma } from '../utils/payrollPrisma.js';
 import { peoplePrisma } from '../utils/peoplePrisma.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE, payrollRouteOk } from '../services/payroll/guards.js';
-import { SalaryRevisionError, applyRevision, previewImpact } from '../services/payroll/revision.js';
+import { SalaryRevisionError, applyRevision, previewImpact, revisionJoiningDateError } from '../services/payroll/revision.js';
 import { forLiveEmployee } from '../services/payroll/employeeLock.js';
 import { statusWords } from '../utils/statusWords.js';
 
@@ -32,6 +32,7 @@ payrollRevisionsRouter.use(requireAuth, requireTenantContext);
 
 const RESOURCE = PAYROLL_RESOURCE.revisions;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const employeeDateError = (error: string) => ({ error, code: 'REVISION_BEFORE_JOINING', field: 'effectiveFrom' });
 
 const handle = (res: any, e: unknown) => {
   if (e instanceof SalaryRevisionError) return res.status(e.status).json({ error: e.message, code: e.code });
@@ -120,7 +121,7 @@ payrollRevisionsRouter.get(
     if (!revision) return res.status(404).json({ error: 'No such salary revision.' });
 
     const [person, structures] = await Promise.all([
-      peoplePrisma.employee.findFirst({ where: { orgId, id: revision.employeeId }, select: { name: true, code: true } }),
+      peoplePrisma.employee.findFirst({ where: { orgId, id: revision.employeeId }, select: { name: true, code: true, dateOfJoining: true } }),
       payrollPrisma.salaryStructure.findMany({
         where: { orgId, id: { in: [revision.currentStructureId, revision.proposedStructureId].filter(Boolean) as string[] } },
         select: { id: true, name: true },
@@ -150,6 +151,7 @@ payrollRevisionsRouter.get(
       revision: shape(revision, {
         employeeName: person?.name || 'Unknown employee',
         employeeCode: person?.code || '',
+        dateError: revisionJoiningDateError(person?.dateOfJoining, revision.effectiveFrom),
         currentStructureName: revision.currentStructureId ? byStructure.get(revision.currentStructureId) || '' : '',
         proposedStructureName: byStructure.get(revision.proposedStructureId) || '',
         impact,
@@ -177,6 +179,10 @@ payrollRevisionsRouter.post(
     });
     const parsed = schema.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid terms.' });
+    const employee = await peoplePrisma.employee.findFirst({ where: { orgId, id: parsed.data.employeeId }, select: { dateOfJoining: true } });
+    if (!employee) return res.status(404).json({ error: 'No such employee.' });
+    const dateError = revisionJoiningDateError(employee.dateOfJoining, parsed.data.effectiveFrom);
+    if (dateError) return res.status(400).json(employeeDateError(dateError));
 
     /* What somebody is on now is read here rather than asked for: the caller
        should not be able to compare against a salary that is not theirs. */
@@ -227,10 +233,12 @@ payrollRevisionsRouter.post(
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid revision.' });
 
     const [employee, structure] = await Promise.all([
-      peoplePrisma.employee.findFirst({ where: { orgId, id: parsed.data.employeeId }, select: { id: true } }),
+      peoplePrisma.employee.findFirst({ where: { orgId, id: parsed.data.employeeId }, select: { id: true, dateOfJoining: true } }),
       payrollPrisma.salaryStructure.findFirst({ where: { orgId, id: parsed.data.proposedStructureId }, select: { id: true, name: true, status: true } }),
     ]);
     if (!employee) return res.status(404).json({ error: 'No such employee.' });
+    const dateError = revisionJoiningDateError(employee.dateOfJoining, parsed.data.effectiveFrom);
+    if (dateError) return res.status(400).json(employeeDateError(dateError));
     if (!structure) return res.status(404).json({ error: 'No such salary structure.' });
     if (structure.status === 'ARCHIVED') {
       return res.status(409).json({ error: `${structure.name} is archived, so nobody can be moved onto it.` });
@@ -303,6 +311,10 @@ payrollRevisionsRouter.put(
     const parsed = body.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid revision.' });
 
+    const employee = await peoplePrisma.employee.findFirst({ where: { orgId, id: existing.employeeId }, select: { dateOfJoining: true } });
+    if (!employee) return res.status(404).json({ error: 'No such employee.' });
+    const dateError = revisionJoiningDateError(employee.dateOfJoining, parsed.data.effectiveFrom);
+    if (dateError) return res.status(400).json(employeeDateError(dateError));
     const currentCtc = Number(existing.currentAnnualCtc);
     const row = await payrollPrisma.salaryRevision.update({
       where: { id: existing.id },
@@ -354,6 +366,12 @@ const transition = (
       }
 
       /* A-13: nobody approves a raise to their own pay; the preparer approves only as the company's setting allows. */
+      if (to === 'REVIEWED' || to === 'APPROVED') {
+        const employee = await peoplePrisma.employee.findFirst({ where: { orgId, id: existing.employeeId }, select: { dateOfJoining: true } });
+        if (!employee) return res.status(404).json({ error: 'No such employee.' });
+        const dateError = revisionJoiningDateError(employee.dateOfJoining, existing.effectiveFrom);
+        if (dateError) return res.status(409).json(employeeDateError(dateError));
+      }
       if (to === 'APPROVED') {
         const refused =
           (await ownRecordRefusal(req, existing.employeeId, 'salary revision')) ||
@@ -377,7 +395,7 @@ const transition = (
       }
 
       /* Only from the state that was checked: two people acting at once cannot both move it (A-13). */
-      const moved = await payrollPrisma.salaryRevision.updateMany({ where: { id: existing.id, status: { in: from } }, data });
+      const moved = await payrollPrisma.salaryRevision.updateMany({ where: { id: existing.id, status: { in: from }, effectiveFrom: existing.effectiveFrom }, data });
       if (moved.count !== 1) return res.status(409).json({ error: 'Somebody else has just changed this revision. Reload it.', code: 'REVISION_WRONG_STATE' });
       const row = await payrollPrisma.salaryRevision.findUniqueOrThrow({ where: { id: existing.id } });
       res.json({ revision: shape(row) });

@@ -1,3 +1,5 @@
+import SourceDocumentPicker from '../../components/SourceDocumentPicker';
+import { isPostedPartyDocument, matchesPartyDocument, openPartyDocument } from '../../utils/partyStanding';
 import TransactionDetailPage from '../../components/TransactionDetailPage';
 import InvoiceJournal, { JournalTabs, documentJournalRows } from './InvoiceJournal';
 import { rowActionProps } from '../../components/table/rowActionProps';
@@ -17,14 +19,14 @@ import { dueDateFor, termsLabel } from '../../utils/paymentTerms';
 import { plusDaysIso, todayIso } from '../../utils/dates';
 import ItemPicker from '../../components/pickers/ItemPicker';
 import { createInvoiceApi, deleteInvoiceApi, updateInvoiceApi, updateInvoiceStatusApi } from '../../api/invoices';
-import { listDimensions } from '../../api/dimensions';
+import { listDimensionOptions as listDimensions, selectedDimensionOrg } from '../../api/dimensions';
 import DimensionLineAllocation from '../../components/DimensionLineAllocation';
 import CentrePicker from '../../components/pickers/CentrePicker';
 import { setDocumentCentre, setDocumentLineCentre } from '../../utils/centreSelection';
 import { applyInvoiceLineProfitCentre, applyInvoiceProfitCentre } from './invoiceProfitCentre';
 import { useFeatures } from '../../permissions/useFeatures';
 import useEnabledCurrencies from '../../hooks/useEnabledCurrencies';
-import { createDocApi, hasApiSession as hasDocsApiSession, saveSettlementApi } from '../../api/purchaseDocs';
+import { createDocApi, updateDocApi, hasApiSession as hasDocsApiSession, saveSettlementApi } from '../../api/purchaseDocs';
 import { buildEInvoicePayload, buildEwayBillPayload } from '../../utils/einvoice';
 import { registerEInvoiceApi, getEInvoiceSettingsApi, generateEwaybillApi } from '../../api/einvoice';
 import { resolveSaleRate } from '../../utils/pricing';
@@ -1164,9 +1166,9 @@ export const InvoicesList = ({
             <button type="button" onClick={bulkExportCsv} className="ui-btn ui-btn-secondary ui-btn-sm">
               Export CSV
             </button>
-            <button type="button" onClick={bulkDelete} className="ui-btn ui-btn-danger ui-btn-sm">
+            <PermissionButton permission="SALES::Invoices::DELETE" type="button" onClick={bulkDelete} className="ui-btn ui-btn-danger ui-btn-sm">
               Delete
-            </button>
+            </PermissionButton>
           </BulkBar>
         ) : null}
 
@@ -1276,11 +1278,13 @@ export const InvoicesList = ({
                       routes={[
                         {
                           label: 'Raise one now',
+                          permission: 'SALES::Invoices::CREATE',
                           description: 'Pick a customer, add lines, save. Two minutes.',
                           onSelect: () => onNewInvoice?.(),
                         },
                         {
                           label: 'Import your history',
+                          permission: 'SALES::Invoices::CREATE',
                           description: 'Bring across invoices from your existing books.',
                           onSelect: () => onNewInvoice?.(),
                         },
@@ -1381,7 +1385,7 @@ export const InvoicesList = ({
             return (
               <>
                 <DocumentActivityAction document={inv} documentType="invoice" currentCompany={currentCompany}/>
-                <button
+                <PermissionButton permission="SALES::Invoices::EDIT"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -1390,7 +1394,7 @@ export const InvoicesList = ({
                   className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                 >
                   <span className="ui-muted">Edit</span>
-                </button>
+                </PermissionButton>
 
                 <button
                   type="button"
@@ -1421,7 +1425,7 @@ export const InvoicesList = ({
                         (t) => t.companyId === currentCompany.id && t.sourceInvoiceId === inv.id && t.active !== false
                       );
                       return (
-                        <button
+                        <PermissionButton permission="SALES::Invoices::CREATE"
                           type="button"
                           className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                           onClick={() => {
@@ -1471,14 +1475,14 @@ export const InvoicesList = ({
                         >
                           <RefreshCw size={16} className="ui-muted" />
                           <span>{existing ? 'Stop repeating' : 'Repeat monthly'}</span>
-                        </button>
+                        </PermissionButton>
                       );
                     })()
                   : null}
 
                 {isEnabled('einvoice') ? (
                   <>
-                    <button
+                    <PermissionButton permission="SALES::Invoices::EDIT"
                       type="button"
                       className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                       onClick={() => {
@@ -1521,9 +1525,9 @@ export const InvoicesList = ({
                             ? `e-Invoice · IRN ${String(inv.irn).slice(0, 10)}…`
                             : 'e-Invoice (get IRN)'}
                       </span>
-                    </button>
+                    </PermissionButton>
                     {inv.irn && !inv.ewbNo ? (
-                      <button
+                      <PermissionButton permission="SALES::Invoices::EDIT"
                         type="button"
                         className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                         onClick={() => {
@@ -1565,7 +1569,7 @@ export const InvoicesList = ({
                       >
                         <FileText size={16} className="ui-muted" />
                         <span>Generate e-Way Bill (from IRN)</span>
-                      </button>
+                      </PermissionButton>
                     ) : null}
                     {inv.ewbNo ? (
                       <div className="px-4 py-2 text-left text-xs ui-muted">
@@ -1626,7 +1630,7 @@ export const InvoicesList = ({
                   </>
                 ) : null}
 
-                <button
+                <PermissionButton permission="SALES::Receipts::CREATE"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -1638,10 +1642,10 @@ export const InvoicesList = ({
                 >
                   <CreditCard size={16} className={recordDisabled ? 'ui-subtle' : 'ui-muted'} />
                   <span>Record Receipt</span>
-                </button>
+                </PermissionButton>
 
                 {canRemind ? (
-                  <button
+                  <PermissionButton permission="SALES::Invoices::EDIT"
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -1651,10 +1655,10 @@ export const InvoicesList = ({
                   >
                     <Bell size={16} className="ui-muted" />
                     <span>Payment Reminder</span>
-                  </button>
+                  </PermissionButton>
                 ) : null}
 
-                <button
+                <PermissionButton permission="SALES::Credit Notes::CREATE"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -1666,9 +1670,9 @@ export const InvoicesList = ({
                 >
                   <Plus size={16} className={raiseCreditDisabled ? 'ui-subtle' : 'ui-muted'} />
                   <span>Raise Credit Note</span>
-                </button>
+                </PermissionButton>
 
-                <button
+                <PermissionButton permission="SALES::Invoices::CREATE"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -1678,12 +1682,12 @@ export const InvoicesList = ({
                 >
                   <Copy size={16} className="ui-muted" />
                   <span>Duplicate</span>
-                </button>
+                </PermissionButton>
 
                 <div className="border-t ui-border-c" />
 
                 {String(inv?.status || '') === 'Cancelled' ? null : (
-                  <button
+                  <PermissionButton permission="SALES::Invoices::EDIT"
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -1693,7 +1697,7 @@ export const InvoicesList = ({
                   >
                     <Ban size={16} className="text-[rgb(var(--neg))]" />
                     <span>Cancel</span>
-                  </button>
+                  </PermissionButton>
                 )}
 
                 {/*
@@ -1704,7 +1708,7 @@ export const InvoicesList = ({
                   the action for an issued document, and it is directly above.
                 */}
                 {String(inv?.status || '') === 'Draft' ? (
-                  <button
+                  <PermissionButton permission="SALES::Invoices::DELETE"
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -1714,7 +1718,7 @@ export const InvoicesList = ({
                   >
                     <Trash2 size={16} className="text-[rgb(var(--neg))]" />
                     <span>Delete</span>
-                  </button>
+                  </PermissionButton>
                 ) : null}
               </>
             );
@@ -1742,6 +1746,10 @@ export const EstimatesList = ({
 }) => {
   const [openMenu, setOpenMenu] = useState(null);
   const [previewEstimate, setPreviewEstimate] = useState(null);
+  const [invoicePickerOpen, setInvoicePickerOpen] = useState(false);
+  const eligibleInvoices = (db.invoices || []).filter((invoice) =>
+    String(invoice.companyId) === String(currentCompany.id) && isPostedPartyDocument(invoice) && invoice.items?.length
+  );
   const menuRef = useRef(null);
 
   const warehouseById = useMemo(() => {
@@ -1784,7 +1792,7 @@ export const EstimatesList = ({
     if (converted || String(e?.status || '') === 'Converted') return 'Converted';
     const stored = String(e?.status || 'Draft');
     if (stored === 'Cancelled' || stored === 'Expired') return stored;
-    const expiry = String(e?.dueDate || e?.expiryDate || '').slice(0, 10);
+    const expiry = String(e?.dueDate || e?.validUntil || e?.expiryDate || '').slice(0, 10);
     if (expiry && expiry < todayIso() && stored !== 'Draft') return 'Expired';
     return stored;
   };
@@ -1814,7 +1822,7 @@ export const EstimatesList = ({
       warehouse: (r) => warehouseById.get(String(r?.warehouseId || ''))?.name || r?.warehouseId || '',
       branch: (r) => branchLabel(r, branches, warehouses),
       date: (r) => r.date,
-      due: (r) => r.dueDate || r.expiryDate,
+      due: (r) => r.dueDate || r.validUntil || r.expiryDate,
       total: (r) => r.total,
     }
   );
@@ -1867,13 +1875,13 @@ export const EstimatesList = ({
     };
   }, [openMenu?.id]);
 
-  const openNewEstimate = () => {
+  const openNewEstimate = (initial = null) => {
     if (typeof onNewEstimate === 'function') {
-      onNewEstimate();
+      onNewEstimate(initial);
       return;
     }
     openModal(
-      <EstimateForm db={db} setDb={setDb} currentCompany={currentCompany} onClose={() => openModal(null)} />,
+      <EstimateForm db={db} setDb={setDb} currentCompany={currentCompany} initialData={initial} onClose={() => openModal(null)} />,
       { title: 'New Quotation', maxWidthClass: 'max-w-5xl' }
     );
   };
@@ -2005,7 +2013,7 @@ export const EstimatesList = ({
     { key: 'customerName', label: 'Customer' },
     { key: 'branch', label: 'Location', value: (r) => branchLabel(r, branches, warehouses) },
     { key: 'date', label: 'Date' },
-    { key: 'dueDate', label: 'Valid till' },
+    { key: 'dueDate', label: 'Valid till', value: (row) => row.dueDate || row.validUntil || row.expiryDate || '' },
     { key: 'subtotal', label: 'Taxable', value: (r) => Number(r.subtotal || 0) },
     { key: 'gstTotal', label: 'GST', value: (r) => Number(r.gstTotal || 0) },
     { key: 'total', label: 'Total', value: (r) => Number(r.total || 0) },
@@ -2049,7 +2057,7 @@ export const EstimatesList = ({
       primary={
         <PermissionButton
           permission="SALES::Estimates::CREATE"
-          onClick={openNewEstimate}
+          onClick={() => openNewEstimate()}
           className="ui-btn ui-btn-primary"
         >
           <Plus size={16} aria-hidden="true" /> New Quotation
@@ -2103,7 +2111,7 @@ export const EstimatesList = ({
                   {/* A quotation's "due" is its expiry: still open, so it is a
                       live commitment and reads as one. */}
                   <td className="ui-col-date">
-                    <DueDateCell company={currentCompany} value={est.dueDate} balance={est.total || 0} />
+                    <DueDateCell company={currentCompany} value={est.dueDate || est.validUntil || est.expiryDate} balance={est.total || 0} />
                   </td>
                   <td className="ui-col-amount"><Money value={est.total} company={currentCompany} /></td>
                   {/*
@@ -2137,13 +2145,15 @@ export const EstimatesList = ({
                       routes={[
                         {
                           label: 'Quote one now',
+                          permission: 'SALES::Estimates::CREATE',
                           description: 'Pick a customer, add lines, set how long the price holds.',
                           onSelect: () => openNewEstimate(),
                         },
                         {
                           label: 'Start from an invoice',
+                          permission: 'SALES::Estimates::CREATE',
                           description: 'Quote what you have already billed this customer before.',
-                          onSelect: () => openNewEstimate(),
+                          onSelect: () => setInvoicePickerOpen(true),
                         },
                       ]}
                     />
@@ -2169,6 +2179,17 @@ export const EstimatesList = ({
         figures={[{ label: 'Value', value: formatMoney(estimates.reduce((t, e) => t + Number(e.total || 0), 0), currentCompany) }]}
       />
 
+      {invoicePickerOpen ? (
+        <SourceDocumentPicker title="Start from an invoice" label="Invoice to copy"
+          documents={eligibleInvoices} emptyMessage="No issued invoices with line items are available in this company."
+          continueLabel="Continue to quotation" onClose={() => setInvoicePickerOpen(false)}
+          onSelect={(invoice) => {
+            setInvoicePickerOpen(false);
+            openNewEstimate({ customerId: invoice.customerId, items: invoice.items.map((line) => ({ ...line })) });
+          }}
+        />
+      ) : null}
+
       {previewEstimate ? (
         <Modal
           title={`Quotation ${previewEstimate.number || ''}`.trim()}
@@ -2187,7 +2208,7 @@ export const EstimatesList = ({
               doc={previewEstimate}
               party={(db.customers || []).find((c) => String(c.id) === String(previewEstimate.customerId)) || null}
               partyLabel="Quotation For"
-              metaRows={[{ label: 'Valid until', value: previewEstimate.dueDate }]}
+              metaRows={[{ label: 'Valid until', value: previewEstimate.dueDate || previewEstimate.validUntil || previewEstimate.expiryDate }]}
               sideRows={[{ label: 'GSTIN', value: previewEstimate.customerGstin }]}
               footNote="This is a quotation, not a tax invoice. Prices hold until the date shown and are subject to the terms agreed."
             />
@@ -2215,7 +2236,7 @@ export const EstimatesList = ({
 
             return (
               <>
-                <button
+                <PermissionButton permission="SALES::Estimates::EDIT"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -2224,7 +2245,7 @@ export const EstimatesList = ({
                   className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                 >
                   <span className="ui-muted">Edit</span>
-                </button>
+                </PermissionButton>
 
                 <button
                   type="button"
@@ -2239,7 +2260,7 @@ export const EstimatesList = ({
                   <span>Print</span>
                 </button>
 
-                <button
+                <PermissionButton permission="SALES::Estimates::CREATE"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -2249,9 +2270,9 @@ export const EstimatesList = ({
                 >
                   <Copy size={16} className="ui-muted" />
                   <span>Duplicate</span>
-                </button>
+                </PermissionButton>
 
-                <button
+                <PermissionButton permission="SALES::Invoices::CREATE"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -2267,11 +2288,11 @@ export const EstimatesList = ({
                 >
                   <FileText size={16} className={isConverted ? 'ui-subtle' : 'ui-muted'} />
                   <span>{isConverted ? 'Converted to invoice' : 'Convert to Invoice'}</span>
-                </button>
+                </PermissionButton>
 
                 <div className="border-t ui-border-c" />
 
-                <button
+                <PermissionButton permission="SALES::Estimates::DELETE"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -2281,7 +2302,7 @@ export const EstimatesList = ({
                 >
                   <Trash2 size={16} className="text-[rgb(var(--neg))]" />
                   <span>Delete</span>
-                </button>
+                </PermissionButton>
               </>
             );
           })()}
@@ -2411,14 +2432,15 @@ export const CreditNotesList = ({
     const st = String(cn?.status || 'Open');
     if (st === 'Draft' || st === 'Cancelled') return st;
     if (isOnAccount(cn)) return noteBalance(cn).unsettled > 0.0001 ? 'On account' : 'Settled';
-    return st;
+    return st === 'Issued' ? 'Open' : st;
   };
   const CN_STATUS_TABS = [
     { value: '', label: 'All', tone: 'all' },
     { value: 'Draft', label: 'Draft', tone: 'draft' },
-    { value: 'Open', label: 'Issued', tone: 'sent' },
+    { value: 'Open', label: 'Open', tone: 'sent' },
     { value: 'On account', label: 'On account', tone: 'outstanding' },
     { value: 'Settled', label: 'Settled', tone: 'paid' },
+    { value: 'Cancelled', label: 'Cancelled', tone: 'cancelled' },
   ];
   const creditNotes = cnStatus ? creditNotesAll.filter((c) => cnStatusOf(c) === cnStatus) : creditNotesAll;
 
@@ -2664,9 +2686,9 @@ return (
 export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onClose, warehouses = [], defaultWarehouseId = '', branches = [], onOpenInvoiceSettings = null, onDuplicateInvoice = null, screenTitle = '', screenSubtitle = '', onBack = null }) => {
   const [dimensionData, setDimensionData] = useState({});
   useEffect(() => {
-    if (!hasDocsApiSession()) return;
+    if (!localStorage.getItem('token') || !selectedDimensionOrg(currentCompany)) return;
     let live = true;
-    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind)]))
+    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind, selectedDimensionOrg(currentCompany))]))
       .then((rows) => { if (live) setDimensionData(Object.fromEntries(rows)); })
       .catch((error) => notify.error(`Could not load centre settings: ${String(error?.message || error)}`));
     return () => { live = false; };
@@ -2709,8 +2731,12 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
    * an event handler from any other callback prop.
    */
   const submitAsDraftNow = () => {
-    setSubmitAsDraft(true);
-    formRef.current?.requestSubmit();
+    submitAsDraftRef.current = true;
+    try {
+      formRef.current?.requestSubmit();
+    } finally {
+      submitAsDraftRef.current = false;
+    }
   };
 
   /**
@@ -2855,7 +2881,8 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
    */
   const isDraftInvoice = !isEdit || String(initialData?.status || '').trim() === 'Draft';
   const formRef = useRef(null);
-  const [submitAsDraft, setSubmitAsDraft] = useState(false);
+  const submitAsDraftRef = useRef(false);
+  const savingRef = useRef(false);
   const [invoiceSection, setInvoiceSection] = useState('lines');
   const { isEnabled } = useFeatures();
   const multiCurrencyEnabled = isEnabled('multiCurrency');
@@ -2891,6 +2918,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
           const gstRate = Number(it.gstRate ?? 0);
           const amount = Number(it.amount ?? quantity * rate);
           return {
+            ...it,
             itemId: it.itemId !== undefined && it.itemId !== null && it.itemId !== '' ? String(it.itemId) : '',
             description: it.description ?? '',
             quantity: Number.isFinite(quantity) ? quantity : 1,
@@ -2929,6 +2957,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
       sourceEstimateId: initialData?.sourceEstimateId ?? null,
       sourceChallanId: initialData?.sourceChallanId ?? null,
       sourceSalesOrderId: initialData?.sourceSalesOrderId ?? null,
+      sourceSalesOrderBackendId: initialData?.sourceSalesOrderBackendId ?? null,
       invoiceDiscountEnabled: Number(initialData?.invoiceDiscountValue) > 0,
       invoiceDiscountType: initialData?.invoiceDiscountType || 'pct',
       invoiceDiscountValue: Number(initialData?.invoiceDiscountValue) || '',
@@ -3087,11 +3116,9 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
   const customerOutstanding = useMemo(() => {
     if (!customer) return 0;
     return (db.invoices || [])
-      .filter((inv) => inv.companyId === currentCompany.id)
-      .filter((inv) => String(inv.customerId) === String(customer.id))
-      .filter((inv) => String(inv.status || '').toLowerCase() !== 'cancelled')
-      .reduce((t, inv) => t + Math.max(0, Number(inv.total || 0) - Number(inv.paidAmount || 0)), 0);
-  }, [customer, db.invoices, currentCompany.id]);
+      .filter((invoice) => isPostedPartyDocument(invoice) && matchesPartyDocument(invoice, customer))
+      .reduce((total, invoice) => total + openPartyDocument(invoice, db.creditNotes || []), 0);
+  }, [customer, db.invoices, db.creditNotes]);
 
   const items = db.items.filter((i) => i.companyId === currentCompany.id);
 
@@ -3458,17 +3485,22 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
     [formData, generatedInvoiceNumber, customer, customerGstin, customerState, isIntra, computed]
   );
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (savingRef.current) return;
+    savingRef.current = true;
+    try {
+      await saveInvoice(isDraftInvoice && submitAsDraftRef.current);
+    } finally {
+      savingRef.current = false;
+    }
+  };
+
+  const saveInvoice = async (wantsDraft) => {
 
     if (isCancelled) {
       notify.error('This invoice is cancelled. Its number is spent — raise a new invoice instead.');
       return;
-    }
-
-    const wantsDraft = !isEdit && submitAsDraft;
-    if (wantsDraft) {
-      setSubmitAsDraft(false);
     }
 
     let invoiceNumber = String(formData.number || '').trim();
@@ -3561,7 +3593,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
     // Credit management: warn before pushing a customer past their limit or
     // stacking onto already-overdue invoices. Warn-and-confirm, not a hard
     // block — the operator may have collected payment out of band.
-    if (!isEdit && customer) {
+    if (isDraftInvoice && !wantsDraft && customer) {
       const openInvoices = db.invoices.filter((i) => {
         if (i.companyId !== currentCompany.id) return false;
         if (parseInt(i.customerId) !== customer.id) return false;
@@ -3638,9 +3670,6 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
     };
 
     const existingPaidAmount = isEdit ? Number(existingInvoice?.paidAmount ?? 0) : 0;
-    // Editing a draft and pressing Update used to finalise it, because the
-    // only thing consulted was which button was pressed on a form that no
-    // longer offered the draft one.
     const isDraft = wantsDraft;
     const nextStatus =
       isDraft
@@ -3694,126 +3723,76 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
       }
     }
 
-    if (isEdit) {
-      const updatedInvoice = {
-        ...existingInvoice,
-        ...invoicePayloadBase,
-        id: existingInvoice.id,
-        paidAmount: existingInvoice.paidAmount ?? 0,
-        status: nextStatus,
-        createdAt: existingInvoice.createdAt || new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
+    const hasApiSession = Boolean(String(localStorage.getItem('token') || '').trim() && String(localStorage.getItem('activeOrgId') || '').trim());
+    const toApiPayload = (invoice) => ({
+      branchId: String(branchIdInList || branchIdForNumbering || '').trim(),
+      warehouseId: String(invoice.warehouseId || '').trim(),
+      number: String(invoice.number || '').trim(),
+      date: String(invoice.date || '').trim(),
+      dueDate: String(invoice.dueDate || '').trim(),
+      refNo: String(invoice.refNo || '').trim(),
+      refDate: String(invoice.refDate || '').trim(),
+      customerId: String(selectedCustomer?.backendPartyId || invoice.customerId || '').trim(),
+      customerName: String(invoice.customerName || '').trim(),
+      customerGstin: String(invoice.customerGstin || '').trim(),
+      placeOfSupplyState: String(invoice.placeOfSupplyState || '').trim(),
+      taxType: String(invoice.taxType || '').trim(),
+      subtotal: Number(invoice.subtotal ?? 0),
+      cgstTotal: Number(invoice.cgstTotal ?? 0),
+      sgstTotal: Number(invoice.sgstTotal ?? 0),
+      igstTotal: Number(invoice.igstTotal ?? 0),
+      gstTotal: Number(invoice.gstTotal ?? 0),
+      total: Number(invoice.total ?? 0),
+      paidAmount: Number(invoice.paidAmount ?? 0),
+      status: invoice.status,
+      sourceEstimateId: invoice.sourceEstimateId ? String(invoice.sourceEstimateId) : '',
+      notesText: invoice.notesText || '',
+      customFields: invoice.customFields || {},
+      reverseCharge: !!invoice.reverseCharge,
+      // Fields the form collects that used to stop at the browser: without
+      // them a device that had never seen this invoice rebuilt it without
+      // its salesman, cost centre, discounts, charges or source document.
+      salesmanId: invoice.salesmanId ?? undefined,
+      costCenterId: invoice.costCenterId ?? undefined,
+      dimensions: invoice.dimensions || [],
+      invoiceDiscountType: invoice.invoiceDiscountType ?? undefined,
+      invoiceDiscountValue: invoice.invoiceDiscountValue ?? undefined,
+      invoiceDiscountApplied: Number.isFinite(Number(invoice.invoiceDiscountApplied))
+        ? Number(invoice.invoiceDiscountApplied)
+        : undefined,
+      otherCharges: Array.isArray(invoice.otherCharges) ? invoice.otherCharges : [],
+      otherChargesTotal: Number.isFinite(Number(invoice.otherChargesTotal)) ? Number(invoice.otherChargesTotal) : undefined,
+      tdsSection: invoice.tdsSection || undefined,
+      tdsRate: Number(invoice.tdsRate) > 0 ? Number(invoice.tdsRate) : undefined,
+      tdsAmount: Number(invoice.tdsAmount) > 0 ? Number(invoice.tdsAmount) : undefined,
+      shipToAddressId: invoice.shipToAddressId ?? undefined,
+      sourceChallanId: invoice.sourceChallanId ?? undefined,
+      sourceSalesOrderId: invoice.sourceSalesOrderBackendId ?? invoice.sourceSalesOrderId ?? undefined,
+      items: Array.isArray(invoice.items) ? invoice.items : [],
+    });
 
-      const hasApiSession = Boolean(String(localStorage.getItem('token') || '').trim() && String(localStorage.getItem('activeOrgId') || '').trim());
-      if (hasApiSession) {
-        const backendInvoiceId = String(existingInvoice?.backendInvoiceId || '').trim();
-        const payload = {
-          branchId: String(branchIdInList || branchIdForNumbering || '').trim(),
-          warehouseId: String(updatedInvoice.warehouseId || '').trim(),
-          number: String(updatedInvoice.number || '').trim(),
-          date: String(updatedInvoice.date || '').trim(),
-          dueDate: String(updatedInvoice.dueDate || '').trim(),
-          refNo: String(updatedInvoice.refNo || '').trim(),
-          refDate: String(updatedInvoice.refDate || '').trim(),
-          customerId: String(updatedInvoice.customerId || '').trim(),
-          customerName: String(updatedInvoice.customerName || '').trim(),
-          customerGstin: String(updatedInvoice.customerGstin || '').trim(),
-          placeOfSupplyState: String(updatedInvoice.placeOfSupplyState || '').trim(),
-          taxType: String(updatedInvoice.taxType || '').trim(),
-          subtotal: Number(updatedInvoice.subtotal ?? 0),
-          cgstTotal: Number(updatedInvoice.cgstTotal ?? 0),
-          sgstTotal: Number(updatedInvoice.sgstTotal ?? 0),
-          igstTotal: Number(updatedInvoice.igstTotal ?? 0),
-          gstTotal: Number(updatedInvoice.gstTotal ?? 0),
-          total: Number(updatedInvoice.total ?? 0),
-          paidAmount: Number(updatedInvoice.paidAmount ?? 0),
-          status: String(updatedInvoice.status || 'Draft').trim(),
-          sourceEstimateId: updatedInvoice.sourceEstimateId ? String(updatedInvoice.sourceEstimateId) : '',
-          dimensions: updatedInvoice.dimensions || [],
-          shipToAddressId: updatedInvoice.shipToAddressId || undefined,
-          items: Array.isArray(updatedInvoice.items) ? updatedInvoice.items : [],
-        };
-
-        try {
-          const saved = backendInvoiceId
-            ? await updateInvoiceApi(backendInvoiceId, payload)
-            : await createInvoiceApi(payload);
-          updatedInvoice.backendInvoiceId = String(saved?.id || backendInvoiceId || '').trim() || undefined;
-        } catch (err) {
-          notify.error(String(err?.message || 'Unable to save invoice to backend.'));
-          return;
-        }
-      }
-
-      setDb({
-        ...db,
-        invoices: db.invoices.map((inv) => (inv.id === existingInvoice.id ? updatedInvoice : inv)),
-      });
-      onClose?.();
-      notify.success('Invoice updated successfully!');
-      return;
-    }
-
-    const newInvoiceId = getNextNumericId(db.invoices);
-    const newInvoice = {
+    const backendInvoiceId = String(existingInvoice?.backendInvoiceId || '').trim();
+    const invoice = {
+      ...existingInvoice,
       ...invoicePayloadBase,
-      id: newInvoiceId,
-      paidAmount: 0,
+      id: isEdit ? existingInvoice.id : getNextNumericId(db.invoices),
+      paidAmount: existingPaidAmount,
       status: nextStatus,
-      createdAt: new Date().toISOString(),
+      createdAt: existingInvoice?.createdAt || new Date().toISOString(),
+      ...(isEdit ? { updatedAt: new Date().toISOString() } : {}),
     };
 
-    const hasApiSession = Boolean(String(localStorage.getItem('token') || '').trim() && String(localStorage.getItem('activeOrgId') || '').trim());
     if (hasApiSession) {
-      const payload = {
-        branchId: String(branchIdInList || branchIdForNumbering || '').trim(),
-        warehouseId: String(newInvoice.warehouseId || '').trim(),
-        number: String(newInvoice.number || '').trim(),
-        date: String(newInvoice.date || '').trim(),
-        dueDate: String(newInvoice.dueDate || '').trim(),
-        refNo: String(newInvoice.refNo || '').trim(),
-        refDate: String(newInvoice.refDate || '').trim(),
-        customerId: String(newInvoice.customerId || '').trim(),
-        customerName: String(newInvoice.customerName || '').trim(),
-        customerGstin: String(newInvoice.customerGstin || '').trim(),
-        placeOfSupplyState: String(newInvoice.placeOfSupplyState || '').trim(),
-        taxType: String(newInvoice.taxType || '').trim(),
-        subtotal: Number(newInvoice.subtotal ?? 0),
-        cgstTotal: Number(newInvoice.cgstTotal ?? 0),
-        sgstTotal: Number(newInvoice.sgstTotal ?? 0),
-        igstTotal: Number(newInvoice.igstTotal ?? 0),
-        gstTotal: Number(newInvoice.gstTotal ?? 0),
-        total: Number(newInvoice.total ?? 0),
-        paidAmount: Number(newInvoice.paidAmount ?? 0),
-        status: String(newInvoice.status || 'Draft').trim(),
-        sourceEstimateId: newInvoice.sourceEstimateId ? String(newInvoice.sourceEstimateId) : '',
-        reverseCharge: !!newInvoice.reverseCharge,
-        // Fields the form collects that used to stop at the browser: without
-        // them a device that had never seen this invoice rebuilt it without
-        // its salesman, cost centre, discounts, charges or source document.
-        salesmanId: newInvoice.salesmanId ?? undefined,
-        costCenterId: newInvoice.costCenterId ?? undefined,
-        dimensions: newInvoice.dimensions || [],
-        invoiceDiscountType: newInvoice.invoiceDiscountType ?? undefined,
-        invoiceDiscountValue: newInvoice.invoiceDiscountValue ?? undefined,
-        invoiceDiscountApplied: Number.isFinite(Number(newInvoice.invoiceDiscountApplied))
-          ? Number(newInvoice.invoiceDiscountApplied)
-          : undefined,
-        otherCharges: Array.isArray(newInvoice.otherCharges) && newInvoice.otherCharges.length ? newInvoice.otherCharges : undefined,
-        otherChargesTotal: Number.isFinite(Number(newInvoice.otherChargesTotal)) ? Number(newInvoice.otherChargesTotal) : undefined,
-        tdsSection: newInvoice.tdsSection || undefined,
-        tdsRate: Number(newInvoice.tdsRate) > 0 ? Number(newInvoice.tdsRate) : undefined,
-        tdsAmount: Number(newInvoice.tdsAmount) > 0 ? Number(newInvoice.tdsAmount) : undefined,
-        shipToAddressId: newInvoice.shipToAddressId ?? undefined,
-        sourceChallanId: newInvoice.sourceChallanId ?? undefined,
-        sourceSalesOrderId: newInvoice.sourceSalesOrderId ?? undefined,
-        items: Array.isArray(newInvoice.items) ? newInvoice.items : [],
-      };
-
       try {
-        const saved = await createInvoiceApi(payload);
-        newInvoice.backendInvoiceId = String(saved?.id || '').trim() || undefined;
+        const payload = toApiPayload(invoice);
+        const saved = backendInvoiceId
+          ? await updateInvoiceApi(backendInvoiceId, { ...payload, status: existingInvoice.status })
+          : await createInvoiceApi(payload);
+        const issued = backendInvoiceId && isDraftInvoice && !wantsDraft
+          ? await updateInvoiceStatusApi(backendInvoiceId, { status: nextStatus })
+          : saved;
+        invoice.backendInvoiceId = String(saved?.id || backendInvoiceId || '').trim() || undefined;
+        invoice.status = issued?.status || invoice.status;
       } catch (err) {
         notify.error(String(err?.message || 'Unable to save invoice to backend.'));
         return;
@@ -3821,13 +3800,13 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
     }
 
     const sourceEstimateId = formData.sourceEstimateId;
-    const updatedEstimates = sourceEstimateId
+    const updatedEstimates = invoice.status === 'Unpaid' && sourceEstimateId
       ? db.estimates.map((e) =>
           e.id === sourceEstimateId
             ? {
                 ...e,
                 status: 'Converted',
-                convertedInvoiceId: newInvoice.id,
+                convertedInvoiceId: invoice.id,
                 convertedAt: new Date().toISOString(),
               }
             : e
@@ -3835,15 +3814,30 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
       : db.estimates;
 
     const sourceChallanId = formData.sourceChallanId;
-    setDb({
-      ...db,
-      invoices: [...db.invoices, newInvoice],
+    const sourceUpdates = {
       estimates: updatedEstimates,
-      deliveryChallans: sourceChallanId
+      deliveryChallans: invoice.status === 'Unpaid' && sourceChallanId
         ? (db.deliveryChallans || []).map((c) =>
-            Number(c.id) === Number(sourceChallanId) ? { ...c, status: 'Invoiced', invoiceNumber: newInvoice.number } : c
+            Number(c.id) === Number(sourceChallanId) ? { ...c, status: 'Invoiced', invoiceNumber: invoice.number } : c
           )
         : db.deliveryChallans,
+    };
+
+    if (isEdit) {
+      setDb({
+        ...db,
+        ...sourceUpdates,
+        invoices: db.invoices.map((inv) => (inv.id === existingInvoice.id ? invoice : inv)),
+      });
+      onClose?.();
+      notify.success(wantsDraft ? 'Invoice draft saved.' : 'Invoice updated successfully!');
+      return;
+    }
+
+    setDb({
+      ...db,
+      invoices: [...db.invoices, invoice],
+      ...sourceUpdates,
       companies: bumpCompanyNextNumber({
         db,
         companyId: currentCompany.id,
@@ -3874,6 +3868,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
         sourceEstimateId: null,
         sourceChallanId: null,
         sourceSalesOrderId: null,
+        sourceSalesOrderBackendId: null,
       }));
       setPreviewOpen(false);
     } else {
@@ -3886,7 +3881,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
 
     // Auto-register on the IRP when the org opted in (fire-and-forget: the
     // invoice is already saved; a gateway failure only means "no IRN yet").
-    if (newInvoice.backendInvoiceId && isEnabled('einvoice')) {
+    if (invoice.status === 'Unpaid' && invoice.backendInvoiceId && isEnabled('einvoice')) {
       (async () => {
         try {
           // Reading the gateway settings needs the settings permission; a
@@ -3899,20 +3894,20 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
             return;
           }
           if (!settings?.autoRegister || !settings?.baseUrl) return;
-          const customer = (db.customers || []).find((c) => c.id === newInvoice.customerId) || {};
+          const customer = (db.customers || []).find((c) => c.id === invoice.customerId) || {};
           const result = await registerEInvoiceApi(
-            newInvoice.backendInvoiceId,
-            buildEInvoicePayload({ invoice: newInvoice, company: currentCompany, customer })
+            invoice.backendInvoiceId,
+            buildEInvoicePayload({ invoice, company: currentCompany, customer })
           );
           setDb((prev) => ({
             ...prev,
             invoices: (prev.invoices || []).map((x) =>
-              x.id === newInvoice.id
+              x.id === invoice.id
                 ? { ...x, irn: result.irn, irnAckNo: result.ackNo, irnAckDate: result.ackDate, irnSignedQr: result.signedQr }
                 : x
             ),
           }));
-          notify.success(`IRN for ${newInvoice.number}: ${result.irn}`);
+          notify.success(`IRN for ${invoice.number}: ${result.irn}`);
         } catch (err) {
           notify.error(`IRP auto-registration failed: ${String(err?.message || err)}`);
         }
@@ -3931,20 +3926,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
    */
   const onFormKeyDown = useDocumentFormKeys({
     formRef,
-    // Ctrl+S should never be the keystroke that finalises a GST number, so on
-    // a draftable document it saves the draft.
-    onSave: () => {
-      if (isDraftInvoice && !isEdit) {
-        submitAsDraftNow();
-        return;
-      }
-      setSubmitAsDraft(false);
-      formRef.current?.requestSubmit();
-    },
-    onCommit: () => {
-      setSubmitAsDraft(false);
-      formRef.current?.requestSubmit();
-    },
+    onSave: isDraftInvoice ? submitAsDraftNow : null,
     lineCount: formData.items.length,
     addLine: addItem,
     duplicateLine: duplicateItem,
@@ -3963,7 +3945,6 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
         onBack={onBack ? requestBack : null}
         sticky={Boolean(screenTitle)}
         primaryLabel={isDraftInvoice ? (isEdit ? 'Finalize Invoice' : 'Create Invoice') : 'Update Invoice'}
-        onPrimary={() => setSubmitAsDraft(false)}
         secondaryLabel={isDraftInvoice ? 'Save Draft' : ''}
         onSecondary={submitAsDraftNow}
         /*
@@ -4792,6 +4773,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
                       className="ui-input w-full min-w-0 px-2 py-1"
                       min="0"
                       step="0.01"
+                      aria-label={`Rate for line ${idx + 1}`}
                     />
                   </td>
                   <td className="px-2 py-1.5">
@@ -5254,9 +5236,9 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
 export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, onClose, screenTitle = '', screenSubtitle = '', onBack = null }) => {
   const [estimateCentres, setEstimateCentres] = useState({});
   useEffect(() => {
-    if (!hasDocsApiSession()) return;
+    if (!localStorage.getItem('token') || !selectedDimensionOrg(currentCompany)) return;
     let live = true;
-    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind)]))
+    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind, selectedDimensionOrg(currentCompany))]))
       .then((rows) => { if (live) setEstimateCentres(Object.fromEntries(rows)); })
       .catch((error) => notify.error(String(error?.message || error)));
     return () => { live = false; };
@@ -5292,6 +5274,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
             quantity: Number.isFinite(quantity) ? quantity : 1,
             rate: Number.isFinite(rate) ? rate : 0,
             gstRate: Number.isFinite(gstRate) ? gstRate : 0,
+            discountPct: Number(it.discountPct) || 0,
             hsnSac: it.hsnSac || '',
             amount: Number.isFinite(amount) ? amount : 0,
             dimensions: Array.isArray(it.dimensions) ? it.dimensions : [],
@@ -5306,7 +5289,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
     return {
       number: nextNumber,
       date: initialData?.date || defaultDate,
-      dueDate: initialData?.dueDate || defaultDueDate,
+      dueDate: initialData?.dueDate || initialData?.validUntil || initialData?.expiryDate || defaultDueDate,
       customerId: initialData?.customerId !== undefined && initialData?.customerId !== null ? String(initialData.customerId) : '',
       salesmanId: initialData?.salesmanId ?? '',
       dimensions: Array.isArray(initialData?.dimensions) ? initialData.dimensions : [],
@@ -5476,7 +5459,26 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
       customFields: { ...(formData.customFields || {}) },
     };
 
+    const apiEstimate = {
+      date: nextEstimateCore.date,
+      validUntil: nextEstimateCore.dueDate || null,
+      partyName: nextEstimateCore.customerName || 'Customer',
+      subtotal: Number(nextEstimateCore.subtotal || 0),
+      gstTotal: Number(nextEstimateCore.gstTotal || 0),
+      total: Number(nextEstimateCore.total || 0),
+      items: nextEstimateCore.items || [],
+      salesmanId: formData.salesmanId || undefined,
+    };
+
     if (isEdit) {
+      if (initialData.backendDocId && hasDocsApiSession()) {
+        try {
+          await updateDocApi('estimate', initialData.backendDocId, apiEstimate, nextEstimateCore.branchId);
+        } catch (err) {
+          notify.error(String(err?.message || 'Quotation not saved to the server.'));
+          return;
+        }
+      }
       const updatedAt = new Date().toISOString();
       setDb({
         ...db,
@@ -5502,18 +5504,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
     let serverNumber = '';
     if (hasDocsApiSession()) {
       try {
-        const saved = await createDocApi('estimate', {
-          number: estimateNumber || undefined,
-          date: nextEstimateCore.date,
-          validUntil: nextEstimateCore.validUntil || null,
-          partyName: nextEstimateCore.customerName || 'Customer',
-          subtotal: Number(nextEstimateCore.subtotal || 0),
-          gstTotal: Number(nextEstimateCore.gstTotal || 0),
-          total: Number(nextEstimateCore.total || 0),
-          status: 'Draft',
-          items: nextEstimateCore.items || [],
-                  salesmanId: formData.salesmanId || undefined,
-});
+        const saved = await createDocApi('estimate', { ...apiEstimate, number: estimateNumber || undefined, status: 'Draft' });
         backendDocId = saved?.id || null;
         serverNumber = String(saved?.number || '');
       } catch (err) {
@@ -5720,6 +5711,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
                     <td className="px-3 py-2">
                       <input
                         type="text"
+                        aria-label={`Description for line ${idx + 1}`}
                         value={item.description}
                         onChange={(e) => updateItem(idx, 'description', e.target.value)}
                         className="ui-input w-full min-w-0 px-2 py-1"
@@ -5729,6 +5721,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
                     <td className="px-3 py-2">
                       <input
                         type="number"
+                        aria-label={`Quantity for line ${idx + 1}`}
                         value={item.quantity}
                         onChange={(e) => updateItem(idx, 'quantity', e.target.value)}
                         className="ui-input w-full min-w-0 px-2 py-1"
@@ -5743,6 +5736,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
                     <td className="px-3 py-2">
                       <input
                         type="number"
+                        aria-label={`Rate for line ${idx + 1}`}
                         value={item.rate}
                         onChange={(e) => updateItem(idx, 'rate', e.target.value)}
                         className="ui-input w-full min-w-0 px-2 py-1"
@@ -5864,14 +5858,17 @@ export const CREDIT_NOTE_REASONS = [
 export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoiceId, onClose, warehouses = [], branches = [], defaultWarehouseId = '', screenTitle = '', onBack = null }) => {
   const [returnCentres, setReturnCentres] = useState({});
   useEffect(() => {
-    if (!hasDocsApiSession()) return;
+    if (!localStorage.getItem('token') || !selectedDimensionOrg(currentCompany)) return;
     let live = true;
-    listDimensions('PROFIT_CENTRE').then((data) => { if (live) setReturnCentres(data); })
+    listDimensions('PROFIT_CENTRE', selectedDimensionOrg(currentCompany)).then((data) => { if (live) setReturnCentres(data); })
       .catch((error) => notify.error(`Could not load centre settings: ${String(error?.message || error)}`));
     return () => { live = false; };
   }, [currentCompany.id]);
   const formRef = useRef(null);
-  const companyInvoices = db.invoices.filter((i) => i.companyId === currentCompany.id);
+  const companyInvoices = db.invoices.filter((invoice) =>
+    invoice.companyId === currentCompany.id &&
+    !['draft', 'cancelled', 'pending approval', 'rejected'].includes(String(invoice.status || '').trim().toLowerCase())
+  );
   const customers = db.customers.filter((c) => c.companyId === currentCompany.id);
   const itemsMaster = db.items.filter((i) => i.companyId === currentCompany.id);
 
@@ -5979,6 +5976,37 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
   const { state: customerState, gstin: customerGstin } = getPartyGstProfile(selectedCustomer);
   const isIntra = isIntraStateSupply({ companyState, partyState: customerState });
   const computed = computeGstForLines({ lines: formData.items, isIntra });
+  const sourceInvoice = companyInvoices.find((invoice) => String(invoice.id) === String(formData.originalInvoiceId));
+  const linkedNotes = (invoice) => (db.creditNotes || []).filter((note) =>
+    invoice && note.companyId === currentCompany.id &&
+    !['cancelled', 'rejected'].includes(String(note.status || '').trim().toLowerCase()) &&
+    (String(note.originalInvoiceId || '') === String(invoice.id) ||
+      (invoice.backendInvoiceId && note.againstDocId === invoice.backendInvoiceId))
+  ).map((note) => ({ ...note, originalInvoiceId: invoice.id }));
+  const sourceNotes = linkedNotes(sourceInvoice);
+  const returnState = returnableLines(sourceInvoice, sourceNotes, 'originalInvoiceId');
+  const remainingByItem = new Map();
+  for (const line of returnState.lines) {
+    const key = String(line.itemId || '');
+    remainingByItem.set(key, (remainingByItem.get(key) || 0) + line.remainingQty);
+  }
+  let returnError = '';
+  if (!onAccountMode && sourceInvoice) {
+    for (const line of formData.items || []) {
+      const itemId = String(line.itemId || '');
+      if (!itemId || !(Number(line.quantity) > 0)) continue;
+      const remaining = remainingByItem.get(itemId) ?? 0;
+      if (Number(line.quantity) > remaining + 0.0001) {
+        returnError = `Only ${Math.max(remaining, 0)} of ${line.description || 'this item'} remains to credit.`;
+        break;
+      }
+      remainingByItem.set(itemId, remaining - Number(line.quantity));
+    }
+    const credited = sourceNotes.reduce((total, note) => total + (Number(note.total) || 0), 0);
+    if (!returnError && Math.round(computed.total * 100) > Math.round((Number(sourceInvoice.total) - credited) * 100)) {
+      returnError = `The credit exceeds the remaining amount on invoice ${sourceInvoice.number}.`;
+    }
+  }
 
   const addItem = () => {
     setFormData({
@@ -6053,7 +6081,7 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
 
     // Only what has not come back already. A line returned in full is gone
     // from the list; a line half returned offers the other half.
-    const state = returnableLines(inv, db.creditNotes || [], 'originalInvoiceId');
+    const state = returnableLines(inv, linkedNotes(inv), 'originalInvoiceId');
 
     if (state.fullyReturned) {
       notify.error(`${inv.number} has already been fully returned — there is nothing left to credit.`);
@@ -6152,36 +6180,9 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
       return;
     }
 
-    // The prefill can be typed over, so the rule is enforced here too: nothing
-    // may come back that was not sold, or that has come back already.
-    // On account there is no single invoice to check against; the knock-offs
-    // are what keep that note honest instead.
-    const returnState = onAccountMode
-      ? { fullyReturned: false, lines: [] }
-      : returnableLines(originalInvoice, db.creditNotes || [], 'originalInvoiceId');
-    if (returnState.fullyReturned) {
-      notify.error(`${originalInvoice.number} has already been fully returned.`);
+    if (returnError) {
+      notify.error(returnError);
       return;
-    }
-    const remainingByItem = new Map(returnState.lines.map((l) => [String(l.itemId), l.remainingQty]));
-    for (const line of onAccountMode ? [] : formData.items || []) {
-      const key = String(line.itemId || '');
-      if (!key) continue;
-      const want = Number(line.quantity) || 0;
-      if (want <= 0) continue;
-      const canReturn = remainingByItem.get(key);
-      if (canReturn === undefined) {
-        notify.error(`${line.description || `Item ${key}`} is not on ${originalInvoice.number}.`);
-        return;
-      }
-      if (want > canReturn + 0.0001) {
-        notify.error(
-          canReturn <= 0
-            ? `${line.description || `Item ${key}`} has already been returned in full.`
-            : `Only ${canReturn} of ${line.description || `item ${key}`} is still open to return.`
-        );
-        return;
-      }
     }
 
     if (!companyState) {
@@ -6214,8 +6215,11 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
           number: creditNumber || undefined,
           date: formData.date,
           againstDocId: originalInvoice?.backendInvoiceId ? String(originalInvoice.backendInvoiceId) : null,
+          refNo: originalInvoice?.number || null,
+          refDate: originalInvoice?.date || null,
+          settlementMode: onAccountMode ? 'ON_ACCOUNT' : 'DOCUMENT',
           partyId: customer?.backendPartyId ? String(customer.backendPartyId) : null,
-          partyName: getCustomerDisplayName(customer) || originalInvoice.customerName || '',
+          partyName: getCustomerDisplayName(customer) || originalInvoice?.customerName || '',
           partyGstin: customerGstin || null,
           placeOfSupplyState: customerState || null,
           taxType: isIntra ? 'CGST_SGST' : 'IGST',
@@ -6316,8 +6320,10 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
         onBack={onBack}
         sticky={Boolean(screenTitle)}
         primaryLabel="Create Credit Note"
+        disabled={Boolean(returnError)}
         attachmentTarget={{ entityType: 'creditNote', entityId: null, branchId: localStorage.getItem('activeBranchId') }}
       />
+      {returnError ? <p role="alert" className="text-sm text-[rgb(var(--neg))]">{returnError}</p> : null}
 
       {/*
         The head of the document, in the invoice's two columns — a credit note

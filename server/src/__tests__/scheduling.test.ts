@@ -118,6 +118,31 @@ describe('who works what', () => {
     await request(app).delete(`/api/orgs/${c.orgId}/attendance/rotations/${rot.id}`).set(at(c)).expect(409);
   });
 
+  it('uses the latest temporary shift only on the overlapping day', async () => {
+    const p = (await ppl(c).post('/employees', { name: 'Override schedule', code: 'OS1', dateOfJoining: '2026-01-01' }).expect(201)).body.employee;
+    const create = (shiftId: string, fromDate: string, toDate: string) => att(c).post('/temporary-schedules', { employeeIds: [p.id], shiftId, fromDate, toDate }).expect(201);
+    await create(night.id, '2026-12-14', '2026-12-15');
+    await create(night.id, '2026-12-15', '2026-12-16');
+    await create(general.id, '2026-12-15', '2026-12-15');
+    const effective = await Promise.all(['14', '15', '16'].map((d) => cell(c, '2026-12', p.id, `2026-12-${d}`)));
+    expect(effective.map((day) => day.shiftId)).toEqual([night.id, general.id, night.id]);
+    const schedule = (await att(c).get('/temporary-schedules?from=2026-12-14').expect(200)).body.schedules;
+    expect(schedule.filter((row: any) => row.employeeId === p.id)).toHaveLength(3);
+  });
+
+  it('keeps a future hire’s weekly offs and holidays out of payable-to-date totals', async () => {
+    const followingMonth = new Date(`${new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 7)}-01T00:00:00Z`);
+    followingMonth.setUTCMonth(followingMonth.getUTCMonth() + 1);
+    const month = followingMonth.toISOString().slice(0, 7);
+    const p = (await ppl(c).post('/employees', { name: 'Future hire', code: 'FH1', dateOfJoining: `${month}-10` }).expect(201)).body.employee;
+    await att(c).post('/holidays', { date: `${month}-15`, name: 'Upcoming holiday' }).expect(201);
+    const summary = (await att(c).get(`/summary?month=${month}`).expect(200)).body.rows;
+    const row = summary.find((item: any) => item.employeeId === p.id);
+    expect(row).toMatchObject({ payableDays: 0, holidays: 0, weeklyOffs: 0, lossOfPayDays: 0 });
+    expect(row.totalDays).toBeGreaterThan(0);
+    expect(row.notYet).toBe(row.totalDays);
+  });
+
   it('keeps holidays to the area they belong to', async () => {
     const plant = (await ppl(c).post('/structure/areas', { name: `Plant ${rnd()}` }).expect(201)).body.item;
     const inPlant = (await ppl(c).post('/employees', { name: 'Plant Person', code: 'PP', areaId: plant.id, dateOfJoining: '2026-01-01' }).expect(201)).body.employee;

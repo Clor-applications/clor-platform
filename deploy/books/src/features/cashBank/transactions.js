@@ -91,7 +91,7 @@ export const cashBankTransactions = (db, companyId, { accountId = '', from = '',
 
   /* Payments and receipts, as entered on their own forms. */
   for (const p of safeArray(db?.payments)) {
-    if (Number(p?.companyId) !== cid) continue;
+    if (Number(p?.companyId) !== cid || lower(p?.status) === 'reversed') continue;
     /* A voucher raised from a statement line is represented by that statement
        line below. Showing both would turn one bank movement into two rows. */
     if (p?.sourceBankTransactionId !== null && p?.sourceBankTransactionId !== undefined && String(p.sourceBankTransactionId) !== '') continue;
@@ -117,7 +117,7 @@ export const cashBankTransactions = (db, companyId, { accountId = '', from = '',
       accountName: String(account.name || ''),
       ledgerName: partyOf(p) || '—',
       type: lower(p.voucherType) === 'receipt' ? 'Receipt' : 'Payment',
-      amount: Math.abs(Number(p.amount ?? 0)),
+      amount: Math.abs(Number(p.netCashAmount ?? p.amount ?? 0)),
       /* Which way the cash moved, for balance arithmetic downstream. */
       flow: lower(p.voucherType) === 'receipt' ? 'IN' : 'OUT',
       status: 'Categorised',

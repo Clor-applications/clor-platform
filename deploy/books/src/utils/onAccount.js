@@ -104,7 +104,9 @@ export function documentOutstanding(doc, notes) {
       .filter((n) => String(n?.settlementMode || 'DOCUMENT') !== 'ON_ACCOUNT')
       .filter((n) => {
         const ref = n?.originalBillId ?? n?.originalInvoiceId ?? '';
-        return String(ref) !== '' && String(ref) === String(doc?.id ?? '');
+        const backendId = doc?.backendInvoiceId || doc?.backendDocId;
+        return (String(ref) !== '' && String(ref) === String(doc?.id ?? '')) ||
+          Boolean(backendId && String(n?.againstDocId || '') === String(backendId));
       })
       .reduce((t, n) => t + num(n.total), 0)
   );

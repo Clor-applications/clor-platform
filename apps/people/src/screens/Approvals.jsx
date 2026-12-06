@@ -166,12 +166,23 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
   const mine = useRequest(() => (personalQueue ? listRequests() : Promise.resolve(null)), [personalQueue]);
   const [q, setQ] = useState('');
   /* A notice about a request (a withdrawn one says "Withdrawn") opens it here: ?open=APPROVAL&id=… */
-  const [open, setOpen] = useState(() => (p.open === 'APPROVAL' && p.id ? { kind: 'APPROVAL', id: String(p.id) } : null));
+  const [open, setOpen] = useState(null);
   const [selected, setSelected] = useState(() => new Set());
   const [bulkNote, setBulkNote] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
 
-  const items = useMemo(() => inbox.data?.items || [], [inbox.data]);
+  const cases = inbox.data?.items || [];
+  const requestedKind = p.caseKind || p.open;
+  const requestedCase = p.id && KIND_ORDER.includes(requestedKind) ? cases.find((item) => item.kind === requestedKind && item.id === String(p.id)) : null;
+  useEffect(() => {
+    if (!p.id || !['LEAVE', 'ATTENDANCE', 'APPROVAL'].includes(requestedKind)) return;
+    setOpen({ kind: requestedKind, id: String(p.id) });
+  }, [p.id, requestedKind]);
+  useEffect(() => { if (requestedCase && ['PUNCH', 'OVERTIME'].includes(requestedKind)) setOpen(requestedCase); }, [requestedCase, requestedKind]);
+  const caseUnavailable = p.id && ['PUNCH', 'OVERTIME'].includes(requestedKind) && inbox.data && !requestedCase;
+  const items = useMemo(() => (inbox.data?.items || []).filter((item) => item.kind !== 'HELPDESK' && (item.bulk !== false || item.own || item.cancelAsked)), [inbox.data]);
+  const followups = cases.filter((item) => item.kind === 'HELPDESK');
+  const task = p.task && inbox.data?.tasks?.find((item) => String(item.id) === String(p.task));
   usePeopleUpdates(() => {
     if (!inbox.loading && !inbox.refreshing) inbox.reload();
     if (personalQueue && !mine.loading && !mine.refreshing) mine.reload();
@@ -399,6 +410,11 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
           </> : null}
         </span>
       </div>
+      {caseUnavailable ? <p role="status" className="ui-caption">This decision is no longer available in your inbox.</p> : null}
+      {followups.length > 0 && openScreen ? <details className="ui-caption">
+        <summary className="ui-link">{followups.length} {followups.length === 1 ? 'case needs' : 'cases need'} Help Desk follow-up</summary>
+        <ul className="mt-2 space-y-1">{followups.map((item) => <li key={item.id}><button type="button" className="ui-link" onClick={() => openItem(item)}>{item.what}</button>{item.employeeName ? ` · ${item.employeeName}` : ''}</li>)}</ul>
+      </details> : null}
       <div className="inbox-workarea">
         <div className="inbox-list-pane">
           <div className="inbox-toolbar">
@@ -487,7 +503,7 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
             ) : filtered ? (
               <EmptyState kind="filtered" title="Nothing matches" onClearFilters={() => { setQ(''); set({ kind: null, focus: null, page: null }); }} />
             ) : tab === 'waiting' ? (
-              <EmptyState title="Nothing waiting for you" description="Leave, attendance requests, approvals and help desk cases that need you show here, oldest first." />
+              <EmptyState title="Nothing waiting for you" description="Leave, attendance requests and People approvals you can decide show here, oldest first." />
             ) : tab === 'tasks' ? (
               <EmptyState title="No open tasks" />
             ) : (
@@ -506,6 +522,14 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
       {open?.kind === 'ATTENDANCE' ? <AttendanceDrawer id={open.id} allowed={allowed} onClose={() => setOpen(null)} onDone={() => { setOpen(null); inbox.reload(); }} /> : null}
       {open?.kind === 'PUNCH' || open?.kind === 'OVERTIME' ? <TimeDrawer item={open} onClose={() => setOpen(null)} onDone={() => { setOpen(null); inbox.reload(); }} /> : null}
       {open?.kind === 'APPROVAL' ? <ApprovalDrawer id={open.id} mine={Boolean(open.mine)} onClose={() => setOpen(null)} onDone={reload} /> : null}
+      {p.task && inbox.data ? <Drawer open title={task?.title || 'Task unavailable'} onClose={() => set({ task: null, employee: null })}>
+        {task ? <div className="space-y-2">
+          {task.employee?.id ? <button type="button" className="ui-link" onClick={() => openScreen?.('employee', { id: task.employee.id })}>{task.employee.name}</button> : null}
+          {task.dueDate ? <p>Due {day(task.dueDate)}</p> : null}
+          {task.note ? <p>{task.note}</p> : null}
+          {doneButton(task)}
+        </div> : <p>This task is no longer in your open tasks.</p>}
+      </Drawer> : null}
     </div>
   );
 }
@@ -628,6 +652,7 @@ function ApprovalDrawer({ id, mine, onClose, onDone }) {
             <div><dt className="ui-t-label">Status</dt><dd><span className={`ui-pill ui-pill-${TONE[open.status] || 'neutral'}`}>{STATUS[open.status] || enumWords(open.status)}</span></dd></div>
             <div><dt className="ui-t-label">Due</dt><dd className="tabular-nums">{open.status === 'WAITING' ? day(open.dueAt) : '—'}{open.overdue ? <span className="ml-2"><ExceptionTag label="Overdue" tone="neg" /></span> : null}</dd></div>
           </dl>
+          {['LETTER_REQUEST', 'DOCUMENT_REQUEST'].includes(open.requestType) && open.payload?.note ? <p className="whitespace-pre-wrap"><span className="ui-muted">Purpose </span>{open.payload.note}</p> : null}
           {open.payload?.fields ? (
             <div>
               <h3 className="ui-t-label mb-1">What changes</h3>

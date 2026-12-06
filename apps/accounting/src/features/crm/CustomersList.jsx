@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Plus, Users } from 'lucide-react';
 
 import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
@@ -22,7 +22,7 @@ import { PermissionButton } from '@ui/permissions/ActionGuard';
  * screen in its own right, and a screen that cannot be rendered on its own
  * cannot be tested on its own either.
  */
-export default function CustomersList({ db, setDb, currentCompany, onNewTransaction, onEditTransaction }) {
+export default function CustomersList({ db, setDb, currentCompany, onNewTransaction, onEditTransaction, initialPartyId = null }) {
   const customers = db.customers.filter((c) => c.companyId === currentCompany.id);
   const companyBranches = (db.branches || []).filter((branch) => String(branch.companyId) === String(currentCompany.id));
   const customerSearch = useListSearch(customers, [(c) => getCustomerDisplayName(c), 'phone', 'mobile', 'email', 'gstin']);
@@ -37,7 +37,8 @@ export default function CustomersList({ db, setDb, currentCompany, onNewTransact
   });
   const [isCreating, setIsCreating] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(null);
-  const [viewingCustomer, setViewingCustomer] = useState(null);
+  const [viewingCustomer, setViewingCustomer] = useState(() => initialPartyId == null ? null : customers.find((party) => String(party.id) === String(initialPartyId)) || null);
+  const returnCustomerFocus = useRef(null);
 
   /*
    * What each customer owes, from the invoices themselves.
@@ -47,8 +48,8 @@ export default function CustomersList({ db, setDb, currentCompany, onNewTransact
    * the same names. A customer master is opened to answer "who owes me what".
    */
   const customerStanding = useMemo(
-    () => outstandingByParty({ docs: db.invoices || [], idKey: 'customerId', companyId: currentCompany.id }),
-    [db.invoices, currentCompany.id]
+    () => outstandingByParty({ docs: db.invoices || [], notes: db.creditNotes || [], parties: db.customers || [], idKey: 'customerId', companyId: currentCompany.id }),
+    [db.invoices, db.creditNotes, db.customers, currentCompany.id]
   );
 
   const [custStatus, setCustStatus] = useState('');
@@ -138,7 +139,10 @@ export default function CustomersList({ db, setDb, currentCompany, onNewTransact
         }}
         onDeleteTransaction={deleteCustomerTransaction}
         onNewTransaction={() => onNewTransaction?.(liveCustomer)}
-        onBack={() => setViewingCustomer(null)}
+        onBack={() => {
+          returnCustomerFocus.current = liveCustomer.id;
+          setViewingCustomer(null);
+        }}
         onEdit={() => {
           const c = liveCustomer;
           setViewingCustomer(null);
@@ -285,7 +289,19 @@ export default function CustomersList({ db, setDb, currentCompany, onNewTransact
                   }}
                 >
                   <td className="ui-col-entity truncate" title={getCustomerDisplayName(customer)}>
-                    {getCustomerDisplayName(customer)}
+                    <button
+                      type="button"
+                      className="max-w-full truncate text-left hover:underline"
+                      onClick={() => setViewingCustomer(customer)}
+                      ref={(button) => {
+                        if (button && returnCustomerFocus.current === customer.id) {
+                          returnCustomerFocus.current = null;
+                          button.focus();
+                        }
+                      }}
+                    >
+                      {getCustomerDisplayName(customer)}
+                    </button>
                   </td>
                   <td className="ui-col-meta truncate" title={customer.mobile || customer.phone || ''}>
                     {customer.mobile || customer.phone || '-'}

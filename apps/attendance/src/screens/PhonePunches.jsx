@@ -9,6 +9,8 @@ import { useListSearch } from '@ui/components/ListToolbar';
 import DocumentListShell from '@ui/components/list/DocumentListShell';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '@ui/components/list/exportMenu';
 import { EmptyState, SkeletonCard } from '@ui/components/ui/Primitives';
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import Drawer from '@ui/components/ui/Drawer';
 import { notify } from '@ui/components/ui/notify';
 import { getPhonePunches, getPunchPhoto, reviewFieldPunch, setFieldPunchApproval, todayIst } from '../api/attendance';
@@ -70,6 +72,7 @@ const EXPORT_COLUMNS = [
   { key: 'longitude', label: 'Longitude' },
 ];
 export default function PhonePunches({ menuLabel } = {}) {
+  const mayEdit = can(usePermissions(), 'ATTENDANCE::Attendance Devices::EDIT');
   const [range, setRange] = useState({ from: todayIst(), to: todayIst() });
   const [tab, setTab] = useState('accepted');
   const [data, setData] = useState(null);
@@ -91,6 +94,7 @@ export default function PhonePunches({ menuLabel } = {}) {
   }, [range]);
   useEffect(() => { load(); }, [load]);
   const review = async (p, approve) => {
+    if (!mayEdit) return;
     try {
       await reviewFieldPunch(p.id, approve);
       notify.success(approve ? `${p.name}'s punch at ${dayTimeText(p.time)} counts now.` : `${p.name}'s punch was refused; it stays on record.`);
@@ -100,6 +104,7 @@ export default function PhonePunches({ menuLabel } = {}) {
     }
   };
   const toggleApproval = async (on) => {
+    if (!mayEdit) return;
     try {
       await setFieldPunchApproval(on);
       notify.success(on ? 'Field punches now wait for approval.' : 'Field punches now count at once.');
@@ -169,7 +174,7 @@ export default function PhonePunches({ menuLabel } = {}) {
           <input type="date" className="ui-input ui-ctl-compact !w-auto" value={range.to} max={todayIst()} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} aria-label="To" />
           {data ? (
             <label className="flex items-center gap-1.5 text-sm">
-              <input type="checkbox" className="ui-checkbox" checked={data.fieldPunchApproval !== false} onChange={(e) => toggleApproval(e.target.checked)} /> Field punches wait for approval
+              <input type="checkbox" className="ui-checkbox" checked={data.fieldPunchApproval !== false} disabled={!mayEdit} onChange={(e) => toggleApproval(e.target.checked)} /> Field punches wait for approval
             </label>
           ) : null}
         </>
@@ -229,7 +234,7 @@ export default function PhonePunches({ menuLabel } = {}) {
                   <td className="ui-col-meta" data-phone="act">
                     <span className="flex items-center justify-end gap-1">
                       {tools(p)}
-                      {p.review === 'PENDING' ? (
+                      {mayEdit && p.review === 'PENDING' ? (
                         <ApproveActions what={`${p.name}'s punch`} onApprove={() => review(p, true)} onReject={() => review(p, false)} approveTitle="Count this punch" rejectTitle="Refuse (it stays on record)" />
                       ) : null}
                     </span>

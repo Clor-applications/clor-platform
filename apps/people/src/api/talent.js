@@ -64,6 +64,7 @@ export const updateCompanyGoal = (goalId, body) => send(`/company-goals/${id(goa
 /* Reviews */
 export const listCycles = () => get('/cycles');
 export const createCycle = (body) => send('/cycles', 'POST', body).then((r) => r?.cycle);
+export const updateCycle = (cycleId, body) => send(`/cycles/${id(cycleId)}`, 'PUT', body).then((r) => r?.cycle);
 export const moveCycle = (cycleId, to) => send(`/cycles/${id(cycleId)}/move`, 'POST', { to });
 export const getCycle = (cycleId) => get(`/cycles/${id(cycleId)}`);
 export const calibration = (cycleId) => get(`/cycles/${id(cycleId)}/calibration`);

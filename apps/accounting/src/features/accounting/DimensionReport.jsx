@@ -1,3 +1,4 @@
+import { orgId as selectedOrganization } from '@platform/context';
 import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, ChevronDown, Download } from 'lucide-react';
 import { PageHeader } from '@ui/components/ui/Primitives';
@@ -33,7 +34,7 @@ function DimensionReportBody({ currentCompany, canExport = false }) {
   const [data, setData] = useState(empty);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const orgId = String(localStorage.getItem('activeOrgId') || '');
+  const orgId = selectedOrganization();
 
 
   useEffect(() => {
@@ -65,6 +66,9 @@ function DimensionReportBody({ currentCompany, canExport = false }) {
 
   return <div className="space-y-3">
     <div className="flex items-center justify-between gap-2"><PageHeader entity="branch" title="Cost Centre Analysis" />{canExport && <button type="button" className="ui-btn ui-btn-soft" disabled={!entries.length || loading} onClick={exportCsv}><Download size={14}/> Export CSV</button>}</div>
+    <p className="ui-muted text-sm">Includes posted income and expense lines in your accessible branches. Amounts without a centre allocation appear under Unallocated.</p>
+    {orgId && !loading && !error && !data.centres.length && <p className="ui-card p-3 text-sm" role="status">No cost or profit centres are set up for this company. Review Unallocated for eligible postings, or ask an administrator to set up centres in Master Data.</p>}
+
     <div className="flex flex-wrap items-center gap-2">
       <div className="relative">
         <button type="button" className="ui-btn ui-btn-secondary h-9 gap-2" aria-label="Period" aria-expanded={periodOpen} onClick={() => { setDraftRange(filters); setPeriodOpen((open) => !open); }}><CalendarDays size={14}/><span>{filters.from && filters.to ? `${formatDateIn(filters.from, currentCompany)} – ${formatDateIn(filters.to, currentCompany)}` : 'All time'}</span><ChevronDown size={14}/></button>
@@ -82,4 +86,4 @@ function DimensionReportBody({ currentCompany, canExport = false }) {
   </div>;
 }
 
-export default function DimensionReport(props) { return <DimensionReportBody key={String(props.currentCompany?.id) + ':' + localStorage.getItem('activeOrgId')} {...props}/>; }
+export default function DimensionReport(props) { return <DimensionReportBody key={String(props.currentCompany?.id) + ':' + selectedOrganization()} {...props}/>; }

@@ -33,10 +33,12 @@ export default function Tasks({ params = {}, updateParams, openScreen }) {
   const size = [25, 50, 100].includes(Number(p.size)) ? Number(p.size) : 25;
   const set = (patch, push = false) => updateParams?.(patch, { push });
   const query = { view, kind: p.kind, q: p.q, limit: size, offset: (page - 1) * size };
-  const list = useRequest(() => pageTasks(query), [JSON.stringify(query)]);
+  const queryKey = JSON.stringify(query);
+  const list = useRequest(async () => ({ queryKey, result: await pageTasks(query) }), [queryKey]);
+  const result = list.data?.queryKey === queryKey ? list.data.result : null;
   const [open, setOpen] = useState(null);
-  const counts = list.data?.counts || {};
-  const mineOnly = Boolean(list.data?.mineOnly);
+  const counts = list.data?.result.counts || {};
+  const mineOnly = Boolean(list.data?.result.mineOnly);
   const views = mineOnly ? VIEWS.filter(([k]) => k === 'mine' || k === 'done') : VIEWS;
   const filtered = Boolean(p.q || p.kind);
 
@@ -66,21 +68,21 @@ export default function Tasks({ params = {}, updateParams, openScreen }) {
         </>}
         tabs={views.map(([k, l]) => ({ key: k, label: l, count: k !== 'done' ? counts[k] : 0, tone: k === 'late' ? 'warn' : undefined }))}
         tab={view}
-        onTab={(k) => set({ view: k === 'mine' ? null : k, page: null }, true)}
+        onTab={(k) => { setOpen(null); set({ view: k === 'mine' ? null : k, page: null }, true); }}
       />
       <ReviewTable key={JSON.stringify([view, p.q, p.kind, page, size])} rowLabel={(r) => [r.title, r.employee?.name].filter(Boolean).join(' · ')} compactActions
         label="Tasks"
         columns={columns.filter((c) => c.key !== 'owner' || view !== 'mine')}
-        rows={list.data?.rows || []}
-        total={Number(list.data?.total || 0)}
+        rows={result?.rows || []}
+        total={Number(result?.total || 0)}
         page={page}
         pageSize={size}
         noun="tasks"
         onPage={(n) => set({ page: n > 1 ? n : null }, true)}
         onPageSize={(n) => set({ size: n === 25 ? null : n, page: null })}
         onRowClick={(t) => setOpen(t)}
-        loading={list.loading}
-        refreshing={list.refreshing}
+        loading={!result && !list.error}
+        refreshing={Boolean(result && list.refreshing)}
         rowActions={(t) => [
           ...(!t.done ? [{ key: 'open', label: 'Open task', onSelect: () => setOpen(t) }] : []),
           ...(openScreen && !mineOnly ? [{ key: 'record', label: 'Open their record', onSelect: () => openScreen('employee', { id: t.employee.id }) }] : []),

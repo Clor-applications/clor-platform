@@ -26,7 +26,7 @@ import { freshFirst, isTodayDate, opensElsewhere, todayInIndia } from '../../pic
  *   row without a box (a row that cannot be decided with the others).
  * - Row actions: an ellipsis menu (keyboard: arrows, Enter, Escape); row click
  *   opens the record. A click on a control inside a row never opens it.
- * - Below 640px rows become cards: `card(row)` draws one. With `tiles`, wider
+ * - Below 640px rows become cards: `card(row, visibleColumns)` draws one. With `tiles`, wider
  *   screens show the cards as a grid of tiles too (outside Books, picks.css).
  * - Loading: skeleton rows the shape of the table; refreshing keeps the rows
  *   and shows a quiet "Updating" mark (spec §8 background refresh).
@@ -472,7 +472,7 @@ export default function DataTable({
                 {/* A 44px tap target around the tick box (#80 QA: 24px on a phone), its footprint unchanged. */}
                 {selectable && choosable(r) ? <label className="ui-card-check-hit"><input type="checkbox" className="ui-checkbox ui-card-check" aria-label={`Choose ${nameOf(r, id)}`} checked={selected.has(id)} onChange={() => toggle(id)} /></label> : null}
                 {/* A card opens the record only when there is one to open; otherwise it is plain content, not a stop for Tab. */}
-                {onRowClick && rowHref && rowHref(r) ? <a href={rowHref(r)} className="ui-card-open" onClick={(e) => followLink(e, r)}>{card(r)}{todayMark(r)}</a> : onRowClick ? <button type="button" className="ui-card-open" onClick={() => onRowClick(r)}>{card(r)}{todayMark(r)}</button> : <div className="w-full min-w-0">{card(r)}{todayMark(r)}</div>}
+                {onRowClick && rowHref && rowHref(r) ? <a href={rowHref(r)} className="ui-card-open" onClick={(e) => followLink(e, r)}>{card(r, cols)}{todayMark(r)}</a> : onRowClick ? <button type="button" className="ui-card-open" onClick={() => onRowClick(r)}>{card(r, cols)}{todayMark(r)}</button> : <div className="w-full min-w-0">{card(r, cols)}{todayMark(r)}</div>}
                 {cardActions?.(r)}
                 {rowActions ? (() => { const items = rowActions(r).filter(Boolean); return items.length ? <RowMenu compact label={`Actions for ${nameOf(r, id)}`} items={items} /> : null; })() : null}
               </li>

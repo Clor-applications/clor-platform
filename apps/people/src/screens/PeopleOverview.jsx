@@ -665,7 +665,7 @@ export default function PeopleOverview({ openScreen }) {
         <aside className="people-home-rail" aria-label="Team milestones">
           {joined > 0 ? (
             <Block id="joiners-h" title="New joiners" className="people-home-welcome" action={<span className="ui-caption">This month</span>}>
-              <button type="button" className="people-welcome-link" onClick={go('employees', { from: `${today.slice(0, 7)}-01`, to: today })}>
+              <button type="button" className="people-welcome-link" onClick={go('employees', { status: 'ALL', from: `${today.slice(0, 7)}-01`, to: today })}>
                 <UserRoundPlus size={16} aria-hidden="true" />
                 <span className="min-w-0"><strong>{plural(joined, 'new joiner')}</strong><span className="ui-caption block">{data.joinedThisMonth.slice(0, 3).map((person) => person.name).join(', ')}{joined > 3 ? ` +${joined - 3} more` : ''}</span></span>
                 <ArrowRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" />

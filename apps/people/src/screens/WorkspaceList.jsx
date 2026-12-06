@@ -181,19 +181,23 @@ export default function WorkspaceList({ kind, params }) {
         onTab={setStatus}
       />
       {body}
-      {editing ? <RecordDrawer kind={kind} cfg={cfg} rows={rows} value={editing} employees={employees} onClose={() => setEditing(null)} onDone={() => { setEditing(null); req.reload(); }} /> : null}
+      {editing ? <RecordDrawer key={editing.id || 'new'} kind={kind} cfg={cfg} rows={rows} value={editing} employees={employees} writable={editing.id ? canEdit : canCreate} onReuse={canEdit ? open : undefined} onClose={() => setEditing(null)} onDone={() => { setEditing(null); req.reload(); }} /> : null}
     </div>
   );
 }
 
-function RecordDrawer({ kind, cfg, rows, value, employees, onClose, onDone }) {
+function RecordDrawer({ kind, cfg, rows, value, employees, writable, onClose, onDone, onReuse }) {
   const initial = useMemo(() => value, [value]);
   const [form, setForm] = useState(value);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const tag = (record) => String(record.details?.assetTag || '').trim().toLowerCase();
+  const duplicate = kind === 'assets' && tag(form) && tag(form) !== tag(initial)
+    ? rows.find((row) => row.id !== value.id && tag(row) === tag(form)) : null;
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
   const setDetail = (k, v) => setForm((f) => ({ ...f, details: { ...f.details, [k]: v } }));
   const save = async () => {
+    if (!writable || busy || duplicate) return;
     const missing = !form.title.trim() ? 'a name'
       : cfg.requiredEmployee && !form.employeeId ? 'the employee'
         : cfg.fields.find((f) => f.required && !String(form.details[f.key] ?? '').trim())?.label?.toLowerCase();
@@ -204,7 +208,7 @@ function RecordDrawer({ kind, cfg, rows, value, employees, onClose, onDone }) {
     try {
       const details = Object.fromEntries(cfg.fields.flatMap((f) => (f.type === 'audience'
         ? [[f.key, form.details[f.key] || 'Everyone'], ['audienceKind', form.details.audienceKind || 'ALL'], ['audienceIds', form.details.audienceKind && form.details.audienceKind !== 'ALL' ? form.details.audienceIds || [] : []]]
-        : [[f.key, f.type === 'number' ? Number(form.details[f.key] || 0) : form.details[f.key] ?? '']])));
+        : [[f.key, f.type === 'checkbox' ? Boolean(form.details[f.key]) : f.type === 'number' ? Number(form.details[f.key] || 0) : form.details[f.key] ?? '']])));
       await saveRecord(kind, { ...form, title: form.title.trim(), details });
       notify.success(`${cfg.singular.replace(/^./, (c) => c.toUpperCase())} saved.`);
       onDone();
@@ -221,6 +225,7 @@ function RecordDrawer({ kind, cfg, rows, value, employees, onClose, onDone }) {
     const id = `ws-${f.key}`;
     const label = `${f.label}${f.required ? ' *' : ''}`;
     if (f.type === 'audience') return <AudiencePicker key={f.key} kind={form.details.audienceKind || 'ALL'} ids={form.details.audienceIds || []} onChange={(patch) => setForm((x) => ({ ...x, details: { ...x.details, ...patch } }))} />;
+    if (f.type === 'checkbox') return <label key={f.key} className="flex items-center gap-2 text-sm"><input type="checkbox" className="ui-checkbox" checked={Boolean(v)} onChange={(e) => setDetail(f.key, e.target.checked)} />{label}</label>;
     if (f.type === 'symbol') return <SymbolPicker key={f.key} id={id} label={label} value={v} onChange={(k) => setDetail(f.key, k)} />;
     if (kind === 'announcements' && f.key === 'body') return <AnnouncementEditor key={f.key} id={id} label={label} value={v} onChange={(text) => setDetail(f.key, text)} />;
     if (f.type === 'textarea') return <label key={f.key} className="block sm:col-span-2"><span className="ui-label">{label}</span><textarea id={id} className="ui-input w-full" rows={4} maxLength={10000} value={v} onChange={(e) => setDetail(f.key, e.target.value)} /></label>;
@@ -231,10 +236,12 @@ function RecordDrawer({ kind, cfg, rows, value, employees, onClose, onDone }) {
     return <label key={f.key} className="block"><span className="ui-label">{label}</span><input id={id} className="ui-input w-full" type={f.type === 'email' ? 'email' : f.type === 'tel' ? 'tel' : f.type === 'url' ? 'url' : 'text'} inputMode={f.type === 'email' ? 'email' : f.type === 'tel' ? 'tel' : undefined} maxLength={2000} value={v} onChange={(e) => setDetail(f.key, e.target.value)} /></label>;
   };
   return (
-    <Drawer open onClose={onClose} widthClass={SHEET} title={`${value.id ? 'Edit' : 'New'} ${cfg.singular}`} dirty={dirty}
-      footer={<><button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button><Button variant="primary" loading={busy} disabled={!dirty} onClick={save}>Save</Button></>}>
-      <form className="ui-form-grid" onSubmit={(e) => { e.preventDefault(); save(); }}>
+    <Drawer open onClose={onClose} widthClass={SHEET} title={writable ? `${value.id ? 'Edit' : 'New'} ${cfg.singular}` : value.title} dirty={dirty}
+      footer={<><button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>{writable ? 'Cancel' : 'Close'}</button>{writable ? <Button variant="primary" loading={busy} disabled={!dirty || Boolean(duplicate)} onClick={save}>Save</Button> : null}</>}>
+      <form onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <fieldset className="ui-form-grid" disabled={!writable}>
         {error ? <div className="sm:col-span-2"><ErrorState error={error?.status ? error : null} compact title={error?.status ? undefined : error.message} body={error?.status && error.status < 500 ? error.message : undefined} /></div> : null}
+        {duplicate ? <div className="sm:col-span-2" role="status">This tag belongs to {duplicate.title}. {onReuse ? <button type="button" className="ui-btn ui-btn-ghost" onClick={() => onReuse(duplicate)}>Open existing asset</button> : 'Ask an asset editor to reuse it.'}</div> : null}
         <label className="block sm:col-span-2"><span className="ui-label">Name *</span><input className="ui-input w-full" maxLength={200} value={form.title} autoFocus onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
         <div><PopupSelect showValueSubtext={false} label="Status" value={form.status} onChange={(s) => setForm({ ...form, status: s || form.status })} options={cfg.statuses.map((s) => ({ value: s, label: statusName(cfg, s) }))} /></div>
         <div><label className="ui-label" htmlFor="ws-due">Due date</label><DatePicker id="ws-due" value={form.dueDate || ''} onChange={(d) => setForm({ ...form, dueDate: d || '' })} /></div>
@@ -251,7 +258,17 @@ function RecordDrawer({ kind, cfg, rows, value, employees, onClose, onDone }) {
             {form.details.problem ? <p className="ui-text-warn">Problem reported{form.details.problemOn ? ` on ${day(form.details.problemOn)}` : ''}: {form.details.problem}</p> : null}
           </div>
         ) : null}
+        </fieldset>
       </form>
+      {kind === 'events' && value.responses && (value.details?.rsvp || value.responses.length) ? (
+        <section className="mt-4 space-y-2" aria-labelledby="event-responses">
+          <h3 id="event-responses" className="ui-t-sec">RSVP history</h3>
+          <p className="ui-caption">{value.responses.filter((response) => response.response === 'GOING').length} going · {value.responses.filter((response) => response.response === 'NOT_GOING').length} not going</p>
+          {value.responses.length ? <ul className="divide-y">{value.responses.map((response, index) => (
+            <li className="py-2 text-sm" key={index}>{response.name} · {response.response === 'GOING' ? 'Going' : 'Not going'} · {day(String(response.updatedAt).slice(0, 10))}</li>
+          ))}</ul> : <p className="ui-caption">No responses yet.</p>}
+        </section>
+      ) : null}
     </Drawer>
   );
 }

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { PermissionContext } from '../permissions/context';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /*
@@ -82,11 +83,12 @@ describe('People → Company details', () => {
     const logo = screen.getByRole('region', { name: 'Logo' });
     expect(await within(logo).findByRole('img', { name: 'Kaveri Traders logo' })).toHaveAttribute('src', 'data:image/png;base64,AAAA');
     expect(within(logo).getByText('Used on: invoices and payment receipts')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Save changes' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: /^TAN/ })).toHaveAttribute('readonly');
   });
 
   it('saves the typed fields once something changed', async () => {
-    render(<CompanyDetails />);
+    render(<PermissionContext.Provider value={{ permissions: new Set(['SETTINGS::Company Profile::EDIT']) }}><CompanyDetails /></PermissionContext.Provider>);
     const save = await screen.findByRole('button', { name: 'Save changes' });
     expect(save).toBeDisabled();
     fireEvent.change(screen.getByRole('textbox', { name: /^TAN/ }), { target: { value: 'BLRC12345D' } });

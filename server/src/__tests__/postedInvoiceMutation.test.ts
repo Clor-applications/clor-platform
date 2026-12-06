@@ -396,9 +396,7 @@ describe('H — resending what is already there is not an amendment', () => {
 
 describe('I — an invoice cannot be reduced below what has been received', () => {
   it('refuses, and leaves the receipt and the settlement untouched', async () => {
-    /* Draft, so nothing is posted and only the settlement guard can refuse. */
-    const invoice = await makeInvoice({ status: 'Draft' });
-    await unpost(owner.orgId, invoice.id);
+    const invoice = await makeInvoice();
 
     await request(app)
       .post(`/api/orgs/${owner.orgId}/payments`)
@@ -415,6 +413,8 @@ describe('I — an invoice cannot be reduced below what has been received', () =
       })
       .expect(201);
 
+    /* Isolate the settlement guard from the posted-journal edit guard. */
+    await unpost(owner.orgId, invoice.id);
     const res = await patch(invoice.id, { total: 40000 });
     expect(res.status).toBe(409);
     expect(String(res.body.error)).toMatch(/received/i);

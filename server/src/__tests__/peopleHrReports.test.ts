@@ -10,6 +10,7 @@ const { buildApp } = await import('../app.js');
 const { peoplePrisma } = await import('../utils/peoplePrisma.js');
 const { runInTenant } = await import('../utils/tenantScope.js');
 const { FEWER, NOT_FEWER, maskRow } = await import('../services/people/reports.js');
+const { addDays, todayIst } = await import('../utils/istDate.js');
 
 const app = buildApp().listen(0, '127.0.0.1');
 afterAll(async () => {
@@ -147,6 +148,18 @@ describe('headcount over time', () => {
     expect(csv.headers['content-type']).toMatch(/text\/csv/);
     expect(csv.headers['content-disposition']).toContain('headcount-2025-01-01-to-2025-03-31.csv');
     expect(csv.text.replace(/^﻿/, '').split('\r\n')).toEqual(['Month,Sales,Total', 'Jan 2025,4,4', 'Feb 2025,5,5', 'Mar 2025,5,5']);
+  });
+
+  it('caps actual headcount and the viewer CSV at today when the requested period extends beyond today', async () => {
+    const today = todayIst();
+    const from = `${today.slice(0, 7)}-01`;
+    const cutoffQuery = `from=${from}&to=${addDays(today, 7)}`;
+    const expected = await report(hr, 'headcount', `from=${from}&to=${today}`);
+    const current = await report(viewer, 'headcount', cutoffQuery);
+    expect(current.to).toBe(today);
+    expect(current.rows).toEqual(expected.rows);
+    const csv = await people(viewer).get(`/hr-reports/headcount/export.csv?${cutoffQuery}`).expect(200);
+    expect(csv.headers['content-disposition']).toContain(`to-${today}.csv`);
   });
 });
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import EmployeePortal from './EmployeePortal';
@@ -58,6 +58,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 it('stays in English with no Language choice while it is paused', async () => {
@@ -68,4 +69,16 @@ it('stays in English with no Language choice while it is paused', async () => {
   expect(screen.queryByText('आज की शिफ्ट')).toBeNull();
   expect(screen.queryByRole('heading', { name: 'Language' })).toBeNull();
   expect(screen.queryByText('हिन्दी')).toBeNull();
+});
+
+
+it('keeps the open employee tab when the same signed-in portal reloads', async () => {
+  const first = render(<EmployeePortal />);
+  await screen.findByText(/Asha/);
+  fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+  expect(screen.getByRole('button', { name: 'Leave' }).getAttribute('aria-current')).toBe('page');
+  first.unmount();
+
+  render(<EmployeePortal />);
+  expect((await screen.findByRole('button', { name: 'Leave' })).getAttribute('aria-current')).toBe('page');
 });
