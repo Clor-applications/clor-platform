@@ -4,6 +4,8 @@ import { ArrowRight, BookOpen, ChevronRight, Database, ExternalLink, Monitor, Se
 import { api } from './api';
 import { Loading, Notice, PageHead, Pill, useLoad } from './kit';
 import VisualJourney from './VisualJourney';
+import Graphify from './Graphify';
+import { graphifyHref } from './graphifyGuide';
 import Repository, { RepositoryLink } from './Repository';
 import PlatformGallery, { PlatformAppPreview } from './PlatformGallery';
 import { PLATFORM_APPS } from './platformApps';
@@ -11,6 +13,7 @@ import { PLATFORM_APPS } from './platformApps';
 const SECTIONS = [
   ['/explore', 'platform', 'Platform'],
   ['/explore?view=guide', 'how', 'How it works'],
+  [graphifyHref(), 'graphify', 'Graphify'],
   ['/explore?view=repository', 'technical', 'Technical details'],
 ];
 
@@ -48,7 +51,14 @@ function PlatformMap({ product, go }) {
   return (
     <section className="con-map" aria-labelledby="platform-component-title">
       <div className="con-map-body">
-        <h2 id="platform-component-title">Behind the scenes</h2>
+        <div className="con-explore-section-head">
+          <h2 id="platform-component-title">Behind the scenes</h2>
+          <a className="con-link con-external" href={graphifyHref('flows', { app: product.id })} onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            go(event.currentTarget.getAttribute('href'));
+          }}>Open in Graphify<ChevronRight size={15} aria-hidden="true" /></a>
+        </div>
         <ol className="con-map-layers" aria-label={`${product.name} from screen to database`}>
           {product.layers.map(({ name, detail, source }, index) => {
             const Icon = icons[index];
@@ -212,13 +222,14 @@ export default function Explore({ go }) {
   const revision = params.get('revision') === 'guide' ? 'guide' : 'main';
   const requestedLine = Number(params.get('line'));
   const line = Number.isSafeInteger(requestedLine) && requestedLine > 0 ? requestedLine : 1;
-  const section = ['guide', 'how'].includes(view) ? 'how' : TECHNICAL.some(([, id]) => id === view) ? 'technical' : 'platform';
+  const section = ['guide', 'how'].includes(view) ? 'how' : view === 'graphify' ? 'graphify' : TECHNICAL.some(([, id]) => id === view) ? 'technical' : 'platform';
   return (
     <div className="con-explore">
       <PageHead title="Explore" />
       <ExploreNav label="Explore sections" items={SECTIONS} active={section} go={go} />
       {section === 'platform' ? <PlatformView appId={params.get('app')} go={go} /> : null}
       {section === 'how' ? <VisualJourney /> : null}
+      {section === 'graphify' ? <Graphify params={params} go={go} /> : null}
       {section === 'technical' ? <TechnicalDetails view={view} path={path} revision={revision} line={line} go={go} /> : null}
     </div>
   );

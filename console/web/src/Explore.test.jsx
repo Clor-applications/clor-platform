@@ -103,3 +103,44 @@ describe('Explore pages and files', () => {
       .toBe('/explore?view=repository&path=server%2Fprisma%2Fpeople%2Fschema.prisma');
   });
 });
+
+describe('Graphify', () => {
+  it('opens a reviewed app flow alongside Graphify links to the real files', async () => {
+    const from = 'apps/payroll/src/screens.js';
+    const to = 'apps/payroll/src/pay/Run.jsx';
+    const graph = vi.spyOn(api, 'exploreFile').mockResolvedValue({
+      kind: 'text',
+      content: JSON.stringify({ schema: 1, revision: '123abc4', products: {
+        payroll: { links: [{ from, to, relation: 'Imports', confidence: 'EXTRACTED' }] },
+      } }),
+    });
+    window.history.replaceState({}, '', '/explore?view=graphify&graph=flows&app=payroll');
+    render(<Explore go={vi.fn()} />);
+    expect(await screen.findByRole('heading', { name: 'How Payroll works' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Screen Payroll screens' }).getAttribute('aria-pressed')).toBe('true');
+    const related = await screen.findByRole('link', { name: /Imports · Extracted Run.jsx/ });
+    expect(related.getAttribute('href')).toBe('/explore?view=repository&path=apps%2Fpayroll%2Fsrc%2Fpay%2FRun.jsx');
+    expect(graph).toHaveBeenCalledWith('console/graphify/snapshot.json', 'main');
+  });
+
+  it('finds a repository document and opens it inside Console', async () => {
+    const go = vi.fn();
+    vi.spyOn(api, 'exploreRepository').mockResolvedValue({ paths: ['docs/TEST-PAYROLL.md', 'docs/PEOPLE.md', 'apps/README.md'] });
+    window.history.replaceState({}, '', '/explore?view=graphify&graph=documents');
+    render(<Explore go={go} />);
+    expect(await screen.findByText('2 documents found')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search documents' }), { target: { value: 'test payroll' } });
+    const result = screen.getByRole('link', { name: /TEST PAYROLL/ });
+    fireEvent.click(result);
+    expect(go).toHaveBeenCalledWith('/explore?view=repository&path=docs%2FTEST-PAYROLL.md');
+    expect(screen.queryByRole('link', { name: 'PEOPLE' })).toBeNull();
+  });
+
+  it('keeps notebook chapters, diagrams and the screen walkthrough in Console', () => {
+    window.history.replaceState({}, '', '/explore?view=graphify&graph=notebooks&notebook=leave');
+    render(<Explore go={vi.fn()} />);
+    expect(screen.getByRole('heading', { name: 'People leave' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open workflow diagram' }).getAttribute('href')).toBe('/explore?view=graphify&graph=diagrams&diagram=leave');
+    expect(screen.getByRole('link', { name: 'Open the screen walkthrough' }).getAttribute('href')).toBe('/explore?view=guide');
+  });
+});
