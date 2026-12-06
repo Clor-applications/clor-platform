@@ -44,8 +44,10 @@ function Flow({ title, description, steps, go, revision = 'main', walkthrough })
             return (
               <li key={name}>
                 <button type="button" aria-label={`${category}: ${name}`} data-explore-tone={role} aria-pressed={index === selected} onClick={() => setSelected(index)}>
-                  <Icon size={19} aria-hidden="true" />
-                  <span className="con-graph-category">{category}</span>
+                  <span className="con-graph-step-meta">
+                    <span className="con-graph-step-icon"><Icon size={18} aria-hidden="true" /></span>
+                    <span className="con-graph-category">{category}</span>
+                  </span>
                   <strong>{name}</strong>
                 </button>
                 {index + 1 < steps.length ? <ArrowRight className="con-graph-arrow" size={16} aria-hidden="true" /> : null}
@@ -79,7 +81,7 @@ function Documents({ go }) {
       <h2 id="graph-documents">Documents</h2>
       {!term ? <ul className="con-graph-library" aria-label="Featured documents">
         {featuredDocuments.map(([topic, title, path]) => <li key={path}>
-          <RepositoryLink path={path} go={go}><BookOpen size={19} aria-hidden="true" /><span><small>{topic}</small><strong>{title}</strong></span><ChevronRight size={15} aria-hidden="true" /></RepositoryLink>
+          <RepositoryLink path={path} go={go}><span className="con-explore-icon"><BookOpen size={18} aria-hidden="true" /></span><span><small>{topic}</small><strong>{title}</strong></span><ChevronRight size={15} aria-hidden="true" /></RepositoryLink>
         </li>)}
       </ul> : null}
       <label className="con-explore-search con-graph-search">
@@ -91,7 +93,7 @@ function Documents({ go }) {
       {index.data ? <p className="con-quiet" role="status">{documents.length.toLocaleString('en-IN')} {documents.length === 1 ? 'document' : 'documents'} found</p> : null}
       {documents.length ? <ul className="con-graph-library" aria-label="Repository documents">
         {documents.slice(0, limit).map((path) => <li key={path}>
-          <RepositoryLink path={path} go={go}><FileText size={18} aria-hidden="true" /><span><strong>{documentTitle(path)}</strong><small>{path}</small></span><ChevronRight size={15} aria-hidden="true" /></RepositoryLink>
+          <RepositoryLink path={path} go={go}><span className="con-explore-icon"><FileText size={17} aria-hidden="true" /></span><span><strong>{documentTitle(path)}</strong><small>{path}</small></span><ChevronRight size={15} aria-hidden="true" /></RepositoryLink>
         </li>)}
       </ul> : null}
       {documents.length > limit ? <button type="button" className="ui-btn ui-btn-secondary con-explore-more" onClick={() => setLimit(limit + 24)}>Show more documents</button> : null}
@@ -117,7 +119,7 @@ function Notebooks({ notebookId, go }) {
   return (
     <section aria-label="Notebooks" className="con-graph-notebooks">
       <nav className="con-graph-library" aria-label="Choose a notebook">
-        {notebooks.map(({ id, title, summary }) => <Link key={id} href={graphifyHref('notebooks', { notebook: id })} go={go} aria-current={id === current.id ? 'page' : undefined}><Notebook size={19} aria-hidden="true" /><span><strong>{title}</strong><small>{summary}</small></span><ChevronRight size={15} aria-hidden="true" /></Link>)}
+        {notebooks.map(({ id, title, summary }) => <Link key={id} href={graphifyHref('notebooks', { notebook: id })} go={go} aria-current={id === current.id ? 'page' : undefined}><span className="con-explore-icon"><Notebook size={18} aria-hidden="true" /></span><span><strong>{title}</strong><small>{summary}</small></span><ChevronRight size={15} aria-hidden="true" /></Link>)}
       </nav>
       <article className="con-graph-notebook">
         <h2>{current.title}</h2>
@@ -163,7 +165,7 @@ function CodeLinks({ group, go }) {
             const path = outgoing ? to : from;
             const direction = outgoing ? relation : INCOMING[relation];
             const evidence = confidence === 'EXTRACTED' ? 'Extracted' : 'Inferred';
-            return <li key={`${from}:${to}:${relation}:${confidence}`}><RepositoryLink path={path} go={go} aria-label={`${direction} ${fileName(path)} (${evidence})`}><GitFork size={17} aria-hidden="true" /><span>
+            return <li key={`${from}:${to}:${relation}:${confidence}`}><RepositoryLink path={path} go={go} aria-label={`${direction} ${fileName(path)} (${evidence})`}><span className="con-explore-icon"><GitFork size={17} aria-hidden="true" /></span><span>
               <small>{direction} · {evidence}</small>
               <strong>{fileName(path)}</strong><small>{path}</small>
             </span><ChevronRight size={15} aria-hidden="true" /></RepositoryLink></li>;
@@ -227,7 +229,7 @@ export default function Graphify({ params, go }) {
         <div><h2 id="graph-title">Graphify</h2><p className="con-lede">See how CLOR’s screens, services, and data connect.</p></div>
       </header>
       <nav className="con-graph-views" aria-label="Graphify views">
-        {VIEWS.map(([id, label, Icon]) => <Link key={id} href={graphifyHref(id)} data-explore-tone={id} go={go} aria-current={id === view ? 'page' : undefined}><Icon size={16} aria-hidden="true" />{label}</Link>)}
+        {VIEWS.map(([id, label, Icon]) => <Link key={id} href={graphifyHref(id)} data-explore-tone={id} go={go} aria-current={id === view ? 'page' : undefined}><span className="con-explore-icon"><Icon size={17} aria-hidden="true" /></span>{label}</Link>)}
       </nav>
       {view === 'documents' ? <Documents go={go} /> : null}
       {view === 'notebooks' ? <Notebooks notebookId={params.get('notebook')} go={go} /> : null}

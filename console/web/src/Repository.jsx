@@ -9,10 +9,10 @@ const DocumentMarkdown = lazy(() => import('./DocumentMarkdown'));
 const PAGE_SIZE = 60;
 const CODE_PAGE_SIZE = 160;
 const START_HERE = [
-  ['apps', 'App screens', Layers3],
-  ['server/src/routes', 'APIs', Server],
-  ['server/prisma', 'Database structure', Database],
-  ['docs', 'Guides and documents', BookOpen],
+  ['apps', 'App screens', 'Pages and shared components', Layers3, 'screen'],
+  ['server/src/routes', 'APIs', 'Requests the server accepts', Server, 'backend'],
+  ['server/prisma', 'Database structure', 'Tables and fields', Database, 'database'],
+  ['docs', 'Guides and documents', 'Design decisions and operating notes', BookOpen, 'documents'],
 ];
 
 export function RepositoryLink({ path, revision, line, go, children, ...props }) {
@@ -277,8 +277,12 @@ export default function Repository({ data, path, revision, line, go }) {
       {index.error ? <Notice tone="bad">{index.error.message}</Notice> : null}
       {!path && !search && revision === 'main' ? (
         <div className="con-repo-start">
-          {START_HERE.map(([location, label, Icon]) => (
-            <RepositoryLink key={location} path={location} revision={revision} go={navigate}><Icon size={18} aria-hidden="true" />{label}<ArrowRight size={15} aria-hidden="true" /></RepositoryLink>
+          {START_HERE.map(([location, label, detail, Icon, tone]) => (
+            <RepositoryLink key={location} path={location} revision={revision} go={navigate} data-explore-tone={tone}>
+              <span className="con-explore-icon"><Icon size={18} aria-hidden="true" /></span>
+              <span><strong>{label}</strong><small>{detail}</small></span>
+              <ArrowRight size={15} aria-hidden="true" />
+            </RepositoryLink>
           ))}
         </div>
       ) : null}

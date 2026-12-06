@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
-import { ArrowRight, BookOpen, ChevronRight, Database, ExternalLink, Monitor, Search, Server } from 'lucide-react';
+import {
+  ArrowRight, BookOpen, ChevronRight, Cloud, CodeXml, Database, ExternalLink, FileText, FolderOpen,
+  GitBranch, Images, Layers3, Monitor, Network, Search, Server, Timer,
+} from 'lucide-react';
 
 import { api } from './api';
 import { Loading, Notice, PageHead, Pill, useLoad } from './kit';
@@ -11,28 +14,28 @@ import PlatformGallery, { PlatformAppPreview } from './PlatformGallery';
 import { PLATFORM_APPS } from './platformApps';
 
 const SECTIONS = [
-  ['/explore', 'platform', 'Platform'],
-  ['/explore?view=guide', 'how', 'How it works'],
-  [graphifyHref(), 'graphify', 'Graphify'],
-  ['/explore?view=repository', 'technical', 'Technical details'],
+  ['/explore', 'platform', 'Platform', Layers3],
+  ['/explore?view=guide', 'how', 'How it works', BookOpen],
+  [graphifyHref(), 'graphify', 'Graphify', Network],
+  ['/explore?view=repository', 'technical', 'Technical details', CodeXml],
 ];
 
 const TECHNICAL = [
-  ['/explore?view=repository', 'repository', 'Pages and files'],
-  ['/explore?view=api', 'api', 'APIs and data'],
-  ['/explore?view=assets', 'assets', 'Assets and infrastructure'],
-  ['/explore?view=source', 'source', 'Leave source references'],
+  ['/explore?view=repository', 'repository', 'Pages and files', FolderOpen],
+  ['/explore?view=api', 'api', 'APIs and data', Database],
+  ['/explore?view=assets', 'assets', 'Assets and infrastructure', Images],
+  ['/explore?view=source', 'source', 'Leave source references', FileText],
 ];
 
-function ExploreNav({ label, items, active, go }) {
+function ExploreNav({ label, items, active, go, secondary }) {
   return (
-    <nav className="con-explore-tabs" aria-label={label}>
-      {items.map(([href, id, name]) => (
+    <nav className={secondary ? 'con-explore-tabs con-explore-tabs--secondary' : 'con-explore-tabs'} aria-label={label}>
+      {items.map(([href, id, name, Icon]) => (
         <a key={id} href={href} data-explore-tone={id} aria-current={active === id ? 'page' : undefined} onClick={(event) => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
           go(href);
-        }}>{name}</a>
+        }}><Icon size={16} aria-hidden="true" /><span>{name}</span></a>
       ))}
     </nav>
   );
@@ -102,15 +105,63 @@ function LeaveGuide({ data, go }) {
   );
 }
 
-function SourceCards({ items, go, linkLabel = 'Open in Console' }) {
+const ASSET_STYLES = new Map([
+  ['website/public/brand', { icon: Images, tone: 'assets', brand: true }],
+  ['packages/ui/src/components/brand/ClorMark.jsx', { icon: CodeXml, tone: 'backend', brand: true }],
+  ['console/web/public', { icon: Images, tone: 'screen', brand: true }],
+  ['console/web/functions/api/[[path]].js', { icon: Cloud, tone: 'platform' }],
+  ['deploy/aws/README.md', { icon: Cloud, tone: 'assets' }],
+  ['server/src/index.ts', { icon: Timer, tone: 'backend' }],
+  ['.github/workflows', { icon: GitBranch, tone: 'database' }],
+]);
+
+function SourceCards({ items, go, databases = false }) {
   return (
     <ul className="con-explore-cards">
-      {items.map(({ name, detail, source }) => (
-        <li key={name}>
-          <h3>{name}</h3><p>{detail}</p><SourceLink go={go} source={source} label={linkLabel} />
-        </li>
-      ))}
+      {items.map(({ name, detail, source }) => {
+        const { icon: Icon = FileText, tone } = databases
+          ? { icon: Database, tone: 'database' }
+          : ASSET_STYLES.get(source.path) ?? {};
+        const action = databases ? 'See database structure'
+          : source.kind === 'folder' ? 'Browse folder'
+            : /\.mdx?$/i.test(source.path) ? 'Read guide' : 'Open file';
+        return (
+          <li key={name}>
+            <RepositoryLink path={source.path} revision="guide" line={source.line} go={go} className="con-source-card"
+              data-explore-tone={tone} aria-label={`${name} · ${action}`}>
+              <span className="con-explore-icon"><Icon size={21} aria-hidden="true" /></span>
+              <div className="con-source-copy"><h3>{name}</h3><p>{detail}</p></div>
+              <span className="con-source-action">{action}<ArrowRight size={16} aria-hidden="true" /></span>
+            </RepositoryLink>
+          </li>
+        );
+      })}
     </ul>
+  );
+}
+
+function AssetsAndInfrastructure({ items, go }) {
+  const brand = items.filter(({ source }) => ASSET_STYLES.get(source.path)?.brand);
+  const operations = items.filter(({ source }) => !ASSET_STYLES.get(source.path)?.brand);
+  return (
+    <section aria-labelledby="assets-title">
+      <header className="con-explore-view-head">
+        <h2 id="assets-title">Assets and infrastructure</h2>
+        <p className="con-lede">Find CLOR artwork, deployment guides, and the workflows that keep the platform running.</p>
+      </header>
+      {brand.length ? (
+        <section className="con-explore-collection" aria-labelledby="assets-brand">
+          <h3 id="assets-brand">Brand and imagery</h3>
+          <SourceCards items={brand} go={go} />
+        </section>
+      ) : null}
+      {operations.length ? (
+        <section className="con-explore-collection" aria-labelledby="assets-operations">
+          <h3 id="assets-operations">Hosting and operations</h3>
+          <SourceCards items={operations} go={go} />
+        </section>
+      ) : null}
+    </section>
   );
 }
 
@@ -121,7 +172,7 @@ function ApiAndData({ data, go }) {
   return (
     <>
       <section aria-labelledby="api-title">
-        <div className="con-explore-section-head">
+        <div className="con-explore-section-head con-explore-view-head">
           <div><h2 id="api-title">API reference</h2><p className="con-lede">Internal operations used in the leave walkthrough.</p></div>
           <a className="ui-btn ui-btn-secondary con-external" href="https://api.clor.in/v1/docs" target="_blank" rel="noreferrer">Public Attendance API<ExternalLink size={14} aria-hidden="true" /></a>
         </div>
@@ -134,7 +185,11 @@ function ApiAndData({ data, go }) {
           <div className="con-api-list">
             {endpoints.map((endpoint) => (
               <details key={`${endpoint.method}:${endpoint.path}`}>
-                <summary><Pill>{endpoint.method}</Pill><strong>{endpoint.name}</strong><ChevronRight size={16} aria-hidden="true" /></summary>
+                <summary>
+                  <span className="con-api-method" data-explore-tone={endpoint.method === 'GET' ? 'screen' : 'backend'}><Pill>{endpoint.method}</Pill></span>
+                  <span className="con-api-option"><strong>{endpoint.name}</strong><small>{endpoint.product}</small></span>
+                  <ChevronRight size={16} aria-hidden="true" />
+                </summary>
                 <div className="con-api-detail">
                   <code>{endpoint.path}</code>
                   <dl><dt>Who can use it</dt><dd>{endpoint.permission}</dd><dt>What it returns</dt><dd>{endpoint.result}</dd></dl>
@@ -148,7 +203,7 @@ function ApiAndData({ data, go }) {
       </section>
       <section className="con-section" aria-labelledby="data-title">
         <h2 id="data-title">Databases</h2>
-        <SourceCards go={go} items={data.stores} linkLabel="See database structure" />
+        <SourceCards go={go} items={data.stores} databases />
         <figure className="con-data-relation">
           <figcaption><strong>How leave records are connected</strong><p className="con-lede">Each leave request refers to an employee and a leave type.</p></figcaption>
           <ol aria-label="Leave data in the People database">
@@ -171,7 +226,7 @@ function TechnicalDetails({ view, path, revision, line, go }) {
   const { data } = guide;
   return (
     <>
-      <ExploreNav label="Technical sections" items={TECHNICAL} active={view} go={go} />
+      <ExploreNav secondary label="Technical sections" items={TECHNICAL} active={view} go={go} />
       {guide.error ? <div><Notice tone="bad">{guide.error.message}</Notice><button type="button" className="ui-btn ui-btn-secondary" onClick={guide.reload}>Try again</button></div> : null}
       {guide.loading ? <Loading /> : null}
       {data ? (
@@ -179,12 +234,7 @@ function TechnicalDetails({ view, path, revision, line, go }) {
           {view === 'repository' ? <Repository key={revision} data={data} path={path} revision={revision} line={line} go={go} /> : null}
           {view === 'api' ? <ApiAndData data={data} go={go} /> : null}
           {view === 'source' ? <LeaveGuide data={data} go={go} /> : null}
-          {view === 'assets' ? (
-            <section aria-labelledby="assets-title">
-              <h2 id="assets-title">Assets and infrastructure</h2>
-              <SourceCards go={go} items={data.assets} />
-            </section>
-          ) : null}
+          {view === 'assets' ? <AssetsAndInfrastructure items={data.assets} go={go} /> : null}
           {view !== 'repository' ? <GuideVersion data={data} /> : null}
         </>
       ) : null}

@@ -15,7 +15,10 @@ beforeEach(() => {
     leave: [],
     endpoints: [],
     stores: [],
-    assets: [],
+    assets: [
+      { name: 'Website brand library', detail: 'CLOR logos and product artwork.', source: { kind: 'folder', path: 'website/public/brand' } },
+      { name: 'AWS deployment', detail: 'Release instructions.', source: { kind: 'file', path: 'deploy/aws/README.md' } },
+    ],
     products: [
       {
         id: 'payroll',
@@ -65,6 +68,19 @@ describe('Explore platform', () => {
     expect(screen.getByRole('link', { name: 'Open in Console' }).getAttribute('href'))
       .toBe('/explore?view=repository&path=apps%2Fpayroll%2Fsrc%2Fscreens.js&revision=guide');
   });
+});
+
+it('opens the displayed asset card and shows whether its destination is a folder or guide', async () => {
+  const go = vi.fn();
+  window.history.replaceState({}, '', '/explore?view=assets');
+  render(<Explore go={go} />);
+
+  const brand = await screen.findByRole('region', { name: 'Brand and imagery' });
+  const hosting = screen.getByRole('region', { name: 'Hosting and operations' });
+  fireEvent.click(within(brand).getByRole('heading', { name: 'Website brand library' }));
+  expect(go).toHaveBeenCalledWith('/explore?view=repository&path=website%2Fpublic%2Fbrand&revision=guide');
+  expect(within(hosting).getByRole('link', { name: 'AWS deployment · Read guide' }).getAttribute('href'))
+    .toBe('/explore?view=repository&path=deploy%2Faws%2FREADME.md&revision=guide');
 });
 
 describe('Explore pages and files', () => {

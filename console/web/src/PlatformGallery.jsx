@@ -152,8 +152,8 @@ export function PlatformAppPreview({ app, go }) {
         </div>
         {app.example ? (
           <figure className={`con-platform-example con-platform-example--${app.id}`}>
+            <figcaption><strong>{app.exampleLabel}</strong><a href={app.example} className="con-link con-external" target="_blank" rel="noreferrer">Open full example<ExternalLink size={13} aria-hidden="true" /></a></figcaption>
             <img src={app.example} alt={app.exampleLabel} />
-            <figcaption>{app.exampleLabel} · <a href={app.example} className="con-link" target="_blank" rel="noreferrer">Open full example</a></figcaption>
           </figure>
         ) : null}
       </div>

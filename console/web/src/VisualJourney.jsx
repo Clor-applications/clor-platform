@@ -80,7 +80,7 @@ export default function VisualJourney() {
   }
 
   return (
-    <section className="con-journey" aria-labelledby="journey-title">
+    <section className="con-journey" data-explore-tone="how" aria-labelledby="journey-title">
       <h2 id="journey-title">How leave works in People</h2>
       <ol className="con-journey-flow" aria-label="Stages of a leave request">
         {STEPS.map(({ id, label, icon: Icon }, index) => (
