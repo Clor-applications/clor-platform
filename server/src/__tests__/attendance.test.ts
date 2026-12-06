@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
+import { addDays } from '../utils/istDate.js';
 
 /**
  * Attendance, native (after Horilla). The day rules have their own pure
@@ -154,7 +155,7 @@ describe('the approval chain', () => {
     expect(rules.correctionApproval).toBe('HR');
     await api(c).put('/rules', { ...rules, correctionApproval: 'MANAGER_THEN_HR' }).expect(200);
 
-    const ask = async (employeeId: string) => (await api(c).post('/requests', { employeeId, date: pastWeekday, checkIn: '09:00', checkOut: '18:00', reason: 'Reader down' }).expect(201)).body.request;
+    const ask = async (employeeId: string, date = pastWeekday) => (await api(c).post('/requests', { employeeId, date, checkIn: '09:00', checkOut: '18:00', reason: 'Reader down' }).expect(201)).body.request;
     const r1 = await ask(p.id);
     const refused = await api(c).post(`/requests/${r1.id}/approve`).expect(409);
     expect(refused.body.code).toBe('MANAGER_FIRST');
@@ -163,7 +164,7 @@ describe('the approval chain', () => {
     const r2 = await ask(loner.id);
     await api(c).post(`/requests/${r2.id}/approve`).expect(200);
     /* Rejecting never needs the manager first. */
-    const r3 = await ask(p.id);
+    const r3 = await ask(p.id, addDays(pastWeekday, -7));
     await api(c).post(`/requests/${r3.id}/reject`).expect(200);
   });
 });

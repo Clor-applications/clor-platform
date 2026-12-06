@@ -206,7 +206,7 @@ describe('an advance, a claim against it, the manager in the inbox, and paying w
     ]);
     expect([x.status, y.status].sort()).toEqual([200, 409]);
     const reqId = await requestOf('claims', claimId);
-    expect(await runInTenant(hr.orgId, () => peoplePrisma.approvalRequest.count({ where: { orgId: hr.orgId, requestType: 'EXPENSE_CLAIM' } }))).toBe(1);
+    expect(await runInTenant(hr.orgId, () => peoplePrisma.approvalRequest.count({ where: { orgId: hr.orgId, requestType: 'EXPENSE_CLAIM', payload: { path: ['claimId'], equals: claimId } } }))).toBe(1);
 
     /* The manager opens it from the inbox: the bills, the advance. Someone it does not wait on sees nothing. */
     const detail = (await api(manager).get(`/people/money/requests/${reqId}`).expect(200)).body;

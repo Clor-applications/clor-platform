@@ -672,12 +672,15 @@ describe('the approvals inbox', () => {
       .send({ roleId: approverRole.body.role.id })
       .expect(200);
     const raiser = await makeMember(['SALES::Invoices::VIEW', 'SALES::Invoices::CREATE'], 'Raiser');
+    await request(app).put(`/api/orgs/${owner.orgId}/roles/${raiser.roleId}/permissions`).set(auth(owner))
+      .send({ permissions: ['SALES::Invoices::VIEW', 'SALES::Invoices::CREATE'], levels: { 'SALES::Invoices::CREATE': 1 } }).expect(200);
     const big = await request(app)
       .post(`/api/orgs/${owner.orgId}/invoices`)
       .set(auth(raiser))
       .send({
         date: '2026-09-29',
         customerName: 'Big customer',
+        status: 'Unpaid',
         subtotal: 90000,
         gstTotal: 0,
         total: 90000,

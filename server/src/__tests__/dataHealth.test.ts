@@ -38,7 +38,7 @@ describe('data health', () => {
 
     expect(check('duplicate-person').people.map((p: any) => p.code).sort()).toEqual(['D1', 'D2']);
     expect(check('no-joining-date').people.map((p: any) => p.code)).toEqual(['D3']);
-    expect(check('pan')).toMatchObject({ severity: 'BLOCKS_PAYROLL', screen: 'people', count: 1 });
+    expect(check('pan')).toMatchObject({ severity: 'BLOCKS_PAYROLL', screen: 'assignments', count: 1 });
     expect(check('pan').people[0]).toMatchObject({ code: 'P1', detail: 'not in the PAN format' });
     expect(check('uan').people[0]).toMatchObject({ code: 'P1', detail: 'missing' });
     expect(check('no-salary').count).toBe(2);

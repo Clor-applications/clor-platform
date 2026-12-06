@@ -76,7 +76,7 @@ describe('People home', () => {
     const leaver = (await people('post', '/employees', { name: 'Esha', code: 'G5', dateOfJoining: plus(-400) }).expect(201)).body.employee;
     await people('post', `/employees/${leaver.id}/resign`, { lastDay: week.to, leavingType: 'RESIGNED' }).expect(200);
     await request(app).post(`/api/orgs/${c.orgId}/attendance/holidays`).set(at(c)).send({ date: week.to, name: 'Festival' }).expect(201);
-    /* Two kinds waiting: a leave request and a help desk case. */
+    /* A leave decision and a separate Help Desk follow-up. */
     const workday = new Date(`${plus(5)}T00:00:00Z`).getUTCDay() === 0 ? plus(6) : plus(5);
     const type = (await request(app).post(`/api/orgs/${c.orgId}/attendance/leave/types`).set(at(c)).send({ name: 'Casual', annualDays: 12 }).expect(201)).body.type;
     await request(app).post(`/api/orgs/${c.orgId}/attendance/leave/requests`).set(at(c)).send({ employeeId: a.id, leaveTypeId: type.id, fromDate: workday, toDate: workday, reason: 'Family function' }).expect(201);
@@ -87,7 +87,7 @@ describe('People home', () => {
     /* Home's subtitle and card, the rail badge, the bell and the Inbox tabs: one number from one place (requests to approve plus the reader's own open tasks). */
     expect(home.waiting).toBe(inbox.counts.waiting);
     expect(inbox.counts.waiting).toBe(inbox.counts.all + inbox.counts.TASK);
-    expect(inbox.counts.all).toBeGreaterThanOrEqual(2);
+    expect(inbox.counts).toMatchObject({ LEAVE: 1, HELPDESK: 1, all: 1 });
 
     expect(home.probation.map((p: any) => p.id)).toEqual([late.id, a.id]);
     expect(home.probation[0]).toMatchObject({ over: true, endsOn: plus(-3) });
