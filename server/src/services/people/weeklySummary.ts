@@ -7,6 +7,7 @@ import { notifyUsers, usersWithPermission } from '../notifications.js';
 import { sendTemplate } from '../mailer.js';
 import { appLive } from '../principalAllowed.js';
 import { track } from '../productEvents.js';
+import { countWords as plural } from '../../utils/istDate.js';
 
 /**
  * The Monday owner summary (PRODUCT-VIEW §3, the habit loop): once a week, to
@@ -35,7 +36,6 @@ const DAY = 86_400_000;
 const istDate = (now: Date) => new Date(now.getTime() + 330 * 60_000);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const addDays = (day: string, n: number) => iso(new Date(new Date(`${day}T00:00:00Z`).getTime() + n * DAY));
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const short = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 /** The ISO week (Monday first) of a day in India, e.g. 2026-W44, and its Monday–Sunday. */

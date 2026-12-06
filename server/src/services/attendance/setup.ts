@@ -1,6 +1,7 @@
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
 import { track } from '../productEvents.js';
 import { readSetupState, writeSetupState } from '../people/setup.js';
+import { countWords as plural } from '../../utils/istDate.js';
 
 /**
  * Attendance → Today's "Get started" list: the six things a small company
@@ -55,7 +56,6 @@ type State = { hidden: string | null; recorded: string[] };
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const ORDINAL = ['', '1st', '2nd', '3rd', '4th', '5th'];
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const istYear = (now: Date) => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 4);
 const numbers = (s: string) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean).map(Number).filter((n) => Number.isInteger(n));
 const list = (words: string[]) => (words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);

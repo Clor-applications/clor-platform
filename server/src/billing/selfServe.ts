@@ -12,6 +12,7 @@ import { registerJob } from '../services/jobRegistry.js';
 import { buyerFor, createDraft, deleteDraft, issueInvoice, totalsFor, type Line } from './invoices.js';
 import { cancelUnsentInvoiceMail } from './invoiceMailCancel.js';
 import { PaymentsError } from './providers.js';
+import { istDate } from '../utils/istDate.js';
 
 /**
  * Seats a customer adds to their own plan from Workspace (owner, 17 Nov 2026:
@@ -81,7 +82,7 @@ export async function saveSelfServe(input: Partial<SelfServe>, _userId: string):
 /* ----------------------------------------------------------------- dates */
 
 /** Today's date in India, YYYY-MM-DD. */
-export const istDay = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+export const istDay = istDate;
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const dayNo = (s: string) => Math.round(Date.parse(`${s}T00:00:00.000Z`) / 86_400_000);
 const dateOf = (s: string) => new Date(`${s}T00:00:00.000Z`);
