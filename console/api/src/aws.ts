@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Cloud, PagesState, ServiceState } from './cloud.js';
 import type { Config } from './config.js';
+import { readReadiness } from './platformStatus.js';
 
 /**
  * The Console's reads on AWS, where the API has run since 23 Nov 2026
@@ -95,7 +96,7 @@ export function awsCloud(config: Config, fetcher: Fetcher = fetch, read: (file: 
     },
     async ready() {
       const res = await fetcher(config.readyUrl, { signal: AbortSignal.timeout(10000) });
-      return { ok: res.status === 200, status: res.status };
+      return readReadiness(res);
     },
     /* RDS backs up continuously; the latest moment it can restore to says the backups are arriving. */
     async lastBackup() {

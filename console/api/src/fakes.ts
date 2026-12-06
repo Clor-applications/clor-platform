@@ -182,7 +182,7 @@ export function fakeCloud(): FakeCloud {
     },
     async ready() {
       up();
-      return { ok: true, status: 200 };
+      return { ok: true, status: 200, checks: { platform: true, people: true, payroll: true, accounting: true } };
     },
     async lastBackup() {
       up();

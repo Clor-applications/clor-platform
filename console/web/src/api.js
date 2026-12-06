@@ -60,6 +60,7 @@ export const api = {
   enableAuthenticator: (code) => call('POST', '/two-factor/enable', { code }),
   stepUp: (code) => call('POST', '/step-up', { code }),
   overview: () => call('GET', '/overview'),
+  control: () => call('GET', '/control'),
   explore: () => call('GET', '/explore'),
   exploreRepository: () => call('GET', '/explore/repository'),
   releases: () => call('GET', '/releases'),

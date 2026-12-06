@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { STEP_UP_MS } from '../src/app.js';
 import { WEB, world } from './helpers.js';
 
-const READS = ['/overview', '/explore', '/explore/repository', '/releases', '/pulls', '/audit', '/members', '/releases/runs/1'];
+const READS = ['/overview', '/control', '/explore', '/explore/repository', '/releases', '/pulls', '/audit', '/members', '/releases/runs/1'];
 const WRITES: Array<[string, object]> = [
   ['/releases/tests', {}],
   ['/releases/stage', {}],

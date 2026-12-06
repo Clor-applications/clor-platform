@@ -1,4 +1,5 @@
 import type { Config } from './config.js';
+import { readReadiness, type Readiness } from './platformStatus.js';
 
 export interface ServiceState {
   serving: Array<{ revision: string; percent: number }>;
@@ -20,7 +21,7 @@ export interface PagesState {
  */
 export interface Cloud {
   service(name: string): Promise<ServiceState>;
-  ready(): Promise<{ ok: boolean; status: number }>;
+  ready(): Promise<Readiness>;
   lastBackup(): Promise<{ status: string; endedAt: string } | null>;
   lastMigration(): Promise<{ ok: boolean; endedAt: string } | null>;
   pages(project: string): Promise<PagesState | null>;
@@ -59,7 +60,7 @@ export function realCloud(config: Config, fetcher: typeof fetch = fetch): Cloud 
     },
     async ready() {
       const res = await fetcher(config.readyUrl, { signal: AbortSignal.timeout(10000) });
-      return { ok: res.status === 200, status: res.status };
+      return readReadiness(res);
     },
     async lastBackup() {
       const j = await gcp(`https://sqladmin.googleapis.com/v1/projects/${project}/instances/${config.gcp.sqlInstance}/backupRuns?maxResults=1`);
