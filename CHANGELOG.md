@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-da7a00e - 2026-12-06
+
+API revision `aws:da7a00e`. Previous release `rel-a7308b7` (roll back there).
+
+- #605 Remove 32 unused pictures from the clor.in website
+- #601 Use the shared date and count helpers in sixteen server files
+- #604 Release record: rel-a7308b7
+
 ## rel-a7308b7 - 2026-12-06
 
 API revision `aws:a7308b7`. Previous release `rel-ae5cf78` (roll back there).
