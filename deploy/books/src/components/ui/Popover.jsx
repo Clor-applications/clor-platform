@@ -61,7 +61,7 @@ const Popover = ({
       if (!anchor || !panel) return;
 
       const a = anchor.getBoundingClientRect();
-      const w = Math.min(Math.max(a.width, minWidth), maxWidth);
+      const w = Math.min(Math.max(a.width, minWidth), maxWidth, window.innerWidth - 2 * MARGIN);
 
       const roomBelow = window.innerHeight - a.bottom - MARGIN;
       const roomAbove = a.top - MARGIN;

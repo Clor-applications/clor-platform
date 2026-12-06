@@ -58,7 +58,7 @@ describe('Start a free trial', () => {
     api.start.mockResolvedValue({ ok: true });
     render(<Start onHome={() => {}} onSignIn={() => {}} />);
     expect(await screen.findByRole('heading', { name: 'Sign up for Books' })).toBeInTheDocument();
-    expect(screen.getByText(/14 days free, no card\./)).toBeInTheDocument();
+    expect(await screen.findByText(/14 days free, no card\./)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Work email'), { target: { value: ' Asha@Rao.in ' } });
     fireEvent.click(screen.getByRole('button', { name: /Send me the link/ }));
     await waitFor(() => expect(api.start).toHaveBeenCalledWith({ email: 'asha@rao.in', app: 'accounting', plan: undefined, website: undefined }));

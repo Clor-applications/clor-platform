@@ -3,7 +3,6 @@ import { FileText, Info, Package } from 'lucide-react';
 
 import FormSection from '../../components/ui/FormSection';
 import MasterFormPage from '../../components/MasterFormPage';
-import EntryAttachments from '../../components/EntryAttachments';
 import PopupSelect from '../../components/pickers/PopupSelect';
 import Drawer from '../../components/ui/Drawer';
 import { FieldError } from '../../components/ui/Primitives';
@@ -457,7 +456,6 @@ const ItemForm = ({
       <FormSection
         icon={FileText}
         title="Basic Details"
-        description="Enter the essential information about the item."
         className="item-master-section"
       >
         {/*
@@ -667,8 +665,7 @@ const ItemForm = ({
         <FormSection
           icon={Info}
           title="Taxation"
-          description="GST details for this item"
-          className="item-master-section"
+            className="item-master-section"
         >
           <div className="rounded-lg border bg-[rgb(var(--heading-bg))] p-4 text-sm">
             <div className="font-semibold">GST is not enabled</div>
@@ -713,8 +710,7 @@ const ItemForm = ({
         <FormSection
           icon={Package}
           title="Inventory Details"
-          description="Configure stock settings for goods."
-          className="item-master-section"
+            className="item-master-section"
         >
           <div className="space-y-3">
             <PartyFormRow label="Track Inventory" hint="Turn off when this item does not need quantity tracking.">
@@ -894,27 +890,15 @@ const ItemForm = ({
         </FormSection>
       ) : null}
 
-      {/* On a screen the bar at the top carries this; a second full-width
-          button under the fields would be the same action twice. */}
-      {fullPage ? null : (
-        <button type="submit" className="w-full px-4 py-2 ui-btn ui-btn-primary rounded-lg">
-          {isEdit ? 'Update Item' : 'Create Item'}
-        </button>
-      )}
     </>
   );
 
-  /* A screen names itself and keeps its actions at the top; a dialog is already
-     named by the dialog and keeps them at the foot. */
   return (
     <form onSubmit={handleSubmit} noValidate className={`item-master-form ${fullPage ? '' : 'space-y-4'}`}>
-      {fullPage ? (
-        <MasterFormPage
+      <MasterFormPage
           title={isEdit ? 'Edit Item' : 'Create Item'}
-          attachmentTarget={{ entityType: 'item', entityId: initialData?.id, branchId: '*' }}
-          subtitle="Add or update the item details used in transactions."
           onBack={onClose}
-          primaryLabel={isEdit ? 'Save Item' : 'Save Item'}
+          primaryLabel={isEdit ? 'Save Item' : 'Create Item'}
           /*
            * Custom fields always; active or inactive only once there is an item
            * to retire. A new one is active from the moment it is made, so
@@ -935,10 +919,7 @@ const ItemForm = ({
           ]}
         >
           {fields}
-        </MasterFormPage>
-      ) : (
-        <>{fields}<EntryAttachments entityType="item" entityId={initialData?.id} branchId="*" compact /></>
-      )}
+      </MasterFormPage>
     </form>
   );
 };

@@ -12,11 +12,6 @@ import { requireOrgId as orgId } from '@platform/context';
 const base = () => `/orgs/${encodeURIComponent(orgId())}/payroll/statutory`;
 const opts = { skipWarehouseHeader: true };
 
-export async function listStatutorySchemes() {
-  const { schemes } = await apiFetch(base(), opts);
-  return Array.isArray(schemes) ? schemes : [];
-}
-
 /** The rates to start from. Idempotent, and never overwrites a company's own. */
 export const seedStatutoryRates = () => apiFetch(`${base()}/seed`, { ...opts, method: 'POST' });
 

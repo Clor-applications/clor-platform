@@ -116,7 +116,7 @@ export default function DocumentListShell({
   );
 
   return (
-    <div className={`${compact ? (tight ? 'space-y-2' : 'space-y-3') : 'space-y-6'} ${tight ? 'document-list-tight' : ''} ${className}`}>
+    <div className={`document-list-page ${compact ? (tight ? 'space-y-2' : 'space-y-3') : 'space-y-6'} ${tight ? 'document-list-tight' : ''} ${className}`}>
       {headerHost ? createPortal(header, headerHost) : header}
 
       {cards?.length ? <StatCards company={company} cards={cards} dense={denseCards} /> : null}

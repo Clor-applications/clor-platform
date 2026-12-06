@@ -1,3 +1,4 @@
+import clorLogo from '../../../../../docs/brand/clor-logo.svg?url';
 import React from 'react';
 import { amountInWordsInr, formatMoney, getCurrencyCode, round2 } from '../../utils/money';
 import { formatDateIn } from '../../utils/dates';
@@ -54,7 +55,7 @@ export default function ReceiptVoucher({ company, receipt, db, template = {}, pr
     ...(advance > 0 ? [{ label: 'Advance Received', number: '—', date: '', amount: advance, tds: 0, received: advance }] : []),
   ];
   if (!lines.length) lines.push({ label: 'Receipt on account', number: '—', date: '', amount: round2(receipt?.amount || 0), tds, received: total });
-  const logo = company?.logo || company?.logoUrl || '/clor-wordmark-transparent.png';
+  const logo = company?.logo || company?.logoUrl || clorLogo;
   const bankNumber = account.accountNumber || account.bankAccountNumber || account.bankDetails?.accountNumber || '';
   const bankIfsc = account.ifsc || account.ifscCode || account.bankDetails?.ifsc || '';
   const tableColumns = [

@@ -1,3 +1,4 @@
+import clorLogo from '../../../../../docs/brand/clor-logo.svg?url';
 import InvoiceJournal, { JournalTabs } from '../sales/InvoiceJournal';
 import { rowActionProps } from '../../components/table/rowActionProps';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -1141,6 +1142,58 @@ export const ReceiveTransferForm = ({ transfer, db, currentCompany, onConfirm, o
       </div>
     </div>
   );
+};
+
+const TransferDocument = ({ transfer, company, sourceBranch, targetBranch, sourceWarehouse, targetWarehouse, lines, show, templateConfig }) => {
+  const companyProfile = company?.profile?.companySettings || {};
+  const companyAddress = [companyProfile.regAddress1, companyProfile.regAddress2, companyProfile.regCity, companyProfile.regStateName, companyProfile.regPincode].filter(Boolean);
+  const sourceAddress = addressLines(sourceWarehouse).length ? addressLines(sourceWarehouse) : addressLines(sourceBranch);
+  const targetAddress = addressLines(targetWarehouse).length ? addressLines(targetWarehouse) : addressLines(targetBranch);
+  const branchTransfer = normalizeId(transfer?.sourceBranchId) !== normalizeId(transfer?.targetBranchId);
+  const totalQty = lines.reduce((sum, line) => sum + line.qty, 0);
+  const totalValue = lines.reduce((sum, line) => sum + toNum(line.raw?.amount ?? line.raw?.taxable), 0);
+  const preparedBy = transfer?.createdByName || transfer?.createdBy || '—';
+  const approvedBy = transfer?.approvedByName || '—';
+  const receivedBy = transfer?.receivedByName || '—';
+  const status = canonicalStatus(transfer);
+  const stage = statusForViewer(transfer);
+  const title = String(templateConfig?.printTitle || '').trim() || `${branchTransfer ? 'Location' : 'Warehouse'} Transfer ${status === TRANSFER_STATUS.DRAFT ? 'Draft' : status === TRANSFER_STATUS.OUT ? 'Out' : status === TRANSFER_STATUS.CANCELLED || status === TRANSFER_STATUS.REJECTED ? '' : 'In'}`.trim();
+  const hasReceipt = lines.some((line) => line.raw?.receivedQty != null);
+  const logistics = [
+    ['Mode of transport', transfer?.transportMode],
+    ['Vehicle no.', transfer?.vehicleNo],
+    ['Expected receipt', transfer?.expectedReceiptDate ? formatDateIn(transfer.expectedReceiptDate, company) : ''],
+  ].filter(([, value]) => value);
+
+  return <article className={`transfer-approval-doc ${templateConfig?.templateId === 'compact' ? 'transfer-approval-compact' : ''}`}>
+    <div className="transfer-approval-identity">
+      <div>
+        {show('companyLogo') ? <img className="transfer-approval-logo" src={clorLogo} alt="CLOR" /> : null}
+        <strong className="transfer-approval-company">{company?.legalName || company?.name || 'Company'}</strong>
+        {show('companyAddress') && companyAddress.length ? <p>{companyAddress.join(', ')}</p> : null}
+        {show('companyGstin') && (company?.gstin || companyProfile.gstin) ? <p>GSTIN: {company?.gstin || companyProfile.gstin}</p> : null}
+      </div>
+      <div className="transfer-approval-meta">
+        <h2>{title}</h2>
+        <dl><dt>Transfer No.</dt><dd>{transfer?.number || '—'}</dd><dt>Transfer Date</dt><dd>{formatDateIn(transfer?.date, company) || '—'}</dd><dt>Status</dt><dd>{stage}</dd></dl>
+      </div>
+    </div>
+    {show('warehouseDetails') ? <div className="transfer-approval-route">
+      <section><span className="transfer-approval-route-label">From</span><strong>{getBranchLabel(sourceBranch) || transfer?.sourceBranchName || '—'}</strong><b>{getWarehouseLabel(sourceWarehouse) || transfer?.sourceWarehouseName || '—'}</b>{sourceAddress.map((line, index) => <small key={index}>{line}</small>)}</section>
+      <span className="transfer-approval-arrow" aria-hidden="true">→</span>
+      <section><span className="transfer-approval-route-label">To</span><strong>{getBranchLabel(targetBranch) || transfer?.targetBranchName || '—'}</strong><b>{getWarehouseLabel(targetWarehouse) || transfer?.targetWarehouseName || '—'}</b>{targetAddress.map((line, index) => <small key={index}>{line}</small>)}</section>
+    </div> : null}
+    {show('referenceNumber') && transfer?.refNo ? <p className="transfer-approval-reference">Reference: {transfer.refNo}{transfer.refDate ? ` · ${formatDateIn(transfer.refDate, company)}` : ''}</p> : null}
+    <div className="transfer-approval-table-wrap"><table><colgroup><col style={{ width: '4%' }} /><col style={{ width: '14%' }} /><col style={{ width: branchTransfer ? hasReceipt ? '31%' : '40%' : hasReceipt ? '58%' : '67%' }} /><col style={{ width: '7%' }} /><col style={{ width: '8%' }} />{hasReceipt ? <col style={{ width: '9%' }} /> : null}{branchTransfer ? <><col style={{ width: '12%' }} /><col style={{ width: '15%' }} /></> : null}</colgroup><thead><tr><th>#</th><th>Item Code</th><th>Description</th><th>Unit</th><th className="ui-num">Sent</th>{hasReceipt ? <th className="ui-num">Received</th> : null}{branchTransfer ? <><th className="ui-num">Rate</th><th className="ui-num">Value</th></> : null}</tr></thead><tbody>
+      {lines.map((line, index) => <tr key={`${line.itemId}-${index}`}><td>{index + 1}</td><td>{line.code || '—'}</td><td>{line.name}</td><td>{line.unit || '—'}</td><td className="ui-num">{formatNumber(line.qty, company)}</td>{hasReceipt ? <td className="ui-num">{line.raw?.receivedQty == null ? '—' : formatNumber(toNum(line.raw.receivedQty), company)}</td> : null}{branchTransfer ? <><td className="ui-num">{formatMoney(line.raw?.rate || 0, company)}</td><td className="ui-num">{formatMoney(line.raw?.amount ?? line.raw?.taxable ?? 0, company)}</td></> : null}</tr>)}
+    </tbody><tfoot><tr><th colSpan="4">Total</th><th className="ui-num">{formatNumber(totalQty, company)}</th>{hasReceipt ? <th className="ui-num">{formatNumber(lines.reduce((sum, line) => sum + toNum(line.raw?.receivedQty), 0), company)}</th> : null}{branchTransfer ? <><th /><th className="ui-num">{formatMoney(totalValue, company)}</th></> : null}</tr></tfoot></table></div>
+    {transfer?.receiptNote || transfer?.mismatchResolution ? <div className="transfer-approval-receipt"><strong>Receipt</strong><p>{transfer?.receiptNote || (transfer.mismatchResolution === 'LOSS' ? 'Shortfall written off as loss' : 'Shortfall returned to source')}</p></div> : null}
+    {((show('narration') && transfer?.reason) || logistics.length) ? <div className="transfer-approval-notes">
+      {show('narration') && transfer?.reason ? <section><strong>Remarks</strong><p>{transfer.reason}</p></section> : null}
+      {logistics.length ? <section><strong>Logistics</strong>{logistics.map(([label, value]) => <p key={label}>{label}: {value}</p>)}</section> : null}
+    </div> : null}
+    <div className="transfer-approval-signoffs"><div><span>Prepared by</span><strong>{preparedBy}</strong><small>{transfer?.createdAt ? formatDateIn(transfer.createdAt, company) : formatDateIn(transfer?.date, company)}</small></div><div><span>Approved by</span><strong>{approvedBy}</strong>{transfer?.approvedAt ? <small>{formatDateIn(transfer.approvedAt, company)}</small> : null}</div><div><span>Received by</span><strong>{receivedBy}</strong>{transfer?.receivedAt ? <small>{formatDateIn(transfer.receivedAt, company)}</small> : null}</div></div>
+  </article>;
 };
 
 const StockTransferDetails = ({ transfer, branches, warehouses, db, currentCompany, templateConfig = {} }) => {

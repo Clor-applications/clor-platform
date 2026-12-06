@@ -1234,7 +1234,7 @@ const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = 
 
       <div className="relative w-full">
       <div ref={tableScrollRef} data-fill-viewport className="ui-table-scroll w-full overflow-auto rounded-lg border ui-border-c pb-12">
-        <table className="ui-table ui-table-sticky" data-no-column-resize="true" style={{ width: Math.max(760, columns.reduce((sum, column) => sum + widthFor(column), 0)), minWidth: '100%', tableLayout: 'fixed' }}>
+        <table className="report-data-table ui-table ui-table-sticky" data-no-column-resize="true" style={{ width: Math.max(760, columns.reduce((sum, column) => sum + widthFor(column), 0)), minWidth: '100%', tableLayout: 'fixed' }}>
           <colgroup>{columns.map((column) => <col key={column.key} style={{ width: widthFor(column) }} />)}</colgroup>
           <thead>
             <tr>{columns.map((column) => column.key === 'action'
