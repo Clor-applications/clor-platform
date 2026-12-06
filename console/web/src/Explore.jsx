@@ -5,7 +5,7 @@ import { api } from './api';
 import { Loading, Notice, PageHead, Pill, useLoad } from './kit';
 import VisualJourney from './VisualJourney';
 import Graphify from './Graphify';
-import { graphifyHref } from './graphifyGuide';
+import { APP_FLOW_ROLES, graphifyHref } from './graphifyGuide';
 import Repository, { RepositoryLink } from './Repository';
 import PlatformGallery, { PlatformAppPreview } from './PlatformGallery';
 import { PLATFORM_APPS } from './platformApps';
@@ -28,7 +28,7 @@ function ExploreNav({ label, items, active, go }) {
   return (
     <nav className="con-explore-tabs" aria-label={label}>
       {items.map(([href, id, name]) => (
-        <a key={id} href={href} aria-current={active === id ? 'page' : undefined} onClick={(event) => {
+        <a key={id} href={href} data-explore-tone={id} aria-current={active === id ? 'page' : undefined} onClick={(event) => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
           go(href);
@@ -63,7 +63,7 @@ function PlatformMap({ product, go }) {
           {product.layers.map(({ name, detail, source }, index) => {
             const Icon = icons[index];
             return (
-              <li className="con-map-layer" key={name}>
+              <li className="con-map-layer" key={name} data-explore-tone={APP_FLOW_ROLES[index]}>
                 <span className="con-explore-icon"><Icon size={18} aria-hidden="true" /></span>
                 <div className="con-map-layer-label">{['What you see', 'What CLOR does', 'Where it’s stored'][index]}</div>
                 <h3>{name}</h3>

@@ -434,13 +434,12 @@ div.con-row { border-top: 1px solid rgb(var(--border)); }
 .con-graph-steps button {
   display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-height: 96px;
   height: 100%; width: 100%; padding: 10px; text-align: left; color: inherit; font: inherit;
-  background: #243148; border: 1px solid #64758d; border-radius: 8px; cursor: pointer; overflow-wrap: anywhere;
+  background: color-mix(in srgb, var(--explore-bright) 14%, #192437);
+  border: 1px solid color-mix(in srgb, var(--explore-bright) 58%, #192437);
+  border-radius: 8px; cursor: pointer; overflow-wrap: anywhere;
 }
-.con-graph-steps button > svg { color: rgb(var(--graph-accent)); }
-.con-graph-steps button[aria-pressed='true'] { background: #344965; border-color: rgb(var(--graph-accent)); box-shadow: inset 0 0 0 1px rgb(var(--graph-accent)); }
-.con-graph-steps button:hover { border-color: rgb(var(--graph-accent)); }
 .con-explore .con-graph-steps button:focus-visible { outline-color: white; }
-.con-graph-category { color: rgb(var(--graph-muted)); font-size: 12px; }
+.con-graph-category { font-size: 12px; }
 .con-graph-arrow { position: absolute; top: calc(50% - 8px); right: -19px; color: rgb(var(--graph-accent)); }
 .con-graph-inspector { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 17px; padding: 13px 16px; }
 .con-graph-inspector div { flex: 1 1 310px; }
@@ -481,3 +480,73 @@ div.con-row { border-top: 1px solid rgb(var(--border)); }
 .con-repo-doc table { min-width: 100%; border-collapse: collapse; }
 .con-repo-doc :is(th, td) { min-width: 7rem; padding: 6px 9px; border: 1px solid rgb(var(--border)); vertical-align: top; }
 .con-repo-doc th { background: rgb(var(--surface-sunken)); }
+
+/* Explore uses role colors for navigation and diagrams, and product marks for app identity. */
+.con-explore [data-explore-tone='platform'] { --explore-ink: #235777; }
+.con-explore :is([data-explore-tone='screen'], [data-explore-tone='flows']) { --explore-ink: #175484; --explore-bright: #abd7ff; }
+.con-explore :is([data-explore-tone='backend'], [data-explore-tone='graphify'], [data-explore-tone='diagrams']) { --explore-ink: #5d3a91; --explore-bright: #dac5ff; }
+.con-explore :is([data-explore-tone='database'], [data-explore-tone='api']) { --explore-ink: #1e6456; --explore-bright: #9de2d2; }
+.con-explore :is([data-explore-tone='handoff'], [data-explore-tone='documents'], [data-explore-tone='repository'], [data-explore-tone='assets']) { --explore-ink: #815009; --explore-bright: #ffd18d; }
+.con-explore :is([data-explore-tone='how'], [data-explore-tone='notebooks'], [data-explore-tone='source']) { --explore-ink: #893864; --explore-bright: #f2b9da; }
+
+/* Accents from the existing CLOR product marks. */
+.con-explore [data-explore-app='people'] { --explore-ink: #7a3e86; }
+.con-explore [data-explore-app='attendance'] { --explore-ink: #8a5a00; }
+.con-explore [data-explore-app='payroll'] { --explore-ink: #2f6b4f; }
+.con-explore [data-explore-app='books'] { --explore-ink: #232a66; }
+.con-explore [data-explore-app='admin'] { --explore-ink: #cd450c; }
+.con-explore [data-explore-app='ops'] { --explore-ink: #1f6f78; }
+.con-explore [data-explore-app='console'] { --explore-ink: #002158; }
+
+.con-explore-tabs a[data-explore-tone][aria-current='page'] {
+  color: var(--explore-ink, rgb(var(--fg)));
+  border-color: var(--explore-ink, rgb(var(--fg)));
+}
+.con-platform-card[data-explore-app] .con-platform-card-copy,
+.con-platform-chain [data-explore-app],
+.con-platform-portal[data-explore-app] .con-explore-icon,
+.con-platform-detail[data-explore-app] .con-platform-detail-title .con-explore-icon,
+.con-map-layer[data-explore-tone] .con-explore-icon,
+.con-graph-heading .con-explore-icon {
+  background: color-mix(in srgb, var(--explore-ink) 10%, rgb(var(--surface)));
+}
+.con-platform-card[data-explore-app] .con-platform-card-copy > svg,
+.con-platform-chain [data-explore-app] > svg,
+.con-platform-portal[data-explore-app] .con-explore-icon,
+.con-platform-detail[data-explore-app] .con-platform-detail-title .con-explore-icon,
+.con-map-layer[data-explore-tone] :is(.con-map-layer-label, .con-explore-icon),
+.con-graph-heading .con-explore-icon {
+  color: var(--explore-ink);
+}
+.con-platform-card[data-explore-app]:hover,
+.con-platform-portal[data-explore-app]:hover,
+.con-platform-chain [data-explore-app]:hover { border-color: var(--explore-ink); }
+
+.con-graph-views a[data-explore-tone],
+.con-graph-options a[data-explore-app] {
+  border-color: color-mix(in srgb, var(--explore-ink) 24%, rgb(var(--surface)));
+  background: color-mix(in srgb, var(--explore-ink) 6%, rgb(var(--surface)));
+}
+.con-graph-views a[data-explore-tone] > svg { color: var(--explore-ink); }
+.con-graph-views a[data-explore-tone][aria-current],
+.con-graph-options a[data-explore-app][aria-current] {
+  border-color: var(--explore-ink);
+  background: color-mix(in srgb, var(--explore-ink) 13%, rgb(var(--surface)));
+  color: var(--explore-ink);
+}
+.con-graph-views a[data-explore-tone]:hover,
+.con-graph-options a[data-explore-app]:hover { border-color: var(--explore-ink); }
+.con-graph-steps button :is(svg, .con-graph-category) { color: var(--explore-bright); }
+.con-graph-steps button:hover { border-color: var(--explore-bright); }
+.con-graph-steps button[aria-pressed='true'] {
+  background: var(--explore-bright);
+  border-color: var(--explore-bright);
+  color: #152136;
+}
+.con-graph-steps button[aria-pressed='true'] :is(svg, .con-graph-category),
+.con-graph-inspector h3,
+.con-graph-library a > svg:first-child { color: var(--explore-ink); }
+.con-graph-inspector {
+  background: color-mix(in srgb, var(--explore-ink) 7%, rgb(var(--surface)));
+  border-radius: 0 0 11px 11px;
+}

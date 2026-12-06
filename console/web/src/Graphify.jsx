@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { ArrowRight, BookOpen, Braces, ChevronRight, Database, FileText, GitFork, Layers3, Network, Notebook, Search, Server } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, BookOpen, Braces, ChevronRight, Database, FileText, GitFork, Layers3, Monitor, Network, Notebook, Search, Server } from 'lucide-react';
 
 import { api } from './api';
-import { featuredDocuments, graphifyHref, notebooks, platformDiagrams } from './graphifyGuide';
+import { APP_FLOW_ROLES, featuredDocuments, graphifyHref, notebooks, platformDiagrams } from './graphifyGuide';
 import { Loading, Notice, useLoad } from './kit';
 import { RepositoryLink } from './Repository';
 
@@ -13,7 +13,12 @@ const VIEWS = [
   ['diagrams', 'Visual diagrams', Network],
   ['notebooks', 'Notebooks', Notebook],
 ];
-const FLOW_ICONS = [Layers3, Server, Database];
+const FLOW_ROLES = {
+  screen: [Monitor, 'Screen'],
+  backend: [Server, 'Backend'],
+  database: [Database, 'Database'],
+  handoff: [ArrowLeftRight, 'Handoff'],
+};
 const INCOMING = { Imports: 'Imported by', Loads: 'Loaded by', 'Re-exports': 'Re-exported by', Calls: 'Called by', 'May call': 'May be called by' };
 
 function Link({ href, go, children, ...props }) {
@@ -34,19 +39,22 @@ function Flow({ title, description, steps, go, revision = 'main', walkthrough })
         <h2>{title}</h2>
         <p>{description}</p>
         <ol className="con-graph-steps" aria-label="Select a step">
-          {steps.map(({ name, icon: Icon = Layers3, category }, index) => (
-            <li key={name}>
-              <button type="button" aria-label={category ? `${category}: ${name}` : name} aria-pressed={index === selected} onClick={() => setSelected(index)}>
-                <Icon size={19} aria-hidden="true" />
-                {category ? <span className="con-graph-category">{category}</span> : null}
-                <strong>{name}</strong>
-              </button>
-              {index + 1 < steps.length ? <ArrowRight className="con-graph-arrow" size={16} aria-hidden="true" /> : null}
-            </li>
-          ))}
+          {steps.map(({ name, role }, index) => {
+            const [Icon, category] = FLOW_ROLES[role];
+            return (
+              <li key={name}>
+                <button type="button" aria-label={`${category}: ${name}`} data-explore-tone={role} aria-pressed={index === selected} onClick={() => setSelected(index)}>
+                  <Icon size={19} aria-hidden="true" />
+                  <span className="con-graph-category">{category}</span>
+                  <strong>{name}</strong>
+                </button>
+                {index + 1 < steps.length ? <ArrowRight className="con-graph-arrow" size={16} aria-hidden="true" /> : null}
+              </li>
+            );
+          })}
         </ol>
       </div>
-      <div className="con-graph-inspector" aria-live="polite">
+      <div className="con-graph-inspector" data-explore-tone={active.role} aria-live="polite">
         <div><h3>{active.name}</h3><p>{active.detail}</p></div>
         <RepositoryLink path={active.source.path} revision={revision} line={active.source.line} go={go} className="con-link con-external">Open related file<ChevronRight size={15} aria-hidden="true" /></RepositoryLink>
         {walkthrough ? <Link href={`/explore?view=${walkthrough}`} go={go} className="con-link con-external">See the real screens<ChevronRight size={15} aria-hidden="true" /></Link> : null}
@@ -187,13 +195,12 @@ function AppFlows({ data, appId, go }) {
   if (!product) return null;
   const steps = product.layers.map((layer, index) => ({
     ...layer,
-    category: ['Screen', 'Backend', 'Database'][index],
-    icon: FLOW_ICONS[index],
+    role: APP_FLOW_ROLES[index],
   }));
   return (
     <>
       <nav className="con-graph-options" aria-label="Choose an app">
-        {data.products.map(({ id, name }) => <Link key={id} href={graphifyHref('flows', { app: id })} aria-current={id === product.id ? 'page' : undefined} go={go}>{name}</Link>)}
+        {data.products.map(({ id, name }) => <Link key={id} data-explore-app={id} href={graphifyHref('flows', { app: id })} aria-current={id === product.id ? 'page' : undefined} go={go}>{name}</Link>)}
       </nav>
       <Flow key={product.id} title={`How ${product.name} works`} description={product.purpose} steps={steps} go={go} revision="guide" />
       <CodeConnections appId={product.id} go={go} />
@@ -214,13 +221,13 @@ export default function Graphify({ params, go }) {
   const requested = params.get('graph');
   const view = VIEWS.some(([id]) => id === requested) ? requested : 'flows';
   return (
-    <section className="con-graph" aria-labelledby="graph-title">
+    <section className="con-graph" data-explore-tone={view} aria-labelledby="graph-title">
       <header className="con-graph-heading">
         <span className="con-explore-icon"><Network size={20} aria-hidden="true" /></span>
         <div><h2 id="graph-title">Graphify</h2><p className="con-lede">See how CLOR’s screens, services, and data connect.</p></div>
       </header>
       <nav className="con-graph-views" aria-label="Graphify views">
-        {VIEWS.map(([id, label, Icon]) => <Link key={id} href={graphifyHref(id)} go={go} aria-current={id === view ? 'page' : undefined}><Icon size={16} aria-hidden="true" />{label}</Link>)}
+        {VIEWS.map(([id, label, Icon]) => <Link key={id} href={graphifyHref(id)} data-explore-tone={id} go={go} aria-current={id === view ? 'page' : undefined}><Icon size={16} aria-hidden="true" />{label}</Link>)}
       </nav>
       {view === 'documents' ? <Documents go={go} /> : null}
       {view === 'notebooks' ? <Notebooks notebookId={params.get('notebook')} go={go} /> : null}

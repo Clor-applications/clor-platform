@@ -1,3 +1,5 @@
+export const APP_FLOW_ROLES = ['screen', 'backend', 'database'];
+
 export function graphifyHref(view = 'flows', values = {}) {
   return '/explore?' + new URLSearchParams({ view: 'graphify', graph: view, ...values });
 }
@@ -10,7 +12,8 @@ export const featuredDocuments = [
   ['Infrastructure', 'CLOR on AWS', 'deploy/aws/README.md'],
 ];
 
-const step = (name, detail, path) => ({ name, detail, source: { path } });
+const step = (role, name, detail, path) => ({ role, name, detail, source: { path } });
+const LEAVE_ROLES = ['screen', 'backend', 'backend', 'database', 'screen'];
 
 export function platformDiagrams(data) {
   return [
@@ -18,7 +21,7 @@ export function platformDiagrams(data) {
       id: 'leave',
       title: 'Submit a leave request',
       description: 'From the employee’s screen to their updated request status.',
-      steps: data.leave.slice(0, 5).map(({ title, ...rest }) => ({ name: title, ...rest })),
+      steps: data.leave.slice(0, 5).map(({ title, ...rest }, index) => ({ name: title, role: LEAVE_ROLES[index], ...rest })),
       walkthrough: 'guide',
     },
     {
@@ -26,10 +29,10 @@ export function platformDiagrams(data) {
       title: 'Post payroll to Books',
       description: 'Follow the handoff from time inputs to the accounting journal.',
       steps: [
-        step('Attendance inputs', 'Approved time inputs can be made available to Payroll when the connection is enabled.', 'docs/people/research/ATTENDANCE-TO-PAYROLL-CUSTOMER-RESEARCH-2026-11-25.md'),
-        step('Payroll run', 'Payroll applies pay rules and produces the employee results in its own database.', 'server/prisma/payroll/schema.prisma'),
-        step('Journal posting', 'Posting passes accounting totals to Books and records the journal reference in Payroll.', 'docs/PAYROLL-ARCHITECTURE.md'),
-        step('Accounting journal', 'The resulting journal belongs to Books, where it is included in the accounts.', 'server/prisma/schema.prisma'),
+        step('handoff', 'Attendance inputs', 'Approved time inputs can be made available to Payroll when the connection is enabled.', 'docs/people/research/ATTENDANCE-TO-PAYROLL-CUSTOMER-RESEARCH-2026-11-25.md'),
+        step('backend', 'Payroll run', 'Payroll applies pay rules and produces the employee results in its own database.', 'server/prisma/payroll/schema.prisma'),
+        step('handoff', 'Journal posting', 'Posting passes accounting totals to Books and records the journal reference in Payroll.', 'docs/PAYROLL-ARCHITECTURE.md'),
+        step('database', 'Accounting journal', 'The resulting journal belongs to Books, where it is included in the accounts.', 'server/prisma/schema.prisma'),
       ],
     },
     {
@@ -37,10 +40,10 @@ export function platformDiagrams(data) {
       title: 'Open the Engineering Console',
       description: 'Follow a Console request from the web page to platform services.',
       steps: [
-        step('Console screen', 'The signed-in staff member opens a page at console.clor.in.', 'console/web/src/App.jsx'),
-        step('Web delivery', 'Cloudflare forwards Console API requests to the Console server.', 'console/web/functions/api/[[path]].js'),
-        step('Console server', 'The server checks the member’s access and makes the requested platform reads.', 'console/api/src/app.ts'),
-        step('Operational records', 'Console’s database stores membership and engineering audit history.', 'console/api/migrations/001_init.sql'),
+        step('screen', 'Console screen', 'The signed-in staff member opens a page at console.clor.in.', 'console/web/src/App.jsx'),
+        step('handoff', 'Web delivery', 'Cloudflare forwards Console API requests to the Console server.', 'console/web/functions/api/[[path]].js'),
+        step('backend', 'Console server', 'The server checks the member’s access and makes the requested platform reads.', 'console/api/src/app.ts'),
+        step('database', 'Operational records', 'Console’s database stores membership and engineering audit history.', 'console/api/migrations/001_init.sql'),
       ],
     },
   ];
