@@ -13,7 +13,7 @@ import { Link } from "../router.jsx";
 import { useProducts } from "../catalogue.js";
 import WorkstationView from "../components/WorkstationView.jsx";
 import { AccountActions } from "../components/Blocks.jsx";
-import OverviewStudio from "../components/OverviewStudio.jsx";
+import HeroScene from "../components/HeroScene.jsx";
 import { Mark } from "../components/Brand.jsx";
 import WorkStories from "../components/WorkStories.jsx";
 import PlatformHandoffs from "../components/PlatformHandoffs.jsx";
@@ -170,6 +170,99 @@ function TransactionPreview() {
   );
 }
 
+/* The four products as the hero's 3D scene shows them: name, one word for what it produces, one line. */
+const heroProducts = [
+  { slug: "books", figure: "GST invoices", line: "Invoicing, accounting and inventory for Indian businesses.", accent: "#6d95ff" },
+  { slug: "people", figure: "Onboarding", line: "Employee records, documents and an app for every employee.", accent: "#e58bf5" },
+  { slug: "attendance", figure: "Paid days", line: "Biometric readers, phone punches, shifts, leave and month close.", accent: "#ffa64d" },
+  { slug: "payroll", figure: "Payslips", line: "Salaries with PF, ESI, PT and TDS, posted into your books.", accent: "#4cc3f0" },
+];
+
+/* The product tiles lean a little toward the pointer; they settle when it leaves. */
+function leanToPointer(event) {
+  const tile = event.target.closest("a");
+  for (const other of event.currentTarget.querySelectorAll("a")) {
+    if (other !== tile) { other.style.removeProperty("--nx-tx"); other.style.removeProperty("--nx-ty"); }
+  }
+  if (!tile || event.pointerType === "touch") return;
+  const box = tile.getBoundingClientRect();
+  tile.style.setProperty("--nx-tx", (((event.clientX - box.left) / box.width) * 2 - 1).toFixed(3));
+  tile.style.setProperty("--nx-ty", (((event.clientY - box.top) / box.height) * 2 - 1).toFixed(3));
+}
+function settle(event) {
+  for (const tile of event.currentTarget.querySelectorAll("a")) { tile.style.removeProperty("--nx-tx"); tile.style.removeProperty("--nx-ty"); }
+}
+
+function FutureHero({ products }) {
+  const items = heroProducts
+    .map((item) => ({ ...item, product: products.find((p) => p.slug === item.slug && p.status === "available") }))
+    .filter((item) => item.product)
+    .map((item) => ({ ...item, name: item.product.name }));
+  const [index, setIndex] = useState(0);
+  const tabs = useRef([]);
+  const current = items[Math.min(index, items.length - 1)];
+
+  function onKey(event, at) {
+    const count = items.length;
+    const next = { ArrowLeft: (at + count - 1) % count, ArrowRight: (at + 1) % count, Home: 0, End: count - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    setIndex(next);
+    tabs.current[next]?.focus();
+  }
+
+  return (
+    <section className="nx-hero" aria-labelledby="product-home-heading">
+      <div className="nx-hero-grid" aria-hidden="true" />
+      <div className="home-wrap nx-hero-inner">
+        <div className="nx-hero-copy">
+          <h1 id="product-home-heading">Your whole business, moving as one.</h1>
+          <p className="nx-hero-summary">
+            Raise GST invoices in Books. Run your team in People, Attendance and Payroll.
+            Switch on the product you need today and add the others as you grow.
+          </p>
+          <AccountActions />
+        </div>
+        <div className="nx-hero-stage">
+          <HeroScene
+            items={items}
+            selected={index}
+            onSelect={setIndex}
+            label={"A 3D model of the CLOR products circling one core: " + items.map((item) => "CLOR " + item.name).join(", ") + "."}
+          />
+          <div className="nx-picker">
+            <div className="nx-tabs" role="tablist" aria-label="CLOR products">
+              {items.map((item, at) => (
+                <button
+                  type="button"
+                  role="tab"
+                  key={item.slug}
+                  id={"nx-tab-" + item.slug}
+                  ref={(node) => { tabs.current[at] = node; }}
+                  aria-selected={at === index}
+                  aria-controls="nx-panel"
+                  tabIndex={at === index ? 0 : -1}
+                  style={{ "--nx-accent": item.accent }}
+                  onClick={() => setIndex(at)}
+                  onKeyDown={(event) => onKey(event, at)}
+                >
+                  {item.name}
+                </button>
+              ))}
+            </div>
+            <div className="nx-panel" id="nx-panel" role="tabpanel" aria-labelledby={"nx-tab-" + current.slug} style={{ "--nx-accent": current.accent }}>
+              <p key={current.slug}>{current.line}</p>
+              <Link href={"/products/" + current.slug}>
+                Explore CLOR {current.name} <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function Landing() {
   const products = useProducts();
   const dialog = useRef(null);
@@ -202,27 +295,13 @@ export default function Landing() {
 
   return (
     <div className="product-home">
-      <section className="overview-hero" aria-labelledby="product-home-heading">
-        <div className="home-wrap overview-hero-inner">
-          <div className="overview-intro motion-scene">
-            <p className="eyebrow">Business software for India</p>
-            <h1 id="product-home-heading">
-              From first invoice
-              <span>to payday.</span>
-            </h1>
-            <p className="overview-summary">
-              Issue GST invoices in Books or run your team with People, Attendance
-              and Payroll. Choose the product you need today and add others as you grow.
-            </p>
-            <AccountActions />
-          </div>
-          <OverviewStudio steps={transactionSteps} money={money} />
-        </div>
-      </section>
+      <FutureHero products={products} />
 
       <nav
         className="overview-product-rail home-wrap motion-scene"
         aria-label="CLOR products"
+        onPointerMove={leanToPointer}
+        onPointerLeave={settle}
       >
         {productLinks.map(([slug, description], index) => {
           const product = products.find(
@@ -255,11 +334,11 @@ export default function Landing() {
         <div className="section-heading">
           <div>
             <p className="eyebrow">The CLOR platform</p>
-            <h2 id="clor-platform-heading">See how work moves through CLOR.</h2>
+            <h2 id="clor-platform-heading">Watch work move through CLOR.</h2>
           </div>
           <p>
-            Explore how businesses raise invoices, onboard employees, review
-            attendance and run payroll.
+            Pick a job and follow it: an invoice raised, an employee onboarded,
+            a month of attendance reviewed, a pay run completed.
           </p>
         </div>
         <WorkStories products={products} />
@@ -272,10 +351,10 @@ export default function Landing() {
           <div className="overview-books-example">
             <div className="workflow-copy">
               <p className="eyebrow">Inside CLOR Books</p>
-              <h2 id="workflow-heading">Follow a sale to the ledger.</h2>
+              <h2 id="workflow-heading">One sale, traced to the ledger.</h2>
               <p>
-                See a GST invoice, the receipt applied to it, and the balance
-                that remains on the customer’s account.
+                A GST invoice, the receipt applied to it, and the balance left on
+                the customer’s account, each linked to the one before.
               </p>
               <button
                 type="button"
@@ -421,10 +500,10 @@ export default function Landing() {
       <section className="closing" aria-labelledby="books-close-heading">
         <div className="home-wrap closing-inner">
           <div>
-            <h2 id="books-close-heading">See CLOR with your team.</h2>
+            <h2 id="books-close-heading">Bring your team. See it run.</h2>
             <p>
-              Tell us how you handle accounting, attendance or payroll today.
-              We’ll walk through the workflows you need.
+              Tell us how you handle accounting, attendance or payroll today,
+              and we’ll walk through those same workflows in CLOR.
             </p>
           </div>
           <AccountActions showTrial={false} />

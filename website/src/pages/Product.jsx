@@ -5,7 +5,8 @@ import { CONNECTIONS, productBySlug } from '../site.js';
 import { useProducts } from '../catalogue.js';
 import { PRODUCT_CONTENT } from '../content.js';
 import { Mark, ProductName, Status } from '../components/Brand.jsx';
-import { BrandMotion, WorkflowGraphic, workStories } from '../components/MotionGraphics.jsx';
+import WorkStage from '../components/WorkStage.jsx';
+import { BrandMotion, workStories } from '../components/MotionGraphics.jsx';
 import WorkMotionMedia from '../components/WorkMotionMedia.jsx';
 import { AccountActions, Closing, Faq, Steps } from '../components/Blocks.jsx';
 import { Head } from '../components/Sections.jsx';
@@ -33,10 +34,6 @@ function BooksHero() {
         <Link className="books-existing" href="/solutions/accounting-firms">Review books for a client →</Link>
       </div>
       <figure className="books-product-proof motion-scene">
-        <div className="motion-photo-frame books-photo-frame">
-          <img className="books-client-photo" src={workStories.books.image} width="1536" height="1024" alt={workStories.books.alt} />
-        </div>
-        <WorkflowGraphic steps={workStories.books.steps} theme="books" compact />
         <a className="books-invoice-link" href="/art/books-tax-invoice.webp" target="_blank" rel="noopener noreferrer" aria-label="Open full-size invoice INV-0412 in a new tab">
           <img src="/art/books-tax-invoice.webp" width="1480" height="875" alt="Deccan Hardware tax invoice for Mehta Interiors, totalling ₹11,800"/>
         </a>
@@ -70,7 +67,6 @@ function Hero({ p, c, soon }) {
         {story ? (
           <figure key={p.slug} className="p-photo motion-product-media motion-scene">
             <WorkMotionMedia key={p.slug} slug={p.slug} story={story} className="motion-photo-frame" eager />
-            <WorkflowGraphic steps={story.steps} theme={p.slug} compact />
           </figure>
         ) : null}
       </div>
@@ -203,13 +199,13 @@ export function Products() {
   const [category, setCategory] = useState('All products');
   const visible = products.filter(p => category === 'All products' || category === p.category);
   return <section className="directory">
-    <header className="motion-directory-head"><h1>Product directory</h1><p>Find the right software for your team.</p><BrandMotion /></header>
+    <header className="motion-directory-head"><h1>Choose the products your team runs on.</h1><p>Each CLOR product has its own subscription. Start with one and add others when you need them.</p><BrandMotion /></header>
     <div className="directory-filters" role="group" aria-label="Product category">
       {['All products', ...new Set(products.map(p => p.category))].map(name =>
         <button type="button" key={name} aria-pressed={category === name} onClick={() => setCategory(name)}>{name}</button>)}
     </div>
     <div className="directory-grid">{visible.map(p => <Link key={p.slug} href={'/products/'+p.slug}>
-      {p.status === 'available' ? <div className="directory-picture motion-photo-frame"><img src={workStories[p.slug].image} alt="" width="1536" height="1024" loading="lazy"/></div> : <div className="directory-planned"><Mark product={p} size={52}/></div>}
+      {p.status === 'available' ? <div className="directory-picture"><WorkStage slug={p.slug} steps={workStories[p.slug].steps} /></div> : <div className="directory-planned"><Mark product={p} size={52}/></div>}
       <div className="directory-body"><Status product={p}/><h2><ProductName name={p.name}/><ArrowUpRight size={20}/></h2><p>{p.line}</p></div>
     </Link>)}</div>
   </section>;

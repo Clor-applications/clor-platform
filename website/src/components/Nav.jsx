@@ -39,7 +39,7 @@ export default function Nav() {
     if (panel) { setPanel(''); trigger.current?.focus(); }
     else if (open) { close(); toggle.current?.focus(); }
   }}>
-    <Logo height={25}/>
+    <Logo height={25} light/>
     <button className="mast-toggle" ref={toggle} aria-expanded={open} aria-controls="mast-links" aria-label={open ? 'Close menu':'Open menu'} onClick={() => {setOpen(!open);setPanel('');}}>{open ? <X/>:<Menu/>}</button>
     <nav aria-label="Main navigation" id="mast-links" data-open={open}>
       <Link href="/" onClick={close}>Overview</Link>

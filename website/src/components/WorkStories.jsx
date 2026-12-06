@@ -1,50 +1,10 @@
 import { useRef, useState } from "react";
-import { RotateCcw } from "lucide-react";
 import { Link } from "../router.jsx";
 import { Mark } from "./Brand.jsx";
 import WorkMotionMedia from "./WorkMotionMedia.jsx";
 import { WorkflowGraphic, workStories } from "./MotionGraphics.jsx";
 
 const order = ["books", "people", "attendance", "payroll"];
-const storyOutcomes = {
-  books: ["GST invoice", "Receipt applied", "Customer ledger"],
-  people: ["Employee record", "Joining checklist", "Employee app"],
-  attendance: ["Punch captured", "Exceptions reviewed", "Month closed"],
-  payroll: ["Paid days reviewed", "Payslips published", "Journal posted"],
-};
-
-function WorkStoryGraphic({ slug, steps }) {
-  const [take, setTake] = useState(0);
-  return (
-    <>
-      <div className="work-story-graphic" key={take} aria-hidden="true">
-        <div className="work-story-rail" />
-        {steps.map(({ icon: Icon, detail, label }, index) => (
-          <div
-            className="work-story-frame"
-            key={label}
-            style={{ "--story-step": index }}
-          >
-            <span className="work-story-frame-icon">
-              <Icon size={21} strokeWidth={1.75} />
-            </span>
-            <span>{storyOutcomes[slug][index]}</span>
-            {detail && <strong>{detail}</strong>}
-          </div>
-        ))}
-      </div>
-      <button
-        className="work-story-replay"
-        type="button"
-        onClick={() => setTake((take) => take + 1)}
-        aria-label="Replay the card animation"
-      >
-        <RotateCcw size={15} aria-hidden="true" /> Replay
-      </button>
-    </>
-  );
-}
-
 export default function WorkStories({ products }) {
   const available = order
     .map((slug) =>
@@ -114,11 +74,8 @@ export default function WorkStories({ products }) {
             key={active.slug}
             slug={active.slug}
             story={story}
-            clip={"/films/overview/" + active.slug + "-card.mp4"}
             className="work-story-photo"
-          >
-            <WorkStoryGraphic slug={active.slug} steps={story.steps} />
-          </WorkMotionMedia>
+          />
           <div className="work-story-copy">
             <div className="work-story-product">
               <Mark product={active} size={31} />

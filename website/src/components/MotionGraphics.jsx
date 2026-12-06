@@ -19,8 +19,6 @@ import {
 
 export const workStories = {
   books: {
-    image: "/films/workflows/books-work.webp",
-    alt: "A business owner working on an invoice at the counter of a hardware showroom",
     heading: "From an invoice to the customer’s balance.",
     description:
       "Raise a GST invoice, apply the receipt to that invoice, and see the outstanding balance in the ledger.",
@@ -31,8 +29,6 @@ export const workStories = {
     ],
   },
   people: {
-    image: "/films/workflows/people-work.webp",
-    alt: "An HR lead walking a new employee through their onboarding",
     heading: "Give every new joiner one employee record.",
     description:
       "HR adds the employee, assigns the joining checklist, and invites the new joiner to the employee app.",
@@ -43,8 +39,6 @@ export const workStories = {
     ],
   },
   attendance: {
-    image: "/films/workflows/attendance-work.webp",
-    alt: "An employee using a fingerprint time reader as they arrive for a shift",
     heading: "Turn a reader punch into approved time.",
     description:
       "Capture the punch, review shift exceptions, and close the attendance month before Payroll uses the totals.",
@@ -55,8 +49,6 @@ export const workStories = {
     ],
   },
   payroll: {
-    image: "/films/workflows/payroll-work.webp",
-    alt: "A payroll specialist reviewing the monthly pay run at her desk",
     heading: "Take a pay run from review to Books.",
     description:
       "Review paid days and deductions, publish payslips, and post the approved journal to Books.",
@@ -67,8 +59,6 @@ export const workStories = {
     ],
   },
   projects: {
-    image: "/films/workflows/projects-work.webp",
-    alt: "Two colleagues planning an upcoming project at a table",
     steps: [
       { label: "Plan milestones", icon: FolderOpen },
       { label: "Assign work", icon: Users },
@@ -76,8 +66,6 @@ export const workStories = {
     ],
   },
   timesheet: {
-    image: "/films/workflows/timesheet-work.webp",
-    alt: "A consultant logging working time at a laptop",
     steps: [
       { label: "Log hours", icon: Clock3 },
       { label: "Review time", icon: ListChecks },

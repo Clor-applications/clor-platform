@@ -2,12 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLeaveGuard, usePath, useSearch } from '../router.jsx';
 import { SITE, firmDemoUrl, productBySlug } from '../site.js';
 import { Mark } from '../components/Brand.jsx';
-import { accountantSteps, BrandMotion, MastheadMotion, WorkflowGraphic } from '../components/MotionGraphics.jsx';
+import { accountantSteps, BrandMotion, MastheadMotion } from '../components/MotionGraphics.jsx';
 import { Closing, SectionHead } from '../components/Blocks.jsx';
 import '../styles/practice-guides.css';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { TEAM } from '../team.js';
 import QuoteBand from '../components/Quotes.jsx';
+import WorkStage from '../components/WorkStage.jsx';
 import { DOCUMENTS } from '../../../packages/shell/legal/documents.jsx';
 
 export function PageHead({ title, intro, eyebrow, children }) {
@@ -30,9 +31,8 @@ export function Firms() {
       </div>
       <figure className="firm-document motion-scene">
         <div className="motion-photo-frame">
-          <img src="/films/workflows/accountant-work.webp" width="1536" height="1024" alt="A chartered accountant reviewing client records at his desk" />
+          <WorkStage slug="books" steps={accountantSteps} />
         </div>
-        <WorkflowGraphic steps={accountantSteps} theme="books" compact />
         <figcaption><span>Mehta Interiors</span><a href="/art/books-tax-invoice.webp" target="_blank" rel="noopener noreferrer">View the sample GST invoice <ArrowUpRight size={15} aria-hidden="true" /></a></figcaption>
       </figure>
     </header>
