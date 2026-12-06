@@ -27,10 +27,10 @@ export function Pill({ tone = 'none', children }) {
   return <span className={`con-pill con-pill--${tone}`}>{children}</span>;
 }
 
-export function PageHead({ title, children }) {
+export function PageHead({ title, children, titleClassName = 'con-title' }) {
   return (
     <header className="con-head">
-      <h1 className="con-title">{title}</h1>
+      <h1 className={titleClassName}>{title}</h1>
       <div className="con-head-actions">{children}</div>
     </header>
   );

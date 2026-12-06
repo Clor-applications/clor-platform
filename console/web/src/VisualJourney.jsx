@@ -95,8 +95,8 @@ export default function VisualJourney() {
       </ol>
       <article className="con-journey-stage" id="journey-step" aria-labelledby="journey-step-title">
         <div className="con-journey-copy">
-          <h3 id="journey-step-title" aria-live="polite">{step.title}</h3>
-          <p>{step.description}</p>
+          <h3 id="journey-step-title" aria-live="polite"><span key={step.id} className="con-state-change">{step.title}</span></h3>
+          <p key={step.id} className="con-state-change">{step.description}</p>
           <div className="con-journey-actions">
             {active > 0 ? <button type="button" className="ui-btn ui-btn-secondary" onClick={() => setActive(active - 1)}><ArrowLeft size={15} aria-hidden="true" />Back</button> : null}
             <button type="button" className="ui-btn ui-btn-secondary con-btn-primary" onClick={next}>

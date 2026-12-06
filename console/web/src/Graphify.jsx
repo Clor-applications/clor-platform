@@ -57,7 +57,7 @@ function Flow({ title, description, steps, go, revision = 'main', walkthrough })
         </ol>
       </div>
       <div className="con-graph-inspector" data-explore-tone={active.role} aria-live="polite">
-        <div><h3>{active.name}</h3><p>{active.detail}</p></div>
+        <div key={active.name} className="con-state-change"><h3>{active.name}</h3><p>{active.detail}</p></div>
         <RepositoryLink path={active.source.path} revision={revision} line={active.source.line} go={go} className="con-link con-external">Open related file<ChevronRight size={15} aria-hidden="true" /></RepositoryLink>
         {walkthrough ? <Link href={`/explore?view=${walkthrough}`} go={go} className="con-link con-external">See the real screens<ChevronRight size={15} aria-hidden="true" /></Link> : null}
       </div>

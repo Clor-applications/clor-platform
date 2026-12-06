@@ -190,7 +190,7 @@ function ApiAndData({ data, go }) {
                   <span className="con-api-option"><strong>{endpoint.name}</strong><small>{endpoint.product}</small></span>
                   <ChevronRight size={16} aria-hidden="true" />
                 </summary>
-                <div className="con-api-detail">
+                <div className="con-api-detail con-state-change">
                   <code>{endpoint.path}</code>
                   <dl><dt>Who can use it</dt><dd>{endpoint.permission}</dd><dt>What it returns</dt><dd>{endpoint.result}</dd></dl>
                   {endpoint.example ? <div className="con-api-example"><strong>Example response (excerpt)</strong><pre>{JSON.stringify(endpoint.example, null, 2)}</pre></div> : null}
@@ -275,7 +275,7 @@ export default function Explore({ go }) {
   const section = ['guide', 'how'].includes(view) ? 'how' : view === 'graphify' ? 'graphify' : TECHNICAL.some(([, id]) => id === view) ? 'technical' : 'platform';
   return (
     <div className="con-explore">
-      <PageHead title="Explore" />
+      <PageHead title="Explore" titleClassName="con-display-title" />
       <ExploreNav label="Explore sections" items={SECTIONS} active={section} go={go} />
       {section === 'platform' ? <PlatformView appId={params.get('app')} go={go} /> : null}
       {section === 'how' ? <VisualJourney /> : null}
