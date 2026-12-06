@@ -477,3 +477,7 @@ div.con-row { border-top: 1px solid rgb(var(--border)); }
   .con-graph-arrow { top: auto; bottom: -17px; left: 13px; transform: rotate(90deg); }
   .con-graph-connections, .con-graph-notebooks { grid-template-columns: minmax(0, 1fr); }
 }
+.con-repo-table { max-width: 100%; overflow-x: auto; margin: 8px 0 14px; }
+.con-repo-doc table { min-width: 100%; border-collapse: collapse; }
+.con-repo-doc :is(th, td) { min-width: 7rem; padding: 6px 9px; border: 1px solid rgb(var(--border)); vertical-align: top; }
+.con-repo-doc th { background: rgb(var(--surface-sunken)); }

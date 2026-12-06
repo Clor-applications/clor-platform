@@ -94,11 +94,12 @@ describe('Explore pages and files', () => {
 
   it('renders a guide and rewrites its relative links to Console pages', async () => {
     vi.spyOn(api, 'exploreFile').mockResolvedValue({
-      path: 'docs/platform.md', kind: 'document', content: '# Using CLOR\n\n[People tables](../server/prisma/people/schema.prisma)',
+      path: 'docs/platform.md', kind: 'document', content: '# Using CLOR\n\n[People tables](../server/prisma/people/schema.prisma)\n\n| Table | Use |\n| --- | --- |\n| LeaveRequest | Leave records |',
     });
     window.history.replaceState({}, '', '/explore?view=repository&path=docs/platform.md');
     render(<Explore go={vi.fn()} />);
     expect(await screen.findByRole('heading', { name: 'Using CLOR' })).toBeTruthy();
+    expect(within(screen.getByRole('table')).getByRole('cell', { name: 'LeaveRequest' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'People tables' }).getAttribute('href'))
       .toBe('/explore?view=repository&path=server%2Fprisma%2Fpeople%2Fschema.prisma');
   });
@@ -117,8 +118,8 @@ describe('Graphify', () => {
     window.history.replaceState({}, '', '/explore?view=graphify&graph=flows&app=payroll');
     render(<Explore go={vi.fn()} />);
     expect(await screen.findByRole('heading', { name: 'How Payroll works' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Screen Payroll screens' }).getAttribute('aria-pressed')).toBe('true');
-    const related = await screen.findByRole('link', { name: /Imports · Extracted Run.jsx/ });
+    expect(screen.getByRole('button', { name: 'Screen: Payroll screens' }).getAttribute('aria-pressed')).toBe('true');
+    const related = await screen.findByRole('link', { name: 'Imports Run.jsx (Extracted)' });
     expect(related.getAttribute('href')).toBe('/explore?view=repository&path=apps%2Fpayroll%2Fsrc%2Fpay%2FRun.jsx');
     expect(graph).toHaveBeenCalledWith('console/graphify/snapshot.json', 'main');
   });

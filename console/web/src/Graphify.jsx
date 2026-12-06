@@ -36,7 +36,7 @@ function Flow({ title, description, steps, go, revision = 'main', walkthrough })
         <ol className="con-graph-steps" aria-label="Select a step">
           {steps.map(({ name, icon: Icon = Layers3, category }, index) => (
             <li key={name}>
-              <button type="button" aria-pressed={index === selected} onClick={() => setSelected(index)}>
+              <button type="button" aria-label={category ? `${category}: ${name}` : name} aria-pressed={index === selected} onClick={() => setSelected(index)}>
                 <Icon size={19} aria-hidden="true" />
                 {category ? <span className="con-graph-category">{category}</span> : null}
                 <strong>{name}</strong>
@@ -153,8 +153,10 @@ function CodeLinks({ group, go }) {
           {connected.map(({ from, to, relation, confidence }) => {
             const outgoing = from === selected;
             const path = outgoing ? to : from;
-            return <li key={`${from}:${to}:${relation}:${confidence}`}><RepositoryLink path={path} go={go}><GitFork size={17} aria-hidden="true" /><span>
-              <small>{outgoing ? relation : INCOMING[relation]} · {confidence === 'EXTRACTED' ? 'Extracted' : 'Inferred'}</small>
+            const direction = outgoing ? relation : INCOMING[relation];
+            const evidence = confidence === 'EXTRACTED' ? 'Extracted' : 'Inferred';
+            return <li key={`${from}:${to}:${relation}:${confidence}`}><RepositoryLink path={path} go={go} aria-label={`${direction} ${fileName(path)} (${evidence})`}><GitFork size={17} aria-hidden="true" /><span>
+              <small>{direction} · {evidence}</small>
               <strong>{fileName(path)}</strong><small>{path}</small>
             </span><ChevronRight size={15} aria-hidden="true" /></RepositoryLink></li>;
           })}

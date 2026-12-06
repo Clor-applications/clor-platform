@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, CodeXml, Database, File, Folder, Layers3, Search, Server } from 'lucide-react';
 import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 import { api } from './api';
 import { Loading, Notice, Pill, When, useLoad } from './kit';
@@ -93,8 +94,10 @@ function Doc({ file, paths, revision, go }) {
   }
   return (
     <div className="con-repo-doc">
-      <Markdown skipHtml components={{
+      <Markdown skipHtml remarkPlugins={[remarkGfm]} components={{
+        table: ({ children }) => <div className="con-repo-table" role="region" aria-label="Document table" tabIndex={0}><table>{children}</table></div>,
         a: ({ href, children }) => {
+          if (href?.startsWith('#')) return <a href={href} className="con-link">{children}</a>;
           const path = target(href);
           if (path && local(path)) return <RepositoryLink path={path} revision={revision} go={go} className="con-link">{children}</RepositoryLink>;
           if (href && !/github\.com\/Clor-applications\/clor-platform/i.test(href) && /^https?:\/\//i.test(href)) {
