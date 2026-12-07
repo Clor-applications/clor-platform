@@ -92,6 +92,8 @@ function usePlayOnView(route) {
 /* Every page but Home opens on a dark hero; the 3D backdrop is hung in it here, once the page's own words are up. */
 const HERO = 'main :is(.public-masthead, .hero.p-hero, .motion-directory-head, .motion-guide-head, .company-intro, .books-product-hero, .practice-head)';
 
+const TOWERS = ['books', 'people', 'attendance', 'payroll', 'projects', 'timesheet'];
+
 function useHeroBackdrop(route) {
   useEffect(() => {
     if (route.path === '/') return undefined;
@@ -106,8 +108,29 @@ function useHeroBackdrop(route) {
     holder.append(canvas);
     hero.classList.add('nx-dark');
     hero.append(holder);
-    import('./components/hero-scene.js')
-      .then(({ createHeroScene }) => {
+    /* A product page opens on the tower at night, as Home does: the photograph drifting, motes rising, a light passing. */
+    if (route.product) {
+      holder.className = 'nx-tower';
+      /* Each product has its own photograph (hands on a calculator, a team at work, a door reader, rupee notes, a planning wall, a watch at a laptop); a product without one keeps the tower. */
+      if (TOWERS.includes(route.product)) holder.style.setProperty('--nx-tower', `url('/space/hero-${route.product}.webp')`);
+      const photo = document.createElement('div');
+      photo.className = 'nx-tower-photo';
+      const sweep = document.createElement('div');
+      sweep.className = 'nx-hero-sweep';
+      holder.prepend(photo, sweep);
+      let stop = () => {};
+      import('./components/tower-motes.js').then(({ startMotes }) => {
+        if (live) stop = startMotes(canvas);
+      });
+      return () => {
+        live = false;
+        stop();
+        holder.remove();
+        hero.classList.remove('nx-dark');
+      };
+    }
+    import('./components/earth-scene.js')
+      .then(({ createEarthScene: createHeroScene }) => {
         if (!live) return;
         scene = createHeroScene(canvas, { pointerTarget: hero });
         holder.dataset.ready = 'true';

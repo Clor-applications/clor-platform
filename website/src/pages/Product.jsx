@@ -7,8 +7,9 @@ import { PRODUCT_CONTENT } from '../content.js';
 import { Mark, ProductName, Status } from '../components/Brand.jsx';
 import WorkStage from '../components/WorkStage.jsx';
 import { BrandMotion, workStories } from '../components/MotionGraphics.jsx';
-import WorkMotionMedia from '../components/WorkMotionMedia.jsx';
-import { AccountActions, Closing, Faq, Steps } from '../components/Blocks.jsx';
+import { AccessRules, FeatureTour, FixStory, FlowLine } from '../components/ProductStory.jsx';
+import WorkCards, { CARD_ACCENT } from '../components/WorkCards.jsx';
+import { AccountActions, Closing, Faq } from '../components/Blocks.jsx';
 import { Head } from '../components/Sections.jsx';
 
 /*
@@ -65,9 +66,9 @@ function Hero({ p, c, soon }) {
           ) : <AccountActions product={p.slug} />}
         </div>
         {story ? (
-          <figure key={p.slug} className="p-photo motion-product-media motion-scene">
-            <WorkMotionMedia key={p.slug} slug={p.slug} story={story} className="motion-photo-frame" eager />
-          </figure>
+          <div key={p.slug} className="nx-p-cards">
+            <WorkCards product={p} name={p.name} steps={story.steps} accent={CARD_ACCENT[p.slug]} loop />
+          </div>
         ) : null}
       </div>
     </section>
@@ -92,6 +93,9 @@ function SoonPage({ p, c }) {
   );
 }
 
+/* The product's colour on a light page. */
+const PAGE_ACCENT = { books: '#3f6ae0', people: '#b23fc8', attendance: '#c7741a', payroll: '#1787b8' };
+
 export default function Product({ slug }) {
   const p = useProducts().find((product) => product.slug === slug);
   if (!p) return <section className="section"><div className="wrap stack">
@@ -100,6 +104,7 @@ export default function Product({ slug }) {
   </div></section>;
   const c = PRODUCT_CONTENT[slug];
   if (p.status !== 'available') return <SoonPage p={p} c={c} />;
+  const tone = { '--nx-accent': PAGE_ACCENT[slug] };
   const links = CONNECTIONS.filter((x) => x.from === slug || x.to === slug);
   return (
     <>
@@ -108,46 +113,30 @@ export default function Product({ slug }) {
       {slug !== 'books' && <nav className="product-chapters" aria-label="Product sections">
         <a href="#fixes-title">What it fixes</a><a href="#inside-title">Features</a><a href="#flow-title">Workflow</a><a href="#roles-title">Access</a>
       </nav>}
-      <section className="section" aria-labelledby="fixes-title">
+      <section className="section nx-sec" style={tone} aria-labelledby="fixes-title">
         <div className="wrap">
           <Head id="fixes-title" eyebrow="Why teams switch" title="What it fixes" />
-          <ul className="groups">
-            {c.problems.map(([prob, fix]) => (
-              <li key={prob} className="fix">
-                <p className="fix-label">Before</p>
-                <h3 className="h-3">{prob}</h3>
-                <p className="fix-label fix-label--now">With <ProductName name={p.name} /></p>
-                <p className="body">{fix}</p>
-              </li>
-            ))}
-          </ul>
+          <FixStory problems={c.problems} name={p.name} slug={slug} />
         </div>
       </section>
 
-      <section className="section" aria-labelledby="inside-title">
+      <section className="section nx-sec" style={tone} aria-labelledby="inside-title">
         <div className="wrap">
           <Head id="inside-title" eyebrow="Features" title={`What’s in ${p.name}`} />
-          <dl className="p-features">
-            {c.features.map(([k, v]) => (
-              <div key={k} className="p-feature">
-                <dt className="h-3">{k}</dt>
-                <dd className="body">{v}</dd>
-              </div>
-            ))}
-          </dl>
+          <FeatureTour features={c.features} slug={slug} />
         </div>
       </section>
 
-      <section className="section" aria-labelledby="flow-title">
-        <div className="wrap split">
+      <section className="section nx-sec" style={tone} aria-labelledby="flow-title">
+        <div className="wrap">
           <Head id="flow-title" eyebrow="How the work goes" title={c.workflow.title} />
-          <Steps steps={c.workflow.steps} />
+          <FlowLine steps={c.workflow.steps} />
         </div>
       </section>
 
       {links.length ? (
-        <section className="section" aria-labelledby="links-title">
-          <div className="wrap split">
+        <section className="section nx-sec" style={tone} aria-labelledby="links-title">
+          <div className="wrap">
             <Head id="links-title" eyebrow="Connections" title={`${p.name} and the other CLOR products`} intro={`${p.name} works on its own. When you use the others too, these links work for you.`} />
             <ul className="links">
               {links.map((x) => {
@@ -155,9 +144,9 @@ export default function Product({ slug }) {
                 return (
                   <li key={x.from + x.to}>
                     <span className="links-pair">
-                      <Mark product={productBySlug(x.from)} size={26} />
+                      <Mark product={productBySlug(x.from)} size={44} />
                       <span className="links-wire" aria-hidden="true" />
-                      <Mark product={productBySlug(x.to)} size={26} />
+                      <Mark product={productBySlug(x.to)} size={44} />
                     </span>
                     <p className="body">{x.text}</p>
                     <Link className="text-link" href={`/products/${other.slug}`}>
@@ -171,19 +160,18 @@ export default function Product({ slug }) {
         </section>
       ) : null}
 
-      <section className="section" aria-labelledby="roles-title">
-        <div className="wrap split">
+      <section className="section nx-sec" style={tone} aria-labelledby="roles-title">
+        <div className="wrap">
           <Head id="roles-title" eyebrow="Access" title="Who sees what" />
-          <div className="stack">
-            <p className="lede">{c.roles}</p>
+          <AccessRules text={c.roles} slug={slug}>
             <Link className="text-link" href="/security">
               How CLOR keeps your data safe
             </Link>
-          </div>
+          </AccessRules>
         </div>
       </section>
 
-      <section className="section">
+      <section className="section nx-sec" style={tone}>
         <div className="wrap">
           <Faq items={c.faq} />
         </div>

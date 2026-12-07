@@ -489,20 +489,34 @@ direction); it no longer shares the apps' off-white ground, ink button or serif.
   button and the core of the 3D scene; blue marks links, light and what is chosen. Each product keeps one accent
   for its panel and stage (Books blue, People magenta, Attendance amber, Payroll cyan).
 - **Type:** Rajdhani 600/700 for headings, Geist for text. Sentence case. Money stays tabular Geist.
-- **3D, built in code:** Home's hero is a three.js scene (`components/hero-scene.js`): an orange core in a turning
-  cage with one glass panel per product; drag to turn it, click a panel or use the tabs to choose a product. Every
-  other page's hero carries the same scene as a quiet backdrop. Work is shown on a CSS 3D "work stage"
-  (`components/WorkStage.jsx`): three glass cards, one per step, with a line of light between them.
-- **Pictures:** no photographs of people and no generated photos. Code-built 3D and vector graphics, plus real
-  product screens and screen films. No invented customers, logos, quotes or figures.
+- **Heroes (owner, 7 Dec 2026):** Home's hero is a night picture of a corporate tower that drifts slowly, with
+  rising motes of light and a sweep of light (`components/TowerMotion.jsx`), and white work cards that pop up in
+  turn for each product (`components/WorkCards.jsx`, `HeroWork.jsx`). Each product page uses the same white
+  pop-up cards over its own photograph (`public/space/hero-<product>.webp`). Other pages keep the Earth at night
+  as a quiet backdrop (`components/earth-scene.js`, three.js). The hero cards are settled: do not change them
+  without the owner.
+- **Sections below the hero (owner, 7 Dec 2026):** every section shows its story with moving pieces of product
+  screen built in code (`components/ScreenPieces.jsx`): windows with tables, checklists, documents, a phone, a
+  chart, and chips joined to a hub by wires a dot travels. They sit on saturated colour panels lit from the
+  corners, beside a tinted card of words, or rise from the bottom of a tinted tile. Each panel, tile and card in
+  a set takes the next colour (the product's own, then violet, green, orange, blue, pink). Product pages use
+  `components/ProductStory.jsx`; other pages use `ScreenBand` and the shared card colours at the end of
+  `futuristic.css`. Labels are the page's own words; names, dates and amounts are example data of the kind Home
+  shows (Mehta Interiors, INV-0412), never a customer and never a claim. Nothing sits still: rows light in turn,
+  ticks land, a light lifts each card. Rejected on the way: flat white cards, 3D stages with photographs,
+  vector illustrations, grey skeleton screens on pale panels, a dark tilted workflow band.
+- **Pictures:** hero photographs are real, free photographs (Unsplash licence) of people at work with the kind
+  of task the product does; no currency pictures, no glassy or AI-made look beyond the tower picture the owner
+  kept. Stock people are mood only: never shown as CLOR's team or a customer. No invented customers, logos,
+  quotes or figures.
 - **Copy:** forward-looking voice in headings; every fact, price, name and claim stays as it was.
-- **Motion:** the scene leans to the pointer and turns slowly; tiles and stages lean a few degrees. three.js loads
+- **Motion:** every section moves on its own; the Earth backdrop leans to the pointer and turns slowly. three.js loads
   after the words are on screen; without WebGL the hero keeps a still backdrop. Under `prefers-reduced-motion` the
   scene draws one still frame and nothing moves. The scene pauses off screen and in a hidden tab.
 - **Nav:** dark glass bar, light CLOR logo, orange Sign up.
 - No meta-labels ("Section 01"), no badges or figures in the hero, no more than two buttons side by side.
-- Code: `website/src/styles/futuristic.css` (loads last, classes prefixed `nx-`), `components/HeroScene.jsx`,
-  `hero-scene.js`, `WorkStage.jsx`; the dark hero and backdrop are applied to inner pages by `useHeroBackdrop` in
+- Code: `website/src/styles/futuristic.css` (loads last, classes prefixed `nx-`), `components/WorkCards.jsx`,
+  `ScreenPieces.jsx`, `ProductStory.jsx`, `WorkStage.jsx`; the dark hero and backdrop are applied to inner pages by `useHeroBackdrop` in
   `App.jsx`.
 
 ## Components per app

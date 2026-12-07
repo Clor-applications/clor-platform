@@ -46,8 +46,10 @@ listed at the end of `DESIGN.md`. In short:
 - **Motion:** press scale .98, fades 0.15s; scroll entry on clor.in only; figures
   never animate; reduced motion stops everything.
 - **clor.in has its own rules** (section "clor.in" in `DESIGN.md`, owner 6 Dec 2026): futuristic 3D site,
-  dark graphite hero on every page, light pages below, blue and logo orange, Rajdhani headings, three.js
-  scene and CSS 3D work stages in place of photos. Real screens and facts only. Home is
+  dark graphite hero on every page, light pages below, blue and logo orange, Rajdhani headings. Home hero is a
+  moving tower picture with white pop-up work cards; product heroes use the same cards over a photograph (hero
+  cards are settled). Sections below show moving code-built screen pieces on saturated colour panels and tinted
+  cards, a new colour per card. Real screens and facts only. Home is
   `website/src/pages/Landing.jsx`; styles in `website/src/styles/futuristic.css`.
 - **Money is tabular Geist,** right aligned, ₹ first; never mono.
 - Kept product rules: count line, one primary action per screen, status tags only on

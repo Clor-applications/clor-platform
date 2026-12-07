@@ -84,6 +84,7 @@ export default function Footer() {
           </nav>
         ))}
       </div>
+      <p className="ft-word" aria-hidden="true">CLOR</p>
       <div className="wrap ft-base">
         <p>
           © <span suppressHydrationWarning>{new Date().getFullYear()}</span> {SITE.company}

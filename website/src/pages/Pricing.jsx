@@ -4,6 +4,7 @@ import { PRODUCTS, SITE, appIdFor, demoFor, signUpFor } from '../site.js';
 import { Mark, ProductName } from '../components/Brand.jsx';
 import { Closing, Faq } from '../components/Blocks.jsx';
 import { PageHead } from './Pages.jsx';
+import { ScreenBand } from '../components/ScreenPieces.jsx';
 import { useProducts } from '../catalogue.js';
 import { BUILT_PRICING, UNIT, inr, provisional } from '../pricing.js';
 
@@ -213,6 +214,7 @@ export default function Pricing() {
       )}
       <section className="section">
         <div className="wrap">
+          <ScreenBand page="pricing" />
           <Faq
             title="How subscriptions work"
             items={[

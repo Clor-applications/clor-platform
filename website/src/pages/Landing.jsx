@@ -1,19 +1,21 @@
 import React, { useRef, useState } from "react";
 import {
   ArrowRight,
-  Box,
   Database,
   FileText,
   Landmark,
   Play,
   ReceiptText,
+  ShieldCheck,
+  Users,
   X,
 } from "lucide-react";
 import { Link } from "../router.jsx";
+import { SITE } from "../site.js";
 import { useProducts } from "../catalogue.js";
-import WorkstationView from "../components/WorkstationView.jsx";
 import { AccountActions } from "../components/Blocks.jsx";
-import HeroScene from "../components/HeroScene.jsx";
+import TowerMotion from "../components/TowerMotion.jsx";
+import HeroWork from "../components/HeroWork.jsx";
 import { Mark } from "../components/Brand.jsx";
 import WorkStories from "../components/WorkStories.jsx";
 import PlatformHandoffs from "../components/PlatformHandoffs.jsx";
@@ -77,100 +79,14 @@ const transactionSteps = [
   },
 ];
 
-function TransactionPreview() {
-  const [index, setIndex] = useState(0);
-  const [modelReady, setModelReady] = useState(false);
-  const buttons = useRef([]);
-  const step = transactionSteps[index];
-
-  function handleTabKey(event, tabIndex) {
-    const count = transactionSteps.length;
-    const next = {
-      ArrowLeft: (tabIndex + count - 1) % count,
-      ArrowRight: (tabIndex + 1) % count,
-      Home: 0,
-      End: count - 1,
-    }[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    setIndex(next);
-    buttons.current[next]?.focus();
-  }
-
-  return (
-    <div className="transaction">
-      <div
-        className={modelReady ? "stage is-3d" : "stage"}
-        id="transaction-view"
-        role="tabpanel"
-        aria-labelledby={"transaction-tab-" + step.id}
-        tabIndex={0}
-        data-step={step.id}
-      >
-        <div className="stage-label">
-          <span aria-hidden="true" />
-          Sample sale in CLOR Books
-        </div>
-        <div className="application">
-          <div className="app-bar">
-            <span className="app-icon" aria-hidden="true">
-              <img src="/brand/favicon.svg" alt="" width="17" height="17" />
-            </span>
-            <span>CLOR Books</span>
-            <span className="app-divider" aria-hidden="true" />
-            <span>{step.title}</span>
-          </div>
-          <div className="app-body">
-            <img
-              key={step.id}
-              src={step.image}
-              width={step.width}
-              height={step.height}
-              alt={step.alt}
-              fetchPriority={index === 0 ? "high" : undefined}
-            />
-          </div>
-        </div>
-        <WorkstationView
-          steps={transactionSteps}
-          index={index}
-          money={money}
-          onReadyChange={setModelReady}
-        />
-        <div className="amount" aria-live="polite" aria-atomic="true">
-          <div className="amount-content" key={step.id}>
-            <span className="amount-label">{step.description}</span>
-            <strong>{money(step.amount)}</strong>
-            <span className="amount-note">{step.note}</span>
-          </div>
-        </div>
-      </div>
-      <div className="step-tabs" role="tablist" aria-label="Sales workflow">
-        {transactionSteps.map(({ id, name, icon: Icon }, tabIndex) => (
-          <button
-            type="button"
-            key={id}
-            id={"transaction-tab-" + id}
-            role="tab"
-            ref={(node) => {
-              buttons.current[tabIndex] = node;
-            }}
-            aria-selected={index === tabIndex}
-            aria-controls="transaction-view"
-            tabIndex={index === tabIndex ? 0 : -1}
-            onClick={() => setIndex(tabIndex)}
-            onKeyDown={(event) => handleTabKey(event, tabIndex)}
-          >
-            <Icon size={16} aria-hidden="true" />
-            {name}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 /* The four products as the hero's 3D scene shows them: name, one word for what it produces, one line. */
+/* How CLOR is built: the same three statements the About page makes, and where the data is kept. */
+const storyFacts = [
+  { icon: Users, title: "One employee record", text: "Add a person in People and the same employee record can be used for attendance and payroll." },
+  { icon: ReceiptText, title: "Indian accounting and payroll", text: "GST invoices, TDS, provident fund, ESI and professional tax are part of the workflows." },
+  { icon: ShieldCheck, title: "Company control", text: `Each company’s records are kept separately, in ${SITE.hosting}. You choose who has access and can export your data.` },
+];
+
 const heroProducts = [
   { slug: "books", figure: "GST invoices", line: "Invoicing, accounting and inventory for Indian businesses.", accent: "#6d95ff" },
   { slug: "people", figure: "Onboarding", line: "Employee records, documents and an app for every employee.", accent: "#e58bf5" },
@@ -199,21 +115,11 @@ function FutureHero({ products }) {
     .filter((item) => item.product)
     .map((item) => ({ ...item, name: item.product.name }));
   const [index, setIndex] = useState(0);
-  const tabs = useRef([]);
-  const current = items[Math.min(index, items.length - 1)];
-
-  function onKey(event, at) {
-    const count = items.length;
-    const next = { ArrowLeft: (at + count - 1) % count, ArrowRight: (at + 1) % count, Home: 0, End: count - 1 }[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    setIndex(next);
-    tabs.current[next]?.focus();
-  }
-
   return (
     <section className="nx-hero" aria-labelledby="product-home-heading">
-      <div className="nx-hero-grid" aria-hidden="true" />
+      <div className="nx-hero-photo" aria-hidden="true" />
+      <div className="nx-hero-sweep" aria-hidden="true" />
+      <TowerMotion />
       <div className="home-wrap nx-hero-inner">
         <div className="nx-hero-copy">
           <h1 id="product-home-heading">Your whole business, moving as one.</h1>
@@ -224,39 +130,7 @@ function FutureHero({ products }) {
           <AccountActions />
         </div>
         <div className="nx-hero-stage">
-          <HeroScene
-            items={items}
-            selected={index}
-            onSelect={setIndex}
-            label={"A 3D model of the CLOR products circling one core: " + items.map((item) => "CLOR " + item.name).join(", ") + "."}
-          />
-          <div className="nx-picker">
-            <div className="nx-tabs" role="tablist" aria-label="CLOR products">
-              {items.map((item, at) => (
-                <button
-                  type="button"
-                  role="tab"
-                  key={item.slug}
-                  id={"nx-tab-" + item.slug}
-                  ref={(node) => { tabs.current[at] = node; }}
-                  aria-selected={at === index}
-                  aria-controls="nx-panel"
-                  tabIndex={at === index ? 0 : -1}
-                  style={{ "--nx-accent": item.accent }}
-                  onClick={() => setIndex(at)}
-                  onKeyDown={(event) => onKey(event, at)}
-                >
-                  {item.name}
-                </button>
-              ))}
-            </div>
-            <div className="nx-panel" id="nx-panel" role="tabpanel" aria-labelledby={"nx-tab-" + current.slug} style={{ "--nx-accent": current.accent }}>
-              <p key={current.slug}>{current.line}</p>
-              <Link href={"/products/" + current.slug}>
-                Explore CLOR {current.name} <ArrowRight size={16} aria-hidden="true" />
-              </Link>
-            </div>
-          </div>
+          <HeroWork items={items} selected={Math.min(index, items.length - 1)} onSelect={setIndex} />
         </div>
       </div>
     </section>
@@ -268,7 +142,6 @@ export default function Landing() {
   const dialog = useRef(null);
   const player = useRef(null);
   const watch = useRef(null);
-  const [showTransaction, setShowTransaction] = useState(false);
 
   function openFilm() {
     dialog.current.showModal();
@@ -337,7 +210,7 @@ export default function Landing() {
             <h2 id="clor-platform-heading">Watch work move through CLOR.</h2>
           </div>
           <p>
-            Pick a job and follow it: an invoice raised, an employee onboarded,
+            Four jobs, start to finish: an invoice raised, an employee onboarded,
             a month of attendance reviewed, a pay run completed.
           </p>
         </div>
@@ -409,92 +282,69 @@ export default function Landing() {
               </div>
             </div>
           </div>
-          <details
-            className="overview-demo-disclosure"
-            id="walkthrough"
-            onToggle={(event) => setShowTransaction(event.currentTarget.open)}
-          >
-            <summary>
-              <Box size={18} aria-hidden="true" /> Explore the sale in 3D
-            </summary>
-            {showTransaction && <TransactionPreview />}
-          </details>
         </div>
       </section>
 
-      <section
-        id="accountants"
-        className="accountants"
-        aria-labelledby="accountants-heading"
-      >
-        <div className="home-wrap practice">
-          <div className="practice-copy">
-            <p className="eyebrow">For CA firms</p>
-            <h2 id="accountants-heading">
-              Your clients’ books.
-              <br /> Your own sign-in.
-            </h2>
-            <p>
-              Work in a client’s Books workspace through an accountant
-              invitation. The client chooses the company and apps you can open.
-            </p>
-            <Link className="cta cta-navy" href="/solutions/accounting-firms">
-              Explore accountant access
-            </Link>
-          </div>
-          <div className="practice-visual motion-scene">
-            <div className="access-card">
-              <div className="access-head">
-                <img src="/brand/favicon.svg" width="23" height="23" alt="" />
-                <span>Accountant access</span>
-              </div>
-              <img
-                className="access-screen"
-                src={filmPath + "/accountant-access.webp"}
-                width="328"
-                height="370"
-                alt="CLOR Books shows accountant access is scoped to a company, can expire, and records actions under the accountant’s name."
-                loading="lazy"
-              />
-            </div>
-            <ul
-              className="access-facts"
-              aria-label="Accountant access controls"
-            >
-              <li>Client chooses access</li>
-              <li>Engagement end date</li>
-              <li>Named audit history</li>
-            </ul>
-          </div>
-        </div>
-      </section>
-
-      <section
-        className="home-wrap migration motion-scene"
-        aria-labelledby="migration-heading"
-      >
-        <div>
+      <section id="accountants" className="home-wrap nx-duo" aria-label="For accountants and for Tally users">
+        <article className="nx-duo-part" aria-labelledby="accountants-heading">
+          <p className="eyebrow">For CA firms</p>
+          <h2 id="accountants-heading">Your clients’ books. Your own sign-in.</h2>
+          <p>
+            Work in a client’s Books workspace through an accountant
+            invitation. The client chooses the company and apps you can open.
+          </p>
+          <ul className="nx-duo-facts" aria-label="Accountant access controls">
+            <li>Client chooses access</li>
+            <li>Engagement end date</li>
+            <li>Named audit history</li>
+          </ul>
+          <Link className="cta cta-navy" href="/solutions/accounting-firms">
+            Explore accountant access
+          </Link>
+        </article>
+        <article className="nx-duo-part" aria-labelledby="migration-heading">
+          <p className="eyebrow">For Tally users</p>
           <h2 id="migration-heading">Moving from Tally?</h2>
           <p>
             See how the CLOR connector and imports fit into a move, including
             what to do with your opening balances.
           </p>
-        </div>
-        <div className="migration-handoff" aria-hidden="true">
-          <div className="migration-token">
-            <Database size={19} /> Tally
+          <div className="nx-duo-move" aria-hidden="true">
+            <span><Database size={19} /> Tally</span>
+            <i />
+            <span><img src="/brand/favicon.svg" width="21" height="21" alt="" /> CLOR Books</span>
           </div>
-          <span className="migration-connection">
-            <ArrowRight size={16} />
-          </span>
-          <div className="migration-token">
-            <img src="/brand/favicon.svg" width="21" height="21" alt="" /> CLOR
-            Books
+          <Link className="cta cta-outline" href="/integrations">
+            Explore the Tally connector
+          </Link>
+        </article>
+      </section>
+
+      <section className="nx-story" aria-labelledby="story-heading">
+        <div className="home-wrap nx-story-inner">
+          <div>
+            <h2 id="story-heading">Made in Bengaluru, by people from tax, finance and IT.</h2>
+            <p className="nx-story-lead">
+              {SITE.company} builds CLOR in {SITE.city}. The team brings
+              together experience in taxation, finance and IT, and builds
+              accounting, HR, attendance and payroll for Indian businesses on
+              one set of records.
+            </p>
+            <p className="nx-story-links">
+              <Link href="/company/about">About the company</Link>
+              <Link href="/company/team">Meet the team</Link>
+            </p>
           </div>
+          <ul className="nx-story-facts">
+            {storyFacts.map(({ icon: Icon, title, text }, index) => (
+              <li key={title} style={{ "--nx-i": index }}>
+                <Icon aria-hidden="true" />
+                <h3>{title}</h3>
+                <p>{text}</p>
+              </li>
+            ))}
+          </ul>
         </div>
-        <Link className="cta cta-outline" href="/integrations">
-          Explore the Tally connector
-        </Link>
       </section>
 
       <section className="closing" aria-labelledby="books-close-heading">
