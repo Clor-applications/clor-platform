@@ -141,7 +141,8 @@ export default function SupportAccess() {
 
         <p className="ws-card-blurb ws-sg-rule">
           CLOR staff see this company only when somebody here lets them in, for the hours chosen. Salary and payslips, employee
-          documents and bank details stay closed to them even then. Everything they open is in the audit trail.
+          documents and bank details stay closed to them even then. The one part of Payroll they can reach is Move to CLOR, to
+          help bring your payroll across; they never approve a pay run. Everything they open is in the audit trail.
         </p>
 
         {data ? (

@@ -172,3 +172,34 @@ describe('a support grant', () => {
     expect((await request(app).get(`/api/orgs/${c.orgId}/ledger/accounts`).set(at(inside(op, c)))).status).toBe(403);
   }, 120_000);
 });
+
+describe('a support grant and the move-to-CLOR steps (owner, 7 Dec 2026)', () => {
+  it('opens the switch steps, masks PAN and bank numbers, and keeps the rest of Payroll shut', async () => {
+    const c = await company('switch');
+    const op = await operator();
+    const staff = inside(op, c);
+    const S = `/api/orgs/${c.orgId}/payroll/switch`;
+
+    /* No grant: nothing, switch steps included. */
+    expect((await request(app).get(S).set(at(staff))).status).toBe(403);
+
+    await ask(op, c, { scope: 'READ_WRITE' }).expect(201);
+    const [g] = await customerGrants(c);
+    await request(app).post(`/api/orgs/${c.orgId}/support-grants/${g.id}/approve`).set(at(c)).send({}).expect(200);
+
+    await request(app).get(S).set(at(staff)).expect(200);
+    const row = { name: 'Asha Rao', code: `SW-${rnd()}`, pan: 'ABCDE1234F', bankAccountNumber: '123456789012', bankIfsc: 'HDFC0001234', bankAccountName: 'Asha Rao' };
+    const preview = await request(app).post(`${S}/people`).set(at(staff)).send({ rows: [row], dryRun: true }).expect(200);
+    const out = preview.body.results[0];
+    expect(out.ok).toBe(true);
+    expect(out.pan).not.toBe('ABCDE1234F');
+    expect(out.bankAccountNumber).not.toBe('123456789012');
+    expect(JSON.stringify(preview.body)).not.toContain('ABCDE1234F');
+    expect(JSON.stringify(preview.body)).not.toContain('123456789012');
+
+    for (const p of ['/payroll/runs', '/payroll/components', '/payroll/switch/foo']) {
+      const r = await request(app).get(`/api/orgs/${c.orgId}${p}`).set(at(staff));
+      expect(r.status, p).toBe(403);
+    }
+  });
+});
