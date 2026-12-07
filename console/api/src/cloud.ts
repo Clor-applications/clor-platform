@@ -1,4 +1,5 @@
 import type { Config } from './config.js';
+import type { Alarm } from './incidents.js';
 
 export interface ServiceState {
   serving: Array<{ revision: string; percent: number }>;
@@ -19,6 +20,7 @@ export interface PagesState {
  * this code were wrong.
  */
 export interface Cloud {
+  alarms?(): Promise<Alarm[]>;
   service(name: string): Promise<ServiceState>;
   ready(): Promise<{ ok: boolean; status: number }>;
   lastBackup(): Promise<{ status: string; endedAt: string } | null>;

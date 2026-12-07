@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Cloud, PagesState, ServiceState } from './cloud.js';
 import type { Config } from './config.js';
+import { ALARMS, readAlarms } from './incidents.js';
 
 /**
  * The Console's reads on AWS, where the API has run since 23 Nov 2026
@@ -82,6 +83,13 @@ export function awsCloud(config: Config, fetcher: Fetcher = fetch, read: (file: 
   }
 
   return {
+    async alarms() {
+      const res = await aws('monitoring', 'POST', `https://monitoring.${region}.amazonaws.com/`, {
+        'content-type': 'application/x-amz-json-1.0',
+        'x-amz-target': 'GraniteServiceVersion20100801.DescribeAlarms',
+      }, JSON.stringify({ AlarmTypes: ['MetricAlarm'], AlarmNames: Object.keys(ALARMS) }));
+      return readAlarms(await res.json());
+    },
     /* One "revision" per image in the store. Its name is the image's tag; rel-<tag> is how the Console names a release. */
     async service(): Promise<ServiceState> {
       const res = await aws('ecr', 'POST', `https://api.ecr.${region}.amazonaws.com/`, { 'content-type': 'application/x-amz-json-1.1', 'x-amz-target': 'AmazonEC2ContainerRegistry_V20150921.DescribeImages' }, JSON.stringify({ repositoryName: repository, maxResults: 100 }));

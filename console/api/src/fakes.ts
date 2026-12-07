@@ -1,4 +1,5 @@
 import type { Cloud, ServiceState } from './cloud.js';
+import { ALARMS, type Alarm } from './incidents.js';
 import type { GitHub, Pull, RepositoryTree, Run } from './github.js';
 
 /**
@@ -164,12 +165,15 @@ export function fakeGitHub(
 }
 
 export interface FakeCloud extends Cloud {
-  state: { down: boolean; service: ServiceState };
+  state: { down: boolean; service: ServiceState; alarms: Alarm[] };
 }
 
 export function fakeCloud(): FakeCloud {
   const state: FakeCloud['state'] = {
     down: false,
+    alarms: (Object.keys(ALARMS) as Alarm['id'][]).map((id) => ({
+      id, state: id === 'clor-api-errors' ? 'ALARM' : 'OK', changedAt: Date.now() - 12 * 60_000,
+    })),
     service: {
       serving: [{ revision: 'clor-api-00131-abc', percent: 100 }],
       revisions: [
@@ -184,6 +188,10 @@ export function fakeCloud(): FakeCloud {
   };
   return {
     state,
+    async alarms() {
+      up();
+      return state.alarms;
+    },
     async service(name) {
       up();
       return name.endsWith('staging') ? { serving: [{ revision: 'clor-api-staging-00044-qrs', percent: 100 }], revisions: [{ name: 'clor-api-staging-00044-qrs', createdAt: hoursAgo(5), image: 'api:c5fbc8e', tags: [] }] } : state.service;

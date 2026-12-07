@@ -183,6 +183,24 @@ image store, the serving one and the last migration from `/opt/clor/state`
 - New Console page: `npm run console:build`, then `wrangler pages deploy
   --branch main` in `console/web`.
 
+### Cloud alerts and incidents
+
+Apply the Console migrations to `clor_console` before starting the new Console
+image. As the database owner, grant the Console's runtime role access to the
+incident table:
+
+```sql
+GRANT SELECT, INSERT, UPDATE ON console_incident TO clor_console_app;
+```
+
+Update the CLOR AWS stack to apply the server role's `cloudwatch:DescribeAlarms`
+permission. The Console reads the eight named metric alarms from `clor-alerts`.
+An Engineer or Owner can track an alarm, record the fix, and close the incident
+after a new CloudWatch read confirms recovery. The first person to track the
+alarm owns the incident. The incident records live in the Console database.
+Verify the production view against the existing CloudWatch alarms. Use the local
+preview or a test environment when simulating failures or recovery.
+
 ## Alerts
 
 `deploy/aws/alerts.cloudformation.yaml` is a stack of its own, `clor-alerts`,

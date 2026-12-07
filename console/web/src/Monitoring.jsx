@@ -3,6 +3,7 @@ import { Activity, ArrowRight, Check, ChevronRight, Clipboard, ExternalLink, Ref
 
 import { api } from './api';
 import { Loading, Notice, PageHead, Pill, When, useLoad } from './kit';
+import CloudIncidents from './CloudIncidents';
 
 const TOOLS = [
   { name: 'Uptime Kuma', detail: 'Check that sites and APIs respond.', url: 'https://github.com/louislam/uptime-kuma' },
@@ -140,12 +141,13 @@ function ToolList({ repository }) {
   );
 }
 
-export default function Monitoring({ go }) {
+export default function Monitoring({ go, me }) {
   const overview = useLoad(api.overview);
   const guide = useLoad(api.explore);
   return (
     <div className="con-explore con-monitor">
       <PageHead title="Monitoring & fixes" titleClassName="con-display-title" />
+      <CloudIncidents canEdit={me.role === 'ENGINEER' || me.role === 'OWNER'} />
       <div className="con-monitor-columns">
         <PlatformStatus overview={overview} preview={guide.data?.preview} />
         <Triage go={go} />

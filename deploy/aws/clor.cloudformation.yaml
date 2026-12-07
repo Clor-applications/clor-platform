@@ -238,6 +238,10 @@ Resources:
               - Effect: Allow
                 Action: rds:DescribeDBInstances
                 Resource: !Sub 'arn:aws:rds:${AWS::Region}:${AWS::AccountId}:db:clor-pg'
+              # Read metric alarms for the Console's incident view.
+              - Effect: Allow
+                Action: cloudwatch:DescribeAlarms
+                Resource: !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:clor-*'
               - Effect: Allow
                 Action: [s3:GetObject, s3:ListBucket]
                 Resource: [!GetAtt TransferBucket.Arn, !Sub '${TransferBucket.Arn}/*']

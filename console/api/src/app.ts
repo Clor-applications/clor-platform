@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import cookieParser from 'cookie-parser';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -10,6 +10,7 @@ import type { Cloud } from './cloud.js';
 import { cloudflareOn, githubOn, passwordOn, type Config } from './config.js';
 import { exploreGuide, guideRevision, visibleRepoPath } from './explore.js';
 import { GitHubError, onlyReleaseRecord, type GitHub, type Run } from './github.js';
+import { ALARMS, INCIDENT_STEPS } from './incidents.js';
 import { verifyGrant, type Grant } from './grant.js';
 import { blocksConsoleMerge, marksFor, writtenBy } from './marks.js';
 import { checkPassword, hashPassword, hashSetupCode, MIN_PASSWORD, newSetupCode, sameHash } from './password.js';
@@ -559,6 +560,82 @@ export function createApp({ config, store, github, cloud, now = Date.now }: Deps
       if (error instanceof GitHubError && error.status === 415) return res.json({ path, sha, size, kind: 'binary' });
       res.status(502).json({ error: 'The file could not be loaded. Try again shortly.' });
     }
+  }));
+
+  // --- cloud alarms and incident tracking ---------------------------------
+  const alarmId = z.enum(Object.keys(ALARMS) as Array<keyof typeof ALARMS>);
+  const readAlarms = cloud.alarms?.bind(cloud);
+  const alarmCacheKey = 'monitoring:alarms';
+  const changeIncident = requireRole('ENGINEER');
+
+  guarded.get('/monitoring/incidents', wrap(async (_req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (!readAlarms) return res.json({ connected: false });
+    const [source, incidents] = await Promise.all([
+      checked(alarmCacheKey, readAlarms, 30_000),
+      store.listIncidents(),
+    ]);
+    const statuses = new Map(source.value?.map((alarm) => [alarm.id, alarm]));
+    const alarms = alarmId.options.map((id) => ({ id, ...ALARMS[id], state: statuses.get(id)?.state ?? null, changedAt: statuses.get(id)?.changedAt ?? null }));
+    res.json({ connected: true, preview: config.devFakes, reachable: source.ok, checkedAt: source.checkedAt, alarms, incidents });
+  }));
+
+  async function freshAlarm(id: keyof typeof ALARMS, res: Response) {
+    if (!readAlarms) {
+      res.status(503).json({ error: 'CloudWatch is unavailable in this Console.' });
+      return null;
+    }
+    forget(alarmCacheKey);
+    try {
+      const alarms = await readAlarms();
+      const alarm = alarms.find((row) => row.id === id);
+      if (alarm) return alarm;
+      res.status(409).json({ error: 'CloudWatch did not report this alarm. Check again before updating the incident.' });
+    } catch {
+      res.status(503).json({ error: 'CloudWatch could not be checked. Try again shortly.' });
+    }
+    return null;
+  }
+
+  guarded.post('/monitoring/incidents', changeIncident, wrap(async (req, res) => {
+    const parsed = z.object({ alarmId, detectedAt: z.number().int().positive() }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Choose an active alarm to track.' });
+    const alarm = await freshAlarm(parsed.data.alarmId, res);
+    if (!alarm) return;
+    if (alarm.state !== 'ALARM' || alarm.changedAt !== parsed.data.detectedAt) {
+      return res.status(409).json({ error: 'The alarm has changed. Refresh and check its current status.' });
+    }
+    const id = randomUUID();
+    const owner = me(res).name;
+    const opened = await store.openIncident({ id, alarmId: alarm.id, detectedAt: alarm.changedAt, owner,
+      step: 'OPEN', events: [{ step: 'OPEN', at: now(), actor: owner }] });
+    if (!opened) return res.status(409).json({ error: 'Someone is already tracking this alarm. Refresh to see the incident.' });
+    res.status(201).json({ id });
+  }));
+
+  guarded.patch('/monitoring/incidents/:id', changeIncident, wrap(async (req, res) => {
+    const parsed = z.object({ step: z.enum(INCIDENT_STEPS), note: z.string().trim().max(500).optional() }).safeParse(req.body);
+    if (!parsed.success || (parsed.data.step === 'FIX_IN_PROGRESS' && !parsed.data.note)) {
+      return res.status(400).json({ error: 'Choose the next step and describe the fix when you start it.' });
+    }
+    const current = await store.getIncident(req.params.id);
+    if (!current) return res.status(404).json({ error: 'This incident could not be found.' });
+    const { step, note } = parsed.data;
+    if (INCIDENT_STEPS[INCIDENT_STEPS.indexOf(current.step) + 1] !== step) {
+      return res.status(409).json({ error: 'Choose the next step in the incident timeline. Refresh if it has changed.' });
+    }
+    let recoveredAt: number | undefined;
+    if (step === 'VERIFIED') {
+      const alarm = await freshAlarm(current.alarmId, res);
+      if (!alarm) return;
+      if (alarm.state !== 'OK' || alarm.changedAt == null || alarm.changedAt <= current.detectedAt) {
+        return res.status(409).json({ error: 'CloudWatch has not confirmed recovery. Keep the incident open.' });
+      }
+      recoveredAt = alarm.changedAt;
+    }
+    const saved = await store.advanceIncident(current.id, current.step, { step, at: now(), actor: me(res).name, note, recoveredAt });
+    if (!saved) return res.status(409).json({ error: 'Someone just updated this incident. Refresh to see the latest step.' });
+    res.json({ ok: true });
   }));
 
   // --- overview -----------------------------------------------------------
