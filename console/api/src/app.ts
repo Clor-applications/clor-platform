@@ -886,9 +886,9 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     }
     adviceRunning = true;
     try {
-      const { live, status, trafficState, readiness, alarms, traffic, windowMinutes } = await releaseHealth();
+      const { live, status, trafficState, readiness, concerns, alarms, traffic, windowMinutes } = await releaseHealth();
       if (!live?.at) return res.status(409).json({ error: 'The Console needs a confirmed go-live time before it can explain the release.' });
-      const evidence: ReleaseAdviceEvidence = { status, trafficState, readiness, alarms: alarms.map(({ id, state }) => ({ id, state })), traffic, windowMinutes };
+      const evidence: ReleaseAdviceEvidence = { status, trafficState, readiness, concerns, alarms: alarms.map(({ id, state }) => ({ id, state })), traffic, windowMinutes };
       adviceAttempts.push(now());
       if (useWorkersAi) {
         res.setHeader('x-console-ai-evidence', '1');

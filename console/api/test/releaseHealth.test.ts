@@ -73,7 +73,7 @@ describe('Release Health', () => {
     expect(result.headers['x-console-ai-evidence']).toBe('1');
     expect(result.headers['cache-control']).toBe('private, no-store');
     expect(result.body).toMatchObject({ live: { revision: 'rel-8a8ed97' }, evidence: { status: 'ATTENTION', windowMinutes: 15 } });
-    expect(Object.keys(result.body.evidence).sort()).toEqual(['alarms', 'readiness', 'status', 'traffic', 'trafficState', 'windowMinutes']);
+    expect(Object.keys(result.body.evidence).sort()).toEqual(['alarms', 'concerns', 'readiness', 'status', 'traffic', 'trafficState', 'windowMinutes']);
     expect(JSON.stringify(result.body)).not.toContain('user content');
     expect(explain).toHaveBeenCalledTimes(1);
   });

@@ -38,6 +38,7 @@ export interface ReleaseAdviceEvidence {
   status: string;
   trafficState: string;
   readiness: boolean | null;
+  concerns: string[];
   alarms: Array<{ id: string; state: Alarm['state'] | null }>;
   traffic: ReleaseTraffic | null;
   windowMinutes: number;

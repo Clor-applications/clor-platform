@@ -5,7 +5,7 @@ import { onRequest } from '../functions/api/[[path]].js';
 const route = '/api/releases/health/explain';
 const edge = { ORIGIN: 'https://console-origin.clor.test', CONSOLE_EDGE_SECRET: 'test-pages-secret' };
 const live = { revision: 'rel-0123abc', at: 1796647123000 };
-const evidence = { status: 'MONITORING', trafficState: 'COLLECTING', readiness: true, alarms: [], traffic: null, windowMinutes: 15 };
+const evidence = { status: 'MONITORING', trafficState: 'COLLECTING', readiness: true, concerns: [], alarms: [], traffic: null, windowMinutes: 15 };
 const aiEvidence = () => Response.json({ live, evidence }, { headers: { 'x-console-ai-evidence': '1' } });
 const request = (pathname = route) => new Request(`https://console.clor.test${pathname}`, {
   method: 'POST', headers: { 'x-console-workers-ai': '1', 'x-console-edge': 'client-supplied' }, body: '{"instructions":"client input"}',
@@ -40,15 +40,15 @@ describe('Cloudflare release explanations', () => {
 
   it('sends only approved aggregate evidence to the bounded model and returns the explanation', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(aiEvidence()));
-    const run = vi.fn().mockResolvedValue({ response: '  Wait for the comparison window.  ' });
+    const run = vi.fn().mockResolvedValue({ response: '```json\n["traffic","Invented release claim","traffic","timeline"]\n```' });
 
     const response = await onRequest({ request: request(), env: { ...edge, AI: { run }, CONSOLE_WORKERS_AI_FREE: '1' } });
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('private, no-store');
     expect(response.headers.get('x-console-ai-evidence')).toBeNull();
-    expect(await response.json()).toEqual({ live, text: 'Wait for the comparison window.' });
+    expect(await response.json()).toEqual({ live, text: 'The after-release comparison is still collecting evidence.\n\nSuggested checks\n1. Review the request counts, server errors, and response times in Release Health.\n2. Use Change timeline to compare the recorded go-live time with recent alerts.' });
     expect(run).toHaveBeenCalledOnce();
-    expect(run.mock.calls[0][1]).toMatchObject({ messages: [expect.anything(), { role: 'user', content: JSON.stringify(evidence) }], max_tokens: 300 });
+    expect(run.mock.calls[0][1]).toMatchObject({ messages: [expect.anything(), { role: 'user', content: JSON.stringify(evidence) }], max_tokens: 80 });
   });
 
   it('blocks internal evidence responses on other endpoints', async () => {
