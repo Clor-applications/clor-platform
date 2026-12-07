@@ -1,6 +1,6 @@
 import type { Request } from 'express';
 
-import { payrollPrisma } from '../../utils/payrollPrisma.js';
+import { payrollPrisma, type PayrollDb } from '../../utils/payrollPrisma.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import { outsideTenant } from '../../utils/tenantScope.js';
 import { recordAudit } from '../auditTrail.js';
@@ -93,15 +93,24 @@ export async function recordSwitchBatch(req: Request, b: { kind: SwitchKind; cre
   return batch;
 }
 
-const approvedRunExists = (orgId: string) =>
-  payrollPrisma.payrollRun.count({ where: { orgId, kind: 'REGULAR', status: { in: APPROVED_OR_LATER } } }).then((n) => n > 0);
+/** Whether the company has approved a real regular payroll: from then on the switch stands. The test run never counts. */
+export const approvedRegularRunExists = (orgId: string, db: PayrollDb = payrollPrisma) =>
+  db.payrollRun.count({ where: { orgId, kind: 'REGULAR', switchTest: false, status: { in: APPROVED_OR_LATER } } }).then((n) => n > 0);
+
+/**
+ * One key per company, taken (pg_advisory_xact_lock) by approving a payroll,
+ * undoing a step and setting up the test run, so each sees what the other
+ * has committed.
+ */
+export const switchLockKey = (orgId: string) => `payroll-switch:${orgId}`;
+export const takeSwitchLock = (tx: PayrollDb, orgId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${switchLockKey(orgId)}))`;
 
 const windowOpen = (createdAt: Date, now = Date.now()) => now - createdAt.getTime() < SWITCH_UNDO_HOURS * 3_600_000;
 
 export async function listSwitchBatches(accountId: string, orgId: string, take = 20) {
   const [rows, approved] = await Promise.all([
     payrollPrisma.payrollImportBatch.findMany({ where: { accountId, orgId }, orderBy: { createdAt: 'desc' }, take }),
-    approvedRunExists(orgId),
+    approvedRegularRunExists(orgId),
   ]);
   const now = Date.now();
   return rows.map((b) => ({
@@ -158,17 +167,24 @@ export async function undoSwitchBatch(req: Request, batchId: string): Promise<Re
   if (!batch) return { status: 404, error: 'No such import.', code: 'NOT_FOUND' };
   if (batch.undoneAt) return { status: 409, error: 'This step was already undone.', code: 'ALREADY_UNDONE' };
   if (!windowOpen(batch.createdAt)) return { status: 409, error: `A step can be undone within ${SWITCH_UNDO_HOURS} hours; this one is older. Correct the figures by hand.`, code: 'UNDO_WINDOW_CLOSED' };
-  if (await approvedRunExists(orgId)) return { status: 409, error: 'A payroll has been approved since, so this step can no longer be undone. Correct the figures by hand.', code: 'UNDO_AFTER_APPROVED_RUN' };
+  const approvedRefusal = { status: 409, error: 'A payroll has been approved since, so this step can no longer be undone. Correct the figures by hand.', code: 'UNDO_AFTER_APPROVED_RUN' };
+  if (await approvedRegularRunExists(orgId)) return approvedRefusal;
   const restore = restorers.get(batch.kind);
   if (!restore) return { status: 409, error: 'This kind of step cannot be undone yet.', code: 'UNDO_NOT_SUPPORTED' };
 
   const actor = await switchActorOf(req);
-  /* Claimed first, so two clicks cannot both undo it. */
-  const claimed = await payrollPrisma.payrollImportBatch.updateMany({
-    where: { id: batch.id, undoneAt: null },
-    data: { undoneAt: new Date(), undoneByUserId: actor.userId, undoneByAccess: actor.access, undoneByGrantId: actor.grantId },
+  /* Claimed first, so two clicks cannot both undo it; under the switch lock, so an approval at the same moment is seen. */
+  const claim = await payrollPrisma.$transaction(async (tx) => {
+    await takeSwitchLock(tx, orgId);
+    if (await approvedRegularRunExists(orgId, tx)) return 'approved' as const;
+    const claimed = await tx.payrollImportBatch.updateMany({
+      where: { id: batch.id, undoneAt: null },
+      data: { undoneAt: new Date(), undoneByUserId: actor.userId, undoneByAccess: actor.access, undoneByGrantId: actor.grantId },
+    });
+    return claimed.count ? ('claimed' as const) : ('taken' as const);
   });
-  if (!claimed.count) return { status: 409, error: 'This step was already undone.', code: 'ALREADY_UNDONE' };
+  if (claim === 'approved') return approvedRefusal;
+  if (claim === 'taken') return { status: 409, error: 'This step was already undone.', code: 'ALREADY_UNDONE' };
 
   let result: RestoreResult;
   try {

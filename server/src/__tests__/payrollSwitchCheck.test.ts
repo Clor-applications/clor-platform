@@ -192,3 +192,83 @@ describe('companies that never stored a register', () => {
     expect((await get(c, '/switch/check').expect(200)).body).toMatchObject({ run: null, total: 0 });
   }, 120_000);
 });
+
+describe('switch: the test run leaves loans and adjustments as they were', () => {
+  it('a loan instalment and an approved adjustment for the register month are untouched by the check; a real run then takes them', async () => {
+    const c = await company();
+    const s = await setUp(c);
+    const nov = await pay(c, '/periods', { name: `Nov ${rnd()}`, startDate: '2026-11-01', endDate: '2026-11-30', paymentDate: '2026-11-30' }).expect(201);
+    const novId = nov.body.period.id as string;
+    const recovery = await pay(c, '/components', { name: 'Loan Recovery', code: 'LOANREC', type: 'DEDUCTION', calculationMethod: 'FIXED', isVariable: true, displayOrder: 80 }).expect(201);
+    const bonus = await pay(c, '/components', { name: 'Bonus', code: 'BONUS', type: 'EARNING', calculationMethod: 'FIXED', isVariable: true, displayOrder: 90 }).expect(201);
+    const loan = await pay(c, '/loans', { employeeId: s.employeeId, principal: 2000, interestRate: 0, startDate: '2026-11-01', recoveryStartPeriodId: novId, installmentCount: 2, recoveryComponentId: recovery.body.component.id }).expect(201);
+    await pay(c, `/loans/${loan.body.loan.id}/approve`).expect(200);
+    const adj = await pay(c, '/adjustments', { employeeId: s.employeeId, componentId: bonus.body.component.id, periodId: novId, amount: 1500, reason: 'Diwali' }).expect(201);
+    await pay(c, `/adjustments/${adj.body.adjustment.id}/approve`).expect(200);
+    await storeRegister(c, [{ employeeId: s.employeeId, employeeCode: s.code, lines: { BASIC: 30000 }, gross: 30000, net: 30000 }]);
+
+    const snap = async () => ({
+      inst: (await payrollPrisma.payrollLoanInstallment.findMany({ where: { orgId: c.orgId }, orderBy: { sequence: 'asc' } })).map((i) => ({ id: i.id, status: i.status, slipId: i.slipId, due: Number(i.dueAmount), period: i.periodId })),
+      loan: (await payrollPrisma.payrollLoan.findMany({ where: { orgId: c.orgId } })).map((l) => ({ out: Number(l.outstandingBalance), status: l.status })),
+      adj: (await payrollPrisma.payrollAdjustment.findMany({ where: { orgId: c.orgId }, orderBy: { createdAt: 'asc' } })).map((a) => ({ id: a.id, status: a.status, consumedByRunId: a.consumedByRunId, amount: Number(a.amount) })),
+    });
+    const before = await snap();
+    expect(before.inst.some((i) => i.period === novId && i.status === 'PENDING')).toBe(true);
+    const first = await pay(c, '/switch/check/run').expect(200);
+    /* The test run did see them: the bonus and the instalment are on its payslip. */
+    const lines = await payrollPrisma.salarySlipLine.findMany({ where: { slip: { runId: first.body.run.id } } });
+    expect(lines.map((l) => l.componentCode)).toEqual(expect.arrayContaining(['BONUS', 'LOANREC']));
+    await pay(c, '/switch/check/run').expect(200);
+    expect(await snap()).toEqual(before);
+
+    /* A real run for that month, after the test run is cancelled, takes both as usual. */
+    await pay(c, `/runs/${first.body.run.id}/cancel`).expect(200);
+    expect(await snap()).toEqual(before);
+    const real = await pay(c, '/runs', { periodId: novId }).expect(201);
+    await pay(c, `/runs/${real.body.run.id}/calculate`).expect(200);
+    const after = await snap();
+    expect(after.adj.find((a) => a.id === adj.body.adjustment.id)).toMatchObject({ status: 'CONSUMED', consumedByRunId: real.body.run.id });
+    expect(after.inst.find((i) => i.period === novId)!.status).toBe('RECOVERED');
+
+    /* With a real regular run in the month, the check refuses rather than run it as a test. */
+    expect((await pay(c, '/switch/check/run').expect(409)).body.code).toBe('MONTH_HAS_RUN');
+  }, 180_000);
+});
+
+describe('switch: the check belongs to one register', () => {
+  it('a register stored again after the check makes approval wait for a new check', async () => {
+    const c = await company();
+    const s = await setUp(c);
+    const rows = [{ employeeId: s.employeeId, employeeCode: s.code, lines: { BASIC: 30000 }, gross: 30000, net: 30000 }];
+    await storeRegister(c, rows);
+    expect((await pay(c, '/switch/check/run').expect(200)).body).toMatchObject({ current: true, open: 0 });
+    const realId = await realRunInReview(c, s.decPeriodId);
+    /* Salaries undone (the register goes) and built again (a new register). */
+    await payrollPrisma.switchRegister.deleteMany({ where: { orgId: c.orgId } });
+    await payrollPrisma.switchRegister.create({ data: { accountId: c.accountId, orgId: c.orgId, month: MONTH, rows } });
+    expect((await get(c, '/switch/check').expect(200)).body).toMatchObject({ current: false, stale: true });
+    expect((await pay(c, `/runs/${realId}/approve`).expect(409)).body.code).toBe('SWITCH_CHECK_NEEDED');
+    await pay(c, '/switch/check/run').expect(200);
+    expect((await pay(c, `/runs/${realId}/approve`).expect(200)).body.run.status).toBe('APPROVED');
+  }, 120_000);
+
+  it('only the regular payroll waits for the check: an extra pay run or full and final does not', async () => {
+    const c = await company();
+    await storeRegister(c, []);
+    const { switchApprovalRefusal } = await import('../services/payroll/switchCheck.js');
+    expect(await switchApprovalRefusal(c.orgId, 'OFF_CYCLE')).toBeNull();
+    expect(await switchApprovalRefusal(c.orgId, 'REGULAR')).toMatchObject({ code: 'SWITCH_CHECK_NEEDED' });
+  }, 60_000);
+});
+
+describe('switch: one test for an approved regular payroll', () => {
+  it('the test run never counts as the approved payroll that closes undo', async () => {
+    const c = await company();
+    const s = await setUp(c);
+    await storeRegister(c, [{ employeeId: s.employeeId, employeeCode: s.code, lines: { BASIC: 30000 }, gross: 30000, net: 30000 }]);
+    const r = await pay(c, '/switch/check/run').expect(200);
+    await payrollPrisma.payrollRun.update({ where: { id: r.body.run.id }, data: { status: 'APPROVED' } });
+    const { approvedRegularRunExists } = await import('../services/payroll/switchUndo.js');
+    expect(await approvedRegularRunExists(c.orgId)).toBe(false);
+  }, 60_000);
+});

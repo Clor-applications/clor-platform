@@ -15,7 +15,7 @@ import { authorize, requirePermission } from '../middleware/rbac.js';
 import { importSwitchPeople } from '../services/payroll/switchPeople.js';
 /* Registers the Salaries step's undo as well. */
 import { commitSwitchSalaries, previewSwitchSalaries } from '../services/payroll/switchSalaries.js';
-import { acceptDifference, runSwitchCheck, shapeCheck, testRunOf } from '../services/payroll/switchCheck.js';
+import { acceptDifference, currentCheck, runSwitchCheck } from '../services/payroll/switchCheck.js';
 
 /**
  * Move your payroll to CLOR. Every endpoint of the path lives under
@@ -99,7 +99,7 @@ payrollSwitchRouter.get(
     const { accountId, orgId } = req.tenant!;
     const st = await switchState(accountId, orgId);
     /* The check step's state is the test run's check itself, never a stored flag. */
-    const check = shapeCheck(await testRunOf(orgId));
+    const check = (await currentCheck(orgId)).view;
     const steps = st.steps.map((x) => (x.key === 'check' && check.run ? { ...x, status: check.current && !check.open ? 'done' : 'incomplete', at: check.run.calculatedAt, open: check.open } : x));
     res.json({ ...st, steps });
   }
@@ -233,7 +233,7 @@ payrollSwitchRouter.get(
   requirePermission(PAYROLL_MODULE, PermissionAction.VIEW, RESOURCE),
   async (req, res) => {
     if (!(await payrollRouteOk(req, res))) return;
-    res.json(shapeCheck(await testRunOf(req.tenant!.orgId)));
+    res.json((await currentCheck(req.tenant!.orgId)).view);
   }
 );
 

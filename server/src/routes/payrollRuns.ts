@@ -6,7 +6,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { requireTenantContext } from '../middleware/tenantContext.js';
 import { authorize, requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
-import { payrollPrisma } from '../utils/payrollPrisma.js';
+import { payrollPrisma, type PayrollDb } from '../utils/payrollPrisma.js';
 import { peoplePrisma } from '../utils/peoplePrisma.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE, payrollRouteOk } from '../services/payroll/guards.js';
 import { calculateRun, daysBetween, eligibleEmployees, extraItemPrefix, noPanPeopleOnRun, ptAlreadyTakenElsewhere, ptTakenElsewhereGone, validateRun } from '../services/payroll/run.js';
@@ -19,7 +19,7 @@ import { leaveLossOfPay } from '../services/attendance/payableDays.js';
 import { provisionalWarning, snapshotChange, snapshotRows, takenMonths } from '../services/payroll/attendanceSnapshots.js';
 import { runLopCheck } from '../services/payroll/readinessTower.js';
 import { catchUpLatePenalties, correctProvisionalDays, cutoffDateFor, lateMarkMonthsOwed, ordinal, provisionalMessage, provisionalPeriodRows, provisionalSetting } from '../services/payroll/provisionalDays.js';
-import { CarryTakenError, RunBusyError, RunNotEditableError, RunSourcesMovedError, carriesTakenElsewhere, leaseFree, rederiveLoans, runStale, undoCarries } from '../services/payroll/run.js';
+import { CarryTakenError, RunBusyError, RunNotEditableError, RunSourcesMovedError, cancelRunInTx, carriesTakenElsewhere, leaseFree, rederiveLoans, runStale, undoCarries } from '../services/payroll/run.js';
 import { capMessage } from '../services/payroll/deductionCap.js';
 import { Prisma } from '../generated/payroll/index.js';
 import { requirePayrollStepUp, stepUpIfEnrolledRefusal } from '../services/stepUp.js';
@@ -30,6 +30,7 @@ import { gapsAdvice, gapsSentence, statutoryGapsOnRun, unwaived, waiverOf } from
 import { missingRegistrations } from '../services/payroll/statutoryRegistrations.js';
 import { statusWords } from '../utils/statusWords.js';
 import { afterFirstApproval, switchApprovalRefusal } from '../services/payroll/switchCheck.js';
+import { takeSwitchLock } from '../services/payroll/switchUndo.js';
 
 /**
  * A payroll run, from who is in it to payslips somebody can approve.
@@ -335,11 +336,14 @@ payrollRunsRouter.post(
         branchId: body.branchId || null,
         status: { not: 'CANCELLED' },
       },
-      select: { id: true, number: true, status: true },
+      select: { id: true, number: true, status: true, switchTest: true },
     });
     if (existing) {
       return res.status(409).json({
-        error: `Payroll ${existing.number} already covers this period and population.`,
+        /* The move-to-CLOR test run counts too: it is refused rather than cancelled under somebody's check. */
+        error: existing.switchTest
+          ? `The move-to-CLOR check's test run ${existing.number} covers this period. Cancel it first, then create the payroll.`
+          : `Payroll ${existing.number} already covers this period and population.`,
         code: 'RUN_EXISTS',
         runId: existing.id,
       });
@@ -1248,9 +1252,9 @@ const transition = (
         }
       }
 
-      /* The company's first payroll after moving to CLOR: approved only once the check is current and clean (plan U6, R12). */
+      /* The company's first regular payroll after moving to CLOR: approved only once the check is current and clean (plan U6, R12). */
       if (to === 'APPROVED') {
-        const refused = await switchApprovalRefusal(run.orgId);
+        const refused = await switchApprovalRefusal(run.orgId, run.kind || 'REGULAR');
         if (refused) return res.status(409).json(refused);
       }
 
@@ -1266,10 +1270,21 @@ const transition = (
        * was checked: one in between replaced the figures and cleared any
        * over-limit reason, so it is checked again.
        */
-      const moved = await payrollPrisma.payrollRun.updateMany({
-        where: { id: run.id, status: { in: from }, ...(to === 'REVIEW' || to === 'APPROVED' ? { calculatedAt: run.calculatedAt } : {}) },
-        data: { status: to, ...stamp(req.auth!.userId, req.body || {}) },
-      });
+      const move = (db: PayrollDb) =>
+        db.payrollRun.updateMany({
+          where: { id: run.id, status: { in: from }, ...(to === 'REVIEW' || to === 'APPROVED' ? { calculatedAt: run.calculatedAt } : {}) },
+          data: { status: to, ...stamp(req.auth!.userId, req.body || {}) },
+        });
+      /* Approving: the switch guard asked again under the switch lock, so an undo or a new test run at the same moment is seen. */
+      const moved = to === 'APPROVED'
+        ? await payrollPrisma.$transaction(async (tx) => {
+            await takeSwitchLock(tx, run.orgId);
+            const refused = await switchApprovalRefusal(run.orgId, run.kind || 'REGULAR', tx, { stale: false });
+            if (refused) return refused;
+            return move(tx);
+          })
+        : await move(payrollPrisma);
+      if ('error' in moved) return res.status(409).json(moved);
       if (moved.count !== 1) return res.status(409).json({ error: 'Somebody else has just changed this payroll. Reload it.', code: 'RUN_WRONG_STATUS' });
       const updated = await payrollPrisma.payrollRun.findUniqueOrThrow({ where: { id: run.id } });
       if (to === 'APPROVED') await afterFirstApproval(updated, req.auth!.userId);
@@ -1378,35 +1393,13 @@ payrollRunsRouter.post(
          */
         /* A payment being made for this payroll right now finishes first, then is seen below (payment.ts createPayment). */
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${paymentLockKey(orgId, run.id)}))`;
-        const free = await tx.payrollRun.updateMany({ where: { orgId, id: run.id, ...leaseFree() }, data: { calcLeaseToken: null, calcLeaseUntil: null } });
-        if (!free.count) throw new RunBusyError('This payroll is being calculated right now. Try again in a minute.');
         const paying = await livePaymentLines(orgId, run.id, tx);
         if (paying) throw new RunChangedError('RUN_HAS_PAYMENTS', paymentBlocksCancel(paying));
         /* Being posted to the books right now (posting.ts takes the same lock once it holds its claim). */
         const posting = await tx.payrollPosting.count({ where: { orgId, runId: run.id, status: { in: ['POSTING', 'POSTED'] } } });
         if (posting) throw new RunChangedError('RUN_SETTLED', 'This payroll is being posted to the books. Reverse it rather than cancelling it.');
-        const slips = await tx.salarySlip.findMany({ where: { orgId, runId: run.id }, select: { id: true } });
-        const ids = slips.map((s) => s.id);
-        /*
-         * What the payslips took goes back to being owed: carried deductions
-         * back on what they came from, instalments to pending, one-off
-         * adjustments to approved, so the next payroll takes them.
-         */
-        const undone = await undoCarries(tx, orgId, run.id);
-        const instalments = ids.length ? await tx.payrollLoanInstallment.findMany({ where: { orgId, slipId: { in: ids } }, select: { loanId: true } }) : [];
-        if (ids.length) await tx.payrollLoanInstallment.updateMany({ where: { orgId, slipId: { in: ids }, status: 'RECOVERED' }, data: { status: 'PENDING', slipId: null, recoveredAt: null } });
-        /* An extra pay run's own amounts go with it: entered for this run only, nobody else's to pay. */
-        await tx.payrollAdjustment.updateMany({ where: { orgId, id: { startsWith: extraItemPrefix(run.id) } }, data: { status: 'CANCELLED', consumedByRunId: null } });
-        await tx.payrollAdjustment.updateMany({ where: { orgId, consumedByRunId: run.id, status: 'CONSUMED' }, data: { status: 'APPROVED', consumedByRunId: null } });
-        await rederiveLoans(tx, orgId, [...undone.loanIds, ...instalments.map((i) => i.loanId)]);
-        if (ids.length) {
-          await tx.payrollCalculationTrace.deleteMany({ where: { slipId: { in: ids } } });
-          await tx.salarySlipLine.deleteMany({ where: { slipId: { in: ids } } });
-          await tx.salarySlip.deleteMany({ where: { id: { in: ids } } });
-        }
-        /* Only from the status that was checked (compare-and-set): approved, locked or paid in between stops it. */
-        const moved = await tx.payrollRun.updateMany({ where: { orgId, id: run.id, status: run.status }, data: { status: 'CANCELLED', deductionCap: Prisma.DbNull } });
-        if (moved.count !== 1) throw new RunChangedError('RUN_WRONG_STATUS', 'Somebody else has just changed this payroll. Reload it.');
+        /* Not while it is being calculated; what the payslips took goes back to being owed (run.ts cancelRunInTx). */
+        if (!(await cancelRunInTx(tx, orgId, run.id, run.status))) throw new RunChangedError('RUN_WRONG_STATUS', 'Somebody else has just changed this payroll. Reload it.');
         return tx.payrollRun.findUniqueOrThrow({ where: { id: run.id } });
       });
     } catch (e) {

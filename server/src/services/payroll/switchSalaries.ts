@@ -365,14 +365,14 @@ registerSwitchRestore('salaries', async ({ accountId, orgId, createdIds, updated
   let restored = 0;
   const refs = createdIds.filter((c): c is { id: string; updatedAt?: string; table?: string } => typeof c !== 'string');
   const of = (t: string) => refs.filter((c) => c.table === t);
-  const amounts = of('SalaryAssignmentAmount').map((c) => c.id);
-  if (amounts.length) removed += (await payrollPrisma.salaryAssignmentAmount.deleteMany({ where: { orgId, id: { in: amounts } } })).count;
+  /* An assignment's amounts go only with it: one edited since keeps both. */
   for (const c of of('SalaryAssignment')) {
-    const r = await payrollPrisma.salaryAssignment.deleteMany({ where: { id: c.id, orgId, ...(c.updatedAt ? { updatedAt: new Date(c.updatedAt) } : {}) } });
-    if (r.count) {
-      removed++;
-      await payrollPrisma.salaryAssignmentAmount.deleteMany({ where: { orgId, assignmentId: c.id } });
-    } else skipped.push({ table: 'SalaryAssignment', id: c.id, reason: EDITED });
+    const gone = await payrollPrisma.$transaction(async (tx) => {
+      const r = await tx.salaryAssignment.deleteMany({ where: { id: c.id, orgId, ...(c.updatedAt ? { updatedAt: new Date(c.updatedAt) } : {}) } });
+      return r.count ? 1 + (await tx.salaryAssignmentAmount.deleteMany({ where: { orgId, assignmentId: c.id } })).count : 0;
+    });
+    if (gone) removed += gone;
+    else skipped.push({ table: 'SalaryAssignment', id: c.id, reason: EDITED });
   }
   for (const c of of('SalaryStructure')) {
     const left = await payrollPrisma.salaryAssignment.count({ where: { orgId, structureId: c.id } });

@@ -147,6 +147,24 @@ describe('switch: salaries step', () => {
     expect((await state(c).expect(200)).body.registerStored).toBe(false);
   });
 
+  it('undo keeps the set amounts of an assignment edited since, as it keeps the assignment', async () => {
+    const res = await commit(c, { registerRows: register(p), month: MONTH, rules: [{ componentCode: 'BASIC', accepted: true }, { componentCode: 'HRA', accepted: true }] }).expect(200);
+    const odd = await peoplePrisma.employee.findFirst({ where: { orgId: c.orgId, code: `${p}19` } });
+    const kept = await payrollPrisma.salaryAssignment.findFirstOrThrow({ where: { orgId: c.orgId, employeeId: odd!.id } });
+    const amounts = await payrollPrisma.salaryAssignmentAmount.count({ where: { orgId: c.orgId, assignmentId: kept.id } });
+    expect(amounts).toBeGreaterThan(0);
+    /* Somebody edits that salary after the import. */
+    await payrollPrisma.salaryAssignment.update({ where: { id: kept.id }, data: { updatedAt: new Date(Date.now() + 1000) } });
+    const u = await undo(c, res.body.batchId).expect(200);
+    expect(u.body.skipped.map((x: any) => x.id)).toContain(kept.id);
+    expect(await payrollPrisma.salaryAssignmentAmount.count({ where: { orgId: c.orgId, assignmentId: kept.id } })).toBe(amounts);
+    expect(await payrollPrisma.salaryAssignmentAmount.count({ where: { orgId: c.orgId, assignmentId: { not: kept.id } } })).toBe(0);
+    /* Cleared for the steps after. */
+    await payrollPrisma.salaryAssignmentAmount.deleteMany({ where: { orgId: c.orgId } });
+    await payrollPrisma.salaryAssignment.deleteMany({ where: { orgId: c.orgId } });
+    await payrollPrisma.salaryStructure.deleteMany({ where: { orgId: c.orgId } });
+  });
+
   it('a dry run saves nothing', async () => {
     const res = await commit(c, { registerRows: register(p), month: MONTH, rules: [], dryRun: true }).expect(200);
     expect(res.body).toMatchObject({ dryRun: true, batchId: null, ok: 20 });

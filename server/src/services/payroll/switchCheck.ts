@@ -1,10 +1,10 @@
 import type { Request } from 'express';
 
-import { payrollPrisma } from '../../utils/payrollPrisma.js';
+import { payrollPrisma, type PayrollDb } from '../../utils/payrollPrisma.js';
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
 import { recordAudit } from '../auditTrail.js';
-import { calculateRun, eligibleEmployees, CarryTakenError, RunBusyError, RunNotEditableError, RunSourcesMovedError } from './run.js';
-import { setSwitchFlags } from './switchUndo.js';
+import { calculateRun, cancelRunInTx, eligibleEmployees, runStale, CarryTakenError, RunBusyError, RunNotEditableError, RunSourcesMovedError } from './run.js';
+import { approvedRegularRunExists, setSwitchFlags, takeSwitchLock } from './switchUndo.js';
 
 /**
  * The first-run check of Move your payroll to CLOR (plan U6, R10–R12, KTD5).
@@ -14,13 +14,16 @@ import { setSwitchFlags } from './switchUndo.js';
  * posted, and compares every pay line of every person with the stored
  * register. Each difference shows a likely reason where one can be told, and
  * is fixed (it disappears on the next calculation) or accepted with a note.
- * The result is saved on the test run against its calculatedAt, like
- * statutoryWaiver: calculating again makes it, and every acceptance, stale.
+ * The result is saved on the test run against its calculatedAt and the
+ * register it was compared with, like statutoryWaiver: calculating again, or
+ * storing a register again, makes it and every acceptance stale. The test run
+ * is calculated without side effects (run.ts CalculateOptions): no loan
+ * instalment, carried deduction or adjustment is marked taken by it.
  * Nothing here writes PayrollSetting: that would make every open payroll
  * look changed since it was calculated (runStale).
  *
  * While a register is stored and no regular payroll has been approved, no
- * payroll is approved until the check is current and has no open difference.
+ * regular payroll is approved until the check is current and has no open difference.
  * The first approved regular payroll deletes the stored register (KTD9); the
  * test run keeps its check so the notes stay readable.
  */
@@ -49,7 +52,7 @@ export type Difference = {
   reason: Reason;
   accepted: { note: string; userId: string; at: string } | null;
 };
-export type CheckResult = { calculatedAt: string; month: string; differences: Difference[] };
+export type CheckResult = { calculatedAt: string; month: string; registerId?: string; differences: Difference[] };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const num = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
@@ -114,19 +117,30 @@ export function compareRegister(register: RegisterRow[], slips: SlipForCheck[]):
 
 const TEST_RUN = (orgId: string) => ({ orgId, switchTest: true, status: { not: 'CANCELLED' } });
 
-export const testRunOf = (orgId: string) => payrollPrisma.payrollRun.findFirst({ where: TEST_RUN(orgId), orderBy: { createdAt: 'desc' } });
+export const testRunOf = (orgId: string, db: PayrollDb = payrollPrisma) => db.payrollRun.findFirst({ where: TEST_RUN(orgId), orderBy: { createdAt: 'desc' } });
 
 const resultOf = (run: any): CheckResult | null => (run?.switchCheck && typeof run.switchCheck === 'object' ? (run.switchCheck as CheckResult) : null);
-const isCurrent = (run: any) => {
+type RegisterRef = { id: string; month: string } | null | undefined;
+/** register: the one stored now, or none (after the first approval the notes stay readable against no register). */
+const isCurrent = (run: any, register: RegisterRef) => {
   const r = resultOf(run);
-  return Boolean(r && run.calculatedAt && r.calculatedAt === new Date(run.calculatedAt).toISOString());
+  if (!r || !run.calculatedAt || r.calculatedAt !== new Date(run.calculatedAt).toISOString()) return false;
+  return !register || (r.registerId === register.id && r.month === register.month);
 };
 
-export function shapeCheck(run: any) {
+const registerOf = (orgId: string, db: PayrollDb = payrollPrisma) => db.switchRegister.findFirst({ where: { orgId }, select: { id: true, month: true } });
+
+/** The check as it stands: the test run read against the register stored now. */
+export async function currentCheck(orgId: string, db: PayrollDb = payrollPrisma) {
+  const [run, register] = await Promise.all([testRunOf(orgId, db), registerOf(orgId, db)]);
+  return { run, view: shapeCheck(run, register) };
+}
+
+export function shapeCheck(run: any, register?: RegisterRef) {
   if (!run) return { run: null, differences: [], total: 0, open: 0, current: false, stale: false };
   const r = resultOf(run);
   const differences = r?.differences || [];
-  const current = isCurrent(run);
+  const current = isCurrent(run, register);
   return {
     run: { id: run.id, number: run.number, month: r?.month || null, calculatedAt: run.calculatedAt, employeeCount: run.employeeCount, status: run.status },
     differences,
@@ -168,38 +182,55 @@ export async function runSwitchCheck(req: Request): Promise<Refusal | ReturnType
   const month = register.month;
   const start = `${month}-01`;
 
+  const refusalFor = (number: string) => ({ status: 409, error: `Payroll ${number} already covers ${monthName(month)} in CLOR, so the check cannot run that month as a test. Cancel it, or ask CLOR support.`, code: 'MONTH_HAS_RUN' });
   let period = await payrollPrisma.payrollPeriod.findFirst({ where: { orgId, startDate: start, frequency: 'MONTHLY' }, orderBy: { createdAt: 'asc' } });
   if (!period) {
     period = await payrollPrisma.payrollPeriod.create({
       data: { accountId, orgId, name: `${monthName(month)} (move to CLOR check)`, startDate: start, endDate: lastDay(month), paymentDate: lastDay(month), frequency: 'MONTHLY', createdByUserId: userId },
     });
   }
+  const p = period;
+  /* Read before the lock: a transaction holds its connection, and the pool may be one. */
+  const included = await eligibleEmployees(orgId, { periodStart: p.startDate, periodEnd: p.endDate });
 
-  let run = await testRunOf(orgId);
-  /* A register uploaded again for another month: the old test run goes. */
-  if (run && run.periodId !== period.id) {
-    await payrollPrisma.payrollRun.update({ where: { id: run.id }, data: { status: 'CANCELLED' } });
-    run = null;
-  }
-  if (!run) {
-    const real = await payrollPrisma.payrollRun.findFirst({ where: { orgId, periodId: period.id, kind: 'REGULAR', payGroupId: null, branchId: null, switchTest: false, status: { not: 'CANCELLED' } }, select: { number: true } });
-    if (real) return { status: 409, error: `Payroll ${real.number} already covers ${monthName(month)} in CLOR, so the check cannot run that month as a test. Cancel it, or ask CLOR support.`, code: 'MONTH_HAS_RUN' };
-    const people = await eligibleEmployees(orgId, { periodStart: period.startDate, periodEnd: period.endDate });
-    const count = await payrollPrisma.payrollRun.count({ where: { orgId } });
-    const number = `SWITCH-${month.replace('-', '')}-${String(count + 1).padStart(3, '0')}`;
-    run = await payrollPrisma.$transaction(async (tx) => {
-      const created = await tx.payrollRun.create({
-        data: { accountId, orgId, number, periodId: period!.id, payrollDate: period!.paymentDate || period!.endDate, notes: 'Move to CLOR check: never paid.', status: 'DRAFT', switchTest: true, employeeCount: people.length, createdByUserId: userId },
-      });
-      if (people.length) {
-        await tx.payrollRunEmployee.createMany({ data: people.map((p) => ({ accountId, orgId, runId: created.id, employeeId: p.employee.id, inclusion: 'INCLUDED', state: 'PENDING' })) });
+  /* Under the switch lock: two checks at once make one test run, and an approval or undo at the same moment is seen. */
+  let prepared: { run: any } | Refusal;
+  try {
+    prepared = await payrollPrisma.$transaction(async (tx) => {
+      await takeSwitchLock(tx, orgId);
+      /* Checked every time: a real regular payroll for the month means the test run would be counted beside it. */
+      const real = await tx.payrollRun.findFirst({ where: { orgId, periodId: p.id, kind: 'REGULAR', switchTest: false, status: { not: 'CANCELLED' } }, select: { number: true } });
+      if (real) return refusalFor(real.number);
+
+      let run = await testRunOf(orgId, tx);
+      /* A register uploaded again for another month: the old test run goes, cancelled as any run is. */
+      if (run && run.periodId !== p.id) {
+        if (!(await cancelRunInTx(tx, orgId, run.id, run.status))) throw new RunNotEditableError('The test run has just been changed. Run the check again.');
+        run = null;
       }
-      return created;
-    });
+      if (!run) {
+        const count = await tx.payrollRun.count({ where: { orgId } });
+        let n = count + 1;
+        const numberOf = () => `SWITCH-${month.replace('-', '')}-${String(n).padStart(3, '0')}`;
+        while (await tx.payrollRun.count({ where: { orgId, number: numberOf() } })) n += 1;
+        run = await tx.payrollRun.create({
+          data: { accountId, orgId, number: numberOf(), periodId: p.id, payrollDate: p.paymentDate || p.endDate, notes: 'Move to CLOR check: never paid.', status: 'DRAFT', switchTest: true, employeeCount: included.length, createdByUserId: userId },
+        });
+        if (included.length) {
+          await tx.payrollRunEmployee.createMany({ data: included.map((p) => ({ accountId, orgId, runId: run!.id, employeeId: p.employee.id, inclusion: 'INCLUDED', state: 'PENDING' })) });
+        }
+      }
+      return { run };
+    }, { maxWait: 30_000, timeout: 60_000 });
+  } catch (e) {
+    if (e instanceof CarryTakenError || e instanceof RunBusyError || e instanceof RunNotEditableError) return { status: 409, error: e.message, code: (e as any).code || 'RUN_BUSY' };
+    throw e;
   }
+  if (!('run' in prepared)) return prepared;
+  const run = prepared.run;
 
   try {
-    const { issues } = await calculateRun(orgId, run.id, userId);
+    const { issues } = await calculateRun(orgId, run.id, userId, { sideEffects: false });
     const errors = issues.filter((i) => i.severity === 'ERROR');
     if (errors.length) return { status: 409, error: `The test run has ${errors.length} problem${errors.length === 1 ? '' : 's'} to resolve before it can be calculated.`, code: 'RUN_HAS_ERRORS', issues };
   } catch (e) {
@@ -209,19 +240,19 @@ export async function runSwitchCheck(req: Request): Promise<Refusal | ReturnType
 
   const fresh = await payrollPrisma.payrollRun.findUniqueOrThrow({ where: { id: run.id } });
   const differences = compareRegister(register.rows as RegisterRow[], await slipsOf(orgId, run.id)).map((d) => ({ ...d, accepted: null }));
-  const result: CheckResult = { calculatedAt: fresh.calculatedAt!.toISOString(), month, differences };
+  const result: CheckResult = { calculatedAt: fresh.calculatedAt!.toISOString(), month, registerId: register.id, differences };
   await payrollPrisma.payrollRun.updateMany({ where: { id: run.id, calculatedAt: fresh.calculatedAt }, data: { switchCheck: result as any } });
   await recordAudit(req, { entity: 'PAYROLL_RUN', entityId: run.id, action: 'SWITCH_CHECK', message: `Move to CLOR: check of ${monthName(month)} found ${differences.length} difference${differences.length === 1 ? '' : 's'}`, metadata: { differences: differences.length } });
-  return shapeCheck(await payrollPrisma.payrollRun.findUniqueOrThrow({ where: { id: run.id } }));
+  return shapeCheck(await payrollPrisma.payrollRun.findUniqueOrThrow({ where: { id: run.id } }), register);
 }
 
 export async function acceptDifference(req: Request, key: string, noteIn: unknown): Promise<Refusal | ReturnType<typeof shapeCheck>> {
   const { orgId } = req.tenant!;
   const note = String(noteIn ?? '').trim().slice(0, 300);
   if (!note) return { status: 400, error: 'Say why this difference stands. The note stays on record.', code: 'NOTE_NEEDED' };
-  const run = await testRunOf(orgId);
+  const { run, view } = await currentCheck(orgId);
   if (!run || !resultOf(run)) return { status: 409, error: 'Run the check first.', code: 'NO_CHECK' };
-  if (!isCurrent(run)) return { status: 409, error: 'The test run has been calculated again since this check. Run the check again.', code: 'CHECK_STALE' };
+  if (!view.current) return { status: 409, error: 'The test run has been calculated again since this check. Run the check again.', code: 'CHECK_STALE' };
   const result = resultOf(run)!;
   const d = result.differences.find((x) => x.key === key);
   if (!d) return { status: 404, error: 'No such difference.', code: 'NOT_FOUND' };
@@ -229,21 +260,28 @@ export async function acceptDifference(req: Request, key: string, noteIn: unknow
   const moved = await payrollPrisma.payrollRun.updateMany({ where: { id: run.id, calculatedAt: run.calculatedAt }, data: { switchCheck: result as any } });
   if (!moved.count) return { status: 409, error: 'The test run has just been calculated again. Reload it.', code: 'CHECK_STALE' };
   await recordAudit(req, { entity: 'PAYROLL_RUN', entityId: run.id, action: 'SWITCH_DIFFERENCE_ACCEPTED', message: `Move to CLOR: ${d.name}, ${d.componentName} difference of ₹${d.difference} accepted: ${note}`, metadata: { key, note } });
-  return shapeCheck(await payrollPrisma.payrollRun.findUniqueOrThrow({ where: { id: run.id } }));
+  return (await currentCheck(orgId)).view;
 }
 
-const switchFlags = async (orgId: string) => {
-  const row = await payrollPrisma.payrollSetting.findUnique({ where: { orgId }, select: { switchState: true } });
+const switchFlags = async (orgId: string, db: PayrollDb = payrollPrisma) => {
+  const row = await db.payrollSetting.findUnique({ where: { orgId }, select: { switchState: true } });
   return ((row?.switchState as any) || {}) as { registerStored?: boolean };
 };
-const approvedRegularExists = (orgId: string) =>
-  payrollPrisma.payrollRun.count({ where: { orgId, kind: 'REGULAR', switchTest: false, status: { in: ['APPROVED', 'LOCKED', 'PAID', 'POSTED'] } } }).then((n) => n > 0);
-
-/** Why a real payroll cannot be approved yet because of the switch, or null. Companies that never stored a register get null. */
-export async function switchApprovalRefusal(orgId: string): Promise<{ error: string; code: string } | null> {
-  if (!(await switchFlags(orgId)).registerStored) return null;
-  if (await approvedRegularExists(orgId)) return null;
-  const view = shapeCheck(await testRunOf(orgId));
+/**
+ * Why a real payroll cannot be approved yet because of the switch, or null.
+ * Only the company's first regular payroll waits (R12): an extra pay run or a
+ * full and final does not. Companies that never stored a register get null.
+ * Inside a transaction (db) the test run's staleness is not read again: pass
+ * stale: false there, having asked once outside.
+ */
+export async function switchApprovalRefusal(orgId: string, kind: string, db: PayrollDb = payrollPrisma, opts: { stale?: boolean } = {}): Promise<{ error: string; code: string } | null> {
+  if (kind !== 'REGULAR') return null;
+  if (!(await switchFlags(orgId, db)).registerStored) return null;
+  if (await approvedRegularRunExists(orgId, db)) return null;
+  const { run, view } = await currentCheck(orgId, db);
+  if (view.current && opts.stale !== false && run && (await runStale(orgId, run))) {
+    return { error: 'Not ready to approve. Something the test run on Move your payroll to CLOR was worked out from has changed since. Run the check again.', code: 'SWITCH_CHECK_NEEDED' };
+  }
   if (!view.current) {
     return { error: 'Not ready to approve. This is your first payroll in CLOR: open Move your payroll to CLOR and run the check against your last payslip register first.', code: 'SWITCH_CHECK_NEEDED' };
   }
