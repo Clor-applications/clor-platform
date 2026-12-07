@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError, api } from './api';
 import { GuardProvider } from './kit';
+import Audit from './Audit';
 import Pulls from './Pulls';
 import Releases from './Releases';
 import YourSignIn from './YourSignIn';
@@ -19,6 +20,7 @@ vi.mock('./api', async (orig) => {
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute('open', ''); };
   Object.values(api).forEach((f) => f.mockReset());
+  api.notifications.mockResolvedValue({ events: [], incomplete: false });
 });
 
 const releases = (over = {}) => ({
@@ -36,6 +38,22 @@ const releases = (over = {}) => ({
   ...over,
 });
 const show = (ui) => render(<GuardProvider>{ui}</GuardProvider>);
+
+it('searches the audit log and filters to failed actions', async () => {
+  const user = userEvent.setup();
+  const at = new Date().toISOString();
+  api.audit.mockResolvedValue({ events: [
+    { id: '1', who: 'Operator', at, action: 'RELEASE_STAGED', target: 'rel-012abcd', reason: 'Scheduled release' },
+    { id: '2', who: 'Operator', at, action: 'PR_MERGED_FAILED', target: '#182', reason: 'Required checks' },
+  ] });
+  render(<Audit />);
+  await screen.findByText('Scheduled release');
+  await user.click(screen.getByRole('checkbox', { name: 'Failed actions only' }));
+  expect(screen.queryByText('Scheduled release')).toBeNull();
+  expect(screen.getByText('#182')).toBeTruthy();
+  await user.type(screen.getByRole('searchbox', { name: /Search the latest/ }), 'no matches');
+  expect(screen.getByText('No matching audit entries.')).toBeTruthy();
+});
 
 describe('Releases', () => {
   // protects=the one primary action is the next step for this person's role; fails_when=a Viewer is offered a step, an Engineer is offered Release, or the step does not match the state; no_claim=the API enforces roles itself; this is what the page offers
@@ -151,6 +169,7 @@ describe('signing in', () => {
     expect(api.overview).not.toHaveBeenCalled();
     expect(api.incidents).not.toHaveBeenCalled();
     expect(api.releases).not.toHaveBeenCalled();
+    expect(api.notifications).not.toHaveBeenCalled();
     await user.type(screen.getByLabelText('Six-digit code'), '123456');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByRole('navigation')).toBeTruthy();

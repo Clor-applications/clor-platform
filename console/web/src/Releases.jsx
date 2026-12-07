@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, History } from 'lucide-react';
+import { Activity, ExternalLink, History } from 'lucide-react';
 
 import { api } from './api';
 import { ConfirmDialog, Loading, Notice, PageHead, Pill, ReasonDialog, When, useAction, useLoad } from './kit';
@@ -83,6 +83,11 @@ export default function Releases({ me, go }) {
   return (
     <>
       <PageHead title="Releases">
+        <a className="ui-btn ui-btn-secondary ui-btn-sm" href="/release-health" onClick={(event) => {
+          if (!go || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          go('/release-health');
+        }}><Activity size={15} aria-hidden="true" /> Release health</a>
         {go ? <a className="ui-btn ui-btn-secondary ui-btn-sm" href="/timeline?type=release" onClick={(event) => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
