@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ideation: what would make CLOR complete</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono&family=Newsreader:opsz,wght@6..72,400&display=swap">
+<style>
+  :root { --page:#FBFBFA; --card:#FFFFFF; --line:#EAEAEA; --ink:#111111; --ink2:#37352F; --muted:#6F6E69; --chosen:#EFEEEA;
+    --t-green:#E6F2EA; --t-green-ink:#1F5E36; --t-amber:#F7EEDC; --t-amber-ink:#6B4A12; --t-blue:#E5EEF8; --t-blue-ink:#1F4770; --t-rose:#F6E6E6; --t-rose-ink:#7A2626; --t-grey:#EFEEEA; --t-grey-ink:#37352F; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--ink2); font:15px/1.6 Geist, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width:920px; margin-inline:auto; padding:48px 24px 64px; }
+  h1, h2 { font-family:Newsreader, Georgia, "Times New Roman", serif; font-weight:400; color:var(--ink); }
+  h1 { font-size:34px; line-height:1.2; margin:0 0 6px; }
+  h2 { font-size:24px; margin:48px 0 6px; }
+  h3 { font-size:17px; font-weight:600; color:var(--ink); margin:0; }
+  p, li, dd { max-width:70ch; }
+  code { font-family:"Geist Mono", ui-monospace, Menlo, monospace; font-size:13px; background:var(--chosen); padding:1px 5px; border-radius:4px; }
+  a { color:var(--ink); }
+  strong { color:inherit; }
+  .meta { color:var(--muted); font-size:14px; margin:0 0 24px; }
+  .meta span + span::before { content:""; }
+  .count { color:var(--muted); font-size:14px; margin:0 0 16px; }
+  .stats { display:flex; flex-wrap:wrap; gap:12px; margin:20px 0 8px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 18px; min-width:140px; }
+  .stat b { display:block; font-family:Newsreader, Georgia, serif; font-weight:400; font-size:26px; color:var(--ink); }
+  .stat small { color:var(--muted); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:28px; margin:16px 0; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px 28px; }
+  .grid2 h4 { margin:0 0 4px; font-size:14px; font-weight:600; color:var(--ink); }
+  .grid2 p { margin:0 0 12px; font-size:14px; }
+  ol.axes { padding-left:20px; } ol.axes li { margin:4px 0; }
+  ul.jump { list-style:none; padding:0; margin:12px 0 0; columns:2; column-gap:28px; }
+  ul.jump li { margin:3px 0; font-size:14px; }
+  article.idea { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:28px; margin:16px 0; }
+  .idea-head { display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; margin-bottom:10px; }
+  .num { font-family:Newsreader, Georgia, serif; font-size:22px; color:var(--ink); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 14px; }
+  .chip { display:inline-block; border-radius:999px; padding:2px 10px; font-size:12px; font-weight:500; letter-spacing:.02em; }
+  .c-axis { background:var(--t-grey); color:var(--t-grey-ink); }
+  .c-hi { background:var(--t-green); color:var(--t-green-ink); }
+  .c-mid { background:var(--t-amber); color:var(--t-amber-ink); }
+  .c-cx { background:var(--t-blue); color:var(--t-blue-ink); }
+  .c-owner { background:var(--t-rose); color:var(--t-rose-ink); }
+  dl.fields { margin:0; display:grid; grid-template-columns:120px 1fr; gap:10px 18px; }
+  dl.fields dt { font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; padding-top:3px; }
+  dl.fields dd { margin:0; }
+  dl.fields dd p { margin:0 0 6px; }
+  .tag { font-family:"Geist Mono", ui-monospace, monospace; font-size:12px; color:var(--muted); }
+  figure { margin:18px 0 6px; }
+  figure svg { width:100%; height:auto; display:block; }
+  figcaption { font-size:13px; color:var(--muted); margin-top:6px; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; font-size:14px; }
+  th, td { text-align:left; padding:12px 14px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-weight:600; color:var(--ink); background:var(--page); }
+  tr:last-child td { border-bottom:0; }
+  td:first-child { width:48px; color:var(--muted); }
+  .note { background:var(--t-amber); color:var(--t-amber-ink); border-radius:12px; padding:16px 20px; margin:16px 0; font-size:14px; }
+  .note b { display:block; margin-bottom:4px; }
+  footer.composition-signal { margin-top:56px; padding-top:16px; border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
+  @media (max-width:640px) { dl.fields { grid-template-columns:1fr; gap:2px; } dl.fields dd { margin-bottom:10px; } ul.jump { columns:1; } main { padding-top:32px; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Ideation: what would make CLOR complete</h1>
+  <p class="meta">Date <time datetime="2026-12-07">2026-12-07</time> · Topic <code>clor-platform</code> · Focus: everything — clor.in, People, Admin centre, Ops, Books, Payroll, Attendance and Console · Mode: repo-grounded</p>
+  <div class="stats">
+    <div class="stat"><b>45</b><small>raw ideas from 6 lenses</small></div>
+    <div class="stat"><b>26</b><small>after merging duplicates</small></div>
+    <div class="stat"><b>7</b><small>survived a separate evidence check</small></div>
+    <div class="stat"><b>5 of 5</b><small>areas covered by survivors</small></div>
+  </div>
+</header>
+
+<section id="grounding-context">
+  <h2>Grounding Context</h2>
+  <p class="count">Codebase Context — read from the latest <code>main</code> (5d29fd58) and five evidence files gathered from the code.</p>
+  <div class="card">
+    <div class="grid2">
+      <div><h4>Where things stand</h4><p>People is the most finished app. Payroll has its statutory engine and Form 16. Attendance is built and folded into People for People customers. Books keeps a server ledger, but most vouchers are still written in the browser, and it belongs to another developer. Admin centre is part-way through a restructure (merging Members and Company users is at phase 0 of 6). Ops has about 40 staff screens. Console now has release, approve and rollback buttons, but GitHub is not connected yet. Production has no real customers.</p></div>
+      <div><h4>What launch still needs</h4><p>Server-side invoice tax; EPS and ESI fixes; a support desk, help articles, onboarding checklist and import templates; trial and renewal reminders; dunning; a payment gateway (checkout is "not built yet"); a CA partner programme; credentials off the owner's Mac; migration guides from greytHR, Keka and Tally.</p></div>
+      <div><h4>Strategy</h4><p>Sell through chartered accountants first, business owners alongside, marketed like Keka and greytHR to corporate offices. The owner cannot code, so every staff job must work in the Ops screens. People replaces Attendance for a company. clor.in shows real facts only.</p></div>
+      <div><h4>Outside the codebase</h4><p>Zoho Practice is free to certified CA partners and earns from their clients' subscriptions, but on its lower tier it only manages clients already on Zoho. The Labour Codes took effect on 21 Nov 2025, with state rules still pending. The DPDP Rules start core duties on 13 May 2027, and HR data is in scope. The e-invoicing threshold is ₹5 crore and may drop.</p></div>
+    </div>
+  </div>
+  <div class="note"><b>Corrections the evidence check made</b>The early summary said login had no rate limiting and that payroll rates were plain constants. Both are out of date. Login, reset and sign-up limiters exist, and payroll rates are already dated versions that each payslip records. Ideas that rested on those claims were cut.</div>
+</section>
+
+<section id="topic-axes">
+  <h2>Topic Axes</h2>
+  <ol class="axes">
+    <li><strong>First customer journey</strong>: a clor.in visit, sign-up, setup, import, and the first useful result</li>
+    <li><strong>CA practice work</strong>: one accountant running many client companies</li>
+    <li><strong>Statutory and money correctness</strong>: GST, payroll statutory deductions, TDS, Labour Codes and DPDP</li>
+    <li><strong>Running CLOR itself</strong>: Ops, Console, billing, support, releases, and staff jobs done without code</li>
+    <li><strong>One company, many apps</strong>: shared people and company records, and hand-offs across the apps</li>
+  </ol>
+</section>
+
+<section id="ranked-ideas">
+  <h2>Ranked Ideas</h2>
+  <p class="count">7 ideas, ranked</p>
+  <ul class="jump">
+    <li><a href="#idea-1">1. Bring the client's books in, and prove they match</a></li>
+    <li><a href="#idea-2">2. The sample company turns into your company</a></li>
+    <li><a href="#idea-3">3. The server is the only calculator for money</a></li>
+    <li><a href="#idea-4">4. One person record that every app reads</a></li>
+    <li><a href="#idea-5">5. Client-approved engagements, then the firm board</a></li>
+    <li><a href="#idea-6">6. Privacy an employee can see and use</a></li>
+    <li><a href="#idea-7">7. Zero by-hand staff jobs as the launch gate</a></li>
+  </ul>
+
+  <article class="idea" id="idea-1">
+    <div class="idea-head"><span class="num">1.</span><h3>Bring the client's books in, and prove they match</h3></div>
+    <div class="chips"><span class="chip c-axis">First customer journey</span><span class="chip c-hi">Confidence 75%</span><span class="chip c-cx">Complexity High</span><span class="chip c-owner">Books developer involved</span></div>
+    <dl class="fields">
+      <dt>Description</dt><dd><p>Build import once, as one staged engine: read the file, map its fields, check it, show a preview, commit, and allow undo. Each source is a mapping that Ops staff can adjust: Tally masters and vouchers, parties and items, greytHR and Keka employee exports, and Excel. Before going live, the customer sees the GSTR-1 and trial balance CLOR would produce next to their last filed figures. They switch only when the numbers match.</p><p>Order agreed on 7 Dec 2026. First, the HR side, which is all CLOR's own code: employee, salary and year-to-date payroll import from greytHR, Keka and Excel, with the first payroll run matched against the client's last payslip register. Second, the Tally masters and opening balances, agreed with the Books developer. Last, the GST match, once returns are worked out on the server (idea 3).</p></dd>
+      <dt>Basis</dt><dd><p><span class="tag">direct:</span> <code>docs/LAUNCH-CHECKLIST.md:248</code> "Not built: … import from Tally; bulk import of parties and items". The import templates are CSV only and cover People and Attendance only (<code>server/src/services/importTemplates.ts:12</code>).</p><p><span class="tag">external:</span> On its lower tier, Zoho Practice manages only clients who are already on Zoho. That leaves a gap for CAs whose clients use Tally or Vyapar.</p></dd>
+      <dt>Rationale</dt><dd><p>A CA will not retype fifty clients, so migration is the switching cost. Owners fear wrong numbers more than anything, and a matching return answers that fear. Every new source or app adds one mapping, not a project.</p></dd>
+      <dt>Downsides</dt><dd><p>Tally exports vary by version and are messy. The matching step needs server-side reports (idea 3) to be trustworthy above 500 invoices. The Books parts need its developer.</p></dd>
+    </dl>
+    <figure>
+      <svg viewBox="0 0 880 120" role="img" aria-label="Import flow: source files pass through read, map, check, preview, then a match against last filed return before going live">
+        <g font-family="Geist, sans-serif" font-size="13" fill="#111">
+          <rect x="4" y="34" width="120" height="52" rx="8" fill="#EFEEEA"/><text x="64" y="57" text-anchor="middle">Tally, Excel,</text><text x="64" y="74" text-anchor="middle">greytHR, Keka</text>
+          <rect x="164" y="34" width="96" height="52" rx="8" fill="#fff" stroke="#EAEAEA"/><text x="212" y="65" text-anchor="middle">Read and map</text>
+          <rect x="300" y="34" width="96" height="52" rx="8" fill="#fff" stroke="#EAEAEA"/><text x="348" y="65" text-anchor="middle">Check</text>
+          <rect x="436" y="34" width="96" height="52" rx="8" fill="#fff" stroke="#EAEAEA"/><text x="484" y="65" text-anchor="middle">Preview</text>
+          <rect x="572" y="34" width="150" height="52" rx="8" fill="#E5EEF8"/><text x="647" y="57" text-anchor="middle" fill="#1F4770">Match against last</text><text x="647" y="74" text-anchor="middle" fill="#1F4770">filed GSTR-1 and TB</text>
+          <rect x="762" y="34" width="114" height="52" rx="8" fill="#E6F2EA"/><text x="819" y="65" text-anchor="middle" fill="#1F5E36">Go live, or undo</text>
+        </g>
+        <g stroke="#6F6E69" stroke-width="1.5" fill="none"><path d="M124 60 H160"/><path d="M260 60 H296"/><path d="M396 60 H432"/><path d="M532 60 H568"/><path d="M722 60 H758"/></g>
+      </svg>
+      <figcaption>The match step is what makes this more than an import: the customer sees their own numbers come out right before they switch.</figcaption>
+    </figure>
+  </article>
+
+  <article class="idea" id="idea-2">
+    <div class="idea-head"><span class="num">2.</span><h3>The sample company turns into your company</h3></div>
+    <div class="chips"><span class="chip c-axis">First customer journey</span><span class="chip c-hi">Confidence 80%</span><span class="chip c-cx">Complexity Low–Medium</span></div>
+    <dl class="fields">
+      <dt>Description</dt><dd><p>In Explore, add "Start your own company" next to "Request a demo". It copies the sample company's structure (chart of accounts, leave policies, roles and apps, but not its data) into a new trial company. A CA firm uses the same mechanism to save a firm template and start each new client from it. Self-serve and the demo path then differ only in who presses the button.</p></dd>
+      <dt>Basis</dt><dd><p><span class="tag">direct:</span> <code>packages/shell/Explore.jsx:143</code> <code>TODO(explore): "Start your own company" once self-serve sign-up from Explore opens</code>. Line 144 makes "Request a demo" the only call to action. <code>Demo.jsx:173</code> promises a reply "within one working day".</p></dd>
+      <dt>Rationale</dt><dd><p>Someone exploring the sample is CLOR's warmest moment, and today it ends in a one-day human queue that the owner has to staff. It is the cheapest idea on this list and gets the most use.</p></dd>
+      <dt>Downsides</dt><dd><p>It opens trials to anyone, so the unproven-email trial (<code>LAUNCH-CHECKLIST.md:215</code>) has to be closed first. It also settles the open choice between selling by demo and selling self-serve.</p></dd>
+    </dl>
+  </article>
+
+  <article class="idea" id="idea-3">
+    <div class="idea-head"><span class="num">3.</span><h3>The server is the only calculator for money</h3></div>
+    <div class="chips"><span class="chip c-axis">Statutory and money correctness</span><span class="chip c-hi">Confidence 80%</span><span class="chip c-cx">Complexity High</span><span class="chip c-owner">Books developer decides</span></div>
+    <dl class="fields">
+      <dt>Description</dt><dd><p>Finish the invoice calculation authority, so the server works out tax, round-off and totals. Every poster goes through it: Books invoices and bills, payroll journals, CLOR's own Ops invoices, and full-and-final settlements. Move GSTR-1, GSTR-3B, trial balance, P&amp;L and balance sheet to server queries, and show a row count on every return so a short report can never pass silently.</p></dd>
+      <dt>Basis</dt><dd><p><span class="tag">direct:</span> <code>docs/LAUNCH-CHECKLIST.md:156</code>: the server stores totals and tax as the browser sends them. Line 157: returns are "worked out in the browser from lists that stop short: 500 invoices, 200 bills". <code>docs/INVOICE_CALCULATION_AUTHORITY_DESIGN.md:304</code>: "₹5,000 of real revenue is posted as 'Rounding difference'".</p></dd>
+      <dt>Rationale</dt><dd><p>A wrong GST return is the fastest way to lose a CA, and it fails on the bigger clients that CAs value most. Each later GST feature (reverse charge, e-invoice rules, a lower e-invoice threshold) then lands on one calculator instead of three.</p></dd>
+      <dt>Downsides</dt><dd><p>This is the other developer's code, so it needs their decision and their time. A large move, but already designed. A visible "this report is incomplete" banner is a cheap first step.</p></dd>
+    </dl>
+  </article>
+
+  <article class="idea" id="idea-4">
+    <div class="idea-head"><span class="num">4.</span><h3>One person record that every app reads</h3></div>
+    <div class="chips"><span class="chip c-axis">One company, many apps</span><span class="chip c-hi">Confidence 75%</span><span class="chip c-cx">Complexity Medium–High</span></div>
+    <dl class="fields">
+      <dt>Description</dt><dd><p>Use the planned Members and Company users merge to set the contract for the whole platform. One membership list, plus the employee record, is exposed as a small internal interface. Payroll and Attendance stop reading each other's tables directly. An invite, a role change or a leaver then takes effect in every app at once.</p></dd>
+      <dt>Basis</dt><dd><p><span class="tag">direct:</span> <code>server/prisma/platform/schema.prisma:256</code> <code>model UserOrgMembership</code> and <code>:891</code> <code>model AccountMembership</code>, two lists over the same user. <code>docs/admin-center/people-merge-plan-2026-11-30.md:9</code> "Admin center has two lists of the same people." <code>docs/PAYROLL-ARCHITECTURE.md:17-20</code>: no cross-database foreign keys.</p></dd>
+      <dt>Rationale</dt><dd><p>Invites, roles, billing seats, CA outside access and DPDP erasure all ask the same question: who is this person across the apps? Answering it once, now, costs less than the 67 files that would otherwise harden around two lists.</p></dd>
+      <dt>Downsides</dt><dd><p>It widens the scope of Admin centre step 7 from a screen merge to a data contract, and it touches Payroll's roughly twelve direct reads.</p></dd>
+    </dl>
+    <figure>
+      <svg viewBox="0 0 880 150" role="img" aria-label="Before: two membership lists and apps reading each other's tables. After: one person record that People, Payroll, Attendance, Books and Admin centre all read">
+        <g font-family="Geist, sans-serif" font-size="13" fill="#111">
+          <text x="10" y="18" fill="#6F6E69">Today</text>
+          <rect x="10" y="30" width="150" height="40" rx="8" fill="#F6E6E6"/><text x="85" y="55" text-anchor="middle" fill="#7A2626">AccountMembership</text>
+          <rect x="10" y="90" width="150" height="40" rx="8" fill="#F6E6E6"/><text x="85" y="115" text-anchor="middle" fill="#7A2626">UserOrgMembership</text>
+          <rect x="230" y="30" width="110" height="40" rx="8" fill="#fff" stroke="#EAEAEA"/><text x="285" y="55" text-anchor="middle">Payroll</text>
+          <rect x="230" y="90" width="110" height="40" rx="8" fill="#fff" stroke="#EAEAEA"/><text x="285" y="115" text-anchor="middle">Attendance</text>
+          <text x="470" y="18" fill="#6F6E69">After</text>
+          <rect x="470" y="58" width="150" height="44" rx="8" fill="#E6F2EA"/><text x="545" y="85" text-anchor="middle" fill="#1F5E36">One person record</text>
+          <rect x="700" y="14" width="170" height="28" rx="6" fill="#fff" stroke="#EAEAEA"/><text x="785" y="33" text-anchor="middle">People · Attendance</text>
+          <rect x="700" y="61" width="170" height="28" rx="6" fill="#fff" stroke="#EAEAEA"/><text x="785" y="80" text-anchor="middle">Payroll · Books</text>
+          <rect x="700" y="108" width="170" height="28" rx="6" fill="#fff" stroke="#EAEAEA"/><text x="785" y="127" text-anchor="middle">Admin centre · Ops</text>
+        </g>
+        <g stroke="#6F6E69" stroke-width="1.5" fill="none">
+          <path d="M340 60 C380 80, 380 90, 340 104"/><path d="M230 104 C190 90, 190 80, 230 60"/>
+          <path d="M620 72 L698 30"/><path d="M620 80 H698"/><path d="M620 88 L698 120"/>
+        </g>
+      </svg>
+      <figcaption>Today two lists describe the same people and the apps read each other's tables; afterwards one record feeds every app.</figcaption>
+    </figure>
+  </article>
+
+  <article class="idea" id="idea-5">
+    <div class="idea-head"><span class="num">5.</span><h3>Client-approved engagements, then the firm board</h3></div>
+    <div class="chips"><span class="chip c-axis">CA practice work</span><span class="chip c-mid">Confidence 65%</span><span class="chip c-cx">Complexity Medium</span></div>
+    <dl class="fields">
+      <dt>Description</dt><dd><p>Reverse today's invite. The CA sends a one-link request (firm, apps, period, end date, plus any documents needed), and the client approves it in one tap. Every change the firm makes is stamped to that engagement, and at the end the client gets a summary of what the firm touched. Once enough firms hold many companies, build the firm board on the same grants: one page listing every client with its next due date, filing state, unreconciled items and expiring access.</p></dd>
+      <dt>Basis</dt><dd><p><span class="tag">direct:</span> <code>website/src/pages/Pages.jsx:43</code> "Your client opens Access → Invitations in Admin Centre, selects a role and invites your email address." <code>:48</code> "client-approved engagements and staff assignments are in development". <code>LAUNCH-CHECKLIST.md:247-248</code>: no view across companies, and no requests to a client for documents. <code>docs/SAAS-ROADMAP.md:99-100</code> calls the firm dashboard "the one genuine wedge against Zoho".</p></dd>
+      <dt>Rationale</dt><dd><p>The first hurdle in the CA channel is the client doing admin work. Removing it makes onboarding each client take seconds. The engagement record is also the boundary of trust that owners need before they let an outsider in.</p></dd>
+      <dt>Downsides</dt><dd><p>The firm board needs the first deliberate cross-company read in the code, and the roadmap says to wait until several accounts hold many companies. That is why engagements come first and the board second.</p></dd>
+    </dl>
+  </article>
+
+  <article class="idea" id="idea-6">
+    <div class="idea-head"><span class="num">6.</span><h3>Privacy an employee can see and use</h3></div>
+    <div class="chips"><span class="chip c-axis">Statutory and money correctness</span><span class="chip c-mid">Confidence 60%</span><span class="chip c-cx">Complexity Medium</span></div>
+    <dl class="fields">
+      <dt>Description</dt><dd><p>In People, each employee sees what is held about them and who can see it, including an outside CA. They can withdraw consent, and withdrawal actually stops the processing. Erasure and account closure get a real workflow, with the record kept in Ops.</p></dd>
+      <dt>Basis</dt><dd><p><span class="tag">direct:</span> <code>docs/compliance/COMPLIANCE_AUDIT.md:314-322</code> lists "Erasure and account closure workflow" and "Consent withdrawal that actually stops processing; today it is only an emailed request" as missing.</p><p><span class="tag">external:</span> The DPDP Rules start the core data-fiduciary duties on 13 May 2027, and HR data such as Aadhaar, bank details and health falls in scope.</p></dd>
+      <dt>Rationale</dt><dd><p>It comes with a fixed legal date. It is also a selling point for the corporate buyers CLOR targets, and it is visible proof for owners who let a CA into HR data.</p></dd>
+      <dt>Downsides</dt><dd><p>The legal reading needs counsel, since sources disagree on how long the old SPDI Rules stay in force. Withdrawal that stops processing has to be honoured in Payroll, too.</p></dd>
+    </dl>
+  </article>
+
+  <article class="idea" id="idea-7">
+    <div class="idea-head"><span class="num">7.</span><h3>Zero by-hand staff jobs as the launch gate</h3></div>
+    <div class="chips"><span class="chip c-axis">Running CLOR itself</span><span class="chip c-mid">Confidence 55%</span><span class="chip c-cx">Complexity Medium</span></div>
+    <dl class="fields">
+      <dt>Description</dt><dd><p>List every job that is still done by hand or only from the owner's Mac. That covers renewal invoices, payments recorded by hand, alerts that go only to email, and the release credentials. Each one becomes either automated or a named queue in Ops with a "waiting on owner" lane. The count of by-hand events per month is the single launch measure. Connecting GitHub to the Console's existing release buttons, with credentials moved off the Mac, is the first item.</p></dd>
+      <dt>Basis</dt><dd><p><span class="tag">direct:</span> <code>server/src/billing/cashfree.ts:70</code> "Checkout is not built yet". <code>InvoiceSettings.jsx:202</code> "Finance drafts each one by hand". <code>console/web/src/Releases.jsx:64</code> "GitHub is not connected to the Console yet". <code>LAUNCH-CHECKLIST.md:66</code> "every release so far … was built and deployed by hand".</p></dd>
+      <dt>Rationale</dt><dd><p>The owner cannot code and has no staff, so every manual step is a step they do personally, and the Mac is a single point of failure. A count turns "staff jobs without code" from a slogan into a number.</p></dd>
+      <dt>Downsides</dt><dd><p>It mostly re-sorts items already on the launch checklist rather than finding new ones. Its value is in the measure and the queue, not in new features.</p></dd>
+    </dl>
+  </article>
+</section>
+
+<section id="rejection-summary">
+  <h2>Rejection Summary</h2>
+  <p class="count">19 ideas cut</p>
+  <table>
+    <thead><tr><th>#</th><th>Idea</th><th>Reason Rejected</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Statutory rules desk in Ops (rates as dated versions)</td><td>Already exists: <code>StatutoryRule</code> models, and <code>defaults.ts:1-15</code> versions each rate per payslip. The ₹1,800 cap is a demo seed only. All that is left is a staff editor with a second approver, which is not worth a separate idea.</td></tr>
+      <tr><td>2</td><td>Practice event ledger and CA revenue-share meter</td><td>Speculative before there are any customers. Pricing per result has no demand evidence.</td></tr>
+      <tr><td>3</td><td>Console release and rollback button</td><td>Refuted. The buttons already exist (<code>Releases.jsx:128,165</code>). Only GitHub and credentials remain, and those are folded into idea 7.</td></tr>
+      <tr><td>4</td><td>Merge Console and Ops into one staff surface</td><td>No evidence for it. The two serve different roles and audiences.</td></tr>
+      <tr><td>5</td><td>Hand-off manifest and daily reconciler between apps</td><td>No evidence of actual orphaned records. Idea 4 removes the cause.</td></tr>
+      <tr><td>6</td><td>Labour Code impact report across every client</td><td>The per-employee 50% check already exists (<code>labourCodes.ts:25-30</code>). A cross-client report depends on the firm board in idea 5.</td></tr>
+      <tr><td>7</td><td>The firm is the paying tenant; clients are its seats</td><td>A billing-model change with no CA demand data. It overlaps idea 5.</td></tr>
+      <tr><td>8</td><td>Reuse Ops screens as the firm's practice desk</td><td>Ops is a step-up, staff-only surface, and firms are customers. Reasoned only.</td></tr>
+      <tr><td>9</td><td>GSTIN-only setup with public lookup</td><td>GSTIN is already collected. The lookup provider's terms are unchecked. Too small for this list.</td></tr>
+      <tr><td>10</td><td>Verified-email trial plus rate limits and reset tokens</td><td>The limiters already exist. Email proof is a ticket, not a direction, and it is listed as a precondition of idea 2.</td></tr>
+      <tr><td>11</td><td>Generate clor.in facts and pricing from the plan catalogue</td><td>A tidy-up. The owner writes the site copy.</td></tr>
+      <tr><td>12</td><td>Monthly close with period lock on by default</td><td>The lock being off by default is confirmed (<code>periodLock.ts:14,68</code>), but it is Books-owned and narrower than idea 3.</td></tr>
+      <tr><td>13</td><td>Retire Attendance into People's free tier</td><td>Conflicts with Attendance's small-company positioning. <code>includedApps</code> already folds it in.</td></tr>
+      <tr><td>14</td><td>CA creates the client company, owner claims it</td><td>Reasoned only, and no claim route exists. It is a variant of idea 5's engagement.</td></tr>
+      <tr><td>15</td><td>CLOR runs CLOR as its first tenant</td><td>Generic dogfooding, with no grounding beyond "no customers yet".</td></tr>
+      <tr><td>16</td><td>Combination: CA onboarding kit</td><td>Rests on weak parts. Its strong core is idea 1 plus idea 2's firm template.</td></tr>
+      <tr><td>17</td><td>Combination: a month the CA can sign</td><td>Mostly idea 3 plus the monthly close, over-packaged.</td></tr>
+      <tr><td>18</td><td>Combination: full firm workspace</td><td>Too large for pre-launch, and built on weak parts.</td></tr>
+      <tr><td>19</td><td>Self-serve email check alone (from the pain lens)</td><td>Merged into item 10.</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer class="composition-signal">Composed <time datetime="2026-12-07">2026-12-07</time> by ce-ideate from the prompt "complete idea: everything clor.in, people, admin centre, ops, books, payroll, attendance and console", grounded on <code>main</code> 5d29fd58.</footer>
+</main>
+</body>
+</html>
