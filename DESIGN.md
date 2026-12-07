@@ -515,6 +515,14 @@ direction); it no longer shares the apps' off-white ground, ink button or serif.
   scene draws one still frame and nothing moves. The scene pauses off screen and in a hidden tab.
 - **Nav:** dark glass bar, light CLOR logo, orange Sign up.
 - No meta-labels ("Section 01"), no badges or figures in the hero, no more than two buttons side by side.
+- **Chat (owner, 7 Dec 2026):** not a plain pop-up card and not a smiley (both rejected); design C "soft white"
+  picked from three. A panda doll drawn in code (never an emoji or a picture) is the button at the bottom right of
+  every page, with "Ask CLOR" in a white speech tag. Open, it peeks over the top of a white panel (16px corners) and
+  waves a paw; the head is warm peach (`#FFF4EC`) with a Geist 600 title. Visitor's words on ink, answers on pale
+  blue, pill message box, next steps as stacked full-width buttons (orange Start free trial, white Request a demo).
+  Motion: the panel springs from the button, messages and buttons rise in, typing dots bounce, the panda blinks,
+  tilts while thinking, hops when details are sent, shakes when it cannot answer. Reduced motion stops all of it.
+  Full screen on phones. `components/Chat.jsx`, `styles/chat.css`.
 - Code: `website/src/styles/futuristic.css` (loads last, classes prefixed `nx-`), `components/WorkCards.jsx`,
   `ScreenPieces.jsx`, `ProductStory.jsx`, `WorkStage.jsx`; the dark hero and backdrop are applied to inner pages by `useHeroBackdrop` in
   `App.jsx`.

@@ -3,6 +3,7 @@ import { Router, usePath } from './router.jsx';
 import { routeFor, titleFor } from './routes.jsx';
 import Nav from './components/Nav.jsx';
 import Footer from './components/Footer.jsx';
+import Chat from './components/Chat.jsx';
 import './styles/site.css';
 import './styles/bands.css';
 import './styles/darwin.css';
@@ -177,6 +178,7 @@ function Page() {
         {route.page()}
       </main>
       <Footer />
+      <Chat />
       <p className="sr-only" aria-live="polite" aria-atomic="true">
         {said}
       </p>

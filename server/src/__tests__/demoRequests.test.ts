@@ -85,6 +85,32 @@ describe('the public form', () => {
     expect(mail.bodyText).toContain('CA firm walkthrough');
   });
 
+  it('keeps a lead from the site chat with its conversation, and tells sales where it came from', async () => {
+    const email = good().email;
+    await submit({ name: 'Mira Rao', company: 'Rao Traders', email, apps: ['payroll'], channel: 'chat', message: 'Visitor: Does Payroll do PF?\nCLOR: Yes.' }).expect(201);
+    const lead = await platformPrisma.demoRequest.findFirstOrThrow({ where: { email } });
+    expect(lead).toMatchObject({ message: 'Visitor: Does Payroll do PF?\nCLOR: Yes.', sourceDetail: { channel: 'chat' } });
+    const mail = await platformPrisma.emailOutbox.findFirstOrThrow({ where: { relatedId: lead.id, templateKey: 'sales.demo_requested' } });
+    expect(mail.bodyText).toContain('Sent from the chat on clor.in');
+    /* Any other channel is dropped, not refused. */
+    const other = good().email;
+    await submit({ name: 'Mira Rao', company: 'Rao Traders', email: other, apps: ['payroll'], channel: 'fax' }).expect(201);
+    expect((await platformPrisma.demoRequest.findFirstOrThrow({ where: { email: other } })).sourceDetail).toBeNull();
+  });
+
+  it('keeps an enquiry from the chat with or without a product, and needs the question', async () => {
+    const email = good().email;
+    const r = await submit({ name: 'Ravi Shah', company: 'Shah Steel', email, kind: 'enquiry', channel: 'chat', apps: [] }).expect(400);
+    expect(r.body.fields.message).toMatch(/your question/);
+    await submit({ name: 'Ravi Shah', company: 'Shah Steel', email, kind: 'enquiry', channel: 'chat', apps: [], message: 'Do you support job work challans?' }).expect(201);
+    const lead = await platformPrisma.demoRequest.findFirstOrThrow({ where: { email } });
+    expect(lead).toMatchObject({ apps: [], message: 'Do you support job work challans?', sourceDetail: { channel: 'chat', kind: 'enquiry' } });
+    const mail = await platformPrisma.emailOutbox.findFirstOrThrow({ where: { relatedId: lead.id, templateKey: 'sales.demo_requested' } });
+    expect(mail.bodyText).toContain('An enquiry, not a demo request');
+    /* A demo request still needs a product. */
+    expect((await submit({ name: 'Ravi Shah', company: 'Shah Steel', email: good().email, apps: [] }).expect(400)).body.fields.apps).toMatch(/at least one product/);
+  });
+
   it('accepts callback-only leads and collects the owner email at provisioning', async () => {
     const lead = { name: 'Asha Rao', company: good().company, apps: ['books'] };
     await submit(lead).expect(400);

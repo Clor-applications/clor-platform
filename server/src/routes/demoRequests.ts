@@ -99,7 +99,8 @@ const text = (label: string, min: number, max: number) =>
     .min(min, `Enter ${label}.`)
     .max(max, `Keep ${label} under ${max} characters.`);
 
-const demoBody = z.object({
+/** The fields of a lead. An enquiry from the site chat may name no product: then `appsRequired` is false. */
+const leadFields = (appsRequired: boolean) => ({
   name: text('your name', 2, 120),
   company: text('your company’s name', 2, 160),
   email: z.string({ error: 'Enter your work email.' }).trim().toLowerCase().max(200, 'That email is too long.').email('Enter an email address like name@company.in.').optional(),
@@ -119,12 +120,14 @@ const demoBody = z.object({
     .min(1, 'At least one person signs in.')
     .max(100_000, 'Enter a smaller number.').optional(),
   audience: z.literal('firm').optional(),
+  /** Set by the site's chat (website/src/components/Chat.jsx): the message is then the conversation so far. */
+  channel: z.literal('chat').optional().catch(undefined),
   apps: z
     .array(z.string(), { error: 'Tick at least one product.' })
     .default([])
     .transform((list, ctx) => {
       const codes = [...new Set(list.map((a) => APP_OF[String(a).toLowerCase()]).filter(Boolean))];
-      if (!codes.length) ctx.addIssue({ code: 'custom', message: 'Tick at least one product.' });
+      if (appsRequired && !codes.length) ctx.addIssue({ code: 'custom', message: 'Tick at least one product.' });
       return codes;
     }),
   message: z.string().trim().max(2000, 'Keep the message under 2,000 characters.').optional().nullable(),
@@ -140,9 +143,15 @@ const demoBody = z.object({
     .optional()
     .nullable()
     .catch(null),
-}).superRefine((lead, ctx) => {
-  if (!lead.email && !lead.phone) ctx.addIssue({ code: 'custom', path: ['email'], message: 'Enter an email address or a callback number.' });
 });
+const needsContact = (lead: { email?: string; phone?: string }, ctx: z.RefinementCtx) => {
+  if (!lead.email && !lead.phone) ctx.addIssue({ code: 'custom', path: ['email'], message: 'Enter an email address or a callback number.' });
+};
+const demoBody = z.object(leadFields(true)).superRefine(needsContact);
+/** An enquiry (the site chat's Ask a question): a question for the team, not a demo. The question is required; a product is not. */
+const enquiryBody = z
+  .object({ ...leadFields(false), kind: z.literal('enquiry'), message: text('your question', 3, 2000) })
+  .superRefine(needsContact);
 
 /** One word for the list: the campaign's source, else the referring site, else direct. */
 export function sourceLabel(src: { utm_source?: string | null; referrer?: string | null } | null | undefined): string {
@@ -174,13 +183,14 @@ demoRequestsRouter.post('/public/demo-requests', ...demoRequestLimiter, (req, re
     if (String(b.website ?? '').trim()) return res.status(201).json({ ok: true });
     const paused = await pausedRefusal('demoRequests');
     if (paused) return res.status(paused.status).json(paused.body);
-    const parsed = demoBody.safeParse(b);
+    const enquiry = b.kind === 'enquiry';
+    const parsed = (enquiry ? enquiryBody : demoBody).safeParse(b);
     if (!parsed.success) return res.status(400).json({ error: 'Check the fields marked below.', code: 'INVALID', fields: fieldErrors(parsed.error) });
     const d = parsed.data;
     const ip = clientIp(req);
     const userAgent = req.headers['user-agent'] ? String(req.headers['user-agent']).slice(0, 300) : null;
     const row = await platformPrisma.demoRequest.create({
-      data: { name: d.name, company: d.company, email: d.email, phone: d.phone, city: d.city, companySize: d.companySize, users: d.users, apps: d.apps, message: d.message || null, source: sourceLabel(d.source), sourceDetail: d.source || d.audience ? JSON.parse(JSON.stringify({ ...d.source, audience: d.audience })) : undefined, ip: ip ?? null, userAgent },
+      data: { name: d.name, company: d.company, email: d.email, phone: d.phone, city: d.city, companySize: d.companySize, users: d.users, apps: d.apps, message: d.message || null, source: sourceLabel(d.source), sourceDetail: d.source || d.audience || d.channel || enquiry ? JSON.parse(JSON.stringify({ ...d.source, audience: d.audience, channel: d.channel, kind: enquiry ? 'enquiry' : undefined })) : undefined, ip: ip ?? null, userAgent },
       select: { id: true },
     });
     await recordAuthEvent({ email: d.email, eventType: 'DEMO_REQUESTED', ip, userAgent: userAgent ?? undefined, detail: JSON.stringify({ demoRequestId: row.id, apps: d.apps }) });
@@ -195,13 +205,13 @@ demoRequestsRouter.post('/public/demo-requests', ...demoRequestLimiter, (req, re
       data: {
         name: d.name,
         company: d.company,
-        apps: appNames.join(', '),
+        apps: appNames.join(', ') || 'Not chosen',
         companySize: d.companySize ?? '—',
         users: d.users == null ? '—' : String(d.users),
         city: d.city ?? '—',
         email: d.email ?? '—',
         phone: d.phone ?? '—',
-        message: [d.audience === 'firm' ? 'CA firm walkthrough requested.' : '', d.message].filter(Boolean).join('\n') || 'No message.',
+        message: [enquiry ? 'An enquiry, not a demo request: the visitor asked a question.' : '', d.audience === 'firm' ? 'CA firm walkthrough requested.' : '', d.channel === 'chat' ? 'Sent from the chat on clor.in. The conversation:' : '', d.message].filter(Boolean).join('\n') || 'No message.',
         opsUrl: process.env.OPS_URL || 'https://ops.clor.in',
       },
     });
