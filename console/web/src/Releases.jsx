@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, History } from 'lucide-react';
 
 import { api } from './api';
 import { ConfirmDialog, Loading, Notice, PageHead, Pill, ReasonDialog, When, useAction, useLoad } from './kit';
@@ -36,15 +36,20 @@ function Steps({ runId }) {
   );
 }
 
-export default function Releases({ me }) {
+export default function Releases({ me, go }) {
   const { data, error, loading, reload } = useLoad(() => api.releases());
   const act = useAction(reload);
   const [ask, setAsk] = useState(null);
-  const requestedRun = Number(new URLSearchParams(window.location.search).get('run'));
-  const target = Number.isSafeInteger(requestedRun) && requestedRun > 0 ? `release-run-${requestedRun}` : null;
+  const params = new URLSearchParams(window.location.search);
+  const requestedRun = Number(params.get('run'));
+  const requestedTag = params.get('release');
+  const showLive = params.get('live') === '1';
+  const target = Number.isSafeInteger(requestedRun) && requestedRun > 0 ? `release-run-${requestedRun}`
+    : showLive ? 'release-live' : requestedTag ? `release-tag-${requestedTag}` : null;
   const running = data?.runs.find((r) => r.status !== 'completed');
   const linkedRun = data?.runs.find((r) => r.id === requestedRun);
-  useTargetFocus(target, Boolean(linkedRun && (linkedRun.id === running?.id || linkedRun.status === 'completed')));
+  const available = linkedRun && (linkedRun.id === running?.id || linkedRun.status === 'completed');
+  useTargetFocus(target, Boolean(available || (showLive && data) || data?.history?.some(({ tag }) => tag === requestedTag)));
 
   /* While something is running, look again every ten seconds. */
   const moving = data && ['BUSY', 'TESTS_RUNNING'].includes(data.next);
@@ -78,6 +83,11 @@ export default function Releases({ me }) {
   return (
     <>
       <PageHead title="Releases">
+        {go ? <a className="ui-btn ui-btn-secondary ui-btn-sm" href="/timeline?type=release" onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          go('/timeline?type=release');
+        }}><History size={15} aria-hidden="true" /> Change timeline</a> : null}
         {primary ? <button type="button" className="ui-btn con-btn-primary" onClick={primary.on} disabled={Boolean(act.busy)}>{primary.label}</button> : null}
       </PageHead>
       {error ? <Notice tone="bad">{error.message}</Notice> : null}
@@ -90,7 +100,7 @@ export default function Releases({ me }) {
           <div><dt>Commit</dt><dd>{data.head ? <><code className="con-key">{data.head.short}</code> {data.head.message}</> : 'Unknown'}</dd></div>
           <div><dt>Full tests</dt><dd>{data.tests ? <><Pill tone={data.tests.status !== 'completed' ? 'warn' : data.tests.conclusion === 'success' ? 'ok' : 'bad'}>{data.tests.status !== 'completed' ? 'Running' : data.tests.conclusion === 'success' ? 'Passed' : 'Failed'}</Pill> <a className="con-link" href={data.tests.url} target="_blank" rel="noreferrer">Open the run</a></> : <Pill tone="warn">Not run</Pill>}</dd></div>
           <div><dt>Staged</dt><dd>{data.staged ? <><code className="con-key">{data.staged.revision}</code>, <When at={data.staged.createdAt} /></> : 'No'}</dd></div>
-          <div><dt>Live now</dt><dd>{data.serving ? <code className="con-key">{data.serving}</code> : 'Unknown'}</dd></div>
+          <div id="release-live" tabIndex={-1}><dt>Live now</dt><dd>{data.serving ? <code className="con-key">{data.serving}</code> : 'Unknown'}</dd></div>
         </dl>
         <p className="con-quiet">{NEXT_NOTE[data.next]}</p>
       </section>
@@ -142,7 +152,7 @@ export default function Releases({ me }) {
           <div className="con-table-wrap">
             <table className="con-table">
               <thead><tr><th scope="col">Release</th><th scope="col">By</th><th scope="col">When</th><th scope="col">Note</th></tr></thead>
-              <tbody>{data.history.map((h) => <tr key={h.tag}><td><code className="con-key">{h.tag}</code></td><td>{h.by}</td><td><When at={h.at} /></td><td>{h.message}</td></tr>)}</tbody>
+              <tbody>{data.history.map((h) => <tr key={h.tag} id={`release-tag-${h.tag}`} tabIndex={-1}><td><code className="con-key">{h.tag}</code></td><td>{h.by}</td><td><When at={h.at} /></td><td>{h.message}</td></tr>)}</tbody>
             </table>
           </div>
         )}

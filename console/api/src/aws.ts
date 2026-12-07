@@ -118,8 +118,9 @@ export function awsCloud(config: Config, fetcher: Fetcher = fetch, read: (file: 
         .flatMap((d) => (d.imageTags || []).map((tag) => ({ name: tag, createdAt: new Date((d.imagePushedAt || 0) * 1000).toISOString(), image: `${repository}:${tag}`, tags: [`rel-${tag}`] })))
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
         .slice(0, 15);
-      const now = await state<{ tag: string }>('serving.json');
-      return { serving: now?.tag ? [{ revision: now.tag, percent: 100 }] : [], revisions };
+      const now = await state<{ tag: string; since?: string }>('serving.json');
+      const since = typeof now?.since === 'string' && Number.isFinite(Date.parse(now.since)) ? now.since : null;
+      return { serving: now?.tag ? [{ revision: now.tag, percent: 100, ...(since ? { since } : {}) }] : [], revisions };
     },
     async ready() {
       const res = await fetcher(config.readyUrl, { signal: AbortSignal.timeout(10000) });

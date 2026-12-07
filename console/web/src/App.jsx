@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, BookOpen, Compass, House, PanelsTopLeft, GitPullRequest, KeyRound, ListChecks, LogOut, Rocket, Stethoscope, Users } from 'lucide-react';
+import { Activity, BookOpen, Compass, History, House, PanelsTopLeft, GitPullRequest, KeyRound, ListChecks, LogOut, Rocket, Stethoscope, Users } from 'lucide-react';
 
 import ClorMark from '@ui/components/brand/ClorMark';
 
@@ -18,6 +18,7 @@ import Pulls from './Pulls';
 import Releases from './Releases';
 import SignIn from './SignIn';
 import SignInCode from './SignInCode';
+import ChangeTimeline from './ChangeTimeline';
 import YourSignIn from './YourSignIn';
 
 const SCREENS = [
@@ -32,6 +33,7 @@ const SCREENS = [
   { path: '/members', label: 'Members', icon: Users, screen: Members, owner: true },
   { path: '/sign-in', label: 'Your sign-in', icon: KeyRound, screen: YourSignIn },
   { path: '/overview', label: 'Overview', icon: Activity, screen: Overview, hidden: true },
+  { path: '/timeline', label: 'Change timeline', icon: History, screen: ChangeTimeline, hidden: true },
 ];
 const ROLE = { OWNER: 'Owner', ENGINEER: 'Engineer', VIEWER: 'Viewer' };
 function usePath() {

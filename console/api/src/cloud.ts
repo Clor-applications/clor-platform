@@ -4,7 +4,7 @@ import { readReadiness, type Readiness } from './platformStatus.js';
 import type { RequestLookup, RequestWindow } from './requestLookup.js';
 
 export interface ServiceState {
-  serving: Array<{ revision: string; percent: number }>;
+  serving: Array<{ revision: string; percent: number; since?: string }>;
   /** Newest first. `tags` are the Cloud Run traffic tags on the revision, e.g. rel-1a2b3c4. */
   revisions: Array<{ name: string; createdAt: string; image: string; tags: string[] }>;
 }

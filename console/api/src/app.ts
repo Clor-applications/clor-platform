@@ -800,6 +800,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
 
   guarded.get('/releases', wrap(async (_req, res) => {
     const s = await releaseState(sess(res).tok);
+    const active = s.svc.ok ? s.svc.value.serving[0] : null;
+    const activeTag = s.svc.value?.revisions.find(({ name }) => name === active?.revision)?.tags.find((tag) => tag.startsWith('rel-'));
     res.json({
       github: ghOn,
       reachable: s.next !== 'UNKNOWN',
@@ -808,6 +810,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       tests: s.full ? { status: s.full.status, conclusion: s.full.conclusion, url: s.full.url, at: s.full.updatedAt } : null,
       staged: s.stagedRev ? { revision: s.stagedRev.name, tag: s.tag, createdAt: s.stagedRev.createdAt } : null,
       serving: s.serving,
+      activeDeployment: active?.since ? { revision: active.revision, tag: activeTag || null, at: active.since } : null,
+      historyReachable: ghOn && s.t.ok,
       waiting: s.wait.value ? { pulls: onlyReleaseRecord(s.wait.value) ? [] : s.wait.value.pulls, commits: s.wait.value.commits, marks: marksFor(s.wait.value.files), since: s.t.value?.[0]?.name || null, complete: !s.wait.value.filesTruncated } : null,
       revisions: (s.svc.value?.revisions || []).map((x) => ({ name: x.name, createdAt: x.createdAt, tag: x.tags.find((y) => y.startsWith('rel-')) || null, serving: x.name === s.serving })),
       runs: (s.runs.value || []).slice(0, 12).map((x) => ({ id: x.id, kind: x.workflow === config.workflows.rollback ? 'Roll back' : 'Release', title: x.title, status: x.status, conclusion: x.conclusion, actor: x.actor, at: x.createdAt, url: x.url })),

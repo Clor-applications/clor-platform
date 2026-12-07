@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, ArrowRight, GitPullRequest, RefreshCw, Rocket, Search, Siren } from 'lucide-react';
+import { Activity, ArrowRight, GitPullRequest, History, RefreshCw, Rocket, Search, Siren } from 'lucide-react';
 
 import { api } from './api';
 import { Loading, Notice, PageHead, Pill, When, useLoad } from './kit';
@@ -140,6 +140,7 @@ export default function DeveloperHome({ me, go }) {
       <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={checking} onClick={refresh}>
         <RefreshCw size={15} aria-hidden="true" /> {checking ? 'Checking…' : 'Refresh'}
       </button>
+      <HomeLink go={go} href="/timeline" className="ui-btn ui-btn-secondary ui-btn-sm"><History size={15} aria-hidden="true" /> Change timeline</HomeLink>
     </PageHead>
     <div className="con-home-quick">
       {canLookup ? <HomeLink go={go} href="/monitoring?focus=request" className="con-home-quick-link"><Search size={18} aria-hidden="true" /> Find request <ArrowRight size={16} aria-hidden="true" /></HomeLink> : null}

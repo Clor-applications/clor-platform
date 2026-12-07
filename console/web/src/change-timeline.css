@@ -1,0 +1,114 @@
+.con-change-timeline { max-width: 58rem; }
+
+.con-timeline-toolbar, .con-timeline-toolbar fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.con-timeline-toolbar { justify-content: space-between; }
+
+.con-timeline-toolbar fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.con-timeline-toolbar button, .con-timeline-toolbar select {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid rgb(var(--border));
+  border-radius: 8px;
+  color: rgb(var(--fg));
+  background: rgb(var(--surface));
+  font: inherit;
+  cursor: pointer;
+}
+
+.con-timeline-toolbar button[aria-pressed='true'] {
+  background: rgb(var(--fg));
+  color: rgb(var(--surface));
+}
+
+.con-timeline-toolbar label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.con-timeline-sources { margin: 12px 0 20px; }
+.con-timeline-day { margin-top: 20px; }
+.con-timeline-day h2 { margin: 0 0 10px; font-size: 0.9rem; }
+
+.con-timeline-day ol {
+  display: grid;
+  gap: 12px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.con-timeline-day li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+}
+
+.con-timeline-day li:not(:last-child)::before {
+  position: absolute;
+  top: 39px;
+  bottom: -12px;
+  inset-inline-start: 19px;
+  border-inline-start: 1px solid rgb(var(--border));
+  content: '';
+}
+
+.con-timeline-icon {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  border-radius: 10px;
+  background: rgb(var(--surface-sunken));
+  color: rgb(var(--fg));
+}
+
+[data-timeline-type='alert'] .con-timeline-icon {
+  background: rgb(var(--neg-soft));
+  color: rgb(var(--neg));
+}
+
+[data-timeline-type='recovery'] .con-timeline-icon {
+  background: rgb(var(--pos-soft));
+  color: rgb(var(--pos));
+}
+
+.con-timeline-event, .con-timeline-empty {
+  min-width: 0;
+  padding: 11px 14px;
+  border: 1px solid rgb(var(--border));
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.con-timeline-event-meta, .con-timeline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.con-timeline-event-meta { flex-wrap: wrap; }
+
+.con-timeline-event time, .con-timeline-event p {
+  color: rgb(var(--fg-subtle));
+  font-size: 13px;
+}
+
+.con-timeline-event h3 { margin: 5px 0 2px; font-size: 1rem; }
+.con-timeline-event p { margin: 0 0 4px; }
+.con-timeline-link { font-size: 13px; }

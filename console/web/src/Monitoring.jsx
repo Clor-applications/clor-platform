@@ -157,6 +157,7 @@ export default function Monitoring({ go, me }) {
   return (
     <div className="con-explore con-monitor">
       <PageHead title="Monitoring & fixes" titleClassName="con-display-title">
+        <ConsoleLink go={go} href="/timeline?type=alert">Change timeline</ConsoleLink>
         <ConsoleLink go={go} href="/knowledge?section=troubleshooting">Browse troubleshooting</ConsoleLink>
       </PageHead>
       {canEdit ? <RequestLookup incidents={incidents.data} onAttached={incidents.reload} preview={guide.data?.preview} /> : null}
