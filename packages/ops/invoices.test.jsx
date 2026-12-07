@@ -345,6 +345,10 @@ describe('the Overdue view', () => {
 });
 
 describe('Invoice settings', () => {
+  beforeEach(() => {
+    api.choices.mockResolvedValue({ accounts: [] });
+  });
+
   const settings = {
     prefix: 'CLOR', dueDays: 15, footer: null, address: null, financialYear: '26-27', nextNumber: 'CLOR/26-27/0001', nextNumberValue: 1,
     gst: { registered: false }, manualPayments: true,
