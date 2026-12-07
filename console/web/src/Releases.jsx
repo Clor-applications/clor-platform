@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, History } from 'lucide-react';
 
 import { api } from './api';
 import { ConfirmDialog, Loading, Notice, PageHead, Pill, ReasonDialog, When, useAction, useLoad } from './kit';
+import useTargetFocus from './useTargetFocus';
 
 export const MARK = { MIGRATION: 'Database change', WORKFLOW: 'CI workflow', RELEASE: 'Release scripts', ACCESS: 'Sign-in or permissions', BOOKS: 'Books' };
 const can = (me, need) => ['VIEWER', 'ENGINEER', 'OWNER'].indexOf(me.role) >= ['VIEWER', 'ENGINEER', 'OWNER'].indexOf(need);
@@ -35,10 +36,20 @@ function Steps({ runId }) {
   );
 }
 
-export default function Releases({ me }) {
+export default function Releases({ me, go }) {
   const { data, error, loading, reload } = useLoad(() => api.releases());
   const act = useAction(reload);
   const [ask, setAsk] = useState(null);
+  const params = new URLSearchParams(window.location.search);
+  const requestedRun = Number(params.get('run'));
+  const requestedTag = params.get('release');
+  const showLive = params.get('live') === '1';
+  const target = Number.isSafeInteger(requestedRun) && requestedRun > 0 ? `release-run-${requestedRun}`
+    : showLive ? 'release-live' : requestedTag ? `release-tag-${requestedTag}` : null;
+  const running = data?.runs.find((r) => r.status !== 'completed');
+  const linkedRun = data?.runs.find((r) => r.id === requestedRun);
+  const available = linkedRun && (linkedRun.id === running?.id || linkedRun.status === 'completed');
+  useTargetFocus(target, Boolean(available || (showLive && data) || data?.history?.some(({ tag }) => tag === requestedTag)));
 
   /* While something is running, look again every ten seconds. */
   const moving = data && ['BUSY', 'TESTS_RUNNING'].includes(data.next);
@@ -58,7 +69,6 @@ export default function Releases({ me }) {
     : data.next === 'STAGE' && engineer ? { label: 'Stage', on: () => act.run('stage', api.stage, 'Staging has started. An owner approves it before anything is built.') }
     : data.next === 'RELEASE' && owner ? { label: 'Release', on: () => setAsk({ kind: 'release' }) }
     : null;
-  const running = data.runs.find((r) => r.status !== 'completed');
   const approvable = data.pending.find((p) => p.canApprove);
   const NEXT_NOTE = {
     UNKNOWN: data.github === false ? 'GitHub is not connected to the Console yet, so releases cannot be started from here. Roll back and release from the Mac for now.' : 'GitHub or Google Cloud could not be reached, so no step is offered. Nothing has changed.',
@@ -73,6 +83,11 @@ export default function Releases({ me }) {
   return (
     <>
       <PageHead title="Releases">
+        {go ? <a className="ui-btn ui-btn-secondary ui-btn-sm" href="/timeline?type=release" onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          go('/timeline?type=release');
+        }}><History size={15} aria-hidden="true" /> Change timeline</a> : null}
         {primary ? <button type="button" className="ui-btn con-btn-primary" onClick={primary.on} disabled={Boolean(act.busy)}>{primary.label}</button> : null}
       </PageHead>
       {error ? <Notice tone="bad">{error.message}</Notice> : null}
@@ -85,7 +100,7 @@ export default function Releases({ me }) {
           <div><dt>Commit</dt><dd>{data.head ? <><code className="con-key">{data.head.short}</code> {data.head.message}</> : 'Unknown'}</dd></div>
           <div><dt>Full tests</dt><dd>{data.tests ? <><Pill tone={data.tests.status !== 'completed' ? 'warn' : data.tests.conclusion === 'success' ? 'ok' : 'bad'}>{data.tests.status !== 'completed' ? 'Running' : data.tests.conclusion === 'success' ? 'Passed' : 'Failed'}</Pill> <a className="con-link" href={data.tests.url} target="_blank" rel="noreferrer">Open the run</a></> : <Pill tone="warn">Not run</Pill>}</dd></div>
           <div><dt>Staged</dt><dd>{data.staged ? <><code className="con-key">{data.staged.revision}</code>, <When at={data.staged.createdAt} /></> : 'No'}</dd></div>
-          <div><dt>Live now</dt><dd>{data.serving ? <code className="con-key">{data.serving}</code> : 'Unknown'}</dd></div>
+          <div id="release-live" tabIndex={-1}><dt>Live now</dt><dd>{data.serving ? <code className="con-key">{data.serving}</code> : 'Unknown'}</dd></div>
         </dl>
         <p className="con-quiet">{NEXT_NOTE[data.next]}</p>
       </section>
@@ -94,7 +109,7 @@ export default function Releases({ me }) {
         <section className="con-section" aria-labelledby="rel-running">
           <h2 id="rel-running" className="con-h2">Running now</h2>
           <div className="con-row con-row--split">
-            <span><strong>{running.kind}</strong> started by {running.actor}, <When at={running.at} /> <Pill tone="warn">{runWord(running)}</Pill></span>
+            <span id={`release-run-${running.id}`} tabIndex={-1}><strong>{running.kind}</strong> started by {running.actor}, <When at={running.at} /> <Pill tone="warn">{runWord(running)}</Pill></span>
             <span className="con-row-actions">
               <a className="con-link" href={running.url} target="_blank" rel="noreferrer">Open on GitHub</a>
               {approvable && owner ? <button type="button" className="ui-btn con-btn-primary ui-btn-sm" disabled={Boolean(act.busy)} onClick={() => setAsk({ kind: 'approve', id: running.id, what: running.kind })}>Approve</button> : null}
@@ -137,7 +152,7 @@ export default function Releases({ me }) {
           <div className="con-table-wrap">
             <table className="con-table">
               <thead><tr><th scope="col">Release</th><th scope="col">By</th><th scope="col">When</th><th scope="col">Note</th></tr></thead>
-              <tbody>{data.history.map((h) => <tr key={h.tag}><td><code className="con-key">{h.tag}</code></td><td>{h.by}</td><td><When at={h.at} /></td><td>{h.message}</td></tr>)}</tbody>
+              <tbody>{data.history.map((h) => <tr key={h.tag} id={`release-tag-${h.tag}`} tabIndex={-1}><td><code className="con-key">{h.tag}</code></td><td>{h.by}</td><td><When at={h.at} /></td><td>{h.message}</td></tr>)}</tbody>
             </table>
           </div>
         )}
@@ -146,7 +161,7 @@ export default function Releases({ me }) {
             <h3 className="con-h3">Runs from the Console</h3>
             <ul className="con-list">
               {data.runs.filter((r) => r.status === 'completed').map((r) => (
-                <li key={r.id} className="con-row con-row--split">
+                <li key={r.id} className="con-row con-row--split" id={`release-run-${r.id}`} tabIndex={-1}>
                   <span>{r.kind}: {r.title} <Pill tone={RUN_TONE[r.conclusion] || 'none'}>{runWord(r)}</Pill></span>
                   <span className="con-quiet">{r.actor}, <When at={r.at} /> <a className="con-link con-link--icon" href={r.url} target="_blank" rel="noreferrer" aria-label="Open this run on GitHub"><ExternalLink size={14} aria-hidden="true" /></a></span>
                 </li>

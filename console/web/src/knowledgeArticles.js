@@ -165,3 +165,9 @@ export const knowledgeArticles = [
 ];
 
 export const knowledgeHref = (id) => `/knowledge${id ? `?${new URLSearchParams({ guide: id })}` : ''}`;
+
+export function incidentGuide(alarmId, evidence = []) {
+  const id = evidence.some(({ request }) => /Books invoice/.test(request?.operation)) ? 'books-save'
+    : alarmId === 'clor-api-errors' ? 'find-a-request' : 'outage';
+  return knowledgeArticles.find((article) => article.id === id);
+}

@@ -49,6 +49,14 @@ describe('the Console on AWS', () => {
     expect(await cloud.lastMigration()).toBeNull();
   });
 
+  it('uses the serving record as the time the API became active', async () => {
+    const since = '2026-12-07T05:40:51Z';
+    const good = awsCloud(config, fakeAws().fetcher, files({ 'serving.json': JSON.stringify({ tag: 'f0c108b', since }) }));
+    expect((await good.service('clor-api')).serving).toEqual([{ revision: 'f0c108b', percent: 100, since }]);
+    const malformed = awsCloud(config, fakeAws().fetcher, files({ 'serving.json': JSON.stringify({ tag: 'f0c108b', since: 'unknown' }) }));
+    expect((await malformed.service('clor-api')).serving[0]).not.toHaveProperty('since');
+  });
+
   it('reads the last migration from the server record', async () => {
     const cloud = awsCloud(config, fakeAws().fetcher, files({ 'migration.json': JSON.stringify({ ok: false, endedAt: '2026-11-24T10:00:00Z' }) }));
     expect(await cloud.lastMigration()).toEqual({ ok: false, endedAt: '2026-11-24T10:00:00Z' });

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, BookOpen, Compass, PanelsTopLeft, GitPullRequest, KeyRound, ListChecks, LogOut, Rocket, Stethoscope, Users } from 'lucide-react';
+import { Activity, BookOpen, Compass, History, House, PanelsTopLeft, GitPullRequest, KeyRound, ListChecks, LogOut, Rocket, Stethoscope, Users } from 'lucide-react';
 
 import ClorMark from '@ui/components/brand/ClorMark';
 
@@ -7,6 +7,7 @@ import { api } from './api';
 import { GuardProvider, Loading, Notice } from './kit';
 import Audit from './Audit';
 import Control from './Control';
+import DeveloperHome from './DeveloperHome';
 import Enrol from './Enrol';
 import Explore from './Explore';
 import Knowledge from './Knowledge';
@@ -17,10 +18,11 @@ import Pulls from './Pulls';
 import Releases from './Releases';
 import SignIn from './SignIn';
 import SignInCode from './SignInCode';
+import ChangeTimeline from './ChangeTimeline';
 import YourSignIn from './YourSignIn';
 
 const SCREENS = [
-  { path: '/', label: 'Overview', icon: Activity, screen: Overview },
+  { path: '/', label: 'Developer Home', icon: House, screen: DeveloperHome },
   { path: '/control', label: 'Platform control', icon: PanelsTopLeft, screen: Control },
   { path: '/explore', label: 'Explore', icon: Compass, screen: Explore },
   { path: '/monitoring', label: 'Monitoring & fixes', icon: Stethoscope, screen: Monitoring },
@@ -30,6 +32,8 @@ const SCREENS = [
   { path: '/log', label: 'Log', icon: ListChecks, screen: Audit },
   { path: '/members', label: 'Members', icon: Users, screen: Members, owner: true },
   { path: '/sign-in', label: 'Your sign-in', icon: KeyRound, screen: YourSignIn },
+  { path: '/overview', label: 'Overview', icon: Activity, screen: Overview, hidden: true },
+  { path: '/timeline', label: 'Change timeline', icon: History, screen: ChangeTimeline, hidden: true },
 ];
 const ROLE = { OWNER: 'Owner', ENGINEER: 'Engineer', VIEWER: 'Viewer' };
 function usePath() {
@@ -86,7 +90,7 @@ export default function App() {
           </div>
           <nav aria-label="Console">
             <ul className="con-nav">
-              {screens.map((s) => (
+              {screens.filter((s) => !s.hidden).map((s) => (
                 <li key={s.path}>
                   <a href={s.path} className="con-nav-item" aria-current={s === current ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(s.path); }}>
                     <s.icon size={16} aria-hidden="true" />

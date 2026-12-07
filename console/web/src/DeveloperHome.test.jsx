@@ -1,0 +1,76 @@
+import React from 'react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { api } from './api';
+import DeveloperHome from './DeveloperHome';
+import Knowledge from './Knowledge';
+
+const at = Date.UTC(2026, 11, 7, 9, 30);
+const overview = {
+  liveApi: { revision: 'rel-012abcd', percent: 100, checkedAt: at },
+  rows: [{ key: 'api', name: 'API', tone: 'ok', state: 'Working', checkedAt: at }, { key: 'tests', tone: 'ok' }],
+  failedPulls: [{ number: 55, title: 'Invoice checks', area: 'Books', author: 'developer', pushedAt: at }],
+};
+const alarms = {
+  reachable: true,
+  alarms: [{ id: 'clor-api-errors', state: 'ALARM', title: 'API errors are elevated', area: 'Shared API', changedAt: at }],
+  incidents: [{ id: 'books-demo', alarmId: 'clor-api-errors', step: 'INVESTIGATING', owner: 'Engineer', detectedAt: at,
+    events: [{ kind: 'REQUEST', request: { operation: 'Create Books invoice' } }] }],
+};
+const releases = { reachable: true, runs: [{ id: 22, status: 'waiting', actor: 'owner', title: 'Release Books' }], next: 'BUSY' };
+
+beforeEach(() => {
+  vi.spyOn(api, 'overview').mockResolvedValue(overview);
+  vi.spyOn(api, 'incidents').mockResolvedValue(alarms);
+  vi.spyOn(api, 'releases').mockResolvedValue(releases);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  window.history.replaceState({}, '', '/');
+});
+
+describe('Developer Home', () => {
+  it('prioritizes one tracked firing alarm and links to its incident, guide, check and release', async () => {
+    const go = vi.fn();
+    render(<DeveloperHome go={go} me={{ role: 'ENGINEER' }} />);
+    const queue = within(await screen.findByRole('region', { name: 'Needs attention' }));
+    const incident = await queue.findByRole('link', { name: 'Open incident' });
+    expect(incident.getAttribute('href')).toBe('/monitoring?incident=books-demo');
+    expect(queue.getAllByRole('listitem')[0].textContent).toContain('Owner Engineer');
+    expect(queue.queryByRole('link', { name: 'Open alert' })).toBeNull();
+    expect(queue.getByRole('link', { name: /Books invoice won’t save/ }).getAttribute('href')).toBe('/knowledge?guide=books-save');
+    expect(queue.getByRole('link', { name: 'Review change' }).getAttribute('href')).toBe('/pulls?pull=55');
+    expect((await screen.findByRole('link', { name: 'Review release' })).getAttribute('href')).toBe('/releases?run=22');
+    expect(screen.getByText('rel-012abcd')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Find request' }).getAttribute('href')).toBe('/monitoring?focus=request');
+  });
+
+  it('retains the incident during an outage without showing a stale firing status or live release', async () => {
+    vi.mocked(api.incidents).mockResolvedValue({ ...alarms, reachable: false });
+    vi.mocked(api.overview).mockRejectedValue(new Error('Overview unavailable'));
+    vi.mocked(api.releases).mockResolvedValue({ ...releases, reachable: false });
+    render(<DeveloperHome go={vi.fn()} me={{ role: 'VIEWER' }} />);
+    expect(await screen.findByText('Cloud alarm status is unavailable.')).toBeTruthy();
+    expect(await screen.findByRole('link', { name: 'Open incident' })).toBeTruthy();
+    expect(screen.queryByText('Firing')).toBeNull();
+    expect(screen.queryByText('rel-012abcd')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Find request' })).toBeNull();
+  });
+
+  it('opens Knowledge with the submitted query and shows only matching articles', async () => {
+    const go = vi.fn();
+    const home = render(<DeveloperHome go={go} me={{ role: 'ENGINEER' }} />);
+    await screen.findByText('rel-012abcd');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search the Knowledge base' }), { target: { value: 'invoice save' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(go).toHaveBeenCalledWith('/knowledge?q=invoice+save');
+    home.unmount();
+    window.history.replaceState({}, '', '/knowledge?q=invoice+save');
+    render(<Knowledge go={vi.fn()} />);
+    expect(screen.getByRole('link', { name: /Books invoice won’t save/ })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Can’t sign in/ })).toBeNull();
+  });
+});

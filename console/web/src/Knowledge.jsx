@@ -47,8 +47,8 @@ function Article({ article, go }) {
 }
 
 export default function Knowledge({ go }) {
-  const [query, setQuery] = useState('');
   const params = new URLSearchParams(window.location.search);
+  const [query, setQuery] = useState(() => params.get('q') || '');
   const selected = params.get('guide');
   const article = knowledgeArticles.find(({ id }) => id === selected);
   const category = categories.find(([id]) => id === params.get('section')) || categories[0];

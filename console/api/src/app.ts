@@ -742,7 +742,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     const headRun = (ci.value || []).find((x) => x.headSha === h.value?.sha) || null;
     const nightly = (ci.value || []).find((x) => x.event === 'schedule' && x.status === 'completed') || null;
     const sec = (security.value || []).find((x) => x.status === 'completed') || null;
-    const red = (open.value || []).filter((p) => p.checks === 'RED').length;
+    const failing = (open.value || []).filter((p) => p.checks === 'RED');
+    const red = failing.length;
     const pending = onlyReleaseRecord(wait.value) ? 0 : wait.value?.pulls.length || 0;
     const stagingRev = staging?.value?.revisions.find((x) => x.name === staging.value?.serving[0]?.revision);
     const gcpConsole =
@@ -752,6 +753,11 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     const actions = `https://github.com/${config.github.owner}/${config.github.repo}/actions`;
 
     res.json({
+      preview: config.devFakes,
+      liveApi: svc.ok && serving ? { revision: relTag || serving.revision, percent: serving.percent, checkedAt: svc.checkedAt } : null,
+      failedPulls: ghOn && open.ok ? failing.map(({ number, title, author, pushedAt, files }) => ({
+        number, title, author, pushedAt, area: marksFor(files).includes('BOOKS') ? 'Books' : 'Code checks',
+      })) : null,
       rows: [
         row('api', 'API', svc.ok && ready.ok ? svc : svc.ok ? ready : svc, ready.value?.ok ? 'ok' : 'bad', ready.value?.ok ? 'Working' : 'Not answering', serving ? `${relTag || serving.revision} is serving${serving.percent < 100 ? ` ${serving.percent}%` : ''}` : 'No revision is serving', gcpConsole),
         notConnected({ ...row('web', 'Web app', web, 'ok', 'Published', web.value ? `Commit ${sha7(web.value.commit)}` : 'No deployment found'), since: ago(web.value?.createdAt) }, cfOn, 'Cloudflare'),
@@ -794,6 +800,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
 
   guarded.get('/releases', wrap(async (_req, res) => {
     const s = await releaseState(sess(res).tok);
+    const active = s.svc.ok ? s.svc.value.serving[0] : null;
+    const activeTag = s.svc.value?.revisions.find(({ name }) => name === active?.revision)?.tags.find((tag) => tag.startsWith('rel-'));
     res.json({
       github: ghOn,
       reachable: s.next !== 'UNKNOWN',
@@ -802,6 +810,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       tests: s.full ? { status: s.full.status, conclusion: s.full.conclusion, url: s.full.url, at: s.full.updatedAt } : null,
       staged: s.stagedRev ? { revision: s.stagedRev.name, tag: s.tag, createdAt: s.stagedRev.createdAt } : null,
       serving: s.serving,
+      activeDeployment: active?.since ? { revision: active.revision, tag: activeTag || null, at: active.since } : null,
+      historyReachable: ghOn && s.t.ok,
       waiting: s.wait.value ? { pulls: onlyReleaseRecord(s.wait.value) ? [] : s.wait.value.pulls, commits: s.wait.value.commits, marks: marksFor(s.wait.value.files), since: s.t.value?.[0]?.name || null, complete: !s.wait.value.filesTruncated } : null,
       revisions: (s.svc.value?.revisions || []).map((x) => ({ name: x.name, createdAt: x.createdAt, tag: x.tags.find((y) => y.startsWith('rel-')) || null, serving: x.name === s.serving })),
       runs: (s.runs.value || []).slice(0, 12).map((x) => ({ id: x.id, kind: x.workflow === config.workflows.rollback ? 'Roll back' : 'Release', title: x.title, status: x.status, conclusion: x.conclusion, actor: x.actor, at: x.createdAt, url: x.url })),

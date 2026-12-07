@@ -143,13 +143,18 @@ describe('signing in', () => {
     api.me.mockResolvedValueOnce(me({ via: 'clor', needsCode: true, github: { available: true, connected: false, linked: true, login: 'owner' } })).mockResolvedValue(me({ via: 'clor' }));
     api.stepUp.mockResolvedValue({});
     api.overview.mockResolvedValue({ rows: [] });
+    api.incidents.mockResolvedValue({ connected: false });
+    api.releases.mockResolvedValue(releases());
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Enter your code' })).toBeTruthy();
     expect(screen.queryByRole('navigation')).toBeNull();
     expect(api.overview).not.toHaveBeenCalled();
+    expect(api.incidents).not.toHaveBeenCalled();
+    expect(api.releases).not.toHaveBeenCalled();
     await user.type(screen.getByLabelText('Six-digit code'), '123456');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(await screen.findByRole('navigation')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Developer Home' })).toBeTruthy();
     expect(api.stepUp).toHaveBeenCalledWith('123456');
   });
 

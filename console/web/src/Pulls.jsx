@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { api } from './api';
 import { ConfirmDialog, Loading, Notice, PageHead, Pill, ReasonDialog, When, useAction, useLoad } from './kit';
 import { MARK } from './Releases';
+import useTargetFocus from './useTargetFocus';
 
 const WRITER = { AGENT: 'Agent', DEPENDABOT: 'Dependabot', PERSON: 'Person' };
 const CHECKS = { GREEN: ['ok', 'Passing'], RED: ['bad', 'Failing'], RUNNING: ['warn', 'Running'], NONE: ['none', 'Not run'] };
@@ -17,11 +18,15 @@ const rank = (role) => ['VIEWER', 'ENGINEER', 'OWNER'].indexOf(role);
 export default function Pulls({ me }) {
   const { data, error, loading, reload } = useLoad(() => api.pulls());
   const act = useAction(reload);
-  const [open, setOpen] = useState(null);
+  const requested = Number(new URLSearchParams(window.location.search).get('pull'));
+  const target = Number.isSafeInteger(requested) && requested > 0 ? requested : null;
+  const [selection, setSelection] = useState({ target: null, open: null });
+  const open = selection.target === target ? selection.open : target;
   const [closing, setClosing] = useState(null);
   const [merging, setMerging] = useState(null);
   const engineer = rank(me.role) >= 1;
   const owner = rank(me.role) >= 2;
+  useTargetFocus(target ? `pull-trigger-${target}` : null, Boolean(data?.pulls?.some(({ number }) => number === target)));
 
   return (
     <>
@@ -52,7 +57,7 @@ export default function Pulls({ me }) {
                   <React.Fragment key={p.number}>
                     <tr>
                       <td>
-                        <button type="button" className="con-expand" aria-expanded={isOpen} aria-controls={`pull-${p.number}`} onClick={() => setOpen(isOpen ? null : p.number)}>
+                        <button type="button" className="con-expand" aria-expanded={isOpen} aria-controls={`pull-${p.number}`} id={`pull-trigger-${p.number}`} onClick={() => setSelection({ target, open: isOpen ? null : p.number })}>
                           {isOpen ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
                           <span className="con-num">#{p.number}</span>
                           <span className="con-pull-title">{p.title}</span>
