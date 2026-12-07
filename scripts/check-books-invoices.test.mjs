@@ -57,8 +57,18 @@ async function withBooks(t, { loginOrg = 'test-org', admin = false, writePermiss
           const invoices = api + '/api/orgs/' + activeOrgId + '/invoices';
           await fetch(invoices, { method: 'PATCH' }).catch(() => {});
           await fetch(api + '/api/orgs/someone-else/invoices').catch(() => {});
-          await fetch(invoices);
-          document.body.innerHTML = '<h1>Sales Invoices</h1><input aria-label="Search invoices"><table><tbody><tr><td>Invoices</td></tr></tbody></table>';
+          document.body.innerHTML = '<h1>Home</h1><button>Open navigation</button><nav></nav>';
+          const nav = document.querySelector('nav');
+          document.querySelector('button').onclick = () => {
+            nav.innerHTML = '<button>Sales</button>';
+            nav.querySelector('button').onclick = () => {
+              nav.innerHTML = '<button>Invoices</button>';
+              nav.querySelector('button').onclick = async () => {
+                await fetch(invoices);
+                document.body.innerHTML = '<h1>Sales Invoices</h1><input aria-label="Search invoices"><table><tbody><tr><td>Invoices</td></tr></tbody></table>';
+              };
+            };
+          };
         };
       </script>`);
   });

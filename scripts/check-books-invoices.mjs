@@ -9,7 +9,7 @@ const timeout = 25_000;
 
 export async function checkBooks(browser, { password, orgId }, { books = booksOrigin, api = apiOrigin } = {}) {
   if (!password || !orgId || !/^[\w-]+$/.test(orgId)) return 'scope';
-  const context = await browser.newContext({ serviceWorkers: 'block' });
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 430, height: 932 } });
   const loginUrl = api + '/api/auth/login';
   const invoicePath = '/api/orgs/' + orgId + '/invoices';
   let signedIn = false;
@@ -79,7 +79,7 @@ export async function checkBooks(browser, { password, orgId }, { books = booksOr
 
     const page = await context.newPage();
     page.setDefaultTimeout(timeout);
-    await page.goto(books + '/#/invoices', { waitUntil: 'domcontentloaded', timeout });
+    await page.goto(books + '/signin', { waitUntil: 'domcontentloaded', timeout });
     await page.getByPlaceholder('you@example.com').fill(qaEmail);
     await page.getByPlaceholder('Enter your password').fill(password);
     const signIn = page.waitForResponse((response) => response.url() === loginUrl && response.request().method() === 'POST')
@@ -92,6 +92,9 @@ export async function checkBooks(browser, { password, orgId }, { books = booksOr
     await signIn;
     if (wrongScope) return 'scope';
     if (!signedIn) return 'signin';
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+    await page.getByRole('button', { name: 'Sales', exact: true }).click();
+    await page.getByRole('button', { name: 'Invoices', exact: true }).click();
     const response = await invoices;
     if (!response || !Array.isArray((await response.json().catch(() => null))?.invoices)) return 'invoices';
     await page.getByRole('heading', { name: 'Sales Invoices', exact: true }).waitFor();
