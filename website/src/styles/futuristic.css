@@ -3317,3 +3317,6 @@ footer.ft .ft-word {
 .books-existing + .books-existing {
   margin-left: 20px;
 }
+:is(.practice-work, .company-principles) > .nx-band {
+  margin-top: 24px;
+}

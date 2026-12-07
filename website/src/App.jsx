@@ -94,7 +94,7 @@ const HERO = 'main :is(.public-masthead, .hero.p-hero, .motion-directory-head, .
 
 const TOWERS = ['books', 'people', 'attendance', 'payroll', 'projects', 'timesheet'];
 /* Pages that are not a product but open on a photograph of their own. */
-const PAGE_PHOTOS = { '/security': 'security' };
+const PAGE_PHOTOS = { '/security': 'security', '/solutions/accounting-firms': 'firms' };
 
 function useHeroBackdrop(route) {
   useEffect(() => {
