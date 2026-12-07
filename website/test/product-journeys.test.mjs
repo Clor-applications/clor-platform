@@ -27,10 +27,13 @@ test('overview and available products preserve the visitor’s product at every 
     };
     const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)[1];
     for (const [label, href] of Object.entries(expected)) {
-      for (const landmark of ['header', 'main', 'footer']) {
+      for (const landmark of ['header', 'main']) {
         const section = html.match(new RegExp(`<${landmark}\\b[^>]*>([\\s\\S]*?)</${landmark}>`))[1];
         assert.ok(links(section, label).includes(href), `${slug || 'overview'} ${landmark} needs ${label} to reach ${href}`);
       }
+      // The footer carries no account row (owner, 7 Dec 2026): the header and the page hold these.
+      const footer = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/)[1];
+      assert.equal(links(footer, label).length, 0, `${slug || 'overview'} footer must not repeat ${label}`);
       assert.deepEqual([...new Set(links(html, label))], [href]);
     }
     assert.match(main, /30-day free trial/);

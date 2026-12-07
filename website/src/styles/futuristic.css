@@ -667,12 +667,10 @@ footer.ft .ft-title {
 }
 footer.ft .ft-line,
 footer.ft .ft-col a,
-footer.ft .ft-brand > p a,
-footer.ft .ft-account-links a {
+footer.ft .ft-brand > p a {
   color: #c3cee0;
 }
-footer.ft .ft-col a:hover,
-footer.ft .ft-account-links a:hover {
+footer.ft .ft-col a:hover {
   color: #fff;
   text-decoration-color: var(--nx-orange);
 }

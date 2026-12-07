@@ -1,7 +1,7 @@
 import React from 'react';
 import { EnvelopeSimple, MapPin } from '@phosphor-icons/react';
-import { Link, usePath } from '../router.jsx';
-import { NAV, SITE, availableProductForPath, demoFor, signInFor, signUpFor } from '../site.js';
+import { Link } from '../router.jsx';
+import { NAV, SITE } from '../site.js';
 import { useProducts } from '../catalogue.js';
 import { Logo, Mark, ProductName } from './Brand.jsx';
 
@@ -21,8 +21,6 @@ const LEGAL = [
 
 export default function Footer() {
   const PRODUCTS = useProducts();
-  const path = usePath();
-  const product = availableProductForPath(PRODUCTS, path);
   const cols = [
     ['Solutions', NAV.solutions],
     ['Resources', [...NAV.resources, { href: '/pricing', name: 'Pricing' }]],
@@ -39,12 +37,6 @@ export default function Footer() {
       <div className="wrap ft-grid">
         <div className="ft-brand">
           <Logo height={24} lazy light />
-          <nav className="ft-account-links" aria-label="Account and demo">
-            <a href={signUpFor(product?.slug)}>Sign up</a>
-            <a href={signInFor(product?.slug)}>Sign in</a>
-            <Link href={product ? demoFor(product.slug) : SITE.demoUrl}>Request a demo</Link>
-          </nav>
-          <p><a href={SITE.portalUrl}>Employee sign-in</a></p>
           <p className="ft-line">Accounting, HR, payroll and attendance for Indian companies. Your data is kept in {SITE.hosting}.</p>
           <ul className="ft-mail">
             {mail.map(([k, v]) => (
