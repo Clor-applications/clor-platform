@@ -3,11 +3,11 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 
-import MoveToClor, { guessPeopleFields, registerRowsOf } from './MoveToClor';
-import { getPayrollSwitch, importSwitchPeople, listSwitchComponents, listSwitchMappings, previewSwitchSalaries, saveSwitchMapping, saveSwitchSalaries, undoPayrollSwitchBatch } from '../api/payrollSwitch';
+import MoveToClor, { guessPeopleFields, guessYtdFields, registerRowsOf } from './MoveToClor';
+import { getPayrollSwitch, importSwitchPeople, listSwitchComponents, listSwitchMappings, previewSwitchSalaries, saveSwitchMapping, saveSwitchSalaries, importSwitchYtd, undoPayrollSwitchBatch } from '../api/payrollSwitch';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 
-vi.mock('../api/payrollSwitch', () => ({ getPayrollSwitch: vi.fn(), undoPayrollSwitchBatch: vi.fn(), importSwitchPeople: vi.fn(), listSwitchMappings: vi.fn(), saveSwitchMapping: vi.fn(), listSwitchComponents: vi.fn(), previewSwitchSalaries: vi.fn(), saveSwitchSalaries: vi.fn() }));
+vi.mock('../api/payrollSwitch', () => ({ getPayrollSwitch: vi.fn(), undoPayrollSwitchBatch: vi.fn(), importSwitchPeople: vi.fn(), listSwitchMappings: vi.fn(), saveSwitchMapping: vi.fn(), listSwitchComponents: vi.fn(), previewSwitchSalaries: vi.fn(), saveSwitchSalaries: vi.fn(), importSwitchYtd: vi.fn() }));
 vi.mock('@ui/components/ui/notify', () => ({ notify: { success: vi.fn(), error: vi.fn() }, confirmDialog: vi.fn() }));
 
 const batch = { id: 'b1', kind: 'ytd', created: 3, updated: 2, createdAt: '2026-12-07T09:00:00Z', undoUntil: '2026-12-08T09:00:00Z', undoneAt: null, canUndo: true };
@@ -203,4 +203,51 @@ it('salaries: maps the register, shows suggested rules with who differs, the per
   await waitFor(() => expect(saveSwitchSalaries).toHaveBeenCalledTimes(1));
   expect(vi.mocked(saveSwitchSalaries).mock.calls[0][0]).toMatchObject({ month: expect.stringMatching(/^\d{4}-\d{2}$/), rules: [{ componentCode: 'BASIC', accepted: false }] });
   await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Salaries saved for 2 people.'));
+});
+
+const ytdCsv = 'Employee Code,Gross Pay,TDS,Through Month,Notes\nE-1,300000,30000,Sep 2026,x\nE-2,1000,9000,Sep 2026,\n';
+const ytdFile = () => new File([ytdCsv], 'ytd.csv', { type: 'text/csv' });
+
+it('guesses the year-to-date columns from common headings', () => {
+  expect(guessYtdFields(['Employee Code', 'Gross Pay', 'TDS', 'Through Month', 'Notes'])).toEqual(['code', 'grossPay', 'tds', 'throughMonth', 'note']);
+});
+
+it('year-to-date step: maps the file, previews every row with its reason, imports only when every row is right', async () => {
+  vi.mocked(getPayrollSwitch).mockResolvedValue(state({ steps: state().steps.map((x) => (x.key === 'ytd' ? { key: 'ytd', status: 'not_started', lastBatch: null } : x)) }));
+  vi.mocked(importSwitchYtd)
+    .mockResolvedValueOnce({
+      ok: 1, failed: 1, saved: 0,
+      results: [
+        { row: 1, ok: true, name: 'Asha Rao', code: 'E-1', action: 'change', figures: { grossPay: 300000, tds: 30000 } },
+        { row: 2, ok: false, name: 'Ravi K', code: 'E-2', error: 'Income tax deducted cannot be more than the gross pay it came out of.' },
+      ],
+    })
+    .mockResolvedValueOnce({ ok: 1, failed: 0, saved: 0, results: [{ row: 1, ok: true, name: 'Asha Rao', code: 'E-1', action: 'add', figures: { grossPay: 300000, tds: 30000 } }] })
+    .mockResolvedValueOnce({ ok: 1, failed: 0, saved: 1, batchId: 'y1', results: [] });
+  const user = userEvent.setup();
+  render(<MoveToClor />);
+  await user.click(await screen.findByRole('button', { name: 'Bring in year-to-date' }));
+  await user.upload(screen.getByLabelText('Year-to-date totals (Excel or CSV)'), ytdFile());
+  await user.click(await screen.findByRole('button', { name: 'Check the file' }));
+  await waitFor(() => expect(importSwitchYtd).toHaveBeenCalledTimes(1));
+  const [rows, dry] = vi.mocked(importSwitchYtd).mock.calls[0];
+  expect(dry).toBe(true);
+  expect(rows[0]).toEqual({ code: 'E-1', grossPay: '300000', tds: '30000', throughMonth: 'Sep 2026', note: 'x' });
+  expect(await screen.findByText(/cannot be more than the gross pay/)).toBeTruthy();
+  expect(screen.getByText('Replaces')).toBeTruthy();
+  expect(screen.getByText('₹3,00,000.00')).toBeTruthy();
+  /* All or nothing: one wrong row keeps the import shut. */
+  expect(screen.getByRole('button', { name: 'Import 1 person' }).disabled).toBe(true);
+
+  /* A corrected file, checked again, opens it. */
+  await user.upload(screen.getByLabelText('Year-to-date totals (Excel or CSV)'), ytdFile());
+  await user.click(await screen.findByRole('button', { name: 'Check the file' }));
+  await waitFor(() => expect(importSwitchYtd).toHaveBeenCalledTimes(2));
+  const go = await screen.findByRole('button', { name: 'Import 1 person' });
+  await waitFor(() => expect(go.disabled).toBe(false));
+  await user.click(go);
+  await waitFor(() => expect(importSwitchYtd).toHaveBeenCalledTimes(3));
+  expect(vi.mocked(importSwitchYtd).mock.calls[2][1]).toBe(false);
+  await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Year-to-date totals saved for 1 person.'));
+  expect(getPayrollSwitch).toHaveBeenCalledTimes(2);
 });

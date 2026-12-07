@@ -12,6 +12,7 @@ import { moneyCell, rupees } from '@ui/utils/money';
 import {
   getPayrollSwitch,
   importSwitchPeople,
+  importSwitchYtd,
   listSwitchComponents,
   listSwitchMappings,
   previewSwitchSalaries,
@@ -75,6 +76,7 @@ export default function MoveToClor() {
   const [busy, setBusy] = useState('');
   const [importing, setImporting] = useState(false);
   const [building, setBuilding] = useState(false);
+  const [bringingYtd, setBringingYtd] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -181,7 +183,22 @@ export default function MoveToClor() {
                       }}
                     />
                   ) : null}
+                  {step.key === 'ytd' && bringingYtd ? (
+                    <YtdImport
+                      registerMonth={data.registerMonth}
+                      onClose={() => setBringingYtd(false)}
+                      onDone={() => {
+                        setBringingYtd(false);
+                        load();
+                      }}
+                    />
+                  ) : null}
                 </div>
+                {step.key === 'ytd' && !bringingYtd ? (
+                  <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm shrink-0" onClick={() => setBringingYtd(true)}>
+                    {step.status === 'done' ? 'Import again' : 'Bring in year-to-date'}
+                  </button>
+                ) : null}
                 {step.key === 'salaries' && !building && !b?.canUndo ? (
                   <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm shrink-0" onClick={() => setBuilding(true)}>
                     Bring in salaries
@@ -577,6 +594,169 @@ function SalariesImport({ onClose, onDone }) {
         ) : sheet ? (
           <button type="button" className="ui-btn ui-btn-primary" disabled={busy || !ready || !month} aria-busy={busy || undefined} onClick={() => check()}>
             Check the register
+          </button>
+        ) : null}
+        <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------- */
+/* The Year-to-date step (plan U5): totals paid before CLOR, as totals.     */
+/* ---------------------------------------------------------------------- */
+
+/* Server openingYtd.ts OPENING_FIELDS, with the employee code, the month the totals run to and a note. */
+const YTD_MONEY = [
+  ['grossPay', 'Gross pay'], ['taxablePay', 'Taxable pay'], ['tds', 'Income tax deducted'], ['professionalTax', 'Professional tax'],
+  ['employeePf', 'Employee PF'], ['basicDa', 'Basic and DA'], ['hraReceived', 'HRA received'], ['employerNps', 'Employer NPS'],
+];
+const YTD_FIELDS = [['code', 'Employee ID'], ...YTD_MONEY, ['throughMonth', 'Totals run to (month)'], ['note', 'Note']].map(([value, label]) => ({ value, label }));
+const YTD_ALIASES = {
+  employeeid: 'code', employeecode: 'code', empid: 'code', empcode: 'code', code: 'code', gross: 'grossPay', grosssalary: 'grossPay', grossearnings: 'grossPay',
+  taxable: 'taxablePay', taxableincome: 'taxablePay', tds: 'tds', incometax: 'tds', pt: 'professionalTax', pf: 'employeePf', epf: 'employeePf', employeepf: 'employeePf',
+  basic: 'basicDa', basicda: 'basicDa', hra: 'hraReceived', nps: 'employerNps', through: 'throughMonth', throughmonth: 'throughMonth', upto: 'throughMonth', month: 'throughMonth', note: 'note', notes: 'note', remarks: 'note',
+};
+/** First guess for each column of a year-to-date file; each field used once. */
+export const guessYtdFields = (headers) => {
+  const seen = new Set();
+  return headers.map((h) => {
+    const k = squash(h);
+    const f = YTD_FIELDS.find((x) => squash(x.value) === k || squash(x.label) === k)?.value || YTD_ALIASES[k] || '';
+    if (!f || seen.has(f)) return '';
+    seen.add(f);
+    return f;
+  });
+};
+
+const monthName = (ym) => (ym ? new Date(`${ym}-01T00:00:00`).toLocaleString('en-IN', { month: 'short', year: 'numeric' }) : '');
+
+/**
+ * The Year-to-date step: pick the file of totals, match its columns, check
+ * every row, then import. All or nothing, as the import has always been: the
+ * import opens only when every row is right.
+ */
+function YtdImport({ registerMonth, onClose, onDone }) {
+  const [sheet, setSheet] = useState(null);
+  const [mapping, setMapping] = useState([]);
+  const [saved, setSaved] = useState([]);
+  const [preview, setPreview] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    listSwitchMappings('ytd').then((r) => setSaved(r.mappings || [])).catch(() => setSaved([]));
+  }, []);
+
+  const pick = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const read = await readSheet(file);
+      const rows = (read.rows || []).filter((r) => r.some((c) => String(c ?? '').trim()));
+      if (!rows.length) return notify.error('That file has no rows under its heading row.');
+      setPreview(null);
+      setMapping([]);
+      setSheet({ name: file.name, headers: read.headers, rows });
+    } catch (err) {
+      notify.error(errorWords(err, 'read the file'));
+    }
+  };
+
+  const mappedRows = () => sheet.rows.map((r) => Object.fromEntries(mapping.map((k, i) => [k, String(r[i] ?? '').trim()]).filter(([k]) => k)));
+
+  const run = async (dryRun) => {
+    setBusy(true);
+    try {
+      const r = await importSwitchYtd(mappedRows(), dryRun);
+      if (dryRun) return setPreview(r);
+      notify.success(`Year-to-date totals saved for ${r.saved === 1 ? '1 person' : `${r.saved} people`}.`);
+      onDone();
+    } catch (err) {
+      notify.error(errorWords(err, dryRun ? 'check the file' : 'import the totals'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveMapping = async (name, m) => {
+    try {
+      const r = await saveSwitchMapping({ name, kind: 'ytd', mapping: m });
+      setSaved((list) => [...list, r.mapping]);
+      notify.success(`Mapping "${name}" saved.`);
+    } catch (err) {
+      notify.error(errorWords(err, 'save the mapping'));
+    }
+  };
+
+  const ready = mapping.includes('code') && mapping.includes('grossPay') && mapping.includes('throughMonth');
+  const ok = preview ? preview.results.filter((x) => x.ok).length : 0;
+  const bad = preview ? preview.results.length - ok : 0;
+  return (
+    <div className="mt-3 space-y-3">
+      <p className="ui-caption">
+        One row per person: the totals paid and deducted from April up to {registerMonth ? `the month before ${monthName(registerMonth)}, the register you brought in` : 'the month before your first payroll in CLOR'}.
+      </p>
+      <label className="ui-field">
+        <span className="ui-label">Year-to-date totals (Excel or CSV)</span>
+        <input type="file" accept=".csv,.xlsx" className="ui-input" onChange={pick} />
+      </label>
+      {sheet ? (
+        <>
+          <ColumnMapper
+            headers={sheet.headers}
+            rows={sheet.rows}
+            fields={YTD_FIELDS}
+            value={mapping}
+            onChange={(m) => {
+              setMapping(m);
+              setPreview(null);
+            }}
+            guess={guessYtdFields}
+            savedMappings={saved}
+            onSaveMapping={saveMapping}
+          />
+          {!ready ? <p className="ui-caption">Match columns to Employee ID, Gross pay and Totals run to (month) to go on.</p> : null}
+        </>
+      ) : null}
+      {preview ? (
+        <div className="space-y-2">
+          <p className="ui-caption">
+            {ok} of {preview.results.length} {preview.results.length === 1 ? 'row is' : 'rows are'} ready.
+            {bad ? ' Nothing is saved until every row is right: correct the file and check it again.' : ''}
+          </p>
+          <div className="ui-table-scroll">
+            <table className="ui-table w-full">
+              <thead>
+                <tr>
+                  <th scope="col">Row</th><th scope="col">Person</th><th scope="col">Result</th>
+                  <th scope="col" className="ui-col-amount">Gross pay</th><th scope="col" className="ui-col-amount">Income tax</th><th scope="col">Reason</th>
+                </tr>
+              </thead>
+              <tbody className="ui-rows">
+                {preview.results.map((x) => (
+                  <tr key={x.row}>
+                    <td className="tabular-nums">{x.row}</td>
+                    <td>{x.name}{x.code ? <span className="ui-caption"> {x.code}</span> : null}</td>
+                    <td>{!x.ok ? <span className="ui-pill ui-pill-neg">Wrong</span> : x.action === 'change' ? 'Replaces' : 'Adds'}</td>
+                    <td className="ui-col-amount">{x.ok ? moneyCell(x.figures?.grossPay) : ''}</td>
+                    <td className="ui-col-amount">{x.ok ? moneyCell(x.figures?.tds) : ''}</td>
+                    <td className="ui-caption">{x.error || ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        {sheet && (!preview || bad) ? (
+          <button type="button" className={`ui-btn ${preview ? 'ui-btn-secondary' : 'ui-btn-primary'}`} disabled={busy || !ready} aria-busy={busy || undefined} onClick={() => run(true)}>
+            Check the file
+          </button>
+        ) : null}
+        {preview ? (
+          <button type="button" className="ui-btn ui-btn-primary" disabled={busy || !ok || !!bad} aria-busy={busy || undefined} onClick={() => run(false)}>
+            Import {ok === 1 ? '1 person' : `${ok} people`}
           </button>
         ) : null}
         <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button>

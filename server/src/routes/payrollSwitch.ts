@@ -6,7 +6,10 @@ import { requireTenantContext } from '../middleware/tenantContext.js';
 import { PermissionAction } from '../constants/enums.js';
 import { payrollPrisma } from '../utils/payrollPrisma.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE, payrollRouteOk } from '../services/payroll/guards.js';
-import { switchState, undoSwitchBatch } from '../services/payroll/switchUndo.js';
+import { recordSwitchBatch, switchState, undoSwitchBatch } from '../services/payroll/switchUndo.js';
+import { importOpening } from '../services/payroll/openingYtd.js';
+import { financialYearOf } from '../services/payroll/taxDeclaration.js';
+import { todayIst } from '../utils/istDate.js';
 import { authorize, requirePermission } from '../middleware/rbac.js';
 /* Registers the People step's undo as well. */
 import { importSwitchPeople } from '../services/payroll/switchPeople.js';
@@ -174,5 +177,43 @@ payrollSwitchRouter.post(
       return res.status(status).json(body);
     }
     res.json(r);
+  }
+);
+
+/* ---------------------------------------------------------------------- */
+/* Step 3: year-to-date totals paid before CLOR (plan U5, R14).           */
+/* ---------------------------------------------------------------------- */
+
+/**
+ * Mapped rows of totals, one per person: code, the opening fields and the
+ * month they run to. A dry run answers every row and writes nothing; a commit
+ * saves all or nothing and is remembered so it can be undone. With a payslip
+ * register stored, totals must run through the month before the register's.
+ */
+payrollSwitchRouter.post(
+  '/orgs/:orgId/payroll/switch/ytd',
+  requirePermission(PAYROLL_MODULE, PermissionAction.EDIT, RESOURCE),
+  async (req, res) => {
+    if (!(await payrollRouteOk(req, res))) return;
+    /* The same grant the year-to-date screen itself needs. */
+    const refused = await authorize(req, PAYROLL_MODULE, PermissionAction.EDIT, PAYROLL_RESOURCE.profile);
+    if (refused) return res.status(refused.status).json(refused.body);
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows.filter((r: unknown) => r && typeof r === 'object') : [];
+    if (!rows.length) return res.status(400).json({ error: 'Nothing to import.' });
+    if (rows.length > 2000) return res.status(400).json({ error: 'Import up to 2,000 people at a time.' });
+    const { accountId, orgId } = req.tenant!;
+    const state = await switchState(accountId, orgId);
+    const fy = String(req.query.fy || req.body?.financialYear || '');
+    const financialYear = /^\d{4}-\d{2}$/.test(fy) ? fy : financialYearOf(state.registerMonth ? `${state.registerMonth}-01` : todayIst());
+    const dryRun = req.body?.dryRun === true;
+    const r = await importOpening(req, { rows: rows.map(({ line, ...rest }: any) => rest), financialYear, dryRun, beforeMonth: state.registerMonth, requireThrough: true });
+    const body = { financialYear, results: r.results, ok: r.ok, failed: r.failed, saved: r.saved };
+    if (dryRun) return res.json(body);
+    if (r.failed) {
+      const n = r.failed;
+      return res.status(400).json({ ...body, error: `Nothing was saved: ${n} row${n === 1 ? '' : 's'} need${n === 1 ? 's' : ''} correcting.`, code: 'IMPORT_ROWS' });
+    }
+    const batch = await recordSwitchBatch(req, { kind: 'ytd', createdIds: r.created, updated: r.updated });
+    res.json({ ...body, batchId: batch.id });
   }
 );

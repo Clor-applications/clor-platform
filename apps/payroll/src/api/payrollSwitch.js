@@ -32,3 +32,9 @@ export const listSwitchComponents = () => apiFetch(`${base()}/salaries/component
  */
 export const previewSwitchSalaries = (body) => apiFetch(`${base()}/salaries/preview`, { method: 'POST', body });
 export const saveSwitchSalaries = (body) => apiFetch(`${base()}/salaries`, { method: 'POST', body });
+
+/**
+ * The year-to-date step: rows of totals keyed by field (code, grossPay, tds, throughMonth…). With `dryRun` nothing is written.
+ * All or nothing: one wrong row saves nothing. `{ financialYear, ok, failed, saved, results: [{ row, ok, name, code, action, figures, error }], batchId }`.
+ */
+export const importSwitchYtd = (rows, dryRun) => apiFetch(`${base()}/ytd`, { method: 'POST', body: { rows, dryRun } });
