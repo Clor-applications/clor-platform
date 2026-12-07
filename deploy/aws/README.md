@@ -201,6 +201,18 @@ alarm owns the incident. The incident records live in the Console database.
 Verify the production view against the existing CloudWatch alarms. Use the local
 preview or a test environment when simulating failures or recovery.
 
+### Request lookup
+
+Find request uses `logs:FilterLogEvents` scoped to the `clor/api` log group.
+Before publishing the feature, verify that the deployed Console's AWS role
+can perform that read. Review the infrastructure change set for unrelated
+changes before applying it on the shared API server.
+
+The Console looks up an exact request ID and returns only the operation label,
+method, status, duration, timestamp, and release when the logs identify it.
+Engineer and Owner members can attach that summary to an open incident. The
+existing `console_incident.events` column stores the attachment.
+
 ## Alerts
 
 `deploy/aws/alerts.cloudformation.yaml` is a stack of its own, `clor-alerts`,

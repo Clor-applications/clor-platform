@@ -192,6 +192,12 @@ export function fakeCloud(): FakeCloud {
       up();
       return state.alarms;
     },
+    async lookupRequest(id, _window, at) {
+      up();
+      return { partial: false, matches: id === 'demo-request-500' ? [{
+        at: at - 180_000, operation: 'Create Books invoice', method: 'POST', status: 500, durationMs: 214, release: 'rel-8a8ed97',
+      }] : [] };
+    },
     async service(name) {
       up();
       return name.endsWith('staging') ? { serving: [{ revision: 'clor-api-staging-00044-qrs', percent: 100 }], revisions: [{ name: 'clor-api-staging-00044-qrs', createdAt: hoursAgo(5), image: 'api:c5fbc8e', tags: [] }] } : state.service;

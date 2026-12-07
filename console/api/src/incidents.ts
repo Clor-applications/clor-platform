@@ -1,3 +1,5 @@
+import type { RequestSummary } from './requestLookup.js';
+
 export const ALARMS = {
   'clor-api-errors': { title: 'API errors are elevated', area: 'CLOR API', firstCheck: 'Check recent API errors by request ID and compare when they started with the last release.' },
   'clor-api-silent': { title: 'API logs have stopped', area: 'CLOR API', firstCheck: 'Check whether the public API responds and whether background jobs are still running.' },
@@ -26,13 +28,21 @@ export interface IncidentEvent {
   recoveredAt?: number;
 }
 
+export interface RequestEvidence {
+  kind: 'REQUEST';
+  at: number;
+  actor: string;
+  requestId: string;
+  request: RequestSummary;
+}
+
 export interface Incident {
   id: string;
   alarmId: AlarmId;
   detectedAt: number;
   owner: string;
   step: IncidentStep;
-  events: IncidentEvent[];
+  events: Array<IncidentEvent | RequestEvidence>;
 }
 
 export function readAlarms(raw: unknown): Alarm[] {

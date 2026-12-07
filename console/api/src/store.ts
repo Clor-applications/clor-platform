@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Pool } from 'pg';
-import type { Incident, IncidentEvent, IncidentStep } from './incidents.js';
+import type { Incident, IncidentEvent, IncidentStep, RequestEvidence } from './incidents.js';
 
 export type Role = 'OWNER' | 'ENGINEER' | 'VIEWER';
 export const ROLES: Role[] = ['VIEWER', 'ENGINEER', 'OWNER'];
@@ -73,6 +73,7 @@ export interface Store {
   getIncident(id: string): Promise<Incident | null>;
   openIncident(incident: Incident): Promise<boolean>;
   advanceIncident(id: string, from: IncidentStep, event: IncidentEvent): Promise<boolean>;
+  attachRequest(id: string, event: RequestEvidence): Promise<boolean>;
 }
 
 const same = (a: string | null, b: string) => (a || '').toLowerCase() === b.toLowerCase();
@@ -168,6 +169,13 @@ export function memoryStore(now: () => number = Date.now): Store & { audit: Audi
       incidents.set(id, { ...current, step: event.step, events: [...current.events, event] });
       return true;
     },
+    async attachRequest(id, event) {
+      const current = incidents.get(id);
+      if (!current || current.step === 'VERIFIED' || current.events.some((row) => 'kind' in row
+        && row.requestId === event.requestId && row.request.at === event.request.at)) return false;
+      incidents.set(id, { ...current, events: [...current.events, event] });
+      return true;
+    },
   };
 }
 
@@ -177,7 +185,7 @@ interface IncidentRow {
   detected_at: Date;
   owner_name: string;
   step: IncidentStep;
-  events: IncidentEvent[];
+  events: Incident['events'];
 }
 
 const toIncident = (row: IncidentRow): Incident => ({
@@ -299,6 +307,12 @@ export function pgStore(pool: Pool): Store {
     async advanceIncident(id, from, event) {
       const result = await q(`UPDATE console_incident SET step = $3, events = events || jsonb_build_array($4::jsonb)
         WHERE id = $1 AND step = $2`, [id, from, event.step, JSON.stringify(event)]);
+      return result.rowCount === 1;
+    },
+    async attachRequest(id, event) {
+      const duplicate = [{ kind: event.kind, requestId: event.requestId, request: { at: event.request.at } }];
+      const result = await q(`UPDATE console_incident SET events = events || jsonb_build_array($2::jsonb)
+        WHERE id = $1 AND step <> 'VERIFIED' AND NOT (events @> $3::jsonb)`, [id, JSON.stringify(event), JSON.stringify(duplicate)]);
       return result.rowCount === 1;
     },
   };
