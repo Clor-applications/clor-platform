@@ -97,7 +97,7 @@ function Advice({ data, go }) {
         <Sparkles size={15} aria-hidden="true" /> {busy ? 'Reviewing…' : 'Ask AI'}
       </button> : <Link go={go} href="/integrations">View AI setup</Link>}
     </div>
-    <p className="con-quiet">Amazon Bedrock uses the totals and check results above to suggest where to look next.</p>
+    <p className="con-quiet">Cloudflare Workers AI uses the totals and check results above to suggest where to look next. Explanations use the daily free allowance.</p>
     {data.aiAvailable && !data.live?.at ? <p className="con-quiet">Waiting for a confirmed go-live time.</p> : null}
     {error ? <Notice tone="bad">{error}</Notice> : null}
     {explainsCurrent ? <div className="con-release-advice" role="status"><Pill>{data.preview ? 'Preview explanation' : 'AI explanation'}</Pill><p>{answer.text}</p></div> : null}

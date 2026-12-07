@@ -106,18 +106,6 @@ describe('the Console on AWS', () => {
     });
   });
 
-  it('calls Converse with a bounded prompt and returns only the completed text', async () => {
-    const { fetcher, asked } = fakeAws({ 'bedrock-runtime.': () => json({ stopReason: 'end_turn',
-      output: { message: { content: [{ text: 'Check Monitoring & fixes.' }] } } }) });
-    const cloud = awsCloud(readConfig({ CONSOLE_CLOUD: 'aws', CONSOLE_BEDROCK_MODEL_ID: 'amazon.nova-lite-v1:0' }), fetcher);
-    const evidence = { status: 'ATTENTION', trafficState: 'LOW_TRAFFIC', readiness: false, alarms: [], traffic: null, windowMinutes: 15 };
-    expect(await cloud.explainRelease!(evidence)).toBe('Check Monitoring & fixes.');
-    const sent = asked.find(({ url }) => url.includes('bedrock-runtime.'))!;
-    expect(sent.url).toBe('https://bedrock-runtime.ap-south-1.amazonaws.com/model/amazon.nova-lite-v1%3A0/converse');
-    expect(sent.headers.authorization).toContain('/ap-south-1/bedrock/aws4_request');
-    expect(JSON.parse(sent.body!)).toMatchObject({ messages: [{ role: 'user', content: [{ text: JSON.stringify(evidence) }] }], inferenceConfig: { maxTokens: 400 } });
-  });
-
   // protects=the signature AWS checks: this is AWS's own published example (GET iam ListUsers, 20150830)
   it('signs a request the way AWS documents', () => {
     const h = sign({

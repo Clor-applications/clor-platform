@@ -5,6 +5,9 @@ name = "clor-console"
 pages_build_output_dir = "../../dist-console"
 compatibility_date = "2026-10-01"
 
+[ai]
+binding = "AI"
+
 [vars]
 # The Console API on the AWS server (deploy/aws, the compose service
 # "console"), since 24 Nov 2026. Empty would make the forwarder answer 503

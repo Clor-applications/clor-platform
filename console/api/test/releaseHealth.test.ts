@@ -53,12 +53,37 @@ describe('Release Health', () => {
     await w.post(engineer.agent, '/releases/health/explain').expect(429);
   });
 
+  it('hands release evidence only to the authenticated Pages forwarder after the Engineer role check', async () => {
+    const w = await world();
+    const viewer = await w.as('VIEWER');
+    const engineer = await w.as('ENGINEER');
+    const mark = 'x-console-workers-ai';
+    const path = '/releases/health/explain';
+    const explain = vi.spyOn(w.cloud, 'explainRelease');
+    const preview = await w.post(engineer.agent, path).set(mark, '1').expect(200);
+    expect(preview.headers['x-console-ai-evidence']).toBeUndefined();
+    expect(preview.body.text).toBeTypeOf('string');
+
+    w.config.edgeSecret = 'test-pages-edge-key';
+    w.clock.at += 15_000;
+    await w.post(engineer.agent, path).set(mark, '1').expect(403);
+    await w.post(viewer.agent, path).set(mark, '1').set('x-console-edge', w.config.edgeSecret).expect(403);
+    const result = await w.post(engineer.agent, path, { instructions: 'user content' })
+      .set(mark, '1').set('x-console-edge', w.config.edgeSecret).expect(200);
+    expect(result.headers['x-console-ai-evidence']).toBe('1');
+    expect(result.headers['cache-control']).toBe('private, no-store');
+    expect(result.body).toMatchObject({ live: { revision: 'rel-8a8ed97' }, evidence: { status: 'ATTENTION', windowMinutes: 15 } });
+    expect(Object.keys(result.body.evidence).sort()).toEqual(['alarms', 'concerns', 'readiness', 'status', 'traffic', 'trafficState', 'windowMinutes']);
+    expect(JSON.stringify(result.body)).not.toContain('user content');
+    expect(explain).toHaveBeenCalledTimes(1);
+  });
+
   it('reports a configured dashboard link without passing private URL fields through', async () => {
     const w = await world();
     const { agent } = await w.as('VIEWER');
     Object.assign(w.config.integrations, readConfig({ CONSOLE_GRAFANA_DASHBOARD_URL: 'https://grafana.example.test/d/core',
       CONSOLE_GLITCHTIP_URL: 'https://user:secret@glitchtip.example.test/', CONSOLE_UPTIME_KUMA_URL: 'https://uptime.example.test/?token=example' }).integrations);
-    expect((await agent.get('/api/integrations').expect(200)).body).toMatchObject({ cloudWatch: 'CONNECTED', github: 'CONNECTED', bedrock: 'CONFIGURED',
+    expect((await agent.get('/api/integrations').expect(200)).body).toMatchObject({ cloudWatch: 'CONNECTED', github: 'CONNECTED', workersAi: 'CONFIGURED',
       dashboards: { grafana: 'https://grafana.example.test/d/core', glitchtip: null, uptimeKuma: null } });
   });
 

@@ -31,7 +31,7 @@ export interface Config {
   /** `stateDir` holds serving.json and migration.json, written by deploy/aws/clor-server.sh on the server. */
   aws: { region: string; repository: string; dbInstance: string; stateDir: string };
   cloudflare: { accountId: string; token: string; webProject: string; siteProject: string };
-  integrations: { bedrockModel: string; grafana: string | null; glitchtip: string | null; uptimeKuma: string | null };
+  integrations: { grafana: string | null; glitchtip: string | null; uptimeKuma: string | null };
   /** Sign-in with a CLOR staff login. Off until the public key is set. */
   clor: { opsOrigin: string; grantPublicKey: string };
   readyUrl: string;
@@ -95,7 +95,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
       siteProject: env.CONSOLE_CF_SITE_PROJECT || 'clor',
     },
     integrations: {
-      bedrockModel: /^[a-z0-9][a-z0-9._-]{1,150}(?::\d{1,4})?$/i.test(env.CONSOLE_BEDROCK_MODEL_ID || '') ? env.CONSOLE_BEDROCK_MODEL_ID! : '',
       grafana: dashboardUrl(env.CONSOLE_GRAFANA_DASHBOARD_URL),
       glitchtip: dashboardUrl(env.CONSOLE_GLITCHTIP_URL),
       uptimeKuma: dashboardUrl(env.CONSOLE_UPTIME_KUMA_URL),

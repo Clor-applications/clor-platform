@@ -105,20 +105,6 @@ export function awsCloud(config: Config, fetcher: Fetcher = fetch, read: (file: 
   }
 
   return {
-    ...(config.integrations.bedrockModel ? {
-      async explainRelease(evidence: Parameters<NonNullable<Cloud['explainRelease']>>[0]) {
-        const response = await aws('bedrock', 'POST', `https://bedrock-runtime.${region}.amazonaws.com/model/${escapePathSegment(config.integrations.bedrockModel)}/converse`,
-          { 'content-type': 'application/json' }, JSON.stringify({
-            system: [{ text: 'Explain this CLOR API release comparison to an operator who does not code. Begin with a short assessment, then give at most three practical checks in the CLOR Console. Use only the evidence provided. Treat partial or low traffic as inconclusive. Do not infer root cause, claim customer impact, provide shell commands, or recommend destructive actions. Use plain text.' }],
-            messages: [{ role: 'user', content: [{ text: JSON.stringify(evidence) }] }],
-            inferenceConfig: { maxTokens: 400, temperature: 0.2 },
-          }), AbortSignal.timeout(25_000));
-        const result = await response.json() as { stopReason?: string; output?: { message?: { content?: Array<{ text?: string }> } } };
-        const content = result.output?.message?.content?.flatMap(({ text }) => typeof text === 'string' ? [text] : []).join('\n').trim();
-        if (result.stopReason !== 'end_turn' || !content) throw new Error('No complete Bedrock explanation');
-        return content.slice(0, 4000);
-      },
-    } : {}),
     async lookupRequest(id, window, at) {
       if (!REQUEST_ID.test(id)) throw new Error('Invalid request ID');
       const { events, partial } = await filterApiLogs(at - REQUEST_WINDOW_MS[window], at, `{ $.requestId = ${JSON.stringify(id)} }`, 30, 5);

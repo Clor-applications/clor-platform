@@ -23,7 +23,7 @@ const PROVIDERS = [
   { key: 'cloudWatch', name: 'Amazon CloudWatch', detail: 'API alarms, request lookup, and release comparisons.', href: '/monitoring', action: 'Open monitoring', icon: Activity },
   { key: 'github', name: 'GitHub', detail: 'Code reviews, test results, releases, and rollback history.', href: '/pulls', action: 'Open pull requests', icon: GitPullRequest },
   { key: 'cloudflare', name: 'Cloudflare Pages', detail: 'Published web app and website versions.', href: '/overview', action: 'Open deployment status', icon: Cloud },
-  { key: 'bedrock', name: 'Amazon Bedrock', detail: 'Explain a release using aggregate health evidence and suggest checks.', href: '/release-health', action: 'Open release health', icon: Sparkles },
+  { key: 'workersAi', name: 'Cloudflare Workers AI', detail: 'Get a release explanation and suggested checks within the daily free allowance.', href: '/release-health', action: 'Open release health', icon: Sparkles },
 ];
 
 const DASHBOARDS = [
@@ -68,7 +68,7 @@ export default function Integrations({ go }) {
       <section className="con-operations-section" aria-labelledby="operations-provider">
         <h2 id="operations-provider">Service connections</h2>
         <div className="con-operations-grid">{PROVIDERS.map(({ key, name, detail, href, action, icon }) => {
-          const [tone, label] = CONNECTION[data[key]];
+          const [tone, label] = CONNECTION[data[key]] || CONNECTION.OFF;
           return <ToolCard key={key} name={name} detail={detail} icon={icon} status={<Pill tone={tone}>{label}</Pill>}>
             <InternalLink go={go} href={href}>{action}</InternalLink>
           </ToolCard>;
