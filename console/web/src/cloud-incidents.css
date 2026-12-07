@@ -1,0 +1,134 @@
+.con-cloud-incidents {
+  margin-bottom: 18px;
+}
+
+.con-incident-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.con-incident-heading h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.con-incident-totals {
+  margin: 2px 0 14px;
+  color: var(--text-muted, #64748b);
+  font-size: 0.875rem;
+}
+
+.con-incident-list, .con-incident-timeline ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.con-incident-item {
+  min-width: 0;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 12px;
+}
+
+.con-incident-alert {
+  padding: 14px;
+  border-inline-start: 3px solid #c34646;
+}
+
+.con-incident-item p {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.con-incident-item small {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--text-muted, #64748b);
+}
+
+.con-incident-expand {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 14px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  text-align: start;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.con-incident-expand > span:first-child {
+  overflow-wrap: anywhere;
+}
+
+.con-incident-item .con-incident-current {
+  margin: 0;
+  padding: 0 14px;
+}
+
+.con-incident-timeline {
+  padding: 8px 14px 14px;
+  font-size: 0.875rem;
+}
+
+.con-incident-timeline li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.con-incident-timeline li > span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  background: rgba(100, 116, 139, 0.12);
+  border-radius: 50%;
+}
+
+.con-incident-timeline li[aria-current] > span {
+  background: #1758ad;
+  color: white;
+}
+
+.con-incident-timeline form {
+  margin-top: 14px;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.con-incident-timeline label {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 36rem);
+}
+
+.con-incident-timeline textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border, #94a3b8);
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+
+.con-incident-history {
+  margin-top: 10px;
+}
+
+.con-incident-history summary {
+  cursor: pointer;
+  padding-block: 8px;
+  font-weight: 600;
+}

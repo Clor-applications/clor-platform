@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Pool } from 'pg';
+import type { Incident, IncidentEvent, IncidentStep } from './incidents.js';
 
 export type Role = 'OWNER' | 'ENGINEER' | 'VIEWER';
 export const ROLES: Role[] = ['VIEWER', 'ENGINEER', 'OWNER'];
@@ -68,6 +69,10 @@ export interface Store {
   setTotpLastStep(id: string, step: number): Promise<void>;
   addAudit(e: Omit<AuditEvent, 'id' | 'at'>): Promise<AuditEvent>;
   listAudit(f: AuditFilter): Promise<AuditEvent[]>;
+  listIncidents(): Promise<Incident[]>;
+  getIncident(id: string): Promise<Incident | null>;
+  openIncident(incident: Incident): Promise<boolean>;
+  advanceIncident(id: string, from: IncidentStep, event: IncidentEvent): Promise<boolean>;
 }
 
 const same = (a: string | null, b: string) => (a || '').toLowerCase() === b.toLowerCase();
@@ -75,6 +80,7 @@ const same = (a: string | null, b: string) => (a || '').toLowerCase() === b.toLo
 export function memoryStore(now: () => number = Date.now): Store & { audit: AuditEvent[] } {
   const members = new Map<string, Member>();
   const audit: AuditEvent[] = [];
+  const incidents = new Map<string, Incident>();
   const find = (test: (m: Member) => boolean) => {
     const m = [...members.values()].find(test);
     return m ? { ...m } : null;
@@ -142,8 +148,46 @@ export function memoryStore(now: () => number = Date.now): Store & { audit: Audi
         .reverse()
         .slice(0, f.limit);
     },
+    async listIncidents() {
+      return [...incidents.values()]
+        .sort((a, b) => Number(a.step === 'VERIFIED') - Number(b.step === 'VERIFIED') || b.detectedAt - a.detectedAt)
+        .slice(0, 50);
+    },
+    async getIncident(id) {
+      return incidents.get(id) || null;
+    },
+    async openIncident(incident) {
+      if ([...incidents.values()].some((row) => row.alarmId === incident.alarmId
+        && (row.step !== 'VERIFIED' || row.detectedAt === incident.detectedAt))) return false;
+      incidents.set(incident.id, incident);
+      return true;
+    },
+    async advanceIncident(id, from, event) {
+      const current = incidents.get(id);
+      if (!current || current.step !== from) return false;
+      incidents.set(id, { ...current, step: event.step, events: [...current.events, event] });
+      return true;
+    },
   };
 }
+
+interface IncidentRow {
+  id: string;
+  alarm_id: Incident['alarmId'];
+  detected_at: Date;
+  owner_name: string;
+  step: IncidentStep;
+  events: IncidentEvent[];
+}
+
+const toIncident = (row: IncidentRow): Incident => ({
+  id: row.id,
+  alarmId: row.alarm_id,
+  detectedAt: row.detected_at.getTime(),
+  owner: row.owner_name,
+  step: row.step,
+  events: row.events,
+});
 
 const toMember = (r: Record<string, unknown>): Member => ({
   id: String(r.id),
@@ -238,6 +282,24 @@ export function pgStore(pool: Pool): Store {
       values.push(f.limit);
       const r = await q(`SELECT * FROM console_audit_event ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY at DESC, id DESC LIMIT $${values.length}`, values);
       return r.rows.map(toAudit);
+    },
+    async listIncidents() {
+      const rows = await pool.query<IncidentRow>(`SELECT * FROM console_incident ORDER BY (step = 'VERIFIED'), detected_at DESC LIMIT 50`);
+      return rows.rows.map(toIncident);
+    },
+    async getIncident(id) {
+      const row = (await pool.query<IncidentRow>('SELECT * FROM console_incident WHERE id = $1', [id])).rows[0];
+      return row ? toIncident(row) : null;
+    },
+    async openIncident({ id, alarmId, detectedAt, owner, step, events }) {
+      const result = await q(`INSERT INTO console_incident (id, alarm_id, detected_at, owner_name, step, events)
+        VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`, [id, alarmId, new Date(detectedAt), owner, step, JSON.stringify(events)]);
+      return result.rowCount === 1;
+    },
+    async advanceIncident(id, from, event) {
+      const result = await q(`UPDATE console_incident SET step = $3, events = events || jsonb_build_array($4::jsonb)
+        WHERE id = $1 AND step = $2`, [id, from, event.step, JSON.stringify(event)]);
+      return result.rowCount === 1;
     },
   };
 }

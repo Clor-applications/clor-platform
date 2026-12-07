@@ -46,7 +46,7 @@ function AppChain({ apps, go }) {
           const Icon = app.icon;
           return (
             <li key={app.id}>
-              <PlatformLink href={platformAppHref(app.id)} go={go} aria-label={`Explore ${app.name} in this workflow`}>
+              <PlatformLink data-explore-app={app.id} href={platformAppHref(app.id)} go={go} aria-label={`Explore ${app.name} in this workflow`}>
                 <Icon size={19} aria-hidden="true" />
                 <span><strong>{app.name}</strong><small>{app.handoff}</small></span>
               </PlatformLink>
@@ -66,7 +66,7 @@ function Apps({ apps, go }) {
       <ul className="con-platform-apps">
         {apps.map((app) => (
           <li key={app.id}>
-            <PlatformLink href={platformAppHref(app.id)} go={go} className={`con-platform-card con-platform-card--${app.id}`} aria-label={`Explore ${app.name}`}>
+            <PlatformLink data-explore-app={app.id} href={platformAppHref(app.id)} go={go} className={`con-platform-card con-platform-card--${app.id}`} aria-label={`Explore ${app.name}`}>
               <img className="con-platform-cover" src={app.cover} alt="" />
               <span className="con-platform-card-copy">
                 <AppLogo appId={app.logoId ?? app.id} name={app.name} height={34} decorative />
@@ -90,7 +90,7 @@ function Portals({ apps, go }) {
           const Icon = app.icon;
           return (
             <li key={app.id}>
-              <PlatformLink href={platformAppHref(app.id)} go={go} className="con-platform-portal" aria-label={`Explore ${app.name}`}>
+              <PlatformLink data-explore-app={app.id} href={platformAppHref(app.id)} go={go} className="con-platform-portal" aria-label={`Explore ${app.name}`}>
                 <span className="con-explore-icon"><Icon size={19} aria-hidden="true" /></span>
                 <span><strong>{app.name}</strong><small>{app.summary}</small></span>
                 <ChevronRight size={17} aria-hidden="true" />
@@ -126,7 +126,7 @@ export default function PlatformGallery({ preview, go }) {
 export function PlatformAppPreview({ app, go }) {
   const Icon = app.icon;
   return (
-    <section className="con-platform-detail" aria-labelledby="app-preview-title">
+    <section className="con-platform-detail" data-explore-app={app.id} aria-labelledby="app-preview-title">
       <div className="con-platform-detail-head">
         <PlatformLink href="/explore" go={go} className="con-link con-platform-back"><ArrowLeft size={15} aria-hidden="true" />All apps and portals</PlatformLink>
         <div className="con-platform-detail-title">
@@ -152,8 +152,8 @@ export function PlatformAppPreview({ app, go }) {
         </div>
         {app.example ? (
           <figure className={`con-platform-example con-platform-example--${app.id}`}>
+            <figcaption><strong>{app.exampleLabel}</strong><a href={app.example} className="con-link con-external" target="_blank" rel="noreferrer">Open full example<ExternalLink size={13} aria-hidden="true" /></a></figcaption>
             <img src={app.example} alt={app.exampleLabel} />
-            <figcaption>{app.exampleLabel} · <a href={app.example} className="con-link" target="_blank" rel="noreferrer">Open full example</a></figcaption>
           </figure>
         ) : null}
       </div>

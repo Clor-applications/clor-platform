@@ -76,6 +76,7 @@ export interface Waiting {
  */
 export interface RepositoryTree {
   paths: string[];
+  sizes?: Record<string, number>;
   truncated: boolean;
 }
 
@@ -87,6 +88,7 @@ export interface GitHub {
 
   mainHead(): Promise<{ sha: string; treeSha: string; message: string; date: string }>;
   repositoryTree(treeSha: string): Promise<RepositoryTree>;
+  repositoryFile(revision: string, path: string): Promise<Buffer>;
   openPulls(): Promise<Pull[]>;
   runs(workflow: string, opts?: { branch?: string; perPage?: number }): Promise<Run[]>;
   runSteps(runId: number): Promise<RunStep[]>;
@@ -229,13 +231,24 @@ export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHu
 
     async repositoryTree(treeSha) {
       const j = (await read(`${repo}/git/trees/${encodeURIComponent(treeSha)}?recursive=1`)) as {
-        tree: Array<{ path: string; type: string; mode: string }>;
+        tree: Array<{ path: string; type: string; mode: string; size?: number }>;
         truncated: boolean;
       };
+      const blobs = j.tree.filter((entry) => entry.type === 'blob' && entry.mode !== '120000');
       return {
-        paths: j.tree.filter((entry) => entry.type === 'blob' && entry.mode !== '120000').map((entry) => entry.path),
+        paths: blobs.map(({ path }) => path),
+        sizes: Object.fromEntries(blobs.flatMap(({ path, size }) => typeof size === 'number' ? [[path, size]] : [])),
         truncated: j.truncated,
       };
+    },
+
+    async repositoryFile(revision, path) {
+      const encoded = path.split('/').map(encodeURIComponent).join('/');
+      const file = (await read(`${repo}/contents/${encoded}?ref=${encodeURIComponent(revision)}`)) as { type?: string; encoding?: string; content?: string };
+      if (file.type !== 'file' || file.encoding !== 'base64' || typeof file.content !== 'string') {
+        throw new GitHubError(415, 'This file cannot be previewed.');
+      }
+      return Buffer.from(file.content, 'base64');
     },
 
     async openPulls() {
@@ -333,7 +346,7 @@ export function offGitHub(): GitHub {
   };
   return {
     authorizeUrl: () => '',
-    exchangeCode: off, whoAmI: off, userByLogin: off, mainHead: off, repositoryTree: off, openPulls: off, runs: off, runSteps: off, pendingDeployments: off,
+    exchangeCode: off, whoAmI: off, userByLogin: off, mainHead: off, repositoryTree: off, repositoryFile: off, openPulls: off, runs: off, runSteps: off, pendingDeployments: off,
     releaseTags: off, waitingSince: off, dispatch: off, approveRun: off, addLabel: off, merge: off, close: off,
   };
 }

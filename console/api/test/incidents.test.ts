@@ -1,0 +1,67 @@
+import request from 'supertest';
+import { describe, expect, it } from 'vitest';
+
+import { world } from './helpers.js';
+
+const path = '/monitoring/incidents';
+
+describe('CloudWatch incidents', () => {
+  it('requires sign-in and lets viewers read alarms without opening incidents', async () => {
+    const w = await world();
+    await request(w.app).get(`/api${path}`).expect(401);
+    const { agent } = await w.as('VIEWER');
+    const response = await agent.get(`/api${path}`).expect(200);
+    expect(response.body).toMatchObject({ reachable: true, alarms: expect.arrayContaining([
+      expect.objectContaining({ id: 'clor-api-errors', state: 'ALARM', area: 'CLOR API' }),
+    ]) });
+    await w.post(agent, path, { alarmId: 'clor-api-errors', detectedAt: w.cloud.state.alarms[0].changedAt }).expect(403);
+  });
+
+  it('records one incident and closes it only after a fresh confirmed recovery', async () => {
+    const w = await world();
+    const { agent } = await w.as('ENGINEER');
+    const alarm = w.cloud.state.alarms[0];
+    const input = { alarmId: alarm.id, detectedAt: alarm.changedAt };
+    const [one, two] = await Promise.all([w.post(agent, path, input), w.post(agent, path, input)]);
+    expect([one.status, two.status].sort()).toEqual([201, 409]);
+    const incident = `${path}/${(one.status === 201 ? one : two).body.id}`;
+
+    await w.patch(agent, incident, { step: 'VERIFIED' }).expect(409);
+    await w.patch(agent, incident, { step: 'INVESTIGATING' }).expect(200);
+    await w.patch(agent, incident, { step: 'FIX_IN_PROGRESS', note: '   ' }).expect(400);
+    await w.patch(agent, incident, { step: 'FIX_IN_PROGRESS', note: 'Restored the previous API revision in the test environment.' }).expect(200);
+    await w.patch(agent, incident, { step: 'VERIFIED' }).expect(409);
+
+    w.cloud.state.down = true;
+    await w.patch(agent, incident, { step: 'VERIFIED' }).expect(503);
+    w.cloud.state.down = false;
+    alarm.state = 'INSUFFICIENT_DATA';
+    await w.patch(agent, incident, { step: 'VERIFIED' }).expect(409);
+    alarm.state = 'OK';
+    await w.patch(agent, incident, { step: 'VERIFIED' }).expect(409);
+
+    alarm.changedAt = w.clock.at;
+    await w.patch(agent, incident, { step: 'VERIFIED' }).expect(200);
+    const response = await agent.get(`/api${path}`).expect(200);
+    expect(response.body.incidents).toHaveLength(1);
+    const tracked = response.body.incidents[0];
+    expect(tracked).toMatchObject({ step: 'VERIFIED', owner: 'dev-engineer', detectedAt: input.detectedAt });
+    expect(tracked.events.map((event: { step: string }) => event.step)).toEqual(['OPEN', 'INVESTIGATING', 'FIX_IN_PROGRESS', 'VERIFIED']);
+    expect(tracked.events[3].recoveredAt).toBe(alarm.changedAt);
+
+    alarm.state = 'ALARM';
+    alarm.changedAt += 1;
+    await w.post(agent, path, input).expect(409);
+    await w.post(agent, path, { alarmId: alarm.id, detectedAt: alarm.changedAt }).expect(201);
+  });
+
+  it('uses an explicit stale status when CloudWatch becomes unavailable', async () => {
+    const w = await world();
+    const { agent } = await w.as('OWNER');
+    const first = await agent.get(`/api${path}`).expect(200);
+    w.clock.at += 31_000;
+    w.cloud.state.down = true;
+    const second = await agent.get(`/api${path}`).expect(200);
+    expect(second.body).toMatchObject({ reachable: false, checkedAt: first.body.checkedAt, alarms: first.body.alarms });
+  });
+});

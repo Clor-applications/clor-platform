@@ -1,4 +1,5 @@
 import type { Cloud, ServiceState } from './cloud.js';
+import { ALARMS, type Alarm } from './incidents.js';
 import type { GitHub, Pull, RepositoryTree, Run } from './github.js';
 
 /**
@@ -57,7 +58,11 @@ const sampleTree = async (): Promise<RepositoryTree> => ({
   truncated: false,
 });
 
-export function fakeGitHub(repositoryTree = sampleTree, head = HEAD): FakeGitHub {
+export function fakeGitHub(
+  repositoryTree: GitHub['repositoryTree'] = sampleTree,
+  head = HEAD,
+  repositoryFile: GitHub['repositoryFile'] = async () => Buffer.from('export default function Example() {}'),
+): FakeGitHub {
   const state: FakeGitHub['state'] = {
     head,
     pulls: [
@@ -103,9 +108,13 @@ export function fakeGitHub(repositoryTree = sampleTree, head = HEAD): FakeGitHub
       up();
       return { sha: state.head, treeSha: state.head, message: 'Merge pull request #269 from Clor-applications/claude/web-guidelines-fixes', date: hoursAgo(4) };
     },
-    async repositoryTree() {
+    async repositoryTree(revision) {
       up();
-      return repositoryTree();
+      return repositoryTree(revision);
+    },
+    async repositoryFile(revision, path) {
+      up();
+      return repositoryFile(revision, path);
     },
     async openPulls() {
       up();
@@ -156,12 +165,15 @@ export function fakeGitHub(repositoryTree = sampleTree, head = HEAD): FakeGitHub
 }
 
 export interface FakeCloud extends Cloud {
-  state: { down: boolean; service: ServiceState };
+  state: { down: boolean; service: ServiceState; alarms: Alarm[] };
 }
 
 export function fakeCloud(): FakeCloud {
   const state: FakeCloud['state'] = {
     down: false,
+    alarms: (Object.keys(ALARMS) as Alarm['id'][]).map((id) => ({
+      id, state: id === 'clor-api-errors' ? 'ALARM' : 'OK', changedAt: Date.now() - 12 * 60_000,
+    })),
     service: {
       serving: [{ revision: 'clor-api-00131-abc', percent: 100 }],
       revisions: [
@@ -176,13 +188,17 @@ export function fakeCloud(): FakeCloud {
   };
   return {
     state,
+    async alarms() {
+      up();
+      return state.alarms;
+    },
     async service(name) {
       up();
       return name.endsWith('staging') ? { serving: [{ revision: 'clor-api-staging-00044-qrs', percent: 100 }], revisions: [{ name: 'clor-api-staging-00044-qrs', createdAt: hoursAgo(5), image: 'api:c5fbc8e', tags: [] }] } : state.service;
     },
     async ready() {
       up();
-      return { ok: true, status: 200 };
+      return { ok: true, status: 200, checks: { platform: true, people: true, payroll: true, accounting: true } };
     },
     async lastBackup() {
       up();

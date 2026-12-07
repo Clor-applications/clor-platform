@@ -1,0 +1,91 @@
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { api } from './api';
+import Control from './Control';
+import { GuardProvider } from './kit';
+
+const readiness = {
+  api: { healthy: true },
+  databases: [{ id: 'people', name: 'People and Attendance', healthy: false }],
+  surfaces: [
+    { id: 'people', name: 'People', url: 'https://people.clor.in/', status: 200 },
+    { id: 'books', name: 'Books', url: 'https://books.clor.in/', status: 503 },
+  ],
+};
+
+const release = { next: 'TESTS', head: { short: 'abcdef1' }, serving: 'rel-1234567' };
+
+beforeEach(() => {
+  vi.spyOn(api, 'control').mockResolvedValue(readiness);
+  vi.spyOn(api, 'releases').mockResolvedValue(release);
+  vi.spyOn(api, 'runTests').mockResolvedValue({ ok: true });
+  vi.spyOn(api, 'stage').mockResolvedValue({ ok: true });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  window.history.replaceState({}, '', '/');
+});
+
+function show(role, task = 'health', app) {
+  const url = new URLSearchParams({ task });
+  if (app) url.set('app', app);
+  window.history.replaceState({}, '', `/control?${url}`);
+  const go = vi.fn();
+  render(<GuardProvider><Control me={{ role, github: { connected: true } }} go={go} /></GuardProvider>);
+  return go;
+}
+
+describe('platform control page', () => {
+  it('filters health checks and opens an issue with the selected app', async () => {
+    const go = show('VIEWER');
+    expect(await screen.findByText('HTTP 503')).toBeTruthy();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Show' }), { target: { value: 'review' } });
+    const pages = within(screen.getByRole('list', { name: 'Public pages' }));
+    expect(pages.queryByRole('link', { name: 'People' })).toBeNull();
+    expect(screen.getByText('Needs attention')).toBeTruthy();
+    fireEvent.click(pages.getByRole('link', { name: 'Investigate Books' }));
+    expect(go).toHaveBeenCalledWith('/control?task=issue&app=books');
+  });
+
+  it('prepares an app-specific brief when clipboard access is unavailable', async () => {
+    show('VIEWER', 'issue', 'books');
+    expect((await screen.findByRole('combobox', { name: 'Choose the affected app' })).value).toBe('books');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Choose what went wrong' }), { target: { value: 'result' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy issue brief' }));
+    const brief = await screen.findByRole('textbox', { name: 'Issue brief' });
+    expect(brief.value).toContain('App: https://books.clor.in/');
+    expect(brief.value).toContain('Symptom: Wrong result');
+    expect(brief.value).toContain('Public page check: HTTP 503');
+  });
+
+  it('shows the managed destination and preserves owner-only Console access', async () => {
+    await act(async () => { show('VIEWER', 'operations'); });
+    expect(screen.getByRole('link', { name: /Background jobs/ }).getAttribute('href')).toBe('https://ops.clor.in/#/health');
+    expect(screen.queryByRole('link', { name: /Console access/ })).toBeNull();
+  });
+
+  it('keeps release actions read-only for viewers', async () => {
+    show('VIEWER', 'release');
+    expect(await screen.findByText(/Full tests must pass/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Run full tests' })).toBeNull();
+  });
+
+  it('lets a connected engineer advance from tests to preparing staging', async () => {
+    vi.mocked(api.releases).mockResolvedValueOnce(release).mockResolvedValue({
+      ...release, next: 'STAGE', tests: { status: 'completed', conclusion: 'success' },
+    });
+    show('ENGINEER', 'release');
+    fireEvent.click(await screen.findByRole('button', { name: 'Run full tests' }));
+    expect(await screen.findByText(/accepted the full test run/)).toBeTruthy();
+    const prepare = await screen.findByRole('button', { name: 'Prepare staging' });
+    expect(prepare.disabled).toBe(false);
+    fireEvent.click(prepare);
+    expect(await screen.findByText(/staging workflow has started/)).toBeTruthy();
+    expect(api.runTests).toHaveBeenCalledTimes(1);
+    expect(api.stage).toHaveBeenCalledTimes(1);
+  });
+});

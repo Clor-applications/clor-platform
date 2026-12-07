@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import cookieParser from 'cookie-parser';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -8,11 +8,14 @@ import { z } from 'zod';
 
 import type { Cloud } from './cloud.js';
 import { cloudflareOn, githubOn, passwordOn, type Config } from './config.js';
-import { exploreGuide, visibleRepoPath } from './explore.js';
+import { exploreGuide, guideRevision, visibleRepoPath } from './explore.js';
 import { GitHubError, onlyReleaseRecord, type GitHub, type Run } from './github.js';
+import { ALARMS, INCIDENT_STEPS } from './incidents.js';
 import { verifyGrant, type Grant } from './grant.js';
 import { blocksConsoleMerge, marksFor, writtenBy } from './marks.js';
+import { DATABASES, PLATFORM_SURFACES, checkFrontDoor } from './platformStatus.js';
 import { checkPassword, hashPassword, hashSetupCode, MIN_PASSWORD, newSetupCode, sameHash } from './password.js';
+import { MAX_REPOSITORY_PREVIEW, repositoryPreview } from './repositoryPreview.js';
 import { seal, unseal } from './seal.js';
 import { atLeast, type Member, type Role, type Store } from './store.js';
 import { newSecret, otpauthUri, verifyCode } from './totp.js';
@@ -23,6 +26,7 @@ export interface Deps {
   github: GitHub;
   cloud: Cloud;
   now?: () => number;
+  publicFetch?: typeof fetch;
 }
 
 interface Session {
@@ -46,7 +50,7 @@ const code = z.string().trim().regex(/^\d{6}$/, 'Six digits.');
 
 type Checked<T> = { ok: true; value: T; checkedAt: number } | { ok: false; value: T | null; checkedAt: number | null };
 
-export function createApp({ config, store, github, cloud, now = Date.now }: Deps) {
+export function createApp({ config, store, github, cloud, now = Date.now, publicFetch = fetch }: Deps) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -513,20 +517,150 @@ export function createApp({ config, store, github, cloud, now = Date.now }: Deps
     res.json({ ...exploreGuide, preview: config.devFakes, repository: `https://github.com/${config.github.owner}/${config.github.repo}` });
   });
 
-  guarded.get('/explore/repository', wrap(async (_req, res) => {
+  const browserRevision = z.enum(['main', 'guide']).default('main');
+  const repoIndex = (revision: 'main' | 'guide') => checked(`repositoryTree:${revision}`, async () => {
+    const source = revision === 'main' ? await github.mainHead() : { sha: guideRevision, treeSha: guideRevision, date: null };
+    const tree = await github.repositoryTree(source.treeSha);
+    return {
+      sha: source.sha,
+      date: source.date,
+      paths: tree.paths.filter(visibleRepoPath).sort(),
+      sizes: tree.sizes,
+      truncated: tree.truncated,
+    };
+  }, revision === 'guide' ? 24 * 3600_000 : 120_000);
+
+  guarded.get('/explore/repository', wrap(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
-    const index = await checked('repositoryTree', async () => {
-      const source = await github.mainHead();
-      const tree = await github.repositoryTree(source.treeSha);
-      return {
-        sha: source.sha,
-        date: source.date,
-        paths: tree.paths.filter(visibleRepoPath).sort(),
-        truncated: tree.truncated,
-      };
-    }, 120_000);
-    if (!index.value) return res.status(503).json({ error: 'The repository index could not be loaded from GitHub. Try again shortly.' });
-    res.json({ ...index.value, checkedAt: index.checkedAt, stale: !index.ok, preview: config.devFakes });
+    const revision = browserRevision.safeParse(req.query.revision);
+    if (!revision.success) return res.status(400).json({ error: 'Choose the current repository or the guide snapshot.' });
+    const index = await repoIndex(revision.data);
+    if (!index.value) return res.status(503).json({ error: 'The repository index could not be loaded. Try again shortly.' });
+    const { sha, date, paths, truncated } = index.value;
+    res.json({ sha, date, paths, truncated, checkedAt: index.checkedAt, stale: !index.ok, preview: config.devFakes });
+  }));
+
+  guarded.get('/explore/file', wrap(async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (!atLeast((res.locals.member as Member).role, 'ENGINEER')) {
+      return res.status(403).json({ error: 'Opening repository files requires an Engineer or Owner role.', code: 'ROLE' });
+    }
+    const query = z.object({ revision: browserRevision, path: z.string().min(1).max(800) }).safeParse(req.query);
+    if (!query.success) return res.status(400).json({ error: 'Choose a file to open.' });
+    const { revision, path } = query.data;
+    const index = await repoIndex(revision);
+    if (!index.value) return res.status(503).json({ error: 'The repository index could not be loaded. Try again shortly.' });
+    if (!index.value.paths.includes(path)) return res.status(404).json({ error: 'This file is outside the available repository index.' });
+    const { sha } = index.value;
+    const { sizes } = index.value;
+    const size = sizes && Object.hasOwn(sizes, path) ? sizes[path] : undefined;
+    if (size != null && size > MAX_REPOSITORY_PREVIEW) return res.json({ path, sha, size, kind: 'large' });
+    try {
+      const preview = repositoryPreview(path, await github.repositoryFile(sha, path));
+      res.json({ path, sha, ...preview });
+    } catch (error) {
+      if (error instanceof GitHubError && error.status === 415) return res.json({ path, sha, size, kind: 'binary' });
+      res.status(502).json({ error: 'The file could not be loaded. Try again shortly.' });
+    }
+  }));
+
+  // --- cloud alarms and incident tracking ---------------------------------
+  const alarmId = z.enum(Object.keys(ALARMS) as Array<keyof typeof ALARMS>);
+  const readAlarms = cloud.alarms?.bind(cloud);
+  const alarmCacheKey = 'monitoring:alarms';
+  const changeIncident = requireRole('ENGINEER');
+
+  guarded.get('/monitoring/incidents', wrap(async (_req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (!readAlarms) return res.json({ connected: false });
+    const [source, incidents] = await Promise.all([
+      checked(alarmCacheKey, readAlarms, 30_000),
+      store.listIncidents(),
+    ]);
+    const statuses = new Map(source.value?.map((alarm) => [alarm.id, alarm]));
+    const alarms = alarmId.options.map((id) => ({ id, ...ALARMS[id], state: statuses.get(id)?.state ?? null, changedAt: statuses.get(id)?.changedAt ?? null }));
+    res.json({ connected: true, preview: config.devFakes, reachable: source.ok, checkedAt: source.checkedAt, alarms, incidents });
+  }));
+
+  async function freshAlarm(id: keyof typeof ALARMS, res: Response) {
+    if (!readAlarms) {
+      res.status(503).json({ error: 'CloudWatch is unavailable in this Console.' });
+      return null;
+    }
+    forget(alarmCacheKey);
+    try {
+      const alarms = await readAlarms();
+      const alarm = alarms.find((row) => row.id === id);
+      if (alarm) return alarm;
+      res.status(409).json({ error: 'CloudWatch did not report this alarm. Check again before updating the incident.' });
+    } catch {
+      res.status(503).json({ error: 'CloudWatch could not be checked. Try again shortly.' });
+    }
+    return null;
+  }
+
+  guarded.post('/monitoring/incidents', changeIncident, wrap(async (req, res) => {
+    const parsed = z.object({ alarmId, detectedAt: z.number().int().positive() }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Choose an active alarm to track.' });
+    const alarm = await freshAlarm(parsed.data.alarmId, res);
+    if (!alarm) return;
+    if (alarm.state !== 'ALARM' || alarm.changedAt !== parsed.data.detectedAt) {
+      return res.status(409).json({ error: 'The alarm has changed. Refresh and check its current status.' });
+    }
+    const id = randomUUID();
+    const owner = me(res).name;
+    const opened = await store.openIncident({ id, alarmId: alarm.id, detectedAt: alarm.changedAt, owner,
+      step: 'OPEN', events: [{ step: 'OPEN', at: now(), actor: owner }] });
+    if (!opened) return res.status(409).json({ error: 'Someone is already tracking this alarm. Refresh to see the incident.' });
+    res.status(201).json({ id });
+  }));
+
+  guarded.patch('/monitoring/incidents/:id', changeIncident, wrap(async (req, res) => {
+    const parsed = z.object({ step: z.enum(INCIDENT_STEPS), note: z.string().trim().max(500).optional() }).safeParse(req.body);
+    if (!parsed.success || (parsed.data.step === 'FIX_IN_PROGRESS' && !parsed.data.note)) {
+      return res.status(400).json({ error: 'Choose the next step and describe the fix when you start it.' });
+    }
+    const current = await store.getIncident(req.params.id);
+    if (!current) return res.status(404).json({ error: 'This incident could not be found.' });
+    const { step, note } = parsed.data;
+    if (INCIDENT_STEPS[INCIDENT_STEPS.indexOf(current.step) + 1] !== step) {
+      return res.status(409).json({ error: 'Choose the next step in the incident timeline. Refresh if it has changed.' });
+    }
+    let recoveredAt: number | undefined;
+    if (step === 'VERIFIED') {
+      const alarm = await freshAlarm(current.alarmId, res);
+      if (!alarm) return;
+      if (alarm.state !== 'OK' || alarm.changedAt == null || alarm.changedAt <= current.detectedAt) {
+        return res.status(409).json({ error: 'CloudWatch has not confirmed recovery. Keep the incident open.' });
+      }
+      recoveredAt = alarm.changedAt;
+    }
+    const saved = await store.advanceIncident(current.id, current.step, { step, at: now(), actor: me(res).name, note, recoveredAt });
+    if (!saved) return res.status(409).json({ error: 'Someone just updated this incident. Refresh to see the latest step.' });
+    res.json({ ok: true });
+  }));
+
+  guarded.get('/control', wrap(async (_req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const [ready, surfaces] = await Promise.all([
+      checked('ready', () => cloud.ready()),
+      Promise.all(PLATFORM_SURFACES.map(async (surface) => {
+        const answer = await checked(`control:${surface.id}`, () => checkFrontDoor(surface.url, publicFetch), 120_000);
+        return { ...surface, status: answer.ok ? answer.value : null, checkedAt: answer.checkedAt };
+      })),
+    ]);
+    res.json({
+      preview: config.devFakes,
+      api: {
+        status: ready.ok ? ready.value.status : null,
+        healthy: ready.ok ? ready.value.ok : null,
+        checkedAt: ready.checkedAt,
+      },
+      databases: Object.entries(DATABASES).map(([id, name]) => ({
+        id, name, healthy: ready.ok ? ready.value.checks?.[id as keyof typeof DATABASES] ?? null : null,
+      })),
+      surfaces,
+    });
   }));
 
   // --- overview -----------------------------------------------------------

@@ -1,0 +1,2021 @@
+{
+  "schema": 1,
+  "graphifyVersion": "0.9.127",
+  "revision": "b1620f19a868b05494c1237977becb51b1ad7cee",
+  "products": {
+    "people": {
+      "links": [
+        {
+          "from": "apps/people/manifest.jsx",
+          "to": "apps/people/src/screens.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/people/manifest.jsx",
+          "to": "apps/people/src/screens.js",
+          "relation": "Loads",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/people/src/screens.js",
+          "to": "apps/attendance/src/screens/AttendanceDevices.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/people/src/screens.js",
+          "to": "apps/attendance/src/screens/AttendanceRecords.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/people/src/screens.js",
+          "to": "apps/attendance/src/screens/AttendanceRegister.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/people/src/screens.js",
+          "to": "apps/attendance/src/screens/AttendanceReports.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/people/src/screens.js",
+          "to": "apps/attendance/src/screens/AttendanceRules.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/app.ts",
+          "to": "server/src/routes/people.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/people.ts",
+          "to": "server/src/constants/enums.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/people.ts",
+          "to": "server/src/middleware/auth.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/people.ts",
+          "to": "server/src/middleware/rbac.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/people.ts",
+          "to": "server/src/middleware/tenantContext.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/people.ts",
+          "to": "server/src/services/anonymiseEmployee.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/people.ts",
+          "to": "server/src/services/attendance/guards.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/index.ts",
+          "to": "server/src/services/people/engagement/index.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/automations.ts",
+          "to": "server/src/services/people/engagement/index.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/peopleEngagement.ts",
+          "to": "server/src/services/people/engagement/index.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/peopleEngagementPortal.ts",
+          "to": "server/src/services/people/engagement/index.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/people/engagement/index.ts",
+          "to": "server/src/services/attendance/automations.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/people/engagement/index.ts",
+          "to": "server/src/services/jobLease.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/people/engagement/index.ts",
+          "to": "server/src/services/jobRegistry.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/index.ts",
+          "to": "server/src/services/people/approvals/engine.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/people.ts",
+          "to": "server/src/services/people/approvals/engine.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/peopleApprovals.ts",
+          "to": "server/src/services/people/approvals/engine.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/attendance/attendanceEngine.ts",
+          "to": "server/src/services/people/approvals/engine.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/attendance/leaveEngine.ts",
+          "to": "server/src/services/people/approvals/engine.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/attendance/leaveJobs.ts",
+          "to": "server/src/services/people/approvals/engine.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/attendance/leaveRules.ts",
+          "to": "server/src/services/people/approvals/engine.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/attendance.ts",
+          "to": "server/src/services/people/scope.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/attendanceInsights.ts",
+          "to": "server/src/services/people/scope.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/attendanceReports.ts",
+          "to": "server/src/services/people/scope.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/automations.ts",
+          "to": "server/src/services/people/scope.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/dataExport.ts",
+          "to": "server/src/services/people/scope.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/leave.ts",
+          "to": "server/src/services/people/scope.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/payrollSettlements.ts",
+          "to": "server/src/services/people/scope.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/people.ts",
+          "to": "server/src/services/people/employees.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/peopleApprovals.ts",
+          "to": "server/src/services/people/employees.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/peopleInvites.ts",
+          "to": "server/src/services/people/employees.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/peopleLetters.ts",
+          "to": "server/src/services/people/employees.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/peopleMoney.ts",
+          "to": "server/src/services/people/employees.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/peopleMoneyPortal.ts",
+          "to": "server/src/services/people/employees.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/peoplePolicies.ts",
+          "to": "server/src/services/people/employees.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/attendance.ts",
+          "to": "server/src/services/people/guards.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/attendanceInsights.ts",
+          "to": "server/src/services/people/guards.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/automations.ts",
+          "to": "server/src/services/people/guards.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/dataProtection.ts",
+          "to": "server/src/services/people/guards.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/leave.ts",
+          "to": "server/src/services/people/guards.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/payrollSettlements.ts",
+          "to": "server/src/services/people/guards.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/people.ts",
+          "to": "server/src/services/people/guards.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        }
+      ]
+    },
+    "attendance": {
+      "links": [
+        {
+          "from": "server/src/app.ts",
+          "to": "server/src/routes/leave.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/attendanceInsights.ts",
+          "to": "server/src/routes/leave.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/leave.ts",
+          "to": "server/src/constants/enums.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/leave.ts",
+          "to": "server/src/constants/permissionCatalog.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/leave.ts",
+          "to": "server/src/middleware/auth.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/leave.ts",
+          "to": "server/src/middleware/rbac.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/leave.ts",
+          "to": "server/src/middleware/tenantContext.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/app.ts",
+          "to": "server/src/routes/attendance.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/attendance.ts",
+          "to": "server/src/constants/enums.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/attendance.ts",
+          "to": "server/src/middleware/auth.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/attendance.ts",
+          "to": "server/src/middleware/rbac.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/attendance.ts",
+          "to": "server/src/middleware/tenantContext.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/attendance.ts",
+          "to": "server/src/services/attendance/approvalChain.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/attendance.ts",
+          "to": "server/src/services/attendance/breaks.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/manifest.jsx",
+          "to": "apps/attendance/src/screens.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/manifest.jsx",
+          "to": "apps/attendance/src/screens.js",
+          "relation": "Loads",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/screens.js",
+          "to": "apps/attendance/src/screens/AttendanceCalendar.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/screens.js",
+          "to": "apps/attendance/src/screens/AttendanceDevices.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/screens.js",
+          "to": "apps/attendance/src/screens/AttendanceRecords.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/screens.js",
+          "to": "apps/attendance/src/screens/AttendanceRegister.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/screens.js",
+          "to": "apps/attendance/src/screens/AttendanceReports.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/components/GetStarted.jsx",
+          "to": "apps/attendance/src/api/attendance.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/components/HeldPunches.jsx",
+          "to": "apps/attendance/src/api/attendance.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/components/PayrollExport.jsx",
+          "to": "apps/attendance/src/api/attendance.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/components/PunchEvidence.jsx",
+          "to": "apps/attendance/src/api/attendance.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/components/ReaderEvidence.jsx",
+          "to": "apps/attendance/src/api/attendance.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/components/ReopenMonth.jsx",
+          "to": "apps/attendance/src/api/attendance.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/components/RosterGrid.jsx",
+          "to": "apps/attendance/src/api/attendance.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/manifest.jsx",
+          "to": "apps/attendance/src/portal/EmployeePortal.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/portal/EmployeePortal.jsx",
+          "to": "apps/attendance/src/api/attendance.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/portal/EmployeePortal.jsx",
+          "to": "apps/attendance/src/components/DayExplain.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/portal/EmployeePortal.jsx",
+          "to": "apps/attendance/src/components/LeaveExplain.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/portal/EmployeePortal.jsx",
+          "to": "apps/attendance/src/components/PhonePunch.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/portal/EmployeePortal.jsx",
+          "to": "apps/attendance/src/components/useSaving.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/portal/EmployeePortal.jsx",
+          "to": "apps/attendance/src/portal/AskHr.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/screens/AttendanceDevices.jsx",
+          "to": "apps/attendance/src/components/countItems.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/screens/AttendanceRecords.jsx",
+          "to": "apps/attendance/src/components/countItems.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/screens/AttendanceRegister.jsx",
+          "to": "apps/attendance/src/components/countItems.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/screens/Contractors.jsx",
+          "to": "apps/attendance/src/components/countItems.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/screens/DataProtection.jsx",
+          "to": "apps/attendance/src/components/countItems.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/screens/DataRequests.jsx",
+          "to": "apps/attendance/src/components/countItems.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/screens/DepartmentSchedule.jsx",
+          "to": "apps/attendance/src/components/countItems.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/portal/AskHr.jsx",
+          "to": "apps/attendance/src/portal/portalApi.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/portal/AskLetter.jsx",
+          "to": "apps/attendance/src/portal/portalApi.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/portal/EmployeePortal.jsx",
+          "to": "apps/attendance/src/portal/portalApi.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/portal/Engagement.jsx",
+          "to": "apps/attendance/src/portal/portalApi.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/portal/MeExtras.jsx",
+          "to": "apps/attendance/src/portal/portalApi.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/portal/MonthAndOvertime.jsx",
+          "to": "apps/attendance/src/portal/portalApi.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/attendance/src/portal/MyAssets.jsx",
+          "to": "apps/attendance/src/portal/portalApi.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        }
+      ]
+    },
+    "payroll": {
+      "links": [
+        {
+          "from": "apps/payroll/manifest.jsx",
+          "to": "apps/payroll/src/screens.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/manifest.jsx",
+          "to": "apps/payroll/src/screens.js",
+          "relation": "Loads",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens.js",
+          "to": "apps/payroll/src/screens/BankChanges.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens.js",
+          "to": "apps/payroll/src/screens/FinalSettlements.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens.js",
+          "to": "apps/payroll/src/screens/PayGroups.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens.js",
+          "to": "apps/payroll/src/screens/PayRuns.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens.js",
+          "to": "apps/payroll/src/screens/PayrollAdjustments.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/attendanceInsights.ts",
+          "to": "server/src/services/payroll/guards.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/automations.ts",
+          "to": "server/src/services/payroll/guards.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/payrollAdjustments.ts",
+          "to": "server/src/services/payroll/guards.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/payrollAssignments.ts",
+          "to": "server/src/services/payroll/guards.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/payrollBonus.ts",
+          "to": "server/src/services/payroll/guards.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/payrollComponents.ts",
+          "to": "server/src/services/payroll/guards.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/payrollEmployees.ts",
+          "to": "server/src/services/payroll/guards.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens/PayRuns.jsx",
+          "to": "apps/payroll/src/api/payrollCalendar.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens/PayRuns.jsx",
+          "to": "apps/payroll/src/api/payrollRuns.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens/PayRuns.jsx",
+          "to": "apps/payroll/src/components/DeductionCapSetting.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens/PayRuns.jsx",
+          "to": "apps/payroll/src/components/ExtraPayStage.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens/PayRuns.jsx",
+          "to": "apps/payroll/src/components/Figure.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens/PayRuns.jsx",
+          "to": "apps/payroll/src/components/Notice.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens/PayRuns.jsx",
+          "to": "apps/payroll/src/components/ProvisionalDaysSetting.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/payrollRuns.ts",
+          "to": "server/src/services/payroll/run.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/payrollTaxDeclarations.ts",
+          "to": "server/src/services/payroll/run.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/payroll/run.ts",
+          "to": "server/src/constants/stateLevies.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/payroll/run.ts",
+          "to": "server/src/services/payroll/deductionCap.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/payroll/run.ts",
+          "to": "server/src/services/payroll/eligibility.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/payroll/run.ts",
+          "to": "server/src/services/payroll/engine/calculator.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/payroll/run.ts",
+          "to": "server/src/services/payroll/loan.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens/BankChanges.jsx",
+          "to": "apps/payroll/src/components/countItems.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens/FinalSettlements.jsx",
+          "to": "apps/payroll/src/components/countItems.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens/PayGroups.jsx",
+          "to": "apps/payroll/src/components/countItems.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens/PayRuns.jsx",
+          "to": "apps/payroll/src/components/countItems.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens/PayrollAdjustments.jsx",
+          "to": "apps/payroll/src/components/countItems.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens/PayrollLoans.jsx",
+          "to": "apps/payroll/src/components/countItems.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/payroll/src/screens/PayrollPayments.jsx",
+          "to": "apps/payroll/src/components/countItems.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/index.ts",
+          "to": "server/src/services/payroll/statutory/resolve.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/payrollRuns.ts",
+          "to": "server/src/services/payroll/statutory/resolve.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/payrollSetup.ts",
+          "to": "server/src/services/payroll/statutory/resolve.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/payrollStatutory.ts",
+          "to": "server/src/services/payroll/statutory/resolve.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/payroll/filings.ts",
+          "to": "server/src/services/payroll/statutory/resolve.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/payroll/form16.ts",
+          "to": "server/src/services/payroll/statutory/resolve.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/payroll/revision.ts",
+          "to": "server/src/services/payroll/statutory/resolve.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/payrollReports.ts",
+          "to": "server/src/services/payroll/form16.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/payroll/bonus.ts",
+          "to": "server/src/services/payroll/form16.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/payroll/form16.ts",
+          "to": "server/src/services/payroll/openingYtd.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/payroll/form16.ts",
+          "to": "server/src/services/payroll/payment.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/payroll/form16.ts",
+          "to": "server/src/services/payroll/statutory/engine.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/services/payroll/form16.ts",
+          "to": "server/src/services/payroll/taxDeclaration.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        }
+      ]
+    },
+    "books": {
+      "links": [
+        {
+          "from": "apps/accounting/manifest.jsx",
+          "to": "apps/accounting/src/App.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/App.jsx",
+          "to": "apps/accounting/src/api/admin.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/App.jsx",
+          "to": "apps/accounting/src/api/auth.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/App.jsx",
+          "to": "apps/accounting/src/api/periodLock.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/App.jsx",
+          "to": "apps/accounting/src/appShared.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/App.jsx",
+          "to": "apps/accounting/src/components/ScreenErrorBoundary.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/App.jsx",
+          "to": "apps/accounting/src/components/pickers/ledgerFormRegistry.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/App.jsx",
+          "to": "apps/accounting/src/features/purchase/index.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/expenses/ExpenseScreens.jsx",
+          "to": "apps/accounting/src/features/purchase/index.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/reports/FinancialStatements.jsx",
+          "to": "apps/accounting/src/features/purchase/index.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/purchase/index.jsx",
+          "to": "apps/accounting/src/features/purchase/Bills.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/purchase/index.jsx",
+          "to": "apps/accounting/src/features/purchase/DebitNotes.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/purchase/index.jsx",
+          "to": "apps/accounting/src/features/purchase/PurchaseOrders.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/purchase/index.jsx",
+          "to": "apps/accounting/src/features/purchase/purchaseShared.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/App.jsx",
+          "to": "apps/accounting/src/features/sales/index.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/reports/FinancialStatements.jsx",
+          "to": "apps/accounting/src/features/sales/index.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/sales/index.jsx",
+          "to": "apps/accounting/src/features/sales/CreditNotes.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/sales/index.jsx",
+          "to": "apps/accounting/src/features/sales/Estimates.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/sales/index.jsx",
+          "to": "apps/accounting/src/features/sales/InvoiceForm.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/sales/index.jsx",
+          "to": "apps/accounting/src/features/sales/InvoicesList.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/sales/index.jsx",
+          "to": "apps/accounting/src/features/sales/salesShared.jsx",
+          "relation": "Re-exports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/accounting/CostCentreReports.jsx",
+          "to": "apps/accounting/src/api/dimensions.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/accounting/DimensionMasters.jsx",
+          "to": "apps/accounting/src/api/dimensions.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/accounting/DimensionReport.jsx",
+          "to": "apps/accounting/src/api/dimensions.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/accounting/DimensionRules.jsx",
+          "to": "apps/accounting/src/api/dimensions.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/accounting/DimensionSettings.jsx",
+          "to": "apps/accounting/src/api/dimensions.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/cashBank/AllocationDialog.jsx",
+          "to": "apps/accounting/src/api/dimensions.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/expenses/ExpenseScreens.jsx",
+          "to": "apps/accounting/src/api/dimensions.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/App.jsx",
+          "to": "apps/accounting/src/features/sales/InvoiceForm.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/reports/FinancialStatements.jsx",
+          "to": "apps/accounting/src/features/sales/InvoiceForm.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/sales/Estimates.jsx",
+          "to": "apps/accounting/src/features/sales/InvoiceForm.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/sales/InvoiceForm.jsx",
+          "to": "apps/accounting/src/api/dimensions.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/sales/InvoiceForm.jsx",
+          "to": "apps/accounting/src/api/einvoice.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/sales/InvoiceForm.jsx",
+          "to": "apps/accounting/src/components/pickers/CentrePicker.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/sales/InvoiceForm.jsx",
+          "to": "apps/accounting/src/components/pickers/CustomerPicker.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/App.jsx",
+          "to": "apps/accounting/src/features/expenses/ExpenseScreens.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/expenses/ExpenseScreens.jsx",
+          "to": "apps/accounting/src/appShared.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/expenses/ExpenseScreens.jsx",
+          "to": "apps/accounting/src/components/DimensionLineAllocation.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/expenses/ExpenseScreens.jsx",
+          "to": "apps/accounting/src/components/DocumentActivityAction.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/expenses/ExpenseScreens.jsx",
+          "to": "apps/accounting/src/components/pickers/CentrePicker.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/expenses/ExpenseScreens.jsx",
+          "to": "apps/accounting/src/components/pickers/LedgerField.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/appShared.jsx",
+          "to": "apps/accounting/src/features/tds/ruleMaster.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/components/pickers/PartyFormLayout.jsx",
+          "to": "apps/accounting/src/features/tds/ruleMaster.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/expenses/ExpenseScreens.jsx",
+          "to": "apps/accounting/src/features/tds/ruleMaster.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/masters/TaxRateMaster.jsx",
+          "to": "apps/accounting/src/features/tds/ruleMaster.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/payments/RecordDisbursementForm.jsx",
+          "to": "apps/accounting/src/features/tds/ruleMaster.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/payments/RecordReceiptForm.jsx",
+          "to": "apps/accounting/src/features/tds/ruleMaster.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/accounting/src/features/purchase/Bills.jsx",
+          "to": "apps/accounting/src/features/tds/ruleMaster.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        }
+      ]
+    },
+    "admin": {
+      "links": [
+        {
+          "from": "apps/admin/manifest.jsx",
+          "to": "apps/admin/src/screens.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens.jsx",
+          "to": "apps/admin/src/screens/AccountOverview.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens.jsx",
+          "to": "apps/admin/src/screens/BillingPreview.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens.jsx",
+          "to": "apps/admin/src/screens/CloseCompanyPage.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens.jsx",
+          "to": "apps/admin/src/screens/DataBackup.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens.jsx",
+          "to": "apps/admin/src/screens/SettingsBranches.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens.jsx",
+          "to": "apps/admin/src/screens/SettingsRoles.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/app.ts",
+          "to": "server/src/routes/account.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/account.ts",
+          "to": "server/src/constants/enums.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/account.ts",
+          "to": "server/src/middleware/auth.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/account.ts",
+          "to": "server/src/middleware/rbac.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/account.ts",
+          "to": "server/src/middleware/tenantContext.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/account.ts",
+          "to": "server/src/services/access.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/account.ts",
+          "to": "server/src/services/accountHealth.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/manifest.jsx",
+          "to": "apps/admin/src/screens/wsKit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/AccountActivity.jsx",
+          "to": "apps/admin/src/screens/wsKit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/AccountOverview.jsx",
+          "to": "apps/admin/src/screens/wsKit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/AddPeople.jsx",
+          "to": "apps/admin/src/screens/wsKit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/AdminHome.jsx",
+          "to": "apps/admin/src/screens/wsKit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/Apps.jsx",
+          "to": "apps/admin/src/screens/wsKit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/AuditTrail.jsx",
+          "to": "apps/admin/src/screens/wsKit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/AdminHome.jsx",
+          "to": "apps/admin/src/screens/CallMe.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/AdminHome.jsx",
+          "to": "apps/admin/src/screens/HomeKpis.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/AdminHome.jsx",
+          "to": "apps/admin/src/screens/HomeReports.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/AdminHome.jsx",
+          "to": "apps/admin/src/screens/HomeSetupGauge.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/AdminHome.jsx",
+          "to": "apps/admin/src/screens/SetupGuide.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/AdminHome.jsx",
+          "to": "apps/admin/src/screens/overviewFigures.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/AdminHome.jsx",
+          "to": "apps/admin/src/screens/planWords.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/AccountOverview.jsx",
+          "to": "apps/admin/src/screens/InvoiceDocument.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/BillingDocs.jsx",
+          "to": "apps/admin/src/screens/InvoiceDocument.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/BillingPreview.jsx",
+          "to": "apps/admin/src/screens/InvoiceDocument.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/InvoiceDrawer.jsx",
+          "to": "apps/admin/src/screens/InvoiceDocument.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/Invoices.jsx",
+          "to": "apps/admin/src/screens/InvoiceDocument.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "packages/ops/Customers.jsx",
+          "to": "apps/admin/src/screens/InvoiceDocument.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "packages/ops/Invoices.jsx",
+          "to": "apps/admin/src/screens/InvoiceDocument.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/BillingPreview.jsx",
+          "to": "apps/admin/src/screens/InvoiceDrawer.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/BillingPreview.jsx",
+          "to": "apps/admin/src/screens/PlanChange.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/BillingPreview.jsx",
+          "to": "apps/admin/src/screens/overviewFigures.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/BillingPreview.jsx",
+          "to": "apps/admin/src/screens/planWords.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/BillingPreview.jsx",
+          "to": "apps/admin/src/screens/wsKit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/SettingsRoles.jsx",
+          "to": "apps/admin/src/screens/PermissionMatrix.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/SettingsRoles.jsx",
+          "to": "apps/admin/src/screens/TemplateDrift.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/SettingsRoles.jsx",
+          "to": "apps/admin/src/screens/failWords.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/SettingsRoles.jsx",
+          "to": "apps/admin/src/screens/permissionKeys.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/SettingsRoles.jsx",
+          "to": "apps/admin/src/screens/round38.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "apps/admin/src/screens/SettingsRoles.jsx",
+          "to": "apps/admin/src/screens/wsKit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        }
+      ]
+    },
+    "ops": {
+      "links": [
+        {
+          "from": "server/src/app.ts",
+          "to": "server/src/routes/ops.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/billing/invoiceEmail.ts",
+          "to": "server/src/routes/ops.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/billing/renewals.ts",
+          "to": "server/src/routes/ops.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/demoRequests.ts",
+          "to": "server/src/routes/ops.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/ops.ts",
+          "to": "server/src/billing/events.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/ops.ts",
+          "to": "server/src/constants/operatorActions.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/ops.ts",
+          "to": "server/src/middleware/auth.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/app.ts",
+          "to": "server/src/routes/opsDeals.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsApprovals.ts",
+          "to": "server/src/routes/opsDeals.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsDeals.ts",
+          "to": "server/src/billing/invoices.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsDeals.ts",
+          "to": "server/src/constants/appCatalog.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsDeals.ts",
+          "to": "server/src/middleware/auth.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsDeals.ts",
+          "to": "server/src/middleware/operator.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsDeals.ts",
+          "to": "server/src/routes/ops.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/app.ts",
+          "to": "server/src/routes/opsInvoices.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsInvoices.ts",
+          "to": "server/src/billing/addOns.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsInvoices.ts",
+          "to": "server/src/billing/booksConnector.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsInvoices.ts",
+          "to": "server/src/billing/invoiceEmail.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsInvoices.ts",
+          "to": "server/src/billing/invoiceReminders.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsInvoices.ts",
+          "to": "server/src/billing/invoices.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsInvoices.ts",
+          "to": "server/src/billing/invoicing.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/app.ts",
+          "to": "server/src/routes/opsCustomers.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsCustomers.ts",
+          "to": "server/src/constants/appCatalog.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsCustomers.ts",
+          "to": "server/src/constants/operatorActions.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsCustomers.ts",
+          "to": "server/src/middleware/auth.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsCustomers.ts",
+          "to": "server/src/middleware/operator.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsCustomers.ts",
+          "to": "server/src/routes/ops.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsCustomers.ts",
+          "to": "server/src/services/accountInvitations.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/app.ts",
+          "to": "server/src/routes/opsLimits.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsLimits.ts",
+          "to": "server/src/constants/appCatalog.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsLimits.ts",
+          "to": "server/src/constants/featureCatalog.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsLimits.ts",
+          "to": "server/src/constants/planCatalog.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsLimits.ts",
+          "to": "server/src/middleware/auth.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsLimits.ts",
+          "to": "server/src/middleware/operator.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsLimits.ts",
+          "to": "server/src/routes/ops.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/app.ts",
+          "to": "server/src/routes/opsApprovals.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsApprovals.ts",
+          "to": "server/src/middleware/auth.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsApprovals.ts",
+          "to": "server/src/middleware/operator.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsApprovals.ts",
+          "to": "server/src/routes/ops.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsApprovals.ts",
+          "to": "server/src/services/ops/approvals.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsApprovals.ts",
+          "to": "server/src/services/ops/grants.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/app.ts",
+          "to": "server/src/routes/opsHealth.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsHealth.ts",
+          "to": "server/src/middleware/auth.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsHealth.ts",
+          "to": "server/src/middleware/operator.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsHealth.ts",
+          "to": "server/src/routes/ops.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsHealth.ts",
+          "to": "server/src/services/integrity/doubledPostings.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsHealth.ts",
+          "to": "server/src/services/ops/alerts.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "server/src/routes/opsHealth.ts",
+          "to": "server/src/services/ops/phoneSearch.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        }
+      ]
+    },
+    "console": {
+      "links": [
+        {
+          "from": "console/web/src/App.jsx",
+          "to": "console/web/src/Audit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/App.jsx",
+          "to": "console/web/src/Enrol.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/App.jsx",
+          "to": "console/web/src/Explore.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/App.jsx",
+          "to": "console/web/src/Members.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/App.jsx",
+          "to": "console/web/src/Monitoring.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/App.jsx",
+          "to": "console/web/src/Overview.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/App.jsx",
+          "to": "console/web/src/Pulls.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/api/src/index.ts",
+          "to": "console/api/src/app.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/api/src/index.ts",
+          "to": "console/api/src/aws.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/api/src/index.ts",
+          "to": "console/api/src/cloud.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/api/src/index.ts",
+          "to": "console/api/src/config.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/api/src/index.ts",
+          "to": "console/api/src/fakes.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/api/src/index.ts",
+          "to": "console/api/src/github.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/api/src/index.ts",
+          "to": "console/api/src/store.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/App.jsx",
+          "to": "console/web/src/kit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Audit.jsx",
+          "to": "console/web/src/kit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Enrol.jsx",
+          "to": "console/web/src/kit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Explore.jsx",
+          "to": "console/web/src/kit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Members.jsx",
+          "to": "console/web/src/kit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Monitoring.jsx",
+          "to": "console/web/src/kit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Overview.jsx",
+          "to": "console/web/src/kit.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/api/src/app.ts",
+          "to": "console/api/src/cloud.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/api/src/app.ts",
+          "to": "console/api/src/config.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/api/src/app.ts",
+          "to": "console/api/src/explore.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/api/src/app.ts",
+          "to": "console/api/src/github.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/api/src/app.ts",
+          "to": "console/api/src/grant.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/api/src/app.ts",
+          "to": "console/api/src/marks.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/api/src/app.ts",
+          "to": "console/api/src/password.ts",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/App.jsx",
+          "to": "console/web/src/api.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Audit.jsx",
+          "to": "console/web/src/api.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Enrol.jsx",
+          "to": "console/web/src/api.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Explore.jsx",
+          "to": "console/web/src/api.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Members.jsx",
+          "to": "console/web/src/api.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Monitoring.jsx",
+          "to": "console/web/src/api.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Overview.jsx",
+          "to": "console/web/src/api.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Explore.jsx",
+          "to": "console/web/src/PlatformGallery.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Explore.jsx",
+          "to": "console/web/src/Repository.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Explore.jsx",
+          "to": "console/web/src/VisualJourney.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Explore.jsx",
+          "to": "console/web/src/platformApps.js",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Enrol.jsx",
+          "to": "console/web/src/Gate.jsx",
+          "relation": "Imports",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/App.jsx",
+          "to": "console/web/src/Enrol.jsx",
+          "relation": "Calls",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Enrol.jsx",
+          "to": "console/web/src/Gate.jsx",
+          "relation": "Calls",
+          "confidence": "EXTRACTED"
+        },
+        {
+          "from": "console/web/src/Enrol.jsx",
+          "to": "console/web/src/kit.jsx",
+          "relation": "Calls",
+          "confidence": "EXTRACTED"
+        }
+      ]
+    }
+  }
+}

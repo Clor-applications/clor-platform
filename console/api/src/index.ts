@@ -32,12 +32,20 @@ if (config.devFakes) {
   await store.createMember({ name: 'dev-engineer', role: 'ENGINEER', githubUserId: '1002', githubLogin: 'dev-engineer', clorUserId: null, clorEmail: null, addedBy: null });
   await store.createMember({ name: 'dev-viewer', role: 'VIEWER', githubUserId: '1003', githubLogin: 'dev-viewer', clorUserId: null, clorEmail: null, addedBy: null });
   const git = promisify(execFile);
-  const { stdout: head } = await git('git', ['rev-parse', 'HEAD'], { cwd: new URL('../../../', import.meta.url) });
-  const github = fakeGitHub(async () => {
-    const { stdout } = await git('git', ['ls-files', '-z'], { cwd: new URL('../../../', import.meta.url), maxBuffer: 4 * 1024 * 1024 });
-    return { paths: stdout.split('\0').filter(Boolean), truncated: false };
-  }, head.trim());
-  createApp({ config, store, github, cloud: fakeCloud() }).listen(config.port, '127.0.0.1', () => console.log(`Console API, local preview with canned answers, on http://127.0.0.1:${config.port}. Password sign-in: owner@clor.in, setup code ${config.ownerSetupCode}`));
+  const cwd = new URL('../../../', import.meta.url);
+  const { stdout: head } = await git('git', ['rev-parse', 'HEAD'], { cwd });
+  const github = fakeGitHub(async (revision) => {
+    const { stdout } = await git('git', ['ls-tree', '-r', '-l', '-z', revision], { cwd, maxBuffer: 4 * 1024 * 1024 });
+    const entries = stdout.split('\0').flatMap((line) => {
+      const match = /^100[0-7]+ blob [0-9a-f]+ +([0-9]+)\t(.+)$/s.exec(line);
+      return match ? [{ path: match[2], size: Number(match[1]) }] : [];
+    });
+    return { paths: entries.map(({ path }) => path), sizes: Object.fromEntries(entries.map(({ path, size }) => [path, size])), truncated: false };
+  }, head.trim(), async (revision, path) => {
+    const { stdout } = await git('git', ['show', `${revision}:${path}`], { cwd, encoding: 'buffer', maxBuffer: 1024 * 1024 });
+    return stdout;
+  });
+  createApp({ config, store, github, cloud: fakeCloud(), publicFetch: async () => new Response(null, { status: 200 }) }).listen(config.port, '127.0.0.1', () => console.log(`Console API, local preview with canned answers, on http://127.0.0.1:${config.port}. Password sign-in: owner@clor.in, setup code ${config.ownerSetupCode}`));
 } else {
   const missing = missingSettings(config);
   if (missing.length) {
