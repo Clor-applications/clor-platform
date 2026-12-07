@@ -113,7 +113,7 @@ import { payrollSetupRouter } from './routes/payrollSetup.js';
 import { payrollWeeklyWagesRouter } from './routes/payrollWeeklyWages.js';
 import { posCheckoutRouter } from './routes/posCheckout.js';
 import { accountRouter } from './routes/account.js';
-import { companySetupsRouter } from './routes/companySetups.js';
+import { companySetupsRouter, companyStartLinksRouter } from './routes/companySetups.js';
 import { invitationsRouter } from './routes/invitations.js';
 import { shareAdminRouter, sharePublicRouter } from './routes/share.js';
 import { bankBookRouter } from './routes/bankBook.js';
@@ -437,6 +437,8 @@ export function buildApp() {
   /* Cloud Scheduler's wake call for background jobs (token-guarded; 404 without JOBS_TOKEN). */
   app.use('/api', internalJobsRouter);
   app.use('/api', invitationsRouter);
+  /* U6: a client taking over a company their accountant started — before they belong to anything. */
+  app.use('/api', companyStartLinksRouter);
   /* "Request a demo" from clor.in: no sign-in, no account yet. */
   app.use('/api', demoRequestsRouter);
   /* A free trial from clor.in's pricing page: email checked by a link, then the account (routes/signup.ts). */

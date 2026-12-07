@@ -1,0 +1,174 @@
+import React, { useEffect, useState } from 'react';
+
+import { acceptClientStartNew, acceptClientStartSignedIn, previewClientStart } from '@platform/admin/setups';
+import AuthLayout from './AuthLayout';
+import SecondStep from './SecondStep';
+import { useSession } from './session';
+import { Button } from '@ui/components/ui/Primitives';
+
+/**
+ * A client taking over a company their accountant started (start-from-setup
+ * plan, U6): app.clor.in/take-over?token=... Mirrors the invitation page.
+ *
+ * Shows who started which company, then one of three things:
+ *  - no CLOR login for that address yet: their name and a password, and the
+ *    company is made in a new account they own;
+ *  - signed in as that address: take it over into their own account;
+ *  - a login exists and they are not signed in (or are someone else): sign in
+ *    with that address first.
+ * The token stays in this page; the server checks everything again.
+ */
+
+export default function TakeOverAccept({ token, onHome, onSignIn }) {
+  const { user, signIn, signOut } = useSession();
+  const [invite, setInvite] = useState(null);
+  const [failure, setFailure] = useState('');
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  /* Their login has two-step sign-in on: the code is asked here, then the company is taken over. */
+  const [challenge, setChallenge] = useState(null);
+
+  useEffect(() => {
+    previewClientStart(token)
+      .then(setInvite)
+      .catch((e) => setFailure(String(e?.message || 'This link is not valid.')));
+  }, [token]);
+
+  const done = () => window.location.replace('/');
+  const run = async (fn) => {
+    setBusy(true);
+    setError('');
+    try {
+      await fn();
+    } catch (e) {
+      setError(String(e?.message || 'That did not work. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (failure) {
+    return (
+      <AuthLayout scene="invite" title="This link can’t be used" subtitle={failure} onHome={onHome}>
+        <button type="button" className="ui-btn ui-btn-secondary w-full" onClick={onSignIn}>
+          Go to sign in
+        </button>
+      </AuthLayout>
+    );
+  }
+  if (!invite) {
+    return (
+      <AuthLayout scene="invite" title="Opening your company…" onHome={onHome}>
+        <p className="ui-caption" role="status">
+          Checking the link.
+        </p>
+      </AuthLayout>
+    );
+  }
+
+  const who = invite.startedBy ? (invite.firmName && invite.firmName !== invite.startedBy ? `${invite.startedBy} of ${invite.firmName}` : invite.startedBy) : invite.firmName || 'Your accountant';
+  const subtitle = `${who} set up ${invite.companyName} for you on CLOR. Prove ${invite.email} is yours to take it over: you own the company and its trial.`;
+  const signedInAsInvited = user && String(user.email || '').toLowerCase() === String(invite.email).toLowerCase();
+
+  if (user && !signedInAsInvited) {
+    return (
+      <AuthLayout scene="invite" title="Take over your company" subtitle={subtitle} onHome={onHome}>
+        <p className="text-sm">
+          You are signed in as {user.email}. This link is for {invite.email}: sign out, then open the link again.
+        </p>
+        <button type="button" className="ui-btn ui-btn-secondary w-full mt-4" onClick={() => signOut()}>
+          Sign out
+        </button>
+      </AuthLayout>
+    );
+  }
+
+  if (challenge && !user) {
+    return (
+      <SecondStep
+        challenge={challenge.challenge}
+        methods={challenge.methods}
+        phone={challenge.phone}
+        submitLabel="Sign in and take it over"
+        frame={(p) => <AuthLayout scene="invite" onHome={onHome} {...p} />}
+        onSignedIn={() => run(async () => { await acceptClientStartSignedIn(token); done(); })}
+        onExpired={(message) => {
+          setChallenge(null);
+          setPassword('');
+          setError(message || 'That took too long. Enter your password again.');
+        }}
+        onCancel={() => {
+          setChallenge(null);
+          setPassword('');
+          setError('');
+        }}
+      />
+    );
+  }
+
+  if (signedInAsInvited) {
+    return (
+      <AuthLayout scene="invite" title="Take over your company" subtitle={subtitle} onHome={onHome}>
+        <Button variant="primary" className="w-full" loading={busy} onClick={() => run(async () => { await acceptClientStartSignedIn(token); done(); })}>
+          {`Take over ${invite.companyName}`}
+        </Button>
+        {error ? <p role="alert" className="mt-3 text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
+      </AuthLayout>
+    );
+  }
+
+  /* Not signed in. */
+  return (
+    <AuthLayout scene="invite" title="Take over your company" subtitle={subtitle} onHome={onHome}>
+      <form
+        className="grid gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          run(async () => {
+            if (invite.hasLogin) {
+              const r = await signIn({ email: invite.email, password });
+              if (r?.twoFactorRequired) return setChallenge(r);
+              await acceptClientStartSignedIn(token);
+            } else {
+              await acceptClientStartNew(token, name.trim(), password);
+              await signIn({ email: invite.email, password });
+            }
+            done();
+          });
+        }}
+      >
+        <label className="grid gap-1">
+          <span className="text-sm font-semibold">Email</span>
+          <input className="ui-input" value={invite.email} readOnly autoComplete="username" />
+        </label>
+        {invite.hasLogin ? null : (
+          <label className="grid gap-1">
+            <span className="text-sm font-semibold">Your name</span>
+            <input className="ui-input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required minLength={2} />
+          </label>
+        )}
+        <div className="grid gap-1">
+          <label htmlFor="takeover-password" className="text-sm font-semibold">{invite.hasLogin ? 'Your password' : 'Choose a password'}</label>
+          <input
+            id="takeover-password"
+            aria-describedby={invite.hasLogin ? undefined : 'takeover-password-help'}
+            className="ui-input"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete={invite.hasLogin ? 'current-password' : 'new-password'}
+            required
+            minLength={8}
+          />
+          {invite.hasLogin ? null : <span id="takeover-password-help" className="ui-caption">At least 8 characters, and not a common one.</span>}
+        </div>
+        <Button variant="primary" className="w-full" loading={busy} type="submit">
+          {invite.hasLogin ? 'Sign in and take it over' : 'Create my account'}
+        </Button>
+        {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
+      </form>
+    </AuthLayout>
+  );
+}

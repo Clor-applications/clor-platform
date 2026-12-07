@@ -2427,6 +2427,11 @@ model CompanyStart {
   createdByUserId String
   clientEmail     String?
   companyName     String?
+  /// A client start (U6): sha256 of the proof link's token, cleared when used or cancelled.
+  tokenHash       String?   @unique
+  expiresAt       DateTime?
+  lastSentAt      DateTime?
+  sendCount       Int       @default(0)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 

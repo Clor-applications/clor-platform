@@ -294,6 +294,21 @@ This link works once, until {{expiresOn}}. If you were not expecting this, ignor
     transactional: true,
   },
   {
+    key: 'company_start.invite',
+    label: 'A company set up for you',
+    description: 'Sent when a CA firm starts a client company from a saved setup (Admin center → Company setups). The client proves the email to take the company over.',
+    subject: '{{caName}} set up {{companyName}} for you on {{appName}}',
+    body: `Hello,
+
+{{caName}} set up {{companyName}} for you on {{appName}}. Prove this email to take it over.
+
+{{acceptUrl}}
+
+The company is yours: you own it and its trial, and {{caName}} works in it with the access you give. This link works once, until {{expiresOn}}. If you were not expecting this, ignore this email.`,
+    fields: ['caName', 'companyName', 'appName', 'acceptUrl', 'expiresOn'],
+    transactional: true,
+  },
+  {
     key: 'account.welcome',
     label: 'Your account is ready',
     description: 'Sent to a new owner when the CLOR team creates their account (after a demo). Carries the link to set a password.',

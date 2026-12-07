@@ -82,11 +82,19 @@ async function run(startId: string) {
   const start = await scoped(() => platformPrisma.companyStart.findUnique({ where: { id: startId } }));
   if (!start) throw new Error('Company start not found.');
   if (!start.orgId) throw new Error('This start has no company yet.');
-  const org = await scoped(() => platformPrisma.org.findUnique({ where: { id: start.orgId! }, select: { id: true, accountId: true } }));
-  if (!org || org.accountId !== start.accountId) throw new Error('The start\'s company is not in its account.');
+  const org = await scoped(() => platformPrisma.org.findUnique({ where: { id: start.orgId! }, select: { id: true, accountId: true, createdByUserId: true } }));
+  /*
+   * A client start (U6) is the CA firm's row, setup and all, but its company is made in the
+   * client's own account when the client takes it over: there the company's account is the
+   * client's, and what the areas write is written as the client who owns it.
+   */
+  const forClient = start.source === 'setup' && Boolean(start.clientEmail);
+  if (!org || (!forClient && org.accountId !== start.accountId)) throw new Error('The start\'s company is not in its account.');
 
   const data: Record<string, any> = start.source === 'setup' ? ((await loadSetup(start.accountId, String(start.setupId))).data as any) : await captureSample();
-  const target = { accountId: start.accountId, orgId: start.orgId, userId: start.createdByUserId };
+  const target = forClient
+    ? { accountId: org.accountId, orgId: start.orgId, userId: String(org.createdByUserId || start.createdByUserId) }
+    : { accountId: start.accountId, orgId: start.orgId, userId: start.createdByUserId };
   const status: Record<string, AreaState> = { ...((start.areaStatus as any) || {}) };
   let idMap: IdMap = { ...((start.idMap as any) || {}) };
 

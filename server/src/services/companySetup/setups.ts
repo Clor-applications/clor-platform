@@ -82,7 +82,16 @@ const scoped = <T>(fn: () => Promise<T>) => outsideTenant('company setups: accou
 
 export async function listSetups(accountId: string) {
   const rows = await scoped(() => platformPrisma.companySetup.findMany({ where: { accountId }, orderBy: { createdAt: 'desc' } }));
-  return rows.map(view);
+  /* The source company's and the saver's names, for the list (U5); a company since closed or a person since gone shows none. */
+  const [orgs, users] = await scoped(() =>
+    Promise.all([
+      platformPrisma.org.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.sourceOrgId))] } }, select: { id: true, name: true } }),
+      platformPrisma.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.createdByUserId))] } }, select: { id: true, fullName: true, email: true } }),
+    ])
+  );
+  const orgName = new Map(orgs.map((o) => [o.id, o.name]));
+  const userName = new Map(users.map((u) => [u.id, u.fullName || u.email]));
+  return rows.map((r) => ({ ...view(r), sourceName: orgName.get(r.sourceOrgId) || null, createdByName: userName.get(r.createdByUserId) || null }));
 }
 
 export async function saveSetup(input: { accountId: string; userId: string; orgId: unknown; name: unknown; areas: unknown }) {

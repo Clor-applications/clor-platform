@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Building2, Check, Mail } from '@ui/components/ui/lineIcons';
 import { companySetupAreas, resendVerification } from '@platform/auth';
+import AreaChecklist from '@ui/components/ui/AreaChecklist';
 import { clearStartFrom, startFrom } from './startFrom';
 
 import { GST_STATE_BY_CODE, getGstStateFromGstin } from '@ui/utils/gst';
@@ -259,29 +260,7 @@ export default function CompanySetup({ onLanding } = {}) {
             {areas === null ? (
               <p className="ui-muted text-sm" role="status">Reading the sample company…</p>
             ) : areas.length ? (
-              <fieldset className="space-y-3">
-                <legend className="sr-only">Setup areas to copy</legend>
-                {areas.map((a) => (
-                  <label key={a.key} className="flex items-start gap-3" htmlFor={`area-${a.key}`}>
-                    <input
-                      id={`area-${a.key}`}
-                      type="checkbox"
-                      className="ui-checkbox mt-0.5"
-                      checked={ticked.includes(a.key)}
-                      onChange={() => toggleArea(a.key)}
-                      aria-label={a.label}
-                      aria-describedby={`area-${a.key}-note`}
-                    />
-                    <span>
-                      <span className="block text-sm" style={{ fontWeight: 500, color: 'rgb(var(--fg))' }}>{a.label}</span>
-                      <span id={`area-${a.key}-note`} className="ui-caption block">
-                        {a.description}
-                        {a.sampleDefaultOff ? ' Made-up examples from the sample company.' : ''}
-                      </span>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
+              <AreaChecklist areas={areas} ticked={ticked} onToggle={toggleArea} legend="Setup areas to copy" sampleNote />
             ) : (
               <p className="ui-muted text-sm">The sample company could not be read just now. Your company opens empty; you can set it up yourself.</p>
             )}

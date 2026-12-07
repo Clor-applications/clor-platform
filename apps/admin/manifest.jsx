@@ -52,6 +52,7 @@ const Invitations = screen('Invitations');
 const Members = screen('Members');
 const AccountActivity = screen('AccountActivity');
 const Companies = screen('Companies');
+const CompanySetups = screen('CompanySetups');
 const NotificationSettings = screen('NotificationSettings');
 const Automations = screen('Automations');
 const AuditTrail = screen('AuditTrail');
@@ -82,6 +83,7 @@ const NAV = {
   inbox: InboxIcon,
   support: Headset,
   companies: Building2,
+  companySetups: LayoutGrid,
   branches: Store,
   company: Building,
   apps: Boxes,
@@ -179,7 +181,7 @@ export const adminApp = {
     /* Invitations are a tab of Members, Permissions a tab of Roles, and Support access a tab of Outside access. */
     { key: 'access', label: 'Users & access', short: 'Users', icon: RAIL.access, items: ['members', 'roles', 'outsideAccess'] },
     /* Company profile is a tab of Companies (step 3): the company's own details sit with the list it is in. */
-    { key: 'companies', label: 'Companies', icon: RAIL.companies, items: ['companies', 'branches'] },
+    { key: 'companies', label: 'Companies', icon: RAIL.companies, items: ['companies', 'branches', 'companySetups'] },
     { key: 'apps', label: 'Apps', icon: RAIL.apps, items: ['apps', 'integrations', 'automations', 'notifications'] },
     { key: 'plan', label: 'Billing', icon: RAIL.plan, items: ['billing', 'invoices'] },
     { key: 'security', label: 'Security', icon: RAIL.security, /* Company activity is a tab of Audit log (step 4): one place for who did what, the account's or a company's. */
@@ -198,6 +200,8 @@ export const adminApp = {
     { key: 'support', label: 'Support', icon: NAV.support },
     { key: 'companies', label: 'Companies', icon: NAV.companies, permission: 'SETTINGS::Company Profile::VIEW' },
     { key: 'branches', label: 'Branches', icon: NAV.branches, permission: 'MASTERS::Company/Branch setup::VIEW' },
+    /* Start-from-setup U5/U6: an account's saved setups and the client companies started from them. Owners and administrators of the account only (`accountAdmin`, Shell.jsx). */
+    { key: 'companySetups', label: 'Company setups', icon: NAV.companySetups, accountAdmin: true, keywords: ['setup', 'template', 'start a client', 'ca firm', 'copy setup'] },
     { key: 'company', label: 'Company profile', parent: 'companies', icon: NAV.company, permission: 'SETTINGS::Company Profile::VIEW' },
     /* Every CLOR app: what is in the plan, how many use it, and the way in. */
     { key: 'apps', label: 'Apps', icon: NAV.apps },
@@ -245,6 +249,7 @@ export const adminApp = {
   screens: {
     home: AdminHome,
     companies: Companies,
+    companySetups: CompanySetups,
     securityHome: SecuritySettings,
     company: CompanyProfile,
     branches: SettingsBranches,
