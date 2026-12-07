@@ -9,6 +9,7 @@ import './styles/darwin.css';
 import './styles/editorial.css';
 import './styles/public-pages.css';
 import './styles/site-motion.css';
+import './styles/futuristic.css';
 
 /* Blocks that fade up as they reach the screen. Only ones below the first screen are hidden, so nothing visible on load ever blinks. */
 const REVEAL =
@@ -88,6 +89,65 @@ function usePlayOnView(route) {
   }, [route]);
 }
 
+/* Every page but Home opens on a dark hero; the 3D backdrop is hung in it here, once the page's own words are up. */
+const HERO = 'main :is(.public-masthead, .hero.p-hero, .motion-directory-head, .motion-guide-head, .company-intro, .books-product-hero, .practice-head)';
+
+const TOWERS = ['books', 'people', 'attendance', 'payroll', 'projects', 'timesheet'];
+/* Pages that are not a product but open on a photograph of their own. */
+const PAGE_PHOTOS = { '/security': 'security', '/solutions/accounting-firms': 'firms' };
+
+function useHeroBackdrop(route) {
+  useEffect(() => {
+    if (route.path === '/') return undefined;
+    const hero = document.querySelector(HERO);
+    if (!hero) return undefined;
+    let live = true;
+    let scene;
+    const holder = document.createElement('div');
+    holder.className = 'nx-ambient';
+    holder.setAttribute('aria-hidden', 'true');
+    const canvas = document.createElement('canvas');
+    holder.append(canvas);
+    hero.classList.add('nx-dark');
+    hero.append(holder);
+    /* A product page opens on the tower at night, as Home does: the photograph drifting, motes rising, a light passing. */
+    const photoName = TOWERS.includes(route.product) ? route.product : PAGE_PHOTOS[route.path];
+    if (route.product || photoName) {
+      holder.className = 'nx-tower';
+      /* Each product has its own photograph (hands on a calculator, a team at work, a door reader, rupee notes, a planning wall, a watch at a laptop); a product without one keeps the tower. */
+      if (photoName) holder.style.setProperty('--nx-tower', `url('/space/hero-${photoName}.webp')`);
+      const photo = document.createElement('div');
+      photo.className = 'nx-tower-photo';
+      const sweep = document.createElement('div');
+      sweep.className = 'nx-hero-sweep';
+      holder.prepend(photo, sweep);
+      let stop = () => {};
+      import('./components/tower-motes.js').then(({ startMotes }) => {
+        if (live) stop = startMotes(canvas);
+      });
+      return () => {
+        live = false;
+        stop();
+        holder.remove();
+        hero.classList.remove('nx-dark');
+      };
+    }
+    import('./components/earth-scene.js')
+      .then(({ createEarthScene: createHeroScene }) => {
+        if (!live) return;
+        scene = createHeroScene(canvas, { pointerTarget: hero });
+        holder.dataset.ready = 'true';
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+      scene?.dispose();
+      holder.remove();
+      hero.classList.remove('nx-dark');
+    };
+  }, [route]);
+}
+
 function Page() {
   const path = usePath();
   const route = routeFor(path);
@@ -95,6 +155,7 @@ function Page() {
   const [said, setSaid] = useState('');
   useReveal(route);
   usePlayOnView(route);
+  useHeroBackdrop(route);
   useEffect(() => {
     document.title = titleFor(route);
     /* The first load is the browser's own; after an in-page move, focus lands on the new page and its title is read out. */

@@ -480,26 +480,44 @@ overflow, truncation and maximum content (₹99,99,99,999.00; a 60-character nam
 
 ## clor.in
 
-The marketing site sells; the apps work. clor.in keeps the palette, the off-white ground, the ink button and Geist,
-and is allowed what the apps are not (owner, 29 Nov 2026, after seeing the home page running):
+The marketing site sells; the apps work. Since 6 Dec 2026 clor.in is a futuristic, interactive 3D site (owner's
+direction); it no longer shares the apps' off-white ground, ink button or serif. The apps are not affected.
 
-- **Headings are Geist 600**, not the serif: hero `clamp(3rem, 5vw, 5.5rem)` / 1.02, −0.035em, centred, held to
-  two lines on a desktop and three on a phone by a wide container (72rem), never by shrinking the column.
-- **Pill buttons** (52px, 64px in the closing block) and a **floating glass nav** pill; on a phone the nav opens
-  into a panel of links.
-- **Photographs** fill cards with a dark shade under white text; they zoom 5% on hover. Only real CLOR photos and
-  screens. No stock pictures, no invented customers, logos, quotes or figures.
-- **Ambient light:** two very soft warm glows drifting behind the page (fixed layer, opacity under 0.15).
-- **Scroll motion (GSAP):** a pinned statement beside scrolling cards, a paragraph that comes up word by word,
-  pictures that grow in. Loaded after first paint; the page reads the same without it and all of it stops under
-  `prefers-reduced-motion`.
-- **Page order:** nav, hero (headline, one line of copy, two buttons, wide photo), a marquee of the rules and
-  readers CLOR speaks, the problem, the product bento (4×2, no empty cell), the hand-offs, the proof slices,
-  questions with every answer shown, the closing call, the site footer.
+- **Ground:** every page opens on a dark graphite hero (`#0D1016`, panels `#151B25`, lines `#2A3445`); the rest of
+  the page is light (`#F3F6FB`) with white surfaces. The closing call on Home is dark again.
+- **Colour:** blue (`#4D8DFF`, deep `#1F4FD1`) and the logo orange (`#FF5400`) on graphite. Orange is the primary
+  button and the core of the 3D scene; blue marks links, light and what is chosen. Each product keeps one accent
+  for its panel and stage (Books blue, People magenta, Attendance amber, Payroll cyan).
+- **Type:** Rajdhani 600/700 for headings, Geist for text. Sentence case. Money stays tabular Geist.
+- **Heroes (owner, 7 Dec 2026):** Home's hero is a night picture of a corporate tower that drifts slowly, with
+  rising motes of light and a sweep of light (`components/TowerMotion.jsx`), and white work cards that pop up in
+  turn for each product (`components/WorkCards.jsx`, `HeroWork.jsx`). Each product page uses the same white
+  pop-up cards over its own photograph (`public/space/hero-<product>.webp`). The Security page opens on a photograph the same way, as does the accounting firms page (`PAGE_PHOTOS` in `App.jsx`). Other pages keep the Earth at night
+  as a quiet backdrop (`components/earth-scene.js`, three.js). The hero cards are settled: do not change them
+  without the owner.
+- **Sections below the hero (owner, 7 Dec 2026):** every section shows its story with moving pieces of product
+  screen built in code (`components/ScreenPieces.jsx`): windows with tables, checklists, documents, a phone, a
+  chart, and chips joined to a hub by wires a dot travels. They sit on saturated colour panels lit from the
+  corners, beside a tinted card of words, or rise from the bottom of a tinted tile. Each panel, tile and card in
+  a set takes the next colour (the product's own, then violet, green, orange, blue, pink). Product pages use
+  `components/ProductStory.jsx`; other pages use `ScreenBand` and the shared card colours at the end of
+  `futuristic.css`. Labels are the page's own words; names, dates and amounts are example data of the kind Home
+  shows (Mehta Interiors, INV-0412), never a customer and never a claim. Nothing sits still: rows light in turn,
+  ticks land, a light lifts each card. Rejected on the way: flat white cards, 3D stages with photographs,
+  vector illustrations, grey skeleton screens on pale panels, a dark tilted workflow band.
+- **Pictures:** hero photographs are real, free photographs (Unsplash licence) of people at work with the kind
+  of task the product does; no currency pictures, no glassy or AI-made look beyond the tower picture the owner
+  kept. Stock people are mood only: never shown as CLOR's team or a customer. No invented customers, logos,
+  quotes or figures.
+- **Copy:** forward-looking voice in headings; every fact, price, name and claim stays as it was.
+- **Motion:** every section moves on its own; the Earth backdrop leans to the pointer and turns slowly. three.js loads
+  after the words are on screen; without WebGL the hero keeps a still backdrop. Under `prefers-reduced-motion` the
+  scene draws one still frame and nothing moves. The scene pauses off screen and in a hidden tab.
+- **Nav:** dark glass bar, light CLOR logo, orange Sign up.
 - No meta-labels ("Section 01"), no badges or figures in the hero, no more than two buttons side by side.
-- The home page is `website/src/pages/Landing.jsx` with `styles/landing.css`. The inner pages still wear the old
-  site styles and move to these rules next. The earlier home page stays at `/classic` (not in the sitemap) until
-  the owner retires it.
+- Code: `website/src/styles/futuristic.css` (loads last, classes prefixed `nx-`), `components/WorkCards.jsx`,
+  `ScreenPieces.jsx`, `ProductStory.jsx`, `WorkStage.jsx`; the dark hero and backdrop are applied to inner pages by `useHeroBackdrop` in
+  `App.jsx`.
 
 ## Components per app
 
@@ -661,6 +679,7 @@ same PR:
 | 29 Nov 2026 | No scroll or ambient motion in the apps; entry motion on clor.in only | Dense work screens; figures never animate |
 | 29 Nov 2026 | clor.in gets its own rules: Geist 600 headings, pill buttons, glass nav, photo cards, ambient glow, GSAP scroll motion | Owner tried the landing-page look live, asked for light and a centred hero, then said to make it real |
 | 29 Nov 2026 | clor.in headings in Geist, not the trial's Outfit or the serif | One sans across site and apps; the serif stays an app title face |
+| 6 Dec 2026 | clor.in becomes a futuristic 3D site: dark graphite hero on every page, light pages below, blue and orange, Rajdhani headings, code-built 3D in place of photos | Owner asked for content, type, pictures and 3D to look futuristic; supersedes the 29 Nov clor.in rules |
 | 29 Nov 2026 | One muted primary per app (slate, terracotta, pine, umber, teal); grounds stay neutral | Owner: "primary colours use different for each"; reverses the same day's no-per-app-colour rule for the primary only |
 | 29 Nov 2026 | Dashboard rows level, lone cards span, short side column sticky | Owner: check dashboards for empty places and align cards |
 | 29 Nov 2026 | Kept from earlier: count line, one primary per screen, tags only on exception rows (lists of people keep Active), tick/cross approvals, no card-in-card, light only, money tabular and never mono, printed documents black on white, the twenty design laws | Product rules, not visual style |

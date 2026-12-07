@@ -135,10 +135,3 @@
   #main .account-links .account-signin { padding-inline: 6px; }
 }
 
-.ft-account-links {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  column-gap: 16px;
-}
-.ft-account-links a { display: inline-flex; align-items: center; min-height: 48px; }

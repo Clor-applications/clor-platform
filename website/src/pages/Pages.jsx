@@ -2,12 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLeaveGuard, usePath, useSearch } from '../router.jsx';
 import { SITE, firmDemoUrl, productBySlug } from '../site.js';
 import { Mark } from '../components/Brand.jsx';
-import { accountantSteps, BrandMotion, MastheadMotion, WorkflowGraphic } from '../components/MotionGraphics.jsx';
+import { accountantSteps, BrandMotion, MastheadMotion } from '../components/MotionGraphics.jsx';
 import { Closing, SectionHead } from '../components/Blocks.jsx';
 import '../styles/practice-guides.css';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { TEAM } from '../team.js';
 import QuoteBand from '../components/Quotes.jsx';
+import { ScreenBand } from '../components/ScreenPieces.jsx';
+import WorkCards, { CARD_ACCENT } from '../components/WorkCards.jsx';
 import { DOCUMENTS } from '../../../packages/shell/legal/documents.jsx';
 
 export function PageHead({ title, intro, eyebrow, children }) {
@@ -29,14 +31,14 @@ export function Firms() {
         <div className="practice-actions"><Link href={firmDemoUrl}>Request a CA firm walkthrough <ArrowRight size={17}/></Link><Link href="/contact?about=firm">Talk to us <ArrowUpRight size={16}/></Link></div>
       </div>
       <figure className="firm-document motion-scene">
-        <div className="motion-photo-frame">
-          <img src="/films/workflows/accountant-work.webp" width="1536" height="1024" alt="A chartered accountant reviewing client records at his desk" />
+        <div className="nx-p-cards">
+          <WorkCards product={productBySlug('books')} name="Books" steps={accountantSteps} accent={CARD_ACCENT.books} loop />
         </div>
-        <WorkflowGraphic steps={accountantSteps} theme="books" compact />
         <figcaption><span>Mehta Interiors</span><a href="/art/books-tax-invoice.webp" target="_blank" rel="noopener noreferrer">View the sample GST invoice <ArrowUpRight size={15} aria-hidden="true" /></a></figcaption>
       </figure>
     </header>
     <section className="practice-work"><h2>Working in a client’s books</h2>
+      <ScreenBand page="firms" />
       <ol>{[
         ['Accept the invitation','Your client opens Access → Invitations in Admin Centre, selects a role and invites your email address. For a fixed engagement, they can set an end date under Outside access.'],
         ['Open the right company','Choose the client from your company menu. Review their invoices, bills and tax records inside their own workspace.'],
@@ -69,6 +71,7 @@ export function Integrations() {
       <PageHead eyebrow="Integrations" title="What connects to CLOR" intro="Only what works today is listed here. If you need something that isn’t, tell us." />
       <section className="section">
         <div className="wrap">
+          <ScreenBand page="integrations" />
           <ul className="integrations">
             {INTEGRATIONS.map(([name, text, product]) => (
               <li key={name}>
@@ -225,6 +228,7 @@ export function About() {
       </header>
       <section className="company-principles">
         <h2>How we build CLOR</h2>
+        <ScreenBand page="about" />
         <div>
           <section><h3>One employee record</h3><p>Add a person in People and the same employee record can be used for attendance and payroll.</p></section>
           <section><h3>Indian accounting and payroll</h3><p>GST invoices, TDS, provident fund, ESI and professional tax are part of the workflows.</p></section>
@@ -451,6 +455,7 @@ export function Security() {
       <PageHead eyebrow="Security" title="How CLOR keeps your data safe" intro="What we do today, described plainly. Nothing on this page is a plan." />
       <section className="section">
         <div className="wrap">
+          <ScreenBand page="security" />
           <dl className="features">
             {SECURITY.map(([k, v]) => (
               <div key={k}>
