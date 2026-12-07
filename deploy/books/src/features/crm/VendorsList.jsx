@@ -19,7 +19,7 @@ import { exportFormatFromKey, exportMenuItem, runListExport } from '../../compon
  * screen in its own right, and a screen that cannot be rendered on its own
  * cannot be tested on its own either.
  */
-export default function VendorsList({ db, setDb, currentCompany }) {
+export default function VendorsList({ db, setDb, currentCompany, initialPartyId = null }) {
   const vendors = db.vendors.filter((v) => v.companyId === currentCompany.id);
   const vendorSearch = useListSearch(vendors, [(v) => getVendorDisplayName(v), 'phone', 'mobile', 'email', 'gstin']);
   const vendorSearchFilters = useColumnFilters();
@@ -32,7 +32,7 @@ export default function VendorsList({ db, setDb, currentCompany }) {
   });
   const [isCreating, setIsCreating] = useState(false);
   const [editingVendor, setEditingVendor] = useState(null);
-  const [viewingVendor, setViewingVendor] = useState(null);
+  const [viewingVendor, setViewingVendor] = useState(() => initialPartyId == null ? null : vendors.find((party) => String(party.id) === String(initialPartyId)) || null);
 
   /*
    * What is owed to each vendor, from the bills themselves — the mirror of the
@@ -40,8 +40,8 @@ export default function VendorsList({ db, setDb, currentCompany }) {
    * `balance` was never maintained and read ₹0.00 for everybody.
    */
   const vendorStanding = useMemo(
-    () => outstandingByParty({ docs: db.bills || [], idKey: 'vendorId', companyId: currentCompany.id }),
-    [db.bills, currentCompany.id]
+    () => outstandingByParty({ docs: db.bills || [], notes: db.debitNotes || [], parties: db.vendors || [], idKey: 'vendorId', companyId: currentCompany.id }),
+    [db.bills, db.debitNotes, db.vendors, currentCompany.id]
   );
 
   const [vendStatus, setVendStatus] = useState('');

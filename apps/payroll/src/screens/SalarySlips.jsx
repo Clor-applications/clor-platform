@@ -39,7 +39,8 @@ const money = (n) =>
 
 const TABS = [
   { value: '', label: 'All', tone: 'all' },
-  { value: 'UNPAID', label: 'Unpaid', tone: 'outstanding' },
+  { value: 'OWED', label: 'Ready to pay', tone: 'outstanding' },
+  { value: 'CALCULATED', label: 'Calculated', tone: 'sent' },
   { value: 'PAID', label: 'Paid', tone: 'paid' },
 ];
 const COLUMNS = {
@@ -54,9 +55,9 @@ const EXPORT_COLUMNS = [
   { key: 'grossEarnings', label: 'Gross', value: (s) => Number(s.grossEarnings || 0) },
   { key: 'totalDeductions', label: 'Deductions', value: (s) => Number(s.totalDeductions || 0) },
   { key: 'netPay', label: 'Net pay', value: (s) => Number(s.netPay || 0) },
-  { key: 'paymentStatus', label: 'Payment', value: (s) => (s.paymentStatus === 'PAID' ? 'Paid' : 'Unpaid') },
+  { key: 'paymentStatus', label: 'Payment', value: (s) => PAYMENT_LABELS[s.payment?.state] || '—' },
 ];
-const isPaid = (s) => s.paymentStatus === 'PAID';
+const PAYMENT_LABELS = { CALCULATED: 'Calculated', OWED: 'Ready to pay', PAID: 'Paid', HELD: 'Held', IN_PAYMENT: 'In payment', NO_PAY: 'Nothing due', CANCELLED: 'Cancelled' };
 
 export default function SalarySlips() {
   const [all, setAll] = useState(null);
@@ -79,15 +80,14 @@ export default function SalarySlips() {
 
   const counts = useMemo(() => {
     const list = all || [];
-    const paid = list.filter(isPaid).length;
-    return { '': list.length, PAID: paid, UNPAID: list.length - paid };
+    return Object.fromEntries(TABS.map(({ value }) => [value, value ? list.filter((s) => s.payment?.state === value).length : list.length]));
   }, [all]);
   const figures = useMemo(() => {
     const list = all || [];
     const sum = (f, k) => list.filter(f).reduce((a, x) => a + Number(x[k] || 0), 0);
-    return { gross: sum(() => true, 'grossEarnings'), net: sum(() => true, 'netPay'), unpaid: sum((x) => !isPaid(x), 'netPay'), deductions: sum(() => true, 'totalDeductions') };
+    return { projected: sum((x) => x.payment?.state === 'CALCULATED', 'netPay'), owed: sum((x) => x.payment?.state === 'OWED', 'netPay'), paid: sum((x) => x.payment?.state === 'PAID', 'netPay') };
   }, [all]);
-  const inTab = useMemo(() => (all || []).filter((x) => !status || (status === 'PAID') === isPaid(x)), [all, status]);
+  const inTab = useMemo(() => (all || []).filter((x) => !status || x.payment?.state === status), [all, status]);
   const search = useListSearch(inTab, ['number']);
   const filters = useColumnFilters();
   const searched = useMemo(() => {
@@ -113,10 +113,9 @@ export default function SalarySlips() {
         runListExport({ format, title: 'Payslips', fileName: 'Payslips', label: 'payslip/payslips', columns: EXPORT_COLUMNS, rows });
       }}
       countLine={countItems([
-        { label: 'Gross', value: figures.gross, tone: 'sent' },
-        { label: 'Deductions', value: figures.deductions, tone: 'partial' },
-        { label: 'Net pay', value: figures.net, tone: 'paid' },
-        { label: 'Net still unpaid', value: figures.unpaid, tone: 'outstanding', onSelect: () => setStatus('UNPAID') },
+        { label: 'Calculated net pay', value: figures.projected, tone: 'sent', onSelect: () => setStatus('CALCULATED') },
+        { label: 'Net ready to pay', value: figures.owed, tone: 'outstanding', onSelect: () => setStatus('OWED') },
+        { label: 'Net paid', value: figures.paid, tone: 'paid', onSelect: () => setStatus('PAID') },
       ])}
       tabs={TABS}
       statusValue={status}
@@ -150,7 +149,7 @@ export default function SalarySlips() {
                     ) : (
                       <EmptyState
                         icon={FileText}
-                        title={status ? `No ${status.toLowerCase()} payslips` : 'No payslips yet'}
+                        title={status ? `No payslips ${PAYMENT_LABELS[status].toLowerCase()}` : 'No payslips yet'}
                         description="Payslips appear here once a payroll has been calculated. Start one under Pay runs."
                       />
                     )}
@@ -169,7 +168,7 @@ export default function SalarySlips() {
                     <td className="ui-num">{moneyCell(x.totalDeductions)}</td>
                     <td className="ui-num" data-phone="key">{moneyCell(x.netPay)}</td>
                     <td className="ui-col-h-center" data-phone="tag">
-                      <ExceptionTag label={isPaid(x) ? '' : 'Unpaid'} normal="Paid" />
+                      <ExceptionTag label={x.payment?.state === 'PAID' ? '' : PAYMENT_LABELS[x.payment?.state]} normal={x.payment?.state === 'PAID' ? 'Paid' : '—'} />
                     </td>
                   </tr>
                 ))
@@ -241,7 +240,7 @@ const SlipDocument = ({ slipId }) => {
           {[slip.employee.designation, slip.employee.department].filter(Boolean).join(' · ') || '—'}
         </p>
         <p className="ui-caption">
-          {slip.period?.name || ''} · paid {dateWords(slip.payrollDate)}
+          {slip.period?.name || ''} · {slip.payment?.paidDate ? `Paid on ${dateWords(slip.payment.paidDate)}` : slip.payment?.state === 'PAID' ? 'Paid' : `Scheduled for ${dateWords(slip.payrollDate)}`}
           {/* An extra only (a bonus, arrears) paid no days: the month's salary did. */}
           {slip.extraPayRun && !slip.days.workingDays ? ' · Extra pay run' : <>{slip.extraPayRun ? ' · Extra pay run' : ''} · {slip.days.payableDays} of {slip.days.periodDays} days</>}
         </p>
@@ -255,6 +254,7 @@ const SlipDocument = ({ slipId }) => {
         </section>
       ) : null}
       <Section title="Earnings" lines={slip.earnings} trace={trace} onExplain={setExplaining} />
+      {slip.overtimeNotPaid ? <p role="note" className="ui-caption ui-text-warn">Saved overtime adds no earnings on this payslip. Check the overtime earning in the salary structure.</p> : null}
       {slip.deductions.length ? (
         <Section title="Deductions" lines={slip.deductions} trace={trace} onExplain={setExplaining} />
       ) : null}
@@ -279,12 +279,12 @@ const SlipDocument = ({ slipId }) => {
         <section className="space-y-1.5">
           <div className="ui-sec-head">This financial year so far</div>
           <Row label={`Gross over ${ytd.payslips} payslip${ytd.payslips === 1 ? '' : 's'}`} value={ytd.grossEarnings} muted />
-          <Row label="Net paid" value={ytd.netPay} muted />
+          <Row label="Net paid" value={ytd.netPaid} muted />
         </section>
       ) : null}
 
       <section className="space-y-1.5">
-        <div className="ui-sec-head">Paid into</div>
+        <div className="ui-sec-head">Bank account</div>
         <p className="ui-caption">
           {[slip.employee.bankName, slip.employee.bankAccountNumber].filter(Boolean).join(' · ') ||
             'No bank account on file'}

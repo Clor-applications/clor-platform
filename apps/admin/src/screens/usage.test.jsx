@@ -121,6 +121,15 @@ describe('Workspace → Usage', () => {
     expect(screen.getByText('Seats in use are shown to owners and administrators.')).toBeInTheDocument();
   });
 
+  it('counts Attendance access when its navigation lives inside People', async () => {
+    api.getAccountMe.mockResolvedValue({ role: 'OWNER' });
+    api.getAccountOverview.mockResolvedValue({ ...overview, companies: [{ ...overview.companies[0], apps: ['people', 'attendance'] }] });
+    api.memberDirectory.mockResolvedValue({ members: [member({ userId: 'u1', companies: [{ orgId: 'o1', apps: ['people', 'attendance'] }] })] });
+    render(<Usage tenant={{ id: 'o1' }} catalog={catalog.filter((item) => item.id !== 'attendance')} navItems={nav} />);
+    const table = await screen.findByRole('table', { name: /Seats bought and in use/ });
+    expect(within(table).getByRole('row', { name: /Attendance/ })).toHaveTextContent('1');
+  });
+
   it('a member is told who sees usage, and nothing is read for them', async () => {
     api.getAccountMe.mockResolvedValue({ role: 'MEMBER' });
     render(<Usage tenant={{ id: 'o1' }} catalog={catalog} navItems={[]} />);

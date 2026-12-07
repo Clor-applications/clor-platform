@@ -6,6 +6,7 @@ import { resolveAccess } from './access.js';
 import { adminUserIds } from './roleGuards.js';
 import { appsForModule } from '../middleware/rbac.js';
 import { accessInWords } from './accessWords.js';
+import { enabledAppsByCompany } from './companyApps.js';
 import { peoplePrisma } from '../utils/peoplePrisma.js';
 import { clearAccessCache } from '../utils/accessCache.js';
 import { revokeAllSessions } from './auth.js';
@@ -47,7 +48,7 @@ async function companiesOf(accountId: string) {
 }
 
 /** One person's footprint in each company of the account they belong to: roles and the apps those open. */
-async function footprint(accountId: string, userId: string, orgs: Array<{ id: string; name: string; code: string | null }>) {
+async function footprint(accountId: string, userId: string, orgs: Array<{ id: string; name: string; code: string | null }>, appsByOrg: Map<string, string[]>) {
   const memberOf = new Set(
     (await platformPrisma.userOrgMembership.findMany({ where: { accountId, userId, orgId: { in: orgs.map((o) => o.id) } }, select: { orgId: true } })).map((m) => m.orgId)
   );
@@ -57,7 +58,8 @@ async function footprint(accountId: string, userId: string, orgs: Array<{ id: st
     const row = await runInTenant(o.id, async () => {
       const access = await resolveAccess(accountId, o.id, userId);
       const roles = access.roleIds.length ? await platformPrisma.role.findMany({ where: { id: { in: access.roleIds } }, select: { id: true, name: true, roleType: true } }) : [];
-      return { orgId: o.id, name: o.name, code: o.code, isAdmin: access.isAdmin, roles: roles.map((r) => r.name), apps: appsOfPermissions(access.permissions, access.isAdmin) };
+      const enabled = appsByOrg.get(o.id) || [];
+      return { orgId: o.id, name: o.name, code: o.code, isAdmin: access.isAdmin, roles: roles.map((r) => r.name), apps: appsOfPermissions(access.permissions, access.isAdmin).filter((app) => enabled.includes(app)) };
     });
     out.push(row);
   }
@@ -76,6 +78,7 @@ export async function memberDirectory(accountId: string) {
       select: { id: true, fullName: true, email: true, isActive: true, lastLoginAt: true, totpEnabledAt: true, smsTwoFactorEnabledAt: true },
     });
     const byId = new Map(people.map((p) => [p.id, p]));
+    const appsByOrg = await enabledAppsByCompany(accountId, orgs.map((org) => org.id));
     const members = [];
     for (const r of rows) {
       const p = byId.get(r.userId);
@@ -89,7 +92,7 @@ export async function memberDirectory(accountId: string) {
         status: r.status,
         /* W-7.1: whether they sign in with a second step (app or SMS code) — the security centre's first question about privileged people. */
         authenticator: Boolean(p?.totpEnabledAt || p?.smsTwoFactorEnabledAt),
-        companies: await footprint(accountId, r.userId, orgs),
+        companies: await footprint(accountId, r.userId, orgs, appsByOrg),
       });
     }
     return { companies: orgs.map((o) => ({ orgId: o.id, name: o.name })), members };
@@ -108,6 +111,7 @@ export async function memberAccess(accountId: string, userId: string) {
     const user = await platformPrisma.user.findUnique({ where: { id: userId }, select: { fullName: true, email: true, lastLoginAt: true, totpEnabledAt: true, smsTwoFactorEnabledAt: true } });
     const orgs = await companiesOf(accountId);
     const memberOf = new Set((await platformPrisma.userOrgMembership.findMany({ where: { accountId, userId }, select: { orgId: true } })).map((x) => x.orgId));
+    const appsByOrg = await enabledAppsByCompany(accountId, orgs.filter((org) => memberOf.has(org.id)).map((org) => org.id));
     const companies = [];
     for (const o of orgs) {
       if (!memberOf.has(o.id)) continue;
@@ -121,13 +125,14 @@ export async function memberAccess(accountId: string, userId: string) {
           const branches = await platformPrisma.branch.findMany({ where: { accountId, orgId: o.id, id: { in: branchIds } }, select: { branchName: true } });
           const granters = await platformPrisma.user.findMany({ where: { id: { in: direct.map((d) => d.createdByUserId).filter(Boolean) as string[] } }, select: { id: true, fullName: true } });
           const who = new Map(granters.map((g) => [g.id, g.fullName]));
+          const enabled = appsByOrg.get(o.id) || [];
           return {
             orgId: o.id,
             name: o.name,
             isAdmin: access.isAdmin,
-            apps: appsOfPermissions(access.permissions, access.isAdmin),
+            apps: appsOfPermissions(access.permissions, access.isAdmin).filter((app) => enabled.includes(app)),
             /* The same permissions as sentences, app by app (services/accessWords.ts). */
-            words: accessInWords(access.permissions, access.isAdmin),
+            words: accessInWords(access.permissions, access.isAdmin).filter(({ app }) => app === 'all' || app === 'company' || enabled.includes(app)),
             branches: branches.map((b) => b.branchName).filter(Boolean),
             roles: roles.map((r) => {
               const d = direct.find((x) => x.roleId === r.id);

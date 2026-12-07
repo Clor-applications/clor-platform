@@ -58,6 +58,12 @@ describe('personal details from the employee app', () => {
     expect(r1).toMatchObject({ saved: ['phone', 'emergencyContactName'], request: null });
     const line = await runInTenant(hr.orgId, () => peoplePrisma.changeLog.findFirst({ where: { employeeId: e.id, field: 'phone' } }));
     expect(line).toMatchObject({ after: '9000000002', source: 'SELF_SERVICE', actorUserId: null });
+    const cleared = (await request(app).post('/api/portal/people/me/change-request').set(imran).send({ emergencyContactName: '' }).expect(200)).body;
+    expect(cleared.saved).toEqual(['emergencyContactName']);
+    const activity = (await request(app).get(`/api/orgs/${hr.orgId}/audit`).set(at(hr)).query({ entity: 'PEOPLE_SELF_SERVICE_PROFILE', entityId: e.id }).expect(200)).body.entries;
+    expect(activity).toHaveLength(2);
+    for (const row of activity) expect(row).toMatchObject({ app: 'people', action: 'UPDATE', message: expect.stringMatching(/S-1.*Emergency contact/) });
+    expect(JSON.stringify(activity)).not.toMatch(/Sana Patil|9000000002/);
 
     /* Address and gender: a request, under a default rule made on the spot; nothing on the record yet. */
     await request(app).post('/api/portal/people/me/change-request').set(imran).send({ gender: 'maybe' }).expect(400);

@@ -173,10 +173,10 @@ export default function SupportAccess() {
 
             {open.length || past.length ? (
               <section className="ws-section" aria-labelledby="sg-history">
-                <h2 id="sg-history" className="ws-h2">{open.length ? 'Open and past' : 'Past'}</h2>
+                <h2 id="sg-history" className="ws-h2">Access request history</h2>
                 <div className="ws-table-wrap">
                   <table className="ws-table">
-                    <caption className="sr-only">CLOR staff let into this company</caption>
+                    <caption className="sr-only">CLOR support access request history</caption>
                     <thead>
                       <tr>
                         <th scope="col">Who and why</th>

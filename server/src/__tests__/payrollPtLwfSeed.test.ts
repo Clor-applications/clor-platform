@@ -360,7 +360,7 @@ describe('the month professional tax and LWF belong to', () => {
     await api.post(c, `/runs/${monthly.id}/submit-review`).expect(200);
     await api.post(c, `/runs/${monthly.id}/approve`).expect(200);
     /* An off-cycle run inside the same month. */
-    const offCycle = await periodOf(c, { frequency: 'WEEKLY', startDate: '2026-11-23', endDate: '2026-11-29', paymentDate: '2026-11-29' });
+    const offCycle = await periodOf(c, { frequency: 'CUSTOM', startDate: '2026-11-23', endDate: '2026-11-29', paymentDate: '2026-11-29' });
     const second = await run(c, offCycle);
     expect(second.slips.length).toBe(1);
     expect(await lineOf(second.slips[0].id, 'PT')).toBe(0);
@@ -582,7 +582,7 @@ describe('PT already taken this month', () => {
     const c = await makeOwner();
     const { structureId, periodIds } = await setUp(c, [['2026-11-01', '2026-11-30']]);
     await person(c, structureId, 'Off-cycle first', 40_000, 'Karnataka');
-    const offCycle = await periodOf(c, { frequency: 'WEEKLY', startDate: '2026-11-02', endDate: '2026-11-08', paymentDate: '2026-11-08' });
+    const offCycle = await periodOf(c, { frequency: 'CUSTOM', startDate: '2026-11-02', endDate: '2026-11-08', paymentDate: '2026-11-08' });
     const bonus = await run(c, offCycle);
     expect(await lineOf(bonus.slips[0].id, 'PT')).toBe(200);
     /* Calculated, not approved: it does not use up the month. */
@@ -629,7 +629,7 @@ describe('two runs in one month, both calculated before either is approved', () 
     const c = await makeOwner();
     const { structureId, periodIds } = await setUp(c, [['2026-11-01', '2026-11-30']]);
     await person(c, structureId, 'Asha Both Runs', 40_000, 'Karnataka');
-    const offCycle = await periodOf(c, { frequency: 'WEEKLY', startDate: '2026-11-09', endDate: '2026-11-15', paymentDate: '2026-11-15' });
+    const offCycle = await periodOf(c, { frequency: 'CUSTOM', startDate: '2026-11-09', endDate: '2026-11-15', paymentDate: '2026-11-15' });
     const monthly = await run(c, periodIds[0]);
     const bonus = await run(c, offCycle);
     expect(await lineOf(monthly.slips[0].id, 'PT')).toBe(200);

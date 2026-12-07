@@ -1,4 +1,5 @@
-import { render, screen, within } from '@testing-library/react';
+import { PermissionContext } from '@ui/permissions/context';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@ui/permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: () => false }) }));
@@ -10,7 +11,7 @@ vi.mock('@ui/api/purchaseDocs', () => ({
   updateDocApi: vi.fn(async () => ({})),
 }));
 
-import { BillsList, PurchaseOrdersList, DebitNotesList } from './index';
+import { BillsList, PurchaseOrdersList, DebitNotesList, DebitNoteForm } from './index';
 import PurchaseOverview from './PurchaseOverview';
 
 const COMPANY = { id: 1, name: 'Neev Steels', gstin: '29ABCDE1234F1Z5', state: 'Karnataka' };
@@ -167,5 +168,66 @@ describe('the purchase overview', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('purchase action permissions', () => {
+  const viewer = {
+    loading: false,
+    permissions: new Set(['PURCHASE::Bills::VIEW']),
+    can: (permission) => permission.endsWith('::VIEW'),
+  };
+
+  it('keeps all purchase order creation paths read-only for a Viewer', () => {
+    const onNewPurchaseOrder = vi.fn();
+    const openModal = vi.fn();
+    render(<PermissionContext.Provider value={viewer}>
+      <PurchaseOrdersList db={{ ...db, purchaseOrders: [] }} setDb={noop} openModal={openModal}
+        currentCompany={COMPANY} onNewPurchaseOrder={onNewPurchaseOrder} />
+    </PermissionContext.Provider>);
+    for (const name of [/New PO/, /Raise one now/, /From a sales order/]) {
+      const button = screen.getByRole('button', { name });
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(button);
+    }
+    expect(onNewPurchaseOrder).not.toHaveBeenCalled();
+    expect(openModal).not.toHaveBeenCalled();
+  });
+
+  it('keeps Viewers out of purchase return editors and passes the selected mode for an editor', () => {
+    const onNewDebitNote = vi.fn();
+    const list = <DebitNotesList db={{ ...db, debitNotes: [] }} setDb={noop} openModal={noop}
+      currentCompany={COMPANY} onNewDebitNote={onNewDebitNote} />;
+    const { rerender } = render(<PermissionContext.Provider value={viewer}>{list}</PermissionContext.Provider>);
+    for (const name of [/New Debit Note/, /Return against a bill/, /Debit on account/]) {
+      const button = screen.getByRole('button', { name });
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(button);
+    }
+    expect(onNewDebitNote).not.toHaveBeenCalled();
+
+    rerender(<PermissionContext.Provider value={{ ...viewer, can: () => true }}>{list}</PermissionContext.Provider>);
+    fireEvent.click(screen.getByRole('button', { name: /Return against a bill/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Debit on account/ }));
+    expect(onNewDebitNote.mock.calls).toEqual([[null], [{ settlementMode: 'ON_ACCOUNT' }]]);
+  });
+
+  it('opens the purchase return form on account with an optional bill field', () => {
+    render(<DebitNoteForm db={db} setDb={noop} currentCompany={COMPANY}
+      initialData={{ settlementMode: 'ON_ACCOUNT' }} onClose={noop} />);
+    const billNumbers = screen.getByRole('textbox', { name: 'Related bill numbers (optional)' });
+    expect(billNumbers).not.toBeRequired();
+    expect(screen.queryByRole('button', { name: 'Goods from several bills?' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Against a single bill instead' }));
+    expect(screen.getByRole('button', { name: 'Goods from several bills?' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Related bill numbers (optional)' })).not.toBeInTheDocument();
+  });
+
+  it('opens the bill importer from the Purchase Invoices menu', () => {
+    const onNavigate = vi.fn();
+    render(<BillsList db={db} setDb={noop} openModal={noop} currentCompany={COMPANY} onNavigate={onNavigate} />);
+    fireEvent.click(screen.getByRole('button', { name: 'More', exact: true }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Import bills' }));
+    expect(onNavigate).toHaveBeenCalledWith('dataImport', 'BILL');
   });
 });

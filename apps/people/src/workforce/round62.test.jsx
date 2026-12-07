@@ -93,4 +93,20 @@ describe('round 62 record parts', () => {
     expect(screen.queryByText('₹ ••••••')).toBeNull();
     expect(screen.getByRole('button', { name: 'Hide' })).toBeTruthy();
   });
+
+  it('shows the applicable salary and the nearest scheduled salary separately', async () => {
+    pay.listAssignments.mockResolvedValue([
+      { status: 'ACTIVE', annualCtc: 420000, monthlyCtc: 35000, effectiveFrom: '2027-02-01', structure: { name: 'Later raise' } },
+      { status: 'SUPERSEDED', annualCtc: 360000, monthlyCtc: 30000, effectiveFrom: '2027-01-01', effectiveTo: '2027-01-31', structure: { name: 'Next raise' } },
+      { status: 'SUPERSEDED', annualCtc: 300000, monthlyCtc: 25000, effectiveFrom: '2026-04-01', effectiveTo: '2026-12-31', structure: { name: 'Applicable salary' } },
+    ]);
+    render(<PayTab person={{ id: 'e1' }} canChange />);
+    expect(await screen.findByText('Applicable salary')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Scheduled salary' })).toBeVisible();
+    expect(screen.getByText('Next raise')).toBeVisible();
+    expect(screen.queryByText('Later raise')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(screen.getByText('₹25,000.00')).toBeVisible();
+    expect(screen.getByText('₹30,000.00')).toBeVisible();
+  });
 });

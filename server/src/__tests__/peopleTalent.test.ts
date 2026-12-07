@@ -290,6 +290,26 @@ describe('growth: goals, reviews, plans, one-on-ones', () => {
     expect(mine[0]).toMatchObject({ status: 'EXTENDED', endDate: plus(120), outcomeNote: 'Better, not yet steady' });
   }, 60_000);
 
+  it('validates and edits a draft deadline and includes only former employees who overlapped the reviewed period', async () => {
+    const dates = { name: 'Overlap fixture', periodFrom: '2026-11-01', periodTo: '2026-11-30' };
+    await api(c).post('/talent/cycles', { ...dates, selfDue: '2026-10-31' }).expect(400);
+    for (const [code, last] of [['QA-OVERLAP', '2026-11-03'], ['QA-LEFT-BEFORE', '2026-10-31']]) {
+      const employee = (await api(c).post('/employees', { name: code, code, dateOfJoining: '2026-01-06' }).expect(201)).body.employee;
+      await runInTenant(c.orgId, () => peoplePrisma.employee.update({
+        where: { id: employee.id }, data: { status: 'LEFT', dateOfLeaving: last },
+      }));
+    }
+    const cycle = (await api(c).post('/talent/cycles', { ...dates, selfDue: '2026-11-01' }).expect(201)).body.cycle;
+    await runInTenant(c.orgId, () => peoplePrisma.reviewCycle.update({ where: { id: cycle.id }, data: { selfDue: '2026-10-31' } }));
+    await api(c).post(`/talent/cycles/${cycle.id}/move`, { to: 'OPEN' }).expect(400);
+    await api(c).put(`/talent/cycles/${cycle.id}`, { ...dates, selfDue: '2026-11-30', managerDue: '2026-12-07' }).expect(200);
+    await api(c).post(`/talent/cycles/${cycle.id}/move`, { to: 'OPEN' }).expect(200);
+    const reviews = (await api(c).get(`/talent/cycles/${cycle.id}`).expect(200)).body.reviews;
+    expect(reviews.some((review: any) => review.employee?.code === 'QA-OVERLAP')).toBe(true);
+    expect(reviews.some((review: any) => review.employee?.code === 'QA-LEFT-BEFORE')).toBe(false);
+    await api(c).put(`/talent/cycles/${cycle.id}`, dates).expect(409);
+  }, 60_000);
+
   it('one-on-ones are seen by the manager and the person only, not HR', async () => {
     await api(lead).post('/talent/one-on-ones', { employeeId: asha.id, date: today(), notes: 'Talked about the audit', actions: 'Asha drafts the checklist' }).expect(201);
     await api(peer).post('/talent/one-on-ones', { employeeId: asha.id, date: today(), notes: 'x' }).expect(403);

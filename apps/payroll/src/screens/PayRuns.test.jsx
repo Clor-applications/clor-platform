@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import PayRuns, { RunPrimaryAction } from './PayRuns';
-import { calculatePayrollRun, listPayrollRuns, submitRunForReview, validatePayrollRun } from '../api/payrollRuns';
+import { calculatePayrollRun, getPayrollRun, listPayrollRuns, saveRunInputs, submitRunForReview, validatePayrollRun } from '../api/payrollRuns';
 import { listPayGroups, listPayrollPeriods } from '../api/payrollCalendar';
 
 vi.mock('../api/payrollRuns', () => ({ listPayrollRuns: vi.fn(), getPayrollRun: vi.fn(), createPayrollRun: vi.fn(), setRunEmployeeIncluded: vi.fn(), saveRunInputs: vi.fn(), takeDaysFromAttendance: vi.fn(), takeDaysFromLeave: vi.fn(), validatePayrollRun: vi.fn(), calculatePayrollRun: vi.fn(), submitRunForReview: vi.fn(), approvePayrollRun: vi.fn(), rejectPayrollRun: vi.fn(), lockPayrollRun: vi.fn(), payrollTallyXml: vi.fn(), sendPayrollToTally: vi.fn(), tallyConnectors: vi.fn(), previewPayrollPosting: vi.fn(), postPayrollRun: vi.fn(), getRunLopCheck: vi.fn() }));
@@ -16,7 +16,12 @@ vi.mock('@platform/context', () => ({ hasApp: () => false }));
 const act = (_what, fn, done) => Promise.resolve(fn()).then((out) => done?.(out));
 const calculated = { id: 'r1', status: 'CALCULATED', errorCount: 0, overLimit: null, stale: null };
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(listPayrollRuns).mockResolvedValue([]);
+  vi.mocked(listPayrollPeriods).mockResolvedValue([]);
+  vi.mocked(listPayGroups).mockResolvedValue([]);
+});
 
 /* QA of #82 (owner and HR), F4. */
 it('a calculated run can be calculated again from the screen', async () => {
@@ -36,6 +41,104 @@ it('figures changed since the calculation are not sent for review', async () => 
   expect(send).toHaveAttribute('title', expect.stringContaining('Calculate again'));
   await user.click(send);
   expect(submitRunForReview).not.toHaveBeenCalled();
+});
+
+const runWithDays = (input = null, runFlags = {}) => ({
+  run: { ...calculated, number: 'PR-TEST', kind: 'REGULAR', employeeCount: 3, period: { name: 'October pay window' }, ...runFlags },
+  employees: [
+    { employeeId: 'joiner', employee: { name: 'New joiner' }, inclusion: 'INCLUDED', automaticDays: { workingDays: 31, payableDays: 16 }, input },
+    { employeeId: 'full', employee: { name: 'Full period' }, inclusion: 'INCLUDED', automaticDays: { workingDays: 31, payableDays: 31 }, input: null },
+    { employeeId: 'imported', employee: { name: 'Imported days' }, inclusion: 'INCLUDED', automaticDays: { workingDays: 31, payableDays: 31 }, input: { workingDays: 31, payableDays: 26.5, lwpDays: 4.5, overtimeHours: 2, source: 'ATTENDANCE' } },
+  ],
+  slips: [],
+});
+
+it('shows effective days and submits only an intentional change before refreshing', async () => {
+  vi.mocked(getPayrollRun).mockResolvedValueOnce(runWithDays());
+  vi.mocked(getPayrollRun).mockResolvedValueOnce(runWithDays({ workingDays: 30, payableDays: 16, source: 'MANUAL' }, { stale: 'Calculate again.' }));
+  vi.mocked(saveRunInputs).mockResolvedValue({});
+  const user = userEvent.setup();
+  render(<PayRuns params={{ runId: 'r1' }} />);
+  await user.click(await screen.findByRole('tab', { name: 'Days' }));
+  expect(screen.getByLabelText('Working days for New joiner')).toHaveValue('31');
+  expect(screen.getByLabelText('Payable days for New joiner')).toHaveValue('16');
+  expect(screen.getByLabelText('Payable days for Full period')).toHaveValue('31');
+  expect(screen.getByLabelText('Payable days for Imported days')).toHaveValue('26.5');
+  await user.click(screen.getByRole('button', { name: 'Save days' }));
+  expect(saveRunInputs).not.toHaveBeenCalled();
+
+  const working = screen.getByLabelText('Working days for New joiner');
+  await user.clear(working);
+  await user.type(working, '30');
+  await user.click(screen.getByRole('button', { name: 'Save days' }));
+  await waitFor(() => expect(screen.getByText('Typed')).toBeVisible());
+  expect(saveRunInputs).toHaveBeenCalledTimes(1);
+  expect(saveRunInputs).toHaveBeenCalledWith('r1', [{ employeeId: 'joiner', workingDays: 30, payableDays: 16, lwpDays: 0, variablePay: 0, overtimeAmount: 0 }]);
+  expect(screen.getByLabelText('Working days for New joiner')).toHaveValue('30');
+  expect(screen.getByLabelText('Payable days for Imported days')).toHaveValue('26.5');
+  expect(screen.getByText('From Attendance')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Send for review' })).toBeDisabled();
+});
+
+it('flags payable days above working days and resumes after a valid correction', async () => {
+  vi.mocked(getPayrollRun).mockResolvedValueOnce(runWithDays());
+  vi.mocked(getPayrollRun).mockResolvedValueOnce(runWithDays({ workingDays: 31, payableDays: 0, source: 'MANUAL' }, { stale: 'Calculate again.' }));
+  vi.mocked(getPayrollRun).mockResolvedValue(runWithDays({ workingDays: 31, payableDays: 0, source: 'MANUAL' }));
+  vi.mocked(saveRunInputs).mockResolvedValue({});
+  vi.mocked(validatePayrollRun).mockResolvedValue({ canCalculate: true, warnings: 1, errors: 0 });
+  vi.mocked(calculatePayrollRun).mockResolvedValue({});
+  const user = userEvent.setup();
+  render(<PayRuns params={{ runId: 'r1' }} />);
+  await user.click(await screen.findByRole('tab', { name: 'Days' }));
+  const payable = screen.getByLabelText('Payable days for New joiner');
+  await user.clear(payable);
+  await user.type(payable, '32');
+  expect(payable).toHaveAttribute('aria-invalid', 'true');
+  expect(payable).toHaveAccessibleDescription('Payable days cannot be more than working days.');
+  expect(screen.getByRole('button', { name: 'Send for review' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Save days' }));
+  expect(saveRunInputs).not.toHaveBeenCalled();
+
+  await user.clear(payable);
+  await user.type(payable, '0');
+  expect(payable).not.toHaveAttribute('aria-invalid');
+  await user.click(screen.getByRole('button', { name: 'Save days' }));
+  await waitFor(() => expect(screen.getByText('Typed')).toBeVisible());
+  expect(saveRunInputs).toHaveBeenCalledTimes(1);
+  expect(saveRunInputs).toHaveBeenCalledWith('r1', [expect.objectContaining({ employeeId: 'joiner', workingDays: 31, payableDays: 0 })]);
+  expect(screen.getByRole('button', { name: 'Send for review' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Calculate again' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Send for review' })).toBeEnabled());
+});
+
+it('blocks review of old runs with invalid saved days before another calculation', async () => {
+  vi.mocked(getPayrollRun).mockResolvedValue(runWithDays({ workingDays: 31, payableDays: 32, source: 'MANUAL' }, { invalidDays: true }));
+  const user = userEvent.setup();
+  render(<PayRuns params={{ runId: 'r1' }} />);
+  const send = await screen.findByRole('button', { name: 'Send for review' });
+  expect(send).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('Correct the figures in Days and calculate again.');
+  await user.click(await screen.findByRole('tab', { name: 'Days' }));
+  expect(screen.getByLabelText('Payable days for New joiner')).toHaveAttribute('aria-invalid', 'true');
+});
+
+it.each([
+  { status: 'CALCULATED', payment: null, words: /Scheduled for 31 Oct 2026/ },
+  { status: 'POSTED', payment: { paidCount: 0, unpaidCount: 3, lastPaymentDate: null }, words: /Scheduled for 31 Oct 2026/ },
+  { status: 'POSTED', payment: { paidCount: 3, unpaidCount: 0, lastPaymentDate: '2026-11-02' }, words: /Paid on 2 Nov 2026/ },
+])('describes the actual or scheduled date of a $status run', async ({ status, payment, words }) => {
+  vi.mocked(getPayrollRun).mockResolvedValue(runWithDays(null, { status, payrollDate: '2026-10-31', payment }));
+  render(<PayRuns params={{ runId: 'r1' }} />);
+  expect(await screen.findByText(words)).toBeVisible();
+});
+
+it('dates the late-pay warning from the confirmed payment when there is one', async () => {
+  vi.mocked(getPayrollRun).mockResolvedValue(runWithDays(null, {
+    status: 'POSTED', period: { name: 'October pay window', endDate: '2026-10-31' }, payrollDate: '2026-10-31',
+    payment: { paidCount: 3, unpaidCount: 0, lastPaymentDate: '2026-11-10' },
+  }));
+  render(<PayRuns params={{ runId: 'r1' }} />);
+  expect(await screen.findByText(/The last recorded payment was after 7 Nov 2026/)).toBeVisible();
 });
 
 /* QA: periods or pay groups refused (a role without the pay calendar) used to fail the whole screen. Each loads on its own. */
@@ -149,4 +252,25 @@ it('starts on the selected open period when opened from payroll overview', async
   vi.mocked(listPayGroups).mockResolvedValue([]);
   render(<PayRuns params={{ startPeriod: 'p2' }} updateParams={vi.fn()} />);
   expect(await screen.findByLabelText('Period')).toHaveValue('p2');
+});
+
+it('offers monthly and custom pay calendars and hides weekly wage groups', async () => {
+  vi.mocked(listPayrollPeriods).mockResolvedValue([
+    { id: 'weekly', name: 'January weekly', frequency: 'WEEKLY' },
+    { id: 'monthly', name: 'January monthly', frequency: 'MONTHLY' },
+    { id: 'custom', name: 'Custom period', frequency: 'CUSTOM' },
+  ]);
+  vi.mocked(listPayGroups).mockResolvedValue([
+    { id: 'fortnightly-group', name: 'Fortnightly wages', frequency: 'FORTNIGHTLY' },
+    { id: 'monthly-group', name: 'Monthly staff', frequency: 'MONTHLY' },
+  ]);
+  const user = userEvent.setup();
+  render(<PayRuns />);
+  await screen.findByText('No pay runs yet');
+  await user.click(screen.getAllByRole('button', { name: /Run payroll/ })[0]);
+  expect(screen.getByLabelText('Period')).toHaveValue('monthly');
+  expect(screen.getByRole('option', { name: 'Custom period' })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: 'Monthly staff' })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'January weekly' })).toBeNull();
+  expect(screen.queryByRole('option', { name: 'Fortnightly wages' })).toBeNull();
 });

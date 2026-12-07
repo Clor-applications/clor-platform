@@ -87,6 +87,7 @@ export const maskAccount = (n?: string | null) => {
 export async function previewPayment(accountId: string, orgId: string, runId: string) {
   const run = await payrollPrisma.payrollRun.findFirst({ where: { accountId, orgId, id: runId } });
   if (!run) throw new PayrollPaymentError('NO_RUN', 'No such payroll run.', 404);
+  if (!PAYABLE_RUN.includes(run.status)) throw new PayrollPaymentError('RUN_NOT_APPROVED', 'Approve the payroll before preparing its payment.');
 
   const slips = await payrollPrisma.salarySlip.findMany({
     where: { orgId, runId, status: { not: 'CANCELLED' } },
@@ -148,6 +149,7 @@ export async function previewPayment(accountId: string, orgId: string, runId: st
       blocked.push({ ...row, reason: `Already in payment ${already}.`, code: 'ALREADY_IN_PAYMENT' });
       continue;
     }
+    if (slip.paymentStatus === 'PAID') continue;
     /* Round 66 "holdpay": a held salary stays out of every batch, and on the list, until somebody releases it. */
     if (slip.heldAt) {
       blocked.push({ ...row, reason: `Pay held: ${slip.heldReason || 'no reason given'}.`, code: 'HELD', heldAt: slip.heldAt, heldReason: slip.heldReason || '' });
@@ -204,7 +206,7 @@ export async function createPayment(opts: {
    * against numbers nobody has agreed to, and no later correction gets it back
    * from four hundred bank accounts.
    */
-  if (!['APPROVED', 'LOCKED', 'POSTED', 'PAID'].includes(run.status)) {
+  if (!PAYABLE_RUN.includes(run.status)) {
     throw new PayrollPaymentError('RUN_NOT_APPROVED', 'Only an approved payroll can be paid. Approve it first.');
   }
 
@@ -305,6 +307,38 @@ export const PAYABLE_RUN = ['APPROVED', 'LOCKED', 'POSTED', 'PAID'];
 
 /** A line that holds its slip: waiting at the bank, or paid. FAILED and CANCELLED lines have let it go. */
 export const LIVE_LINE = ['PENDING', 'PAID'];
+
+/** The live payment state of payslips, including the batch's date for confirmed lines. */
+export async function livePaymentsForSlips(orgId: string, slipIds: string[]) {
+  const lines = slipIds.length ? await payrollPrisma.payrollPaymentLine.findMany({
+    where: { orgId, slipId: { in: slipIds }, status: { in: LIVE_LINE }, payment: { status: { not: 'CANCELLED' } } },
+    select: { slipId: true, status: true, payment: { select: { paymentDate: true } } },
+  }) : [];
+  return new Map(lines.map((line) => [line.slipId, line]));
+}
+
+/** Completion and last confirmed payment date, independent of accounting posting. */
+export async function runPaymentSummary(orgId: string, runIds: string[]) {
+  const slips = runIds.length ? await payrollPrisma.salarySlip.findMany({
+    where: { orgId, runId: { in: runIds }, status: { not: 'CANCELLED' }, netPay: { gt: 0 } },
+    select: { id: true, runId: true, paymentStatus: true },
+  }) : [];
+  const payments = await livePaymentsForSlips(orgId, slips.map((slip) => slip.id));
+  const byRun = new Map<string, { paidCount: number; unpaidCount: number; lastPaymentDate: string | null }>();
+  for (const slip of slips) {
+    const summary = byRun.get(slip.runId) || { paidCount: 0, unpaidCount: 0, lastPaymentDate: null };
+    const payment = payments.get(slip.id);
+    if (slip.paymentStatus === 'PAID') {
+      summary.paidCount += 1;
+      const date = payment?.status === 'PAID' ? payment.payment.paymentDate : null;
+      if (date && (!summary.lastPaymentDate || date > summary.lastPaymentDate)) summary.lastPaymentDate = date;
+    } else {
+      summary.unpaidCount += 1;
+    }
+    byRun.set(slip.runId, summary);
+  }
+  return byRun;
+}
 
 const alreadyInPayment = (n?: number) =>
   `${n === 1 ? 'One person on this payroll is' : n ? `${n} people on this payroll are` : 'Somebody on this payroll is'} already in another payment that has just been made. Reload, and pay whoever is left.`;

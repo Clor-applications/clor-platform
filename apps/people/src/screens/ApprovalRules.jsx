@@ -8,6 +8,8 @@ import ErrorState from '@ui/components/ui/ErrorState';
 import PopupSelect from '@ui/components/pickers/PopupSelect';
 import useRequest from '@ui/components/ui/useRequest';
 import { formatDate } from '@ui/components/ui/DatePicker';
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { apiFetch } from '@platform/http';
 import { orgId } from '@platform/context';
@@ -118,6 +120,9 @@ const ruleLine = (rule, variants, users, roles) => {
 };
 
 export default function ApprovalRules() {
+  const permissions = usePermissions();
+  const mayEdit = can(permissions, 'PEOPLE::Approvals::EDIT');
+  const mayRetire = can(permissions, 'PEOPLE::Approvals::DELETE');
   const req = useRequest(() => Promise.all([
     listRules(),
     orgUsers(),
@@ -136,9 +141,10 @@ export default function ApprovalRules() {
   const open = (t) => {
     const rule = active(t);
     /* `steps` is the rule in the shape this screen edits; `editableHere` is false when the rule says more than that shape can (several people in a step, all of them, hours). */
-    setEditing({ requestType: t, name: rule?.name || `${typeName(t)} rule`, readOnly: rule ? rule.editableHere === false : false, spec: rule?.spec || null, autoApprove: rule?.autoApprove || [], variants: variantsOf(t), steps: rule ? (rule.steps || []).map((s, i) => ({ ...blankStep(i + 1), ...s, order: i + 1 })) : [blankStep(1)] });
+    setEditing({ requestType: t, name: rule?.name || `${typeName(t)} rule`, readOnly: rule?.editableHere === false, spec: rule?.spec || null, autoApprove: rule?.autoApprove || [], variants: variantsOf(t), steps: rule ? (rule.steps || []).map((s, i) => ({ ...blankStep(i + 1), ...s, order: i + 1 })) : [blankStep(1)] });
   };
   const retire = async (type) => {
+    if (!mayRetire) return;
     const message = MONEY_RULES.includes(type)
       ? 'Nobody can send one from the employee app until a rule is set again; those already waiting keep their steps.'
       : type === 'LEAVE'
@@ -160,8 +166,8 @@ export default function ApprovalRules() {
     { key: 'version', label: 'Version', render: (t) => { const rule = active(t); const all = versions(t); return rule ? <span className="tabular-nums">v{rule.version}</span> : all.length ? <span className="ui-muted tabular-nums">Off (v{all[0].version} last)</span> : '—'; } },
   ];
   const rowActions = (t) => [
-    { key: 'edit', label: active(t) ? 'Edit' : 'Set up', onSelect: () => open(t) },
-    active(t) ? { key: 'off', label: 'Switch off', onSelect: () => retire(t) } : null,
+    { key: 'edit', label: !mayEdit ? 'View rule' : active(t) ? 'Edit' : 'Set up', onSelect: () => open(t) },
+    active(t) && mayRetire ? { key: 'off', label: 'Switch off', onSelect: () => retire(t) } : null,
   ];
   return (
     <div className="space-y-6">
@@ -173,7 +179,7 @@ export default function ApprovalRules() {
           card={(t) => { const rule = active(t); return <span className="min-w-0 flex-1"><span className="block truncate">{typeName(t)}</span><span className="block truncate ui-caption">{rule ? steps(rule) : 'Applies at once'}</span></span>; }}
           empty={<EmptyState title="No kinds of request yet" description="They come with People. Reload the page; if this stays empty, write to support@clor.in." />} />
       )}
-      {editing ? <RuleDrawer rule={editing} users={users} roles={roles} versions={versions(editing.requestType)} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); req.reload(); }} /> : null}
+      {editing ? <RuleDrawer rule={{ ...editing, readOnly: !mayEdit || editing.readOnly, permissionReadOnly: !mayEdit }} users={users} roles={roles} versions={versions(editing.requestType)} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); req.reload(); }} /> : null}
     </div>
   );
 }
@@ -200,7 +206,10 @@ function RuleDrawer({ rule, users, roles, versions, onClose, onSaved }) {
   const names = new Map(Object.values(lists.data || {}).flat().map((o) => [o.value, o.label]));
   const setStep = (i, patch) => setForm((f) => ({ ...f, steps: f.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)) }));
   const save = async () => {
+    if (rule.readOnly || saving) return;
     if (!form.name.trim()) { setError({ message: 'Give the rule a name.' }); return; }
+    const badDeadline = form.steps.findIndex((s) => !Number.isInteger(Number(s.dueDays)) || Number(s.dueDays) < 1);
+    if (badDeadline >= 0) { setError({ message: `Step ${badDeadline + 1}: enter at least one working day.` }); return; }
     const bad = form.steps.findIndex((s) => (s.approver.kind === 'USER' || s.approver.kind === 'ROLE') && !s.approver.id);
     if (bad >= 0) { setError({ message: `Step ${bad + 1}: choose the ${form.steps[bad].approver.kind === 'USER' ? 'person' : 'role'}.` }); return; }
     const noValue = form.steps.findIndex((s) => s.condition?.field && s.condition.op !== 'changed' && !String(s.condition.value ?? '').trim());
@@ -208,7 +217,7 @@ function RuleDrawer({ rule, users, roles, versions, onClose, onSaved }) {
     setSaving(true);
     setError(null);
     try {
-      const r = await saveRule({ requestType: form.requestType, name: form.name.trim(), steps: form.steps.map((s, i) => ({ ...s, order: i + 1, dueDays: Number(s.dueDays) || 1, condition: s.condition?.field ? s.condition : null })) });
+      const r = await saveRule({ requestType: form.requestType, name: form.name.trim(), steps: form.steps.map((s, i) => ({ ...s, order: i + 1, dueDays: Number(s.dueDays), condition: s.condition?.field ? s.condition : null })) });
       notify.success(`${r.rule.name} saved as version ${r.rule.version}.`);
       onSaved();
     } catch (err) { setError(err); } finally { setSaving(false); }
@@ -224,12 +233,12 @@ function RuleDrawer({ rule, users, roles, versions, onClose, onSaved }) {
     <Drawer open onClose={onClose} title={`${typeName(form.requestType)}: who decides`} widthClass="w-[min(44rem,96vw)] ui-drawer-sheet" dirty={dirty}
       footer={<><button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>{rule.readOnly ? 'Close' : 'Cancel'}</button>{rule.readOnly ? null : <Button variant="primary" loading={saving} disabled={!dirty} onClick={save}>Save as new version</Button>}</>}>
       <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); if (!rule.readOnly) save(); }}>
-        {rule.readOnly ? <p className="ui-caption" role="note">This rule does more than this screen can edit yet. It stays as it is; here is what it does.</p> : null}
+        {rule.readOnly ? <p className="ui-caption" role="note">{rule.permissionReadOnly ? 'You have view-only access to approval rules.' : 'This rule is managed in the workflow editor.'}</p> : null}
         {error ? <ErrorState error={error?.status ? error : null} compact title={error?.status ? undefined : error.message} body={error?.status && error.status < 500 ? error.message : undefined} /> : null}
-        <label className="block"><span className="ui-label">Rule name *</span><input className="ui-input w-full" maxLength={120} readOnly={rule.readOnly} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+        <label className="block"><span className="ui-label">Rule name *</span><input className="ui-input w-full" maxLength={120} readOnly={rule.readOnly} value={form.name} onChange={(e) => { if (!rule.readOnly) setForm({ ...form, name: e.target.value }); }} /></label>
         {rule.readOnly ? (
           <ol className="divide-y border-t" aria-label="Steps">
-            {(rule.spec || []).map((s) => <li key={s.order} className="py-3"><span>Step {s.order}: </span>{specLine(s, users, roles, names)}</li>)}
+            {rule.spec?.length ? rule.spec.map((s) => <li key={s.order} className="py-3"><span>Step {s.order}: </span>{specLine(s, users, roles, names)}</li>) : rule.steps.map((s) => <li key={s.order} className="py-3">Step {s.order}: {approverWords(s.approver, users, roles)} · Due in {s.dueDays} working {s.dueDays === 1 ? 'day' : 'days'}</li>)}
             {autoWords(rule, names).map((w, i) => <li key={i} className="py-3">{w}</li>)}
           </ol>
         ) : <>

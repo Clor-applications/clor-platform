@@ -68,7 +68,7 @@ const GRID_COLUMNS = [
 ];
 
 const InvoicePreviewActions = ({ onPrint, onPdf, onExcel, onTemplates, onFields, onUpi }) => (
-  <div className="flex items-center gap-2">
+  <div className="invoice-preview-actions flex flex-wrap items-center gap-2">
     {onUpi ? (
       <button type="button" className="ui-btn ui-btn-secondary" onClick={onUpi} title="A link your customer pays straight into your UPI ID: no gateway, no fee">
         <CreditCard size={16} /> UPI pay link
@@ -661,7 +661,7 @@ export const InvoicesList = ({
       <InvoicePreview db={db} currentCompany={currentCompany} invoice={invoice} />,
       {
         title: `Invoice ${invoice?.number || ''}`.trim(),
-        maxWidthClass: 'max-w-5xl',
+        maxWidthClass: 'invoice-preview-dialog max-w-5xl',
         headerActions: (
           <InvoicePreviewActions
             onPrint={() => printOpenInvoice(invoice)}
@@ -1093,9 +1093,9 @@ export const InvoicesList = ({
             <button type="button" onClick={bulkExportCsv} className="ui-btn ui-btn-secondary ui-btn-sm">
               Export CSV
             </button>
-            <button type="button" onClick={bulkDelete} className="ui-btn ui-btn-danger ui-btn-sm">
+            <PermissionButton permission="SALES::Invoices::DELETE" type="button" onClick={bulkDelete} className="ui-btn ui-btn-danger ui-btn-sm">
               Delete
-            </button>
+            </PermissionButton>
           </BulkBar>
         ) : null}
 
@@ -1257,11 +1257,13 @@ export const InvoicesList = ({
                       routes={[
                         {
                           label: 'Raise one now',
+                          permission: 'SALES::Invoices::CREATE',
                           description: 'Pick a customer, add lines, save. Two minutes.',
                           onSelect: () => onNewInvoice?.(),
                         },
                         {
                           label: 'Import your history',
+                          permission: 'SALES::Invoices::CREATE',
                           description: 'Bring across invoices from your existing books.',
                           onSelect: () => onNewInvoice?.(),
                         },
@@ -1362,7 +1364,7 @@ export const InvoicesList = ({
             return (
               <>
                 <DocumentActivityAction document={inv} documentType="invoice" currentCompany={currentCompany}/>
-                <button
+                <PermissionButton permission="SALES::Invoices::EDIT"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -1371,7 +1373,7 @@ export const InvoicesList = ({
                   className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                 >
                   <span className="ui-muted">Edit</span>
-                </button>
+                </PermissionButton>
 
                 <button
                   type="button"
@@ -1402,7 +1404,7 @@ export const InvoicesList = ({
                         (t) => t.companyId === currentCompany.id && t.sourceInvoiceId === inv.id && t.active !== false
                       );
                       return (
-                        <button
+                        <PermissionButton permission="SALES::Invoices::CREATE"
                           type="button"
                           className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                           onClick={() => {
@@ -1452,14 +1454,14 @@ export const InvoicesList = ({
                         >
                           <RefreshCw size={16} className="ui-muted" />
                           <span>{existing ? 'Stop repeating' : 'Repeat monthly'}</span>
-                        </button>
+                        </PermissionButton>
                       );
                     })()
                   : null}
 
                 {isEnabled('einvoice') ? (
                   <>
-                    <button
+                    <PermissionButton permission="SALES::Invoices::EDIT"
                       type="button"
                       className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                       onClick={() => {
@@ -1499,9 +1501,9 @@ export const InvoicesList = ({
                             ? `e-Invoice · IRN ${String(inv.irn).slice(0, 10)}…`
                             : 'e-Invoice (get IRN)'}
                       </span>
-                    </button>
+                    </PermissionButton>
                     {inv.irn && !inv.ewbNo ? (
-                      <button
+                      <PermissionButton permission="SALES::Invoices::EDIT"
                         type="button"
                         className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                         onClick={() => {
@@ -1543,7 +1545,7 @@ export const InvoicesList = ({
                       >
                         <FileText size={16} className="ui-muted" />
                         <span>Generate e-Way Bill (from IRN)</span>
-                      </button>
+                      </PermissionButton>
                     ) : null}
                     {inv.ewbNo ? (
                       <div className="px-4 py-2 text-left text-xs ui-muted">
@@ -1605,7 +1607,7 @@ export const InvoicesList = ({
                   </>
                 ) : null}
 
-                <button
+                <PermissionButton permission="SALES::Receipts::CREATE"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -1617,10 +1619,10 @@ export const InvoicesList = ({
                 >
                   <CreditCard size={16} className={recordDisabled ? 'ui-subtle' : 'ui-muted'} />
                   <span>Record Receipt</span>
-                </button>
+                </PermissionButton>
 
                 {canRemind ? (
-                  <button
+                  <PermissionButton permission="SALES::Invoices::EDIT"
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -1630,10 +1632,10 @@ export const InvoicesList = ({
                   >
                     <Bell size={16} className="ui-muted" />
                     <span>Payment Reminder</span>
-                  </button>
+                  </PermissionButton>
                 ) : null}
 
-                <button
+                <PermissionButton permission="SALES::Credit Notes::CREATE"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -1645,9 +1647,9 @@ export const InvoicesList = ({
                 >
                   <Plus size={16} className={raiseCreditDisabled ? 'ui-subtle' : 'ui-muted'} />
                   <span>Raise Credit Note</span>
-                </button>
+                </PermissionButton>
 
-                <button
+                <PermissionButton permission="SALES::Invoices::CREATE"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -1657,12 +1659,12 @@ export const InvoicesList = ({
                 >
                   <Copy size={16} className="ui-muted" />
                   <span>Duplicate</span>
-                </button>
+                </PermissionButton>
 
                 <div className="border-t ui-border-c" />
 
                 {String(inv?.status || '') === 'Cancelled' ? null : (
-                  <button
+                  <PermissionButton permission="SALES::Invoices::EDIT"
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -1672,7 +1674,7 @@ export const InvoicesList = ({
                   >
                     <Ban size={16} className="text-[rgb(var(--neg))]" />
                     <span>Cancel</span>
-                  </button>
+                  </PermissionButton>
                 )}
 
                 {/*
@@ -1683,7 +1685,7 @@ export const InvoicesList = ({
                   the action for an issued document, and it is directly above.
                 */}
                 {String(inv?.status || '') === 'Draft' ? (
-                  <button
+                  <PermissionButton permission="SALES::Invoices::DELETE"
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -1693,7 +1695,7 @@ export const InvoicesList = ({
                   >
                     <Trash2 size={16} className="text-[rgb(var(--neg))]" />
                     <span>Delete</span>
-                  </button>
+                  </PermissionButton>
                 ) : null}
               </>
             );

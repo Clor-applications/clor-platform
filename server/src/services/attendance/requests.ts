@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { peoplePrisma, peopleWrite, afterPeopleCommit } from '../../utils/peoplePrisma.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import { ISO_DATE, closedMonthRefusal, employeeIn, fail, instants, isHoliday, shiftFor, today, withNames, writeDay } from './days.js';
-import { isHHMM, isOvernight, isWeeklyOff } from './compute.js';
+import { isHHMM, isOvernight, isWeeklyOff, istDate, istTime } from './compute.js';
 import { loadSchedule, resolveShift } from './schedule.js';
 import { assertScheduleOpen } from './scheduleGuard.js';
 import { assertNightConsent } from '../people/nightConsent.js';
@@ -189,6 +189,19 @@ const askSchema = z.object({
 type Ask = z.infer<typeof askSchema>;
 export type Asker = { accountId: string; orgId: string; userId: string; /** HR entering it for someone: not held to the back-date window. */ onBehalf: boolean };
 
+async function missedPunchTimes(orgId: string, accountId: string, employeeId: string, date: string, inHHMM: string, outHHMM: string | null) {
+  const { rule } = await shiftFor(orgId, employeeId, date);
+  const overnight = isOvernight(rule);
+  const useNightAnchor = overnight && (await nightShiftsOn(orgId, accountId));
+  const times = timesOn(date, rule, useNightAnchor, inHHMM, outHHMM);
+  if (times.checkIn && times.checkOut) {
+    const invalidDayTime = !overnight && outHHMM! <= inHHMM;
+    const invalidSpan = times.checkOut.getTime() - times.checkIn.getTime() >= 86_400_000 || istDate(times.checkOut) > addDays(date, 1);
+    if (invalidDayTime || invalidSpan) throw fail(400, 'Check-out must be after check-in on the scheduled shift.', 'PUNCH_ORDER');
+  }
+  return times;
+}
+
 /**
  * Everything checked before a request is saved or changed: the kind is on, the
  * dates make sense, it is not too far back, nothing open overlaps it, the
@@ -214,7 +227,12 @@ async function validate(who: Asker, employee: Employee, b: Ask, rules: Record<Ki
   if (kind === 'MISSED_PUNCH') {
     if (!b.checkIn) throw fail(400, 'Give the time you came in, HH:MM.');
     if (b.date > t) throw fail(400, 'A correction is for a day that has happened.');
-    ({ checkIn, checkOut } = await at(b.checkIn, b.checkOut || null));
+    ({ checkIn, checkOut } = await missedPunchTimes(who.orgId, who.accountId, employee.id, b.date, b.checkIn, b.checkOut || null));
+    const duplicate = await peoplePrisma.attendanceRequest.findFirst({
+      where: { orgId: who.orgId, employeeId: employee.id, kind, status: 'PENDING', date: b.date, checkIn, checkOut, ...(existing ? { id: { not: existing.id } } : {}) },
+      select: { id: true },
+    });
+    if (duplicate) throw fail(409, 'A missed-punch request with these times is already waiting. Change it in My requests or withdraw it before sending again.', 'DUPLICATE_PUNCH_REQUEST');
   }
   if (kind === 'WFH' || kind === 'ON_DUTY') {
     toDate = b.toDate || b.date;
@@ -483,6 +501,9 @@ export async function writeDecision(accountId: string, orgId: string, r: any, ap
   if (!changed.count) throw fail(409, 'This request was already decided.');
   if (approve && kind === 'MISSED_PUNCH') {
     const employee = await employeeIn(orgId, accountId, r.employeeId);
+    if (!r.checkIn) throw fail(400, 'Give the time you came in, HH:MM.');
+    const times = await missedPunchTimes(orgId, accountId, r.employeeId, r.date, istTime(r.checkIn), r.checkOut ? istTime(r.checkOut) : null);
+    if (r.checkOut && times.checkOut?.getTime() !== r.checkOut.getTime()) throw fail(400, 'Check-out must be after check-in on the scheduled shift.', 'PUNCH_ORDER');
     await writeDay({ accountId, orgId, userId, employee, date: r.date, checkIn: r.checkIn, checkOut: r.checkOut, source: 'REQUEST', reason: `Correction approved: ${r.reason}` });
   } else if (approve) {
     await applyApproved(accountId, orgId, r, userId, note);

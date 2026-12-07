@@ -626,7 +626,7 @@ const ComponentForm = ({ initial, onClose, onSaved }) => {
             ) : null}
             {!formulaCheck ? (
               <span className="ui-caption block mt-1">
-                A formula can use BASIC, GROSS, CTC, PAYABLE_DAYS and WORKING_DAYS, with IF, MIN, MAX and ROUND.
+                A formula can use BASIC, GROSS, CTC, PAYABLE_DAYS and WORKING_DAYS, with IF, MIN, MAX and ROUND. For overtime, use OVERTIME_HOURS for recorded hours or OVERTIME_HOURS_AT_RATE for hours weighted by Attendance rates.
               </span>
             ) : null}
           </div>

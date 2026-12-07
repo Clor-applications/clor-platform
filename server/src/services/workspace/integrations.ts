@@ -4,6 +4,7 @@ import { peoplePrisma } from '../../utils/peoplePrisma.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import { isFeatureEnabled } from '../features.js';
 import { isAppEntitled } from '../subscriptions.js';
+import { fileImportStatus } from '../attendance/drivers.js';
 import { countWords as plural } from '../../utils/istDate.js';
 
 /**
@@ -19,7 +20,7 @@ import { countWords as plural } from '../../utils/istDate.js';
  * alerts (services/attendance/readerHealth.ts), failed webhook deliveries,
  * the outbox's failures, a key's own expiry.
  */
-export type IntegrationStatus = 'ok' | 'attention' | 'off';
+export type IntegrationStatus = 'ok' | 'attention' | 'off' | 'import';
 export type IntegrationPart = { name: string; status: IntegrationStatus; note: string | null; lastSeenAt: string | null };
 export type Integration = {
   key: string;
@@ -42,7 +43,7 @@ const latest = (ds: (Date | null | undefined)[]) => {
   const t = ds.filter(Boolean).map((d) => (d as Date).getTime());
   return t.length ? new Date(Math.max(...t)) : null;
 };
-const worst = (parts: { status: IntegrationStatus }[]): IntegrationStatus => (parts.some((p) => p.status === 'attention') ? 'attention' : parts.some((p) => p.status === 'ok') ? 'ok' : 'off');
+const worst = (parts: { status: IntegrationStatus }[]): IntegrationStatus => (parts.some((p) => p.status === 'attention') ? 'attention' : parts.some((p) => p.status === 'ok') ? 'ok' : parts.some((p) => p.status === 'import') ? 'import' : 'off');
 
 export async function workspaceIntegrations(req: Request, now = new Date()): Promise<{ integrations: Integration[] }> {
   const { accountId, orgId } = req.tenant!;
@@ -75,12 +76,14 @@ export async function workspaceIntegrations(req: Request, now = new Date()): Pro
     const alertsFor = (id: string) => alerts.filter((a) => a.deviceId === id);
     const parts: IntegrationPart[] = devices.map((d) => {
       const open = alertsFor(d.id);
+      if (d.vendor === 'FILE') return { name: d.name, status: d.lastError ? 'attention' : 'import', note: d.lastError || fileImportStatus(d.lastSeenAt, true), lastSeenAt: iso(d.lastSeenAt) };
       return { name: d.name, status: open.length || d.lastError ? 'attention' : 'ok', note: open[0]?.title || d.lastError || null, lastSeenAt: iso(latest([d.lastSeenAt, d.lastFetchedAt])) };
     });
     const bad = parts.filter((p) => p.status === 'attention').length;
+    const files = devices.filter((d) => d.vendor === 'FILE').length;
     out.push({
       key: 'readers', label: 'Attendance readers', about: 'Fingerprint and face machines that send punches to CLOR.',
-      status: worst(parts), summary: `${plural(devices.length, 'reader')}${bad ? `, ${bad} need${bad === 1 ? 's' : ''} a look` : ', all sending'}`,
+      status: worst(parts), summary: `${plural(devices.length, files ? 'source' : 'reader')}${files ? `, ${plural(files, 'file import')}` : ''}${bad ? `, ${bad} need${bad === 1 ? 's' : ''} a look` : files ? '' : ', all sending'}`,
       lastActivityAt: iso(latest(devices.map((d) => latest([d.lastSeenAt, d.lastFetchedAt])))), parts, manage: { app: timeApp, screen: 'readers' },
     });
   }

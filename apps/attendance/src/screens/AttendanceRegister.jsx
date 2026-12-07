@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarCheck, CalendarOff, Users, UserX } from '@ui/components/ui/lineIcons';
 
 import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
@@ -11,6 +11,8 @@ import LoadFailed from '@ui/components/ui/LoadFailed';
 import { errorWords, monthText } from '@ui/utils/errorWords';
 import { countItems } from '../components/countItems';
 import { SelectField } from '@ui/components/ui/SelectField';
+import useRequest from '@ui/components/ui/useRequest';
+import { notify } from '@ui/components/ui/notify';
 
 /**
  * The muster roll as a screen: one row per person, one mark per day, read
@@ -30,30 +32,30 @@ const TONE = {
 
 const COLUMNS = { name: (r) => `${r.name} ${r.code || ''}`.trim() };
 
-export default function AttendanceRegister() {
-  const [month, setMonth] = useState(todayIst().slice(0, 7));
+export default function AttendanceRegister({ params = {}, updateParams }) {
+  const [localMonth, setLocalMonth] = useState(() => todayIst().slice(0, 7));
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(params?.month || '') ? params.month : localMonth;
+  const setMonth = (value) => {
+    if (updateParams) updateParams({ month: value });
+    else setLocalMonth(value);
+  };
   const [departmentId, setDepartmentId] = useState('');
   const [departments, setDepartments] = useState([]);
-  const [report, setReport] = useState(null);
-  const [error, setError] = useState(null);
 
   useEffect(() => {
     listReports().then((d) => setDepartments(d?.departments || [])).catch(() => {});
   }, []);
-  /* No synchronous resets in the effect: the old month stays on screen until the new one arrives. */
-  const load = useCallback(() => runReport('muster', { month, ...(departmentId ? { departmentId } : {}) }).then((r) => { setReport(r); setError(null); }).catch((e) => setError(errorWords(e, 'load the register'))), [month, departmentId]);
-  useEffect(() => { load(); }, [load]);
-  const loading = !report || report.period !== month;
+  const request = useRequest(async () => ({ month, departmentId, report: await runReport('muster', { month, ...(departmentId ? { departmentId } : {}) }) }), [month, departmentId]);
+  const report = request.data?.month === month && request.data?.departmentId === departmentId ? request.data.report : null;
+  const loading = !report;
+  const error = request.error ? errorWords(request.error, 'load the register') : '';
 
   const dayCols = useMemo(() => (report ? report.columns.filter((c) => /^\d{2}$/.test(c.key)) : []), [report]);
   const search = useListSearch(report?.rows || [], ['name', 'code']);
   const filters = useColumnFilters();
   const rows = filters.applyFilters(search.filtered, COLUMNS);
-  const figures = useMemo(() => {
-    const list = report?.rows || [];
-    const sum = (k) => list.reduce((a, r) => a + Number(r[k] || 0), 0);
-    return { people: list.length, present: sum('present'), absent: sum('absent'), leave: sum('leave') };
-  }, [report]);
+  const sum = (key) => rows.reduce((total, row) => total + Number(row[key] || 0), 0);
+  const figures = { people: rows.length, present: sum('present'), absent: sum('absent'), leave: sum('leave') };
   /* Which weekday each column is, so the head can show it. */
   const weekday = (dd) => new Date(`${month}-${dd}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'narrow', timeZone: 'UTC' });
 
@@ -77,18 +79,22 @@ export default function AttendanceRegister() {
       moreItems={[exportMenuItem('Export register')]}
       onMoreSelect={(k) => {
         const format = exportFormatFromKey(k);
-        if (!format || !report || !rows.length) return;
+        if (!format) return;
+        if (!report || !rows.length) {
+          notify.info(!report && !error ? 'Wait for the register to finish loading.' : 'There are no rows to export for these filters.');
+          return;
+        }
         runListExport({ format, title: 'Daily attendance register', subtitle: monthText(month), fileName: `Daily attendance register ${month}`, label: 'person/people', columns: report.columns.map((c) => ({ key: c.key, label: c.label })), rows });
       }}
       countLine={countItems(loading ? null : [
-        { label: 'People', value: figures.people, count: true, tone: 'all', Icon: Users },
-        { label: 'Present days', value: figures.present, count: true, tone: 'paid', Icon: CalendarCheck },
-        { label: 'Absent days', value: figures.absent, count: true, tone: 'overdue', Icon: UserX },
-        { label: 'Leave days', value: figures.leave, count: true, tone: 'sent', Icon: CalendarOff },
+        { label: figures.people === 1 ? 'Person shown' : 'People shown', value: figures.people, count: true, tone: 'all', Icon: Users },
+        { label: figures.present === 1 ? 'Present day' : 'Present days', value: figures.present, count: true, tone: 'paid', Icon: CalendarCheck },
+        { label: figures.absent === 1 ? 'Absent day' : 'Absent days', value: figures.absent, count: true, tone: 'overdue', Icon: UserX },
+        { label: figures.leave === 1 ? 'Leave day' : 'Leave days', value: figures.leave, count: true, tone: 'sent', Icon: CalendarOff },
       ])}
     >
       {/* A failed load shows under the page header, with a retry (LoadFailed takes the words as `message`). */}
-      <LoadFailed message={error} onRetry={load} />
+      <LoadFailed message={error} onRetry={request.reload} />
       {loading ? (error ? null : <SkeletonCard lines={8} />) : (
         <>
           <div className="ui-table-scroll">

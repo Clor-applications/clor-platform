@@ -1,5 +1,6 @@
 import { errorWords } from '@ui/utils/errorWords';
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Download, Printer } from '@ui/components/ui/lineIcons';
 
 import { SkeletonCard } from '@ui/components/ui/Primitives';
@@ -53,13 +54,23 @@ export const showRegisterValue = (v) => {
 };
 
 const PRINT_CSS = `
+@media screen { .clor-register-print { display: none; } }
 @media print {
-  body * { visibility: hidden !important; }
-  .register-print, .register-print * { visibility: visible !important; }
-  .register-print { position: absolute; inset: 0 auto auto 0; width: 100%; background: #fff; color: #000; }
-  .register-print table { border-collapse: collapse; width: 100%; font-size: 9pt; }
-  .register-print th, .register-print td { border: 0.5pt solid #000; padding: 2pt 3pt; color: #000; background: #fff; }
-  .register-print .register-noprint { display: none !important; }
+  body:has(> .clor-register-print) > :not(.clor-register-print) { display: none !important; }
+  body:has(> .clor-register-print) { height: auto !important; min-height: 0 !important; margin: 0; }
+  .clor-register-print { width: 100%; background: #fff; color: #000; }
+  .clor-register-print .ui-table-scroll { overflow: visible !important; max-height: none !important; }
+  .clor-register-print table { table-layout: fixed; min-width: 0 !important; width: 100%; border-collapse: collapse; font-size: 9pt; }
+  .clor-register-print thead { display: table-header-group; }
+  .clor-register-print tr { break-inside: avoid; }
+  .clor-register-print th, .clor-register-print td {
+    position: static !important; min-width: 0 !important; white-space: normal !important; overflow-wrap: anywhere;
+    border: 0.5pt solid #000; padding: 2pt 3pt; color: #000; background: #fff;
+  }
+  .clor-register-print[data-register="employees"] th:nth-child(1) { width: 4%; }
+  .clor-register-print[data-register="employees"] th:nth-child(2) { width: 12%; }
+  .clor-register-print[data-register="employees"] th:nth-child(3) { width: 14%; }
+  .clor-register-print .register-noprint { display: none !important; }
   @page { size: A4 landscape; margin: 10mm; }
 }`;
 
@@ -74,13 +85,14 @@ export default function Registers({ params = {}, updateParams, register: fixed }
   const [to, setTo] = useState(today);
   const [est, setEst] = useState('');
   const places = useRequest(() => listEstablishments(), []);
-  const data = useRequest(() => {
-    if (kind === 'employees') return employeeRegister(est);
-    if (kind === 'muster') return musterRoll(month, est);
-    if (!from || !to || to < from) return Promise.resolve(null);
-    return kind === 'leave' ? leaveRegister(from, to, est) : leaveSummary(from, to, est);
-  }, [kind, month, from, to, est]);
-  const d = data.data;
+  const rangeValid = reg.period !== 'range' || Boolean(from && to && from <= to);
+  const filterKey = JSON.stringify([kind, month, from, to, est]);
+  const data = useRequest(async () => {
+    const value = kind === 'employees' ? await employeeRegister(est) : kind === 'muster' ? await musterRoll(month, est)
+      : kind === 'leave' ? await leaveRegister(from, to, est) : await leaveSummary(from, to, est);
+    return { filterKey, value };
+  }, [filterKey], { enabled: rangeValid });
+  const d = rangeValid && data.data?.filterKey === filterKey ? data.data.value : null;
   const period = reg.period === 'month' ? monthTitle(month) : reg.period === 'range' ? `${formatDate(from)} – ${formatDate(to)}` : `As on ${formatDate(d?.generatedOn || today)}`;
   const placeName = d?.establishment?.name || (est ? (places.data || []).find((x) => x.id === est)?.name : '') || '';
   const establishmentOptions = useMemo(() => [{ value: '', label: 'Whole company' }, ...(places.data || []).map((x) => ({ value: x.id, label: x.state ? `${x.name} (${x.state})` : x.name }))], [places.data]);
@@ -98,9 +110,45 @@ export default function Registers({ params = {}, updateParams, register: fixed }
     }
   };
 
+  const registerContent = d ? (
+    <section className="space-y-3" aria-label={reg.label}>
+      <header className="space-y-0.5">
+        <h2 className="ui-t-sec">{reg.label}</h2>
+        <p className="text-sm">{[placeName, d.establishment?.state, period].filter(Boolean).join(' · ')}</p>
+        {d.establishment?.address ? <p className="ui-caption">{d.establishment.address}</p> : null}
+      </header>
+      {!d.rows.length ? (
+        <div className="register-noprint"><EmptyState title="Nothing in this register for the period" /></div>
+      ) : (
+        <div className="ui-table-scroll border-t" style={{ borderColor: 'rgb(var(--border))' }}>
+          <table className={`ui-table w-full ${kind === 'muster' ? 'text-[0.8125rem]' : ''}`} aria-label={reg.label}>
+            <thead>
+              <tr>
+                {d.columns.map((c, i) => <th key={i} scope="col" className={`p-2 font-semibold ${isDay(c) ? 'text-center p-0.5 min-w-5' : isFigure(c) ? 'text-right' : 'text-left'}`}>{c}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {d.rows.map((r, ri) => (
+                <tr key={ri}>
+                  {r.map((v, i) => <td key={i} className={`p-2 align-top ${isDay(d.columns[i]) ? 'text-center p-0.5' : isFigure(d.columns[i]) ? 'text-right tabular-nums' : /^\d{4}-\d{2}-\d{2}$/.test(v) ? 'tabular-nums whitespace-nowrap' : ''}`}>{showRegisterValue(v)}</td>)}
+                </tr>
+              ))}
+              {d.totals ? (
+                <tr className="border-t font-semibold" style={{ borderColor: 'rgb(var(--border-strong))' }}>
+                  {d.totals.map((v, i) => <td key={i} className={`p-2 ${isFigure(d.columns[i]) ? 'text-right tabular-nums' : ''}`}>{v}</td>)}
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {(d.notes || []).map((n) => <p key={n} className="ui-caption">{n}</p>)}
+      <p className="ui-caption">Made on {formatDate(d.generatedOn || today)} from CLOR People. {d.rows.length} {d.rows.length === 1 ? 'row' : 'rows'}.</p>
+    </section>
+  ) : null;
+
   return (
     <div className="space-y-6">
-      <style>{PRINT_CSS}</style>
       <ListHeader
         section="Reports"
         title={fixed ? reg.label : 'Statutory registers'}
@@ -136,43 +184,16 @@ export default function Registers({ params = {}, updateParams, register: fixed }
       />
       <p className="ui-caption">{reg.hint}</p>
 
-      {data.error && !d ? <ErrorState error={data.error} onRetry={data.reload} /> : data.loading && !d ? <SkeletonCard lines={8} /> : !d ? (
+      {!rangeValid ? (
         <EmptyState title="Choose a period" description="The end has to be on or after the start." />
-      ) : (
-        <section className="register-print space-y-3" aria-label={reg.label}>
-          <header className="space-y-0.5">
-            <h2 className="ui-t-sec">{reg.label}</h2>
-            <p className="text-sm">{[placeName, d.establishment?.state, period].filter(Boolean).join(' · ')}</p>
-            {d.establishment?.address ? <p className="ui-caption">{d.establishment.address}</p> : null}
-          </header>
-          {!d.rows.length ? (
-            <div className="register-noprint"><EmptyState title="Nothing in this register for the period" /></div>
-          ) : (
-            <div className="ui-table-scroll border-t" style={{ borderColor: 'rgb(var(--border))' }}>
-              <table className={`ui-table w-full ${kind === 'muster' ? 'text-[0.8125rem]' : ''}`} aria-label={reg.label}>
-                <thead>
-                  <tr>
-                    {d.columns.map((c, i) => <th key={i} scope="col" className={`p-2 font-semibold ${isDay(c) ? 'text-center p-0.5 min-w-5' : isFigure(c) ? 'text-right' : 'text-left'}`}>{c}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {d.rows.map((r, ri) => (
-                    <tr key={ri}>
-                      {r.map((v, i) => <td key={i} className={`p-2 align-top ${isDay(d.columns[i]) ? 'text-center p-0.5' : isFigure(d.columns[i]) ? 'text-right tabular-nums' : /^\d{4}-\d{2}-\d{2}$/.test(v) ? 'tabular-nums whitespace-nowrap' : ''}`}>{showRegisterValue(v)}</td>)}
-                    </tr>
-                  ))}
-                  {d.totals ? (
-                    <tr className="border-t font-semibold" style={{ borderColor: 'rgb(var(--border-strong))' }}>
-                      {d.totals.map((v, i) => <td key={i} className={`p-2 ${isFigure(d.columns[i]) ? 'text-right tabular-nums' : ''}`}>{v}</td>)}
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {(d.notes || []).map((n) => <p key={n} className="ui-caption">{n}</p>)}
-          <p className="ui-caption">Made on {formatDate(d.generatedOn || today)} from CLOR People. {d.rows.length} {d.rows.length === 1 ? 'row' : 'rows'}.</p>
-        </section>
+      ) : data.error && !d ? <ErrorState error={data.error} onRetry={data.reload} /> : !d ? <SkeletonCard lines={8} /> : (
+        <>
+          {registerContent}
+          {d.rows.length ? createPortal(
+            <div className="clor-register-print" data-register={kind} aria-hidden="true"><style>{PRINT_CSS}</style>{registerContent}</div>,
+            document.body,
+          ) : null}
+        </>
       )}
     </div>
   );

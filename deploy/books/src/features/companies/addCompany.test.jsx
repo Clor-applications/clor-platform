@@ -35,12 +35,12 @@ const seed = () => ({
 
 // The store, held outside React so a test can read what was actually written.
 const store = { db: null };
-const Host = ({ initialAction = null }) => {
+const Host = ({ initialAction = null, canCreateCompany = true }) => {
   const [db, setDb] = useState(seed);
   useEffect(() => {
     store.db = db;
   }, [db]);
-  return <CompanyGroups db={db} setDb={setDb} currentCompany={db.companies[0]} initialAction={initialAction} />;
+  return <CompanyGroups db={db} setDb={setDb} currentCompany={db.companies[0]} initialAction={initialAction} canCreateCompany={canCreateCompany} />;
 };
 
 const fillForm = async (user, { name = 'Neev South', state = 'Karnataka' } = {}) => {
@@ -57,6 +57,13 @@ beforeEach(() => {
 });
 
 describe('Add company', () => {
+  it('keeps company creation unavailable without an account administrator role', () => {
+    render(<Host initialAction="create" canCreateCompany={false} />);
+    expect(screen.queryByRole('button', { name: 'Add company' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'New company' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Companies' })).toBeInTheDocument();
+  });
+
   it('offers a control to add one at all', async () => {
     const user = userEvent.setup();
     render(<Host />);

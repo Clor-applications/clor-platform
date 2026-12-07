@@ -57,7 +57,7 @@ const OVERVIEWS = [
           'Add company details: GSTIN, PAN and the registered address, under Company › Company profile.',
           'Invite your team: Users › Members › Add people. People choose their own password from the link.',
           'Give everyone access: Users › Members. Each person needs a role that opens at least one app.',
-          'Protect admin sign-in: under Security › Sign-in and sessions, require an authenticator app for owners and admins.',
+          'Protect admin sign-in: under Security › Sign-in rules, require an authenticator app for owners and admins.',
         ],
       },
     ],
@@ -158,7 +158,7 @@ const OVERVIEWS = [
       {
         heading: 'The pages',
         points: [
-          'Sign-in and sessions: lockout, session length, password rules, who may sign in; your own sessions.',
+          'Sign-in rules: lockout, session length, password rules, who may sign in; your own sessions.',
           'Single sign-on: sign in through Google Workspace, Microsoft Entra, Okta or another provider.',
           'Credentials: API keys and tokens other systems use; pause, rotate or revoke them.',
           'Audit trail: every change in the company, who made it and when.',
@@ -176,10 +176,10 @@ const OVERVIEWS = [
     sections: [
       {
         heading: 'Where',
-        points: ['Admin center › Plan › Subscription for the plan and usage.', 'Plan › Billing holds invoices and payment details once billing starts; nothing is charged before then.'],
+        points: ['Admin center › Plan & seats shows the current plan and Usage.', 'Invoices opens invoice history and payment details for account owners, administrators and billing admins.'],
       },
     ],
-    open: { app: 'admin', screen: 'account', label: 'Open Subscription' },
+    open: { app: 'admin', screen: 'billing', label: 'Open Plan & seats' },
   },
   {
     key: 'data',
@@ -189,19 +189,19 @@ const OVERVIEWS = [
     sections: [
       {
         heading: 'Export',
-        points: ['Data › Data export downloads the books and documents, or the configuration, as a file you keep.'],
+        points: ['Settings › Data & closing downloads company records, including Payroll for roles with the required permissions, or company configuration.'],
       },
       {
         heading: 'Closing a company',
         steps: [
           'Download a full export first.',
-          'Data › Close company, give a reason and type the company’s name.',
+          'In Settings › Data & closing, open Close company and follow the confirmation steps.',
           'The company keeps working through the notice period; you can cancel at any time in it.',
           'After the notice period every record of the company is deleted for good.',
         ],
       },
     ],
-    open: { app: 'admin', screen: 'export', label: 'Open Data export' },
+    open: { app: 'admin', screen: 'export', label: 'Open Data & closing' },
   },
   {
     key: 'accounting',

@@ -1,3 +1,4 @@
+import { selectedDimensionOrg } from '../../api/dimensions';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FileText, MoreVertical, Plus, Settings, Upload, Network } from 'lucide-react';
 import { EmptyState } from '../../components/ui/Primitives';
@@ -14,7 +15,7 @@ const blank = { type: 'COST_CENTRE', name: '', description: '', branchIds: null,
 const blankGroup = { name: '', description: '', parentGroupId: '' };
 const centreLabel = (kind) => kind === 'BOTH' ? 'Both' : kind === 'PROFIT_CENTRE' ? 'Profit Centre' : 'Cost Centre';
 
-export default function DimensionMasters({ availableKinds = [], onOpenSettings = null, canCreateKinds = [], canEditKinds = [] }) {
+export default function DimensionMasters({ currentCompany, availableKinds = [], onOpenSettings = null, canCreateKinds = [], canEditKinds = [] }) {
   const kindsKey = availableKinds.join('|');
   const [centres, setCentres] = useState([]);
   const [branches, setBranches] = useState([]);
@@ -34,7 +35,7 @@ export default function DimensionMasters({ availableKinds = [], onOpenSettings =
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(null);
   const importInput = useRef(null);
-  const orgId = String(localStorage.getItem('activeOrgId') || '');
+  const orgId = selectedDimensionOrg(currentCompany);
 
   useEffect(() => {
     if (!menu) return undefined;
@@ -47,7 +48,7 @@ export default function DimensionMasters({ availableKinds = [], onOpenSettings =
 
   const load = useCallback(async () => {
     try {
-      const rows = await Promise.all(kindsKey.split('|').filter(Boolean).map(async (kind) => ({ kind, data: await listDimensions(kind) })));
+      const rows = await Promise.all(kindsKey.split('|').filter(Boolean).map(async (kind) => ({ kind, data: await listDimensions(kind, orgId) })));
       const seen = new Set();
       setCentres(rows.flatMap(({ kind, data }) => (data.centres || []).map((centre) => ({ ...centre, kind }))).filter((centre) => {
         if (!centre.sharedKey) return true;
@@ -58,15 +59,15 @@ export default function DimensionMasters({ availableKinds = [], onOpenSettings =
     } catch (error) {
       notify.error(String(error?.message || error));
     }
-  }, [kindsKey]);
+  }, [kindsKey, orgId]);
 
   useEffect(() => {
     setOpen(false); setEditingId(null); setForm(blank); setCentres([]);
     if (!orgId) return;
     load();
-    apiFetch(`/orgs/${encodeURIComponent(orgId)}/branches`, { skipWarehouseHeader: true })
+    apiFetch(`/orgs/${encodeURIComponent(orgId)}/branches`, { skipWarehouseHeader: true, headers: { 'x-org-id': orgId } })
       .then((data) => setBranches(data.branches || [])).catch(() => setBranches([]));
-    listCentreGroups(kindsKey.split('|')[0]).then((data) => setGroups(data.groups || [])).catch(() => setGroups([]));
+    listCentreGroups(kindsKey.split('|')[0], orgId).then((data) => setGroups(data.groups || [])).catch(() => setGroups([]));
   }, [orgId, kindsKey, load]);
 
   const visibleCentres = centres.filter((row) => `${row.name} ${centreLabel(row.kind)} ${groups.find((group) => group.id === row.groupId)?.name || ''} ${row.description || ''}`.toLowerCase().includes(query.toLowerCase()));
@@ -114,12 +115,12 @@ export default function DimensionMasters({ availableKinds = [], onOpenSettings =
     try {
       const routeKind = form.type === 'BOTH' ? 'COST_CENTRE' : form.type;
       const body = { type: form.type, name: form.name.trim(), description: form.description.trim() || null, branchIds: form.branchIds, groupId: form.groupId };
-      if (editingId) await updateCentreRecord(routeKind, editingId, body);
-      else await createCentreRecord(routeKind, body);
+      if (editingId) await updateCentreRecord(routeKind, editingId, body, orgId);
+      else await createCentreRecord(routeKind, body, orgId);
       notify.success(`Centre ${editingId ? 'updated' : 'created'}`);
       setOpen(false); setEditingId(null); setForm(blank);
       await load();
-      const groupData = await listCentreGroups(routeKind);
+      const groupData = await listCentreGroups(routeKind, orgId);
       setGroups(groupData.groups || []);
     } catch (error) { notify.error(String(error?.message || error)); }
     finally { setBusy(false); }
@@ -132,8 +133,8 @@ export default function DimensionMasters({ availableKinds = [], onOpenSettings =
     try {
       const kind = (editingGroupId ? canEditKinds : canCreateKinds)[0];
       const body = { name: groupForm.name.trim(), description: groupForm.description.trim() || null, parentGroupId: groupForm.parentGroupId || null };
-      const result = editingGroupId ? await updateCentreGroup(kind, editingGroupId, body) : await createCentreGroup(kind, body);
-      const data = await listCentreGroups(kind);
+      const result = editingGroupId ? await updateCentreGroup(kind, editingGroupId, body, orgId) : await createCentreGroup(kind, body, orgId);
+      const data = await listCentreGroups(kind, orgId);
       setGroups(data.groups || []);
       if (groupFromCentre) setForm((previous) => ({ ...previous, groupId: result.group.id }));
       setGroupOpen(false);
@@ -146,7 +147,7 @@ export default function DimensionMasters({ availableKinds = [], onOpenSettings =
     setMenu(null);
     if (!await confirmDialog({ title: 'Delete group', message: `Delete ${row.name}? Groups with centres or child groups cannot be deleted.`, confirmLabel: 'Delete' })) return;
     try {
-      await deleteCentreGroup(canEditKinds[0], row.id);
+      await deleteCentreGroup(canEditKinds[0], row.id, orgId);
       setGroups((previous) => previous.filter((group) => group.id !== row.id));
       notify.success('Group deleted');
     } catch (error) { notify.error(String(error?.message || error)); }
@@ -155,13 +156,13 @@ export default function DimensionMasters({ availableKinds = [], onOpenSettings =
   const deactivate = async (row) => {
     setMenu(null);
     if (!await confirmDialog({ title: `Deactivate ${centreLabel(row.kind)}`, message: `Deactivate ${row.name}? Existing transactions will keep this reference.`, confirmLabel: 'Deactivate' })) return;
-    try { await deactivateCentreRecord(row.kind === 'BOTH' ? 'COST_CENTRE' : row.kind, row.id); await load(); notify.success(`${centreLabel(row.kind)} deactivated`); }
+    try { await deactivateCentreRecord(row.kind === 'BOTH' ? 'COST_CENTRE' : row.kind, row.id, orgId); await load(); notify.success(`${centreLabel(row.kind)} deactivated`); }
     catch (error) { notify.error(String(error?.message || error)); }
   };
 
   const activate = async (row) => {
     setMenu(null);
-    try { await activateCentreRecord(row.kind === 'BOTH' ? 'COST_CENTRE' : row.kind, row.id); await load(); notify.success('Centre activated'); }
+    try { await activateCentreRecord(row.kind === 'BOTH' ? 'COST_CENTRE' : row.kind, row.id, orgId); await load(); notify.success('Centre activated'); }
     catch (error) { notify.error(String(error?.message || error)); }
   };
 
@@ -180,7 +181,7 @@ export default function DimensionMasters({ availableKinds = [], onOpenSettings =
         status: row.Status || 'Active',
       }));
       if (!mapped.length) throw new Error('The file has no centres');
-      const result = await importDimensions(importKind, mapped);
+      const result = await importDimensions(importKind, mapped, orgId);
       await load();
       notify.success(`${result.centres?.length || mapped.length} centres imported`);
     } catch (error) { notify.error(String(error?.message || error)); }

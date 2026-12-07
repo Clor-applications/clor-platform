@@ -54,10 +54,11 @@ export const rejectBankChange = (id, note) => apiFetch(`${base()}/bank-changes/$
 
 // ---- what they are paid ----------------------------------------------------
 
-export async function listAssignments({ employeeId = '', status = '' } = {}) {
+export async function listAssignments({ employeeId = '', status = '', currentOrUpcoming = false } = {}) {
   const query = new URLSearchParams();
   if (employeeId) query.set('employeeId', employeeId);
   if (status) query.set('status', status);
+  if (currentOrUpcoming) query.set('currentOrUpcoming', 'true');
   const { assignments } = await apiFetch(`${base()}/assignments${query.toString() ? `?${query}` : ''}`, opts);
   return Array.isArray(assignments) ? assignments : [];
 }

@@ -35,10 +35,17 @@ const manualEntrySchema = z.object({
   journalCode: z.string().min(1).default('JV'),
   narration: z.string().max(500).optional().nullable(),
   replacesEntryId: z.string().min(1).optional(),
+  requestId: z.string().uuid().optional(),
+  entryNo: z.string().trim().min(1).max(80).optional(),
   lines: z
     .array(
       z.object({
         ledgerAccountId: z.string().optional(),
+        chartAccount: z.object({
+          name: z.string().trim().min(1).max(160),
+          code: z.string().trim().max(40).optional(),
+          accountType: z.enum(['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE']),
+        }).optional(),
         controlKind: z.string().optional(),
         debit: z.number().optional(),
         credit: z.number().optional(),
@@ -170,10 +177,16 @@ ledgerRouter.post('/orgs/:orgId/ledger/accounts', requirePermission(MODULE, Perm
 
 ledgerRouter.get('/orgs/:orgId/ledger/accounts', requirePermission(MODULE, PermissionAction.VIEW, SUB), async (req, res) => {
   if (!requireOrgMatch(req, res)) return;
+  const { accountId, orgId, allowedBranchIds } = req.tenant!;
   const accounts = await prisma.ledgerAccount.findMany({
-    where: { orgId: req.tenant!.orgId, isActive: true },
+    where: {
+      accountId,
+      orgId,
+      ...(req.query.includeInactive === 'true' ? {} : { isActive: true }),
+      OR: [{ branchId: null }, { branchId: { in: allowedBranchIds } }],
+    },
     orderBy: { code: 'asc' },
-    select: { id: true, code: true, name: true, accountType: true, controlKind: true, branchId: true },
+    select: { id: true, code: true, name: true, accountType: true, controlKind: true, branchId: true, isActive: true },
   });
   res.json({ accounts });
 });
@@ -184,7 +197,7 @@ ledgerRouter.get('/orgs/:orgId/ledger/trial-balance', requirePermission(MODULE, 
   const result = await trialBalance({
     accountId: req.tenant!.accountId,
     orgId: req.tenant!.orgId,
-    branchId: allBranches ? undefined : req.tenant!.branchId,
+    ...(allBranches ? { branchIds: req.tenant!.allowedBranchIds } : { branchId: req.tenant!.branchId }),
     fromDate: req.query.from ? String(req.query.from) : undefined,
     toDate: req.query.to ? String(req.query.to) : undefined,
   });
@@ -207,7 +220,7 @@ ledgerRouter.get('/orgs/:orgId/ledger/profit-loss', requirePermission(MODULE, Pe
     await profitAndLoss({
       accountId: req.tenant!.accountId,
       orgId: req.tenant!.orgId,
-      branchId: allBranches ? undefined : req.tenant!.branchId,
+      ...(allBranches ? { branchIds: req.tenant!.allowedBranchIds } : { branchId: req.tenant!.branchId }),
       fromDate: req.query.from ? String(req.query.from) : undefined,
       toDate: req.query.to ? String(req.query.to) : undefined,
     })
@@ -320,7 +333,7 @@ ledgerRouter.get('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permis
     where: {
       accountId: req.tenant!.accountId,
       orgId: req.tenant!.orgId,
-      branchId: req.tenant!.branchId,
+      branchId: req.query.allBranches === 'true' ? { in: req.tenant!.allowedBranchIds } : req.tenant!.branchId,
       ...(req.query.docType ? { sourceDocType: String(req.query.docType) } : {}),
       ...(req.query.docId ? { sourceDocId: String(req.query.docId) } : {}),
     },
@@ -378,7 +391,7 @@ ledgerRouter.post('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permi
     if (accounts !== new Set(ids).size) return res.status(400).json({ error: 'Choose active ledgers from this company and branch.' });
     await ensureDefaultSeries({ accountId, orgId, branchId, docType: 'JOURNAL', userId });
     const pending = await prisma.$transaction(async tx => {
-      const assigned = await allocateNumber(tx, { accountId, orgId, branchId, docType: 'JOURNAL', userId, date: body.date });
+      const assigned = body.entryNo ? { number: body.entryNo } : await allocateNumber(tx, { accountId, orgId, branchId, docType: 'JOURNAL', userId, date: body.date });
       return tx.pendingApprovalDoc.create({ data: { accountId, orgId, branchId, docType: 'JOURNAL', dataJson: JSON.stringify({ ...body, entryNo: assigned.number }), createdByUserId: userId } });
     });
     try {
@@ -401,6 +414,8 @@ ledgerRouter.post('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permi
     journalCode: body.journalCode,
     narration: body.narration ?? null,
     sourceDocType: 'MANUAL',
+    sourceDocId: body.requestId ? `manual:${userId}:${body.requestId}` : undefined,
+    entryNo: body.entryNo,
     replacesEntryId: body.replacesEntryId,
     lines: body.lines as any,
   });

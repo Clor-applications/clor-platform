@@ -33,6 +33,26 @@ const api = {
   get: (c: Ctx, path: string) => request(app).get(`/api/orgs/${c.orgId}/payroll${path}`).set(at(c)),
 };
 
+it('uses joining day as the revision lower bound across save, preview and review', async () => {
+  const c = await makeOwner();
+  const { structureId } = await setUp(c);
+  const employeeId = (await api.post(c, '/employees', { name: 'Future hire', code: `E${rnd()}`, dateOfJoining: '2027-02-10' }).expect(201)).body.employee.id;
+  const terms = { employeeId, proposedStructureId: structureId, proposedAnnualCtc: 240_000, effectiveFrom: '2027-02-09' };
+  for (const endpoint of ['/revisions', '/revisions/impact-preview']) {
+    const refused = await api.post(c, endpoint, terms).expect(400);
+    expect(refused.body).toMatchObject({ code: 'REVISION_BEFORE_JOINING', field: 'effectiveFrom', error: expect.stringContaining('10 Feb 2027') });
+  }
+  const valid = { ...terms, effectiveFrom: '2027-02-10' };
+  const id = (await api.post(c, '/revisions', valid).expect(201)).body.revision.id;
+  await api.put(c, `/revisions/${id}`, terms).expect(400);
+
+  await payrollPrisma.salaryRevision.update({ where: { id }, data: { effectiveFrom: terms.effectiveFrom } });
+  expect((await api.get(c, `/revisions/${id}`).expect(200)).body.revision.dateError).toMatch(/joining date/);
+  expect((await api.post(c, `/revisions/${id}/submit-review`).expect(409)).body.code).toBe('REVISION_BEFORE_JOINING');
+  await api.put(c, `/revisions/${id}`, valid).expect(200);
+  await api.post(c, `/revisions/${id}/submit-review`).expect(200);
+});
+
 async function makeOwner(): Promise<Ctx> {
   const email = `rev.${Date.now()}.${rnd()}@example.com`;
   const signup = await request(app).post('/api/auth/signup').send({ email, password: 'Passw0rd!23', name: 'Payroll owner' }).expect(200);
@@ -182,6 +202,36 @@ describe('what a revision actually costs', () => {
     expect(epf.from).toBe(600);
     /* Basic is now ₹33,333, above the ₹15,000 ceiling, so PF is ₹1,800. */
     expect(epf.to).toBe(1_800);
+    expect(body.impact.notes).toContainEqual(expect.objectContaining({ code: 'DEDUCTIONS_INCREASE', message: expect.stringContaining('₹1,200.00') }));
+  });
+
+  it('explains the portion of a raise a fixed structure leaves unallocated on preview and reopening', async () => {
+    const c = await makeOwner();
+    const { employeeId } = await setUp(c);
+    const fixed = (await api.post(c, '/components', {
+      name: 'Fixed monthly earnings', code: 'FIXED_MONTH', type: 'EARNING', calculationMethod: 'FIXED', amount: 25_000,
+    }).expect(201)).body.component.id;
+    const structure = (await api.post(c, '/structures', {
+      name: 'Fixed monthly structure', frequency: 'MONTHLY', effectiveFrom: '2026-01-01', status: 'ACTIVE', components: [{ componentId: fixed }],
+    }).expect(201)).body.structure.id;
+    await payrollPrisma.salaryAssignment.updateMany({
+      where: { orgId: c.orgId, employeeId },
+      data: { annualCtc: 300_000, monthlyCtc: 25_000, structureId: structure },
+    });
+    const terms = { employeeId, proposedStructureId: structure, proposedAnnualCtc: 330_000, effectiveFrom: '2026-07-01' };
+    const preview = (await api.post(c, '/revisions/impact-preview', terms).expect(200)).body.impact;
+    expect(preview).toMatchObject({
+      ctc: { from: 300_000, to: 330_000, percent: 10 },
+      monthlyCtc: { from: 25_000, to: 27_500, change: 2_500 },
+      employerCost: { from: 25_000, to: 25_000, change: 0 },
+      monthly: { from: 25_000, to: 25_000, change: 0 },
+      deductions: { change: 0 },
+      unallocatedCtc: { from: 0, to: 2_500, change: 2_500 },
+      lines: [],
+      notes: [{ code: 'UNALLOCATED_CTC', message: expect.stringContaining('₹2,500.00 a month remains unallocated.') }],
+    });
+    const draft = (await api.post(c, '/revisions', terms).expect(201)).body.revision.id;
+    expect((await api.get(c, `/revisions/${draft}`).expect(200)).body.revision.impact).toEqual(preview);
   });
 
   it('counts the employer’s own contribution as part of the cost', async () => {

@@ -1,3 +1,4 @@
+import { ActionGuard, PermissionButton } from '../../permissions/ActionGuard';
 import React, { useMemo, useRef, useState } from 'react';
 import { BadgeIndianRupee, Download, FileText, Plus, Receipt, Trash2, UserCheck, Users } from 'lucide-react';
 import { EmptyState, TableTotals } from '../../components/ui/Primitives';
@@ -178,9 +179,9 @@ export default function Salesmen({ db, setDb, currentCompany }) {
         /* The header button puts the cursor in the form rather than
            submitting it: pressed with the fields empty it only ever produced
            "name is required", which is a button that exists to scold you. */
-        <button type="button" onClick={() => nameRef.current?.focus()} className="ui-btn ui-btn-primary">
+        <PermissionButton permission="MASTERS::Salesmen::CREATE" type="button" onClick={() => nameRef.current?.focus()} className="ui-btn ui-btn-primary">
           <Plus size={16} aria-hidden="true" /> Add salesman
-        </button>
+        </PermissionButton>
       }
       cards={[
         { label: 'Team size', value: smHeadline.count, count: true, tone: 'draft', Icon: Users },
@@ -192,38 +193,42 @@ export default function Salesmen({ db, setDb, currentCompany }) {
       denseCards
       above={
         <div className="ui-card p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
-            <label className="ui-label">Name</label>
-            <input
-              ref={nameRef}
-              type="text"
-              value={form.name}
-              onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-              className="ui-input w-48"
-            />
-          </div>
-          <div>
-            <label className="ui-label">Phone</label>
-            <input type="tel" value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} className="ui-input w-36" />
-          </div>
-          <div>
-            <label className="ui-label">Commission %</label>
-            <input
-              type="number"
-              min="0"
-              max="100"
-              step="0.1"
-              value={form.commissionPct}
-              onChange={(e) => setForm((p) => ({ ...p, commissionPct: e.target.value }))}
-              className="ui-input w-28"
-              placeholder="0"
-            />
-          </div>
-          <button type="button" onClick={add} className="ui-btn ui-btn-primary">
-            <Plus size={16} aria-hidden="true" /> Add salesman
-          </button>
-        </div>
+        <ActionGuard permission="MASTERS::Salesmen::CREATE">
+          {(allowed) => (
+            <fieldset disabled={!allowed} className="flex flex-wrap items-end gap-3">
+              <div>
+                <label className="ui-label">Name</label>
+                <input
+                  ref={nameRef}
+                  type="text"
+                  value={form.name}
+                  onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                  className="ui-input w-48"
+                />
+              </div>
+              <div>
+                <label className="ui-label">Phone</label>
+                <input type="tel" value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} className="ui-input w-36" />
+              </div>
+              <div>
+                <label className="ui-label">Commission %</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  value={form.commissionPct}
+                  onChange={(e) => setForm((p) => ({ ...p, commissionPct: e.target.value }))}
+                  className="ui-input w-28"
+                  placeholder="0"
+                />
+              </div>
+              <PermissionButton permission="MASTERS::Salesmen::CREATE" type="button" onClick={add} className="ui-btn ui-btn-primary">
+                <Plus size={16} aria-hidden="true" /> Add salesman
+              </PermissionButton>
+            </fieldset>
+          )}
+        </ActionGuard>
         </div>
       }
     >
@@ -263,6 +268,7 @@ export default function Salesmen({ db, setDb, currentCompany }) {
                           : [
                               {
                                 label: 'Add the first',
+                                permission: 'MASTERS::Salesmen::CREATE',
                                 description: 'Name, phone, and the percentage they earn.',
                                 onSelect: () => nameRef.current?.focus(),
                               },
@@ -282,9 +288,9 @@ export default function Salesmen({ db, setDb, currentCompany }) {
                   {/* Commission is money the business owes out, not revenue. */}
                   <td className="ui-col-amount"><MoneyValue value={commission} company={currentCompany} kind="outstanding" /></td>
                   <td className="sticky end-0 px-2 text-right" style={{ backgroundColor: 'rgb(var(--surface))' }}>
-                    <button type="button" onClick={() => remove(s)} className="ui-icon-btn !h-8 !w-8" aria-label={`Remove ${s.name}`}>
+                    <PermissionButton permission="MASTERS::Salesmen::CREATE" type="button" onClick={() => remove(s)} className="ui-icon-btn !h-8 !w-8" aria-label={`Remove ${s.name}`}>
                       <Trash2 size={14} />
-                    </button>
+                    </PermissionButton>
                   </td>
                 </tr>
               ))

@@ -158,14 +158,15 @@ export const CreditNotesList = ({
     const st = String(cn?.status || 'Open');
     if (st === 'Draft' || st === 'Cancelled') return st;
     if (isOnAccount(cn)) return noteBalance(cn).unsettled > 0.0001 ? 'On account' : 'Settled';
-    return st;
+    return st === 'Issued' ? 'Open' : st;
   };
   const CN_STATUS_TABS = [
     { value: '', label: 'All', tone: 'all' },
     { value: 'Draft', label: 'Draft', tone: 'draft' },
-    { value: 'Open', label: 'Issued', tone: 'sent' },
+    { value: 'Open', label: 'Open', tone: 'sent' },
     { value: 'On account', label: 'On account', tone: 'outstanding' },
     { value: 'Settled', label: 'Settled', tone: 'paid' },
+    { value: 'Cancelled', label: 'Cancelled', tone: 'cancelled' },
   ];
   const creditNotes = cnStatus ? creditNotesAll.filter((c) => cnStatusOf(c) === cnStatus) : creditNotesAll;
 

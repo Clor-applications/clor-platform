@@ -190,6 +190,7 @@ describe('confirmation, increment and leaving', () => {
 
 describe('asking for a letter in the employee app', () => {
   it('a letter asked for is approved by HR and lands in My documents; the leaving letters only once leaving; one open ask at a time', async () => {
+    await api(hr).put('/people/letter-settings', { signatory: SIGNS }).expect(200);
     const role = (await api(hr).post('/people/structure/job-positions', { name: 'Analyst' }).expect(201)).body.item;
     const e = (await api(hr).post('/people/employees', { name: 'Rohan Mehta', code: 'LB-9', dateOfJoining: '2024-03-01', jobPositionId: role.id }).expect(201)).body.employee;
     const rohan = await portalFor(hr, companyCode, e);
@@ -205,6 +206,14 @@ describe('asking for a letter in the employee app', () => {
     /* The company had no rule: HR decides, and the rule now shows on Approval rules. */
     const rules = (await api(hr).get('/people/approval-rules').expect(200)).body.rules;
     expect(rules.find((r: any) => r.requestType === 'LETTER_REQUEST' && r.active)).toMatchObject({ name: 'Letters (default: HR)' });
+    const detail = (await api(hr).get(`/people/requests/${asked.request.id}`).expect(200)).body;
+    expect(detail.request.payload.note).toBe('For my bank');
+    await api(hr).post(`/people/requests/${asked.request.id}/more-info`, { note: 'Name the branch.' }).expect(200);
+    const waiting = (await request(app).get('/api/portal/people/me/letters').set(rohan).expect(200)).body.requests[0];
+    expect(waiting).toMatchObject({ id: asked.request.id, status: 'MORE_INFO', moreInfo: 'Name the branch.' });
+    await request(app).post(`/api/portal/people/me/requests/${asked.request.id}/reply`).set(rohan).send({ note: 'Central branch.' }).expect(200);
+    const answered = (await request(app).get('/api/portal/people/me/letters').set(rohan).expect(200)).body.requests[0];
+    expect(answered).toMatchObject({ id: asked.request.id, status: 'WAITING', moreInfo: null });
     const done = await approveAll(hr, asked.request.id);
     expect(done.request.status).toBe('APPROVED');
     expect(done.outcome).toMatchObject({ documentId: expect.any(String) });

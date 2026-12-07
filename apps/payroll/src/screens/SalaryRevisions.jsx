@@ -27,7 +27,7 @@ import LoadFailed from '@ui/components/ui/LoadFailed';
 import { rupees as money, moneyCell } from '@ui/utils/money';
 import { errorWords } from '@ui/utils/errorWords';
 import { countItems } from '../components/countItems';
-import { dateWords } from '@ui/utils/dates';
+import { dateWords, todayIst } from '@ui/utils/dates';
 import { SelectField } from '@ui/components/ui/SelectField';
 
 /**
@@ -190,7 +190,7 @@ export default function SalaryRevisions({ params, ListShell = DocumentListShell,
       onStatusChange={setStatus}
       tabsLabel="Revision status"
       above={
-        starting ? (
+        starting && canStart ? (
           <RevisionForm
             key={people.length}
             initialEmployeeId={params?.new}
@@ -267,12 +267,16 @@ export default function SalaryRevisions({ params, ListShell = DocumentListShell,
  * number, saving it, and then discovering it meant something else.
  */
 const RevisionForm = ({ people, structures, onCancel, onCreated, initialEmployeeId }) => {
-  const [form, setForm] = useState({
-    employeeId: (initialEmployeeId && people.some((p) => p.id === initialEmployeeId) ? initialEmployeeId : people[0]?.id) || '',
-    proposedStructureId: structures[0]?.id || '',
-    proposedAnnualCtc: '',
-    effectiveFrom: new Date().toISOString().slice(0, 10),
-    reason: '',
+  const [form, setForm] = useState(() => {
+    const person = people.find((p) => p.id === initialEmployeeId) || people[0];
+    const today = todayIst();
+    return {
+      employeeId: person?.id || '',
+      proposedStructureId: structures[0]?.id || '',
+      proposedAnnualCtc: '',
+      effectiveFrom: person?.dateOfJoining > today ? person.dateOfJoining : today,
+      reason: '',
+    };
   });
   const [impact, setImpact] = useState(null);
   const [current, setCurrent] = useState(null);
@@ -280,9 +284,11 @@ const RevisionForm = ({ people, structures, onCancel, onCreated, initialEmployee
   const set = (patch) => setForm((p) => ({ ...p, ...patch }));
 
   const ctc = Number(form.proposedAnnualCtc);
+  const joined = people.find((p) => p.id === form.employeeId)?.dateOfJoining;
+  const dateError = joined && form.effectiveFrom && form.effectiveFrom < joined;
 
   useEffect(() => {
-    if (!form.employeeId || !form.proposedStructureId || !(ctc > 0)) {
+    if (!form.employeeId || !form.proposedStructureId || !(ctc > 0) || !form.effectiveFrom || dateError) {
       setImpact(null);
       return undefined;
     }
@@ -304,10 +310,11 @@ const RevisionForm = ({ people, structures, onCancel, onCreated, initialEmployee
     return () => {
       alive = false;
     };
-  }, [form.employeeId, form.proposedStructureId, ctc, form.effectiveFrom]);
+  }, [form.employeeId, form.proposedStructureId, ctc, form.effectiveFrom, dateError]);
 
   const save = async (e) => {
     e.preventDefault();
+    if (dateError || !form.effectiveFrom) return;
     setSaving(true);
     try {
       onCreated(
@@ -371,7 +378,8 @@ const RevisionForm = ({ people, structures, onCancel, onCreated, initialEmployee
             </div>
             <div>
               <label className="ui-label" htmlFor="rev-from">In effect from</label>
-              <input id="rev-from" type="date" className="ui-input w-full" value={form.effectiveFrom} onChange={(e) => set({ effectiveFrom: e.target.value })} required />
+              <input id="rev-from" type="date" className="ui-input w-full" value={form.effectiveFrom} min={joined || undefined} aria-invalid={dateError || undefined} aria-describedby={dateError ? 'rev-date-error' : undefined} onChange={(e) => set({ effectiveFrom: e.target.value })} required />
+              {dateError ? <p id="rev-date-error" className="ui-caption ui-text-warn">Choose {dateWords(joined)} or a later date.</p> : null}
             </div>
           </div>
 
@@ -392,7 +400,7 @@ const RevisionForm = ({ people, structures, onCancel, onCreated, initialEmployee
 
       <div className="flex items-center justify-end gap-2">
         <button type="button" className="ui-btn ui-btn-secondary" onClick={onCancel} disabled={saving}>Cancel</button>
-        <Button variant="primary" loading={saving} disabled={!impact} type="submit">
+        <Button variant="primary" loading={saving} disabled={!impact || Boolean(dateError)} type="submit">
           Create as draft
         </Button>
       </div>
@@ -414,9 +422,9 @@ const Impact = ({ impact, compact = false }) => (
       items={[
         { label: 'Net pay a month', value: moneyCell(impact.monthly.to, { zero: true }), raw: impact.monthly.to, hint: signed(impact.monthly.change) },
         { label: 'Deductions a month', value: moneyCell(impact.deductions.to, { zero: true }), raw: impact.deductions.to, hint: signed(impact.deductions.change) },
-        { label: 'Company pays a month', value: moneyCell(impact.employerCost.to, { zero: true }), raw: impact.employerCost.to, hint: signed(impact.employerCost.change) },
+        { label: 'Calculated employer cost a month', value: moneyCell(impact.employerCost.to, { zero: true }), raw: impact.employerCost.to, hint: signed(impact.employerCost.change) },
         {
-          label: 'Cost to company a year',
+          label: 'Proposed annual CTC',
           value: moneyCell(impact.ctc.to, { zero: true }),
           raw: impact.ctc.to,
           hint: `${signed(impact.ctc.change)}${impact.ctc.percent ? ` · ${impact.ctc.percent}%` : ''}`,
@@ -537,7 +545,7 @@ const RevisionDetail = ({ revisionId, onBack }) => {
         key="review"
         type="button"
         className="ui-btn ui-btn-primary"
-        disabled={busy === 'review'}
+        disabled={busy === 'review' || Boolean(revision.dateError)}
         onClick={() => act(() => submitRevisionForReview(revisionId), 'Sent for review.', 'review')}
       >
         Send for review
@@ -550,7 +558,7 @@ const RevisionDetail = ({ revisionId, onBack }) => {
         key="approve"
         type="button"
         className="ui-btn ui-btn-primary"
-        disabled={busy === 'approve'}
+        disabled={busy === 'approve' || Boolean(revision.dateError)}
         onClick={() => act(() => approveSalaryRevision(revisionId), 'Approved.', 'approve')}
       >
         Approve
@@ -559,7 +567,7 @@ const RevisionDetail = ({ revisionId, onBack }) => {
   }
   if (revision.status === 'APPROVED') {
     actions.push(
-      <Button variant="primary" loading={busy === 'apply'} key="apply" onClick={apply}>
+      <Button variant="primary" loading={busy === 'apply'} disabled={Boolean(revision.dateError)} key="apply" onClick={apply}>
         Put into effect
       </Button>
     );
@@ -605,6 +613,7 @@ const RevisionDetail = ({ revisionId, onBack }) => {
         </p>
       ) : null}
 
+      {revision.dateError ? <p role="alert" className="ui-caption ui-text-warn">{revision.dateError}</p> : null}
       {revision.impact ? (
         <>
           <Impact impact={revision.impact} />

@@ -21,14 +21,20 @@ import {
 import { EntityMark, PageHeader } from '@ui/components/ui/Primitives';
 import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
 import { formatMoney } from '@ui/utils/money';
+import { branchLabelWithCode } from '@ui/utils/branchLabel';
 import ProfitLossReport from './ProfitLossReport';
 import CostCentreReports from '../accounting/CostCentreReports';
 import DimensionReport from '../accounting/DimensionReport';
 import BalanceSheetReport from './BalanceSheetReport';
 import TrialBalanceReport from './TrialBalanceReport';
 import CashFlowReport from './CashFlowReport';
+import TallyExport from './TallyExport';
 import CatalogReport from './CatalogReport';
 import InventoryRegisterReport from './InventoryRegisterReport';
+import Modal from '@ui/components/ui/Modal';
+import InvoicePreview from '../sales/InvoicePreview';
+import BillPreview from '../purchase/BillPreview';
+import ReceiptVoucher from '../payments/ReceiptVoucher';
 
 const report = (name, route = '', feature = '') => ({ name, route, feature });
 
@@ -77,11 +83,11 @@ const BUCKETS = {
   },
   ledgers: {
     title: 'Ledger Statement', icon: BookOpen, source: 'ledgers',
-    reports: [report('Ledger Summary'), report('Ledger Group Summary')],
+    reports: [report('Ledger Summary'), report('Ledger Group Summary'), report('Tally Export', 'tallyExport')],
   },
   outstanding: {
     title: 'Outstanding Registers', icon: UsersRound, source: 'ledgers',
-    reports: [report('Outstanding Receivables'), report('Outstanding Payables')],
+    reports: [report('Outstanding Receivables'), report('Outstanding Payables'), report('Customer Aging'), report('Vendor Aging')],
   },
   inventory: {
     title: 'Inventory', icon: PackageSearch, source: 'inventory',
@@ -138,6 +144,7 @@ const BUCKET_PERMISSIONS = {
 
 export const reportViewPermission = (item) => {
   const name = String(item?.name || '');
+  if (name === 'Tally Export') return 'REPORTS::Ledger Reports::EXPORT';
   if (name.startsWith('Cost Centre')) return 'REPORTS::Centre Analysis::VIEW';
   const direct = { 'Profit & Loss': 'Profit & Loss', 'Balance Sheet': 'Balance Sheet', 'Trial Balance': 'Trial Balance', 'Cash Flow Statement': 'Cash Flow', 'GSTR-1': 'GSTR-1', 'GSTR-3B': 'GSTR-3B' };
   const resource = direct[name] || (item?.bucketKey === 'gst' ? 'GST Reports' : BUCKET_PERMISSIONS[item?.bucketKey]);
@@ -366,7 +373,7 @@ const purchaseReportPresentation = (title) => {
   };
   return {
     kind: 'bill', columns: purchaseReportColumns,
-    defaults: ['number', 'date', 'party', 'itemCount', 'taxable', 'gst', 'amount', 'status'],
+    defaults: ['number', 'date', 'party', 'itemCount', 'taxable', 'gst', 'amount', 'status', 'action'],
   };
 };
 
@@ -408,6 +415,7 @@ const moneyReportColumns = [
   { key: 'netCashAmount', label: 'Cash / Bank Amount (₹)', money: true },
   { key: 'status', label: 'Status' },
   { key: 'notes', label: 'Narration' },
+  { key: 'action', label: 'Action' },
 ];
 const moneyColumnByKey = new Map(moneyReportColumns.map((column) => [column.key, column]));
 const moneyColumns = (...keys) => keys.map((key) => moneyColumnByKey.get(key)).filter(Boolean);
@@ -418,7 +426,7 @@ const moneyReportPresentation = (title) => {
   if (/adjusted/i.test(title)) return { kind: 'moneyDetail', columns: moneyReportColumns, defaults: ['number', 'date', 'party', title.startsWith('Invoice') ? 'invoiceNumbers' : 'billNumbers', 'allocatedAmount', 'tdsAmount', 'amount', 'status'] };
   if (/^Advance /.test(title)) return { kind: 'moneyDetail', columns: moneyReportColumns, defaults: ['number', 'date', 'party', 'cashBankLedger', 'mode', 'advanceAmount', 'amount', 'status'] };
   if (/^TDS/.test(title)) return { kind: 'moneyDetail', columns: moneyReportColumns, defaults: ['number', 'date', 'party', 'cashBankLedger', 'amount', 'tdsAmount', 'netCashAmount', 'status'] };
-  return { kind: 'moneyDetail', columns: moneyReportColumns, defaults: ['number', 'date', 'party', 'cashBankLedger', 'mode', 'amount', 'tdsAmount', 'status'] };
+  return { kind: 'moneyDetail', columns: moneyReportColumns, defaults: ['number', 'date', 'party', 'cashBankLedger', 'mode', 'amount', 'tdsAmount', 'status', ...(title === 'Receipt Register' ? ['action'] : [])] };
 };
 
 const addressText = (value) => {
@@ -631,7 +639,12 @@ export const normalizedReportRows = (db, bucket, title, scope = {}) => {
     .filter((row) => !scope.from || !row.date || row.date >= scope.from)
     .filter((row) => !scope.to || !row.date || row.date <= scope.to)
     .filter((row) => !scope.branch || scope.branch === 'all' || row.branchId === scope.branch || row.branch === scope.branch)
-    .filter((row) => !scope.warehouse || scope.warehouse === 'all' || row.warehouseId === scope.warehouse || row.warehouse === scope.warehouse);
+    .filter((row) => !scope.warehouse || scope.warehouse === 'all' || row.warehouseId === scope.warehouse || row.warehouse === scope.warehouse)
+    .filter((row) => {
+      if (bucket?.source !== 'sales' || title === 'Sales Return Register' || scope.salesScope === 'all') return true;
+      const status = String(row.status || '').trim().toLowerCase();
+      return scope.salesScope === 'drafts' ? status === 'draft' : !['draft', 'cancelled', 'canceled', 'void', 'voided'].includes(status);
+    });
 
   if (!presentation || ['invoice', 'creditNote', 'bill', 'debitNote', 'expense', 'moneyDetail'].includes(presentation.kind)) return base;
 
@@ -856,7 +869,7 @@ const detailedExportColumns = (columns, hasDetails) => {
   return [...base, ...exportLineColumns.filter((column) => !keys.has(column.key))];
 };
 
-const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = () => true, defaultBranchId = '', defaultWarehouseId = '', customerScope = null, itemScope = null, breakdownScope = null, initialPeriod = 'all', initialFrom = '', initialTo = '' }) => {
+const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = () => true, canView = () => true, defaultBranchId = '', defaultWarehouseId = '', customerScope = null, itemScope = null, breakdownScope = null, initialSalesScope = 'recognised', initialPeriod = 'all', initialFrom = '', initialTo = '' }) => {
   const displayTitle = title === 'Sales Register' || title === 'Sales Invoice Register' ? 'Sales Report' : title;
   const purchaseReport = bucket?.source === 'purchases';
   const expenseReport = bucket?.source === 'expenses';
@@ -867,6 +880,7 @@ const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = 
   const itemSummary = ['Item-wise Sales', 'Item-wise Purchase'].includes(title);
   const groupedSalesSummary = ['Category-wise Sales', 'Salesperson-wise Sales', 'Monthly Sales Summary', 'Category-wise Purchase', 'Monthly Purchase Summary', 'Expense Ledger-wise', 'Expense Category-wise', 'Vendor-wise Expense', 'Branch-wise Expense', 'Cost Centre-wise Expense', 'Monthly Expense Analysis', 'Customer/Ledger-wise Receipts', 'Bank-wise Receipts', 'Vendor/Ledger-wise Payments', 'Bank-wise Payments'].includes(title);
   const compactSalesReport = purchaseReport || expenseReport || receiptReport || paymentReport || displayTitle === 'Sales Report' || title === 'Sales Return Register' || customerSummary || itemSummary || groupedSalesSummary;
+  const [salesScope, setSalesScope] = useState(initialSalesScope);
   const [query, setQuery] = useState('');
   const [period, setPeriod] = useState(initialPeriod);
   const [from, setFrom] = useState(initialFrom); const [to, setTo] = useState(initialTo);
@@ -874,11 +888,13 @@ const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = 
   const [selectedItem, setSelectedItem] = useState(null);
   const [selectedBreakdown, setSelectedBreakdown] = useState(null);
   const [draftFrom, setDraftFrom] = useState(''); const [draftTo, setDraftTo] = useState('');
+  const customDateError = draftFrom && draftTo && draftFrom > draftTo ? 'To must be on or after From.' : '';
   const [customPeriodOpen, setCustomPeriodOpen] = useState(false);
   const [branch, setBranch] = useState(() => String(defaultBranchId || db?.branches?.[0]?.id || db?.branches?.[0]?.name || ''));
   const [warehouse, setWarehouse] = useState(() => String(defaultWarehouseId || db?.warehouses?.[0]?.id || db?.warehouses?.[0]?.name || ''));
   const [exportOpen, setExportOpen] = useState(false);
   const [rowMenu, setRowMenu] = useState('');
+  const [documentRow, setDocumentRow] = useState(null);
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const reportActionsRef = useRef(null);
@@ -889,6 +905,15 @@ const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = 
     : purchaseReport ? purchaseReportPresentation(title)
       : expenseReport ? expenseReportPresentation(title)
         : receiptReport || paymentReport ? moneyReportPresentation(title) : null;
+  const documentType = ({
+    invoice: canView('SALES::Invoices::VIEW') ? 'Invoice' : '',
+    bill: canView('PURCHASE::Bills::VIEW') ? 'Bill' : '',
+  })[salesPresentation?.kind]
+    || (receiptReport && salesPresentation?.kind === 'moneyDetail' && canView('SALES::Receipts::VIEW') ? 'Receipt' : '');
+  const viewDocument = (row) => {
+    setRowMenu('');
+    setDocumentRow(row);
+  };
   const allColumns = customerSummary || itemSummary || groupedSalesSummary
     ? salesPresentation.columns.map((column) => ({ ...column, label: ({ customerGstin: 'GSTIN', vendorGstin: 'GSTIN', itemCategory: 'Category', itemCount: 'Items', customerCount: 'Customers', invoiceCount: expenseReport ? 'Expense Count' : customerSummary ? (purchaseReport ? 'Bill Count' : 'Invoice Count') : (purchaseReport ? 'Bills' : 'Invoices'), totalQuantity: purchaseReport ? 'Qty Purchased' : 'Qty Sold', taxable: 'Taxable Value (₹)', amount: 'Amount (₹)' })[column.key] || column.label }))
     : salesPresentation?.columns || genericReportColumns;
@@ -987,7 +1012,7 @@ const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = 
   const rows = useMemo(() => {
     const companyId = currentCompany?.id;
     const needle = query.trim().toLowerCase();
-    return normalizedReportRows(db, bucket, title, { companyId, from: periodBounds.from, to: periodBounds.to, branch: compactSalesReport ? '' : branch, warehouse: compactSalesReport ? '' : warehouse, defaultBranchId, defaultWarehouseId })
+    return normalizedReportRows(db, bucket, title, { companyId, from: periodBounds.from, to: periodBounds.to, branch: compactSalesReport ? '' : branch, warehouse: compactSalesReport ? '' : warehouse, defaultBranchId, defaultWarehouseId, salesScope })
       .filter((row) => !customerScope || String(row.party) === String(customerScope.party))
       .filter((row) => !itemScope || (row.raw?.items || []).some((line) => {
         const item = (db?.items || []).find((entry) => String(entry?.id) === String(line?.itemId)) || {};
@@ -1013,7 +1038,7 @@ const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = 
             : String(row.date ? row.date.slice(0, 7) : 'Undated') === String(breakdownScope.value)
       ))
       .filter((row) => !needle || allColumns.some((column) => String(row[column.key] ?? '').toLowerCase().includes(needle)));
-  }, [allColumns, branch, breakdownScope, bucket, currentCompany?.id, customerScope, db, defaultBranchId, defaultWarehouseId, itemScope, periodBounds, query, compactSalesReport, title, warehouse]);
+  }, [salesScope, allColumns, branch, breakdownScope, bucket, currentCompany?.id, customerScope, db, defaultBranchId, defaultWarehouseId, itemScope, periodBounds, query, compactSalesReport, title, warehouse]);
   const columns = visibleColumns.map((key) => allColumns.find((column) => column.key === key)).filter(Boolean);
   const availableColumnKeys = new Set(allColumns.map((column) => column.key));
   const compatibleLayouts = savedLayouts
@@ -1032,8 +1057,13 @@ const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = 
   const pageCount = Math.max(1, Math.ceil(filteredRows.length / rowsPerPage));
   const currentPage = Math.min(page, pageCount);
   const pageRows = filteredRows.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
+  const exportData = () => (
+    customerSummary || itemSummary || groupedSalesSummary
+      ? { rows: filteredRows, hasDetails: false }
+      : expandReportRowsForExport(filteredRows, db)
+  );
   const exportCsv = () => {
-    const expanded = expandReportRowsForExport(filteredRows, db);
+    const expanded = exportData();
     const exportColumns = detailedExportColumns(columns, expanded.hasDetails);
     const csv = [exportColumns.map((c) => c.label), ...expanded.rows.map((row) => exportColumns.map((c) => row[c.key] ?? ''))]
       .map((line) => line.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -1041,7 +1071,7 @@ const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = 
     link.download = `${title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.csv`; link.click(); URL.revokeObjectURL(link.href);
   };
   const exportExcel = () => {
-    const expanded = expandReportRowsForExport(filteredRows, db);
+    const expanded = exportData();
     const exportColumns = detailedExportColumns(columns, expanded.hasDetails);
     const escapeHtml = (value) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const table = `<table><thead><tr>${exportColumns.map((column) => `<th>${escapeHtml(column.label)}</th>`).join('')}</tr></thead><tbody>${expanded.rows.map((row) => `<tr>${exportColumns.map((column) => `<td>${escapeHtml(row[column.key])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
@@ -1130,11 +1160,12 @@ const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = 
   }, [compactSalesReport]);
 
   const periodControl = <div ref={periodControlRef} className="relative" style={{ width: compactSalesReport ? 132 : 210, flex: compactSalesReport ? '0 0 132px' : '0 0 210px' }}>
-    <select aria-label="Report period" className="ui-select h-8 w-full text-xs" value={period} onClick={() => { if (period === 'custom') { setDraftFrom(from); setDraftTo(to); setCustomPeriodOpen(true); } }} onChange={(event) => { const value = event.target.value; setPeriod(value); if (value === 'custom') { setDraftFrom(from); setDraftTo(to); setCustomPeriodOpen(true); } else setCustomPeriodOpen(false); setPage(1); }}><option value="all">All periods</option><option value="month">This month</option><option value="quarter">This quarter</option><option value="year">This year</option><option value="custom">{from || to ? `${periodDateLabel(from, 'Start')} – ${periodDateLabel(to, 'Today')}` : 'Custom period'}</option></select>
+    <select aria-label="Report period" className="ui-select h-8 w-full text-xs" value={period} onClick={() => { if (period === 'custom') { setDraftFrom(from); setDraftTo(to); setCustomPeriodOpen(true); } }} onChange={(event) => { const value = event.target.value; if (value === 'custom') { setDraftFrom(from); setDraftTo(to); setCustomPeriodOpen(true); } else { setPeriod(value); setCustomPeriodOpen(false); setPage(1); } }}><option value="all">All periods</option><option value="month">This month</option><option value="quarter">This quarter</option><option value="year">This year</option><option value="custom">{from || to ? `${periodDateLabel(from, 'Start')} – ${periodDateLabel(to, 'Today')}` : 'Custom period'}</option></select>
     {customPeriodOpen ? <div className="absolute start-0 top-[calc(100%+0.4rem)] z-40 w-80 rounded-xl border bg-[rgb(var(--surface))] p-4 shadow-xl ui-border-c" role="dialog" aria-label="Select custom report period">
       <div className="mb-3 text-sm font-bold">Custom period</div>
-      <div className="grid grid-cols-2 gap-3"><label className="text-sm font-semibold ui-muted">From<input type="date" value={draftFrom} onChange={(event) => setDraftFrom(event.target.value)} className="ui-input mt-1 w-full text-sm" aria-label="Report custom period from" /></label><label className="text-sm font-semibold ui-muted">To<input type="date" value={draftTo} onChange={(event) => setDraftTo(event.target.value)} min={draftFrom || undefined} className="ui-input mt-1 w-full text-sm" aria-label="Report custom period to" /></label></div>
-      <div className="mt-4 flex justify-end gap-2"><button type="button" className="ui-btn ui-btn-secondary" onClick={() => setCustomPeriodOpen(false)}>Cancel</button><button type="button" className="ui-btn ui-btn-primary" onClick={() => { setFrom(draftFrom); setTo(draftTo); setCustomPeriodOpen(false); setPage(1); }}>Apply</button></div>
+      <div className="grid grid-cols-2 gap-3"><label className="text-sm font-semibold ui-muted">From<input type="date" value={draftFrom} onChange={(event) => setDraftFrom(event.target.value)} className="ui-input mt-1 w-full text-sm" aria-label="Report custom period from" /></label><label className="text-sm font-semibold ui-muted">To<input type="date" value={draftTo} onChange={(event) => setDraftTo(event.target.value)} min={draftFrom || undefined} className="ui-input mt-1 w-full text-sm" aria-label="Report custom period to" aria-invalid={Boolean(customDateError)} aria-describedby={customDateError ? 'report-period-error' : undefined} /></label></div>
+      {customDateError ? <p role="alert" id="report-period-error" className="mt-2 text-sm ui-text-neg">{customDateError}</p> : null}
+      <div className="mt-4 flex justify-end gap-2"><button type="button" className="ui-btn ui-btn-secondary" onClick={() => setCustomPeriodOpen(false)}>Cancel</button><button type="button" className="ui-btn ui-btn-primary" data-write-allowed="" disabled={Boolean(customDateError)} onClick={() => { if (customDateError) return; setFrom(draftFrom); setTo(draftTo); setPeriod('custom'); setCustomPeriodOpen(false); setPage(1); }}>Apply</button></div>
     </div> : null}
   </div>;
   const searchControl = <label className="relative block shrink-0" style={{ width: compactSalesReport ? 224 : 290 }}>
@@ -1150,11 +1181,13 @@ const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = 
     currentCompany={currentCompany}
     onBack={() => { setSelectedCustomer(null); setSelectedItem(null); setSelectedBreakdown(null); }}
     isEnabled={isEnabled}
+    canView={canView}
     defaultBranchId={defaultBranchId}
     defaultWarehouseId={defaultWarehouseId}
     customerScope={selectedCustomer}
     itemScope={selectedItem}
     breakdownScope={selectedBreakdown}
+    initialSalesScope={salesScope}
     initialPeriod={period}
     initialFrom={from}
     initialTo={to}
@@ -1170,6 +1203,13 @@ const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = 
           </div>
         </div>
         <div ref={reportActionsRef} className="relative flex flex-wrap items-center gap-2">
+          {bucket?.source === 'sales' && title !== 'Sales Return Register' ? (
+            <select aria-label="Sales status" className="ui-select ui-ctl-compact" value={salesScope} onChange={(event) => { setSalesScope(event.target.value); setPage(1); }}>
+              <option value="recognised">Recognised sales</option>
+              <option value="drafts">Drafts</option>
+              <option value="all">All statuses</option>
+            </select>
+          ) : null}
           {compactSalesReport ? <>{searchControl}{periodControl}</> : null}
           <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => { setExportOpen(false); setLayoutOpen((open) => !open); }}><SlidersHorizontal size={14} /> Layout <ChevronDown size={13} /></button>
           <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => { setLayoutOpen(false); setExportOpen((open) => !open); }}><Download size={14} /> Export <ChevronDown size={13} /></button>
@@ -1196,7 +1236,7 @@ const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = 
 
       {!compactSalesReport ? <div className="flex flex-nowrap items-center gap-2 py-2">
         {periodControl}
-        <select aria-label={branchesEnabled ? 'Branch' : 'Default branch (locked)'} disabled={!branchesEnabled || branches.length <= 1} className="ui-select h-8 text-xs" style={{ width: 145, flex: '0 0 145px' }} value={branch} onChange={(event) => { setBranch(event.target.value); setPage(1); }}>{branches.map((item) => <option key={item.id || item.name} value={String(item.id || item.name)}>{item.name || item.branchName}</option>)}</select>
+        <select aria-label={branchesEnabled ? 'Branch' : 'Default branch (locked)'} disabled={!branchesEnabled || branches.length <= 1} className="ui-select h-8 text-xs" style={{ width: 145, flex: '0 0 145px' }} value={branch} onChange={(event) => { setBranch(event.target.value); setPage(1); }}>{branches.map((item) => <option key={item.id || item.name} value={String(item.id || item.name)}>{branchLabelWithCode(item) || item.id}</option>)}</select>
         <select aria-label={warehousesEnabled ? 'Warehouse' : 'Default warehouse (locked)'} disabled={!warehousesEnabled || warehouses.length <= 1} className="ui-select h-8 text-xs" style={{ width: 145, flex: '0 0 145px' }} value={warehouse} onChange={(event) => { setWarehouse(event.target.value); setPage(1); }}>{warehouses.map((item) => <option key={item.id || item.name} value={String(item.id || item.name)}>{item.name || item.warehouseName}</option>)}</select>
         <div className="ms-auto flex min-w-0 items-center justify-end gap-2">{searchControl}</div>
           </div> : null}
@@ -1212,7 +1252,7 @@ const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = 
           </thead>
           <tbody>
             {pageRows.length ? pageRows.map((row, index) => (
-              <tr key={row.id || index}>{columns.map((column) => <td key={column.key} className={column.money || column.numeric ? 'ui-num ui-money whitespace-nowrap' : ''}>{column.key === 'action' ? <div className="relative flex justify-center" data-report-row-menu><button type="button" className="ui-icon-btn" aria-label={`Actions for ${row.number}`} onClick={() => setRowMenu((current) => current === row.id ? '' : row.id)}><MoreVertical size={14} /></button>{rowMenu === row.id ? <div className="absolute end-8 top-0 z-30 w-40 rounded-lg border ui-border-c bg-[rgb(var(--surface))] p-1 text-start shadow-lg"><button className="report-menu-item" type="button">View</button><button className="report-menu-item" type="button">Edit</button><button className="report-menu-item" type="button" onClick={() => window.print()}>Print</button><button className="report-menu-item" type="button" onClick={() => window.print()}>Download PDF</button></div> : null}</div> : customerSummary && column.key === 'party' ? <button type="button" className="text-left font-medium text-[rgb(var(--brand-ink))] hover:underline" onClick={() => { setSelectedCustomer({ party: row.party }); setPage(1); }}>{row.party}</button> : itemSummary && column.key === 'itemName' ? <button type="button" className="text-left font-medium text-[rgb(var(--brand-ink))] hover:underline" onClick={() => { setSelectedItem({ id: row.id, name: row.itemName }); setPage(1); }}>{row.itemName}</button> : groupedSalesSummary && column.key === ({ 'Category-wise Sales': 'itemCategory', 'Salesperson-wise Sales': 'salesperson', 'Monthly Sales Summary': 'month', 'Category-wise Purchase': 'itemCategory', 'Monthly Purchase Summary': 'month', 'Expense Ledger-wise': 'expenseLedger', 'Expense Category-wise': 'expenseCategory', 'Vendor-wise Expense': 'party', 'Branch-wise Expense': 'branch', 'Cost Centre-wise Expense': 'costCentre', 'Monthly Expense Analysis': 'month', 'Customer/Ledger-wise Receipts': 'party', 'Bank-wise Receipts': 'cashBankLedger', 'Vendor/Ledger-wise Payments': 'party', 'Bank-wise Payments': 'cashBankLedger' })[title] ? <button type="button" className="text-left font-medium text-[rgb(var(--brand-ink))] hover:underline" onClick={() => { setSelectedBreakdown({ kind: salesPresentation.kind, value: row[column.key], reportTitle: title }); setPage(1); }}>{row[column.key]}</button> : column.key === 'number' ? <button type="button" className="ui-mono font-medium text-[rgb(var(--brand-ink))] hover:underline">{row[column.key] || '—'}</button> : column.key === 'status' ? <span className={`report-status report-status-${String(row[column.key] || 'recorded').toLowerCase().replace(/\s+/g, '-')}`}>{row[column.key] || 'Recorded'}</span> : column.money ? formatMoney(row[column.key], currentCompany) : row[column.key] || '—'}</td>)}</tr>
+              <tr key={row.id || index}>{columns.map((column) => <td key={column.key} className={column.money || column.numeric ? 'ui-num ui-money whitespace-nowrap' : ''}>{column.key === 'action' ? (documentType && row.raw ? <div className="relative flex justify-center" data-report-row-menu><button type="button" className="ui-icon-btn" aria-label={`Actions for ${row.number}`} onClick={() => setRowMenu((current) => current === row.id ? '' : row.id)}><MoreVertical size={14} /></button>{rowMenu === row.id ? <div className="absolute end-8 top-0 z-30 w-40 rounded-lg border ui-border-c bg-[rgb(var(--surface))] p-1 text-start shadow-lg"><button className="report-menu-item" type="button" onClick={() => viewDocument(row)}>View</button></div> : null}</div> : null) : customerSummary && column.key === 'party' ? <button type="button" className="text-left font-medium text-[rgb(var(--brand-ink))] hover:underline" onClick={() => { setSelectedCustomer({ party: row.party }); setPage(1); }}>{row.party}</button> : itemSummary && column.key === 'itemName' ? <button type="button" className="text-left font-medium text-[rgb(var(--brand-ink))] hover:underline" onClick={() => { setSelectedItem({ id: row.id, name: row.itemName }); setPage(1); }}>{row.itemName}</button> : groupedSalesSummary && column.key === ({ 'Category-wise Sales': 'itemCategory', 'Salesperson-wise Sales': 'salesperson', 'Monthly Sales Summary': 'month', 'Category-wise Purchase': 'itemCategory', 'Monthly Purchase Summary': 'month', 'Expense Ledger-wise': 'expenseLedger', 'Expense Category-wise': 'expenseCategory', 'Vendor-wise Expense': 'party', 'Branch-wise Expense': 'branch', 'Cost Centre-wise Expense': 'costCentre', 'Monthly Expense Analysis': 'month', 'Customer/Ledger-wise Receipts': 'party', 'Bank-wise Receipts': 'cashBankLedger', 'Vendor/Ledger-wise Payments': 'party', 'Bank-wise Payments': 'cashBankLedger' })[title] ? <button type="button" className="text-left font-medium text-[rgb(var(--brand-ink))] hover:underline" onClick={() => { setSelectedBreakdown({ kind: salesPresentation.kind, value: row[column.key], reportTitle: title }); setPage(1); }}>{row[column.key]}</button> : column.key === 'number' && documentType && row.raw ? <button type="button" className="ui-mono font-medium text-[rgb(var(--brand-ink))] hover:underline" onClick={() => viewDocument(row)}>{row[column.key] || '—'}</button> : column.key === 'status' ? <span className={`report-status report-status-${String(row[column.key] || 'recorded').toLowerCase().replace(/\s+/g, '-')}`}>{row[column.key] || 'Recorded'}</span> : column.money ? formatMoney(row[column.key], currentCompany) : row[column.key] || '—'}</td>)}</tr>
             )) : (
               <tr><td colSpan={Math.max(1, columns.length)} className="py-12 text-center ui-muted">No entries match this report and filters.</td></tr>
             )}
@@ -1222,11 +1262,46 @@ const GenericReport = ({ title, bucket, db, currentCompany, onBack, isEnabled = 
       </div>
       <div className={`pointer-events-none absolute inset-x-0 z-10 flex items-center justify-end text-xs ui-muted ${compactSalesReport ? 'bottom-2 px-2' : 'bottom-4 px-4'}`}><div className={`pointer-events-auto flex items-center rounded-lg border bg-[rgb(var(--surface))] shadow-sm ui-border-c ${compactSalesReport ? 'gap-1.5 px-1.5 py-0.5 text-[11px]' : 'gap-3 px-2 py-1'}`}><span>Rows per page</span><select className={`ui-select text-xs ${compactSalesReport ? 'h-6' : 'h-8'}`} style={{ width: compactSalesReport ? 54 : 72 }} value={rowsPerPage} onChange={(event) => { setRowsPerPage(Number(event.target.value)); setPage(1); }}><option>10</option><option>25</option><option>50</option></select><span>{filteredRows.length ? `${(currentPage - 1) * rowsPerPage + 1}–${Math.min(currentPage * rowsPerPage, filteredRows.length)} of ${filteredRows.length}` : '0 of 0'}</span><button type="button" className="ui-icon-btn" disabled={currentPage <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>‹</button><button type="button" className="ui-icon-btn" disabled={currentPage >= pageCount} onClick={() => setPage((value) => Math.min(pageCount, value + 1))}>›</button></div></div>
       </div>
+      {documentRow && <Modal title={`${documentType} ${documentRow.number}`} onClose={() => setDocumentRow(null)}>
+        {documentType === 'Invoice' && <InvoicePreview invoice={documentRow.raw} db={db} currentCompany={currentCompany} />}
+        {documentType === 'Bill' && <BillPreview bill={documentRow.raw} db={db} currentCompany={currentCompany} />}
+        {documentType === 'Receipt' && <ReceiptVoucher receipt={documentRow.raw} db={db} company={currentCompany} />}
+      </Modal>}
     </div>
   );
 };
 
-const ReportsWorkspace = ({ db, currentCompany, isEnabled = () => true, canView = () => true, branches = [], warehouses = [], defaultBranchId = '', defaultWarehouseId = '', onExit = null, embedded = false, navigation = null, onLoadSamples = null, onLoadInventorySamples = null }) => {
+const reportLocationKeys = ['booksReport', 'booksReportCompany', 'booksReportCategory', 'booksReportSearch'];
+
+export function isBooksReportLocation() {
+  return typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('booksReport');
+}
+
+export function clearBooksReportLocation() {
+  if (!isBooksReportLocation()) return;
+  const url = new URL(window.location.href);
+  reportLocationKeys.forEach((key) => url.searchParams.delete(key));
+  window.history.replaceState(window.history.state, '', url);
+}
+
+function writeReportLocation(company, { item, category, search }, push = false) {
+  const url = new URL(window.location.href);
+  url.searchParams.set('booksReportCompany', company);
+  url.searchParams.set('booksReport', item?.name || '');
+  url.searchParams.set('booksReportCategory', category);
+  if (search) url.searchParams.set('booksReportSearch', search);
+  else url.searchParams.delete('booksReportSearch');
+  const state = { ...window.history.state, booksReportPreviousCatalogue: push };
+  if (push) window.history.pushState(state, '', url);
+  else window.history.replaceState(state, '', url);
+}
+
+const catalogueBackReports = new Set([
+  'Trial Balance', 'Profit & Loss', 'Balance Sheet', 'Cash Flow Statement',
+  'Cost Centre Analysis', 'Cost Centre Summary', 'Cost Centre-wise P&L',
+]);
+
+const ReportsWorkspace = ({ db, currentCompany, isEnabled = () => true, canView = () => true, branches = [], warehouses = [], defaultBranchId = '', defaultWarehouseId = '', onExit = null, embedded = false, navigation = null, onLoadSamples = null, onLoadInventorySamples = null, persistLocation = false }) => {
   const reportDb = useMemo(() => ({
     ...db,
     branches: branches.length ? branches.map(branch => ({ ...branch, companyId: currentCompany.id })) : (db?.branches || []),
@@ -1237,6 +1312,8 @@ const ReportsWorkspace = ({ db, currentCompany, isEnabled = () => true, canView 
   const [openGroups, setOpenGroups] = useState(() => new Set(NAV_GROUPS.map((group) => group.title)));
   const [selectedReport, setSelectedReport] = useState(null);
   const [search, setSearch] = useState('');
+  const locationCompany = String(currentCompany.profile?.backendCompanyId || currentCompany.id);
+
 
   /* A host that drives the reports from its own menu hands a new `navigation`
      each time; the workspace follows it. */
@@ -1244,8 +1321,14 @@ const ReportsWorkspace = ({ db, currentCompany, isEnabled = () => true, canView 
     if (!navigation) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- following a prop the host changes
     setSelectedKey(navigation.bucketKey || firstKey);
-    setSelectedReport(navigation.report && canView(reportViewPermission(navigation.report)) ? navigation.report : null);
+    const item = navigation.report && canView(reportViewPermission(navigation.report)) ? navigation.report : null;
+    setSelectedReport(item);
     setSearch('');
+    if (persistLocation) {
+      const location = { category: navigation.bucketKey || firstKey, search: '' };
+      writeReportLocation(locationCompany, location);
+      if (item) writeReportLocation(locationCompany, { ...location, item }, true);
+    }
   }, [navigation?.seq]);
 
   const bucket = BUCKETS[selectedKey] || BUCKETS[firstKey];
@@ -1266,6 +1349,28 @@ const ReportsWorkspace = ({ db, currentCompany, isEnabled = () => true, canView 
     }
     return items.filter((item, index, rows) => rows.findIndex((candidate) => candidate.name === item.name && candidate.bucketKey === item.bucketKey) === index);
   }, [isEnabled, canView]);
+  const reportItems = useRef(universalReports);
+  useEffect(() => { reportItems.current = universalReports; }, [universalReports]);
+  useEffect(() => {
+    if (!persistLocation) return;
+    const restoreLocation = () => {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('booksReportCompany') !== locationCompany) {
+        setSelectedReport(null);
+        setSelectedKey(firstKey);
+        setSearch('');
+        return;
+      }
+      const category = params.get('booksReportCategory');
+      setSelectedKey(BUCKETS[category] ? category : firstKey);
+      setSelectedReport(reportItems.current.find((item) => item.name === params.get('booksReport')) || null);
+      setSearch(params.get('booksReportSearch') || '');
+    };
+    restoreLocation();
+    window.addEventListener('popstate', restoreLocation);
+    return () => window.removeEventListener('popstate', restoreLocation);
+  }, [persistLocation, locationCompany]);
+
   const query = search.trim().toLowerCase();
   const businessReportList = compactListKeys.includes(selectedKey) && (!query || simpleCategoryHeader);
   const reports = query && !simpleCategoryHeader
@@ -1276,24 +1381,43 @@ const ReportsWorkspace = ({ db, currentCompany, isEnabled = () => true, canView 
 
   const openReport = (item) => {
     if (!canView(reportViewPermission(item))) return;
-    if (item.bucketKey) setSelectedKey(item.bucketKey);
+    if (persistLocation) {
+      writeReportLocation(locationCompany, { category: selectedKey, search });
+      writeReportLocation(locationCompany, { category: item.bucketKey || selectedKey, search, item }, true);
+    }
     setSelectedReport(item);
   };
+
+  const backToReports = () => {
+    if (persistLocation && window.history.state?.booksReportPreviousCatalogue) {
+      window.history.back();
+      return;
+    }
+    if (persistLocation) writeReportLocation(locationCompany, { category: selectedKey, search });
+    setSelectedReport(null);
+  };
+  const withCatalogueBack = (content) => catalogueBackReports.has(selectedReport?.name)
+    ? <div>
+        <div className="px-3 pt-3 lg:px-4 print:hidden"><button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={backToReports}><ArrowLeft size={14} aria-hidden="true" /> Back to reports</button></div>
+        {content}
+      </div>
+    : content;
 
   if (selectedReport) {
     if (!canView(reportViewPermission(selectedReport))) return <div className="p-5 text-sm ui-muted">You do not have access to this report.</div>;
     const reportBucket = BUCKETS[selectedReport.bucketKey] || { title: selectedReport.category || 'Report', source: selectedReport.source || bucket?.source };
-    if (selectedReport.name === 'Cost Centre Analysis') return <DimensionReport currentCompany={currentCompany} canExport={canView('REPORTS::Centre Analysis::EXPORT')} />;
-    if (selectedReport.name === 'Cost Centre Summary' || selectedReport.name === 'Cost Centre-wise P&L') return <CostCentreReports mode={selectedReport.name === 'Cost Centre Summary' ? 'summary' : 'pnl'} db={reportDb} currentCompany={currentCompany} canExport={canView('REPORTS::Centre Analysis::EXPORT')} />;
-    if (selectedReport.name === 'Profit & Loss') return <ProfitLossReport db={reportDb} currentCompany={currentCompany} branches={reportDb.branches || []} onBack={() => setSelectedReport(null)} onLoadSamples={onLoadSamples} />;
-    if (selectedReport.name === 'Balance Sheet') return <BalanceSheetReport db={reportDb} currentCompany={currentCompany} onBack={() => setSelectedReport(null)} />;
-    if (selectedReport.name === 'Trial Balance') return <TrialBalanceReport db={reportDb} currentCompany={currentCompany} onBack={() => setSelectedReport(null)} />;
-    if (selectedReport.name === 'Cash Flow Statement') return <CashFlowReport db={reportDb} currentCompany={currentCompany} onBack={() => setSelectedReport(null)} />;
-    if (selectedReport.name === 'Inventory Register') return <InventoryRegisterReport db={reportDb} currentCompany={currentCompany} onBack={() => setSelectedReport(null)} />;
-    if (!['sales', 'purchases', 'expenses', 'receipts', 'payments'].includes(selectedReport.bucketKey)) return <CatalogReport title={selectedReport.name} db={reportDb} currentCompany={currentCompany} onBack={() => setSelectedReport(null)} />;
+    if (selectedReport.name === 'Cost Centre Analysis') return withCatalogueBack(<DimensionReport currentCompany={currentCompany} canExport={canView('REPORTS::Centre Analysis::EXPORT')} />);
+    if (selectedReport.name === 'Cost Centre Summary' || selectedReport.name === 'Cost Centre-wise P&L') return withCatalogueBack(<CostCentreReports mode={selectedReport.name === 'Cost Centre Summary' ? 'summary' : 'pnl'} db={reportDb} currentCompany={currentCompany} canExport={canView('REPORTS::Centre Analysis::EXPORT')} />);
+    if (selectedReport.name === 'Profit & Loss') return withCatalogueBack(<ProfitLossReport db={reportDb} currentCompany={currentCompany} branches={reportDb.branches || []} onBack={backToReports} onLoadSamples={onLoadSamples} />);
+    if (selectedReport.name === 'Balance Sheet') return withCatalogueBack(<BalanceSheetReport db={reportDb} currentCompany={currentCompany} onBack={backToReports} />);
+    if (selectedReport.name === 'Trial Balance') return withCatalogueBack(<TrialBalanceReport db={reportDb} currentCompany={currentCompany} onBack={backToReports} />);
+    if (selectedReport.name === 'Tally Export') return <TallyExport db={reportDb} currentCompany={currentCompany} onBack={backToReports} />;
+    if (selectedReport.name === 'Cash Flow Statement') return withCatalogueBack(<CashFlowReport db={reportDb} currentCompany={currentCompany} onBack={backToReports} />);
+    if (selectedReport.name === 'Inventory Register') return <InventoryRegisterReport db={reportDb} currentCompany={currentCompany} onBack={backToReports} />;
+    if (!['sales', 'purchases', 'expenses', 'receipts', 'payments'].includes(selectedReport.bucketKey)) return <CatalogReport title={selectedReport.name} db={reportDb} currentCompany={currentCompany} onBack={backToReports} />;
     return (
       <div className="min-h-[calc(100dvh-4rem)] w-full bg-[rgb(var(--surface))]">
-        <GenericReport title={selectedReport.name} bucket={reportBucket} db={reportDb} currentCompany={currentCompany} onBack={() => setSelectedReport(null)} isEnabled={isEnabled} defaultBranchId={defaultBranchId} defaultWarehouseId={defaultWarehouseId} />
+        <GenericReport title={selectedReport.name} bucket={reportBucket} db={reportDb} currentCompany={currentCompany} onBack={backToReports} isEnabled={isEnabled} canView={canView} defaultBranchId={defaultBranchId} defaultWarehouseId={defaultWarehouseId} />
       </div>
     );
   }

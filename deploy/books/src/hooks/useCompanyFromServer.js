@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { rememberCompanyDisplaySettings } from '../utils/money';
+import { mergeVoucherFormat } from '../utils/docSettings';
+import { listVoucherFormats } from '../api/masters';
 
 /**
  * The company the browser is looking at, taken from the server.
@@ -102,6 +104,23 @@ export const useCompanyFromServer = ({ enabled, orgs, activeOrgId, setDb }) => {
       return { ...prev, companies: companies.map((c, i) => (i === idx ? merged : c)), activeCompanyId: current.id };
     });
   }, [enabled, orgs, activeOrgId, setDb]);
+
+  const activeOrg = (orgs || []).find((membership) => String(membership?.orgId) === String(activeOrgId))?.org?.id;
+  useEffect(() => {
+    if (!enabled || !activeOrg) return;
+    let current = true;
+    listVoucherFormats(activeOrg).then(({ formats }) => {
+      if (!current || !Array.isArray(formats) || !formats.length) return;
+      setDb((previous) => ({
+        ...previous,
+        companies: previous.companies.map((company) => String(company.profile?.backendCompanyId) === String(activeOrg)
+          ? { ...company, docSettings: formats.reduce((settings, format) =>
+            mergeVoucherFormat(settings, format, { preserveCounter: true }), company.docSettings || {}) }
+          : company),
+      }));
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [enabled, activeOrg, setDb]);
 };
 
 export default useCompanyFromServer;

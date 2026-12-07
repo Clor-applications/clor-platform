@@ -85,6 +85,48 @@ export const postJournalToLedger = async ({ chartRows, entry }) => {
 };
 
 /**
+ * The Manual Journals editor can only close after Books confirms a post or
+ * approval request. The form keeps the same request id when it retries.
+ */
+export const saveManualJournal = async ({ chartRows, entry }) => {
+  if (!hasApiSession()) {
+    return { error: 'Sign back in to Books and try again.' };
+  }
+
+  const chartById = new Map(chartRows.map((account) => [String(account.id), account]));
+  const lines = [];
+  for (const line of entry.lines) {
+    const account = chartById.get(String(line.accountId));
+    const ledgerAccountId = String(account?.serverLedgerAccountId || account?.backendLedgerId || '').trim();
+    const accountType = String(account?.type || '').trim().toUpperCase();
+    if (!ledgerAccountId && (!account?.name || !['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'].includes(accountType))) {
+      return { error: 'Choose a ledger from the company chart for every line.' };
+    }
+    lines.push({
+      ...(ledgerAccountId ? { ledgerAccountId } : { chartAccount: { name: account.name, code: String(account.code || ''), accountType } }),
+      description: line.description || undefined,
+      debit: line.debit,
+      credit: line.credit,
+      dimensions: line.dimensions,
+    });
+  }
+
+  try {
+    const result = await postJournalEntry({ ...entry, lines });
+    if (result?.approvalRequired && result.docId) {
+      notify.info('Entry submitted for approval.');
+      return { pendingApprovalDocId: String(result.docId), number: result.number };
+    }
+    if (result?.entry?.id && result.entry.entryNo) {
+      return { backendEntryId: String(result.entry.id), number: result.entry.entryNo, status: result.entry.status };
+    }
+    return { error: 'Books could not confirm this journal. Try saving it again.' };
+  } catch (error) {
+    return { error: String(error?.message || 'Books could not save this journal. Try again.') };
+  }
+};
+
+/**
  * Taking back a journal that has already reached the ledger.
  *
  * A posting is never erased. Deleting the row here while the server kept the

@@ -1,3 +1,5 @@
+import SourceDocumentPicker from '@ui/components/SourceDocumentPicker';
+import { matchesPartyDocument } from '@ui/utils/partyStanding';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { listDimensionOptions as listDimensions } from '../../api/dimensions';
 import DimensionLineAllocation from '../../components/DimensionLineAllocation';
@@ -95,8 +97,12 @@ function SalesOrderRowActions({ order, progress, onEdit, onInvoice, onPrint, onD
       ><MoreVertical size={16} /></button>
       {position ? createPortal(
         <div ref={menuRef} className="fixed z-[var(--z-popover)] rounded-lg border bg-[rgb(var(--surface))] p-1 text-start shadow-xl ui-border-c" style={position} role="menu">
-            <button type="button" role="menuitem" className="report-menu-item" onClick={() => choose(onEdit)}><Pencil size={14} /> Edit</button>
-            {progress.billed < progress.ordered ? <button type="button" role="menuitem" className="report-menu-item" onClick={() => choose(onInvoice)}><Receipt size={14} /> Convert to Invoice</button> : null}
+            <PermissionButton permission="SALES::Sales Orders::EDIT" type="button" role="menuitem" className="report-menu-item" onClick={() => choose(onEdit)}><Pencil size={14} /> Edit</PermissionButton>
+            {progress.hasDraft || progress.billed < progress.ordered ? (
+              <PermissionButton permission={progress.hasDraft ? 'SALES::Invoices::EDIT' : 'SALES::Invoices::CREATE'} type="button" role="menuitem" className="report-menu-item" onClick={() => choose(onInvoice)}>
+                <Receipt size={14} /> {progress.hasDraft ? 'Open Draft Invoice' : 'Convert to Invoice'}
+              </PermissionButton>
+            ) : null}
             <button type="button" role="menuitem" className="report-menu-item" onClick={() => choose(onPrint)} aria-label={`Print sales order ${order.number}`}><Printer size={14} /> Print</button>
             <PermissionButton permission="SALES::Sales Orders::DELETE" type="button" role="menuitem" className="report-menu-item text-[rgb(var(--neg-ink))]" onClick={() => choose(onDelete)}><Trash2 size={14} /> Delete</PermissionButton>
           </div>
@@ -128,6 +134,12 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
   const itemsMaster = (db.items || []).filter((i) => i.companyId === companyId);
 
   const [open, setOpen] = useState(false);
+  const [quotationPickerOpen, setQuotationPickerOpen] = useState(false);
+  const availableQuotations = (db.estimates || []).filter((row) => {
+    const validUntil = String(row.dueDate || row.validUntil || row.expiryDate || '').slice(0, 10);
+    return row.companyId === companyId && String(row.status || '').toLowerCase() === 'accepted'
+      && row.items?.length && (!validUntil || validUntil >= new Date().toISOString().slice(0, 10));
+  });
   const [editingOrder, setEditingOrder] = useState(null);
   const [showPending, setShowPending] = useState(false);
   const [previewOrder, setPreviewOrder] = useState(null);
@@ -157,11 +169,26 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
 
   const emptyForm = () => ({ date: new Date().toISOString().slice(0, 10), expectedDate: '', customerId: '', salesmanId: '', notes: '', customFields: {}, dimensions: [], items: [{ ...emptyLine }] });
   const openNewOrder = () => { setEditingOrder(null); setForm(emptyForm()); setOpen(true); };
+  const startFromQuotation = (quotation) => {
+    const customer = customers.find((row) => matchesPartyDocument(quotation, row));
+    setQuotationPickerOpen(false);
+    setEditingOrder(null);
+    setForm({
+      ...emptyForm(),
+      customerId: customer ? String(customer.id) : String(quotation.customerId || ''),
+      salesmanId: quotation.salesmanId || '',
+      notes: quotation.notes || '',
+      items: quotation.items.map((line) => ({ ...emptyLine, ...line })),
+      sourceEstimateBackendId: quotation.backendDocId || '',
+    });
+    setOpen(true);
+  };
   const openEditOrder = (order) => {
     setEditingOrder(order);
     setForm({
       date: String(order.date || new Date().toISOString()).slice(0, 10), expectedDate: order.expectedDate || '', customerId: String(order.customerId || ''),
       salesmanId: order.salesmanId || '', notes: order.notes || '', customFields: { ...(order.customFields || {}) },
+      sourceEstimateBackendId: order.sourceEstimateBackendId || '',
       dimensions: Array.isArray(order.dimensions) ? order.dimensions : [],
       items: (order.items || []).length ? order.items.map((line) => ({ ...emptyLine, ...line })) : [{ ...emptyLine }],
     });
@@ -258,16 +285,25 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
   const progressOf = (order) => {
     const deliveredBy = new Map();
     for (const dc of db.deliveryChallans || []) {
-      if (Number(dc.sourceSalesOrderId) !== Number(order.id)) continue;
+      if (String(dc.companyId) !== String(companyId) || ['Draft', 'Cancelled'].includes(dc.status)) continue;
+      const linked = dc.sourceSalesOrderBackendId
+        ? String(dc.sourceSalesOrderBackendId) === String(order.backendDocId)
+        : dc.sourceSalesOrderId != null && String(dc.sourceSalesOrderId) === String(order.id);
+      if (!linked) continue;
       for (const l of dc.items || []) {
         const k = String(l.itemId);
         deliveredBy.set(k, (deliveredBy.get(k) || 0) + (Number(l.quantity) || 0));
       }
     }
     const billedBy = new Map();
+    let hasDraft = false;
     for (const inv of db.invoices || []) {
-      if (Number(inv.sourceSalesOrderId) !== Number(order.id)) continue;
-      if (String(inv.status || '').toLowerCase() === 'cancelled') continue;
+      const linked = (order.backendDocId && String(inv.sourceSalesOrderBackendId || '') === String(order.backendDocId)) ||
+        (inv.sourceSalesOrderId != null && String(inv.sourceSalesOrderId) === String(order.id));
+      if (!linked || inv.companyId !== currentCompany.id) continue;
+      const status = String(inv.status || '').trim().toLowerCase();
+      if (status === 'draft') hasDraft = true;
+      if (['draft', 'cancelled', 'pending approval', 'rejected'].includes(status)) continue;
       for (const l of inv.items || []) {
         const k = String(l.itemId);
         billedBy.set(k, (billedBy.get(k) || 0) + (Number(l.quantity) || 0));
@@ -284,7 +320,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
     }
     const status =
       billed >= ordered && ordered > 0 ? 'Billed' : delivered >= ordered && ordered > 0 ? 'Delivered' : delivered > 0 || billed > 0 ? 'Partial' : 'Open';
-    return { ordered, delivered, billed, status };
+    return { ordered, delivered, billed, status, hasDraft };
   };
 
   const save = async () => {
@@ -318,6 +354,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
           number: orderNumber,
           date: form.date,
           expectedDate: form.expectedDate || null,
+          warehouseId: warehouseIdForEntry || null,
           partyId: customer?.backendPartyId ? String(customer.backendPartyId) : null,
           partyName: getCustomerDisplayName(customer),
           subtotal: computed.subtotal,
@@ -326,12 +363,13 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
           status: 'Open',
           notes: form.notes || null,
           salesmanId: form.salesmanId || undefined,
+          sourceEstimateBackendId: form.sourceEstimateBackendId || undefined,
           items: computed.lines.filter((l) => String(l.itemId || '').trim()),
           dimensions: form.dimensions,
         };
         const saved = editingOrder?.backendDocId
-          ? await updateDocApi('salesOrder', editingOrder.backendDocId, payload)
-          : await createDocApi('salesOrder', payload);
+          ? await updateDocApi('salesOrder', editingOrder.backendDocId, payload, editingOrder.branchId || branchIdForNumbering)
+          : await createDocApi('salesOrder', payload, branchIdForNumbering);
         backendDocId = saved?.id || editingOrder?.backendDocId || null;
         serverNumber = String(saved?.number || '');
       } catch (err) {
@@ -365,6 +403,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
       total: computed.total,
       status: 'Open',
       salesmanId: form.salesmanId || '',
+      sourceEstimateBackendId: form.sourceEstimateBackendId || '',
       notes: form.notes,
       customFields: { ...(form.customFields || {}) },
       branchId: branchIdForNumbering || '',
@@ -754,6 +793,13 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
   }
 
   return (
+    <>
+    {quotationPickerOpen ? (
+      <SourceDocumentPicker title="Start from a quotation" label="Accepted quotation"
+        documents={availableQuotations} emptyMessage="No accepted quotations with line items are available."
+        continueLabel="Continue to sales order" onClose={() => setQuotationPickerOpen(false)} onSelect={startFromQuotation}
+      />
+    ) : null}
     <DocumentListShell
       entity="salesOrder"
       className="sales-list-page"
@@ -840,13 +886,15 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
                           : [
                               {
                                 label: 'Take an order now',
+                                permission: 'SALES::Sales Orders::CREATE',
                                 description: 'Pick a customer, enter what they ordered, set the expected date.',
                                 onSelect: openNewOrder,
                               },
                               {
                                 label: 'Start from a quotation',
+                                permission: 'SALES::Sales Orders::CREATE',
                                 description: 'Convert a quote the customer has accepted.',
-                                onSelect: openNewOrder,
+                                onSelect: () => setQuotationPickerOpen(true),
                               },
                             ]
                       }
@@ -921,5 +969,6 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
         </Modal>
       ) : null}
     </DocumentListShell>
+    </>
   );
 }

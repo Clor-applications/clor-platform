@@ -1,3 +1,4 @@
+import { PermissionButton } from '@ui/permissions/ActionGuard';
 import { useFeatures } from '@ui/permissions/useFeatures';
 import React, { useMemo, useState } from 'react';
 import KnockOffForm from '@ui/components/KnockOffForm';
@@ -171,13 +172,14 @@ export const DebitNotesList = ({ db, setDb, openModal, currentCompany, onNewDebi
     { key: 'status', label: 'Status', value: (r) => dnStatusOf(r) },
   ];
 
-  const openNewDebitNote = () => {
+  const openNewDebitNote = (initialData = null) => {
     if (typeof onNewDebitNote === 'function') {
-      onNewDebitNote();
+      onNewDebitNote(initialData);
       return;
     }
     openModal(
       <DebitNoteForm
+        initialData={initialData}
         db={db}
         setDb={setDb}
         currentCompany={currentCompany}
@@ -223,9 +225,9 @@ export const DebitNotesList = ({ db, setDb, openModal, currentCompany, onNewDebi
         });
       }}
       primary={
-        <button type="button" onClick={openNewDebitNote} className="ui-btn ui-btn-primary">
+        <PermissionButton permission="PURCHASE::Debit Notes::CREATE" onClick={() => openNewDebitNote()} className="ui-btn ui-btn-primary">
           <Plus size={16} aria-hidden="true" /> New Debit Note
-        </button>
+        </PermissionButton>
       }
       cards={[
         { label: 'Debit notes', value: dnHeadline.count, count: true, tone: 'draft', Icon: NotebookPen },
@@ -272,13 +274,15 @@ export const DebitNotesList = ({ db, setDb, openModal, currentCompany, onNewDebi
                       routes={[
                         {
                           label: 'Return against a bill',
+                          permission: 'PURCHASE::Debit Notes::CREATE',
                           description: 'Pick the bill, choose the lines going back.',
                           onSelect: () => openNewDebitNote(),
                         },
                         {
                           label: 'Debit on account',
+                          permission: 'PURCHASE::Debit Notes::CREATE',
                           description: 'Record what they owe now, knock it off later.',
-                          onSelect: () => openNewDebitNote(),
+                          onSelect: () => openNewDebitNote({ settlementMode: 'ON_ACCOUNT' }),
                         },
                       ]}
                     />

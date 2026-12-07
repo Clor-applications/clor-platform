@@ -17,7 +17,7 @@ const digits = (s) => String(s || '').replace(/\D/g, '');
  * does not have is left out, so "Open" never leads to a refusal. Without it,
  * every link shows.
  */
-export default function HelpCenter({ initialTopic = 'welcome', onOpen, apps = null }) {
+export default function HelpCenter({ initialTopic = 'welcome', onOpen, apps = null, payrollNeedsRole }) {
   const [query, setQuery] = useState('');
   const [current, setCurrent] = useState(HELP_TOPICS.some((t) => t.key === initialTopic) ? initialTopic : 'welcome');
   const found = useMemo(() => searchHelp(query), [query]);
@@ -83,11 +83,12 @@ export default function HelpCenter({ initialTopic = 'welcome', onOpen, apps = nu
                 <BookOpen size={16} aria-hidden="true" /> Read the full guide <ExternalLink size={14} aria-hidden="true" />
               </a>
             ) : null}
-            {links.map((link, i) => (
-              <button key={`${link.app}:${link.screen}`} type="button" className={`ui-btn ${i ? 'ui-btn-ghost' : 'ui-btn-secondary'}`} onClick={() => onOpen(link.app, link.screen)}>
-                {link.label} <ArrowRight size={16} aria-hidden="true" />
-              </button>
-            ))}
+            {links.map((link, i) => {
+              const needsRole = link.app === 'payroll' && payrollNeedsRole;
+              return <button key={`${link.app}:${link.screen}`} type="button" className={`ui-btn ${i ? 'ui-btn-ghost' : 'ui-btn-secondary'}`} onClick={() => onOpen(link.app, needsRole ? 'payrollAccess' : link.screen, topic.key)}>
+                {needsRole ? 'Payroll access · role required' : link.label} <ArrowRight size={16} aria-hidden="true" />
+              </button>;
+            })}
           </div>
 
           <aside className="ui-help-contact" aria-label="Contact support">

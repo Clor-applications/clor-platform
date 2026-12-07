@@ -90,7 +90,8 @@ export default function Usage({ tenant, catalog = [], navItems = [], openScreen 
   const metered = (overview?.seats || []).filter((s) => s.bought != null).map((s) => s.app);
   const usedIn = new Set((overview?.companies || []).filter((c) => !c.archived).flatMap((c) => c.apps || []));
   /* An app is listed when the account has it on somewhere or has bought seats for it; one the plan merely allows is not. */
-  const appIds = (built.length ? built : [...new Set([...usedIn, ...metered])]).filter((a) => usedIn.has(a) || metered.includes(a));
+  // Navigation groups Attendance under People. Usage still reports Attendance's own seats and access.
+  const appIds = (built.length ? [...new Set([...built, 'attendance'])] : [...new Set([...usedIn, ...metered])]).filter((a) => usedIn.has(a) || metered.includes(a));
   const seats = directory ? seatRows(directory, overview?.seats, appIds) : null;
   const idle = directory ? idleMembers(directory) : null;
   const holders = directory ? seatHolders(directory) : null;

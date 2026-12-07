@@ -235,7 +235,7 @@ export async function approvedClaim(w: World, who: string, title: string, amount
   const me = portal.as(token);
   const money = await me.get('/portal/people/money');
   const category = money.categories.find((c: any) => c.name === 'Courier and postage') || money.categories[0];
-  await me.post('/portal/people/money/lines', { amount, spentOn: iso(todayIST()), categoryId: category.id, merchant, notDuplicate: true });
+  await me.post('/portal/people/money/lines', { amount, spentOn: iso(todayIST()), categoryId: category.id, merchant, note: 'The courier did not provide a receipt.', notDuplicate: true });
   const draft = (await me.get('/portal/people/money')).draft;
   await me.post(`/portal/people/money/claims/${draft.id}/submit`, { title });
   const { token: mt } = await auth.login(w.users.manager.email, w.password);

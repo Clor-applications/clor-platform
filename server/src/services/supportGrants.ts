@@ -231,7 +231,7 @@ export async function grantAudit(e: { accountId: string; orgId: string; grantId:
           entityId: e.grantId,
           action: e.action,
           message: e.message.slice(0, 500),
-          metadata: e.metadata ? JSON.stringify(e.metadata).slice(0, 4000) : null,
+          metadata: JSON.stringify({ actorType: 'CLOR support', ...e.metadata }).slice(0, 4000),
           createdByUserId: e.byUserId,
         },
       }),

@@ -1,3 +1,6 @@
+import SourceDocumentPicker from '@ui/components/SourceDocumentPicker';
+import { matchesPartyDocument } from '@ui/utils/partyStanding';
+import { hasApiSession } from '@ui/api/purchaseDocs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { listDimensionOptions as listDimensions } from '../../api/dimensions';
 import DimensionLineAllocation from '../../components/DimensionLineAllocation';
@@ -111,6 +114,7 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
   ];
 
   const [open, setOpen] = useState(false);
+  const [orderPickerOpen, setOrderPickerOpen] = useState(false);
   const [profitData, setProfitData] = useState(null);
   const profitCentres = profitData?.companyId === companyId ? profitData.centres : [];
   const profitSetting = profitData?.companyId === companyId ? profitData.settings : null;
@@ -181,6 +185,47 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
         .map((x) => String(x.number || '').trim()),
     }) || '';
 
+  const remainingOrderLines = (order) => {
+    const delivered = new Map();
+    for (const challan of db.deliveryChallans || []) {
+      if (String(challan.companyId) !== String(companyId) || ['draft', 'cancelled', 'canceled'].includes(String(challan.status || '').toLowerCase())) continue;
+      const linked = challan.sourceSalesOrderBackendId
+        ? String(challan.sourceSalesOrderBackendId) === String(order.backendDocId)
+        : challan.sourceSalesOrderId != null && String(challan.sourceSalesOrderId) === String(order.id);
+      if (!linked) continue;
+      for (const line of challan.items || []) {
+        const key = String(line.itemId);
+        delivered.set(key, (delivered.get(key) || 0) + (Number(line.quantity) || 0));
+      }
+    }
+    return (order.items || []).flatMap((line) => {
+      const key = String(line.itemId);
+      const shipped = Math.min(delivered.get(key) || 0, Number(line.quantity) || 0);
+      delivered.set(key, (delivered.get(key) || 0) - shipped);
+      const quantity = (Number(line.quantity) || 0) - shipped;
+      return quantity > 0 ? [{ ...emptyLine, ...line, quantity }] : [];
+    });
+  };
+  const availableOrders = (db.salesOrders || []).filter((row) => String(row.companyId) === String(companyId)
+    && ['open', 'confirmed', 'partial'].includes(String(row.status || 'Open').toLowerCase())
+    && remainingOrderLines(row).length);
+  const openNewChallan = () => {
+    setForm({ date: new Date().toISOString().slice(0, 10), customerId: '', purpose: 'Job Work', vehicleNo: '', notes: '', dimensions: [], customFields: {}, items: [emptyLine] });
+    setOpen(true);
+  };
+  const startFromOrder = (order) => {
+    const customer = customers.find((row) => matchesPartyDocument(order, row));
+    setOrderPickerOpen(false);
+    setForm({
+      date: new Date().toISOString().slice(0, 10),
+      customerId: customer ? String(customer.id) : String(order.customerId || ''),
+      purpose: 'Supply', vehicleNo: '', notes: order.notes || '', dimensions: [], customFields: {},
+      items: remainingOrderLines(order),
+      sourceSalesOrderId: order.id, sourceSalesOrderBackendId: order.backendDocId || '',
+    });
+    setOpen(true);
+  };
+
   const updateLine = (idx, field, value, picked = null) => {
     setForm((p) => {
       const items = [...p.items];
@@ -222,6 +267,8 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
           branchId: String(selectedBranchId() || '').trim() || null, takenNumbers: (db.deliveryChallans || []).filter((x) => x.companyId === currentCompany.id).map((x) => String(x.number || '').trim()) }) || `DC-${nextId}`,
       date: form.date,
       customerId: form.customerId,
+      sourceSalesOrderId: form.sourceSalesOrderId,
+      sourceSalesOrderBackendId: form.sourceSalesOrderBackendId,
       customerName: getCustomerDisplayName(customer),
       purpose: form.purpose,
       vehicleNo: form.vehicleNo.trim(),
@@ -250,11 +297,13 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
     let serverPatch = {};
     try {
       const created = await createDeliveryChallan({
+        number: challan.number,
         date: challan.date,
-        partyId: challan.customerId ? String(challan.customerId) : undefined,
+        partyId: customer?.backendPartyId || undefined,
         partyName: challan.customerName || 'Customer',
         purpose: String(challan.purpose || 'SUPPLY').toUpperCase().replace(/[^A-Z]+/g, '_'),
         warehouseId: challan.warehouseId || undefined,
+        sourceSalesOrderBackendId: challan.sourceSalesOrderBackendId || undefined,
         subtotal: challan.value,
         total: challan.value,
         status: 'Open',
@@ -266,17 +315,29 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
       const doc = created?.doc || created?.document;
       if (doc?.id) serverPatch = { backendDocId: String(doc.id), number: doc.number || challan.number };
     } catch (e) {
-      if (challan.dimensions.length || challan.items.some((line) => line.dimensions?.length)) {
+      if (hasApiSession() || challan.dimensions.length || challan.items.some((line) => line.dimensions?.length)) {
         notify.error(`Challan was not saved: ${String(e?.message || e)}`);
         return;
       }
       notify.error(`Saved on this device only — the server refused it: ${String(e?.message || e)}`);
     }
 
-    setDb((prev) => ({ ...prev, deliveryChallans: [...(prev.deliveryChallans || []), { ...challan, ...serverPatch }] }));
+    const savedChallan = { ...challan, ...serverPatch };
+    setDb((prev) => {
+      const rows = prev.deliveryChallans || [];
+      const hydrated = savedChallan.backendDocId && rows.find((row) =>
+        row.companyId === companyId && row.backendDocId === savedChallan.backendDocId);
+      const id = hydrated?.id ?? rows.reduce((max, row) => Math.max(max, Number(row.id) || 0), 0) + 1;
+      return {
+        ...prev,
+        deliveryChallans: hydrated
+          ? rows.map((row) => row === hydrated ? { ...row, ...savedChallan, id } : row)
+          : [...rows, { ...savedChallan, id }],
+      };
+    });
     setOpen(false);
     setForm({ date: new Date().toISOString().slice(0, 10), customerId: '', purpose: 'Job Work', vehicleNo: '', notes: '', dimensions: [], customFields: {}, items: [emptyLine] });
-    notify.success(`Delivery challan ${challan.number} created.`);
+    notify.success(`Delivery challan ${savedChallan.number} created.`);
   };
 
   // Status flips to Invoiced when the invoice actually saves — the invoice
@@ -387,6 +448,7 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
                 <label className="ui-label" htmlFor="dc-purpose">Purpose</label>
                 <select id="dc-purpose" value={form.purpose} onChange={(e) => setForm((p) => ({ ...p, purpose: e.target.value }))} className="ui-select w-full">
                   <option>Job Work</option>
+                  <option>Supply</option>
                   <option>Supply on Approval</option>
                   <option>Own Use / Branch</option>
                   <option>Exhibition</option>
@@ -526,6 +588,13 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
   }
 
   return (
+    <>
+    {orderPickerOpen ? (
+      <SourceDocumentPicker title="Against a sales order" label="Sales order to deliver"
+        documents={availableOrders} emptyMessage="No confirmed sales orders have items left to deliver."
+        continueLabel="Continue to challan" onClose={() => setOrderPickerOpen(false)} onSelect={startFromOrder}
+      />
+    ) : null}
     <DocumentListShell
       entity="deliveryChallan"
       className="sales-list-page"
@@ -552,7 +621,7 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
         });
       }}
       primary={
-        <PermissionButton permission="SALES::Delivery Challans::CREATE" type="button" onClick={() => setOpen(true)} className="ui-btn ui-btn-primary">
+        <PermissionButton permission="SALES::Delivery Challans::CREATE" type="button" onClick={openNewChallan} className="ui-btn ui-btn-primary">
           <Plus size={16} aria-hidden="true" /> New Challan
         </PermissionButton>
       }
@@ -593,12 +662,14 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
                         {
                           label: 'Send goods out now',
                           description: 'Pick a customer, list what is going, note the vehicle.',
-                          onSelect: () => setOpen(true),
+                          permission: 'SALES::Delivery Challans::CREATE',
+                          onSelect: openNewChallan,
                         },
                         {
                           label: 'Against a sales order',
                           description: 'Despatch what a confirmed order still owes.',
-                          onSelect: () => setOpen(true),
+                          permission: 'SALES::Delivery Challans::CREATE',
+                          onSelect: () => setOrderPickerOpen(true),
                         },
                       ]}
                     />
@@ -627,9 +698,9 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
                         e-Way Bill
                       </button>
                       {c.status === 'Open' ? (
-                        <button type="button" onClick={() => convert(c)} className="ui-btn ui-btn-secondary ui-btn-sm text-xs">
+                        <PermissionButton permission="SALES::Invoices::CREATE" type="button" onClick={() => convert(c)} className="ui-btn ui-btn-secondary ui-btn-sm text-xs">
                           Convert to Invoice
-                        </button>
+                        </PermissionButton>
                       ) : null}
                     </div>
                   </td>
@@ -684,5 +755,6 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
         </Modal>
       ) : null}
     </DocumentListShell>
+    </>
   );
 }

@@ -165,8 +165,9 @@ function RaiseForm({ categories, onClose, onSaved }) {
 function RequestDrawer({ id, canEdit, categories, onClose, onChanged }) {
   const req = useRequest(() => getDeskRequest(id), [id]);
   const extras = useRequest(() => (canEdit ? Promise.all([deskTemplates().catch(() => []), orgUsers()]) : Promise.resolve([[], []])), [canEdit]);
-  const [templates, users] = extras.data || [[], []];
+  const [allTemplates, users] = extras.data || [[], []];
   const r = req.data;
+  const templates = allTemplates.filter((t) => !t.category || t.category === r?.category);
   const [body, setBody] = useState('');
   const [internal, setInternal] = useState(false);
   const [waitForEmployee, setWaitForEmployee] = useState(false);
@@ -190,11 +191,21 @@ function RequestDrawer({ id, canEdit, categories, onClose, onChanged }) {
   };
   const sendMessage = (e) => {
     e.preventDefault();
-    if (!body.trim() && !templateId) return;
+    if (!body.trim() || busy) return;
+    const template = templates.find((t) => t.id === templateId);
     act(async () => {
-      await deskMessage(id, { body, internal, templateId: templateId || null, waitForEmployee: !internal && waitForEmployee });
+      await deskMessage(id, { body, internal, ...(template ? { templateId: template.id, templatePreview: true, templatePolicyVersionId: template.policyVersionId ?? null } : {}), waitForEmployee: !internal && waitForEmployee });
       setBody(''); setTemplateId(''); setWaitForEmployee(false);
     }, internal ? 'Note added. The employee does not see it.' : 'Sent to the employee.');
+  };
+  const selectTemplate = (id) => {
+    const template = templates.find((t) => t.id === id);
+    const previous = templates.find((t) => t.id === templateId);
+    const previousText = previous?.renderedBody ?? previous?.body;
+    const nextText = template?.renderedBody ?? template?.body;
+    if (nextText) setBody((current) => [nextText, current === previousText ? '' : current.trim()].filter(Boolean).join('\n\n'));
+    else if (body === previousText) setBody('');
+    setTemplateId(template?.id || '');
   };
   const move = async () => {
     if (await confirmDialog({ title: 'Move to Confidential cases?', message: 'The subject, the details and the thread are wiped here; only the date it moved stays. Copy the details to Confidential cases first. Only designated case handlers can view them there.', confirmLabel: 'Move' })) act(() => deskMoveToCase(id), 'Moved. Only the date stays here.');
@@ -251,12 +262,12 @@ function RequestDrawer({ id, canEdit, categories, onClose, onChanged }) {
               ) : null}
               {canEdit && live ? (
                 <form onSubmit={sendMessage} className="space-y-3 border-t pt-3">
-                  {templates.length ? <PopupSelect showValueSubtext={false} ariaLabel="Template" value={templateId} placeholder="Insert a template…" onChange={(v) => setTemplateId(v || '')} options={[{ value: '', label: 'No template' }, ...templates.map((t) => ({ value: t.id, label: t.policyTitle ? `${t.title} (cites ${t.policyTitle})` : t.title }))]} /> : null}
-                  <textarea className="ui-input w-full" rows={3} placeholder={internal ? 'A note for HR only' : 'Reply to the employee'} value={body} onChange={(e) => setBody(e.target.value)} aria-label="Message" />
+                  {templates.length ? <PopupSelect showValueSubtext={false} ariaLabel="Template" value={templateId} placeholder="Insert a template…" onChange={selectTemplate} options={[{ value: '', label: 'No template' }, ...templates.map((t) => ({ value: t.id, label: t.policyTitle ? `${t.title} (cites ${t.policyTitle})` : t.title }))]} /> : null}
+                  <textarea className="ui-input w-full" rows={3} maxLength={templateId ? 20000 : 10000} placeholder={internal ? 'A note for HR only' : 'Reply to the employee'} value={body} onChange={(e) => setBody(e.target.value)} aria-label="Message" />
                   <div className="flex flex-wrap items-center gap-4">
                     <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="ui-checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} />Internal note</label>
                     {!internal ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="ui-checkbox" checked={waitForEmployee} onChange={(e) => setWaitForEmployee(e.target.checked)} />Waiting on them</label> : null}
-                    <button type="submit" className="ui-btn ui-btn-secondary ms-auto" disabled={busy || (!body.trim() && !templateId)}>{internal ? 'Add note' : 'Send reply'}</button>
+                    <button type="submit" className="ui-btn ui-btn-secondary ms-auto" disabled={busy || !body.trim() || body.length > (templateId ? 20000 : 10000)}>{internal ? 'Add note' : 'Send reply'}</button>
                   </div>
                 </form>
               ) : null}

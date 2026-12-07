@@ -10,8 +10,9 @@ import { resolveRoleIds } from '../access.js';
 import { isFeatureEnabled } from '../features.js';
 import { isAppEntitled } from '../subscriptions.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE } from '../payroll/guards.js';
-import { inboxFor } from '../people/inbox.js';
+import { inboxFor, needsApproval } from '../people/inbox.js';
 import { namesFor } from '../people/approvals/engine.js';
+import { notificationInbox } from '../notifications.js';
 
 /**
  * Workspace Inbox (Workspace plan 11 Nov 2026, P1): every thing waiting on
@@ -30,8 +31,7 @@ import { namesFor } from '../people/approvals/engine.js';
 export type InboxRow = {
   app: string;
   key: string;
-  /** decide: something to approve or answer. task: a job on the reader's own name. */
-  kind: 'decide' | 'task';
+  kind: 'decide' | 'task' | 'followup';
   /** What it is: "Casual leave", "Invoice to approve", "Payroll for October 2026". */
   title: string;
   /** Who it is about or who asked. */
@@ -68,20 +68,24 @@ async function peopleRows(req: Request): Promise<InboxRow[]> {
   const on = (await isFeatureEnabled(accountId, orgId, 'people')) || (await isFeatureEnabled(accountId, orgId, 'attendance'));
   if (!on) return [];
   const app = people ? 'people' : 'attendance';
+  const openCase = (screen: string, params: Record<string, string>): InboxRow['open'] => ({ app, screen, params });
   const { items, tasks } = await inboxFor(req);
   const decide: InboxRow[] = items
-    .filter((x) => !x.own)
+    .filter((x) => needsApproval(x) || x.kind === 'HELPDESK')
     .slice(0, PER_APP)
-    .map((x) => ({
+    .map<InboxRow>((x) => ({
       app,
       key: `people.${x.key}`,
-      kind: 'decide',
+      kind: x.kind === 'HELPDESK' ? 'followup' : 'decide',
       title: x.what || PEOPLE_KIND[x.kind] || 'Request',
       who: x.employeeName || null,
       detail: [PEOPLE_KIND[x.kind], dayWords(x.fromDate, x.toDate), x.minutes ? `${Math.round(x.minutes / 6) / 10} h` : null].filter(Boolean).join(' · ') || null,
       since: x.since,
       overdue: Boolean(x.overdue),
-      open: { app, screen: 'approvals' },
+      open: x.kind === 'HELPDESK' ? openCase('helpdesk', { id: x.id })
+        : x.kind === 'LEAVE' ? openCase('leaveRequests', { id: x.id })
+        : x.kind === 'ATTENDANCE' ? openCase(app === 'attendance' ? 'requests' : 'attendanceRequests', { id: x.id })
+        : openCase('approvals', { tab: 'waiting', caseKind: x.kind, id: x.id }),
     }));
   const mine: InboxRow[] = tasks.slice(0, PER_APP).map((t) => ({
     app,
@@ -92,7 +96,7 @@ async function peopleRows(req: Request): Promise<InboxRow[]> {
     detail: t.dueDate ? `Due ${dayWords(t.dueDate, null)}` : null,
     since: t.dueDate ? `${t.dueDate.slice(0, 10)}T00:00:00.000Z` : new Date().toISOString(),
     overdue: t.overdue,
-    open: { app, screen: 'approvals', params: { tab: 'tasks' } },
+    open: { app, screen: 'approvals', params: { tab: 'tasks', task: t.id, ...(t.employee?.id ? { employee: t.employee.id } : {}) } },
   }));
   return [...decide, ...mine];
 }
@@ -156,23 +160,19 @@ async function payrollRows(req: Request): Promise<InboxRow[]> {
 /** The app a notice belongs to, from its kind's first word (services/notifications.ts kinds). */
 const APP_OF_KIND: Record<string, string> = { people: 'people', attendance: 'attendance', payroll: 'payroll', approval: 'accounting', reader: 'attendance', workspace: 'admin', credentials: 'admin', payment: 'admin', scim: 'admin', connector: 'admin', billing: 'admin', support: 'admin' };
 
-async function updates(req: Request): Promise<InboxUpdate[]> {
+async function updates(req: Request): Promise<{ updates: InboxUpdate[]; unread: number }> {
   const { orgId } = req.tenant!;
-  const rows = await platformPrisma.notification.findMany({
-    where: { orgId, userId: req.auth!.userId, createdAt: { gte: new Date(Date.now() - 30 * 86400000) } },
-    orderBy: { createdAt: 'desc' },
-    take: 50,
-    select: { id: true, kind: true, title: true, body: true, linkJson: true, readAt: true, createdAt: true },
-  });
-  return rows.map((n) => {
+  const { rows, unread } = await notificationInbox(orgId, req.auth!.userId, 30);
+  const updates = rows.map((n) => {
     let link: { app?: string; screen?: string; params?: Record<string, string> } | null = null;
     try { link = n.linkJson ? JSON.parse(n.linkJson) : null; } catch { link = null; }
     const app = link?.app || APP_OF_KIND[n.kind.split('.')[0]] || 'admin';
     return { id: n.id, app, title: n.title, body: n.body, at: iso(n.createdAt), read: Boolean(n.readAt), open: link?.app && link?.screen ? { app: link.app, screen: link.screen, ...(link.params ? { params: link.params } : {}) } : null };
   });
+  return { updates, unread };
 }
 
-export async function workspaceInbox(req: Request): Promise<{ rows: InboxRow[]; updates: InboxUpdate[]; unanswered: string[] }> {
+export async function workspaceInbox(req: Request): Promise<{ rows: InboxRow[]; updates: InboxUpdate[]; unread: number; unanswered: string[] }> {
   const asked = [
     ['people', peopleRows(req)],
     ['accounting', booksRows(req)],
@@ -183,5 +183,5 @@ export async function workspaceInbox(req: Request): Promise<{ rows: InboxRow[]; 
   const rows = answers.flatMap((a) => a || []).sort((a, b) => Number(b.overdue) - Number(a.overdue) || a.since.localeCompare(b.since));
   const unanswered: string[] = asked.filter((_, i) => answers[i] === null).map(([app]) => app);
   if (latest === null) unanswered.push('updates');
-  return { rows, updates: latest || [], unanswered };
+  return { rows, updates: latest?.updates || [], unread: latest?.unread || 0, unanswered };
 }

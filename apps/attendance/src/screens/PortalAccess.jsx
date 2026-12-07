@@ -7,6 +7,8 @@ import { useListSearch } from '@ui/components/ListToolbar';
 import DocumentListShell from '@ui/components/list/DocumentListShell';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '@ui/components/list/exportMenu';
 import { Pagination, usePaged, useResetPage } from '@ui/components/list/ListPageParts';
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import { SkeletonCard, EmptyState } from '@ui/components/ui/Primitives';
 import { activeApp } from '@ui/utils/activeApp';
 import Drawer from '@ui/components/ui/Drawer';
@@ -56,6 +58,7 @@ const EXPORT_COLUMNS = [
  * password, which nobody else ever sees. A forgotten password is a new code.
  */
 export default function PortalAccess() {
+  const mayManage = can(usePermissions(), 'ATTENDANCE::Employee Portal::EDIT');
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [fences, setFences] = useState([]);
@@ -102,6 +105,7 @@ export default function PortalAccess() {
   const allShown = shown.length > 0 && shown.every((p) => picked.has(p.id));
 
   const give = async () => {
+    if (!mayManage) return;
     try {
       const r = await issuePortalCodes(ids, email);
       setIssued(r);
@@ -112,6 +116,7 @@ export default function PortalAccess() {
     }
   };
   const change = async (body, done) => {
+    if (!mayManage) return;
     try {
       const r = await setPortalAccess({ employeeIds: ids, ...body });
       notify.success(`${r.updated} ${done}.`);
@@ -122,6 +127,7 @@ export default function PortalAccess() {
     }
   };
   const reset = async (p) => {
+    if (!mayManage) return;
     if (!(await confirmDialog({ title: `Forget ${p.name}'s portal password?`, message: 'They are signed out everywhere and need a new activation code to get back in.', confirmLabel: 'Forget password' }))) return;
     try {
       await resetPortalPassword(p.id);
@@ -133,6 +139,7 @@ export default function PortalAccess() {
   };
   /* A-33: a lost or shared phone — signed out everywhere, password kept. */
   const signOutEverywhere = async (p) => {
+    if (!mayManage) return;
     if (!(await confirmDialog({ title: `Sign ${p.name} out everywhere?`, message: 'Every phone and browser signed in as them is signed out at once. They can sign straight back in with the password they have (unlike Forget password). Use it for a lost or shared phone; otherwise a phone stays signed in for up to 180 days.', confirmLabel: 'Sign out everywhere' }))) return;
     try {
       const r = await signOutPortalEverywhere(p.id);
@@ -158,11 +165,11 @@ export default function PortalAccess() {
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search people…', label: 'Search people' }}
-      primary={
+      primary={mayManage ? (
         <button type="button" className="ui-btn ui-btn-primary" disabled={!picked.size} onClick={give} title={picked.size ? undefined : 'Pick people in the list first'}>
           <KeyRound size={16} aria-hidden="true" /> Give activation codes{picked.size ? ` (${picked.size})` : ''}
         </button>
-      }
+      ) : null}
       countLine={countItems([
         { label: 'Active', value: figures.active, count: true, tone: 'paid', Icon: UserCheck, onSelect: () => setStatus('active') },
         { label: 'Code given', value: figures.pending, count: true, tone: 'partial', Icon: KeyRound, onSelect: () => setStatus('pending') },
@@ -186,7 +193,7 @@ export default function PortalAccess() {
         ) : null
       }
       above={
-        picked.size ? (
+        mayManage && picked.size ? (
           <div className="ui-bulkbar" role="region" aria-label="Change access for the people picked">
             <span className="text-sm"><strong className="tabular-nums">{picked.size}</strong> picked</span>
             <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={give}><KeyRound size={14} aria-hidden="true" /> Give activation codes</button>
@@ -246,6 +253,7 @@ export default function PortalAccess() {
                       className="ui-checkbox"
                       aria-label="Pick everyone shown"
                       checked={allShown}
+                      disabled={!mayManage}
                       onChange={() => setPicked((s) => { const n = new Set(s); shown.forEach((p) => (allShown ? n.delete(p.id) : n.add(p.id))); return n; })}
                     />
                   </th>
@@ -277,7 +285,7 @@ export default function PortalAccess() {
                     const st = STATE[stateOf(p)];
                     return (
                       <tr key={p.id}>
-                        <td data-phone="act"><input type="checkbox" className="ui-checkbox" aria-label={`Pick ${p.name}`} checked={picked.has(p.id)} onChange={() => toggle(p.id)} /></td>
+                        <td data-phone="act"><input type="checkbox" className="ui-checkbox" aria-label={`Pick ${p.name}`} checked={picked.has(p.id)} disabled={!mayManage} onChange={() => toggle(p.id)} /></td>
                         <td className="ui-col-entity" data-phone="name">{p.name}<span className="ui-caption block">{p.department || ''}</span></td>
                         <td className="ui-mono" data-phone="sub">{p.code || <span className="ui-caption">none</span>}</td>
                         <td data-phone="tag"><ExceptionTag label={st === STATE.active ? '' : st.label} normal={st.label} pill={st.pill} /></td>
@@ -286,8 +294,8 @@ export default function PortalAccess() {
                         <td className="ui-col-meta hidden 2xl:table-cell">{p.email || <span className="ui-caption">—</span>}</td>
                         <td className="ui-col-date hidden 2xl:table-cell">{p.portalPasswordSetAt ? new Date(p.portalPasswordSetAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : <span className="ui-caption">—</span>}</td>
                         <td className="ui-col-meta text-end" data-phone="more">
-                          {p.activated ? <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => signOutEverywhere(p)}>Sign out everywhere</button> : null}
-                          {p.activated ? <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => reset(p)}>Forget password</button> : null}
+                          {mayManage && p.activated ? <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => signOutEverywhere(p)}>Sign out everywhere</button> : null}
+                          {mayManage && p.activated ? <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => reset(p)}>Forget password</button> : null}
                         </td>
                       </tr>
                     );

@@ -27,7 +27,20 @@ const firstOfYear = () => `${new Date().getFullYear()}-01-01`;
 export default function RequestsReport({ params = {}, updateParams }) {
   const p = params || {};
   const set = (patch) => updateParams?.(patch, { push: false });
-  const q = { formId: p.formId || '', status: p.status || '', from: p.from || firstOfYear(), to: p.to || '' };
+  const [dateError, setDateError] = useState('');
+  const rawFrom = p.from || firstOfYear();
+  const rawTo = p.to || '';
+  const badLinkRange = Boolean(rawTo && rawFrom > rawTo);
+  const fieldError = dateError || (badLinkRange ? 'To must be on or after From. Showing the default date range.' : '');
+  const q = { formId: p.formId || '', status: p.status || '', from: badLinkRange ? firstOfYear() : rawFrom, to: badLinkRange ? '' : rawTo };
+  const changeDates = (from, to) => {
+    if (from && to && to < from) {
+      setDateError('To must be on or after From. Your previous dates are still selected.');
+      return;
+    }
+    setDateError('');
+    set({ from: from || null, to: to || null, page: null });
+  };
   const forms = useRequest(() => listForms().then((r) => r.forms).catch(() => []), []);
   const report = useRequest(() => formsReport(q), [q.formId, q.status, q.from, q.to]);
   const page = Math.max(1, Number(p.page || 1));
@@ -92,9 +105,10 @@ export default function RequestsReport({ params = {}, updateParams }) {
       <div className="flex flex-wrap items-end gap-3">
         <div className="w-full sm:w-56"><PopupSelect showValueSubtext={false} ariaLabel="Request type" value={q.formId} onChange={(v) => set({ formId: v || null, page: null })} options={formOptions} placeholder="Every request type" /></div>
         <div className="w-full sm:w-44"><PopupSelect showValueSubtext={false} ariaLabel="Status" value={q.status} onChange={(v) => set({ status: v || null, page: null })} options={statusOptions} placeholder="Any status" /></div>
-        <div className="w-full"><RangePresets from={q.from || ''} to={q.to || ''} onPick={(f, t) => set({ from: f, to: t, page: null })} /></div>
-        <div className="w-[calc(50%-0.375rem)] sm:w-40"><span className="ui-label" id="rr-from">From</span><DatePicker label="From" describedBy="rr-from" value={q.from} onChange={(v) => set({ from: v || null, page: null })} /></div>
-        <div className="w-[calc(50%-0.375rem)] sm:w-40"><span className="ui-label" id="rr-to">To</span><DatePicker label="To" describedBy="rr-to" value={q.to} onChange={(v) => set({ to: v || null, page: null })} /></div>
+        <div className="w-full"><RangePresets from={q.from || ''} to={q.to || ''} onPick={changeDates} /></div>
+        <div className="w-[calc(50%-0.375rem)] sm:w-40"><span className="ui-label" id="rr-from">From</span><DatePicker label="From" describedBy={fieldError ? 'rr-from rr-date-error' : 'rr-from'} value={q.from} onChange={(v) => changeDates(v || firstOfYear(), q.to)} /></div>
+        <div className="w-[calc(50%-0.375rem)] sm:w-40"><span className="ui-label" id="rr-to">To</span><DatePicker label="To" describedBy={fieldError ? 'rr-to rr-date-error' : 'rr-to'} value={q.to} onChange={(v) => changeDates(q.from, v)} /></div>
+        {fieldError ? <p className="w-full ui-text-neg text-sm" id="rr-date-error" role="alert">{fieldError}</p> : null}
       </div>
 
       {report.error ? <ErrorState error={report.error} onRetry={report.reload} /> : (

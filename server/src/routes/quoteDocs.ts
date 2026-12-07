@@ -210,6 +210,7 @@ function register(kind: QuoteKind) {
       const { accountId, orgId, branchId } = req.tenant!;
       const userId = req.auth!.userId;
       const body = bodySchema.parse(req.body);
+      if (kind === 'PURCHASE_ORDER' && req.body.sourceReorderAlert === true) body.status = 'Draft';
       const warehouseRefused = await warehouseRefusal(req, body.warehouseId);
       if (warehouseRefused) return res.status(warehouseRefused.status).json(warehouseRefused.body);
       if (await refuseUnknownLineItems(res, req.tenant!.accountId, req.tenant!.orgId, body.items)) return;
@@ -274,6 +275,25 @@ function register(kind: QuoteKind) {
       const doc = await table().findFirst({ where: { id: String(req.params.docId), accountId, orgId, ...ownDocsWhere(req) } });
       if (!doc) return res.status(404).json({ error: `${cfg.resource} not found` });
       const body = sentOnly(bodySchema.partial().parse(req.body), req.body);
+      const isReorderDraft = kind === 'PURCHASE_ORDER' && doc.status === 'Draft' && (
+        spreadExtras(doc).sourceReorderAlert === true || /^Auto-drafted from reorder alert/i.test(doc.notes || '') ||
+        (!doc.partyId && doc.partyName === 'To be decided')
+      );
+      if (isReorderDraft && body.status && !['draft', 'cancelled'].includes(body.status.trim().toLowerCase())) {
+        const vendorId = body.partyId === undefined ? doc.partyId : body.partyId;
+        const vendor = await prisma.party.findFirst({
+          where: { id: vendorId || '', accountId, orgId, isActive: true, partyType: { in: ['VENDOR', 'BOTH'] } },
+          select: { name: true },
+        });
+        if (!vendor || !(num(body.total ?? doc.total) > 0)) {
+          return res.status(400).json({ error: 'Choose a vendor and enter an order amount before submitting.' });
+        }
+        body.partyName = vendor.name;
+      }
+      if ((kind === 'SALES_ORDER' || kind === 'PURCHASE_ORDER') && body.warehouseId !== undefined) {
+        const warehouseRefused = await warehouseRefusal(req, body.warehouseId);
+        if (warehouseRefused) return res.status(warehouseRefused.status).json(warehouseRefused.body);
+      }
       if (body.items !== undefined && (await refuseUnknownLineItems(res, req.tenant!.accountId, req.tenant!.orgId, body.items))) return;
       const dimensionError = req.body.items !== undefined || req.body.dimensions !== undefined
         ? await validateDraftDimensions(req.body, body.items ?? [], { accountId, orgId, branchId: doc.branchId }) : null;
@@ -283,6 +303,12 @@ function register(kind: QuoteKind) {
         where: { id: doc.id },
         data: {
           ...(body.date !== undefined ? { date: body.date } : {}),
+          ...(kind === 'ESTIMATE' && body.validUntil !== undefined ? { validUntil: body.validUntil } : {}),
+          ...(kind === 'SALES_ORDER' || kind === 'PURCHASE_ORDER' ? {
+            ...(body.expectedDate !== undefined ? { expectedDate: body.expectedDate } : {}),
+            ...(body.warehouseId !== undefined ? { warehouseId: body.warehouseId } : {}),
+            ...(kind === 'PURCHASE_ORDER' && body.partyId !== undefined ? { partyId: body.partyId } : {}),
+          } : {}),
           ...(body.status !== undefined ? { status: body.status } : {}),
           ...(body.partyName !== undefined ? { partyName: body.partyName } : {}),
           ...(body.notes !== undefined ? { notes: body.notes ?? null } : {}),

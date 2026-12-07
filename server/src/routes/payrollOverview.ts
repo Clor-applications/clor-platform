@@ -9,6 +9,8 @@ import { peoplePrisma } from '../utils/peoplePrisma.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE, payrollRouteOk } from '../services/payroll/guards.js';
 import { round2 } from '../utils/money.js';
 import { todayIst } from '../utils/istDate.js';
+import { PAYABLE_RUN, runPaymentSummary } from '../services/payroll/payment.js';
+import { isWageCycle } from '../services/payroll/run.js';
 
 /**
  * The state of payroll, in one request.
@@ -47,10 +49,15 @@ payrollOverviewRouter.get(
 
     const today = todayIst();
 
-    const [periods, runs, profiles, openAdjustments, activeLoans, openRevisions] = await Promise.all([
+    const [periods, runs, approvedRuns, profiles, openAdjustments, activeLoans, openRevisions] = await Promise.all([
       payrollPrisma.payrollPeriod.findMany({ where: { orgId }, orderBy: { startDate: 'desc' }, take: 24 }),
       payrollPrisma.payrollRun.findMany({
         where: { accountId, orgId, status: { not: 'CANCELLED' } },
+        orderBy: { payrollDate: 'desc' },
+        take: 12,
+      }),
+      payrollPrisma.payrollRun.findMany({
+        where: { accountId, orgId, status: { in: PAYABLE_RUN } },
         orderBy: { payrollDate: 'desc' },
         take: 12,
       }),
@@ -68,8 +75,8 @@ payrollOverviewRouter.get(
 
     /* The month payroll is for: the open period covering today, or the most
        recent open one if today falls between periods. */
-    const open = periods.filter((p) => !p.isLocked);
-    const current = open.find((p) => p.startDate <= today && p.endDate >= today) || open[0] || null;
+    const open = periods.filter((p) => !p.isLocked && !isWageCycle(p.frequency));
+    const current = open.find((p) => p.startDate <= today && p.endDate >= today) || open.find((p) => p.startDate <= today) || open[open.length - 1] || null;
 
     const byPeriod = new Map(periods.map((p) => [p.id, p]));
     const currentRun = current ? runs.find((r) => r.periodId === current.id) || null : null;
@@ -107,16 +114,24 @@ payrollOverviewRouter.get(
         ).length
       : 0;
 
-    /* Twelve months of cost, oldest first, from runs that produced payslips. */
-    const trend = runs
-      .filter((r) => ['CALCULATED', 'REVIEW', 'APPROVED', 'LOCKED', 'PAID', 'POSTED'].includes(r.status))
-      .slice(0, 12)
+    /* Approved cost can exist even if some employees are still owed salary. */
+    const payments = await runPaymentSummary(orgId, [...new Set([...approvedRuns.map((r) => r.id), ...(currentRun ? [currentRun.id] : [])])]);
+    const currentPayment = currentRun ? payments.get(currentRun.id) : null;
+    const currentStage = currentRun ? STAGE[currentRun.status] || currentRun.status : '';
+    const missingPeriods = [...new Set(approvedRuns.filter((r) => !byPeriod.has(r.periodId)).map((r) => r.periodId))];
+    if (missingPeriods.length) {
+      const earlier = await payrollPrisma.payrollPeriod.findMany({ where: { orgId, id: { in: missingPeriods } } });
+      for (const period of earlier) byPeriod.set(period.id, period);
+    }
+    const trend = approvedRuns
       .reverse()
       .map((r) => ({
         runId: r.id,
         number: r.number,
         periodName: byPeriod.get(r.periodId)?.name || '',
         payrollDate: r.payrollDate,
+        status: r.status,
+        payment: payments.get(r.id) || null,
         employeeCount: r.employeeCount,
         gross: Number(r.grossTotal),
         deductions: Number(r.deductionTotal),
@@ -185,7 +200,9 @@ payrollOverviewRouter.get(
               id: currentRun.id,
               number: currentRun.number,
               status: currentRun.status,
-              stage: STAGE[currentRun.status] || currentRun.status,
+              stage: currentPayment?.paidCount
+                ? currentPayment.unpaidCount ? 'Partly paid' : 'Paid'
+                : currentStage,
               employeeCount: currentRun.employeeCount,
               gross: Number(currentRun.grossTotal),
               deductions: Number(currentRun.deductionTotal),

@@ -37,7 +37,7 @@ describe('asset figures (PEOPLE-08)', () => {
 describe('benefit figures (PEOPLE-10)', () => {
   const rows = [
     rec('Group health', 'ACTIVE'),
-    rec('Meal card', 'DRAFT'),
+    rec('Meal card', 'DRAFT', { details: { startDate: '2026-11-28' } }),
     rec('Group health', 'ACTIVE', { id: 'e1', employeeId: 'p1', details: { startDate: '2026-04-01', endDate: '2026-12-31' } }),
     rec('group health ', 'ACTIVE', { id: 'e2', employeeId: 'p2', details: { startDate: '2026-04-01' } }),
     rec('Group health', 'ACTIVE', { id: 'e3', employeeId: 'p3', details: { startDate: '2026-12-01' } }),
@@ -75,6 +75,10 @@ describe('announcement reach (PEOPLE-22)', () => {
       rec('e', 'ARCHIVED', { createdAt: '2026-09-10T10:00:00Z' }),
     ];
     expect(announcementFigures(rows, working, TODAY)).toEqual({ thisMonth: 1, lastMonth: 2, published: 3, archived: 1, drafts: 1, reach: 3 });
+  });
+  it('counts each employee in a published audience once and excludes drafts and archived posts', () => {
+    const targeted = rec('a', 'PUBLISHED', { details: { audienceKind: 'PEOPLE', audienceIds: [working[0].id] } });
+    expect(announcementFigures([targeted, targeted, rec('draft', 'DRAFT'), rec('old', 'ARCHIVED')], working, TODAY).reach).toBe(1);
   });
 });
 

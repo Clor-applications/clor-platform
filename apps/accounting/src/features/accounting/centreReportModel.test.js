@@ -1,3 +1,4 @@
+import { buildProfitLoss } from '../reports/profitLossModel';
 import { describe, expect, it } from 'vitest';
 import { buildCentreProfitLoss, centreBalanceRows, centreProfitLoss, combineCentreReports } from './centreReportModel';
 
@@ -75,4 +76,36 @@ describe('combined centre analysis', () => {
     expect(result.sections.closingStock[0].amount).toBe(25);
     expect(result.totals.cogs).toBe(-25);
   });
+});
+
+
+it('reconciles separately allocated and unallocated postings to the company profit and loss', () => {
+  const companyId = 7;
+  const date = '2026-02-04';
+  const range = { start: '2026-02-01', end: '2026-02-28' };
+  const db = {
+    accountGroups: [
+      { id: 1, companyId, name: 'Sales Accounts' },
+      { id: 2, companyId, name: 'Purchase Accounts' },
+    ],
+    chartOfAccounts: [
+      { id: 11, companyId, type: 'Income', groupId: 1, code: 'SALES', name: 'Sales' },
+      { id: 12, companyId, type: 'Expense', groupId: 2, code: 'BUY', name: 'Purchases' },
+    ],
+    journalEntries: [{ id: 91, companyId, date, status: 'Posted', lines: [
+      { accountId: 11, credit: 1232 }, { accountId: 12, debit: 304 }, { accountId: 13, debit: 928 },
+    ] }],
+  };
+  const entries = [
+    { centreKey: 'c1', date, ledgerCode: 'SALES', accountType: 'INCOME', amount: 1000 },
+    { centreKey: 'UNALLOCATED', date, ledgerCode: 'SALES', accountType: 'INCOME', amount: 232 },
+    { centreKey: 'c1', date, ledgerCode: 'BUY', accountType: 'EXPENSE', amount: 300 },
+    { centreKey: 'UNALLOCATED', date, ledgerCode: 'BUY', accountType: 'EXPENSE', amount: 4 },
+  ];
+  const allocated = centreProfitLoss(entries, db, companyId, 'ALL', range).totals;
+  const unallocated = centreProfitLoss(entries, db, companyId, 'UNALLOCATED', range).totals;
+  const company = buildProfitLoss(db, companyId, range, range).current;
+  expect(company).toMatchObject({ sales: 1232, netProfit: 928 });
+  expect(allocated.sales + unallocated.sales).toBe(company.sales);
+  expect(allocated.netProfit + unallocated.netProfit).toBe(company.netProfit);
 });

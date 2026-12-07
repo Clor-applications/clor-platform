@@ -27,7 +27,8 @@ import { rupees as money, moneyCell } from '@ui/utils/money';
 import { CtcSplit } from '../components/round59';
 import { dayText, errorWords } from '@ui/utils/errorWords';
 import { countItems } from '../components/countItems';
-import { dateWords } from '@ui/utils/dates';
+import { dateWords, todayIst } from '@ui/utils/dates';
+import { salaryTimeline, salaryTiming } from '../components/salaryTimeline';
 
 /**
  * Who is paid what.
@@ -45,7 +46,7 @@ import { dateWords } from '@ui/utils/dates';
 
 
 
-const today = () => new Date().toISOString().slice(0, 10);
+const today = todayIst;
 
 const STATUSES = [
   { id: 'ACTIVE', label: 'Active' },
@@ -93,13 +94,15 @@ const TABS = [
   { value: 'NONE', label: 'No salary', tone: 'outstanding' },
   { value: 'LEAVING', label: 'On notice or left', tone: 'cancelled' },
 ];
-const statusLabel = (p) => STATUSES.find((s) => s.id === p.status)?.label || p.status;
+const joiningSoon = (p, onDate) => p.status === 'ACTIVE' && p.dateOfJoining && p.dateOfJoining > onDate;
+const statusLabel = (p, onDate) => joiningSoon(p, onDate) ? 'Joining soon' : STATUSES.find((s) => s.id === p.status)?.label || p.status;
 /* The roster's tag, on exceptions only (DESIGN.md "Status tags"): a person still here with no salary, on notice
    or suspended. Somebody who left is not waiting on anyone, so the word is grey. Active with a salary: no tag. */
-const exceptionOf = (p, paid) =>
+const exceptionOf = (p, { current, upcoming } = {}, onDate) =>
   p.status === 'LEFT' ? { label: 'Left', tone: 'neutral' }
-    : p.status === 'ACTIVE' ? (paid ? null : { label: 'No salary', tone: 'warn' })
-      : { label: statusLabel(p), tone: 'warn' };
+    : joiningSoon(p, onDate) ? { label: 'Joining soon', tone: 'info' }
+      : p.status === 'ACTIVE' ? current ? null : upcoming ? { label: 'Salary scheduled', tone: 'info' } : { label: 'No salary', tone: 'warn' }
+        : { label: statusLabel(p, onDate), tone: 'warn' };
 
 export default function SalaryAssignments({ params } = {}) {
   const [people, setPeople] = useState(null);
@@ -112,7 +115,7 @@ export default function SalaryAssignments({ params } = {}) {
   const [tab, setTab] = useState('');
 
   const load = useCallback(() => {
-    Promise.all([listEmployees(), listAssignments({ status: 'ACTIVE' }), listSalaryStructures({ status: 'ACTIVE' })])
+    Promise.all([listEmployees(), listAssignments({ currentOrUpcoming: true }), listSalaryStructures({ status: 'ACTIVE' })])
       .then(([roster, salaries, structureRows]) => {
         setPeople(roster.employees);
         setSensitiveVisible(roster.sensitiveVisible);
@@ -144,31 +147,36 @@ export default function SalaryAssignments({ params } = {}) {
 
   /* The salary each person is currently on, so the roster answers the question
      it is there to answer without a request per row. */
-  const currentByEmployee = useMemo(() => {
-    const map = new Map();
-    for (const a of assignments) if (!map.has(a.employeeId)) map.set(a.employeeId, a);
-    return map;
-  }, [assignments]);
+  const onDate = today();
+  const timelineByEmployee = useMemo(() => {
+    const grouped = new Map();
+    for (const a of assignments) {
+      const rows = grouped.get(a.employeeId) || [];
+      rows.push(a);
+      grouped.set(a.employeeId, rows);
+    }
+    return new Map([...grouped].map(([id, rows]) => [id, salaryTimeline(rows, onDate)]));
+  }, [assignments, onDate]);
 
   const structureName = useCallback((id) => structures.find((x) => x.id === id)?.name || '—', [structures]);
   const inTabOf = useCallback(
     (p, t) => {
       if (!t) return true;
-      const has = currentByEmployee.has(p.id);
-      if (t === 'PAID') return has;
-      if (t === 'NONE') return !has && !['LEFT'].includes(p.status);
+      const { current, upcoming } = timelineByEmployee.get(p.id) || {};
+      if (t === 'PAID') return Boolean(current);
+      if (t === 'NONE') return !current && !upcoming && p.status !== 'LEFT';
       return ['ON_NOTICE', 'LEFT'].includes(p.status);
     },
-    [currentByEmployee]
+    [timelineByEmployee]
   );
   const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.value, (people || []).filter((p) => inTabOf(p, t.value)).length])), [people, inTabOf]);
   const figures = useMemo(() => {
-    const paid = (people || []).map((p) => currentByEmployee.get(p.id)).filter(Boolean);
+    const paid = (people || []).map((p) => timelineByEmployee.get(p.id)?.current).filter(Boolean);
     return {
       annual: paid.reduce((a, c) => a + Number(c.annualCtc || 0), 0),
       monthly: paid.reduce((a, c) => a + Number(c.monthlyCtc || 0), 0),
     };
-  }, [people, currentByEmployee]);
+  }, [people, timelineByEmployee]);
   const inTab = useMemo(() => (people || []).filter((p) => inTabOf(p, tab)), [people, tab, inTabOf]);
   const search = useListSearch(inTab, ['name', 'code', 'designation', 'department']);
   const filters = useColumnFilters();
@@ -176,23 +184,24 @@ export default function SalaryAssignments({ params } = {}) {
     () => ({
       name: (p) => p.name,
       designation: (p) => p.designation || '—',
-      structure: (p) => (currentByEmployee.get(p.id) ? structureName(currentByEmployee.get(p.id).structureId) : '—'),
-      status: statusLabel,
+      structure: (p) => structureName(timelineByEmployee.get(p.id)?.current?.structureId),
+      status: (p) => statusLabel(p, onDate),
     }),
-    [currentByEmployee, structureName]
+    [timelineByEmployee, structureName, onDate]
   );
   const filtered = filters.applyFilters(search.filtered, COLUMNS);
   /* Exceptions first, unless the reader has sorted a column themselves. */
-  const rows = filters.sort ? filtered : exceptionsFirst(filtered, (p) => exceptionOf(p, currentByEmployee.has(p.id))?.tone === 'warn');
+  const rows = filters.sort ? filtered : exceptionsFirst(filtered, (p) => exceptionOf(p, timelineByEmployee.get(p.id), onDate)?.tone === 'warn');
   const EXPORT_COLUMNS = [
     { key: 'name', label: 'Employee' },
     { key: 'code', label: 'Code' },
     { key: 'designation', label: 'Designation' },
     { key: 'structure', label: 'Structure', value: COLUMNS.structure },
-    { key: 'since', label: 'On this salary since', value: (p) => dayText(currentByEmployee.get(p.id)?.effectiveFrom) },
-    { key: 'annual', label: 'Annual cost to company (CTC)', value: (p) => Number(currentByEmployee.get(p.id)?.annualCtc || 0) },
-    { key: 'monthly', label: 'Per month', value: (p) => Number(currentByEmployee.get(p.id)?.monthlyCtc || 0) },
-    { key: 'status', label: 'Status', value: statusLabel },
+    { key: 'since', label: 'On this salary since', value: (p) => dayText(timelineByEmployee.get(p.id)?.current?.effectiveFrom) },
+    { key: 'annual', label: 'Annual cost to company (CTC)', value: (p) => Number(timelineByEmployee.get(p.id)?.current?.annualCtc || 0) },
+    { key: 'monthly', label: 'Per month', value: (p) => Number(timelineByEmployee.get(p.id)?.current?.monthlyCtc || 0) },
+    { key: 'nextSalary', label: 'Next salary starts', value: (p) => dayText(timelineByEmployee.get(p.id)?.upcoming?.effectiveFrom) },
+    { key: 'status', label: 'Status', value: COLUMNS.status },
   ];
   const add = () => setAdding(true);
 
@@ -268,7 +277,8 @@ export default function SalaryAssignments({ params } = {}) {
                 </tr>
               ) : (
                 rows.map((p) => {
-                  const current = currentByEmployee.get(p.id);
+                  const timeline = timelineByEmployee.get(p.id);
+                  const { current, upcoming } = timeline || {};
                   return (
                     <tr key={p.id} className="ui-row-click" onClick={() => setOpen(p)}>
                       <td className="ui-col-entity" data-phone="name">
@@ -277,11 +287,14 @@ export default function SalaryAssignments({ params } = {}) {
                       </td>
                       <td className="ui-col-meta" data-phone="sub">{p.designation || '—'}</td>
                       <td className="ui-col-meta">{current ? structureName(current.structureId) : '—'}</td>
-                      <td className="ui-col-date ui-col-h-center">{current ? dateWords(current.effectiveFrom) : '—'}</td>
+                      <td className="ui-col-date ui-col-h-center">
+                        {current ? dateWords(current.effectiveFrom) : '—'}
+                        {upcoming ? <span className="ui-caption block">Scheduled {dateWords(upcoming.effectiveFrom)}</span> : null}
+                      </td>
                       <td className="ui-col-amount">{current ? money(current.annualCtc) : '—'}</td>
                       <td className="ui-col-amount" data-phone="key">{current ? money(current.monthlyCtc) : '—'}</td>
                       <td className="ui-col-h-center" data-phone="tag">
-                        <ExceptionTag {...(exceptionOf(p, Boolean(current)) || {})} normal="Active" />
+                        <ExceptionTag {...(exceptionOf(p, timeline, onDate) || {})} normal="Active" />
                       </td>
                     </tr>
                   );
@@ -392,7 +405,8 @@ const PersonPanel = ({ person, structures, sensitiveVisible, onClose, onChanged,
 
 const SalaryTab = ({ person, structures, history, onSaved }) => {
   const [raising, setRaising] = useState(false);
-  const current = history.find((a) => a.status === 'ACTIVE') || history[0] || null;
+  const onDate = today();
+  const { current } = salaryTimeline(history, onDate);
 
   return (
     <div className="space-y-4">
@@ -434,7 +448,7 @@ const SalaryTab = ({ person, structures, history, onSaved }) => {
                     <td className="ui-col-date ui-col-h-center">{dateWords(a.effectiveFrom)}</td>
                     <td className="ui-col-date ui-col-h-center">{a.effectiveTo ? dateWords(a.effectiveTo) : '—'}</td>
                     <td className="ui-col-amount">{moneyCell(a.annualCtc)}</td>
-                    <td className="ui-col-meta">{a.status === 'ACTIVE' ? 'Current' : 'Past'}</td>
+                    <td className="ui-col-meta">{salaryTiming(a, onDate)}</td>
                   </tr>
                 ))}
               </tbody>

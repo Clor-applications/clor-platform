@@ -1,6 +1,6 @@
 import TimeRegisterTable from '@ui/components/list/TimeRegisterTable';
 import { useReviewSelection, SelectionBar, MobilePageCheckbox, PageCheckbox, RowCheckbox } from '@ui/components/ui/ReviewTable';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Fingerprint, MapPin, Router, Users, UserX } from '@ui/components/ui/lineIcons';
 import { ExceptionTag, exceptionsFirst } from '@ui/components/ui/ExceptionTag';
 
@@ -57,8 +57,10 @@ const EXPORT_COLUMNS = [
 /* `title`: the same log is Punches under Attendance and Punch Transactions under Readers. */
 export default function Transactions({ peopleTimePage = false, title = 'Punches' }) {
   const [filters, setFilters] = useState({ from: todayIst(), to: todayIst(), employeeId: '', deviceId: '', unmatched: '' });
+  const rangeError = filters.from && filters.to && filters.from > filters.to ? 'To must be on or after From.' : '';
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState('');
+  const loadVersion = useRef(0);
   const [people, setPeople] = useState([]);
   const [devices, setDevices] = useState([]);
   const [photo, setPhoto] = useState(null);
@@ -87,10 +89,19 @@ export default function Transactions({ peopleTimePage = false, title = 'Punches'
   };
 
   const load = useCallback(() => {
-    listTransactions(filters).then((v) => { setData(v); setLoadError(''); }).catch((e) => setLoadError(errorWords(e, 'load transactions')));
-  }, [filters]);
+    const version = ++loadVersion.current;
+    if (rangeError) return;
+    listTransactions(filters).then((v) => {
+      if (loadVersion.current !== version) return;
+      setData(v);
+      setLoadError('');
+    }).catch((e) => {
+      if (loadVersion.current === version) setLoadError(errorWords(e, 'load transactions'));
+    });
+  }, [filters, rangeError]);
   useEffect(() => {
     load();
+    return () => { loadVersion.current += 1; };
   }, [load]);
   useEffect(() => {
     listEmployees().then(setPeople).catch(() => setPeople([]));
@@ -135,10 +146,10 @@ export default function Transactions({ peopleTimePage = false, title = 'Punches'
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search punches…', label: 'Search punches' }}
-      moreItems={[exportMenuItem('Export punches')]}
+      moreItems={rangeError ? [] : [exportMenuItem('Export punches')]}
       onMoreSelect={(k) => {
         const format = exportFormatFromKey(k);
-        if (!format) return;
+        if (!format || rangeError) return;
         runListExport({ format, title: 'Punches', subtitle: `${dayText(filters.from)} to ${dayText(filters.to)}`, fileName: `Punches ${filters.from} to ${filters.to}`, label: 'punch/punches', columns: EXPORT_COLUMNS, rows });
       }}
       countLine={countItems([
@@ -155,7 +166,7 @@ export default function Transactions({ peopleTimePage = false, title = 'Punches'
       tabsExtras={
         <>
           <input type="date" className="ui-input ui-ctl-compact !w-auto" value={filters.from} max={filters.to} onChange={set('from')} aria-label="From" />
-          <input type="date" className="ui-input ui-ctl-compact !w-auto" value={filters.to} max={todayIst()} onChange={set('to')} aria-label="To" />
+          <input type="date" className="ui-input ui-ctl-compact !w-auto" value={filters.to} max={todayIst()} onChange={set('to')} aria-label="To" aria-invalid={Boolean(rangeError)} aria-describedby={rangeError ? 'punch-range-error' : undefined} />
           <SelectField className="ui-select ui-ctl-compact !w-auto" value={filters.employeeId} onChange={set('employeeId')} aria-label="Employee" disabled={filters.unmatched === 'true'}>
             <option value="">Everyone</option>
             {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -171,7 +182,7 @@ export default function Transactions({ peopleTimePage = false, title = 'Punches'
       }
     >
       <LoadFailed message={loadError} onRetry={load} />
-      {!data ? (
+      {rangeError ? <p className="px-4 py-3 ui-text-neg" role="alert" id="punch-range-error">{rangeError}</p> : !data ? (
         loadError ? null : <SkeletonCard lines={6} />
       ) : (
         <>

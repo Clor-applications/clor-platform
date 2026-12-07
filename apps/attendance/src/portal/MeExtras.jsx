@@ -269,9 +269,10 @@ export function MovedOn({ note, leaving = false }) {
 const PRINT_CSS = `
 @media screen { .clor-payslip-print { display: none; } }
 @media print {
-  body * { visibility: hidden !important; }
-  .clor-payslip-print, .clor-payslip-print * { visibility: visible !important; }
-  .clor-payslip-print { position: absolute; left: 0; top: 0; width: 100%; padding: 24px; background: #fff; color: #000; font: 12px/1.5 'Figtree Variable', Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  body:has(> .clor-payslip-print) > :not(.clor-payslip-print) { display: none !important; }
+  body:has(> .clor-payslip-print) { height: auto !important; min-height: 0 !important; margin: 0; }
+  .clor-payslip-print { box-sizing: border-box; width: 100%; padding: 20px; background: #fff; color: #000; font: 12px/1.45 'Figtree Variable', Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  .clor-payslip-print tr { break-inside: avoid; }
   .clor-payslip-print h1 { font-size: 18px; font-weight: 700; margin: 0; }
   .clor-payslip-print table { width: 100%; border-collapse: collapse; margin-top: 12px; }
   .clor-payslip-print th, .clor-payslip-print td { padding: 4px 0; border-bottom: 1px solid #ddd; text-align: left; vertical-align: top; }
@@ -300,6 +301,7 @@ function PayslipPrint({ slip: s }) {
       <table>
         <tbody>
           {who.map(([k, v]) => <tr key={k}><td className="muted">{k}</td><td>{v}</td></tr>)}
+          <tr><td className="muted">Payment status</td><td>{s.paid ? 'Paid' : 'Not paid yet'}</td></tr>
           {s.days && !(s.extraPayRun && !s.days.working) ? <tr><td className="muted">Days paid</td><td>{s.days.payable} of {s.days.working}{s.days.lossOfPay ? `, ${s.days.lossOfPay} without pay` : ''}</td></tr> : null}
         </tbody>
       </table>

@@ -23,7 +23,7 @@ const STRENGTH_WORDS = ['', 'Weak', 'Fair', 'Good', 'Strong'];
  * its state with aria-pressed. Outside Books the button also carries the word
  * "Show" / "Hide" (owner's pick), and a new password (`strength`) gets a bar.
  */
-export default function PasswordInput({ className = '', wrapperClassName = '', strength = false, ...props }) {
+export default function PasswordInput({ className = '', wrapperClassName = '', strength = false, toggleLabel = 'password', ...props }) {
   const [shown, setShown] = useState(false);
   const score = strength ? passwordScore(String(props.value ?? '')) : 0;
   return (
@@ -33,9 +33,9 @@ export default function PasswordInput({ className = '', wrapperClassName = '', s
         <button
           type="button"
           className="ui-icon-btn ui-pw-toggle absolute end-1 top-1/2 -translate-y-1/2"
-          aria-label={shown ? 'Hide password' : 'Show password'}
+          aria-label={`${shown ? 'Hide' : 'Show'} ${toggleLabel}`}
           aria-pressed={shown}
-          title={shown ? 'Hide password' : 'Show password'}
+          title={`${shown ? 'Hide' : 'Show'} ${toggleLabel}`}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setShown((v) => !v)}
           disabled={props.disabled}

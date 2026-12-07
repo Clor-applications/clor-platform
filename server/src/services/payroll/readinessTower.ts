@@ -32,6 +32,7 @@ type Issue = {
   screen: string;
   app: 'attendance' | 'payroll';
   blocks: boolean;
+  requiresConfirmation?: boolean;
 };
 
 /* Who fixes each attendance issue. */
@@ -82,7 +83,7 @@ export async function payrollReadiness(accountId: string, orgId: string, month: 
       c.key === 'missingOut' ? sumMoney(att.people.map((p) => priced(p.employeeId, p.missingOut)))
       : c.key === 'noRecord' ? sumMoney(att.people.map((p) => priced(p.employeeId, p.noRecord)))
       : null;
-    issues.push({ key: `attendance:${c.key}`, source: 'Attendance', title: c.label, why: c.hint, owner: OWNER[c.key] || 'HR', count: c.count, money, screen: c.screen, app: 'attendance', blocks: c.severity === 'block' });
+    issues.push({ key: `attendance:${c.key}`, source: 'Attendance', title: c.label, why: c.hint, owner: OWNER[c.key] || 'HR', count: c.count, money, screen: c.screen, app: 'attendance', blocks: c.severity === 'block', requiresConfirmation: c.severity === 'confirm' });
   }
   for (const c of health.checks) {
     if (c.severity !== 'BLOCKS_PAYROLL') continue;
@@ -105,21 +106,22 @@ export async function payrollReadiness(accountId: string, orgId: string, month: 
         ...(dataBlocked.get(p.employeeId) || []),
       ];
       const money = priced(p.employeeId, p.missingOut + p.noRecord);
-      return { employeeId: p.employeeId, name: p.name, code: p.code, problems, money: money == null ? null : rupees(money), blocking: p.missingOut > 0 || p.noRecord > 0 || dataBlocked.has(p.employeeId) };
+      return { employeeId: p.employeeId, name: p.name, code: p.code, problems, money: money == null ? null : rupees(money), blocking: p.missingOut > 0 || dataBlocked.has(p.employeeId) };
     })
     .filter((p) => p.problems.length)
     .sort((a, b) => Number(b.blocking) - Number(a.blocking) || (b.money ?? 0) - (a.money ?? 0) || b.problems.length - a.problems.length);
 
   const total = att.people.length;
   const blockingPeople = people.filter((p) => p.blocking).length;
+  const affectedPeople = people.length;
   return {
     month,
     closed: att.closed,
     ended: att.ended,
-    /* Share of people with nothing in the way, and whether any issue blocks the month. */
-    score: total ? Math.round(((total - blockingPeople) / total) * 100) : 100,
+    /* Share of employees with no listed issues. The month can close after separate confirmations. */
+    score: total ? Math.round(((total - affectedPeople) / total) * 100) : 100,
     ready: !issues.some((i) => i.blocks),
-    people: { total, blocking: blockingPeople },
+    people: { total, blocking: blockingPeople, affected: affectedPeople },
     moneyAtRisk: opts.pay ? sumMoney(issues.map((i) => i.money)) : null,
     payVisible: opts.pay,
     issues,

@@ -127,7 +127,7 @@ function Scene({ file, band = false }) {
   );
 }
 
-export default function AuthLayout({ title, subtitle, wide = false, onHome, children, footer, brand, scene = 'signin' }) {
+export default function AuthLayout({ title, subtitle, wide = false, onHome, children, footer, brand, scene = 'signin', legalNewTab = false }) {
   /* The operator console brings its own brand side; the customer's doors get a picture. */
   const app = appFromHost();
   const file = brand ? null : sceneFile(scene, app);
@@ -184,7 +184,7 @@ export default function AuthLayout({ title, subtitle, wide = false, onHome, chil
             {footer ? <div className="mt-6 text-center text-sm">{footer}</div> : null}
           </div>
           <div className="ui-auth-foot">
-            <LegalLinks className="flex justify-center" />
+            <LegalLinks className="flex justify-center" newTab={legalNewTab} />
             <p className="ui-auth-foot-line">© 2026 CLOR Applications Private Limited</p>
           </div>
         </div>

@@ -89,7 +89,7 @@ it('opens the employee directory filtered to people who joined this month', asyn
   render(<PeopleOverview openScreen={openScreen} />);
   const joiners = within(await screen.findByRole('region', { name: 'New joiners' }));
   fireEvent.click(joiners.getByRole('button', { name: /Nila Shah/ }));
-  expect(openScreen).toHaveBeenCalledWith('employees', { from: `${today.slice(0, 7)}-01`, to: today });
+  expect(openScreen).toHaveBeenCalledWith('employees', { status: 'ALL', from: `${today.slice(0, 7)}-01`, to: today });
 });
 
 it('opens briefing links and hides destinations outside the user’s permissions', async () => {

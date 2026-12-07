@@ -506,6 +506,18 @@
   height: 56px;
   padding-block: 8px;
 }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'][data-density='compact'] table.ws-people-table tbody td {
+  height: 43px;
+  padding-block: 4px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'][data-density='compact'] .ws-member-list-open {
+  min-height: 46px;
+  padding-block: 6px;
+}
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'][data-contrast='strong'] :is(table.ws-people-table, .ws-member-list) :is(.ws-cell-sub, .ws-card-blurb, .ws-item-sub, .ui-caption) {
+  color: rgb(var(--fg));
+  font-weight: 500;
+}
 @media (max-width: 767px) {
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] table.ws-people-table th:first-child { min-width: 12rem; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-member-filters .ws-search { flex: 1 1 100%; }

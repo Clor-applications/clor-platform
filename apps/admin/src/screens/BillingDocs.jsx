@@ -5,7 +5,7 @@ import { apiFetch } from '@platform/http';
 import { printElement } from '@ui/utils/printElement';
 import { LoadError, WsDrawer } from './wsKit';
 import { InvoiceDocument, inr } from './InvoiceDocument';
-import { invoiceDay } from './InvoiceDrawer';
+import { BILLING_ROLE_MESSAGE, invoiceDay } from './InvoiceDrawer';
 import { errorWords } from '@ui/utils/errorWords';
 import { Button } from '@ui/components/ui/Primitives';
 
@@ -27,18 +27,18 @@ function useList(path, key) {
   const reload = useCallback(() => {
     apiFetch(path)
       .then((r) => setState({ rows: r?.[key] || [], failed: false, extra: r || {} }))
-      .catch(() => setState({ rows: null, failed: true, extra: {} }));
+      .catch((error) => setState({ rows: null, failed: true, restricted: error?.status === 403, extra: {} }));
   }, [path, key]);
   useEffect(reload, [reload]);
   return { ...state, reload };
 }
 
 /* A part that did not load keeps its heading and says so, with a retry: it used to vanish, as if there were nothing. */
-function SectionFailed({ id, title, what, onRetry }) {
+function SectionFailed({ id, title, what, restricted, onRetry }) {
   return (
     <section className="ws-section r67-docs-section" aria-labelledby={id}>
       <h2 id={id} className="ws-h2">{title}</h2>
-      <LoadError onRetry={onRetry}>{`The ${what} could not be loaded.`}</LoadError>
+      {restricted ? <p className="ws-foot-note">{BILLING_ROLE_MESSAGE}</p> : <LoadError onRetry={onRetry}>{`The ${what} could not be loaded.`}</LoadError>}
     </section>
   );
 }
@@ -55,14 +55,14 @@ export default function BillingDocs() {
 
 /* ---------------------------------------------------------- purchase orders */
 function PurchaseOrders() {
-  const { rows, failed, extra, reload } = useList('/billing/purchase-orders', 'purchaseOrders');
+  const { rows, failed, restricted, extra, reload } = useList('/billing/purchase-orders', 'purchaseOrders');
   const [adding, setAdding] = useState(false);
   const [f, setF] = useState({ number: '', poDate: '', fromDate: '', toDate: '' });
   const [problems, setProblems] = useState([]);
   const [busy, setBusy] = useState(false);
   /* The PO being removed: its link waits, so the remove is not sent twice. */
   const [removing, setRemoving] = useState('');
-  if (failed) return <SectionFailed id="r67-po-title" title="Purchase orders" what="purchase orders" onRetry={reload} />;
+  if (failed) return <SectionFailed id="r67-po-title" title="Purchase orders" what="purchase orders" restricted={restricted} onRetry={reload} />;
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const save = async () => {
     setBusy(true);
@@ -169,11 +169,11 @@ function PurchaseOrders() {
 const asPaper = (p) => ({ ...p, issueDate: p.createdAt, dueDate: p.validUntil, status: 'PROFORMA', payTo: null });
 
 function ProformaList() {
-  const { rows, failed, reload } = useList('/billing/proformas', 'proformas');
+  const { rows, failed, restricted, reload } = useList('/billing/proformas', 'proformas');
   const [making, setMaking] = useState(false);
   const [open, setOpen] = useState(null);
   const paper = useRef(null);
-  if (failed) return <SectionFailed id="r67-pf-title" title="Proformas" what="proformas" onRetry={reload} />;
+  if (failed) return <SectionFailed id="r67-pf-title" title="Proformas" what="proformas" restricted={restricted} onRetry={reload} />;
   const make = async () => {
     setMaking(true);
     try {
@@ -244,8 +244,8 @@ function ProformaList() {
 const KIND_WORD = { GST: 'GST registration certificate', PAN: 'PAN card', INCORPORATION: 'Certificate of incorporation', MSME: 'MSME (Udyam) certificate', CHEQUE: 'Cancelled cheque', OTHER: 'Other document' };
 
 function VendorDocs() {
-  const { rows, failed, reload } = useList('/billing/vendor-documents', 'documents');
-  if (failed) return <SectionFailed id="r67-vd-title" title="Vendor documents" what="vendor documents" onRetry={reload} />;
+  const { rows, failed, restricted, reload } = useList('/billing/vendor-documents', 'documents');
+  if (failed) return <SectionFailed id="r67-vd-title" title="Vendor documents" what="vendor documents" restricted={restricted} onRetry={reload} />;
   if (!rows?.length) return null;
   const save = async (d) => {
     try {

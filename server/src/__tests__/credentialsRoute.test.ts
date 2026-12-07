@@ -81,7 +81,7 @@ describe('the list', () => {
 describe('who may do what', () => {
   it('view-only sees the list but cannot make a key', async () => {
     const v = await member(c, ['SETTINGS::Credentials::VIEW']);
-    await api(v).list().expect(200);
+    expect((await api(v).list().expect(200)).body.mayCreateApiKey).toBe(false);
     await api(v).post('/api-keys', { name: 'x', scopes: ['attendance:read'] }).expect(403);
   }, 60_000);
 

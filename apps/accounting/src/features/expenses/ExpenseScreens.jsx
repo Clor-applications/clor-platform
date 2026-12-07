@@ -8,6 +8,7 @@ import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '@ui/components/list/exportMenu';
+import { localDateIso } from '@ui/utils/dates';
 import { formatMoney, round2 } from '@ui/utils/money';
 import { downloadCsvTemplate, parseCsv, readFileText } from '@ui/utils/csv';
 import { getVendorDisplayName } from '@ui/utils/contacts';
@@ -33,7 +34,7 @@ import VendorPicker from '../../components/pickers/VendorPicker';
 import DocNumberField from '@ui/components/DocNumberField';
 import BranchField from '@ui/components/BranchField';
 import LedgerField from '../../components/pickers/LedgerField';
-import { postJournalToLedger } from '@ui/utils/journalSync';
+import { saveManualJournal } from '@ui/utils/journalSync';
 import DocHeaderStrip from '@ui/components/ui/DocHeaderStrip';
 import PopupSelect from '../../components/pickers/PopupSelect';
 import { normalizeId, ChartAccountForm } from '../../appShared';
@@ -1521,6 +1522,10 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
 
 export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose, initialData = null, branches = [] }) => {
   const formRef = useRef(null);
+  const savingRef = useRef(false);
+  const requestRef = useRef(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [dimensionData, setDimensionData] = useState({});
   useEffect(() => {
     if (!hasDocsApiSession()) return;
@@ -1563,7 +1568,7 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
 
   const [formData, setFormData] = useState(() => ({
     number: isEdit ? String(initialData?.number || '').trim() : generatedJvNumber || `JV-${Date.now()}`,
-    date: isEdit ? (initialData?.date || new Date().toISOString().split('T')[0]) : new Date().toISOString().split('T')[0],
+    date: (isEdit && initialData?.date) || localDateIso(),
     narration: isEdit ? (initialData?.narration || '') : '',
     lines:
       isEdit && Array.isArray(initialData?.lines) && initialData.lines.length
@@ -1696,6 +1701,8 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (savingRef.current) return;
+    setSaveError('');
 
     if (!journalBranchId) { notify.error('Select a branch before posting this journal.'); return; }
 
@@ -1712,7 +1719,8 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
       return;
     }
 
-    const numberClash = db.journalEntries.some(
+    const manualNumber = !isEdit && (!isJvAuto || (!lockJvNumber && jvNumber !== generatedJvNumber)) ? jvNumber : undefined;
+    const numberClash = manualNumber && db.journalEntries.some(
       (j) =>
         j.companyId === currentCompany.id &&
         String(j.number || '').trim() === jvNumber &&
@@ -1731,7 +1739,7 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
         credit: round2(Number(l.credit || 0)),
         dimensions: Array.isArray(l.dimensions) ? l.dimensions : [],
       }))
-      .filter((l) => l.accountId && (l.debit > 0 || l.credit > 0));
+      .filter((l) => l.debit > 0 || l.credit > 0);
 
     if (cleanLines.length < 2) {
       notify.error('Please add at least two lines with amounts.');
@@ -1748,7 +1756,7 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
       notify.error('Both total debit and total credit must be greater than 0.');
       return;
     }
-    if (Math.abs(debitSum - creditSum) > 0.01) {
+    if (debitSum !== creditSum) {
       notify.error('Journal entry must be balanced (Total Debit = Total Credit).');
       return;
     }
@@ -1762,27 +1770,46 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
       };
     });
 
-    if (isEdit) {
-      /*
-       * Editing an entry that already reached the ledger means reversing the
-       * old posting and making a new one — a posting is never rewritten in
-       * place. If the reversal is refused, nothing here changes either, so the
-       * two books do not drift apart.
-       */
-      let editPatch = {};
-      if (String(initialData?.backendEntryId || '').trim()) {
-        editPatch = await postJournalToLedger({
-          chartRows: accounts,
-          entry: { date: formData.date, narration: formData.narration, lines: resolveLines, branchId: journalBranchId, replacesEntryId: initialData.backendEntryId },
-        });
-        if (editPatch.failed) return;
-        if (editPatch.pendingApprovalDocId) { onClose?.(); return; }
-      }
+    const request = {
+      date: formData.date,
+      narration: formData.narration,
+      lines: resolveLines,
+      branchId: journalBranchId,
+      replacesEntryId: initialData?.backendEntryId || undefined,
+      entryNo: manualNumber,
+    };
+    const signature = JSON.stringify(request);
+    if (requestRef.current?.signature !== signature) {
+      requestRef.current = { signature, id: globalThis.crypto.randomUUID() };
+    }
+    savingRef.current = true;
+    setSaving(true);
+    let ledgerPatch;
+    try {
+      ledgerPatch = await saveManualJournal({
+        chartRows: accounts,
+        entry: { ...request, requestId: requestRef.current.id },
+      });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+    if (ledgerPatch.error || (!ledgerPatch.backendEntryId && !ledgerPatch.pendingApprovalDocId)) {
+      setSaveError(ledgerPatch.error ? `Journal not saved. ${ledgerPatch.error}` : 'Books could not confirm this journal. Try saving it again.');
+      return;
+    }
+    if (ledgerPatch.pendingApprovalDocId) {
+      setDb(previous => ({ ...previous, companies: bumpCompanyNextNumber({ db: previous, companyId: currentCompany.id, voucherKey: 'journalEntry', usedNumber: ledgerPatch.number, branchId: journalBranchId }) }));
+      onClose?.();
+      return;
+    }
+    jvNumber = ledgerPatch.number;
 
+    if (isEdit) {
       const updated = {
         ...initialData,
-        ...editPatch,
-        number: editPatch.number || jvNumber,
+        ...ledgerPatch,
+        number: jvNumber,
         branchId: journalBranchId,
         date: formData.date,
         narration: formData.narration,
@@ -1856,88 +1883,73 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
       return;
     }
 
-    const nextId = (Array.isArray(db.journalEntries) ? db.journalEntries : []).reduce((m, j) => Math.max(m, Number(j?.id || 0)), 0) + 1;
+    setDb((previous) => {
+      if ((previous.journalEntries || []).some((journal) => journal.backendEntryId === ledgerPatch.backendEntryId)) return previous;
+      const nextId = (Array.isArray(previous.journalEntries) ? previous.journalEntries : []).reduce((m, j) => Math.max(m, Number(j?.id || 0)), 0) + 1;
 
-    /*
-     * Posted to the general ledger on the server, not only recorded here.
-     *
-     * A journal is a ledger posting. Kept in the browser alone it meant the
-     * trial balance, the P&L and the balance sheet said different things on
-     * different machines, and the server's own books were missing entries
-     * somebody had deliberately made.
-     */
-    const ledgerPatch = await postJournalToLedger({
-      chartRows: accounts,
-      entry: { date: formData.date, narration: formData.narration, lines: resolveLines, branchId: journalBranchId },
-    });
-    if (ledgerPatch.pendingApprovalDocId) {
-      setDb(previous => ({ ...previous, companies: bumpCompanyNextNumber({ db: previous, companyId: currentCompany.id, voucherKey: 'journalEntry', usedNumber: ledgerPatch.number, branchId: journalBranchId }) }));
-      onClose?.();
-      return;
-    }
+      const newJv = {
+        id: nextId,
+        companyId: currentCompany.id,
+        branchId: journalBranchId,
+        number: jvNumber,
+        date: formData.date,
+        narration: formData.narration,
+        lines: resolveLines,
+        totalDebit: debitSum,
+        totalCredit: creditSum,
+        createdAt: new Date().toISOString(),
+        ...ledgerPatch,
+      };
 
-    const newJv = {
-      id: nextId,
-      companyId: currentCompany.id,
-      branchId: journalBranchId,
-      number: jvNumber,
-      date: formData.date,
-      narration: formData.narration,
-      lines: resolveLines,
-      totalDebit: debitSum,
-      totalCredit: creditSum,
-      createdAt: new Date().toISOString(),
-      ...ledgerPatch,
-    };
-
-    /*
-     * The adjustment, in the register as well as the ledger.
-     *
-     * Only where a party was named and the ledger carries a nature: without
-     * either, the return has nothing to say about it, and a row that cannot be
-     * filed is worse in the register than absent from it. A reversal is stored
-     * as a negative amount against the same nature rather than as a deletion,
-     * so the audit trail keeps both halves.
-     */
-    const tdsEventRows = Array.isArray(db.tdsTransactions) ? db.tdsTransactions : [];
-    const tdsParty = tdsLine
-      ? (tdsLine.side === 'RECEIVABLE' ? db.customers : db.vendors)?.find(
-          (p) => String(p.id) === String(formData.tdsPartyId || '')
-        )
-      : null;
-    const tdsRule = tdsLine?.natureCode ? resolveRule(tdsLine.natureCode, formData.date) : null;
-    const tdsEvent =
-      tdsLine && tdsParty && tdsLine.natureCode && Math.abs(tdsLine.signed) > 0.005
-        ? {
-            id: tdsEventRows.reduce((m, t) => Math.max(m, Number(t?.id) || 0), 0) + 1,
-            ...tdsEventFrom(
-              {
-                natureCode: tdsLine.natureCode,
-                ruleVersionId: tdsRule?.id || '',
-                statutoryReference: ruleReference(tdsRule),
-                sectionCode: tdsRule?.sectionCode || '',
-                baseAmount: 0,
-                rate: 0,
-                tdsAmount: round2(tdsLine.signed),
-                ledgerId: String(tdsLine.account.id),
-                side: tdsLine.side,
-              },
-              {
-                company: currentCompany,
-                party: tdsParty,
-                source: { type: 'journal', id: nextId, number: jvNumber },
-                branchId: journalBranchId,
-                date: formData.date,
-              }
-            ),
-          }
+      /*
+       * The adjustment, in the register as well as the ledger.
+       *
+       * Only where a party was named and the ledger carries a nature: without
+       * either, the return has nothing to say about it, and a row that cannot be
+       * filed is worse in the register than absent from it. A reversal is stored
+       * as a negative amount against the same nature rather than as a deletion,
+       * so the audit trail keeps both halves.
+       */
+      const tdsEventRows = Array.isArray(previous.tdsTransactions) ? previous.tdsTransactions : [];
+      const tdsParty = tdsLine
+        ? (tdsLine.side === 'RECEIVABLE' ? db.customers : db.vendors)?.find(
+            (p) => String(p.id) === String(formData.tdsPartyId || '')
+          )
         : null;
+      const tdsRule = tdsLine?.natureCode ? resolveRule(tdsLine.natureCode, formData.date) : null;
+      const tdsEvent =
+        tdsLine && tdsParty && tdsLine.natureCode && Math.abs(tdsLine.signed) > 0.005
+          ? {
+              id: tdsEventRows.reduce((m, t) => Math.max(m, Number(t?.id) || 0), 0) + 1,
+              ...tdsEventFrom(
+                {
+                  natureCode: tdsLine.natureCode,
+                  ruleVersionId: tdsRule?.id || '',
+                  statutoryReference: ruleReference(tdsRule),
+                  sectionCode: tdsRule?.sectionCode || '',
+                  baseAmount: 0,
+                  rate: 0,
+                  tdsAmount: round2(tdsLine.signed),
+                  ledgerId: String(tdsLine.account.id),
+                  side: tdsLine.side,
+                },
+                {
+                  company: currentCompany,
+                  party: tdsParty,
+                  source: { type: 'journal', id: nextId, number: jvNumber },
+                  branchId: journalBranchId,
+                  date: formData.date,
+                }
+              ),
+            }
+          : null;
 
-    setDb({
-      ...db,
-      tdsTransactions: tdsEvent ? [...tdsEventRows, tdsEvent] : db.tdsTransactions,
-      journalEntries: [...(Array.isArray(db.journalEntries) ? db.journalEntries : []), newJv],
-      companies: bumpCompanyNextNumber({ db, companyId: currentCompany.id, voucherKey: 'journalEntry', usedNumber: jvNumber, branchId: journalBranchId }),
+      return {
+        ...previous,
+        tdsTransactions: tdsEvent ? [...tdsEventRows, tdsEvent] : previous.tdsTransactions,
+        journalEntries: [...(Array.isArray(previous.journalEntries) ? previous.journalEntries : []), newJv],
+        companies: bumpCompanyNextNumber({ db: previous, companyId: currentCompany.id, voucherKey: 'journalEntry', usedNumber: jvNumber, branchId: journalBranchId }),
+      };
     });
 
     onClose?.();
@@ -1961,8 +1973,9 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
         ownCard
         sticky
         primaryLabel={isEdit ? 'Update Entry' : 'Create Entry'}
-        disabled={!isBalanced}
+        disabled={!isBalanced || saving}
       />
+      {saveError ? <p role="alert" className="ui-card p-3 text-sm">{saveError}</p> : null}
 
       <div className="ui-card journal-entry-meta">
         <div className="journal-entry-branch"><BranchField value={journalBranchId} options={isEdit ? companyBranches.filter((row) => String(row.id) === journalBranchId) : companyBranches} onChange={(branchId) => {

@@ -46,7 +46,7 @@ const db0 = {
 };
 
 const latest = { db: db0 };
-const Host = () => {
+const Host = ({ onImportStatement = () => {} } = {}) => {
   const [db, setDb] = useState(db0);
   useEffect(() => {
     latest.db = db;
@@ -56,7 +56,7 @@ const Host = () => {
       db={db}
       setDb={(next) => setDb((prev) => (typeof next === 'function' ? next(prev) : next))}
       currentCompany={COMPANY}
-      onImportStatement={() => {}}
+      onImportStatement={onImportStatement}
     />
   );
 };
@@ -105,6 +105,47 @@ describe('the shape of the screen', () => {
     await pickAccount(user);
     const heads = screen.getAllByRole('columnheader').map((th) => th.textContent.trim());
     expect(heads).toEqual(['', 'Date', 'Description', 'Voucher No.', 'Type', 'Amount (₹)', 'Transaction Date', 'Bank Date', 'Status']);
+  });
+
+  it('imports for the selected account and requires a selection before opening the importer', async () => {
+    const user = userEvent.setup();
+    const onImportStatement = vi.fn();
+    render(<Host onImportStatement={onImportStatement} />);
+    const button = screen.getByRole('button', { name: 'Import Statement' });
+    expect(button).toBeDisabled();
+    await pickAccount(user);
+    await user.click(button);
+    expect(onImportStatement).toHaveBeenCalledWith('502');
+  });
+
+  it('applies only a valid custom range and leaves the period alone when cancelled', async () => {
+    const user = userEvent.setup();
+    render(<Host />);
+    await pickAccount(user);
+    await user.click(screen.getByRole('combobox', { name: 'Period' }));
+    await user.click(await screen.findByRole('option', { name: 'Custom range' }));
+    const from = screen.getByLabelText('From');
+    const to = screen.getByLabelText('To');
+    const apply = screen.getByRole('button', { name: 'Apply' });
+    expect(apply).toBeDisabled();
+
+    fireEvent.change(from, { target: { value: '2026-09-05' } });
+    fireEvent.change(to, { target: { value: '2026-09-02' } });
+    expect(apply).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('PAY-0012')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('combobox', { name: 'Period' }));
+    await user.click(await screen.findByRole('option', { name: 'Custom range' }));
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-09-02' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-09-02' } });
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(screen.getByText('RCPT-0045')).toBeInTheDocument();
+    expect(screen.queryByText('PAY-0012')).toBeNull();
+    expect(screen.queryByText('RCPT-0046')).toBeNull();
+    expect(screen.getByText('1 of 1')).toBeInTheDocument();
+    expect(within(screen.getByText('Difference').parentElement).getByText(/₹\s?50,000\.00/)).toBeInTheDocument();
   });
 
   it('shows both dates, and only the bank date is editable', async () => {

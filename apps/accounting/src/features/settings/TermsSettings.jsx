@@ -101,7 +101,7 @@ export const TermsSettings = ({ db, setDb, currentCompany }) => {
         {PRINTABLE.map((v) => (
           <div key={v.key} className="ui-card p-4 space-y-2">
             <div className="flex items-baseline gap-3">
-              <span className="ui-t-label">{v.label}</span>
+              <label className="ui-t-label" htmlFor={`terms-${v.key}`}>{v.label}</label>
               {v.key !== 'invoice' ? (
                 <button
                   type="button"
@@ -114,6 +114,7 @@ export const TermsSettings = ({ db, setDb, currentCompany }) => {
               ) : null}
             </div>
             <textarea
+              id={`terms-${v.key}`}
               value={draft[v.key]}
               onChange={(e) => setDraft((p) => ({ ...p, [v.key]: e.target.value }))}
               className="ui-input w-full"

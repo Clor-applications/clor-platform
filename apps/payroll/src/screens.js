@@ -1,5 +1,7 @@
 import React from 'react';
 import OpenInCompanyAdmin from '@ui/company/OpenInCompanyAdmin';
+import { requestOpenApp } from '@platform/context';
+import { PageHeader } from '@ui/components/ui/Primitives';
 /**
  * Every screen Payroll shows, in one place, so the manifest can load
  * them as one file the first time the app opens (WX-03). The manifest names
@@ -28,6 +30,9 @@ export { default as StatutoryBonus } from './screens/StatutoryBonus';
 export { default as WeeklyWages } from './screens/WeeklyWages';
 
 /* This app's roles and permissions, in Workspace's one role editor, opened on Payroll's share (ADR-010). */
-export const RolesAccess = () => React.createElement(OpenInCompanyAdmin, { title: 'Roles & access', screen: 'permissions', forApp: 'payroll' });
+export const RolesAccess = () => React.createElement('div', { className: 'space-y-4' },
+  React.createElement(PageHeader, { title: 'Roles & access', description: 'Payroll roles are managed in the company’s Admin Centre.' }),
+  React.createElement('button', { type: 'button', className: 'ui-btn ui-btn-primary', onClick: () => requestOpenApp('admin', 'permissions', { for: 'payroll' }) }, 'Open Admin Centre permissions'),
+);
 /* Which of the company's emails go out is set once for every app, in Workspace (automations B5). */
 export const EmailNotifications = () => React.createElement(OpenInCompanyAdmin, { title: 'Email notifications', screen: 'notifications' });

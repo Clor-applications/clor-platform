@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, CircleHelp, Cpu, Keyboard, LifeBuoy, ListChecks, Mail, MessageCircle, Send, Sparkles } from '@ui/components/ui/lineIcons';
 
 import { requestOpenHelp } from '@platform/context';
@@ -29,6 +29,14 @@ const digits = (s) => String(s || '').replace(/\D/g, '');
 export default function HelpMenu({ variant = 'bar', icon: Icon = null }) {
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
+  const trigger = useRef(null);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (!asking && restoreFocus.current) {
+      restoreFocus.current = false;
+      trigger.current?.focus();
+    }
+  }, [asking]);
   const picks = !inBooks();
   /* Round 67: What's new, with a dot on Help while a note is unread (never Books). */
   const news = useWhatsNew(picks);
@@ -45,13 +53,13 @@ export default function HelpMenu({ variant = 'bar', icon: Icon = null }) {
     <>
     <Menu open={open} onOpenChange={setOpen}>
       {variant === 'rail' ? (
-        <MenuTrigger className="ui-split-mod r67-help-trigger" aria-label={dot ? 'Help and support, something new to read' : 'Help and support'} title="Help and support">
+        <MenuTrigger ref={trigger} className="ui-split-mod r67-help-trigger" aria-label={dot ? 'Help and support, something new to read' : 'Help and support'} title="Help and support">
           {Icon ? <Icon size={20} aria-hidden="true" /> : <CircleHelp size={20} aria-hidden="true" />}
           <span>Help</span>
           {dot ? <span className="r67-dot" aria-hidden="true" /> : null}
         </MenuTrigger>
       ) : (
-        <MenuTrigger className="ui-icon-btn r67-help-trigger" aria-label={dot ? 'Help and support, something new to read' : 'Help and support'} title="Help and support">
+        <MenuTrigger ref={trigger} className="ui-icon-btn r67-help-trigger" aria-label={dot ? 'Help and support, something new to read' : 'Help and support'} title="Help and support">
           <CircleHelp size={16} aria-hidden="true" />
           {dot ? <span className="r67-dot" aria-hidden="true" /> : null}
         </MenuTrigger>
@@ -71,15 +79,15 @@ export default function HelpMenu({ variant = 'bar', icon: Icon = null }) {
           <Keyboard size={16} aria-hidden="true" /> Search anywhere
           <kbd className="ui-menu-kbd ml-auto text-xs">{/Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘K' : 'Ctrl K'}</kbd>
         </MenuItem>
+        <MenuSeparator />
+        <MenuLink href={STATUS_URL} target="_blank" rel="noopener">
+          <LifeBuoy size={16} aria-hidden="true" /> CLOR service status
+        </MenuLink>
         {picks ? (
           <>
-            <MenuSeparator />
             <MenuItem onClick={() => { setOpen(false); setAsking(true); }}>
               <Send size={16} aria-hidden="true" /> Ask CLOR support
             </MenuItem>
-            <MenuLink href={STATUS_URL} target="_blank" rel="noopener">
-              <LifeBuoy size={16} aria-hidden="true" /> CLOR service status
-            </MenuLink>
             <MenuItem onClick={openNews}>
               <Sparkles size={16} aria-hidden="true" /> What’s new
               {dot ? (
@@ -104,7 +112,7 @@ export default function HelpMenu({ variant = 'bar', icon: Icon = null }) {
         ) : null}
       </MenuPanel>
     </Menu>
-    {asking ? <AskSupport onClose={() => setAsking(false)} /> : null}
+    {asking ? <AskSupport onClose={() => { restoreFocus.current = true; setAsking(false); }} /> : null}
     {reading ? <WhatsNew notes={reading} onClose={() => setReading(null)} /> : null}
     </>
   );

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CalendarCheck, CalendarX, Clock, Lock, Unlock, Users } from '@ui/components/ui/lineIcons';
 
 import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
@@ -76,7 +76,7 @@ export default function MonthSummary({ openScreen } = {}) {
   const columns = [
     { key: 'code', label: 'Employee ID' },
     { key: 'name', label: 'Name' },
-    { key: 'payableDays', label: 'Payable days', lead: true },
+    { key: 'payableDays', label: 'Payable to date', lead: true },
     { key: 'lossOfPayDays', label: 'Unpaid days', lead: true },
     { key: 'present', label: 'Present' },
     { key: 'halfDays', label: 'Half days' },
@@ -92,8 +92,8 @@ export default function MonthSummary({ openScreen } = {}) {
     /* The same approved hours, each at its day's rate (Overtime policy); Payroll takes the plain hours. */
     { key: 'weightedOvertimeMinutes', label: 'Overtime at the rate', value: (r) => hm(r.weightedOvertimeMinutes) },
     { key: 'overCapOvertimeMinutes', label: 'Overtime over the cap', value: (r) => hm(r.overCapOvertimeMinutes) },
-    { key: 'notYet', label: 'To come' },
-    { key: 'totalDays', label: 'Days' },
+    { key: 'notYet', label: 'Days to come' },
+    { key: 'totalDays', label: 'Days in employment period' },
   ];
   /* A table of mostly zeros hides the few figures that matter; a zero reads as a dash (the export keeps the 0). */
   const shown = (c, r) => {
@@ -104,19 +104,19 @@ export default function MonthSummary({ openScreen } = {}) {
   const search = useListSearch(data?.rows || [], ['name', 'code']);
   const filters = useColumnFilters();
   const rows = filters.applyFilters(search.filtered, FILTER_COLUMNS);
-  const figures = useMemo(() => {
-    const list = data?.rows || [];
-    const sum = (k) => list.reduce((a, r) => a + Number(r[k] || 0), 0);
-    return { people: list.length, payable: sum('payableDays'), lop: sum('lossOfPayDays'), noOut: sum('incompleteDays') };
-  }, [data]);
+  const figures = rows.reduce((totals, row) => ({
+    people: totals.people + 1,
+    payable: totals.payable + Number(row.payableDays || 0),
+    lop: totals.lop + Number(row.lossOfPayDays || 0),
+    noOut: totals.noOut + Number(row.incompleteDays || 0),
+  }), { people: 0, payable: 0, lop: 0, noOut: 0 });
   const round = (n) => Math.round(n * 10) / 10;
 
   return (
     <DocumentListShell
       entity="report"
       title="Monthly attendance summary"
-      introduction="Payable days for payroll."
-      description="Days still to come are neither paid nor lost yet."
+      description="Payable days through today. Upcoming holidays and weekly offs are included in days to come."
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search people…', label: 'Search people' }}
@@ -138,7 +138,7 @@ export default function MonthSummary({ openScreen } = {}) {
       }
       countLine={countItems(data ? [
         { label: 'People', value: figures.people, count: true, tone: 'all', Icon: Users },
-        { label: 'Payable days', value: round(figures.payable), count: true, tone: 'paid', Icon: CalendarCheck },
+        { label: 'Payable to date', value: round(figures.payable), count: true, tone: 'paid', Icon: CalendarCheck },
         { label: 'Unpaid days', value: round(figures.lop), count: true, tone: 'overdue', Icon: CalendarX },
         { label: 'No punch out', value: figures.noOut, count: true, tone: 'outstanding', Icon: Clock },
       ] : null)}

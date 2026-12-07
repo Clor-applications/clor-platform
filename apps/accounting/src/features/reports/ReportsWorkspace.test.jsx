@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import ReportsWorkspace, { expandReportRowsForExport, normalizedReportRows, reportSidebarItems } from './ReportsWorkspace';
@@ -27,6 +27,69 @@ describe('ReportsWorkspace', () => {
     expect(screen.queryByRole('button', { name: 'Sales Invoice Register' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'GST-wise Sales' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'HSN/SAC-wise Sales' })).toBeNull();
+  });
+
+  it('finds Tally Export by name and blocks a reversed voucher range', () => {
+    render(<ReportsWorkspace db={{}} currentCompany={company} />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search all reports' }), { target: { value: 'Tally Export' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tally Export' }));
+    const from = screen.getByLabelText('From');
+    const to = screen.getByLabelText('To');
+    const vouchers = screen.getByRole('button', { name: /Vouchers XML/ });
+    fireEvent.change(from, { target: { value: '2026-10-10' } });
+    fireEvent.change(to, { target: { value: '2026-10-01' } });
+    expect(to).toHaveAccessibleDescription('To must be on or after From.');
+    expect(vouchers).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Masters XML/ })).toBeEnabled();
+    fireEvent.change(to, { target: { value: '2026-10-10' } });
+    expect(vouchers).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to reports' }));
+    expect(screen.getByRole('textbox', { name: 'Search all reports' })).toHaveValue('Tally Export');
+  });
+
+
+  it('exports grouped sales labels, counts and totals to both CSV and Excel', async () => {
+    const parts = [];
+    const exportUrl = vi.fn((blob) => { parts.push(blob); return 'blob:report'; });
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = exportUrl;
+      static revokeObjectURL() {}
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const db = {
+      customers: [{ id: 1, companyId: 1, name: 'Acme' }],
+      items: [{ id: 1, companyId: 1, name: 'Service' }],
+      invoices: [
+        { id: 1, companyId: 1, number: 'INV-1', date: '2026-12-04', status: 'Unpaid', customerId: 1, customerName: 'Acme', subtotal: 100, total: 100, items: [{ itemId: 1, quantity: 1, rate: 100 }] },
+        { id: 2, companyId: 1, number: 'INV-2', date: '2026-12-05', status: 'Unpaid', customerId: 1, customerName: 'Acme', subtotal: 200, total: 200, items: [{ itemId: 1, quantity: 2, rate: 100 }] },
+      ],
+    };
+    const read = (blob) => new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsText(blob);
+    });
+    try {
+      render(<ReportsWorkspace db={db} currentCompany={company} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Salesperson-wise Sales' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      fireEvent.click(screen.getByRole('button', { name: 'CSV' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
+      const [csv, excel] = await Promise.all(parts.map(read));
+      const [header, row] = csv.split('\n');
+      expect(csv.split('\n')).toHaveLength(2);
+      expect(header).toContain('"Salesperson"');
+      expect(header).toContain('"Invoices"');
+      expect(row).toMatch(/"Unassigned","1","2"/);
+      expect(row).toContain('"300"');
+      expect(excel).toContain('<td>Unassigned</td><td>1</td><td>2</td>');
+      expect(excel).toContain('<td>300</td>');
+    } finally {
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('changes the report list when a sub-sidebar category is selected', () => {
@@ -65,6 +128,32 @@ describe('ReportsWorkspace', () => {
     for (const name of ['Bank-wise Payments', 'Cash Payments', 'Bill-adjusted Payments', 'TDS Payments']) {
       expect(screen.queryByRole('button', { name })).toBeNull();
     }
+  });
+
+  it.each(['Payment Register', 'Advance Payments'])('keeps the last valid period when %s dates are reversed', (name) => {
+    const payments = [
+      { id: 5, companyId: 1, number: 'P-5', date: '2026-12-04', direction: 'OUT', voucherType: 'payment', vendorName: 'Vendor', mode: 'Cash', amount: 60, allocations: [] },
+      { id: 6, companyId: 1, number: 'P-6', date: '2026-12-05', direction: 'OUT', voucherType: 'payment', vendorName: 'Vendor', mode: 'Cash', amount: 90, allocations: [] },
+    ];
+    render(<ReportsWorkspace db={{ payments }} currentCompany={company} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Payments' }));
+    fireEvent.click(screen.getByRole('button', { name }));
+    const period = screen.getByRole('combobox', { name: 'Report period' });
+    fireEvent.change(period, { target: { value: 'custom' } });
+    const from = screen.getByLabelText('Report custom period from');
+    const to = screen.getByLabelText('Report custom period to');
+    fireEvent.change(from, { target: { value: '2026-12-05' } });
+    fireEvent.change(to, { target: { value: '2026-12-04' } });
+    expect(period).toHaveValue('all');
+    expect(screen.getByText('P-5')).toBeInTheDocument();
+    expect(to).toHaveAccessibleDescription('To must be on or after From.');
+    const apply = screen.getByRole('button', { name: 'Apply' });
+    expect(apply).toBeDisabled();
+    fireEvent.change(to, { target: { value: '2026-12-05' } });
+    fireEvent.click(apply);
+    expect(period).toHaveValue('custom');
+    expect(screen.getByText('P-6')).toBeInTheDocument();
+    expect(screen.queryByText('P-5')).toBeNull();
   });
 
   it('groups receivables and payables in Outstanding Registers', () => {
@@ -167,7 +256,7 @@ describe('ReportsWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Purchase Return Register' }));
     expect(screen.getByRole('columnheader', { name: /Debit Note No/i })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /Original Bill No/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'DN-1' })).toBeInTheDocument();
+    expect(screen.getByText('DN-1')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'BILL-1' })).toBeNull();
   });
 
@@ -242,9 +331,9 @@ describe('ReportsWorkspace', () => {
     expect(screen.getByRole('columnheader', { name: /Taxable Value/i })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /GST \(₹\)/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: groupName }));
-    expect(screen.getByRole('button', { name: 'EXP-11' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'EXP-12' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'EXP-13' })).toBeNull();
+    expect(screen.getByText('EXP-11')).toBeInTheDocument();
+    expect(screen.getByText('EXP-12')).toBeInTheDocument();
+    expect(screen.queryByText('EXP-13')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: `Back to ${reportName}` }));
     expect(screen.getByRole('heading', { name: reportName })).toBeInTheDocument();
   });
@@ -272,8 +361,8 @@ describe('ReportsWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: category }));
     fireEvent.click(screen.getByRole('button', { name: reportName }));
     expect(screen.getByRole('heading', { name: reportName })).toBeInTheDocument();
-    for (const number of included) expect(screen.getByRole('button', { name: number })).toBeInTheDocument();
-    for (const number of excluded) expect(screen.queryByRole('button', { name: number })).toBeNull();
+    for (const number of included) expect(screen.getByText(number)).toBeInTheDocument();
+    for (const number of excluded) expect(screen.queryByText(number)).toBeNull();
   });
 
   it.each([
@@ -293,8 +382,8 @@ describe('ReportsWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: reportName }));
     expect(screen.getByRole('columnheader', { name: /Transactions/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: groupName }));
-    for (const number of included) expect(screen.getByRole('button', { name: number })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: excluded })).toBeNull();
+    for (const number of included) expect(screen.getByText(number)).toBeInTheDocument();
+    expect(screen.queryByText(excluded)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: `Back to ${reportName}` }));
     expect(screen.getByRole('heading', { name: reportName })).toBeInTheDocument();
   });
@@ -527,4 +616,61 @@ describe('ReportsWorkspace', () => {
     });
     expect(lockedDefaultRows.map((row) => row.number)).toContain('INV-2');
   });
+});
+
+
+it('excludes drafts from the sales register and customer summary until the status scope changes', () => {
+  const issued = { id: 1, companyId: 1, customerId: 1, customerName: 'Acme', number: 'INV-ISSUED', status: 'Unpaid', total: 100, subtotal: 100, date: '2026-10-10' };
+  const db = { invoices: [issued, { ...issued, id: 2, number: 'INV-DRAFT', status: 'Draft', total: 200, subtotal: 200 }] };
+  const bucket = { source: 'sales' };
+  expect(normalizedReportRows(db, bucket, 'Sales Register', { companyId: 1 }).map(row => row.number)).toEqual(['INV-ISSUED']);
+  expect(normalizedReportRows(db, bucket, 'Customer-wise Sales', { companyId: 1 })[0]).toMatchObject({ taxable: 100 });
+  render(<ReportsWorkspace db={db} currentCompany={company} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Sales Register' }));
+  expect(screen.getByText('INV-ISSUED')).toBeInTheDocument();
+  expect(screen.queryByText('INV-DRAFT')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Sales status'), { target: { value: 'drafts' } });
+  expect(screen.getByText('INV-DRAFT')).toBeInTheDocument();
+  expect(screen.queryByText('INV-ISSUED')).toBeNull();
+});
+
+
+it('restores the selected report after remount and browser Back restores the catalogue query', async () => {
+  const originalUrl = window.location.href;
+  const originalState = window.history.state;
+  try {
+    const first = render(<ReportsWorkspace db={{}} currentCompany={company} persistLocation />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search all reports' }), { target: { value: 'Trial Balance' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Trial Balance' })[0]);
+    expect(new URLSearchParams(window.location.search).get('booksReport')).toBe('Trial Balance');
+    expect(screen.getByRole('button', { name: 'Back to reports' })).toBeVisible();
+    first.unmount();
+    render(<ReportsWorkspace db={{}} currentCompany={company} persistLocation />);
+    expect(screen.getByRole('heading', { name: 'Trial Balance' })).toBeVisible();
+    window.history.back();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Search all reports' })).toHaveValue('Trial Balance'));
+  } finally {
+    window.history.replaceState(originalState, '', originalUrl);
+  }
+});
+
+it.each([
+  ['Sales', 'Sales Register', 'invoices', 'Invoice', { status: 'Unpaid', customerName: 'Acme', items: [] }],
+  ['Purchases', 'Purchase Register', 'bills', 'Bill', { status: 'Unpaid', vendorName: 'Acme', items: [] }],
+  ['Receipts', 'Receipt Register', 'payments', 'Receipt', { direction: 'IN', voucherType: 'receipt', customerName: 'Acme', amount: 100 }],
+])('opens exact %s documents from both number and View and keeps report filters', async (category, title, collection, type, row) => {
+  const first = { ...row, id: 1, companyId: 1, date: '2026-12-04', number: 'QA-PR-1', total: 100 };
+  const next = { ...first, id: 2, number: 'QA-PR-2' };
+  render(<ReportsWorkspace db={{ [collection]: [first, next] }} currentCompany={company} />);
+  fireEvent.click(screen.getByRole('button', { name: category }));
+  fireEvent.click(screen.getByRole('button', { name: title }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search report' }), { target: { value: 'QA-PR' } });
+  fireEvent.click(screen.getByRole('button', { name: 'QA-PR-2' }));
+  expect(screen.getByRole('dialog', { name: type + ' QA-PR-2' })).toBeVisible();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByRole('textbox', { name: 'Search report' })).toHaveValue('QA-PR');
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for QA-PR-1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'View' }));
+  expect(screen.getByRole('dialog', { name: type + ' QA-PR-1' })).toBeVisible();
 });

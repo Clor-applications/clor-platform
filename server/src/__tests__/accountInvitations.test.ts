@@ -151,9 +151,12 @@ describe('invitations', () => {
     const o = await owner('audit');
     const email = mail('aud');
     const r = await invite(o, { email, grants: [{ orgId: o.orgId }] }).expect(201);
+    const listed = (await request(app).get('/api/account/invitations').set(at(o)).expect(200)).body.invitations;
+    expect(listed).toMatchObject([{ id: r.body.invitation.id, companies: [{ orgId: o.orgId, name: expect.stringContaining('INV audit') }] }]);
     await request(app).post(`/api/account/invitations/${r.body.invitation.id}/resend`).set(at(o)).expect(200);
     await accept(tokenFor(email)).expect(200);
-    const actions = (await outsideTenant('test', () => platformPrisma.accountAuditEvent.findMany({ where: { accountId: o.accountId }, orderBy: { createdAt: 'asc' } }))).map((e) => e.action);
-    expect(actions).toEqual(['INVITATION_SENT', 'INVITATION_RESENT', 'INVITATION_ACCEPTED']);
+    const events = await outsideTenant('test', () => platformPrisma.accountAuditEvent.findMany({ where: { accountId: o.accountId }, orderBy: { createdAt: 'asc' } }));
+    expect(events.map((e) => e.action)).toEqual(['INVITATION_SENT', 'INVITATION_RESENT', 'INVITATION_ACCEPTED']);
+    expect(events.slice(0, 2)).toMatchObject(Array.from({ length: 2 }, () => ({ message: expect.stringContaining('INV audit') })));
   });
 });

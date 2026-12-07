@@ -1197,15 +1197,19 @@ function WhyPanel({ why }) {
 export function EmployeeChecklist({ person }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [attempt, retry] = useState(0);
   /* A step that needs a note, or CLOR's own reader removal, opens to be closed with a note (Joining & Leaving). */
   const [noting, setNoting] = useState(null);
   useEffect(() => {
     let live = true;
-    getChecklist(person.id).then((d) => live && setData(d)).catch(() => live && setData({ joining: { tasks: [] }, leaving: { tasks: [] } }));
+    setData(null);
+    setError('');
+    getChecklist(person.id).then((d) => live && setData(d)).catch((cause) => live && setError(errorWords(cause, 'load checklists')));
     return () => {
       live = false;
     };
-  }, [person.id]);
+  }, [person.id, person.status, person.dateOfLeaving, attempt]);
   const tick = async (t) => {
     if (!t.done && (t.needsNote || t.system)) { setNoting(t); return; }
     setBusy(t.id);
@@ -1218,12 +1222,16 @@ export function EmployeeChecklist({ person }) {
     }
   };
   const start = async (kind) => {
+    if (busy) return;
+    setBusy(kind);
     try {
       setData(await startChecklist(person.id, kind));
     } catch (e) {
-      notify.error(errorWords(e, 'start it'));
-    }
+      if (e.status === 409) retry((n) => n + 1);
+      else notify.error(errorWords(e, 'start it'));
+    } finally { setBusy(''); }
   };
+  if (error) return <p className="ui-caption" role="alert">{error} <button type="button" className="ui-link" onClick={() => retry((n) => n + 1)}>Try again</button></p>;
   if (!data) return <SkeletonCard lines={4} />;
   const section = (kind, title, list) => (
     <section key={kind} className="space-y-2" aria-label={title}>
@@ -1255,7 +1263,7 @@ export function EmployeeChecklist({ person }) {
       ) : (
         <p className="ui-muted text-sm">
           Not started.{' '}
-          <button type="button" className="ui-link" onClick={() => start(kind)}>Start the {kind === 'JOINING' ? 'joining' : 'leaving'} checklist</button>
+          <button type="button" className="ui-link" disabled={Boolean(busy)} onClick={() => start(kind)}>Start the {kind === 'JOINING' ? 'joining' : 'leaving'} checklist</button>
         </p>
       )}
     </section>

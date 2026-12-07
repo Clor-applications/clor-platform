@@ -1,3 +1,4 @@
+import { orgId as selectedOrganization } from '@platform/context';
 import React, { useEffect, useState } from 'react';
 import { PageHeader } from '@ui/components/ui/Primitives';
 import { listDimensions, saveDimensionSettings } from '../../api/dimensions';
@@ -34,16 +35,18 @@ export default function DimensionSettings({ canEdit = false, onBack = null }) {
   const [settings, setSettings] = useState({});
   const [centres, setCentres] = useState({});
   const [saving, setSaving] = useState('');
-  const orgId = String(localStorage.getItem('activeOrgId') || '');
+  const [loadError, setLoadError] = useState('');
+  const orgId = selectedOrganization();
 
   useEffect(() => {
     let live = true;
-    setSettings({}); setCentres({});
+    setSettings({}); setCentres({}); setLoadError('');
+    if (!orgId) return undefined;
     Promise.all(kinds.map(async ([kind]) => {
       const data = await listDimensions(kind);
       return [kind, { ...defaults, ...(data.settings || {}) }, data.centres || []];
     })).then((rows) => { if (!live) return; setSettings(Object.fromEntries(rows.map(([kind, value]) => [kind, value]))); setCentres(Object.fromEntries(rows.map(([kind, , list]) => [kind, list]))); })
-      .catch((error) => notify.error(String(error?.message || error)));
+      .catch((error) => { if (live) setLoadError(String(error?.message || error)); });
     return () => { live = false; };
   }, [orgId]);
 
@@ -60,5 +63,5 @@ export default function DimensionSettings({ canEdit = false, onBack = null }) {
     finally { setSaving(''); }
   };
 
-  return <div className="space-y-3"><PageHeader entity="branch" title="Cost & Profit Centre Settings" actions={onBack ? <button type="button" className="ui-btn ui-btn-secondary" onClick={onBack}>Back to centres</button> : null} /><div className="grid gap-3 xl:grid-cols-2">{kinds.map(([kind, title, description]) => <Card key={kind} title={title} description={description} value={settings[kind] || defaults} centres={centres[kind] || []} saving={saving === kind} canEdit={canEdit} onChange={(value) => setSettings((previous) => ({ ...previous, [kind]: value }))} onSave={() => save(kind)} />)}</div></div>;
+  return <div className="space-y-3"><PageHeader entity="branch" title="Cost & Profit Centre Settings" actions={onBack ? <button type="button" className="ui-btn ui-btn-secondary" onClick={onBack}>Back to centres</button> : null} />{!orgId ? <p role="status">Select a company to view its centre settings.</p> : loadError ? <p role="alert">{loadError}</p> : !Object.keys(settings).length ? <p role="status">Loading centre settings…</p> : <div className="grid gap-3 xl:grid-cols-2">{kinds.map(([kind, title, description]) => <Card key={kind} title={title} description={description} value={settings[kind] || defaults} centres={centres[kind] || []} saving={saving === kind} canEdit={canEdit} onChange={(value) => setSettings((previous) => ({ ...previous, [kind]: value }))} onSave={() => save(kind)} />)}</div>}</div>;
 }

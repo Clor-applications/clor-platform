@@ -29,12 +29,21 @@ const lastMonth = () => {
 const EXPORT_COLUMNS = [
   { key: 'name', label: 'Employee' },
   { key: 'code', label: 'Employee ID' },
-  { key: 'problems', label: 'What is in the way', value: (r) => r.problems.join('; ') },
+  { key: 'problems', label: 'Issues to review', value: (r) => r.problems.join('; ') },
   { key: 'money', label: 'Pay at stake (estimate)', value: (r) => (r.money == null ? '' : r.money) },
 ];
 
-export default function PayrollReadiness({ peopleTimePage, openApp, openScreen, menuLabel }) {
-  const [month, setMonth] = useState(lastMonth());
+const monthEnd = (month) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).toISOString().slice(0, 10);
+
+export default function PayrollReadiness({ peopleTimePage, openApp, openScreen, menuLabel, params = {}, updateParams }) {
+  const [localMonth, setLocalMonth] = useState(lastMonth);
+  const maxMonth = todayIst().slice(0, 7);
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.month || '') && params.month <= maxMonth ? params.month : localMonth;
+  const selectMonth = (value) => {
+    if (!value || value > maxMonth) return;
+    if (updateParams) updateParams({ month: value });
+    else setLocalMonth(value);
+  };
   const readiness = useRequest(async () => ({ month, result: await getPayrollReadiness(month) }), [month]);
   const data = readiness.data?.month === month && !readiness.error ? readiness.data.result : null;
   const teamOnly = readiness.error?.data?.code === 'TEAM_SCOPED';
@@ -46,18 +55,16 @@ export default function PayrollReadiness({ peopleTimePage, openApp, openScreen, 
     const labels = { records: 'Review days', monthClose: 'Review month', confirmations: 'Review disputes', unmatched: 'Match punches' };
     let target;
     if (issue.screen === 'records') target = { from: month + '-01', to: monthEnd(month) };
-    if (['monthClose', 'confirmations'].includes(issue.screen)) target = { month };
+    if (['register', 'monthClose', 'confirmations'].includes(issue.screen)) target = { month };
     return <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => openScreen?.(screen, target)}>{labels[issue.screen] || 'Review issue'}</button>;
   };
-  const monthEnd = (m) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0)).toISOString().slice(0, 10);
-
+  const blockingIssues = data?.issues.filter((issue) => issue.blocks).length || 0;
   const figures = data && !teamOnly ? <CountLine
               label="Summary"
               items={[
-                { key: 'ready', label: data.ready ? 'ready: nothing blocks the month' : 'ready', value: `${data.score}%` },
-                { key: 'blocking', label: `of ${data.people.total} people blocking`, value: data.people.blocking, tone: 'neg' },
-                { key: 'pay', label: 'pay at stake (open days × a day’s pay)', value: data.payVisible && data.moneyAtRisk ? money(data.moneyAtRisk) : 0, tone: 'neg' },
-                { key: 'issues', label: `${data.issues.length === 1 ? 'issue' : 'issues'}, ${data.issues.filter((i) => i.blocks).length} block the month`, value: data.issues.length, tone: 'warn' },
+                { key: 'affected', label: `of ${data.people.total} ${data.people.total === 1 ? 'employee' : 'employees'} with issues to review`, value: data.people.affected ?? data.blockers.length, tone: 'warn' },
+                { key: 'blocking', label: blockingIssues === 1 ? 'payroll blocker' : 'payroll blockers', value: blockingIssues || 'No', tone: blockingIssues ? 'neg' : undefined },
+                ...(data.payVisible && data.moneyAtRisk != null ? [{ key: 'pay', label: 'estimated pay at stake', value: money(data.moneyAtRisk), tone: 'neg' }] : []),
               ]}
             /> : null;
   return (
@@ -66,10 +73,10 @@ export default function PayrollReadiness({ peopleTimePage, openApp, openScreen, 
         entity="report"
         title={menuLabel || 'Payroll readiness'}
         summary={peopleTimePage ? figures : null}
-        description={peopleTimePage ? undefined : "Review the issues holding up payroll for the selected month."}
+        description={peopleTimePage ? undefined : "Review attendance issues and payroll blockers for the selected month."}
         actions={
           <span className="flex items-center gap-2">
-            <input type="month" className="ui-input ui-ctl-compact !w-auto" value={month} max={todayIst().slice(0, 7)} onChange={(e) => { if (e.target.value) setMonth(e.target.value); }} aria-label="Month" />
+            <input type="month" className="ui-input ui-ctl-compact !w-auto" value={month} max={maxMonth} onChange={(e) => selectMonth(e.target.value)} aria-label="Month" />
             {teamOnly ? null : <MoreButton
               items={[exportMenuItem('Export')]}
               onSelect={(k) => {
@@ -107,7 +114,7 @@ export default function PayrollReadiness({ peopleTimePage, openApp, openScreen, 
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className={`ui-pill ui-pill-${i.blocks ? 'neg' : 'warn'}`}>{i.blocks ? 'Blocks payroll' : 'Check'}</span>
+                          <span className={`ui-pill ui-pill-${i.blocks ? 'neg' : 'warn'}`}>{i.blocks ? 'Blocks payroll' : i.requiresConfirmation ? 'Confirm at month close' : 'Review'}</span>
                           <span className="ui-caption">{i.source}</span>
                         </div>
                         <h2 className="ui-t-sec">
@@ -135,7 +142,7 @@ export default function PayrollReadiness({ peopleTimePage, openApp, openScreen, 
                     <thead>
                       <tr>
                         <th>Employee</th>
-                        <th>What is in the way</th>
+                        <th>Issues to review</th>
                         {data.payVisible ? <th className="ui-num">Pay at stake</th> : null}
                       </tr>
                     </thead>

@@ -69,6 +69,7 @@ supportGrantsRouter.post(`${base}/:id/approve`, EDIT, async (req, res) => {
       grantId: g!.id,
       action: 'APPROVED',
       byUserId: req.auth!.userId,
+      metadata: { actorType: 'Customer' },
       message: `Let CLOR support in, ${g!.scope === 'READ_WRITE' ? 'to read and change' : 'to read only'}, until ${timeWords(g!.expiresAt!)}`,
     });
     res.json({ ok: true });
@@ -88,6 +89,7 @@ supportGrantsRouter.post(`${base}/:id/end`, EDIT, async (req, res) => {
       grantId: g!.id,
       action: g!.status === 'REVOKED' ? 'REFUSED' : 'ENDED',
       byUserId: req.auth!.userId,
+      metadata: { actorType: 'Customer' },
       message: g!.status === 'REVOKED' ? 'Refused CLOR support access' : 'Ended CLOR support access',
     });
     res.json({ ok: true });

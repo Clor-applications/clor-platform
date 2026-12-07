@@ -250,7 +250,7 @@ const composeName = (b: EmployeeBody, fallback = '') =>
  * display strings they imply: `department` and `designation` stay the strings
  * payroll and every older screen read, so they are written alongside the ids.
  */
-async function resolveStructure(orgId: string, b: EmployeeBody, existing?: { branchId?: string | null }) {
+async function resolveStructure(orgId: string, b: EmployeeBody, existing?: Pick<EmployeeBody, 'branchId' | 'jobPositionId' | 'jobRoleId' | 'teamId' | 'seatId'>) {
   const out: Record<string, string | null> = {};
   /* A branch is the company's own (platform Branch), and open; one already on the record may stay after the branch closes. */
   if (b.branchId !== undefined) {
@@ -262,7 +262,7 @@ async function resolveStructure(orgId: string, b: EmployeeBody, existing?: { bra
     }
     out.branchId = id;
   }
-  const check = async (key: keyof EmployeeBody, find: (id: string) => Promise<{ name: string } | null>) => {
+  const check = async <Row extends { name: string }>(key: keyof EmployeeBody, find: (id: string) => Promise<Row | null>) => {
     if (b[key] === undefined) return null;
     const id = blank(b[key]);
     if (!id) {
@@ -274,15 +274,41 @@ async function resolveStructure(orgId: string, b: EmployeeBody, existing?: { bra
     out[key as string] = id;
     return row;
   };
+  async function checkDependency(
+    key: 'jobRoleId' | 'seatId',
+    parentKey: 'jobPositionId' | 'teamId',
+    find: (id: string) => Promise<{ name: string; parentId: string | null } | null>,
+    message: string,
+  ) {
+    const parentId = out[parentKey] !== undefined ? out[parentKey] : existing?.[parentKey];
+    if (b[key] !== undefined) {
+      const row = await check(key, find);
+      if (row?.parentId && row.parentId !== parentId) throw Object.assign(new Error(message), { status: 400 });
+      return;
+    }
+    const existingChild = existing?.[key];
+    if (out[parentKey] === undefined || out[parentKey] === existing?.[parentKey] || !existingChild) return;
+    const row = await find(existingChild);
+    if (!row || (row.parentId && row.parentId !== parentId)) {
+      b[key] = null;
+      out[key] = null;
+    }
+  }
   const dept = await check('departmentId', (id) => peoplePrisma.department.findFirst({ where: { id, orgId }, select: { name: true } }));
   const pos = await check('jobPositionId', (id) => peoplePrisma.jobPosition.findFirst({ where: { id, orgId }, select: { name: true } }));
-  await check('jobRoleId', (id) => peoplePrisma.jobRole.findFirst({ where: { id, orgId }, select: { name: true } }));
+  await checkDependency('jobRoleId', 'jobPositionId', async (id) => {
+    const role = await peoplePrisma.jobRole.findFirst({ where: { id, orgId }, select: { name: true, jobPositionId: true } });
+    return role && { name: role.name, parentId: role.jobPositionId };
+  }, 'Choose a job role for the selected designation.');
   await check('employeeTypeId', (id) => peoplePrisma.employeeType.findFirst({ where: { id, orgId }, select: { name: true } }));
   await check('workTypeId', (id) => peoplePrisma.workType.findFirst({ where: { id, orgId }, select: { name: true } }));
   await check('areaId', (id) => peoplePrisma.area.findFirst({ where: { id, orgId }, select: { name: true } }));
   await check('establishmentId', (id) => peoplePrisma.establishment.findFirst({ where: { id, orgId }, select: { name: true } }));
   await check('teamId', (id) => peoplePrisma.team.findFirst({ where: { id, orgId }, select: { name: true } }));
-  await check('seatId', (id) => peoplePrisma.seat.findFirst({ where: { id, orgId }, select: { name: true } }));
+  await checkDependency('seatId', 'teamId', async (id) => {
+    const seat = await peoplePrisma.seat.findFirst({ where: { id, orgId }, select: { name: true, teamId: true } });
+    return seat && { name: seat.name, parentId: seat.teamId };
+  }, 'Choose a position for the selected team.');
   await check('contractorId', (id) => peoplePrisma.contractor.findFirst({ where: { id, orgId }, select: { name: true } }));
   await check('businessUnitId', (id) => peoplePrisma.businessUnit.findFirst({ where: { id, orgId }, select: { name: true } }));
   await check('gradeId', (id) => peoplePrisma.grade.findFirst({ where: { id, orgId }, select: { name: true } }));
@@ -710,11 +736,12 @@ peopleRouter.get('/orgs/:orgId/people/employees/counts', can(PermissionAction.VI
   const monthStart = `${today.slice(0, 8)}01`;
   /* Working now: not left, and already joined (someone joining next week is under Joining, not in the headcount). */
   const joined = { OR: [{ dateOfJoining: null }, { dateOfJoining: { lte: today } }] };
-  const [byStatus, joining, onLeave, working, joinedThisMonth, leftThisMonth] = await Promise.all([
+  const [byStatus, joining, onLeave, working, directoryCurrent, joinedThisMonth, leftThisMonth] = await Promise.all([
     peoplePrisma.employee.groupBy({ by: ['status'], where: { ...base, ...joined }, _count: { _all: true } }),
     peoplePrisma.employee.count({ where: { ...base, status: 'ACTIVE', dateOfJoining: { gt: today } } }),
     peoplePrisma.leaveRequest.findMany({ where: { orgId, status: 'APPROVED', fromDate: { lte: today }, toDate: { gte: today }, ...(scope.all ? {} : { employeeId: { in: (scope as any).ids } }) }, select: { employeeId: true }, distinct: ['employeeId'] }),
     peoplePrisma.employee.count({ where: { ...base, status: { not: 'LEFT' }, ...joined } }),
+    peoplePrisma.employee.count({ where: { ...base, status: { not: 'LEFT' } } }),
     peoplePrisma.employee.count({ where: { ...base, dateOfJoining: { gte: monthStart, lte: today } } }),
     peoplePrisma.employee.count({ where: { ...base, status: 'LEFT', dateOfLeaving: { gte: monthStart, lte: today } } }),
   ]);
@@ -726,8 +753,8 @@ peopleRouter.get('/orgs/:orgId/people/employees/counts', can(PermissionAction.VI
     ? Object.fromEntries((await peoplePrisma.employee.groupBy({ by: ['foodPreference'], where: { ...base, status: { not: 'LEFT' }, ...joined }, _count: { _all: true } })).map((r) => [r.foodPreference || 'NOT_SET', r._count._all]))
     : undefined;
   /* Leavings kept from this reader (SPEC 3.5): on notice counts as active, and who left this month is not told. */
-  if (!(await seesLeavings(req))) return res.json({ food, total: working, active: of('ACTIVE') + of('ON_NOTICE'), onNotice: null, suspended: of('SUSPENDED'), left: of('LEFT'), joining, onLeave: onLeave.length, myTeam, joinedThisMonth, leftThisMonth: null, monthStart, leavingsHidden: true });
-  res.json({ food, total: working, active: of('ACTIVE'), onNotice: of('ON_NOTICE'), suspended: of('SUSPENDED'), left: of('LEFT'), joining, onLeave: onLeave.length, myTeam, joinedThisMonth, leftThisMonth, monthStart });
+  if (!(await seesLeavings(req))) return res.json({ food, total: working, directoryCurrent, active: of('ACTIVE') + of('ON_NOTICE'), onNotice: null, suspended: of('SUSPENDED'), left: of('LEFT'), joining, onLeave: onLeave.length, myTeam, joinedThisMonth, leftThisMonth: null, monthStart, leavingsHidden: true });
+  res.json({ food, total: working, directoryCurrent, active: of('ACTIVE'), onNotice: of('ON_NOTICE'), suspended: of('SUSPENDED'), left: of('LEFT'), joining, onLeave: onLeave.length, myTeam, joinedThisMonth, leftThisMonth, monthStart });
 });
 
 /** A suggestion for the next employee ID (People design v1 EMP-02): the company's own pattern, one past the highest. Still editable. */
@@ -2234,9 +2261,11 @@ peopleRouter.get('/orgs/:orgId/people/org-chart', can(PermissionAction.VIEW, EMP
   /* As of a date (FND-03): reporting lines rolled back through each person's history; people who left since are back, people who joined since are not. */
   const day = String(req.query.asOf || '').trim();
   if (day && !ISO_DATE.test(day)) return res.status(400).json({ error: 'Give the date as YYYY-MM-DD.' });
-  const past = day && day < todayIst() ? day : '';
+  const today = todayIst();
+  const past = day && day < today ? day : '';
   const select = { id: true, name: true, code: true, designation: true, department: true, departmentId: true, photoUrl: true, reportingManagerId: true, dottedManagerId: true, status: true, dateOfJoining: true };
-  const rows = await peoplePrisma.employee.findMany({ where: { accountId, orgId, ...(past ? {} : { status: { not: 'LEFT' } }), ...scopeWhere(scope) }, select, orderBy: { name: 'asc' } });
+  const current = { status: { not: 'LEFT' as const }, OR: [{ dateOfJoining: null }, { dateOfJoining: { lte: today } }] };
+  const rows = await peoplePrisma.employee.findMany({ where: { accountId, orgId, ...(past ? {} : current), ...scopeWhere(scope) }, select, orderBy: { name: 'asc' } });
   const nodes = (past ? (await asOf(orgId, rows as any[], past)).filter((r: any) => r.status !== 'LEFT') : rows).map(({ status: _s, dateOfJoining: _d, ...n }: any) => n);
   /* Open seats (ORG-04) are today's: not shown for a past date. A team-limited viewer sees only seats on teams their own people lead, and no budget references (ORG-G01). */
   if (past) return res.json({ nodes, openSeats: [], asOf: past });

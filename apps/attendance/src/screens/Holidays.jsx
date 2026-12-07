@@ -6,6 +6,8 @@ import { useListSearch } from '@ui/components/ListToolbar';
 import DocumentListShell from '@ui/components/list/DocumentListShell';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '@ui/components/list/exportMenu';
 import { SkeletonCard, EmptyState } from '@ui/components/ui/Primitives';
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { createHoliday, dayLabel, deleteHoliday, getHolidayYear, todayIst, updateHoliday } from '../api/attendance';
 import LoadFailed from '@ui/components/ui/LoadFailed';
@@ -60,6 +62,10 @@ function StateMinimum({ rows, year }) {
 }
 
 export default function Holidays({ openScreen } = {}) {
+  const permissions = usePermissions();
+  const mayCreate = can(permissions, 'ATTENDANCE::Holidays::CREATE');
+  const mayEdit = can(permissions, 'ATTENDANCE::Holidays::EDIT');
+  const mayDelete = can(permissions, 'ATTENDANCE::Holidays::DELETE');
   const [year, setYear] = useState(Number(todayIst().slice(0, 4)));
   const [all, setAll] = useState(null);
   const [minimum, setMinimum] = useState([]);
@@ -100,6 +106,7 @@ export default function Holidays({ openScreen } = {}) {
 
   const add = (e) => {
     e.preventDefault();
+    if (!mayCreate) return;
     return runSave(async () => {
       try {
         const { scope, ...rest } = form;
@@ -117,6 +124,7 @@ export default function Holidays({ openScreen } = {}) {
   };
 
   const toggleOptional = async (h) => {
+    if (!mayEdit) return;
     try {
       await updateHoliday(h.id, { date: h.date, name: h.name, isOptional: !h.isOptional, branchId: h.branchId, areaId: h.areaId });
       load();
@@ -126,6 +134,7 @@ export default function Holidays({ openScreen } = {}) {
   };
 
   const remove = async (h) => {
+    if (!mayDelete) return;
     const ok = await confirmDialog({ title: `Delete ${h.name}?`, message: 'Days already marked as this holiday keep their status.', confirmLabel: 'Delete holiday' });
     if (!ok) return;
     try {
@@ -140,7 +149,7 @@ export default function Holidays({ openScreen } = {}) {
     <DocumentListShell
       entity="holiday"
       title="Holidays"
-      moreItems={[{ key: 'calendar', label: 'Add a national or state calendar', Icon: CalendarPlus }, { key: 'picks', label: 'Who picked restricted holidays', Icon: Users }, exportMenuItem('Export'), ...(openScreen ? [{ key: 'import', label: 'Import from a spreadsheet', Icon: Upload }] : [])]}
+      moreItems={[...(mayCreate ? [{ key: 'calendar', label: 'Add a national or state calendar', Icon: CalendarPlus }] : []), { key: 'picks', label: 'Who picked restricted holidays', Icon: Users }, exportMenuItem('Export'), ...(mayCreate && openScreen ? [{ key: 'import', label: 'Import from a spreadsheet', Icon: Upload }] : [])]}
       onMoreSelect={(k) => {
         if (k === 'import') return openScreen('dataImport', { kind: 'holidays' });
         if (k === 'calendar' || k === 'picks') return setDrawer(k);
@@ -173,7 +182,7 @@ export default function Holidays({ openScreen } = {}) {
       above={
         <>
         <StateMinimum rows={minimum} year={year} />
-        <form onSubmit={add} className="flex flex-wrap items-end gap-3" aria-label="Add a holiday" aria-busy={saving || undefined}>
+        {mayCreate ? <form onSubmit={add} className="flex flex-wrap items-end gap-3" aria-label="Add a holiday" aria-busy={saving || undefined}>
           <label className="block"><span className="ui-label">Date</span><input ref={dateRef} type="date" className="ui-input" required value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></label>
           <label className="block min-w-[14rem] flex-1"><span className="ui-label">Name</span><input className="ui-input w-full" required maxLength={80} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Diwali" /></label>
           {areas.length || branches.length > 1 ? (
@@ -188,7 +197,7 @@ export default function Holidays({ openScreen } = {}) {
           ) : null}
           <label className="flex items-center gap-1.5 pb-2 text-sm"><input type="checkbox" className="ui-checkbox" checked={form.isOptional} onChange={(e) => setForm({ ...form, isOptional: e.target.checked })} /> Optional</label>
           <button type="submit" className="ui-btn ui-btn-primary" disabled={saving} aria-busy={saving || undefined}><Plus size={16} aria-hidden="true" /> {saving ? 'Saving…' : 'Add holiday'}</button>
-        </form>
+        </form> : null}
         </>
       }
     >
@@ -232,11 +241,11 @@ export default function Holidays({ openScreen } = {}) {
                     <td className="ui-col-entity">{h.name}</td>
                     <td className="ui-col-meta">{forWords(h)}</td>
                     <td className="ui-col-h-center">
-                      <input type="checkbox" className="ui-checkbox" aria-label={`${h.name} is optional`} checked={h.isOptional} onChange={() => toggleOptional(h)} />
+                      <input type="checkbox" className="ui-checkbox" aria-label={`${h.name} is optional`} checked={h.isOptional} disabled={!mayEdit} onChange={() => toggleOptional(h)} />
                     </td>
                     <td className="ui-col-meta">
                       <span className="flex justify-end">
-                        <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" aria-label={`Delete ${h.name}`} onClick={() => remove(h)}>
+                        <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" aria-label={`Delete ${h.name}`} disabled={!mayDelete} onClick={() => remove(h)}>
                           <Trash2 size={14} aria-hidden="true" /> Delete
                         </button>
                       </span>

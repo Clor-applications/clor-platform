@@ -1,3 +1,4 @@
+import { usePermissions } from '@ui/permissions/usePermissions';
 import { useEffect, useMemo, useState } from 'react';
 
 import { getFeatureCatalog, setFeatures } from '@ui/api/features';
@@ -21,6 +22,8 @@ import {
  */
 export const useFeatureCatalog = (currentCompany = null, setDb = null) => {
   const { reload: reloadFeatures } = useFeatures();
+  const permissions = usePermissions();
+  const readOnly = permissions.permissions.size > 0 && !permissions.can('SETTINGS::Company Profile::EDIT');
 
   const [catalog, setCatalog] = useState([]);
   const [values, setValues] = useState({});
@@ -150,6 +153,7 @@ export const useFeatureCatalog = (currentCompany = null, setDb = null) => {
    * off hides its screens; the documents it raised stay in the book.
    */
   const toggle = async (key, next) => {
+    if (readOnly) return;
     if (['customerCodes', 'vendorCodes'].includes(key) && !next && baseline[key]) { notify.error(`${key === 'customerCodes' ? 'Customer' : 'Vendor'} Code Numbering cannot be disabled after it has been enabled.`); return; }
     if (['customerCodes', 'vendorCodes'].includes(key) && next && !baseline[key]) {
       const label = key === 'customerCodes' ? 'customer' : 'vendor';
@@ -183,6 +187,7 @@ export const useFeatureCatalog = (currentCompany = null, setDb = null) => {
   const revert = () => { setValues(baseline); setConfirmedCodeBackfill({}); };
 
   const save = async () => {
+    if (readOnly) return;
     setSaving(true);
     setError('');
     try {
@@ -212,6 +217,7 @@ export const useFeatureCatalog = (currentCompany = null, setDb = null) => {
   };
 
   return {
+    readOnly,
     catalog,
     values,
     effective,

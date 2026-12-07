@@ -1,5 +1,6 @@
 import { errorWords } from '@ui/utils/errorWords';
 import { moneyCell } from '@ui/utils/money';
+import { todayIst } from '@ui/utils/dates';
 import React, { useEffect, useState } from 'react';
 import RangePresets from '@ui/components/ui/RangePresets';
 import { Download, Printer } from '@ui/components/ui/lineIcons';
@@ -11,7 +12,6 @@ import PopupSelect from '@ui/components/pickers/PopupSelect';
 import DatePicker, { formatDate } from '@ui/components/ui/DatePicker';
 import useRequest from '@ui/components/ui/useRequest';
 import { SlowNote } from '@ui/picks/round60';
-import { notify } from '@ui/components/ui/notify';
 import ReportChart from '../components/ReportChart';
 import { hrReportCsv, listHrReports, runHrReport } from '../api/hrReports';
 import { withWomenShare } from './womenShare';
@@ -48,11 +48,11 @@ function shown(col, value) {
 const cellClass = (col, value) => [col.align === 'right' ? 'text-right' : '', typeof value === 'number' || col.kind === 'date' || col.align === 'right' ? 'tabular-nums whitespace-nowrap' : '', typeof value === 'string' && col.align === 'right' ? 'ui-muted' : '', typeof value === 'number' && value < 0 ? 'ui-neg-figure' : ''].filter(Boolean).join(' ');
 
 /** A date in the toolbar with its word beside it, so From and To are told apart at a glance. */
-function DateField({ word, value, onChange }) {
+function DateField({ word, value, onChange, max }) {
   return (
     <div className="flex items-center gap-2">
       <span className="ui-caption" aria-hidden="true">{word}</span>
-      <div className="w-40"><DatePicker label={word} value={value} onChange={onChange} /></div>
+      <div className="w-40"><DatePicker label={word} value={value} onChange={onChange} max={max} /></div>
     </div>
   );
 }
@@ -63,10 +63,15 @@ export default function HrReport({ params = {}, updateParams, openScreen, tenant
   const set = (patch) => updateParams?.(patch, { push: false });
   const catalogue = useRequest(() => listHrReports(), []);
   const spec = catalogue.data?.reports?.find((r) => r.id === id) || null;
-  const q = { from: p.from || '', to: p.to || '', by: p.by || '', departmentId: p.departmentId || '', branchId: p.branchId || '', employeeTypeId: p.employeeTypeId || '', gradeId: p.gradeId || '' };
+  const maxDate = id === 'headcount' ? todayIst() : undefined;
+  const q = { from: p.from || '', to: maxDate && p.to > maxDate ? maxDate : p.to || '', by: p.by || '', departmentId: p.departmentId || '', branchId: p.branchId || '', employeeTypeId: p.employeeTypeId || '', gradeId: p.gradeId || '' };
   const report = useRequest(() => runHrReport(id, q), [id, q.from, q.to, q.by, q.departmentId, q.branchId, q.employeeTypeId, q.gradeId]);
   const d = withWomenShare(report.data);
   const [exporting, setExporting] = useState(false);
+  const [exportProblem, setExportProblem] = useState(null);
+  const reportKey = JSON.stringify([id, q]);
+  const exportError = exportProblem?.reportKey === reportKey ? exportProblem : null;
+  const restricted = exportError?.restricted || report.error?.status === 403;
   const filtered = FILTER_KEYS.some((k) => q[k]);
   const shape = useRowShape();
   /* Round 63 "reportrecent" A: this report and its period go on top of the reports page next time. */
@@ -74,8 +79,10 @@ export default function HrReport({ params = {}, updateParams, openScreen, tenant
 
   const exportCsv = async () => {
     setExporting(true);
+    setExportProblem(null);
     try {
-      const text = await hrReportCsv(id, q);
+      const text = await hrReportCsv(id, { ...q, from: d.from || q.from, to: d.to || q.to, by: q.by || d.by || '' });
+      if (!text?.trim()) throw new Error('The report returned an empty file. Try exporting again.');
       /* Round 63 "reportheader" A: the file says whose it is, which report, the period, the filters, and when and by whom. */
       const filterWords = FILTERS.filter(([key]) => q[key]).map(([key, list, label]) => `${label}: ${(lists[list] || []).find((o) => o.id === q[key])?.name || q[key]}`);
       const lines = reportHeaderLines({ company: tenant?.name || '', report: title, from: d?.from || '', to: d?.to || '', filters: filterWords, by: user?.fullName || user?.name || '' });
@@ -83,10 +90,14 @@ export default function HrReport({ params = {}, updateParams, openScreen, tenant
       const a = document.createElement('a');
       a.href = url;
       a.download = `${id}-${d?.from ? `${d.from}-to-` : ''}${d?.to || ''}.csv`;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
-      notify.error(errorWords(e, 'export the rows'));
+      const restricted = e?.status === 403;
+      const message = restricted ? 'Your role cannot export this report. Ask a company administrator about access.' : errorWords(e, 'export the rows');
+      setExportProblem({ reportKey, restricted, message });
     } finally {
       setExporting(false);
     }
@@ -99,9 +110,9 @@ export default function HrReport({ params = {}, updateParams, openScreen, tenant
     <>
       {dates === 'day' ? <DateField word="As of" value={q.to || d?.to || ''} onChange={(v) => set({ to: v || null })} /> : (
         <>
-          <RangePresets from={q.from || d?.from || ''} to={q.to || d?.to || ''} onPick={(f, t) => set({ from: f, to: t })} />
-          <DateField word="From" value={q.from || d?.from || ''} onChange={(v) => set({ from: v || null })} />
-          <DateField word="To" value={q.to || d?.to || ''} onChange={(v) => set({ to: v || null })} />
+          <RangePresets from={q.from || d?.from || ''} to={q.to || d?.to || ''} today={maxDate ? new Date(`${maxDate}T12:00:00`) : undefined} maxTo={maxDate} onPick={(f, t) => set({ from: f, to: t })} />
+          <DateField word="From" value={q.from || d?.from || ''} max={maxDate} onChange={(v) => set({ from: v || null })} />
+          <DateField word="To" value={q.to || d?.to || ''} max={maxDate} onChange={(v) => set({ to: v || null })} />
         </>
       )}
       {spec?.by && groupings.length > 1 ? (
@@ -120,10 +131,11 @@ export default function HrReport({ params = {}, updateParams, openScreen, tenant
         breadcrumb={[{ label: 'People' }, { label: 'All reports', onClick: openScreen ? () => openScreen('reportsHome') : undefined }, { label: title }]}
         title={title}
         entity="report"
-        primary={<button type="button" className="ui-btn ui-btn-primary" disabled={exporting || !d?.rows?.length} onClick={exportCsv} title="Download these rows as a CSV file, which opens in Excel"><Download size={16} aria-hidden="true" /> {exporting ? 'Exporting…' : 'Export'}</button>}
+        primary={<button type="button" className="ui-btn ui-btn-primary" disabled={exporting || restricted || report.loading || report.refreshing || Boolean(report.error) || !d?.rows?.length} onClick={exportCsv} title={restricted ? 'Your role cannot export this report' : 'Download these rows as a CSV file, which opens in Excel'}><Download size={16} aria-hidden="true" /> {exporting ? 'Exporting…' : 'Export'}</button>}
         secondary={d?.rows?.length ? <button type="button" className="ui-btn ui-btn-secondary" onClick={() => printReport(() => shape.setShowAll(true))} title="Print or save as PDF: landscape, headings on every page"><Printer size={16} aria-hidden="true" /> Print</button> : null}
         toolbar={toolbar}
       />
+      {exportError ? <p className="ui-caption" role="alert">{exportError.message}</p> : null}
       {report.error && !d ? <ErrorState error={report.error} onRetry={report.reload} body={report.error?.status === 403 ? 'This report is not open to your role.' : undefined} />
         : !d ? <><SlowNote busy /><SkeletonCard lines={8} /></>
           : !d.rows.length ? <EmptyState kind={filtered ? 'filtered' : undefined} title="Nothing in this period" description={filtered ? 'No one matches these filters.' : 'Change the dates to look further back or ahead.'} onClearFilters={filtered ? () => set(Object.fromEntries(FILTER_KEYS.map((k) => [k, null]))) : undefined} />

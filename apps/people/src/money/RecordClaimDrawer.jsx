@@ -9,7 +9,7 @@ import SuggestInput from '@ui/components/ui/SuggestInput';
 import DatePicker from '@ui/components/ui/DatePicker';
 import PopupSelect from '@ui/components/pickers/PopupSelect';
 import useRequest from '@ui/components/ui/useRequest';
-import { Button } from '@ui/components/ui/Primitives';
+import { Button, FieldError } from '@ui/components/ui/Primitives';
 import { notify } from '@ui/components/ui/notify';
 import { todayIst as today } from '@ui/utils/dates';
 
@@ -32,6 +32,7 @@ export default function RecordClaimDrawer({ person, onClose, onDone }) {
   const [error, setError] = useState(null);
   const fileRefs = useRef({});
   const set = (key, patch) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const invalidAmount = lines.some((line) => line.amount.startsWith('-'));
   const total = lines.reduce((t, l) => t + (Number(l.amount) || 0), 0);
   const dirty = Boolean(title.trim()) || lines.some((l) => l.merchant || l.amount);
   const pick = async (key, e) => {
@@ -42,6 +43,7 @@ export default function RecordClaimDrawer({ person, onClose, onDone }) {
     try { const b = await readBill(file); set(key, { bill: b.data, billName: b.name }); } catch (err) { notify.error(errorWords(err, 'read the file')); }
   };
   const save = async () => {
+    if (invalidAmount) return;
     const bad = lines.find((l) => !l.categoryId || !l.merchant.trim() || !(Number(l.amount) > 0) || !l.spentOn);
     if (bad) { setError({ message: 'Each bill needs the day, what it was for, where it was spent and the amount.' }); return; }
     setBusy(true);
@@ -76,7 +78,15 @@ export default function RecordClaimDrawer({ person, onClose, onDone }) {
               <div><label className="ui-label" htmlFor={`spent-${l.key}`}>Spent on *</label><DatePicker id={`spent-${l.key}`} value={l.spentOn} max={today()} onChange={(v) => set(l.key, { spentOn: v || '' })} /></div>
               <div><PopupSelect label="For *" showValueSubtext={false} value={l.categoryId} placeholder={cats.loading ? 'Loading…' : 'Choose…'} onChange={(v) => set(l.key, { categoryId: v || '' })} options={options} /></div>
               <label className="block"><span className="ui-label">Where *</span><SuggestInput maxLength={120} value={l.merchant} onChange={(v) => set(l.key, { merchant: v })} placeholder="The shop, cab or hotel" suggestions={[]} /></label>
-              <label className="block"><span className="ui-label">Amount *</span><MoneyInput className="ui-input w-full tabular-nums" inputMode="decimal" aria-label={`Amount for bill ${i + 1}`} value={l.amount} onChange={(e) => set(l.key, { amount: e.target.value.replace(/[^\d.]/g, '') })} /></label>
+              <label className="block">
+                <span className="ui-label">Amount *</span>
+                <MoneyInput className="ui-input w-full tabular-nums" inputMode="decimal"
+                  aria-label={`Amount for bill ${i + 1}`} value={l.amount}
+                  aria-invalid={l.amount.startsWith('-') || undefined}
+                  aria-describedby={l.amount.startsWith('-') ? `bill-amount-${l.key}` : undefined}
+                  onChange={(e) => set(l.key, { amount: e.target.value })} />
+                {l.amount.startsWith('-') ? <FieldError id={`bill-amount-${l.key}`} error="Enter an amount greater than zero." /> : null}
+              </label>
               <label className="block sm:col-span-2"><span className="ui-label">Note</span><input className="ui-input w-full" maxLength={300} value={l.note} onChange={(e) => set(l.key, { note: e.target.value })} /></label>
               <div className="sm:col-span-2 flex flex-wrap items-center gap-2 text-sm">
                 <input ref={(el) => { fileRefs.current[l.key] = el; }} type="file" className="sr-only" accept="image/jpeg,image/png,image/webp,application/pdf" aria-label={`Bill file ${i + 1}`} onChange={(e) => pick(l.key, e)} />
@@ -88,7 +98,7 @@ export default function RecordClaimDrawer({ person, onClose, onDone }) {
         </ol>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button type="button" className="ui-btn ui-btn-secondary" onClick={() => setLines((ls) => [...ls, blankLine()])}><Plus size={16} aria-hidden="true" /> Add another bill</button>
-          <span className="text-sm">Total <span className="font-semibold tabular-nums">{money(total)}</span></span>
+          <span className="text-sm">Total <span className="font-semibold tabular-nums">{invalidAmount ? '—' : money(total)}</span></span>
         </div>
         <p className="ui-caption">It goes for approval under {person.name}’s name, marked as recorded by you, and is paid from To pay once approved.</p>
       </form>

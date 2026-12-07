@@ -4,11 +4,9 @@ import Drawer from '@ui/components/ui/Drawer';
 import { formatMoney } from '@ui/utils/money';
 import { formatDateIn } from '@ui/utils/dates';
 import { getCustomerDisplayName, getVendorDisplayName } from '@ui/utils/contacts';
+import { isPostedPartyDocument, matchesPartyDocument } from '@ui/utils/partyStanding';
 
 const amount = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
-const live = (row) => !['draft', 'cancelled', 'void', 'reversed'].includes(String(row?.status || '').toLowerCase());
-const sameParty = (row, companyId, partyId, key) => String(row?.companyId) === String(companyId) && String(row?.[key]) === String(partyId);
-
 export default function PartyBalanceButton({ db, currentCompany, partyId, kind }) {
   const [open, setOpen] = useState(false);
   const isVendor = kind === 'vendor';
@@ -18,17 +16,17 @@ export default function PartyBalanceButton({ db, currentCompany, partyId, kind }
     if (!party) return [];
     const key = isVendor ? 'vendorId' : 'customerId';
     const from = (collection, type, sign, value) => (db?.[collection] || [])
-      .filter((row) => sameParty(row, currentCompany?.id, partyId, key) && live(row))
+      .filter((row) => matchesPartyDocument(row, party, key) && isPostedPartyDocument(row))
       .map((row) => ({ id: `${collection}-${row.id}`, date: row.date || row.createdAt, number: row.number || row.reference || '—', type, change: sign * amount(value(row)) }));
     const opening = amount(party.openingBalance);
     const openingSign = String(party.openingBalanceType || (isVendor ? 'CR' : 'DR')).toUpperCase() === (isVendor ? 'CR' : 'DR') ? 1 : -1;
     return [
       ...(opening ? [{ id: 'opening', date: party.createdAt || '', number: '—', type: 'Opening balance', change: opening * openingSign }] : []),
-      ...from(isVendor ? 'bills' : 'invoices', isVendor ? 'Bill' : 'Invoice', 1, (row) => row.total),
+      ...from(isVendor ? 'bills' : 'invoices', isVendor ? 'Bill' : 'Invoice', 1, (row) => amount(row.total) - (isVendor ? amount(row.tdsAmount) : 0)),
       ...from('payments', isVendor ? 'Payment' : 'Receipt', -1, (row) => row.amount || row.total),
       ...from(isVendor ? 'debitNotes' : 'creditNotes', isVendor ? 'Debit note' : 'Credit note', -1, (row) => row.total || row.amount),
     ].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-  }, [db, currentCompany?.id, partyId, party, isVendor]);
+  }, [db, party, isVendor]);
   if (!party) return null;
   const balance = rows.reduce((total, row) => total + row.change, 0);
   const charges = rows.filter((row) => row.change > 0).reduce((total, row) => total + row.change, 0);

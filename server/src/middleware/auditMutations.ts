@@ -181,6 +181,7 @@ const COMPANY_ENTITIES: Array<[RegExp, string]> = [
 /** Not changes to anything others see: checks, trial runs, and a person's own login and inbox. */
 const SKIP = [
   /\/payroll\/runs\/[^/]+\/validate$/,
+  /\/payroll\/loans\/schedule-preview$/,
   /\/attendance\/devices\/test-etimeoffice$/,
   /^\/api\/orgs\/[^/]+\/notifications\/inbox(\/|$)/,
   /^\/api\/orgs\/[^/]+\/security\/(change-password|step-up|two-factor|my-sessions)(\/|$)/,
@@ -231,7 +232,9 @@ const PHRASES: Array<[RegExp, string]> = [
   [/^POST people\/employees\/:id\/documents/, 'Added an employee document'],
   [/^DELETE people\/employees\/:id\/documents/, 'Removed an employee document'],
   [/^(POST|PUT|DELETE) people\/(departments|positions|areas|contractors)/, 'Changed the org structure'],
-  [/^POST people\/data-requests/, 'Raised a data request'],
+  [/^POST people\/data-requests$/, 'Raised a data request'],
+  [/^POST people\/desk\/:id\/resolve$/, 'Resolved a Help Desk case'],
+  [/^POST people\/policies\/:id\/versions\/[^/]+\/submit$/, 'Submitted a policy version for publication'],
   /* Who may do what (A-50). */
   [/^POST roles$/, 'Made a role'],
   [/^PATCH roles\/:id$/, 'Changed a role'],
@@ -371,7 +374,10 @@ function describe(req: Request, r: Route, changes: Changes | null) {
   const verb = ID.test(last) || parts.length <= 2 || last === parts[1]
     ? { POST: 'CREATE', PUT: 'UPDATE', PATCH: 'UPDATE', DELETE: 'DELETE' }[req.method]!
     : last.replace(/-/g, '_').toUpperCase();
-  const phrase = PHRASES.find(([re]) => re.test(key))?.[1] || (entity.startsWith('ACCOUNTING_') ? accountingPhrase(req.method, parts) : null);
+  const privacyDecision = key === 'POST people/data-requests/:id/resolve'
+    ? (String(req.body?.status || '').toUpperCase() === 'REJECTED' ? 'Declined a data request' : 'Completed a data request')
+    : null;
+  const phrase = privacyDecision || PHRASES.find(([re]) => re.test(key))?.[1] || (entity.startsWith('ACCOUNTING_') ? accountingPhrase(req.method, parts) : null);
   return {
     accountId: req.tenant!.accountId,
     orgId: req.tenant!.orgId,

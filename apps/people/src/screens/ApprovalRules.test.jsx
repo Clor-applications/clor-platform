@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 
+import { PermissionContext } from '@ui/permissions/context';
 import ApprovalRules from './ApprovalRules';
 
 /*
@@ -13,13 +14,14 @@ const rule = (over) => ({ id: `r-${Math.random()}`, requestType: 'JOB_CHANGE', n
 const api = vi.hoisted(() => ({ listRules: vi.fn(), saveRule: vi.fn(), retireRule: vi.fn() }));
 vi.mock('../api/approvals', () => api);
 vi.mock('../api/desk', () => ({ orgUsers: vi.fn().mockResolvedValue([]) }));
-vi.mock('../workforce/api', () => ({ listEmployees: vi.fn().mockResolvedValue({ employees: [] }), structure: vi.fn().mockResolvedValue([]) }));
+vi.mock('../workforce/api', () => ({ listAllEmployees: vi.fn().mockResolvedValue({ employees: [] }), structure: vi.fn().mockResolvedValue([]) }));
 vi.mock('@ui/timeOff/api', () => ({ listLeaveTypes: vi.fn().mockResolvedValue([]) }));
 vi.mock('@platform/http', () => ({ apiFetch: vi.fn().mockResolvedValue({ roles: [] }) }));
 vi.mock('@platform/context', () => ({ orgId: () => 'org-1', currentUser: () => ({ id: 'hr-user' }) }));
 vi.mock('@ui/components/ui/notify', () => ({ confirmDialog: vi.fn(async () => true), notify: { error: vi.fn(), success: vi.fn() } }));
 
 beforeEach(() => vi.clearAllMocks());
+const mount = (isAdmin = true) => render(<PermissionContext.Provider value={{ isAdmin, permissions: new Set(['PEOPLE::Approvals::VIEW']) }}><ApprovalRules /></PermissionContext.Provider>);
 
 /* A rule the old shape cannot say: two people (all of them), approved on its own when late and in some cases, HR may step in, own requests go up. */
 const seats = (over = {}) => rule({
@@ -43,7 +45,7 @@ it('reads each kind’s main rule in words, naming auto-approve, step-in, own re
       rule({ requestType: 'LETTER_REQUEST', name: 'Pune letters', variantKey: 'pune', steps: [{ order: 1, approver: { kind: 'HR' }, dueDays: 1 }] }),
     ],
   });
-  render(<ApprovalRules />);
+  mount();
   expect(await screen.findByRole('heading', { name: 'Approval rules' })).toBeTruthy();
   expect((await screen.findAllByText('Their manager (2 days)')).length).toBeGreaterThan(0);
   const line = screen.getAllByText(/Their department head and HR \(anyone who may edit people\), all \(8 h\) → The owner \(2 d\)/)[0].textContent;
@@ -59,10 +61,10 @@ it('reads each kind’s main rule in words, naming auto-approve, step-in, own re
 
 it('opens a rule it cannot edit read only, saying everything it does: the note, the steps in words, no save', async () => {
   api.listRules.mockResolvedValue({ requestTypes: ['DOCUMENT_REQUEST'], forms: [], rules: [seats(), rule({ requestType: 'DOCUMENT_REQUEST', name: 'Pune seats', variantKey: 'pune', appliesWhen: [{ field: 'branchId', op: 'eq', value: 'b-1' }], spec: [{ order: 1, approvers: [{ kind: 'HR' }], mode: 'ANY', when: [], due: { workingDays: 1 } }] })] });
-  render(<ApprovalRules />);
+  mount();
   fireEvent.click((await screen.findAllByText('Document copies'))[0]);
   const drawer = await screen.findByRole('dialog');
-  expect(within(drawer).getByRole('note').textContent).toMatch(/does more than this screen can edit yet/);
+  expect(within(drawer).getByRole('note').textContent).toMatch(/managed in the workflow editor/);
   const text = drawer.textContent;
   expect(text).toContain('Their department head and HR (anyone who may edit people), all of them. Due in 8 hours. If late, approved on its own 4 hours after the reminder. HR can step in. If it is their own, it goes to their manager, then HR, then the owner.');
   expect(text).toContain('The owner, only when their grade is the one chosen. Due in 2 working days.');
@@ -75,7 +77,7 @@ it('opens a rule it cannot edit read only, saying everything it does: the note, 
 it('an editable rule still saves in the shape it was shown in', async () => {
   api.listRules.mockResolvedValue({ requestTypes: ['JOB_CHANGE'], forms: [], rules: [rule({})] });
   api.saveRule.mockResolvedValue({ rule: { name: 'Job changes, two', version: 3 } });
-  render(<ApprovalRules />);
+  mount();
   fireEvent.click((await screen.findAllByText('Job changes'))[0]);
   const drawer = await screen.findByRole('dialog');
   fireEvent.change(within(drawer).getByLabelText(/Rule name/), { target: { value: 'Job changes, two' } });
@@ -85,8 +87,22 @@ it('an editable rule still saves in the shape it was shown in', async () => {
 
 it('offers conditions only where the request carries them: none for a letter request (re-review of PR #93)', async () => {
   api.listRules.mockResolvedValue({ requestTypes: ['LETTER_REQUEST', 'JOB_CHANGE'], forms: [], rules: [] });
-  render(<ApprovalRules />);
+  mount();
   fireEvent.click((await screen.findAllByText('Letter requests'))[0]);
   const drawer = await screen.findByRole('dialog');
   expect(within(drawer).queryByText('Only when')).toBeNull();
+});
+
+
+it('keeps rule steps and history readable to a Viewer', async () => {
+  api.listRules.mockResolvedValue({ requestTypes: ['JOB_CHANGE'], forms: [], rules: [rule({})] });
+  mount(false);
+  fireEvent.click((await screen.findAllByText('Job changes'))[0]);
+  const drawer = await screen.findByRole('dialog');
+  expect(within(drawer).getByRole('note').textContent).toContain('view-only access');
+  expect(within(drawer).getByLabelText(/Rule name/).readOnly).toBe(true);
+  expect(within(drawer).getByLabelText('Steps').textContent).toContain('Due in 2 working days');
+  expect(within(drawer).getByRole('heading', { name: 'Versions' })).toBeTruthy();
+  expect(within(drawer).queryByRole('button', { name: 'Add a step' })).toBeNull();
+  expect(within(drawer).queryByRole('button', { name: 'Save as new version' })).toBeNull();
 });

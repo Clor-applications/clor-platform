@@ -151,7 +151,8 @@ export const adminApp = {
   /* No counts beside panel items (owner, 19 Nov 2026): the number belongs on the page it counts. */
   /* Search: people and companies by name, CLOR's invoices by number, invitations by address, and jobs by the words an administrator uses for them (src/search.js). */
   searchRecords: (q) => import('./src/search.js').then((m) => m.findInWorkspace(q)),
-  searchLabel: 'Search people, companies, invoices and settings',
+  searchLabel: 'Search members, companies, CLOR invoices, invitations and pages',
+  searchScope: 'Search covers account members, companies, CLOR invoices, invitations and available pages.',
   searchActions: [
     { label: 'Add people', screen: 'members', params: { add: 'people' }, keywords: ['invite', 'add user', 'add member', 'new user', 'add person'] },
     { label: 'Add a company', screen: 'companies', keywords: ['add company', 'new company', 'second company', 'gstin'] },

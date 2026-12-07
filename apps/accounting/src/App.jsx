@@ -129,7 +129,6 @@ const HUB_SCREEN_FEATURES = {
   dimensionReport: ['costCenters'],
   centreSummary: ['costCenters'],
   centrePnl: ['costCenters'],
-  dataImport: ['imports'],
   discountRules: ['discountRules'],
   inventoryOverview: ['inventory'],
   paymentsExpense: ['expenses'],
@@ -250,7 +249,7 @@ import { onPlatformContextChange, orgId as platformOrgId, requestSwitchCompany, 
 import { logout as platformLogout } from '@platform/auth';
 import { registerLedgerForm } from './components/pickers/ledgerFormRegistry';
 import { useDismissable } from '@ui/components/ui/useDismissable';
-import ReportsWorkspace from './features/reports/ReportsWorkspace';
+import ReportsWorkspace, { clearBooksReportLocation, isBooksReportLocation } from './features/reports/ReportsWorkspace';
 import { ExpensesList, ExpenseForm, JournalEntryForm } from './features/expenses/ExpenseScreens';
 import { normalizeId, ChartAccountForm } from './appShared';
 import { ItemsList, ChartOfAccounts, UomsList, ItemCategoriesList, GstRatesList } from './features/masters/AccountingMasters';
@@ -488,8 +487,10 @@ const SalesReports = ({ db, currentCompany }) => {
  * one line saying what question it answers, grouped by category. Tiles are
  * clickable cards, so they take the hover lift.
  */
-const ReportsOverview = ({ db, currentCompany, onNavigate, onExit, isEnabled, canView, branches = [], warehouses = [], defaultBranchId = '', defaultWarehouseId = '', onLoadSamples, onLoadInventorySamples }) => (
+const ReportsOverview = ({ db, currentCompany, onNavigate, onExit, isEnabled, canView, branches = [], warehouses = [], defaultBranchId = '', defaultWarehouseId = '', onLoadSamples, onLoadInventorySamples, navigation }) => (
   <ReportsWorkspace
+    persistLocation
+    navigation={navigation}
     db={db}
     currentCompany={currentCompany}
     onNavigate={onNavigate}
@@ -510,7 +511,7 @@ const MdmOverview = () => {
   return (
     <div className="ui-surface rounded-xl shadow-sm p-6 border">
       <h3 className="ui-t-sec mb-2">Master Data (MDM)</h3>
-      <p className="ui-muted">Select a master from the sidebar</p>
+      <p className="ui-muted">Choose a master from Master Data navigation</p>
     </div>
   );
 };
@@ -972,6 +973,10 @@ const AppShell = () => {
     const list = authCtx?.data?.orgs;
     return Array.isArray(list) ? list : [];
   }, [authCtx?.data]);
+  const activeMembership = availableOrgs.find((membership) => String(membership.orgId) === activeOrgId);
+  const homeAccount = authCtx.data?.accounts?.find((account) => account.home);
+  const canCreateCompany = Boolean(homeAccount && activeMembership && activeMembership.accountId === homeAccount.id &&
+    !activeMembership.supportGrant && ['OWNER', 'ADMIN'].includes(homeAccount.role));
 
   /*
    * The company this account holds, from the server.
@@ -1219,6 +1224,7 @@ const AppShell = () => {
 
   /* Another app's shell may send someone straight to settings (?open=settings or a settings key); taken once, then forgotten from the address. */
   const [active, setActive] = useState(() => {
+    if (isBooksReportLocation()) return 'reports';
     try {
       const open = String(new URLSearchParams(window.location.search).get('open') || '').trim();
       if (open === 'journalEntries') return open;
@@ -1233,9 +1239,23 @@ const AppShell = () => {
     }
     return 'dashboard';
   });
+  const [reportNavigation, setReportNavigation] = useState(null);
   /* Settings screens open inside the Books shell (rail and screens panel), as in the Books build. */
   const dedicatedSettingsMode = false;
   const dedicatedReportsMode = active === 'reports';
+  const [partyDrilldown, setPartyDrilldown] = useState(null);
+  useEffect(() => {
+    if (active !== 'customers' && active !== 'vendors') setPartyDrilldown(null);
+  }, [active]);
+  const openPartyDrilldown = useCallback((screen, id) => {
+    setPartyDrilldown({ screen, id });
+    setActive(screen);
+  }, []);
+  const openAgeingReport = useCallback((name) => {
+    setReportNavigation((previous) => ({ bucketKey: 'outstanding', report: { name, bucketKey: 'outstanding' }, seq: (previous?.seq || 0) + 1 }));
+    setActive('reports');
+  }, []);
+
   const dedicatedMasterDataMode = MASTER_DATA_KEYS.has(active);
   const dedicatedWorkspaceMode = dedicatedSettingsMode || dedicatedReportsMode || dedicatedMasterDataMode;
   const workspaceReturnRef = useRef('dashboard');
@@ -1391,6 +1411,7 @@ const AppShell = () => {
   const [poEditor, setPoEditor] = useState({ open: false, initial: null });
   const [debitNoteEditor, setDebitNoteEditor] = useState({ open: false, initialOriginalBillId: null });
   const [creditNoteEditor, setCreditNoteEditor] = useState({ open: false, initialOriginalInvoiceId: null });
+  const [statementImportAccount, setStatementImportAccount] = useState(null);
   const [journalEditor, setJournalEditor] = useState({ open: false, initial: null });
   const [stockTransferEditor, setStockTransferEditor] = useState({ open: false, initial: null });
   const [autoSubmitTransfer, setAutoSubmitTransfer] = useState(null);
@@ -1713,6 +1734,7 @@ const AppShell = () => {
   );
 
   useScreenUrl({ active, setActive, isKnown: isKnownScreen, ready: !permsLoading && !featuresLoading && !permsError });
+  useEffect(() => { if (active !== 'reports') clearBooksReportLocation(); }, [active]);
 
   /*
    * Land in the app you actually use.
@@ -2386,7 +2408,7 @@ const AppShell = () => {
   const shareHandledRef = useRef(false);
 
   useEffect(() => {
-    if (shareHandledRef.current) return;
+    if (shareHandledRef.current || permsLoading || !can('SALES::Invoices::VIEW')) return;
 
     let invoiceId = '';
     try {
@@ -2398,16 +2420,17 @@ const AppShell = () => {
 
     if (!invoiceId) return;
 
-    const inv = (db.invoices || []).find((i) => String(i.id) === invoiceId && i.companyId === currentCompany.id) || null;
+    const inv = (dbForUser.invoices || []).find((invoice) => invoice.companyId === currentCompany.id &&
+      [invoice.backendInvoiceId, invoice.id].some((id) => id != null && String(id) === invoiceId));
     if (!inv) return;
 
     shareHandledRef.current = true;
     setActive('invoices');
-    openModal(<InvoicePreview db={db} currentCompany={currentCompany} invoice={inv} />, {
+    openModal(<InvoicePreview db={dbForUser} currentCompany={currentCompany} invoice={inv} />, {
       title: `Invoice ${inv?.number || ''}`.trim(),
       maxWidthClass: 'max-w-5xl',
     });
-  }, [db, currentCompany.id]);
+  }, [dbForUser, currentCompany.id, can, permsLoading]);
 
   /* The VIEW permission behind the open screen: the write guard turns it into "may you change anything here". */
   const activePerm = useMemo(() => permForActive(navModel, active) || settingFor(active)?.perm || null, [navModel, active]);
@@ -2488,6 +2511,8 @@ const AppShell = () => {
       case 'sales':
         return (
           <SalesOverview
+            onOpenParty={(id) => openPartyDrilldown('customers', id)}
+            onOpenAgeingReport={openAgeingReport}
             db={dbForUser}
             currentCompany={currentCompany}
             branches={branchesForUser}
@@ -2665,7 +2690,7 @@ const AppShell = () => {
             warehouses={warehousesForUser}
             branches={branchesForUser}
             defaultWarehouseId={activeWarehouseId}
-            onNewEstimate={() => setEstimateEditor({ open: true, initial: null })}
+            onNewEstimate={(initial) => setEstimateEditor({ open: true, initial })}
             onEditEstimate={(est) => setEstimateEditor({ open: true, initial: est })}
             onConvertToInvoice={(est) => {
               const initialInvoice = {
@@ -2694,8 +2719,10 @@ const AppShell = () => {
             }}
           />
         );
-      case 'journalEntries':
-        if (journalEditor.open) {
+      case 'journalEntries': {
+        const canCreateJournal = can('ACCOUNTING::Journal Entries::CREATE');
+        const canEditJournal = can('ACCOUNTING::Journal Entries::EDIT');
+        if (journalEditor.open && canCreateJournal && (!journalEditor.initial || canEditJournal)) {
           return (
             <JournalEntryForm
               db={dbForUser}
@@ -2713,6 +2740,9 @@ const AppShell = () => {
             db={dbForUser}
             setDb={setDb}
             currentCompany={currentCompany}
+            canCreate={canCreateJournal}
+            canEdit={canEditJournal}
+            canDelete={can('ACCOUNTING::Journal Entries::DELETE')}
             onNewJournal={() => setJournalEditor({ open: true, initial: null })}
             onEditJournal={(jv) => setJournalEditor({ open: true, initial: jv })}
             onNavigate={(screen, kind = '') => {
@@ -2721,6 +2751,7 @@ const AppShell = () => {
             }}
           />
         );
+      }
       case 'creditNotes':
         if (creditNoteEditor.open) {
           return (
@@ -2827,7 +2858,16 @@ const AppShell = () => {
           />
         );
       case 'bankCash':
-        return <ChartOfAccounts db={dbForUser} setDb={setDb} openModal={openModal} currentCompany={currentCompany} onOpenLedger={openLedger} />;
+        return <ChartOfAccounts
+          db={dbForUser}
+          setDb={setDb}
+          openModal={openModal}
+          currentCompany={currentCompany}
+          onOpenLedger={openLedger}
+          canCreate={can('ACCOUNTING::Chart of Accounts::CREATE')}
+          canEdit={can('ACCOUNTING::Chart of Accounts::EDIT')}
+          canDelete={can('ACCOUNTING::Chart of Accounts::DELETE')}
+        />;
       /*
        * The old screen lived at this key and is still reachable at
        * `cashBankImport` — it is where a statement is imported and its rows
@@ -2943,7 +2983,10 @@ const AppShell = () => {
                 { title: 'Contra — move between accounts', maxWidthClass: 'max-w-2xl' }
               )
             }
-            onImportStatement={() => setActive('cashBankImport')}
+            onImportStatement={() => {
+              setStatementImportAccount(null);
+              setActive('cashBankImport');
+            }}
             onOpenReconciliation={() => setActive('bankReco')}
             onOpenAccounts={() => setActive('bankCashAccounts')}
             onAllocateStatement={openStatementVoucher}
@@ -3145,6 +3188,7 @@ const AppShell = () => {
             db={dbForUser}
             setDb={setDb}
             currentCompany={currentCompany}
+            initialAccountId={statementImportAccount?.companyId === currentCompany.id ? statementImportAccount.accountId : ''}
             openModal={openModal}
             openLedgerCreate={openLedgerCreate}
             openTxnLedgerCreate={openTxnLedgerCreate}
@@ -3206,6 +3250,7 @@ const AppShell = () => {
             setDb={setDb}
             currentCompany={currentCompany}
             initialAction={companiesIntent}
+            canCreateCompany={canCreateCompany}
             onActionConsumed={() => setCompaniesIntent(null)}
             onSwitched={(company) => {
               const targetOrgId = String(company?.profile?.backendCompanyId || '').trim();
@@ -3220,6 +3265,8 @@ const AppShell = () => {
       case 'purchaseOverview':
         return (
           <PurchaseOverview
+            onOpenParty={(id) => openPartyDrilldown('vendors', id)}
+            onOpenAgeingReport={openAgeingReport}
             db={dbForUser}
             currentCompany={currentCompany}
             onNavigate={(screen, kind = '') => {
@@ -3278,7 +3325,8 @@ const AppShell = () => {
               setBillEditor({
                 open: true,
                 initial: {
-                  vendorId: po.vendorId,
+                  vendorId: po.vendorId || (po.partyId && (dbForUser.vendors || []).find((vendor) =>
+                    vendor.companyId === currentCompany.id && String(vendor.backendPartyId) === String(po.partyId))?.id) || '',
                   warehouseId: po.warehouseId,
                   refNo: po.number,
                   refDate: po.date,
@@ -3298,9 +3346,12 @@ const AppShell = () => {
                    * form gets it when a line is entered directly.
                    */
                   items: (po.items || []).map((line) => {
-                    const master = (db.items || []).find((i) => String(i.id) === String(line.itemId));
+                    const master = (dbForUser.items || []).find((item) => item.companyId === currentCompany.id && (
+                      String(item.id) === String(line.itemId) || String(item.backendItemId || '') === String(line.itemId)
+                    ));
                     return {
                       ...line,
+                      itemId: String(master?.id || line.itemId || ''),
                       gstRate: Number(line.gstRate ?? master?.gstRate ?? 0),
                       hsnSac: line.hsnSac || master?.hsnSac || '',
                     };
@@ -3387,6 +3438,7 @@ const AppShell = () => {
                   setDb={setDb}
                   currentCompany={currentCompany}
                   initialOriginalBillId={debitNoteEditor.initialOriginalBillId}
+                  initialData={debitNoteEditor.initialData}
                   warehouses={warehousesForUser}
                   branches={branchesForUser}
                   defaultWarehouseId={activeWarehouseId}
@@ -3407,7 +3459,7 @@ const AppShell = () => {
             currentCompany={currentCompany}
             warehouses={warehousesForUser}
             defaultWarehouseId={activeWarehouseId}
-            onNewDebitNote={() => setDebitNoteEditor({ open: true, initialOriginalBillId: null })}
+            onNewDebitNote={(initialData) => setDebitNoteEditor({ open: true, initialOriginalBillId: null, initialData })}
             onNavigate={(screen, kind = '') => {
               if (screen === 'dataImport') setImportKind(kind);
               setActive(screen);
@@ -3433,6 +3485,7 @@ const AppShell = () => {
       case 'customers':
         return (
           <CustomersList
+            initialPartyId={partyDrilldown?.screen === 'customers' ? partyDrilldown.id : null}
             db={dbForUser}
             setDb={setDb}
             openModal={openModal}
@@ -3466,11 +3519,20 @@ const AppShell = () => {
       case 'itemCategories':
         return <ItemCategoriesList db={db} setDb={setDb} currentCompany={currentCompany} />;
       case 'vendors':
-        return <VendorsList db={dbForUser} setDb={setDb} openModal={openModal} currentCompany={currentCompany} />;
+        return <VendorsList initialPartyId={partyDrilldown?.screen === 'vendors' ? partyDrilldown.id : null} db={dbForUser} setDb={setDb} openModal={openModal} currentCompany={currentCompany} />;
       case 'mdm':
         return <MdmOverview />;
       case 'accounts':
-        return <ChartOfAccounts db={dbForUser} setDb={setDb} openModal={openModal} currentCompany={currentCompany} onOpenLedger={openLedger} />;
+        return <ChartOfAccounts
+          db={dbForUser}
+          setDb={setDb}
+          openModal={openModal}
+          currentCompany={currentCompany}
+          onOpenLedger={openLedger}
+          canCreate={can('ACCOUNTING::Chart of Accounts::CREATE')}
+          canEdit={can('ACCOUNTING::Chart of Accounts::EDIT')}
+          canDelete={can('ACCOUNTING::Chart of Accounts::DELETE')}
+        />;
       case 'trialBalance':
         return <TrialBalanceReport db={dbForUser} currentCompany={currentCompany} onOpenLedger={openLedger} />;
       case 'profitLoss':
@@ -3501,6 +3563,7 @@ const AppShell = () => {
       case 'reports':
         return (
           <ReportsOverview
+            navigation={reportNavigation}
             db={dbForUser}
             currentCompany={currentCompany}
             onNavigate={(key) => setActive(key)}
@@ -3531,11 +3594,11 @@ const AppShell = () => {
       case 'gstr3b':
         return <GstComplianceWorkspace db={dbForUser} currentCompany={currentCompany} branches={branchesForUser} initialReport="gstr3b" onBack={() => setActive(lastScreenRef.current || 'dashboard')} />;
       case 'msmeCompliance':
-        return <MsmeComplianceWorkspace db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
+        return <MsmeComplianceWorkspace key={currentCompany.id} db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
       case 'gstRates':
         return <GstRatesList db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
       case 'tdsRates':
-        return <TdsSettings db={dbForUser} setDb={setDb} currentCompany={currentCompany} sectionsOnly />;
+        return <TdsSettings db={dbForUser} setDb={setDb} currentCompany={currentCompany} canEdit={can('SETTINGS::Tax Settings::EDIT')} sectionsOnly />;
       case 'tcsRates':
         return <TcsRatesMaster db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
       case 'invoiceTemplates':
@@ -3579,6 +3642,7 @@ const AppShell = () => {
             db={dbForUser}
             setDb={setDb}
             currentCompany={currentCompany}
+            canEdit={can('SETTINGS::Tax Settings::EDIT')}
             onOpenChart={() => setActive('bankCash')}
             onOpenVendors={() => setActive('vendors')}
             onOpenCustomers={() => setActive('customers')}
@@ -3652,7 +3716,7 @@ const AppShell = () => {
       case 'settingsEmail':
         return <EmailSettings />;
       case 'settingsGovernance':
-        return <GovernanceSettings initialTab="rules" />;
+        return <GovernanceSettings initialTab="rules" canEditRules={can('SETTINGS::Roles::EDIT')} />;
       case 'settingsProfile':
         return <ProfileSettings />;
       case 'settingsNumbering':
@@ -3723,11 +3787,19 @@ const AppShell = () => {
       case 'tdsTcs':
         return <TdsTcsReport db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
       case 'fixedAssets':
-        return <FixedAssets db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
+        return <FixedAssets db={dbForUser} setDb={setDb} currentCompany={currentCompany} canEdit={can('ACCOUNTING::Ledger::CREATE')} canDraft={can('ACCOUNTING::Journal Entries::CREATE')} />;
       case 'yearEndClose':
-        return <YearEndClose db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
+        return <YearEndClose
+          db={dbForUser}
+          setDb={setDb}
+          currentCompany={currentCompany}
+          canLock={can('ACCOUNTING::Ledger::APPROVE')}
+          canDraft={can('ACCOUNTING::Journal Entries::CREATE')}
+          canViewAssets={can('ACCOUNTING::Ledger::VIEW')}
+          canEditAssets={can('ACCOUNTING::Ledger::CREATE')}
+        />;
       case 'periodLock':
-        return <PeriodLockSettings db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
+        return <PeriodLockSettings db={dbForUser} setDb={setDb} currentCompany={currentCompany} canEdit={can('SETTINGS::Company Profile::EDIT')} canLock={can('ACCOUNTING::Ledger::APPROVE')} />;
       case 'costCenters':
         return <CostProfitCentres currentCompany={currentCompany} can={can} />;
       case 'dimensionReport':
@@ -3747,13 +3819,21 @@ const AppShell = () => {
             setDb={setDb}
             currentCompany={currentCompany}
             onConvertToInvoice={(order) => {
-              // Bill what is still unbilled, at the terms the order agreed —
-              // an invoice raised from an order should need no re-typing, and
-              // billing a line twice is the mistake this prevents.
+              const linked = (dbForUser.invoices || []).filter((invoice) =>
+                invoice.companyId === currentCompany.id && (
+                  (order.backendDocId && String(invoice.sourceSalesOrderBackendId || '') === String(order.backendDocId)) ||
+                  (invoice.sourceSalesOrderId != null && String(invoice.sourceSalesOrderId) === String(order.id))
+                )
+              );
+              const draft = linked.find((invoice) => String(invoice.status || '').trim().toLowerCase() === 'draft');
+              if (draft) {
+                setInvoiceEditor({ open: true, initial: draft });
+                setActive('invoices');
+                return;
+              }
               const billed = new Map();
-              for (const inv of dbForUser.invoices || []) {
-                if (Number(inv?.sourceSalesOrderId) !== Number(order.id)) continue;
-                if (String(inv?.status || '').toLowerCase() === 'cancelled') continue;
+              for (const inv of linked) {
+                if (['cancelled', 'pending approval', 'rejected'].includes(String(inv.status || '').trim().toLowerCase())) continue;
                 for (const l of inv.items || []) {
                   const k = String(l.itemId);
                   billed.set(k, (billed.get(k) || 0) + (Number(l.quantity) || 0));
@@ -3792,6 +3872,7 @@ const AppShell = () => {
                   notes: order.notes || '',
                   warehouseId: order.warehouseId || activeWarehouseId || '',
                   sourceSalesOrderId: order.id,
+                  sourceSalesOrderBackendId: order.backendDocId || null,
                   items: lines,
                 },
               });
@@ -3859,6 +3940,7 @@ const AppShell = () => {
                branch's accounts rather than showing the previous one's. */
             key={activeBranchId}
             currentCompany={currentCompany}
+            canEdit={can('SETTINGS::Company Profile::EDIT')}
             branchLabel={branches.find((b) => String(b.id) === String(activeBranchId))?.branchName || ''}
           />
         );
@@ -3921,7 +4003,10 @@ const AppShell = () => {
             db={dbForUser}
             setDb={setDb}
             currentCompany={currentCompany}
-            onImportStatement={() => setActive('cashBankImport')}
+            onImportStatement={(accountId) => {
+              setStatementImportAccount({ companyId: currentCompany.id, accountId });
+              setActive('cashBankImport');
+            }}
           />
         );
       case 'ledgerTrialBalance':
@@ -3937,7 +4022,7 @@ const AppShell = () => {
        back the same list element it had built before — the button did nothing
        at all, and so did Edit. Add an editor here, add it to this list. */
     }
-  }, [active, bankAcctForm, billEditor, branchesError, branchesForUser, branchesLoading, companiesIntent, creditNoteEditor, currentCompany, dbForUser, inventoryDbForUser, transferDbForUser, debitNoteEditor, estimateEditor, exitWorkspace, hasBranchRestriction, importKind, invoiceEditor, journalEditor, openLedger, paymentEditor, receiptEditor, ledgerNav, stockTransferEditor, templateVoucherKey, autoSubmitTransfer, warehousesForUser, activeWarehouseId, activeBranchId, poEditor]);
+  }, [active, can, statementImportAccount, reportNavigation, partyDrilldown, bankAcctForm, billEditor, branchesError, branchesForUser, branchesLoading, canCreateCompany, companiesIntent, creditNoteEditor, currentCompany, dbForUser, inventoryDbForUser, transferDbForUser, debitNoteEditor, estimateEditor, exitWorkspace, hasBranchRestriction, importKind, invoiceEditor, journalEditor, openLedger, paymentEditor, receiptEditor, ledgerNav, stockTransferEditor, templateVoucherKey, autoSubmitTransfer, warehousesForUser, activeWarehouseId, activeBranchId, poEditor]);
 
 
   if (hasBranchRestriction && !authCtx.loading && authCtx.data && allowedBranchIds.length === 0) {
@@ -4023,20 +4108,22 @@ const AppShell = () => {
                   </button>
                 );
               })}
-              <div className="border-t ui-border-c p-1.5">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setOrgMenuOpen(false);
-                    setCompaniesIntent('create');
-                    setActive('companies');
-                  }}
-                  className="ui-btn ui-btn-ghost w-full !justify-start"
-                >
-                  <Plus size={14} aria-hidden="true" /> Add company
-                </button>
-              </div>
+              {canCreateCompany ? (
+                <div className="border-t ui-border-c p-1.5">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOrgMenuOpen(false);
+                      setCompaniesIntent('create');
+                      setActive('companies');
+                    }}
+                    className="ui-btn ui-btn-ghost w-full !justify-start"
+                  >
+                    <Plus size={14} aria-hidden="true" /> Add company
+                  </button>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -4345,9 +4432,9 @@ const AppShell = () => {
                   <button
                     type="button"
                     className="app-nav-brand"
-                    aria-label="CLOR home"
-                    title="CLOR"
-                    onClick={() => document.querySelector('.ui-topbar-logo')?.click()}
+                    aria-label="CLOR Books home"
+                    title="Books home"
+                    onClick={() => setActive('dashboard')}
                   >
                     <ClorMark size={32} />
                   </button>

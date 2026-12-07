@@ -22,6 +22,7 @@ import {
 
 import { formatMoney, formatMoneyCompact } from '@ui/utils/money';
 import { bookState, setupSteps, BOOK_NEW, BOOK_SETUP } from './bookState';
+import { buildProfitLoss } from '../reports/profitLossModel';
 import { usePermissions } from '@ui/permissions/usePermissions';
 import {
   CashFlowPanel,
@@ -963,17 +964,19 @@ export default function DashboardOverview({
   const [customPeriodOpen, setCustomPeriodOpen] = useState(false);
   const [draftCustomFrom, setDraftCustomFrom] = useState(monthStart);
   const [draftCustomTo, setDraftCustomTo] = useState(today);
+  const customDateError = !draftCustomFrom || !draftCustomTo ? 'Enter both dates.'
+    : draftCustomFrom > draftCustomTo ? 'To must be on or after From.' : '';
 
   const homeRange = useMemo(() => {
-    const end = new Date(`${today}T00:00:00`);
+    const end = new Date(`${today}T00:00:00Z`);
     let start;
-    if (homePeriod === 'year') start = new Date(end.getFullYear(), 0, 1);
+    if (homePeriod === 'year') start = new Date(Date.UTC(end.getUTCFullYear(), 0, 1));
     else if (homePeriod === '30days') start = new Date(end.getTime() - 29 * DAY);
     else if (homePeriod === 'custom') {
       const from = String(customFrom || today).slice(0, 10);
       const to = String(customTo || today).slice(0, 10);
-      return from <= to ? { from, to } : { from: to, to: from };
-    } else start = new Date(end.getFullYear(), end.getMonth(), 1);
+      return { from, to };
+    } else start = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), 1));
     return { from: start.toISOString().slice(0, 10), to: today };
   }, [homePeriod, customFrom, customTo, today]);
 
@@ -1240,8 +1243,8 @@ export default function DashboardOverview({
     const invoices = Array.isArray(db?.invoices) ? db.invoices : [];
     const bills = Array.isArray(db?.bills) ? db.bills : [];
     const expenses = Array.isArray(db?.expenses) ? db.expenses : [];
-    const fromDate = new Date(`${homeRange.from}T00:00:00`);
-    const toDate = new Date(`${homeRange.to}T00:00:00`);
+    const fromDate = new Date(`${homeRange.from}T00:00:00Z`);
+    const toDate = new Date(`${homeRange.to}T00:00:00Z`);
     const span = Math.max(1, Math.round((toDate - fromDate) / DAY) + 1);
     const previousTo = new Date(fromDate.getTime() - DAY);
     const previousFrom = new Date(previousTo.getTime() - (span - 1) * DAY);
@@ -1254,8 +1257,9 @@ export default function DashboardOverview({
       previousPurchases: sumRange(bills, previousRange),
       previousExpenses: sumRange(expenses, previousRange),
     };
-    amount.profit = amount.sales - amount.purchases - amount.expenses;
-    amount.previousProfit = amount.previousSales - amount.previousPurchases - amount.previousExpenses;
+    const profitLoss = buildProfitLoss(db, companyId, { start: homeRange.from, end: homeRange.to }, { start: previousRange.from, end: previousRange.to });
+    amount.profit = profitLoss.current.netProfit;
+    amount.previousProfit = profitLoss.previous.netProfit;
     const delta = (value, prior) => prior ? Math.round((value - prior) / Math.abs(prior) * 100) : value ? 100 : 0;
     amount.deltas = {
       sales: delta(amount.sales, amount.previousSales),
@@ -1284,7 +1288,7 @@ export default function DashboardOverview({
       const range = { from: start.toISOString().slice(0, 10), to: end.toISOString().slice(0, 10) };
       return {
         key: range.from,
-        label: span <= 45 ? start.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : start.toLocaleDateString(undefined, { month: 'short' }),
+        label: span <= 45 ? start.toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' }) : start.toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' }),
         inAmt: sumRange(invoices, range),
         outAmt: sumRange(bills, range) + sumRange(expenses, range),
       };
@@ -1349,7 +1353,6 @@ export default function DashboardOverview({
     ) : null;
     const flowIncome = homePerformance.chart.map((row) => row.inAmt);
     const flowOut = homePerformance.chart.map((row) => row.outAmt);
-    const profitSeries = homePerformance.chart.map((row) => row.inAmt - row.outAmt);
 
     return (
       <div className="space-y-3 max-md:px-3">
@@ -1367,15 +1370,21 @@ export default function DashboardOverview({
                 value={homePeriod}
                 onChange={(event) => {
                   const value = event.target.value;
-                  setHomePeriod(value);
-                  setCustomPeriodOpen(value === 'custom');
                   if (value === 'custom') {
                     setDraftCustomFrom(customFrom);
                     setDraftCustomTo(customTo);
+                    setCustomPeriodOpen(true);
+                  } else {
+                    setHomePeriod(value);
+                    setCustomPeriodOpen(false);
                   }
                 }}
                 onClick={() => {
-                  if (homePeriod === 'custom') setCustomPeriodOpen(true);
+                  if (homePeriod === 'custom' && !customPeriodOpen) {
+                    setDraftCustomFrom(customFrom);
+                    setDraftCustomTo(customTo);
+                    setCustomPeriodOpen(true);
+                  }
                 }}
               >
                 <option value="month">This Month</option>
@@ -1388,11 +1397,12 @@ export default function DashboardOverview({
                   <h2 className="ui-t-sec">Custom Period</h2>
                   <div className="mt-3 grid grid-cols-2 gap-2">
                     <label className="ui-label">From<input type="date" className="ui-input mt-1 w-full text-sm" aria-label="Custom period start" value={draftCustomFrom} max={draftCustomTo || today} onChange={(event) => setDraftCustomFrom(event.target.value)} /></label>
-                    <label className="ui-label">To<input type="date" className="ui-input mt-1 w-full text-sm" aria-label="Custom period end" value={draftCustomTo} min={draftCustomFrom || ''} max={today} onChange={(event) => setDraftCustomTo(event.target.value)} /></label>
+                    <label className="ui-label">To<input type="date" className="ui-input mt-1 w-full text-sm" aria-label="Custom period end" aria-invalid={Boolean(customDateError)} aria-describedby={customDateError ? 'dashboard-period-error' : undefined} value={draftCustomTo} min={draftCustomFrom || ''} max={today} onChange={(event) => setDraftCustomTo(event.target.value)} /></label>
                   </div>
+                  {customDateError ? <p role="alert" id="dashboard-period-error" className="mt-2 text-sm ui-text-neg">{customDateError}</p> : null}
                   <div className="mt-3 flex justify-end gap-2">
                     <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setCustomPeriodOpen(false)}>Cancel</button>
-                    <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={() => { setCustomFrom(draftCustomFrom); setCustomTo(draftCustomTo); setCustomPeriodOpen(false); }}>Apply</button>
+                    <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" data-write-allowed="" disabled={Boolean(customDateError)} onClick={() => { if (customDateError) return; setCustomFrom(draftCustomFrom); setCustomTo(draftCustomTo); setHomePeriod('custom'); setCustomPeriodOpen(false); }}>Apply</button>
                   </div>
                 </div>
               ) : null}
@@ -1404,7 +1414,7 @@ export default function DashboardOverview({
           <HomeMetric label="Total Sales" value={homePerformance.sales} company={currentCompany} Icon={TrendingUp} tone="green" change={homePerformance.deltas.sales} series={flowIncome} />
           <HomeMetric label="Total Purchases" value={homePerformance.purchases} company={currentCompany} Icon={Wallet} tone="blue" change={homePerformance.deltas.purchases} series={flowOut} />
           <HomeMetric label="Total Expenses" value={homePerformance.expenses} company={currentCompany} Icon={Receipt} tone="red" change={homePerformance.deltas.expenses} series={[homePerformance.previousExpenses, homePerformance.expenses]} />
-          <HomeMetric label="Net Profit" value={homePerformance.profit} company={currentCompany} Icon={BarChart3} tone="violet" change={homePerformance.deltas.profit} series={profitSeries} />
+          <HomeMetric label="Net Profit" value={homePerformance.profit} company={currentCompany} Icon={BarChart3} tone="violet" change={homePerformance.deltas.profit} />
         </div>
 
         <div className="grid gap-3 xl:grid-cols-[minmax(0,1.45fr)_minmax(16rem,.8fr)_minmax(17rem,.8fr)]">

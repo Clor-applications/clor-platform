@@ -15,6 +15,13 @@ describe("payChangeReason", () => {
     expect(payChangeReason(slip("a", 1, null), null)).toBe("First payslip");
     expect(payChangeReason(slip("a", 1, 2), { lwpDays: 0 })).toBe("Salary or deductions changed");
   });
+  it("distinguishes missing comparison from the first payslip and labels supplemental earnings", () => {
+    const existing = { ...slip("a", 25, null), hasPriorPayslip: true };
+    expect(payChangeReason(existing, null)).toBe("No comparable pay last period");
+    render(<PayChanges slips={[existing]} byEmployee={new Map([["a", { pays: "EXTRA", employee: { name: "Priya N" } }]])} />);
+    expect(screen.getByText("Supplemental earnings")).toBeTruthy();
+    expect(screen.queryByText("First payslip")).toBeNull();
+  });
 });
 
 describe("payChanges", () => {

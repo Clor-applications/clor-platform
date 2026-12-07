@@ -87,7 +87,60 @@ beforeAll(async () => {
   await setFeature('debitNotes', true);
 }, 60_000);
 
+it('credits only issued invoices and keeps the source and remaining quantities', async () => {
+  const base = `/api/orgs/${owner.orgId}`;
+  const invoice = await request(app).post(`${base}/invoices`).set(auth(owner)).send({
+    ...docBody({ number: 'QA-CREDIT-SOURCE', subtotal: 200, cgstTotal: 0, sgstTotal: 0, gstTotal: 0, total: 200 }),
+    customerName: 'QA Customer',
+    status: 'Draft',
+    items: [{ description: 'QA service', quantity: 2, rate: 100, gstRate: 0 }],
+  }).expect(201);
+  const sourceId = invoice.body.invoice.id;
+  const credit = (qty: number, rate = 100) => request(app).post(`${base}/credit-notes`).set(auth(owner)).send({
+    ...docBody({ subtotal: qty * rate, cgstTotal: 0, sgstTotal: 0, gstTotal: 0, total: qty * rate }),
+    partyName: 'QA Customer', againstDocId: sourceId, status: 'Open',
+    items: [{ description: 'QA service', quantity: qty, rate, gstRate: 0 }],
+  });
+  await credit(1).expect(409);
+  await request(app).patch(`${base}/invoices/${sourceId}/status`).set(auth(owner)).send({ status: 'Unpaid' }).expect(200);
+  await credit(3).expect(409);
+  await credit(1, 201).expect(409);
+  await credit(1).expect(201);
+  await credit(2).expect(409);
+  await credit(1).expect(201);
+  await credit(1).expect(409);
+  const list = await request(app).get(`${base}/credit-notes`).set(auth(owner)).expect(200);
+  expect(list.body.documents.filter((note: any) => note.againstDocId === sourceId)).toEqual([
+    expect.objectContaining({ refNo: 'QA-CREDIT-SOURCE', total: 100 }),
+    expect.objectContaining({ refNo: 'QA-CREDIT-SOURCE', total: 100 }),
+  ]);
+});
+
 describe('purchase bills', () => {
+  it('retains a draft through edits and posts one time when explicitly issued', async () => {
+    const path = `/api/orgs/${owner.orgId}/bills`;
+    const before = await tb();
+    const fixture = docBody({ number: 'QA-BILL-DRAFT', status: 'Draft', refNo: 'draft' });
+    const created = await request(app).post(path).set(auth(owner)).send(fixture).expect(201);
+    const url = `${path}/${created.body.document.id}`;
+    expect(created.body.document.status).toBe('Draft');
+    expect(moved(before, await tb(), 'AP')).toBe(0);
+
+    await request(app).patch(url).set(auth(owner)).send({ ...fixture, refNo: 'edited' }).expect(200);
+    const list = await request(app).get(path).set(auth(owner)).expect(200);
+    expect(list.body.documents.find((doc: any) => doc.id === created.body.document.id)).toMatchObject({
+      status: 'Draft', refNo: 'edited',
+    });
+    expect(moved(before, await tb(), 'PURCHASES')).toBe(0);
+
+    const issue = () => request(app).patch(url).set(auth(owner)).send({ ...fixture, status: 'Unpaid', issueDraft: true });
+    const issued = await issue().expect(200);
+    expect(issued.body.document.status).toBe('Unpaid');
+    await issue().expect(200);
+    expect(moved(before, await tb(), 'AP')).toBe(-1180);
+    expect(moved(before, await tb(), 'CGST_IN')).toBe(90);
+  });
+
   it('debits purchases and input GST, and credits the vendor', async () => {
     const before = await tb();
     await request(app).post(`/api/orgs/${owner.orgId}/bills`).set(auth(owner)).send(docBody()).expect(201);

@@ -72,3 +72,78 @@ it('opens sign-in for a signed-out private dashboard link and keeps its destinat
   expect(artwork.getAttribute('srcset')).toContain('signin-books-1536');
   expect(window.location.hash).toBe('#/dashboard');
 });
+
+it('recovery labels the email, associates validation, and sends the typed address', async () => {
+  const fetch = vi.fn(async () => ({
+    ok: true, status: 200, text: async () => JSON.stringify({ message: 'If an account exists, instructions were sent.' }),
+  }));
+  vi.stubGlobal('fetch', fetch);
+  window.history.replaceState({}, '', '/signin');
+  render(<AuthGate />);
+  fireEvent.click(screen.getByRole('button', { name: /Forgot your password/i }));
+  const email = screen.getByRole('textbox', { name: 'Email address' });
+  expect(email).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: 'Send Reset Link' }));
+  expect(email).toHaveAccessibleDescription('Please enter your email address');
+  expect(fetch).not.toHaveBeenCalled();
+
+  fireEvent.change(email, { target: { value: 'RECOVERY@example.com' } });
+  fireEvent.submit(email.closest('form'));
+  await screen.findByText('If an account exists, instructions were sent.');
+  expect(fetch).toHaveBeenCalledWith('https://api.clor.in/api/auth/forgot-password', expect.objectContaining({
+    body: JSON.stringify({ email: 'recovery@example.com' }),
+  }));
+});
+
+it('lets the recipient use their reset token and enter a new password', async () => {
+  const fetch = vi.fn(async () => ({
+    ok: true, status: 200, text: async () => JSON.stringify({ message: 'Password reset.' }),
+  }));
+  vi.stubGlobal('fetch', fetch);
+  window.history.replaceState({}, '', '/signin?token=synthetic-reset-token');
+  render(<AuthGate />);
+  const password = await screen.findByLabelText('New password', { exact: true });
+  const confirmation = screen.getByLabelText('Confirm new password', { exact: true });
+
+  fireEvent.change(password, { target: { value: 'example-strong-password' } });
+  fireEvent.change(confirmation, { target: { value: 'a-different-password' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Reset Password' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Passwords do not match');
+  expect(fetch).not.toHaveBeenCalled();
+
+  fireEvent.change(confirmation, { target: { value: 'example-strong-password' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Reset Password' }));
+  await screen.findByText('Password reset.');
+  expect(fetch).toHaveBeenCalledWith('https://api.clor.in/api/auth/reset-password', expect.objectContaining({
+    body: JSON.stringify({ token: 'synthetic-reset-token', password: 'example-strong-password' }),
+  }));
+});
+
+it('names the sign-in fields and legal links, focuses each failed field and exposes the password toggle state', () => {
+  window.history.replaceState({}, '', '/signin');
+  render(<AuthGate />);
+  const submit = screen.getByRole('button', { name: 'Sign In', exact: true });
+  const email = screen.getByRole('textbox', { name: 'Email Address' });
+  const password = screen.getByLabelText('Password', { exact: true });
+  fireEvent.click(submit);
+  expect(email).toHaveFocus();
+  expect(email).toHaveAttribute('aria-invalid', 'true');
+  expect(email).toHaveAccessibleDescription('Please enter your email address');
+
+  fireEvent.change(email, { target: { value: 'invalid-email' } });
+  fireEvent.click(submit);
+  expect(email).toHaveAccessibleDescription('Please enter a valid email address');
+
+  fireEvent.change(email, { target: { value: 'test@example.test' } });
+  fireEvent.click(submit);
+  expect(password).toHaveFocus();
+  expect(password).toHaveAccessibleDescription('Please enter your password');
+
+  const toggle = screen.getByRole('button', { name: 'Show password' });
+  expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  expect(password).toHaveAttribute('type', 'text');
+  expect(screen.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute('href', 'https://clor.in/legal/terms');
+  expect(screen.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', 'https://clor.in/legal/privacy');
+});

@@ -120,11 +120,18 @@ function AskSwap({ guard, rules, onDone, reasons = [] }) {
   const [error, setError] = useState('');
   const tomorrow = plusDays(todayIst(), 1);
   const last = to || from;
+  const maxDays = rules?.maxDays || 7;
+  const maxLast = from ? plusDays(from, maxDays - 1) : undefined;
+  const rangeError = !from ? '' : from < tomorrow ? 'Choose a first day from tomorrow onward.'
+    : last < from ? 'The last day must be on or after the first day.'
+      : last > maxLast ? `A shift swap can cover up to ${maxDays} ${maxDays === 1 ? 'day' : 'days'} in a row.` : '';
 
   useEffect(() => {
     setPeople(null);
     setPick('');
-    if (!from || last < from) return undefined;
+    setError('');
+    setLooking(false);
+    if (!from || rangeError) return undefined;
     let off = false;
     setLooking(true);
     guard(swapColleagues(from, last))
@@ -132,12 +139,12 @@ function AskSwap({ guard, rules, onDone, reasons = [] }) {
       .catch((e) => !off && setError(errText(e, 'find colleagues')))
       .finally(() => !off && setLooking(false));
     return () => { off = true; };
-  }, [from, last, guard]);
+  }, [from, last, rangeError, guard]);
 
   const reset = () => { setOpen(false); setFrom(''); setTo(''); setPeople(null); setPick(''); setReason(''); setError(''); };
   const send = async (e) => {
     e.preventDefault();
-    if (!pick || busy) return;
+    if (!pick || busy || rangeError) return;
     setBusy(true);
     setError('');
     try {
@@ -162,9 +169,9 @@ function AskSwap({ guard, rules, onDone, reasons = [] }) {
         <form onSubmit={send} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <label className="block"><span className="ui-label">Day *</span><input type="date" className="ui-input w-full" min={tomorrow} required value={from} onChange={(e) => { setFrom(e.target.value); if (to && to < e.target.value) setTo(''); }} /></label>
-            <label className="block"><span className="ui-label">Last day</span><input type="date" className="ui-input w-full" min={from || tomorrow} max={from ? plusDays(from, (rules?.maxDays || 7) - 1) : undefined} value={to} onChange={(e) => setTo(e.target.value)} /></label>
+            <label className="block"><span className="ui-label">Last day</span><input type="date" className="ui-input w-full" min={from || tomorrow} max={maxLast} value={to} aria-invalid={Boolean(rangeError)} aria-describedby={rangeError ? 'swap-range-error' : undefined} onChange={(e) => setTo(e.target.value)} /></label>
           </div>
-          {from ? (
+          {rangeError ? <p id="swap-range-error" className="ui-field-error" role="alert">{rangeError}</p> : from ? (
             looking ? <p className="ui-caption">Looking for colleagues on another shift…</p> : people ? (
               people.length ? (
                 <fieldset className="space-y-2">
@@ -181,11 +188,11 @@ function AskSwap({ guard, rules, onDone, reasons = [] }) {
                 </fieldset>
               ) : <p className="text-sm ui-muted">Nobody works another shift on {last === from ? 'that day' : 'all those days'} with enough rest around it (at least {rules?.minRestHours || 8} hours between shifts). Try other days.</p>
             ) : null
-          ) : <p className="ui-caption">Up to {rules?.maxDays || 7} days in a row, from tomorrow.</p>}
-          {pick ? <label className="block"><span className="ui-label">Why</span><SuggestInput maxLength={300} value={reason} onChange={setReason} suggestions={reasons} placeholder="Exam on Wednesday morning" /></label> : null}
+          ) : <p className="ui-caption">Up to {maxDays} days in a row, from tomorrow.</p>}
+          {pick && !rangeError ? <label className="block"><span className="ui-label">Why</span><SuggestInput maxLength={300} value={reason} onChange={setReason} suggestions={reasons} placeholder="Exam on Wednesday morning" /></label> : null}
           {error ? <p className="text-sm" role="alert" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
           <div className="flex gap-2">
-            <Button variant="primary" className="flex-1" loading={busy} disabled={!pick} type="submit">Ask</Button>
+            <Button variant="primary" className="flex-1" loading={busy} disabled={!pick || Boolean(rangeError)} type="submit">Ask</Button>
             <button type="button" className="ui-btn ui-btn-secondary" onClick={reset}>Cancel</button>
           </div>
         </form>
