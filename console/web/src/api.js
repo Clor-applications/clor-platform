@@ -60,6 +60,7 @@ export const api = {
   enableAuthenticator: (code) => call('POST', '/two-factor/enable', { code }),
   stepUp: (code) => call('POST', '/step-up', { code }),
   overview: () => call('GET', '/overview'),
+  control: () => call('GET', '/control'),
   explore: () => call('GET', '/explore'),
   exploreRepository: (revision = 'main') => call('GET', `/explore/repository?${new URLSearchParams({ revision })}`),
   exploreFile: (path, revision) => call('GET', `/explore/file?${new URLSearchParams({ path, revision })}`),

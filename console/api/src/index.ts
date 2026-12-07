@@ -45,7 +45,7 @@ if (config.devFakes) {
     const { stdout } = await git('git', ['show', `${revision}:${path}`], { cwd, encoding: 'buffer', maxBuffer: 1024 * 1024 });
     return stdout;
   });
-  createApp({ config, store, github, cloud: fakeCloud() }).listen(config.port, '127.0.0.1', () => console.log(`Console API, local preview with canned answers, on http://127.0.0.1:${config.port}. Password sign-in: owner@clor.in, setup code ${config.ownerSetupCode}`));
+  createApp({ config, store, github, cloud: fakeCloud(), publicFetch: async () => new Response(null, { status: 200 }) }).listen(config.port, '127.0.0.1', () => console.log(`Console API, local preview with canned answers, on http://127.0.0.1:${config.port}. Password sign-in: owner@clor.in, setup code ${config.ownerSetupCode}`));
 } else {
   const missing = missingSettings(config);
   if (missing.length) {

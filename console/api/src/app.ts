@@ -13,6 +13,7 @@ import { GitHubError, onlyReleaseRecord, type GitHub, type Run } from './github.
 import { ALARMS, INCIDENT_STEPS } from './incidents.js';
 import { verifyGrant, type Grant } from './grant.js';
 import { blocksConsoleMerge, marksFor, writtenBy } from './marks.js';
+import { DATABASES, PLATFORM_SURFACES, checkFrontDoor } from './platformStatus.js';
 import { checkPassword, hashPassword, hashSetupCode, MIN_PASSWORD, newSetupCode, sameHash } from './password.js';
 import { MAX_REPOSITORY_PREVIEW, repositoryPreview } from './repositoryPreview.js';
 import { seal, unseal } from './seal.js';
@@ -25,6 +26,7 @@ export interface Deps {
   github: GitHub;
   cloud: Cloud;
   now?: () => number;
+  publicFetch?: typeof fetch;
 }
 
 interface Session {
@@ -48,7 +50,7 @@ const code = z.string().trim().regex(/^\d{6}$/, 'Six digits.');
 
 type Checked<T> = { ok: true; value: T; checkedAt: number } | { ok: false; value: T | null; checkedAt: number | null };
 
-export function createApp({ config, store, github, cloud, now = Date.now }: Deps) {
+export function createApp({ config, store, github, cloud, now = Date.now, publicFetch = fetch }: Deps) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -636,6 +638,29 @@ export function createApp({ config, store, github, cloud, now = Date.now }: Deps
     const saved = await store.advanceIncident(current.id, current.step, { step, at: now(), actor: me(res).name, note, recoveredAt });
     if (!saved) return res.status(409).json({ error: 'Someone just updated this incident. Refresh to see the latest step.' });
     res.json({ ok: true });
+  }));
+
+  guarded.get('/control', wrap(async (_req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const [ready, surfaces] = await Promise.all([
+      checked('ready', () => cloud.ready()),
+      Promise.all(PLATFORM_SURFACES.map(async (surface) => {
+        const answer = await checked(`control:${surface.id}`, () => checkFrontDoor(surface.url, publicFetch), 120_000);
+        return { ...surface, status: answer.ok ? answer.value : null, checkedAt: answer.checkedAt };
+      })),
+    ]);
+    res.json({
+      preview: config.devFakes,
+      api: {
+        status: ready.ok ? ready.value.status : null,
+        healthy: ready.ok ? ready.value.ok : null,
+        checkedAt: ready.checkedAt,
+      },
+      databases: Object.entries(DATABASES).map(([id, name]) => ({
+        id, name, healthy: ready.ok ? ready.value.checks?.[id as keyof typeof DATABASES] ?? null : null,
+      })),
+      surfaces,
+    });
   }));
 
   // --- overview -----------------------------------------------------------
