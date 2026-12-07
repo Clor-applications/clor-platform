@@ -9,3 +9,15 @@ export const getPayrollSwitch = () => apiFetch(base());
 
 /** Undo one import of the path. `{ restored, removed, skipped: [{ table, id, reason }] }`. */
 export const undoPayrollSwitchBatch = (batchId) => apiFetch(`${base()}/batches/${encodeURIComponent(batchId)}/undo`, { method: 'POST' });
+
+/** Saved column mappings of one kind (people, register or ytd): `{ mappings: [{ id, name, kind, mapping }] }`. */
+export const listSwitchMappings = (kind) => apiFetch(`${base()}/mappings?kind=${encodeURIComponent(kind)}`);
+
+/** Save a mapping by name for the whole company. */
+export const saveSwitchMapping = (body) => apiFetch(`${base()}/mappings`, { method: 'POST', body });
+
+/**
+ * The People step: rows keyed by field (name, code, pan, bankIfsc…). With `dryRun` nothing is written.
+ * `{ imported, failed, results: [{ row, ok, name, code, error, note, bank, pan, bankAccountNumber }], incomplete, batchId }`.
+ */
+export const importSwitchPeople = (rows, dryRun) => apiFetch(`${base()}/people`, { method: 'POST', body: { rows, dryRun } });

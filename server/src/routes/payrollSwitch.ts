@@ -3,11 +3,13 @@ import { z } from 'zod';
 
 import { requireAuth } from '../middleware/auth.js';
 import { requireTenantContext } from '../middleware/tenantContext.js';
-import { requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
 import { payrollPrisma } from '../utils/payrollPrisma.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE, payrollRouteOk } from '../services/payroll/guards.js';
 import { switchState, undoSwitchBatch } from '../services/payroll/switchUndo.js';
+import { authorize, requirePermission } from '../middleware/rbac.js';
+/* Registers the People step's undo as well. */
+import { importSwitchPeople } from '../services/payroll/switchPeople.js';
 
 /**
  * Move your payroll to CLOR. Every endpoint of the path lives under
@@ -101,5 +103,24 @@ payrollSwitchRouter.post(
     const r = await undoSwitchBatch(req, String(req.params.batchId));
     if ('status' in r) return res.status(r.status).json({ error: r.error, code: r.code });
     res.json(r);
+  }
+);
+
+/* ---------------------------------------------------------------------- */
+/* Step 1: people with PAN, UAN, ESI number and bank details (plan U3).   */
+/* ---------------------------------------------------------------------- */
+
+payrollSwitchRouter.post(
+  '/orgs/:orgId/payroll/switch/people',
+  requirePermission(PAYROLL_MODULE, PermissionAction.EDIT, RESOURCE),
+  async (req, res) => {
+    if (!(await payrollRouteOk(req, res))) return;
+    /* Adding people and their payroll profiles: the same grant Payroll's own employee form needs. */
+    const refused = await authorize(req, PAYROLL_MODULE, PermissionAction.CREATE, PAYROLL_RESOURCE.profile);
+    if (refused) return res.status(refused.status).json(refused.body);
+    const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+    if (!rows.length) return res.status(400).json({ error: 'Nothing to import.' });
+    if (rows.length > 1000) return res.status(400).json({ error: 'Import up to 1,000 people at a time.' });
+    res.json(await importSwitchPeople(req, { rows, dryRun: req.body?.dryRun === true }));
   }
 );

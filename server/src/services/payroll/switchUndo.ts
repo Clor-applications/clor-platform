@@ -19,11 +19,11 @@ import { recordAudit } from '../auditTrail.js';
 export const SWITCH_UNDO_HOURS = 24;
 export type SwitchKind = 'people' | 'salaries' | 'ytd';
 export type SwitchAccess = 'member' | 'outside' | 'support';
-export type CreatedRef = string | { id: string; updatedAt?: string };
+export type CreatedRef = string | { id: string; updatedAt?: string; table?: string };
 export type UpdatedRef = { table: string; id: string; before: Record<string, unknown>; updatedAt: string };
 export type Skipped = { table: string; id: string; reason: string };
 export type RestoreResult = { restored: number; removed: number; skipped: Skipped[] };
-export type RestoreFn = (b: { accountId: string; orgId: string; createdIds: CreatedRef[]; updated: UpdatedRef[]; userId: string }) => Promise<RestoreResult>;
+export type RestoreFn = (b: { accountId: string; orgId: string; createdIds: CreatedRef[]; updated: UpdatedRef[]; userId: string; req: Request; linkedPeopleBatchId: string | null }) => Promise<RestoreResult>;
 
 /** Runs past these statuses have been approved: from then on the switch stands. */
 const APPROVED_OR_LATER = ['APPROVED', 'LOCKED', 'PAID', 'POSTED'];
@@ -55,7 +55,10 @@ async function setStep(accountId: string, orgId: string, userId: string, key: st
   await payrollPrisma.payrollSetting.upsert({ where: { orgId }, create: { accountId, orgId, updatedByUserId: userId, switchState: next }, update: { switchState: next } });
 }
 
-export async function recordSwitchBatch(req: Request, b: { kind: SwitchKind; createdIds: CreatedRef[]; updated: UpdatedRef[]; linkedPeopleBatchId?: string | null }) {
+/** A step that wrote only part of what it was asked (the People step's second database): it stays incomplete, naming who is missing. */
+export type StepOutcome = { status: 'done' | 'incomplete'; missing?: Array<{ name: string; code: string | null }> };
+
+export async function recordSwitchBatch(req: Request, b: { kind: SwitchKind; createdIds: CreatedRef[]; updated: UpdatedRef[]; linkedPeopleBatchId?: string | null; outcome?: StepOutcome }) {
   const { accountId, orgId } = req.tenant!;
   const actor = await switchActorOf(req);
   const batch = await payrollPrisma.payrollImportBatch.create({
@@ -71,7 +74,8 @@ export async function recordSwitchBatch(req: Request, b: { kind: SwitchKind; cre
       actorGrantId: actor.grantId,
     },
   });
-  await setStep(accountId, orgId, actor.userId, b.kind, { status: 'done', at: batch.createdAt.toISOString(), batchId: batch.id });
+  const outcome = b.outcome || { status: 'done' };
+  await setStep(accountId, orgId, actor.userId, b.kind, { status: outcome.status, ...(outcome.missing?.length ? { missing: outcome.missing } : {}), at: batch.createdAt.toISOString(), batchId: batch.id });
   await recordAudit(req, {
     entity: 'PAYROLL_SWITCH_BATCH',
     entityId: batch.id,
@@ -107,7 +111,24 @@ export async function listSwitchBatches(accountId: string, orgId: string, take =
   }));
 }
 
+/**
+ * Earlier values are kept only while the step can be undone (KTD3): once a
+ * batch is past its window its snapshots are emptied. Run whenever the path
+ * is read or a step undone, which is the smallest thing that keeps an earlier
+ * PAN from outliving the 24 hours; nothing else reads a closed batch's values.
+ */
+export async function purgeClosedSnapshots(accountId: string, orgId: string) {
+  const cutoff = new Date(Date.now() - SWITCH_UNDO_HOURS * 3_600_000);
+  const closed = await payrollPrisma.payrollImportBatch.findMany({ where: { accountId, orgId, kind: 'people', createdAt: { lte: cutoff } }, select: { id: true, updated: true } });
+  for (const b of closed) {
+    const updated = (b.updated as UpdatedRef[]) || [];
+    if (!updated.some((u) => u.before && Object.keys(u.before).length)) continue;
+    await payrollPrisma.payrollImportBatch.update({ where: { id: b.id }, data: { updated: updated.map((u) => ({ ...u, before: {} })) as any } });
+  }
+}
+
 export async function switchState(accountId: string, orgId: string) {
+  await purgeClosedSnapshots(accountId, orgId);
   const [setting, batches] = await Promise.all([
     payrollPrisma.payrollSetting.findUnique({ where: { orgId }, select: { switchState: true } }),
     listSwitchBatches(accountId, orgId),
@@ -116,7 +137,7 @@ export async function switchState(accountId: string, orgId: string) {
   const steps = STEP_KEYS.map((key) => {
     const s = st.steps?.[key] || {};
     const lastBatch = batches.find((b) => b.kind === key) || null;
-    return { key, status: (s.status as string) || 'not_started', at: s.at || null, lastBatch };
+    return { key, status: (s.status as string) || 'not_started', at: s.at || null, missing: (s.missing as unknown[]) || [], lastBatch };
   });
   return { steps, registerStored: !!st.registerStored, batches };
 }
@@ -125,6 +146,7 @@ type Refusal = { status: number; error: string; code: string };
 
 export async function undoSwitchBatch(req: Request, batchId: string): Promise<Refusal | ({ ok: true } & RestoreResult)> {
   const { accountId, orgId } = req.tenant!;
+  await purgeClosedSnapshots(accountId, orgId);
   const batch = await payrollPrisma.payrollImportBatch.findFirst({ where: { id: batchId, accountId, orgId } });
   if (!batch) return { status: 404, error: 'No such import.', code: 'NOT_FOUND' };
   if (batch.undoneAt) return { status: 409, error: 'This step was already undone.', code: 'ALREADY_UNDONE' };
@@ -143,7 +165,7 @@ export async function undoSwitchBatch(req: Request, batchId: string): Promise<Re
 
   let result: RestoreResult;
   try {
-    result = await restore({ accountId, orgId, createdIds: batch.createdIds as CreatedRef[], updated: batch.updated as UpdatedRef[], userId: actor.userId });
+    result = await restore({ accountId, orgId, createdIds: batch.createdIds as CreatedRef[], updated: batch.updated as UpdatedRef[], userId: actor.userId, req, linkedPeopleBatchId: batch.linkedPeopleBatchId });
   } catch (e) {
     /* Nothing was put back: release the claim so it can be tried again. */
     await payrollPrisma.payrollImportBatch.update({ where: { id: batch.id }, data: { undoneAt: null, undoneByUserId: null, undoneByAccess: null, undoneByGrantId: null } });
