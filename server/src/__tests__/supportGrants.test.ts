@@ -11,6 +11,8 @@ import jwt from 'jsonwebtoken';
 const { buildApp } = await import('../app.js');
 const { platformPrisma } = await import('../utils/platformPrisma.js');
 const { outsideTenant } = await import('../utils/tenantScope.js');
+const { payrollPrisma } = await import('../utils/payrollPrisma.js');
+const { peoplePrisma } = await import('../utils/peoplePrisma.js');
 const { codeAt, stepNow } = await import('../services/totp.js');
 const { clearOfStepEdge } = await import('./totpTiming.js');
 
@@ -201,5 +203,35 @@ describe('a support grant and the move-to-CLOR steps (owner, 7 Dec 2026)', () =>
       const r = await request(app).get(`/api/orgs/${c.orgId}${p}`).set(at(staff));
       expect(r.status, p).toBe(403);
     }
+  });
+
+  it('leaves every bank detail a support grant brings in waiting for the company to approve, first details included', async () => {
+    const c = await company('switchbank');
+    const op = await operator();
+    const staff = inside(op, c);
+    const S = `/api/orgs/${c.orgId}/payroll/switch`;
+    await ask(op, c, { scope: 'READ_WRITE' }).expect(201);
+    const [g] = await customerGrants(c);
+    await request(app).post(`/api/orgs/${c.orgId}/support-grants/${g.id}/approve`).set(at(c)).send({}).expect(200);
+
+    const code = `SB-${rnd()}`;
+    const row = { name: 'Ravi Kumar', code, pan: 'ABCDE1234F', bankAccountNumber: '123456789012', bankIfsc: 'HDFC0001234', bankAccountName: 'Ravi Kumar' };
+    const preview = await request(app).post(`${S}/people`).set(at(staff)).send({ rows: [row], dryRun: true }).expect(200);
+    expect(preview.body.results[0]).toMatchObject({ ok: true, bank: 'pending' });
+    expect(preview.body.results[0].note).toMatch(/approv/i);
+
+    const res = await request(app).post(`${S}/people`).set(at(staff)).send({ rows: [row] }).expect(200);
+    expect(res.body.results[0]).toMatchObject({ ok: true, bank: 'pending' });
+    const e = await peoplePrisma.employee.findFirst({ where: { orgId: c.orgId, code } });
+    const p = await payrollPrisma.employeePayrollProfile.findFirst({ where: { orgId: c.orgId, employeeId: e!.id } });
+    expect(p!.pan).toBe('ABCDE1234F');
+    expect(p!.bankAccountNumber).toBeNull();
+    const pending = await payrollPrisma.bankDetailChange.findFirst({ where: { orgId: c.orgId, employeeId: e!.id, status: 'PENDING' } });
+    expect(pending).toMatchObject({ newAccountNumber: '123456789012' });
+    expect(await payrollPrisma.bankDetailChange.count({ where: { orgId: c.orgId, employeeId: e!.id, status: 'APPROVED' } })).toBe(0);
+
+    /* The company approves it, and only then is it on file. */
+    await request(app).post(`/api/orgs/${c.orgId}/payroll/bank-changes/${pending!.id}/approve`).set(at(c)).send({}).expect(200);
+    expect((await payrollPrisma.employeePayrollProfile.findFirst({ where: { orgId: c.orgId, employeeId: e!.id } }))!.bankAccountNumber).toBe('123456789012');
   });
 });

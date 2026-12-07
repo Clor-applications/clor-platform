@@ -11,6 +11,8 @@ import { importOpening } from '../services/payroll/openingYtd.js';
 import { financialYearOf } from '../services/payroll/taxDeclaration.js';
 import { todayIst } from '../utils/istDate.js';
 import { authorize, requirePermission } from '../middleware/rbac.js';
+import { PEOPLE_MODULE, PEOPLE_RESOURCE } from '../services/people/guards.js';
+import { teamScope } from '../services/people/scope.js';
 /* Registers the People step's undo as well. */
 import { importSwitchPeople } from '../services/payroll/switchPeople.js';
 /* Registers the Salaries step's undo as well. */
@@ -29,6 +31,20 @@ export const payrollSwitchRouter = Router();
 payrollSwitchRouter.use(requireAuth, requireTenantContext);
 
 const RESOURCE = PAYROLL_RESOURCE.settings;
+
+/**
+ * The People grants the People step needs, the same ones People's own employee
+ * import and its undo ask for: company-wide HR work, so a role limited to its
+ * own team is refused. Returns the refusal to send, or null.
+ */
+async function peopleImportRefusal(req: any, actions: string[]): Promise<{ status: number; body: unknown } | null> {
+  for (const action of actions) {
+    const refused = await authorize(req, PEOPLE_MODULE, action as any, PEOPLE_RESOURCE.employees);
+    if (refused) return refused;
+  }
+  if (!(await teamScope(req)).all) return { status: 403, body: { error: 'This is HR work for the whole company; your role covers your own team.' } };
+  return null;
+}
 const KIND = z.enum(['people', 'register', 'ytd']);
 
 const mappingSchema = z.object({
@@ -110,6 +126,12 @@ payrollSwitchRouter.post(
   requirePermission(PAYROLL_MODULE, PermissionAction.EDIT, RESOURCE),
   async (req, res) => {
     if (!(await payrollRouteOk(req, res))) return;
+    /* Undoing the People step removes the people it added: the grant People's own import undo needs. */
+    const batch = await payrollPrisma.payrollImportBatch.findFirst({ where: { id: String(req.params.batchId), orgId: req.tenant!.orgId }, select: { kind: true } });
+    if (batch?.kind === 'people') {
+      const refused = await peopleImportRefusal(req, [PermissionAction.DELETE]);
+      if (refused) return res.status(refused.status).json(refused.body);
+    }
     const r = await undoSwitchBatch(req, String(req.params.batchId));
     if ('status' in r) return res.status(r.status).json({ error: r.error, code: r.code });
     res.json(r);
@@ -128,10 +150,15 @@ payrollSwitchRouter.post(
     /* Adding people and their payroll profiles: the same grant Payroll's own employee form needs. */
     const refused = await authorize(req, PAYROLL_MODULE, PermissionAction.CREATE, PAYROLL_RESOURCE.profile);
     if (refused) return res.status(refused.status).json(refused.body);
+    /* Adding and changing people in update mode: the grants People's own import needs. */
+    const noPeople = await peopleImportRefusal(req, [PermissionAction.CREATE, PermissionAction.EDIT]);
+    if (noPeople) return res.status(noPeople.status).json(noPeople.body);
     const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
     if (!rows.length) return res.status(400).json({ error: 'Nothing to import.' });
     if (rows.length > 1000) return res.status(400).json({ error: 'Import up to 1,000 people at a time.' });
-    res.json(await importSwitchPeople(req, { rows, dryRun: req.body?.dryRun === true }));
+    /* Only someone who may add to the company's lists gets new departments, types and grades made for them. */
+    const canMakeLists = !(await authorize(req, PEOPLE_MODULE, PermissionAction.CREATE, PEOPLE_RESOURCE.structure));
+    res.json(await importSwitchPeople(req, { rows, dryRun: req.body?.dryRun === true, canMakeLists }));
   }
 );
 

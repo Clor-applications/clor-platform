@@ -4,7 +4,7 @@ import { payrollPrisma, type PayrollDb } from '../../utils/payrollPrisma.js';
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
 import { recordAudit } from '../auditTrail.js';
 import { calculateRun, cancelRunInTx, eligibleEmployees, runStale, CarryTakenError, RunBusyError, RunNotEditableError, RunSourcesMovedError } from './run.js';
-import { approvedRegularRunExists, setSwitchFlags, takeSwitchLock } from './switchUndo.js';
+import { approvedRegularRunExists, purgeClosedSnapshots, setSwitchFlags, takeSwitchLock } from './switchUndo.js';
 
 /**
  * The first-run check of Move your payroll to CLOR (plan U6, R10–R12, KTD5).
@@ -291,9 +291,10 @@ export async function switchApprovalRefusal(orgId: string, kind: string, db: Pay
   return null;
 }
 
-/** After a real regular payroll is approved: the stored register is no longer needed (KTD9). */
+/** After a real regular payroll is approved: no step can be undone, so earlier values go (KTD3), and the stored register is no longer needed (KTD9). */
 export async function afterFirstApproval(run: { accountId: string; orgId: string; kind: string; switchTest?: boolean }, userId: string) {
   if (run.kind !== 'REGULAR' || run.switchTest) return;
+  await purgeClosedSnapshots(run.accountId, run.orgId, { all: true });
   if (!(await switchFlags(run.orgId)).registerStored) return;
   await payrollPrisma.switchRegister.deleteMany({ where: { orgId: run.orgId } });
   await setSwitchFlags(run.accountId, run.orgId, userId, { registerStored: false });

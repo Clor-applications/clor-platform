@@ -129,18 +129,29 @@ export async function listSwitchBatches(accountId: string, orgId: string, take =
 
 /**
  * Earlier values are kept only while the step can be undone (KTD3): once a
- * batch is past its window its snapshots are emptied. Run whenever the path
- * is read or a step undone, which is the smallest thing that keeps an earlier
- * PAN from outliving the 24 hours; nothing else reads a closed batch's values.
+ * batch is past its window, or the first regular payroll is approved (no step
+ * can be undone after that), its snapshots are emptied. Run whenever the path
+ * is read or a step undone, on that approval (switchCheck.ts afterFirstApproval),
+ * and once a day for every company from the retention sweep (retention.ts).
+ * Without a company it sweeps every company; `all` empties a company's
+ * snapshots whatever their age. Returns how many batches it emptied.
  */
-export async function purgeClosedSnapshots(accountId: string, orgId: string) {
+export async function purgeClosedSnapshots(accountId?: string, orgId?: string, opts: { all?: boolean } = {}) {
   const cutoff = new Date(Date.now() - SWITCH_UNDO_HOURS * 3_600_000);
-  const closed = await payrollPrisma.payrollImportBatch.findMany({ where: { accountId, orgId, kind: 'people', createdAt: { lte: cutoff } }, select: { id: true, updated: true } });
+  const where = {
+    kind: 'people',
+    ...(accountId && orgId ? { accountId, orgId } : {}),
+    ...(opts.all && orgId ? {} : { createdAt: { lte: cutoff } }),
+  };
+  const closed = await payrollPrisma.payrollImportBatch.findMany({ where, select: { id: true, updated: true } });
+  let emptied = 0;
   for (const b of closed) {
     const updated = (b.updated as UpdatedRef[]) || [];
     if (!updated.some((u) => u.before && Object.keys(u.before).length)) continue;
     await payrollPrisma.payrollImportBatch.update({ where: { id: b.id }, data: { updated: updated.map((u) => ({ ...u, before: {} })) as any } });
+    emptied++;
   }
+  return emptied;
 }
 
 export async function switchState(accountId: string, orgId: string) {

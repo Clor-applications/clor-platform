@@ -62,6 +62,9 @@ const row = (code: string, over: Record<string, string> = {}) => ({
 const empByCode = (orgId: string, code: string) => peoplePrisma.employee.findFirst({ where: { orgId, code } });
 const profileOf = (orgId: string, employeeId: string) => payrollPrisma.employeePayrollProfile.findFirst({ where: { orgId, employeeId } });
 
+const PAY_KEYS = ['PAYROLL::Payroll Settings::VIEW', 'PAYROLL::Payroll Settings::EDIT', 'PAYROLL::Employee Payroll Profile::CREATE', 'PAYROLL::Employee Payroll Profile::EDIT'];
+const PEOPLE_KEYS = ['PEOPLE::Employees::VIEW', 'PEOPLE::Employees::CREATE', 'PEOPLE::Employees::EDIT'];
+
 let owner: Ctx;
 beforeAll(async () => {
   owner = await company('owner');
@@ -178,7 +181,7 @@ describe('switch: people step', () => {
   });
 
   it('masks PAN and bank numbers for a caller who may not see them in full', async () => {
-    const clerk = await member(owner, ['PAYROLL::Payroll Settings::VIEW', 'PAYROLL::Payroll Settings::EDIT', 'PAYROLL::Employee Payroll Profile::CREATE', 'PAYROLL::Employee Payroll Profile::EDIT']);
+    const clerk = await member(owner, [...PAY_KEYS, ...PEOPLE_KEYS]);
     const res = await people(clerk, [row(`M-${rnd()}`)], true).expect(200);
     expect(res.body.results[0].pan).toBe('******234F');
     expect(res.body.results[0].bankAccountNumber).toBe('********9012');
@@ -211,5 +214,73 @@ describe('switch: people step', () => {
     expect(again.body.incomplete).toEqual([]);
     expect((await profileOf(c.orgId, e!.id))!.pan).toBe('ABCDE1234F');
     expect((await state(c).expect(200)).body.steps.find((x: any) => x.key === 'people').status).toBe('done');
+  });
+
+  it('needs the People import grants as well as Payroll ones', async () => {
+    const payOnly = await member(owner, PAY_KEYS);
+    const r = await people(payOnly, [row(`PO-${rnd()}`)], true);
+    expect(r.status).toBe(403);
+    const createOnly = await member(owner, [...PAY_KEYS, 'PEOPLE::Employees::VIEW', 'PEOPLE::Employees::CREATE']);
+    expect((await people(createOnly, [row(`PC-${rnd()}`)], true)).status).toBe(403);
+    await people(await member(owner, [...PAY_KEYS, ...PEOPLE_KEYS]), [row(`PE-${rnd()}`)], true).expect(200);
+  });
+
+  it('makes new departments only for a caller who may add to the company lists', async () => {
+    const clerk = await member(owner, [...PAY_KEYS, ...PEOPLE_KEYS]);
+    const res = await people(clerk, [{ ...row(`DL-${rnd()}`), department: `Dept ${rnd()}` }], true).expect(200);
+    expect(res.body.results[0].ok).toBe(false);
+    expect(res.body.results[0].error).toMatch(/not in the company's lists/);
+    const full = await people(owner, [{ ...row(`DL-${rnd()}`), department: `Dept ${rnd()}` }], true).expect(200);
+    expect(full.body.results[0].ok).toBe(true);
+  });
+
+  it("refuses a row that is the caller's own payroll record, in the preview too, while somebody else could enter it", async () => {
+    const c = await company('own');
+    const code = `O-${rnd()}`;
+    await people(c, [row(code)]).expect(200);
+    const e = await empByCode(c.orgId, code);
+    await peoplePrisma.employee.update({ where: { id: e!.id }, data: { userId: c.userId } });
+    /* Alone in the company: nobody else could, so it goes through. */
+    const alone = await people(c, [row(code, { pan: 'LLLLL1111L' })], true).expect(200);
+    expect(alone.body.results[0].ok).toBe(true);
+    await member(c, [...PAY_KEYS, ...PEOPLE_KEYS]);
+    const preview = await people(c, [row(code, { pan: 'MMMMM2222M' })], true).expect(200);
+    expect(preview.body.results[0]).toMatchObject({ ok: false, row: 1 });
+    expect(preview.body.results[0].error).toMatch(/your own/);
+    const res = await people(c, [row(code, { pan: 'MMMMM2222M', bankAccountNumber: '444455556666' }), row(`O2-${rnd()}`)]).expect(200);
+    expect(res.body.results[0].ok).toBe(false);
+    expect(res.body.results[1]).toMatchObject({ ok: true, row: 2 });
+    const p = await profileOf(c.orgId, e!.id);
+    expect(p).toMatchObject({ pan: 'ABCDE1234F', bankAccountNumber: '123456789012' });
+    expect(await payrollPrisma.bankDetailChange.count({ where: { orgId: c.orgId, employeeId: e!.id, status: 'PENDING' } })).toBe(0);
+  });
+
+  it('undoing a people step needs the People import-undo grant', async () => {
+    const c = await company('undogrant');
+    const res = await people(c, [row(`UG-${rnd()}`)]).expect(200);
+    const clerk = await member(c, [...PAY_KEYS, ...PEOPLE_KEYS]);
+    const r = await undo(clerk, res.body.batchId);
+    expect(r.status).toBe(403);
+    await undo(await member(c, [...PAY_KEYS, ...PEOPLE_KEYS, 'PEOPLE::Employees::DELETE']), res.body.batchId).expect(200);
+  });
+
+  it('empties earlier PAN snapshots once the first regular payroll is approved, and on the daily sweep', async () => {
+    const { afterFirstApproval } = await import('../services/payroll/switchCheck.js');
+    const { purgeExpiredRecords } = await import('../services/retention.js');
+    const c = await company('approvepurge');
+    const code = `AP-${rnd()}`;
+    await people(c, [row(code)]).expect(200);
+    const res = await people(c, [row(code, { pan: 'QQQQQ1111Q' })]).expect(200);
+    expect(JSON.stringify((await payrollPrisma.payrollImportBatch.findUnique({ where: { id: res.body.batchId } }))!.updated)).toContain('ABCDE1234F');
+    await afterFirstApproval({ accountId: c.accountId, orgId: c.orgId, kind: 'REGULAR', switchTest: false }, c.userId);
+    expect(JSON.stringify((await payrollPrisma.payrollImportBatch.findUnique({ where: { id: res.body.batchId } }))!.updated)).not.toContain('ABCDE1234F');
+
+    const d = await company('sweep');
+    const dc = `SW-${rnd()}`;
+    await people(d, [row(dc)]).expect(200);
+    const r2 = await people(d, [row(dc, { pan: 'RRRRR2222R' })]).expect(200);
+    await payrollPrisma.payrollImportBatch.update({ where: { id: r2.body.batchId }, data: { createdAt: new Date(Date.now() - 25 * 3_600_000) } });
+    expect((await purgeExpiredRecords()).switchSnapshots).toBeGreaterThanOrEqual(1);
+    expect(JSON.stringify((await payrollPrisma.payrollImportBatch.findUnique({ where: { id: r2.body.batchId } }))!.updated)).not.toContain('ABCDE1234F');
   });
 });

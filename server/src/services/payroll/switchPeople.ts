@@ -8,6 +8,7 @@ import { levelFor, resolveAccess } from '../access.js';
 import { maskTail } from '../people/identifiers.js';
 import { routeBankUpdate } from './bankChanges.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE } from './guards.js';
+import { ownPayRefusal } from './ownPay.js';
 import { recordSwitchBatch, registerSwitchRestore, type CreatedRef, type Skipped, type UpdatedRef } from './switchUndo.js';
 
 /**
@@ -24,7 +25,13 @@ import { recordSwitchBatch, registerSwitchRestore, type CreatedRef, type Skipped
  * onboarding). Different details on a profile already on file become a
  * pending BankDetailChange, the same as an edit on screen, so an import is not
  * a way round the bank check. Undo never writes a bank field on a profile it
- * did not create.
+ * did not create. On a support grant every bank detail, first ones included,
+ * waits for somebody in the company to approve it: the company decides where
+ * pay goes.
+ *
+ * Nobody brings in their own PAN, UAN, ESI number or bank details while
+ * somebody else in the company could (ownPay.ts); such a row is refused
+ * whole, in the preview as well.
  */
 
 const STATUTORY = ['pan', 'uan', 'esiNumber'] as const;
@@ -35,6 +42,7 @@ const PROFILE = 'EmployeePayrollProfile';
 const BANK_CHANGE = 'BankDetailChange';
 const EDITED = 'Changed by someone after the import; left as it is.';
 const PENDING_NOTE = 'The bank details differ from those on file, so the change waits for approval. Pay goes to the account on file until then.';
+const SUPPORT_NOTE = 'Bank details brought in by CLOR support wait for somebody in your company to approve them. Pay goes to the account on file until then.';
 const MISSING_NOTE = 'Added to People, but the payroll details could not be saved. Run the file again to fill them.';
 
 /**
@@ -64,9 +72,9 @@ const bankGiven = (p: Payroll) => BANK.some((k) => p[k] !== undefined);
 const hasBank = (profile: any) => !!(profile?.bankAccountNumber || profile?.bankIfsc);
 
 /** What happens to the row's bank details: written now, waiting for approval, or nothing to do. */
-function bankOutcome(profile: any, p: Payroll): 'direct' | 'pending' | null {
+function bankOutcome(profile: any, p: Payroll, support: boolean): 'direct' | 'pending' | null {
   if (!bankGiven(p)) return null;
-  if (!profile || !hasBank(profile)) return 'direct';
+  if (!profile || !hasBank(profile)) return support ? 'pending' : 'direct';
   return BANK.some((k) => p[k] !== undefined && p[k] !== (profile[k] ?? undefined)) ? 'pending' : null;
 }
 
@@ -84,27 +92,50 @@ type RowOut = {
   note?: string;
 };
 
-export async function importSwitchPeople(req: Request, opts: { rows: unknown[]; dryRun: boolean }) {
+export async function importSwitchPeople(req: Request, opts: { rows: unknown[]; dryRun: boolean; canMakeLists: boolean }) {
   const { accountId, orgId } = req.tenant!;
   const userId = req.auth!.userId;
-  const { rows, dryRun } = opts;
+  const { rows, dryRun, canMakeLists } = opts;
+  const support = !!(req.tenant as any).supportGrant;
   const reveal = await switchReveal(req);
   const show = (v: string | undefined) => (v === undefined ? undefined : reveal ? v : maskTail(v));
+  const pendingNote = support ? SUPPORT_NOTE : PENDING_NOTE;
+
+  /* A row carrying payroll details for the caller's own record is refused before anything is written. */
+  const refusedAt = new Map<number, string>();
+  const codes = rows.map((raw) => String((raw as any)?.code ?? '').trim()).filter(Boolean);
+  const mine = codes.length ? await peoplePrisma.employee.findMany({ where: { orgId, userId, code: { in: codes } }, select: { id: true, code: true } }) : [];
+  for (const e of mine) {
+    const refused = await ownPayRefusal(req, e.id, { what: 'payroll details', does: 'enter them', module: PAYROLL_MODULE, resource: PAYROLL_RESOURCE.profile, action: 'EDIT', entity: 'PAYROLL_PROFILE' });
+    if (!refused) continue;
+    rows.forEach((raw, i) => {
+      if (String((raw as any)?.code ?? '').trim() === e.code && Object.keys(payrollOf(raw)).length) refusedAt.set(i, refused.body.error);
+    });
+  }
+  const kept = rows.map((_, i) => i).filter((i) => !refusedAt.has(i));
 
   /* Update mode: a person already here (from People, or an earlier run of this step) is matched by employee ID. */
-  const people = await runEmployeeImport(req, { rows, dryRun, mode: 'UPDATE', canMakeLists: true });
+  const people = kept.length
+    ? await runEmployeeImport(req, { rows: kept.map((i) => rows[i]), dryRun, mode: 'UPDATE', canMakeLists })
+    : { results: [], imported: 0, failed: 0, batchId: null as string | null };
 
   const createdIds: CreatedRef[] = [];
   const updated: UpdatedRef[] = [];
   const incomplete: Array<{ row: number; name: string; code: string | null }> = [];
   const results: RowOut[] = [];
+  const baseOf = (i: number, r: { ok: boolean; action?: 'CREATE' | 'UPDATE'; error?: string; warning?: string }): RowOut => {
+    const raw = (rows[i] || {}) as Record<string, unknown>;
+    const p = payrollOf(raw);
+    return { row: i + 1, ok: r.ok, action: r.action, error: r.error, warning: r.warning, name: String(raw.name ?? '').trim(), code: String(raw.code ?? '').trim() || null, pan: show(p.pan), bankAccountNumber: show(p.bankAccountNumber), bank: null };
+  };
+  for (const [i, error] of refusedAt) results.push(baseOf(i, { ok: false, error }));
 
   for (const r of people.results) {
-    const raw = (rows[r.row - 1] || {}) as Record<string, unknown>;
-    const name = String(raw.name ?? '').trim();
-    const code = String(raw.code ?? '').trim() || null;
+    const i = kept[r.row - 1];
+    const raw = (rows[i] || {}) as Record<string, unknown>;
     const p = payrollOf(raw);
-    const base: RowOut = { row: r.row, ok: r.ok, action: r.action, error: r.error, warning: r.warning, name, code, pan: show(p.pan), bankAccountNumber: show(p.bankAccountNumber), bank: null };
+    const base = baseOf(i, r);
+    const { name, code } = base;
     if (!r.ok) {
       results.push(base);
       continue;
@@ -112,18 +143,20 @@ export async function importSwitchPeople(req: Request, opts: { rows: unknown[]; 
     if (dryRun) {
       const existing = code ? await peoplePrisma.employee.findFirst({ where: { orgId, code }, select: { id: true } }) : null;
       const profile = existing ? await payrollPrisma.employeePayrollProfile.findFirst({ where: { orgId, employeeId: existing.id } }) : null;
-      const bank = bankOutcome(profile, p);
-      results.push({ ...base, bank, ...(bank === 'pending' ? { note: PENDING_NOTE } : {}) });
+      const bank = bankOutcome(profile, p, support);
+      results.push({ ...base, bank, ...(bank === 'pending' ? { note: pendingNote } : {}) });
       continue;
     }
     try {
-      const bank = await writeProfile({ accountId, orgId, userId, employeeId: r.id!, p, createdIds, updated });
-      results.push({ ...base, bank, ...(bank === 'pending' ? { note: PENDING_NOTE } : {}) });
+      const bank = await writeProfile({ accountId, orgId, userId, employeeId: r.id!, p, support, createdIds, updated });
+      results.push({ ...base, bank, ...(bank === 'pending' ? { note: pendingNote } : {}) });
     } catch {
-      incomplete.push({ row: r.row, name, code });
+      incomplete.push({ row: base.row, name, code });
       results.push({ ...base, note: MISSING_NOTE });
     }
   }
+  results.sort((a, b) => a.row - b.row);
+  const failed = people.failed + refusedAt.size;
 
   let batchId: string | null = null;
   if (!dryRun && (people.batchId || createdIds.length || updated.length)) {
@@ -136,21 +169,25 @@ export async function importSwitchPeople(req: Request, opts: { rows: unknown[]; 
     });
     batchId = batch.id;
   }
-  return { dryRun, imported: people.imported, failed: people.failed, results, incomplete, batchId };
+  return { dryRun, imported: people.imported, failed, results, incomplete, batchId };
 }
 
 /** The payroll half of one row. Returns what happened to its bank details. */
-async function writeProfile(o: { accountId: string; orgId: string; userId: string; employeeId: string; p: Payroll; createdIds: CreatedRef[]; updated: UpdatedRef[] }) {
-  const { accountId, orgId, userId, employeeId, p } = o;
+async function writeProfile(o: { accountId: string; orgId: string; userId: string; employeeId: string; p: Payroll; support: boolean; createdIds: CreatedRef[]; updated: UpdatedRef[] }) {
+  const { accountId, orgId, userId, employeeId, p, support } = o;
   const ids = Object.fromEntries(STATUTORY.filter((k) => p[k] !== undefined).map((k) => [k, p[k]!]));
   const bank = Object.fromEntries(BANK.filter((k) => p[k] !== undefined).map((k) => [k, p[k]!]));
   const current = await payrollPrisma.employeePayrollProfile.findFirst({ where: { orgId, employeeId } });
 
-  /* A new profile takes its first bank details directly, and goes with the undo. */
+  /* A new profile takes its first bank details directly (on a support grant they wait for approval), and goes with the undo. */
   if (!current) {
-    const made = await payrollPrisma.employeePayrollProfile.create({ data: { accountId, orgId, employeeId, createdByUserId: userId, ...ids, ...bank } });
+    const made = await payrollPrisma.employeePayrollProfile.create({ data: { accountId, orgId, employeeId, createdByUserId: userId, ...ids, ...(support ? {} : bank) } });
     o.createdIds.push({ table: PROFILE, id: made.id, updatedAt: made.updatedAt.toISOString() });
-    return bankGiven(p) ? 'direct' : null;
+    if (!support || !bankGiven(p)) return bankGiven(p) ? 'direct' : null;
+    const routed = await routeBankUpdate({ accountId, orgId, employeeId, userId, current: made, incoming: bank, requireApproval: true });
+    if (!routed.pending) return null;
+    o.createdIds.push({ table: BANK_CHANGE, id: (routed.pending as { id: string }).id });
+    return 'pending';
   }
 
   /* Earlier PAN, UAN and ESI number are kept for the undo, never bank numbers; the snapshot is emptied when the window closes. */
@@ -161,7 +198,7 @@ async function writeProfile(o: { accountId: string; orgId: string; userId: strin
   }
   let outcome: 'direct' | 'pending' | null = null;
   if (bankGiven(p)) {
-    const routed = await routeBankUpdate({ accountId, orgId, employeeId, userId, current: row, incoming: bank });
+    const routed = await routeBankUpdate({ accountId, orgId, employeeId, userId, current: row, incoming: bank, requireApproval: support });
     if (routed.pending) {
       o.createdIds.push({ table: BANK_CHANGE, id: (routed.pending as { id: string }).id });
       outcome = 'pending';
