@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-ac665fa - 2026-12-07
+
+clor.in only: the API and the web app were not released and stay on `rel-da7a00e`. Previous release `rel-da7a00e` (roll the website back from the Cloudflare Pages project `clor`).
+
+- #613 clor.in: futuristic site with moving, coloured section stories
+- #612 Add Console request lookup and platform knowledge base
+- #609 Release Console platform controls, visual Explore, and cloud incidents
+- #597 Add Explore and Monitoring & fixes to CLOR Console
+- #606 Release record: rel-da7a00e
+
 ## rel-da7a00e - 2026-12-06
 
 API revision `aws:da7a00e`. Previous release `rel-a7308b7` (roll back there).
