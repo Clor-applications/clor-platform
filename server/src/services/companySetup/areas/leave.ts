@@ -69,7 +69,7 @@ export const leaveArea: AreaModule = {
       const p: Record<string, unknown> = {};
       for (const f of POLICY_FIELDS) if (f in data.policy) p[f] = data.policy[f];
       p.compOffLeaveTypeId = mapId(idMap, data.policy.compOffLeaveTypeId);
-      await tx.attendanceSettings.upsert({ where: { orgId: target.orgId }, update: p, create: { accountId: target.accountId, orgId: target.orgId, ...p } });
+      await tx.attendanceSettings.upsert({ where: { orgId: target.orgId }, update: { ...p, updatedByUserId: target.userId }, create: { accountId: target.accountId, orgId: target.orgId, ...p, updatedByUserId: target.userId } });
     }
     return c;
   },
