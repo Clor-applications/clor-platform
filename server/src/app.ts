@@ -41,6 +41,7 @@ import { payrollComponentsRouter } from './routes/payrollComponents.js';
 import { payrollPayGroupsRouter } from './routes/payrollPayGroups.js';
 import { payrollPeriodsRouter } from './routes/payrollPeriods.js';
 import { payrollStructuresRouter } from './routes/payrollStructures.js';
+import { payrollSwitchRouter } from './routes/payrollSwitch.js';
 import { payrollEmployeesRouter } from './routes/payrollEmployees.js';
 import { payrollSettlementsRouter } from './routes/payrollSettlements.js';
 import { payrollTaxDeclarationsRouter } from './routes/payrollTaxDeclarations.js';
@@ -529,6 +530,7 @@ export function buildApp() {
   app.use('/api', payrollPayGroupsRouter);
   app.use('/api', payrollPeriodsRouter);
   app.use('/api', payrollStructuresRouter);
+  app.use('/api', payrollSwitchRouter);
   app.use('/api', payrollEmployeesRouter);
   app.use('/api', payrollSettlementsRouter);
   app.use('/api', payrollTaxDeclarationsRouter);

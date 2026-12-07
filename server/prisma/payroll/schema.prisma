@@ -1722,3 +1722,20 @@ model WeeklyWageLine {
   @@unique([sheetId, employeeId])
   @@index([orgId, employeeId])
 }
+
+/// A named column mapping for the move-to-CLOR import, shared by everyone in the company.
+/// kind: people | register | ytd. mapping: { "<file column>": "<CLOR field or component code>" }.
+model SwitchMapping {
+  id              String   @id @default(cuid())
+  accountId       String
+  orgId           String
+  name            String
+  kind            String
+  mapping         Json
+  createdByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([orgId, kind, name])
+  @@index([accountId, orgId])
+}
