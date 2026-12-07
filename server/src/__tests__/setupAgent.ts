@@ -42,3 +42,48 @@ function shiftClock(when: string) {
   }
   globalThis.Date = ShiftedDate as DateConstructor;
 }
+
+/*
+ * R2 / KTD6: an account's first company waits for the owner's email proof (routes/auth.ts
+ * /setup-company). Hundreds of files sign up and set up a company at once, so the test layer, not
+ * the route, stands in for the owner clicking the link: just before a supertest request to
+ * /api/auth/setup-company leaves, a signed-in user whose address is unproved is marked proved, and
+ * once the answer is back the mark is taken off again. The verification token is never touched, so
+ * files that prove the address later through /verify-email (email, workspaceSecurityPolicy,
+ * workspaceSecurityReview) see exactly the unproved state they did before.
+ * A test of the unproved state itself sets the header x-test-keep-unproved: 1 on that request;
+ * the header is removed here and never reaches the server.
+ */
+import supertest from 'supertest';
+import jwt from 'jsonwebtoken';
+
+const KEEP_UNPROVED = 'x-test-keep-unproved';
+const TestProto = (supertest as unknown as { Test: { prototype: any } }).Test.prototype;
+const realEnd = TestProto.end;
+TestProto.end = function end(this: any, callback?: (err: unknown, res: unknown) => void) {
+  const isSetup = String(this.method).toUpperCase() === 'POST' && /\/api\/auth\/setup-company(\?|$)/.test(String(this.url));
+  const keep = this.get?.(KEEP_UNPROVED) === '1';
+  if (keep) this.unset(KEEP_UNPROVED);
+  const auth = this.get?.('Authorization');
+  if (!isSetup || keep || !auth) return realEnd.call(this, callback);
+  const claims = jwt.decode(String(auth).replace(/^Bearer\s+/i, '')) as { userId?: string } | null;
+  if (!claims?.userId) return realEnd.call(this, callback);
+  const userId = claims.userId;
+  (async () => {
+    const { platformPrisma } = await import('../utils/platformPrisma.js');
+    const { outsideTenant } = await import('../utils/tenantScope.js');
+    const marked = await outsideTenant('test: the owner proved the address before the first company', async () => {
+      const r = await platformPrisma.user.updateMany({ where: { id: userId, emailVerifiedAt: null }, data: { emailVerifiedAt: new Date() } });
+      return r.count > 0;
+    });
+    realEnd.call(this, async (err: unknown, res: unknown) => {
+      if (marked) {
+        await outsideTenant('test: the proof mark is taken off again', () =>
+          platformPrisma.user.update({ where: { id: userId }, data: { emailVerifiedAt: null } }),
+        ).catch(() => undefined);
+      }
+      callback?.(err, res);
+    });
+  })().catch((err) => callback?.(err, undefined));
+  return this;
+};

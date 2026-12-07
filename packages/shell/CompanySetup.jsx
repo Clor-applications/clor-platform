@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Building2, Check } from '@ui/components/ui/lineIcons';
+import { ArrowLeft, ArrowRight, Building2, Check, Mail } from '@ui/components/ui/lineIcons';
+import { resendVerification } from '@platform/auth';
 
 import { GST_STATE_BY_CODE, getGstStateFromGstin } from '@ui/utils/gst';
 import { gstinError } from '@ui/utils/gstinValidation';
@@ -46,6 +47,8 @@ export default function CompanySetup({ onLanding } = {}) {
   const [chosen, setChosen] = useState(() => [appIntent() || 'accounting']);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /* R2: no company before the owner's email is proved. Set from /auth/me, or from the server's refusal. */
+  const [unproved, setUnproved] = useState(() => user?.emailVerifiedAt === null);
 
   const set = (patch) => {
     setForm((f) => {
@@ -111,6 +114,10 @@ export default function CompanySetup({ onLanding } = {}) {
     } catch (err) {
       const message = String(err?.message || 'Could not create that company. Try again.');
       setBusy(false);
+      if (err?.code === 'EMAIL_NOT_PROVED') {
+        setUnproved(true);
+        return;
+      }
       /* A GSTIN the server refused: back to the step that has the field, with the words under it. */
       if (/GSTIN/i.test(message)) {
         setError('');
@@ -122,6 +129,8 @@ export default function CompanySetup({ onLanding } = {}) {
       setError(message);
     }
   };
+
+  if (unproved) return <CheckEmail email={user?.email} onSignOut={signOut} />;
 
   const gstinLooksTyped = form.gstin.trim().length > 0;
 
@@ -280,6 +289,48 @@ export default function CompanySetup({ onLanding } = {}) {
             </div>
           </div>
         )}
+    </GatePage>
+  );
+}
+
+/**
+ * Before the company: the owner proves the email (R2). The trial and the company both wait for it,
+ * so this screen offers only a new link and, once the link is opened, a way on.
+ */
+function CheckEmail({ email, onSignOut }) {
+  const [sending, setSending] = useState(false);
+  const [note, setNote] = useState('');
+  const resend = async () => {
+    setSending(true);
+    setNote('');
+    try {
+      const r = await resendVerification();
+      setNote(r?.alreadyVerified ? 'Your email is proved. Continue to set up your company.' : `A new link is on its way to ${email || 'your email'}.`);
+    } catch (err) {
+      setNote(String(err?.message || 'Could not send a new link. Try again in a minute.'));
+    } finally {
+      setSending(false);
+    }
+  };
+  return (
+    <GatePage
+      icon={Mail}
+      title="Check your email"
+      subtitle={`We sent a link to ${email || 'your email'}. Open it to prove the address, then set up your company. Your trial starts then.`}
+      who={email}
+      onSignOut={onSignOut}
+    >
+      <div className="space-y-4">
+        <div className="flex flex-wrap gap-3">
+          <button type="button" className="ui-btn ui-btn-primary" onClick={() => window.location.reload()}>
+            I have opened the link <ArrowRight size={16} aria-hidden="true" />
+          </button>
+          <button type="button" className="ui-btn ui-btn-secondary" disabled={sending} onClick={resend}>
+            {sending ? 'Sending…' : 'Send a new link'}
+          </button>
+        </div>
+        {note ? <p role="status" className="text-sm">{note}</p> : null}
+      </div>
     </GatePage>
   );
 }

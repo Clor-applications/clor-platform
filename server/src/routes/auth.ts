@@ -38,7 +38,7 @@ import { type EntryRefusal, resendChallengeFor, resendChallengeUser, signInEntry
 import { validateGstinOrThrow, deriveStateCodeFromInput } from '../utils/gstin.js';
 import { isDevOrTest } from '../utils/devMode.js';
 import { requireAuth as requireLiveAuth } from '../middleware/auth.js';
-import { ProvisionError, SIGNUP_APPS, createAccountWithOwner, createCompany } from '../services/accountProvisioning.js';
+import { ProvisionError, SIGNUP_APPS, createAccountWithOwner, createCompany, startTrialAtProof } from '../services/accountProvisioning.js';
 import { trialOffer } from '../services/trialPlan.js';
 import { ACCOUNT_ADMINS, accountRoleOf } from '../services/accountMembership.js';
 import { QuotaBusyError } from '../services/quotaLock.js';
@@ -733,8 +733,8 @@ authRouter.post('/signup', signupLimiter, async (req: Request, res: Response) =>
 
   const token = signAccessToken({ userId: user.id, accountId: user.accountId, sid: session.id });
 
-  // Verification is sent but does not block sign-in: a new user should be able
-  // to look around while the message is in flight.
+  // Verification is sent but does not block sign-in: the person sees "Check your email" and can
+  // ask for a new link. Setting up a company, and the trial's clock, wait for the proof (R2).
   const verifyToken = await issueEmailVerificationToken({ id: user.id, accountId: user.accountId, email: user.email });
   await sendTemplate({
     templateKey: 'auth.verify_email',
@@ -757,6 +757,7 @@ authRouter.post('/signup', signupLimiter, async (req: Request, res: Response) =>
     token,
     user,
     emailVerificationSent: true,
+    emailProved: false,
     ...(isDevOrTest() ? { devVerifyToken: verifyToken } : {}),
   });
 });
@@ -810,6 +811,18 @@ authRouter.post('/setup-company', requireLiveAuth, async (req: Request, res: Res
    * companies" — the migration made exactly those people account admins.
    */
   const accountOrgs = await platformPrisma.org.findMany({ where: { accountId: auth.accountId }, select: { id: true } });
+  /*
+   * R2 / KTD6: no company, and so no trial in use, before the owner's email is proved. Only the
+   * account's first company is the sign-up case; clor.in, operator and sample accounts are made
+   * with the address already proved, and invited people join an account that has companies.
+   */
+  if (!accountOrgs.length) {
+    const me = await platformPrisma.user.findFirst({ where: { id: auth.userId, accountId: auth.accountId }, select: { email: true, emailVerifiedAt: true } });
+    if (!me) return res.status(401).json({ error: SIGNED_OUT_TEXT });
+    if (!me.emailVerifiedAt) {
+      return res.status(403).json({ error: `Prove your email first. We sent a link to ${me.email}.`, code: 'EMAIL_NOT_PROVED', email: me.email });
+    }
+  }
   if (accountOrgs.length) {
     const role = await accountRoleOf(auth.accountId, auth.userId);
     if (!role || !ACCOUNT_ADMINS.includes(role)) {
@@ -928,6 +941,8 @@ authRouter.post('/verify-email', async (req: Request, res: Response) => {
   const body = z.object({ token: z.string().min(10) }).parse(req.body);
   try {
     const row = await consumeEmailVerificationToken(body.token);
+    /* R2: a self-serve trial runs from the day the email is proved, not the day of sign-up. */
+    await startTrialAtProof(row.accountId, row.userId);
     await recordAuthEvent({
       accountId: row.accountId,
       userId: row.userId,
