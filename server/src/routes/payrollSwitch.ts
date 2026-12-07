@@ -40,6 +40,15 @@ const RESOURCE = PAYROLL_RESOURCE.settings;
 async function peopleImportRefusal(req: any, actions: string[]): Promise<{ status: number; body: unknown } | null> {
   for (const action of actions) {
     const refused = await authorize(req, PEOPLE_MODULE, action as any, PEOPLE_RESOURCE.employees);
+    /*
+     * An account without People (Payroll alone) keeps its people in Payroll, so
+     * the step asks for the Payroll grants Payroll's own employee screens need.
+     */
+    if (refused?.status === 402) {
+      const payroll = await authorize(req, PAYROLL_MODULE, action as any, PAYROLL_RESOURCE.profile);
+      if (payroll) return payroll;
+      continue;
+    }
     if (refused) return refused;
   }
   if (!(await teamScope(req)).all) return { status: 403, body: { error: 'This is HR work for the whole company; your role covers your own team.' } };
@@ -157,7 +166,9 @@ payrollSwitchRouter.post(
     if (!rows.length) return res.status(400).json({ error: 'Nothing to import.' });
     if (rows.length > 1000) return res.status(400).json({ error: 'Import up to 1,000 people at a time.' });
     /* Only someone who may add to the company's lists gets new departments, types and grades made for them. */
-    const canMakeLists = !(await authorize(req, PEOPLE_MODULE, PermissionAction.CREATE, PEOPLE_RESOURCE.structure));
+    const lists = await authorize(req, PEOPLE_MODULE, PermissionAction.CREATE, PEOPLE_RESOURCE.structure);
+    /* Without People, the Payroll settings grant this route already checked covers the lists. */
+    const canMakeLists = !lists || lists.status === 402;
     res.json(await importSwitchPeople(req, { rows, dryRun: req.body?.dryRun === true, canMakeLists }));
   }
 );

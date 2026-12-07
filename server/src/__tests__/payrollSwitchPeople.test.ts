@@ -8,6 +8,13 @@ import jwt from 'jsonwebtoken';
  * writing People and the payroll profile, and the switch undo reverses both.
  */
 
+/* Lets one test stand in for an account that pays for Payroll but not People or Attendance. */
+const noPeopleApp = { on: false };
+vi.mock('../services/subscriptions.js', async (orig) => {
+  const real = await orig<any>();
+  return { ...real, appStanding: async (a: string, app: string) => (noPeopleApp.on && (app === 'people' || app === 'attendance') ? { state: 'none' } : real.appStanding(a, app)) };
+});
+
 const { buildApp } = await import('../app.js');
 const { payrollPrisma } = await import('../utils/payrollPrisma.js');
 const { peoplePrisma } = await import('../utils/peoplePrisma.js');
@@ -223,6 +230,20 @@ describe('switch: people step', () => {
     const createOnly = await member(owner, [...PAY_KEYS, 'PEOPLE::Employees::VIEW', 'PEOPLE::Employees::CREATE']);
     expect((await people(createOnly, [row(`PC-${rnd()}`)], true)).status).toBe(403);
     await people(await member(owner, [...PAY_KEYS, ...PEOPLE_KEYS]), [row(`PE-${rnd()}`)], true).expect(200);
+  });
+
+  it('on an account without People, asks for the Payroll employee grants instead', async () => {
+    noPeopleApp.on = true;
+    try {
+      const c = await company('payonly');
+      const clerk = await member(c, PAY_KEYS);
+      const ok = await people(clerk, [{ ...row(`PY-${rnd()}`), department: `Dept ${rnd()}` }], true).expect(200);
+      expect(ok.body.results[0].ok).toBe(true);
+      const viewer = await member(c, ['PAYROLL::Payroll Settings::VIEW', 'PAYROLL::Payroll Settings::EDIT', 'PAYROLL::Employee Payroll Profile::CREATE']);
+      expect((await people(viewer, [row(`PV-${rnd()}`)], true)).status).toBe(403);
+    } finally {
+      noPeopleApp.on = false;
+    }
   });
 
   it('makes new departments only for a caller who may add to the company lists', async () => {
