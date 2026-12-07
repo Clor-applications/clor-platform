@@ -87,6 +87,9 @@
 .con-release-checks li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; }
 .con-release-checks li + li { border-top: 1px solid rgb(var(--border)); }
 .con-release-checks small { display: block; margin-top: 4px; }
+.con-books-checks li { align-items: flex-start; }
+.con-books-checks li p { margin: 4px 0 0; }
+.con-books-checks li .con-pill { flex-shrink: 0; }
 .con-release-advice { margin-top: 12px; padding: 14px; border-radius: 10px; background: rgb(var(--surface-sunken)); }
 .con-release-advice p { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 

@@ -45,6 +45,8 @@ export interface RunStep {
   name: string;
   status: string;
   conclusion: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
 }
 
 export interface PendingDeployment {
@@ -287,7 +289,7 @@ export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHu
 
     async runSteps(runId) {
       const j = (await read(`${repo}/actions/runs/${runId}/jobs?per_page=30`)) as { jobs: any[] };
-      return j.jobs.flatMap((job) => (job.steps || []).map((s: any): RunStep => ({ job: job.name, name: s.name, status: s.status, conclusion: s.conclusion })));
+      return j.jobs.flatMap((job) => (job.steps || []).map((s: any): RunStep => ({ job: job.name, name: s.name, status: s.status, conclusion: s.conclusion, startedAt: s.started_at, completedAt: s.completed_at })));
     },
 
     async pendingDeployments(runId, userToken) {

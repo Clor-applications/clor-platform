@@ -51,6 +51,7 @@ jobs:
             printf '%s\n' "$WANT" > dist/frontend-release-sha.txt
           fi
           printf '%s\n' "$WANT" > deploy/books/dist/frontend-release-sha.txt
+          printf '{"sourceCommit":"%s","scope":"books-frontend"}\n' "$WANT" > deploy/books/dist/books-version.json
       - uses: actions/upload-artifact@v7
         if: inputs.books_only != true
         with:
