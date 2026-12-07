@@ -16,6 +16,10 @@ const ALARM = {
   OK: ['ok', 'Clear'], ALARM: ['bad', 'Firing'], INSUFFICIENT_DATA: ['warn', 'Waiting for data'],
 };
 
+const BOOKS_STATUS = {
+  PASSED: ['ok', 'Passed'], FAILED: ['bad', 'Failed'], UNAVAILABLE: ['none', 'Couldn’t run'], PENDING: ['warn', 'Waiting for result'],
+};
+
 const number = new Intl.NumberFormat('en-IN');
 const percent = new Intl.NumberFormat('en-IN', { style: 'percent', maximumFractionDigits: 2 });
 
@@ -73,6 +77,28 @@ function Traffic({ data }) {
   </section>;
 }
 
+function BooksCheck({ checks }) {
+  if (!checks?.length) return null;
+  return <section className="con-release-health-panel" aria-labelledby="books-release-check">
+    <h2 id="books-release-check">Books invoice-list check</h2>
+    <p className="con-quiet">A dedicated QA account opens Sales Invoices in production and checks that the list loads.</p>
+    <ul className="con-release-checks con-books-checks">
+      {checks.map(({ scope, title, status, reason, at, revision }) => {
+        const [tone, label] = BOOKS_STATUS[status];
+        return <li key={scope}>
+          <div>
+            <strong>{title}</strong>
+            <p>{reason}</p>
+            {at || revision ? <small className="con-quiet">{revision ? <>Version <code>{revision.slice(0, 8)}</code></> : null}
+              {at && revision ? ' · ' : null}{at ? <>Checked <Time at={at} /></> : null}</small> : null}
+          </div>
+          <Pill tone={tone}>{label}</Pill>
+        </li>;
+      })}
+    </ul>
+  </section>;
+}
+
 function Advice({ data, go }) {
   const [answer, setAnswer] = useState(null);
   const [error, setError] = useState('');
@@ -107,7 +133,7 @@ function Advice({ data, go }) {
 
 export default function ReleaseHealth({ go, me }) {
   const { data, error, loading, reload } = useLoad(api.releaseHealth);
-  const collecting = data?.trafficState === 'COLLECTING' && !error;
+  const collecting = !error && (data?.trafficState === 'COLLECTING' || data?.books?.some(({ status }) => status === 'PENDING'));
   useEffect(() => {
     if (!collecting) return undefined;
     const timer = setInterval(reload, 30_000);
@@ -150,6 +176,7 @@ export default function ReleaseHealth({ go, me }) {
           </div>
         </dl>
       </section>
+      <BooksCheck checks={data.books} />
       <Traffic data={data} />
       <section className="con-release-health-panel" aria-labelledby="release-live-checks">
         <div className="con-release-health-heading"><h2 id="release-live-checks">Current checks</h2><span className="con-quiet">Checked <Time at={data.at} /></span></div>

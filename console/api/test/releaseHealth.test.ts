@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { Run, RunStep } from '../src/github.js';
 import { readConfig } from '../src/config.js';
 import { RELEASE_SETTLE_MS, RELEASE_WINDOW_MS } from '../src/releaseHealth.js';
 import { world } from './helpers.js';
@@ -85,6 +86,69 @@ describe('Release Health', () => {
       CONSOLE_GLITCHTIP_URL: 'https://user:secret@glitchtip.example.test/', CONSOLE_UPTIME_KUMA_URL: 'https://uptime.example.test/?token=example' }).integrations);
     expect((await agent.get('/api/integrations').expect(200)).body).toMatchObject({ cloudWatch: 'CONNECTED', github: 'CONNECTED', workersAi: 'CONFIGURED',
       dashboards: { grafana: 'https://grafana.example.test/d/core', glitchtip: null, uptimeKuma: null } });
+  });
+
+  it('shows a failure for the live release, then clears it when the same version is deployed again', async () => {
+    const w = await world();
+    const { agent } = await w.as('VIEWER');
+    const liveAt = w.clock.at - 10_000;
+    const release = w.cloud.state.service.serving[0];
+    const headSha = '8a8ed97a00000000000000000000000000000000';
+    release.revision = headSha.slice(0, 7);
+    release.since = new Date(liveAt).toISOString();
+    const run: Run = {
+      id: 7241, workflow: 'release.yml', event: 'workflow_dispatch',
+      status: 'completed', conclusion: 'success', headSha, title: `Release go ${headSha}`,
+      actor: 'operator', createdAt: new Date(liveAt - 30_000).toISOString(), updatedAt: new Date(liveAt + 1000).toISOString(), url: '',
+    };
+    vi.spyOn(w.github, 'runs').mockImplementation(async (workflow) => workflow === 'release.yml' ? [run] : []);
+    const marker: RunStep = {
+      job: 'release', name: 'Books check / Invoice list failed', status: 'completed', conclusion: 'success', completedAt: run.updatedAt,
+    };
+    vi.spyOn(w.github, 'runSteps').mockResolvedValue([marker]);
+
+    const health = await agent.get('/api/releases/health').expect(200);
+    expect(health.body.books).toEqual(expect.arrayContaining([expect.objectContaining({
+      scope: 'api', status: 'FAILED', at: liveAt + 1000, revision: '8a8ed97',
+      reason: 'The QA account signed in, but the Sales Invoices screen or its invoice list did not load.',
+    })]));
+    const inbox = await agent.get('/api/notifications').expect(200);
+    expect(inbox.body.events).toEqual(expect.arrayContaining([expect.objectContaining({
+      kind: 'BOOKS_CHECK', id: `books:api:7241:${liveAt + 1000}`, href: '/release-health',
+    })]));
+
+    w.clock.at += 35_000;
+    release.since = new Date(w.clock.at - 2000).toISOString();
+    expect((await agent.get('/api/releases/health')).body.books[0]).toMatchObject({ status: 'UNAVAILABLE', at: null });
+    expect((await agent.get('/api/notifications')).body.events.some(({ kind }: { kind: string }) => kind === 'BOOKS_CHECK')).toBe(false);
+  });
+
+  it('uses the frontend result matching the version Books is serving, ignoring skipped marker steps', async () => {
+    let sourceCommit = 'aaa12121';
+    const w = await world({ publicFetch: async () => Response.json({ sourceCommit }) });
+    const { agent } = await w.as('VIEWER');
+    const at = new Date(w.clock.at).toISOString();
+    const run: Run = {
+      id: 7239, workflow: 'verify-live-books.yml', event: 'workflow_dispatch',
+      status: 'completed', conclusion: 'success', headSha: 'fa1ebec', title: 'Verify live Books aaa12121',
+      actor: 'operator', createdAt: at, updatedAt: at, url: '',
+    };
+    vi.spyOn(w.github, 'runs').mockImplementation(async (workflow) => workflow === run.workflow
+      ? [{ ...run, id: 7240, title: 'Verify live Books bbb12121' }, run] : []);
+    const read = vi.spyOn(w.github, 'runSteps').mockResolvedValue([
+      { job: 'verify', name: 'Books check / Invoice list failed', status: 'completed', conclusion: 'skipped', completedAt: at },
+      { job: 'verify', name: 'Books check / QA setup unavailable', status: 'completed', conclusion: 'success', completedAt: at },
+    ]);
+    expect((await agent.get('/api/releases/health')).body.books[1]).toMatchObject({
+      scope: 'frontend', status: 'UNAVAILABLE', revision: 'aaa12121', runId: 7239, at: w.clock.at,
+    });
+    expect(read).toHaveBeenCalledExactlyOnceWith(7239);
+
+    w.clock.at += 35_000;
+    sourceCommit = 'ccc12121';
+    expect((await agent.get('/api/releases/health')).body.books[1]).toMatchObject({
+      scope: 'frontend', status: 'UNAVAILABLE', revision: 'ccc12121', runId: null, at: null,
+    });
   });
 
   it('shows one notification for an alarm episode once an incident is tracking it', async () => {

@@ -152,6 +152,7 @@ jobs:
           fi
 
       - name: Release
+        id: publish
         env:
           BACKEND_ONLY: ${{ inputs.backend_only }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -174,6 +175,30 @@ jobs:
       - name: Remove the signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/agent-signing.key"
+
+      - name: Open Sales Invoices in Books
+        id: books
+        if: ${{ !cancelled() && inputs.mode == 'go' && steps.publish.outputs.api_live == 'true' }}
+        uses: ./.github/actions/books-invoice-check
+        continue-on-error: true
+        env:
+          BOOKS_QA_PASSWORD: ${{ secrets.BOOKS_QA_PASSWORD }}
+          BOOKS_QA_ORG_ID: ${{ vars.BOOKS_QA_ORG_ID }}
+      - name: Books check / Passed
+        if: ${{ !cancelled() && steps.books.outcome != 'skipped' && steps.books.outputs.result == 'passed' }}
+        run: echo "Books invoice-list check — Passed"
+      - name: Books check / Sign-in failed
+        if: ${{ !cancelled() && steps.books.outcome != 'skipped' && steps.books.outputs.result == 'signin' }}
+        run: echo "Books invoice-list check — Sign-in failed"
+      - name: Books check / Invoice list failed
+        if: ${{ !cancelled() && steps.books.outcome != 'skipped' && steps.books.outputs.result == 'invoices' }}
+        run: echo "Books invoice-list check — Invoice list failed"
+      - name: Books check / QA setup unavailable
+        if: ${{ !cancelled() && steps.books.outcome != 'skipped' && steps.books.outputs.result == 'scope' }}
+        run: echo "Books invoice-list check — QA setup unavailable"
+      - name: Books check / Unavailable
+        if: ${{ !cancelled() && steps.books.outcome != 'skipped' && (steps.books.outputs.result == 'unavailable' || steps.books.outcome == 'failure') }}
+        run: echo "Books invoice-list check — Unavailable"
 
       # main takes changes by pull request, the release record included.
       - name: Open the release record pull request

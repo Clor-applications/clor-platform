@@ -1,0 +1,26 @@
+name: Books invoice-list check
+description: Open Sales Invoices as the dedicated production QA viewer and report only the result.
+inputs:
+  release_sha:
+    description: Expected live Books frontend revision. Leave blank for a shared API release.
+    required: false
+outputs:
+  result:
+    description: Result consumed by the calling workflow.
+    value: ${{ steps.check.outputs.result }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        BOOKS_RELEASE_SHA: ${{ inputs.release_sha }}
+      run: |
+        unset DEBUG PWDEBUG
+        if [[ -n "$BOOKS_QA_PASSWORD" && -n "$BOOKS_QA_ORG_ID" ]]; then
+          if ! timeout 150s ./node_modules/.bin/playwright install --with-deps chromium; then
+            echo "result=unavailable" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+        fi
+        timeout 120s node scripts/check-books-invoices.mjs

@@ -224,6 +224,7 @@ else
   step "6. Make it the live image   (--go only)"
   on_server go "switch to $IMAGE" "$(server_files)./clor-server.sh switch $IMAGE" \
     || stop "The server could not switch to $IMAGE; it put back what was serving."
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then printf 'api_live=true\n' >> "$GITHUB_OUTPUT"; fi
   printf '   $ curl --fail --max-time 20 %q   (up to 6 tries, 10 seconds apart)\n' "$READY_URL"
   if [ "$MODE" = go ]; then
     try=1

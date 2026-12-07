@@ -6,6 +6,7 @@ import { exact, Loading, Notice, PageHead, Pill, useLoad } from './kit';
 import './operations.css';
 
 const TYPES = {
+  BOOKS_CHECK: { label: 'Failed check', icon: Siren, tone: 'bad' },
   ALARM: { label: 'Firing alarm', icon: Siren, tone: 'bad' },
   INCIDENT: { label: 'Open incident', icon: Bell, tone: 'warn' },
   APPROVAL: { label: 'Waiting for approval', icon: GitPullRequest, tone: 'warn' },
@@ -55,7 +56,7 @@ export default function Notifications({ notifications, go }) {
             <div className="con-notification-meta"><Pill tone={tone}>{type}</Pill>{!seen.has(id) ? <strong>New</strong> : null}
               {at ? <time dateTime={new Date(at).toISOString()}>{exact(at)}</time> : null}</div>
             <h2>{label}</h2>
-            {detail ? <p className="con-quiet">Assigned to {detail}</p> : null}
+            {detail ? <p className="con-quiet">{kind === 'INCIDENT' ? `Assigned to ${detail}` : detail}</p> : null}
           </div>
           <a className="con-link" href={href} aria-label={`Open ${label}`} onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -64,7 +65,7 @@ export default function Notifications({ notifications, go }) {
             go(href);
           }}>Open <ArrowRight size={14} aria-hidden="true" /></a>
         </li>;
-      })}</ul> : <p className="con-operations-empty">{data.incomplete ? 'No items from the available sources.' : 'No firing alarms, open incidents, or approvals waiting.'}</p>}
+      })}</ul> : <p className="con-operations-empty">{data.incomplete ? 'No items from the available sources.' : 'No firing alarms, failed checks, open incidents, or approvals waiting.'}</p>}
       <p className="con-quiet">Read status is saved on this browser. Resolved items are available in the change timeline.</p>
     </> : null}
   </div>;

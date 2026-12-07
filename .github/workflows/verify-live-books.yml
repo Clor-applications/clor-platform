@@ -1,0 +1,57 @@
+name: Verify live Books
+run-name: Verify live Books ${{ inputs.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Source revision shown by books.clor.in/books-version.json.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        if: vars.BOOKS_QA_ORG_ID != ''
+        run: npm ci
+      - name: Open Sales Invoices in Books
+        id: books
+        uses: ./.github/actions/books-invoice-check
+        continue-on-error: true
+        env:
+          BOOKS_QA_PASSWORD: ${{ secrets.BOOKS_QA_PASSWORD }}
+          BOOKS_QA_ORG_ID: ${{ vars.BOOKS_QA_ORG_ID }}
+        with:
+          release_sha: ${{ inputs.sha }}
+      - name: Books check / Passed
+        if: ${{ !cancelled() && steps.books.outcome != 'skipped' && steps.books.outputs.result == 'passed' }}
+        run: echo "Books invoice-list check — Passed"
+      - name: Books check / Sign-in failed
+        if: ${{ !cancelled() && steps.books.outcome != 'skipped' && steps.books.outputs.result == 'signin' }}
+        run: echo "Books invoice-list check — Sign-in failed"
+      - name: Books check / Invoice list failed
+        if: ${{ !cancelled() && steps.books.outcome != 'skipped' && steps.books.outputs.result == 'invoices' }}
+        run: echo "Books invoice-list check — Invoice list failed"
+      - name: Books check / QA setup unavailable
+        if: ${{ !cancelled() && steps.books.outcome != 'skipped' && steps.books.outputs.result == 'scope' }}
+        run: echo "Books invoice-list check — QA setup unavailable"
+      - name: Books check / Unavailable
+        if: ${{ !cancelled() && steps.books.outcome != 'skipped' && (steps.books.outputs.result == 'unavailable' || steps.books.outcome == 'failure') }}
+        run: echo "Books invoice-list check — Unavailable"

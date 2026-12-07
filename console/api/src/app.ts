@@ -16,6 +16,7 @@ import { blocksConsoleMerge, marksFor, writtenBy } from './marks.js';
 import { DATABASES, PLATFORM_SURFACES, checkFrontDoor } from './platformStatus.js';
 import { checkPassword, hashPassword, hashSetupCode, MIN_PASSWORD, newSetupCode, sameHash } from './password.js';
 import { MAX_REPOSITORY_PREVIEW, repositoryPreview } from './repositoryPreview.js';
+import { booksCheckResult, booksVerifyRunPrefix, booksVerifyWorkflow, isRevision, sameRevision, unavailable } from './booksReleaseCheck.js';
 import { assessReleaseHealth, RELEASE_ALARMS, RELEASE_LOG_RETENTION_MS, RELEASE_MIN_REQUESTS, RELEASE_SETTLE_MS, RELEASE_WINDOW_MINUTES, RELEASE_WINDOW_MS, type ReleaseTraffic } from './releaseHealth.js';
 import { REQUEST_ID, REQUEST_WINDOWS, type RequestSummary } from './requestLookup.js';
 import { seal, unseal } from './seal.js';
@@ -505,6 +506,52 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       const [a, b] = await Promise.all([github.runs(config.workflows.release, { perPage: 15 }), github.runs(config.workflows.rollback, { perPage: 10 })]);
       return [...a, ...b].sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt));
     });
+  const runSteps = (id: number) => checked(`steps:${id}`, () => github.runSteps(id), 5000);
+  async function booksChecks() {
+    const [service, releases, frontendRuns, frontendVersion] = await Promise.all([
+      apiService(), ghOn ? releaseRuns() : null,
+      ghOn ? checked('booksVerifyRuns', () => github.runs(booksVerifyWorkflow, { branch: 'main', perPage: 15 }), 30_000) : null,
+      config.devFakes ? null : checked('booksLiveVersion', async () => {
+        const response = await publicFetch('https://books.clor.in/books-version.json', {
+          headers: { 'Cache-Control': 'no-cache' }, redirect: 'error', signal: AbortSignal.timeout(5000),
+        });
+        if (!response.ok) throw new Error('Books version unavailable');
+        const { sourceCommit } = (await response.json() ?? {}) as { sourceCommit?: unknown };
+        if (!isRevision(sourceCommit)) throw new Error('Books version unavailable');
+        return sourceCommit;
+      }, 30_000),
+    ]);
+    const serving = service.ok && service.value.serving.length === 1 && service.value.serving[0].percent === 100 ? service.value.serving[0] : null;
+    const apiRevision = isRevision(serving?.revision) ? serving.revision : null;
+    const liveAt = Date.parse(serving?.since || '');
+    const apiRun = releases?.ok && Number.isFinite(liveAt) ? releases.value.find((run) =>
+      run.workflow === config.workflows.release && run.event === 'workflow_dispatch' &&
+      run.title === `Release go ${run.headSha}` && sameRevision(apiRevision, run.headSha) && Date.parse(run.createdAt) <= liveAt
+    ) : null;
+    const frontendRevision = frontendVersion?.ok ? frontendVersion.value : null;
+    const frontendRun = frontendRuns?.ok ? frontendRuns.value.find((run) =>
+      run.event === 'workflow_dispatch' && run.title.startsWith(booksVerifyRunPrefix) &&
+      sameRevision(frontendRevision, run.title.slice(booksVerifyRunPrefix.length))
+    ) : null;
+    async function from(run: Run, revision: string, since?: number) {
+      const steps = await runSteps(run.id);
+      return steps.ok ? booksCheckResult(run, steps.value, revision, since)
+        : unavailable('The Console could not read the check result. Refresh to try again.', revision, run.id);
+    }
+    const [api, frontend] = await Promise.all([
+      apiRun && apiRevision ? from(apiRun, apiRevision, liveAt) : unavailable(
+        !releases?.ok || !apiRevision || !Number.isFinite(liveAt) ? 'The live API release or its workflow could not be confirmed.' :
+          'No automatic invoice-list check was found for the live shared API release.', apiRevision),
+      frontendRun && frontendRevision ? from(frontendRun, frontendRevision) : unavailable(
+        !frontendRevision ? 'The live Books frontend version could not be confirmed.' :
+          !frontendRuns?.ok ? 'The Console could not read the Books verification workflow.' :
+            'Run Verify live Books after publishing this frontend version.', frontendRevision),
+    ]);
+    return [
+      { scope: 'api', title: 'Shared API release', ...api },
+      { scope: 'frontend', title: 'Books frontend release', ...frontend },
+    ];
+  }
   const waiting = async () => {
     const t = await tags();
     const last = t.value?.[0]?.name ?? null;
@@ -870,7 +917,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
 
   guarded.get('/releases/health', wrap(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
-    res.json({ ...await releaseHealth(), aiAvailable: workersAi(req) || previewAdvice });
+    const [health, books] = await Promise.all([releaseHealth(), booksChecks()]);
+    res.json({ ...health, books, aiAvailable: workersAi(req) || previewAdvice });
   }));
 
   const adviceAttempts: number[] = [];
@@ -922,14 +970,19 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
 
   guarded.get('/notifications', wrap(async (_req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
-    const [alarmSource, incidents, runs] = await Promise.all([
+    const [alarmSource, incidents, runs, books] = await Promise.all([
       readAlarms ? checked(alarmCacheKey, readAlarms, 30_000) : null,
       store.listIncidents().catch(() => null),
       ghOn ? releaseRuns() : null,
+      booksChecks(),
     ]);
     const active = (incidents ?? []).filter(({ step }) => step !== 'VERIFIED');
     const tracked = new Set((incidents ?? []).map(({ alarmId, detectedAt }) => `${alarmId}:${detectedAt}`));
     const events = [
+      ...books.filter(({ status }) => status === 'FAILED').map(({ scope, title, reason, at, runId }) => ({
+        id: `books:${scope}:${runId}:${at}`, kind: 'BOOKS_CHECK', label: `Books invoice-list check failed · ${title}`,
+        detail: reason, at, href: '/release-health',
+      })),
       ...(alarmSource?.ok ? alarmSource.value : []).filter(({ id, state, changedAt }) => state === 'ALARM' && !tracked.has(`${id}:${changedAt}`)).map(({ id, changedAt }) => ({
         id: `alarm:${id}:${changedAt}`, kind: 'ALARM', label: ALARMS[id].title, at: changedAt, href: `/monitoring?alarm=${id}`,
       })),
@@ -947,7 +1000,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
   guarded.get('/releases/runs/:id', wrap(async (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id)) return res.status(400).json({ error: 'Not a run.' });
-    const steps = await checked(`steps:${id}`, () => github.runSteps(id), 5000);
+    const steps = await runSteps(id);
     res.json({ reachable: steps.ok, steps: (steps.value || []).filter((x) => !/^(Set up job|Complete job|Post )/.test(x.name)) });
   }));
 
