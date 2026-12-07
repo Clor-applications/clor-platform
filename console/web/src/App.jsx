@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, Compass, PanelsTopLeft, GitPullRequest, KeyRound, ListChecks, LogOut, Rocket, Stethoscope, Users } from 'lucide-react';
+import { Activity, BookOpen, Compass, PanelsTopLeft, GitPullRequest, KeyRound, ListChecks, LogOut, Rocket, Stethoscope, Users } from 'lucide-react';
 
 import ClorMark from '@ui/components/brand/ClorMark';
 
@@ -9,6 +9,7 @@ import Audit from './Audit';
 import Control from './Control';
 import Enrol from './Enrol';
 import Explore from './Explore';
+import Knowledge from './Knowledge';
 import Members from './Members';
 import Monitoring from './Monitoring';
 import Overview from './Overview';
@@ -23,6 +24,7 @@ const SCREENS = [
   { path: '/control', label: 'Platform control', icon: PanelsTopLeft, screen: Control },
   { path: '/explore', label: 'Explore', icon: Compass, screen: Explore },
   { path: '/monitoring', label: 'Monitoring & fixes', icon: Stethoscope, screen: Monitoring },
+  { path: '/knowledge', label: 'Knowledge base', icon: BookOpen, screen: Knowledge },
   { path: '/releases', label: 'Releases', icon: Rocket, screen: Releases },
   { path: '/pulls', label: 'Pull requests', icon: GitPullRequest, screen: Pulls },
   { path: '/log', label: 'Log', icon: ListChecks, screen: Audit },

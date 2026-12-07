@@ -16,6 +16,7 @@ import { blocksConsoleMerge, marksFor, writtenBy } from './marks.js';
 import { DATABASES, PLATFORM_SURFACES, checkFrontDoor } from './platformStatus.js';
 import { checkPassword, hashPassword, hashSetupCode, MIN_PASSWORD, newSetupCode, sameHash } from './password.js';
 import { MAX_REPOSITORY_PREVIEW, repositoryPreview } from './repositoryPreview.js';
+import { REQUEST_ID, REQUEST_WINDOWS, type RequestSummary } from './requestLookup.js';
 import { seal, unseal } from './seal.js';
 import { atLeast, type Member, type Role, type Store } from './store.js';
 import { newSecret, otpauthUri, verifyCode } from './totp.js';
@@ -569,6 +570,46 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
   const readAlarms = cloud.alarms?.bind(cloud);
   const alarmCacheKey = 'monitoring:alarms';
   const changeIncident = requireRole('ENGINEER');
+  const evidencePurpose = 'incident-request-evidence';
+  const lookups = new Map<string, { start: number; count: number; running: boolean }>();
+
+  guarded.post('/monitoring/request-lookup', changeIncident, wrap(async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const parsed = z.object({ id: z.string().trim().regex(REQUEST_ID), window: z.enum(REQUEST_WINDOWS) }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Enter the request ID shown with the error and choose a search range.' });
+    if (!cloud.lookupRequest) return res.status(503).json({ error: 'Request lookup is unavailable in this Console.' });
+    const memberId = me(res).id;
+    const previous = lookups.get(memberId);
+    const at = now();
+    const limit = previous && at - previous.start < 60_000 ? previous : { start: at, count: 0, running: false };
+    if (previous?.running || limit.count >= 6) return res.status(429).json({ error: 'Wait for your search to finish or try again in a minute.' });
+    limit.count++;
+    limit.running = true;
+    lookups.set(memberId, limit);
+    const { id: requestId, window } = parsed.data;
+    try {
+      const result = await cloud.lookupRequest(requestId, window, at);
+      res.json({ requestId, partial: result.partial || result.matches.length > 15, preview: config.devFakes, matches: result.matches.slice(0, 15).map((request) => ({
+        ...request, evidence: seal(config.sessionSecret, evidencePurpose, { memberId, expiresAt: now() + 10 * 60_000, requestId, request }),
+      })) });
+    } catch {
+      res.status(503).json({ error: 'CloudWatch could not check this request. Try a shorter search range or try again shortly.' });
+    } finally {
+      limit.running = false;
+    }
+  }));
+
+  guarded.post('/monitoring/incidents/:id/requests', changeIncident, wrap(async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const parsed = z.object({ evidence: z.string().min(30).max(2500) }).safeParse(req.body);
+    const proof = parsed.success ? unseal<{ memberId: string; expiresAt: number; requestId: string; request: RequestSummary }>(config.sessionSecret, evidencePurpose, parsed.data.evidence) : null;
+    if (!proof || proof.memberId !== me(res).id || proof.expiresAt <= now()) {
+      return res.status(400).json({ error: 'Search again to attach a current request result.' });
+    }
+    const saved = await store.attachRequest(req.params.id, { kind: 'REQUEST', at: now(), actor: me(res).name, requestId: proof.requestId, request: proof.request });
+    if (!saved) return res.status(409).json({ error: 'This request is already attached or the incident is closed or unavailable.' });
+    res.status(201).json({ ok: true });
+  }));
 
   guarded.get('/monitoring/incidents', wrap(async (_req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');

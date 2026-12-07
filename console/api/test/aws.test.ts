@@ -7,10 +7,10 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 /** Stands in for the server's metadata service, ECR and RDS. Records what was asked. */
 function fakeAws(over: Record<string, () => Response> = {}) {
-  const asked: Array<{ url: string; headers: Record<string, string> }> = [];
+  const asked: Array<{ url: string; headers: Record<string, string>; body?: string }> = [];
   const fetcher = (async (input: any, init: any = {}) => {
     const url = String(input);
-    asked.push({ url, headers: init.headers || {} });
+    asked.push({ url, headers: init.headers || {}, body: init.body });
     for (const [part, answer] of Object.entries(over)) if (url.includes(part)) return answer();
     if (url.endsWith('/api/token')) return new Response('tok');
     if (url.endsWith('/security-credentials/')) return new Response('clor-ApiRole');
@@ -64,6 +64,24 @@ describe('the Console on AWS', () => {
   it('fails loudly when AWS refuses, so the Console says "Could not check"', async () => {
     const down = fakeAws({ 'api.ecr.': () => new Response('denied', { status: 403 }) });
     await expect(awsCloud(config, down.fetcher, files({})).service('clor-api')).rejects.toThrow('AWS answered 403');
+  });
+
+  it('follows empty CloudWatch pages and sends an exact request ID to the CLOR API log group', async () => {
+    const at = Date.now();
+    const requestId = 'demo:request-500';
+    const pages = [json({ events: [], nextToken: 'next' }), json({ events: [{ timestamp: at - 10,
+      message: JSON.stringify({ requestId, httpRequest: { requestMethod: 'GET', requestUrl: '/health', status: 200 } }),
+    }] })];
+    const { fetcher, asked } = fakeAws({ 'logs.': () => pages.shift()! });
+    const result = await awsCloud(config, fetcher).lookupRequest!(requestId, '1h', at);
+    expect(result).toMatchObject({ partial: false, matches: [{ operation: 'API health check', status: 200 }] });
+    const sent = asked.filter(({ url }) => url.startsWith('https://logs.'));
+    expect(sent).toHaveLength(2);
+    expect(sent[0].headers['x-amz-target']).toBe('Logs_20140328.FilterLogEvents');
+    expect(sent[0].headers.authorization).toContain('/ap-south-1/logs/aws4_request');
+    expect(JSON.parse(sent[0].body!)).toEqual({ logGroupName: 'clor/api', startTime: at - 3_600_000,
+      endTime: at, limit: 30, filterPattern: '{ $.requestId = "demo:request-500" }' });
+    expect(JSON.parse(sent[1].body!).nextToken).toBe('next');
   });
 
   // protects=the signature AWS checks: this is AWS's own published example (GET iam ListUsers, 20150830)

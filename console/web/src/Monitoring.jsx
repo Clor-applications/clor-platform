@@ -4,6 +4,8 @@ import { Activity, ArrowRight, Check, ChevronRight, Clipboard, ExternalLink, Ref
 import { api } from './api';
 import { Loading, Notice, PageHead, Pill, When, useLoad } from './kit';
 import CloudIncidents from './CloudIncidents';
+import RequestLookup from './RequestLookup';
+import { knowledgeArticles, knowledgeHref } from './knowledgeArticles';
 
 const TOOLS = [
   { name: 'Uptime Kuma', detail: 'Check that sites and APIs respond.', url: 'https://github.com/louislam/uptime-kuma' },
@@ -144,14 +146,24 @@ function ToolList({ repository }) {
 export default function Monitoring({ go, me }) {
   const overview = useLoad(api.overview);
   const guide = useLoad(api.explore);
+  const incidents = useLoad(api.incidents);
+  const canEdit = me.role === 'ENGINEER' || me.role === 'OWNER';
+  const quickGuides = knowledgeArticles.filter(({ id }) => ['find-a-request', 'outage', 'release-failure'].includes(id));
   return (
     <div className="con-explore con-monitor">
-      <PageHead title="Monitoring & fixes" titleClassName="con-display-title" />
-      <CloudIncidents canEdit={me.role === 'ENGINEER' || me.role === 'OWNER'} />
+      <PageHead title="Monitoring & fixes" titleClassName="con-display-title">
+        <ConsoleLink go={go} href="/knowledge?section=troubleshooting">Browse troubleshooting</ConsoleLink>
+      </PageHead>
+      {canEdit ? <RequestLookup incidents={incidents.data} onAttached={incidents.reload} preview={guide.data?.preview} /> : null}
+      <CloudIncidents canEdit={canEdit} result={incidents} />
       <div className="con-monitor-columns">
         <PlatformStatus overview={overview} preview={guide.data?.preview} />
         <Triage go={go} />
       </div>
+      <section className="con-monitor-panel con-monitor-guides" aria-labelledby="monitor-guides-title">
+        <header className="con-monitor-section-head"><h2 id="monitor-guides-title">Troubleshooting guides</h2></header>
+        <ul>{quickGuides.map(({ id, title }) => <li key={id}><ConsoleLink go={go} href={knowledgeHref(id)}>{title}</ConsoleLink></li>)}</ul>
+      </section>
       <ToolList repository={guide.data?.repository} />
     </div>
   );

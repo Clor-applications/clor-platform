@@ -26,6 +26,7 @@ describe.skipIf(!server)('the Postgres store', () => {
     url.pathname = `/${name}`;
     pool = new pg.Pool({ connectionString: url.toString(), max: 2 });
     await pool.query(readFileSync(new URL('../migrations/001_init.sql', import.meta.url), 'utf8'));
+    await pool.query(readFileSync(new URL('../migrations/002_incidents.sql', import.meta.url), 'utf8'));
     store = pgStore(pool);
   });
   afterAll(async () => {
@@ -65,5 +66,21 @@ describe.skipIf(!server)('the Postgres store', () => {
     expect(all[1].detail).toEqual({ sha: 'c5fbc8e' });
     expect((await store.listAudit({ action: 'ROLLED_BACK', limit: 10 })).map((e) => e.reason)).toEqual(['Errors']);
     expect(await store.listAudit({ memberId: 'm-42', limit: 10 })).toEqual([]);
+  });
+
+  it('attaches request evidence once without overwriting an incident step', async () => {
+    const at = Date.now();
+    await store.openIncident({ id: 'incident-one', alarmId: 'clor-api-errors', detectedAt: at,
+      owner: 'operator', step: 'OPEN', events: [{ step: 'OPEN', at, actor: 'operator' }] });
+    const event = { kind: 'REQUEST' as const, at, actor: 'operator', requestId: 'demo-request-500',
+      request: { at, operation: 'Create Books invoice', method: 'POST', status: 500, durationMs: null, release: null } };
+    const changes = await Promise.all([store.attachRequest('incident-one', event), store.attachRequest('incident-one', event),
+      store.advanceIncident('incident-one', 'OPEN', { step: 'INVESTIGATING', at, actor: 'operator' })]);
+    expect(changes.slice(0, 2).sort()).toEqual([false, true]);
+    expect(changes[2]).toBe(true);
+    const current = await store.getIncident('incident-one');
+    expect(current?.step).toBe('INVESTIGATING');
+    expect(current?.events).toHaveLength(3);
+    expect(current?.events).toContainEqual(event);
   });
 });

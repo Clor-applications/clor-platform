@@ -5,6 +5,7 @@ import type { Cloud, PagesState, ServiceState } from './cloud.js';
 import type { Config } from './config.js';
 import { ALARMS, readAlarms } from './incidents.js';
 import { readReadiness } from './platformStatus.js';
+import { REQUEST_ID, REQUEST_WINDOW_MS, summarizeRequests, type LogEvent } from './requestLookup.js';
 
 /**
  * The Console's reads on AWS, where the API has run since 23 Nov 2026
@@ -67,10 +68,10 @@ export function awsCloud(config: Config, fetcher: Fetcher = fetch, read: (file: 
     return keys;
   }
 
-  async function aws(service: string, method: string, url: string, headers: Record<string, string>, body = ''): Promise<Response> {
+  async function aws(service: string, method: string, url: string, headers: Record<string, string>, body = '', signal = AbortSignal.timeout(15000)): Promise<Response> {
     const signed = sign({ method, url, service, region, headers, body, keys: await serverKeys() });
     const { host: _host, ...send } = signed; // fetch sets Host itself
-    const res = await fetcher(url, { method, headers: send, body: method === 'GET' ? undefined : body, signal: AbortSignal.timeout(15000) });
+    const res = await fetcher(url, { method, headers: send, body: method === 'GET' ? undefined : body, signal });
     if (!res.ok) throw new Error(`AWS answered ${res.status}`);
     return res;
   }
@@ -84,6 +85,24 @@ export function awsCloud(config: Config, fetcher: Fetcher = fetch, read: (file: 
   }
 
   return {
+    async lookupRequest(id, window, at) {
+      if (!REQUEST_ID.test(id)) throw new Error('Invalid request ID');
+      const events: LogEvent[] = [];
+      let nextToken: string | undefined;
+      const signal = AbortSignal.timeout(12_000);
+      for (let page = 0; page < 5; page++) {
+        const response = await aws('logs', 'POST', `https://logs.${region}.amazonaws.com/`, {
+          'content-type': 'application/x-amz-json-1.1', 'x-amz-target': 'Logs_20140328.FilterLogEvents',
+        }, JSON.stringify({ logGroupName: 'clor/api', startTime: at - REQUEST_WINDOW_MS[window], endTime: at,
+          filterPattern: `{ $.requestId = ${JSON.stringify(id)} }`, limit: 30, nextToken }), signal);
+        const data = await response.json() as { events?: LogEvent[]; nextToken?: string };
+        events.push(...(data.events || []));
+        if (!data.nextToken) return { matches: summarizeRequests(events, id), partial: false };
+        if (data.nextToken === nextToken) break;
+        nextToken = data.nextToken;
+      }
+      return { matches: summarizeRequests(events, id), partial: true };
+    },
     async alarms() {
       const res = await aws('monitoring', 'POST', `https://monitoring.${region}.amazonaws.com/`, {
         'content-type': 'application/x-amz-json-1.0',

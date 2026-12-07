@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Activity, Check, RefreshCw } from 'lucide-react';
 
 import { api } from './api';
-import { Loading, Notice, Pill, When, useAction, useLoad } from './kit';
+import { Loading, Notice, Pill, When, exact, useAction } from './kit';
 import './cloud-incidents.css';
 
 const STEPS = [
@@ -21,6 +21,7 @@ function AlarmStatus({ state }) {
 function Timeline({ incident, canEdit, action, busy }) {
   const [note, setNote] = useState('');
   const next = STEPS[STEPS.findIndex(({ id }) => id === incident.step) + 1];
+  const evidence = incident.events.filter(({ kind }) => kind === 'REQUEST');
   return (
     <div className="con-incident-timeline">
       <p>Owner <strong>{incident.owner}</strong> · Alert started <When at={incident.detectedAt} /></p>
@@ -40,6 +41,14 @@ function Timeline({ incident, canEdit, action, busy }) {
           );
         })}
       </ol>
+      {evidence.length ? <div className="con-incident-evidence">
+        <h4>Request evidence</h4>
+        <ul>{evidence.map(({ requestId, request, actor }) => <li key={`${requestId}-${request.at}`}>
+          <strong>{request.operation}</strong> · {request.method} {request.status}
+          <small>{exact(request.at)}{request.release ? ` · ${request.release}` : ''} · Added by {actor}</small>
+          <code>{requestId}</code>
+        </li>)}</ul>
+      </div> : null}
       {canEdit && next ? (
         <form onSubmit={(event) => { event.preventDefault(); action(next.id, note.trim()); }}>
           {next.id === 'FIX_IN_PROGRESS' ? (
@@ -55,8 +64,8 @@ function Timeline({ incident, canEdit, action, busy }) {
   );
 }
 
-export default function CloudIncidents({ canEdit }) {
-  const { data, error, loading, reload } = useLoad(api.incidents);
+export default function CloudIncidents({ canEdit, result }) {
+  const { data, error, loading, reload } = result;
   const action = useAction(reload);
   const [selectedId, setSelectedId] = useState(null);
   if (data?.connected === false) return null;

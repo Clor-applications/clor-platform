@@ -243,6 +243,9 @@ Resources:
                 Action: cloudwatch:DescribeAlarms
                 Resource: !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:clor-*'
               - Effect: Allow
+                Action: logs:FilterLogEvents
+                Resource: !GetAtt ApiLogs.Arn
+              - Effect: Allow
                 Action: [s3:GetObject, s3:ListBucket]
                 Resource: [!GetAtt TransferBucket.Arn, !Sub '${TransferBucket.Arn}/*']
               - Effect: Allow

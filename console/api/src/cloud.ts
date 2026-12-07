@@ -1,6 +1,7 @@
 import type { Config } from './config.js';
 import type { Alarm } from './incidents.js';
 import { readReadiness, type Readiness } from './platformStatus.js';
+import type { RequestLookup, RequestWindow } from './requestLookup.js';
 
 export interface ServiceState {
   serving: Array<{ revision: string; percent: number }>;
@@ -22,6 +23,7 @@ export interface PagesState {
  */
 export interface Cloud {
   alarms?(): Promise<Alarm[]>;
+  lookupRequest?(id: string, window: RequestWindow, at: number): Promise<RequestLookup>;
   service(name: string): Promise<ServiceState>;
   ready(): Promise<Readiness>;
   lastBackup(): Promise<{ status: string; endedAt: string } | null>;
