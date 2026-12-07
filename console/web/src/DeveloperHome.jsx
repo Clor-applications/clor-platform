@@ -106,6 +106,7 @@ function ReleasePanel({ releases, overview, go }) {
       {live ? <strong><code>{live.revision}</code>{live.percent < 100 ? ` · ${live.percent}% traffic` : ''}</strong>
         : <strong>{overview.loading && !overview.data ? 'Checking…' : 'Unavailable'}</strong>}
       {live?.checkedAt ? <span className="con-quiet">Checked <When at={live.checkedAt} /></span> : null}
+      <HomeLink go={go} href="/release-health">Check release health<ArrowRight size={14} aria-hidden="true" /></HomeLink>
     </div>
     {sources.length ? <ul className="con-home-health" aria-label="Recent health checks">
       {sources.map((source) => <li key={source.key}>

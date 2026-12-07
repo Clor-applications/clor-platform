@@ -51,8 +51,8 @@ describe('the Console on AWS', () => {
 
   it('uses the serving record as the time the API became active', async () => {
     const since = '2026-12-07T05:40:51Z';
-    const good = awsCloud(config, fakeAws().fetcher, files({ 'serving.json': JSON.stringify({ tag: 'f0c108b', since }) }));
-    expect((await good.service('clor-api')).serving).toEqual([{ revision: 'f0c108b', percent: 100, since }]);
+    const good = awsCloud(config, fakeAws().fetcher, files({ 'serving.json': JSON.stringify({ tag: 'f0c108b', since, previousTag: 'ad81ab7' }) }));
+    expect((await good.service('clor-api')).serving).toEqual([{ revision: 'f0c108b', percent: 100, since, previousRevision: 'ad81ab7' }]);
     const malformed = awsCloud(config, fakeAws().fetcher, files({ 'serving.json': JSON.stringify({ tag: 'f0c108b', since: 'unknown' }) }));
     expect((await malformed.service('clor-api')).serving[0]).not.toHaveProperty('since');
   });
@@ -90,6 +90,32 @@ describe('the Console on AWS', () => {
     expect(JSON.parse(sent[0].body!)).toEqual({ logGroupName: 'clor/api', startTime: at - 3_600_000,
       endTime: at, limit: 30, filterPattern: '{ $.requestId = "demo:request-500" }' });
     expect(JSON.parse(sent[1].body!).nextToken).toBe('next');
+  });
+
+  it('queries both traffic intervals and treats a repeating CloudWatch token as incomplete', async () => {
+    const liveAt = Date.now();
+    const log = (offset: number, requestUrl = '/api/orgs/private/invoices') => ({ timestamp: liveAt + offset,
+      message: JSON.stringify({ orgId: 'private', httpRequest: { requestUrl, status: offset < 0 ? 200 : 503, latency: '0.214s' } }) });
+    const pages = [json({ events: [log(-1), log(-900_001)], nextToken: 'next' }), json({ events: [log(0), log(900_000), log(3, '/ready')], nextToken: 'next' })];
+    const { fetcher, asked } = fakeAws({ 'logs.': () => pages.shift()! });
+    const result = await awsCloud(config, fetcher).releaseTraffic!(liveAt);
+    expect(result).toEqual({ partial: true, before: { requests: 1, errors: 0, latencySamples: 1, p95Ms: 214 },
+      after: { requests: 1, errors: 1, latencySamples: 1, p95Ms: 214 } });
+    expect(JSON.parse(asked.find(({ url }) => url.includes('logs.'))!.body!)).toMatchObject({
+      logGroupName: 'clor/api', startTime: liveAt - 900_000, endTime: liveAt + 899_999,
+    });
+  });
+
+  it('calls Converse with a bounded prompt and returns only the completed text', async () => {
+    const { fetcher, asked } = fakeAws({ 'bedrock-runtime.': () => json({ stopReason: 'end_turn',
+      output: { message: { content: [{ text: 'Check Monitoring & fixes.' }] } } }) });
+    const cloud = awsCloud(readConfig({ CONSOLE_CLOUD: 'aws', CONSOLE_BEDROCK_MODEL_ID: 'amazon.nova-lite-v1:0' }), fetcher);
+    const evidence = { status: 'ATTENTION', trafficState: 'LOW_TRAFFIC', readiness: false, alarms: [], traffic: null, windowMinutes: 15 };
+    expect(await cloud.explainRelease!(evidence)).toBe('Check Monitoring & fixes.');
+    const sent = asked.find(({ url }) => url.includes('bedrock-runtime.'))!;
+    expect(sent.url).toBe('https://bedrock-runtime.ap-south-1.amazonaws.com/model/amazon.nova-lite-v1%3A0/converse');
+    expect(sent.headers.authorization).toContain('/ap-south-1/bedrock/aws4_request');
+    expect(JSON.parse(sent.body!)).toMatchObject({ messages: [{ role: 'user', content: [{ text: JSON.stringify(evidence) }] }], inferenceConfig: { maxTokens: 400 } });
   });
 
   // protects=the signature AWS checks: this is AWS's own published example (GET iam ListUsers, 20150830)

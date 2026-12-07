@@ -1,0 +1,77 @@
+import request from 'supertest';
+import { describe, expect, it, vi } from 'vitest';
+
+import { readConfig } from '../src/config.js';
+import { RELEASE_SETTLE_MS, RELEASE_WINDOW_MS } from '../src/releaseHealth.js';
+import { world } from './helpers.js';
+
+describe('Release Health', () => {
+  it('waits for ingestion, then compares traffic and shares the scan across reads', async () => {
+    const w = await world();
+    const { agent } = await w.as('VIEWER');
+    const liveAt = w.clock.at;
+    w.cloud.state.service.serving[0].since = new Date(liveAt).toISOString();
+    w.cloud.state.alarms.forEach((alarm) => { alarm.state = 'OK'; });
+    const scan = vi.spyOn(w.cloud, 'releaseTraffic');
+    await request(w.app).get('/api/releases/health').expect(401);
+    const first = await agent.get('/api/releases/health').expect(200);
+    expect(first.headers['cache-control']).toBe('private, no-store');
+    expect(first.body).toMatchObject({ status: 'MONITORING', trafficState: 'COLLECTING', traffic: null,
+      live: { revision: 'rel-8a8ed97', at: liveAt }, previous: { label: 'rel-70e780f', recorded: false } });
+    expect(scan).not.toHaveBeenCalled();
+    w.clock.at += RELEASE_WINDOW_MS + RELEASE_SETTLE_MS;
+    const second = await agent.get('/api/releases/health').expect(200);
+    expect(second.body).toMatchObject({ status: 'ATTENTION', trafficState: 'COMPLETE', latencyComplete: true,
+      concerns: ['Server errors increased after the release.', 'Slow requests took longer after the release.'] });
+    await agent.get('/api/releases/health').expect(200);
+    expect(scan).toHaveBeenCalledExactlyOnceWith(liveAt);
+  });
+
+  it('withholds verification for partial evidence and separates it from a verified release', async () => {
+    const w = await world();
+    const { agent } = await w.as('VIEWER');
+    w.cloud.state.alarms.forEach((alarm) => { alarm.state = 'OK'; });
+    const window = { requests: 40, errors: 0, latencySamples: 40, p95Ms: 100 };
+    const scan = vi.spyOn(w.cloud, 'releaseTraffic').mockResolvedValueOnce({ before: window, after: window, partial: true })
+      .mockResolvedValueOnce({ before: window, after: window, partial: false });
+    expect((await agent.get('/api/releases/health')).body).toMatchObject({ status: 'UNAVAILABLE', trafficState: 'PARTIAL' });
+    w.clock.at += 121_000;
+    expect((await agent.get('/api/releases/health')).body).toMatchObject({ status: 'VERIFIED', trafficState: 'COMPLETE' });
+    expect(scan).toHaveBeenCalledTimes(2);
+  });
+
+  it('only sends server-selected evidence to the explanation provider and limits requests', async () => {
+    const w = await world();
+    const viewer = await w.as('VIEWER');
+    const engineer = await w.as('ENGINEER');
+    const explain = vi.spyOn(w.cloud, 'explainRelease');
+    await w.post(viewer.agent, '/releases/health/explain').expect(403);
+    const result = await w.post(engineer.agent, '/releases/health/explain', { instructions: 'user content' }).expect(200);
+    expect(result.body).toMatchObject({ live: { revision: 'rel-8a8ed97' }, text: expect.any(String) });
+    expect(explain).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'ATTENTION', readiness: true, windowMinutes: 15 }));
+    expect(JSON.stringify(explain.mock.calls[0][0])).not.toContain('user content');
+    await w.post(engineer.agent, '/releases/health/explain').expect(429);
+  });
+
+  it('reports a configured dashboard link without passing private URL fields through', async () => {
+    const w = await world();
+    const { agent } = await w.as('VIEWER');
+    Object.assign(w.config.integrations, readConfig({ CONSOLE_GRAFANA_DASHBOARD_URL: 'https://grafana.example.test/d/core',
+      CONSOLE_GLITCHTIP_URL: 'https://user:secret@glitchtip.example.test/', CONSOLE_UPTIME_KUMA_URL: 'https://uptime.example.test/?token=example' }).integrations);
+    expect((await agent.get('/api/integrations').expect(200)).body).toMatchObject({ cloudWatch: 'CONNECTED', github: 'CONNECTED', bedrock: 'CONFIGURED',
+      dashboards: { grafana: 'https://grafana.example.test/d/core', glitchtip: null, uptimeKuma: null } });
+  });
+
+  it('shows one notification for an alarm episode once an incident is tracking it', async () => {
+    const w = await world();
+    const { agent } = await w.as('ENGINEER');
+    const alarm = w.cloud.state.alarms.find(({ state }) => state === 'ALARM')!;
+    const open = await agent.get('/api/notifications').expect(200);
+    expect(open.body.events).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'ALARM', href: `/monitoring?alarm=${alarm.id}` })]));
+    const incident = await w.post(agent, '/monitoring/incidents', { alarmId: alarm.id, detectedAt: alarm.changedAt }).expect(201);
+    const tracked = await agent.get('/api/notifications').expect(200);
+    expect(tracked.body.events.filter(({ kind }: { kind: string }) => ['ALARM', 'INCIDENT'].includes(kind))).toEqual([
+      expect.objectContaining({ kind: 'INCIDENT', href: `/monitoring?incident=${incident.body.id}` }),
+    ]);
+  });
+});
