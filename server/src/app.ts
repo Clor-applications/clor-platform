@@ -113,6 +113,7 @@ import { payrollSetupRouter } from './routes/payrollSetup.js';
 import { payrollWeeklyWagesRouter } from './routes/payrollWeeklyWages.js';
 import { posCheckoutRouter } from './routes/posCheckout.js';
 import { accountRouter } from './routes/account.js';
+import { companySetupsRouter } from './routes/companySetups.js';
 import { invitationsRouter } from './routes/invitations.js';
 import { shareAdminRouter, sharePublicRouter } from './routes/share.js';
 import { bankBookRouter } from './routes/bankBook.js';
@@ -513,6 +514,8 @@ export function buildApp() {
    * company's state, there is no org yet and never will be until the company is
    * created. The button could not have worked there at all.
    */
+  /* A firm's saved setups belong to the caller's own account, not a company: no tenant headers, so ahead of the tenant routers too. */
+  app.use('/api', companySetupsRouter);
   app.use('/api', gstinRouter);
   app.use('/api', branchesRouter);
   app.use('/api', warehousesRouter);
