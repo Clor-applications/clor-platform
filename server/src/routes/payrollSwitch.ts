@@ -7,6 +7,7 @@ import { requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
 import { payrollPrisma } from '../utils/payrollPrisma.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE, payrollRouteOk } from '../services/payroll/guards.js';
+import { switchState, undoSwitchBatch } from '../services/payroll/switchUndo.js';
 
 /**
  * Move your payroll to CLOR. Every endpoint of the path lives under
@@ -75,5 +76,30 @@ payrollSwitchRouter.delete(
     const { count } = await payrollPrisma.switchMapping.deleteMany({ where: { id: String(req.params.id), accountId, orgId } });
     if (!count) return res.status(404).json({ error: 'No such mapping.' });
     res.json({ ok: true });
+  }
+);
+
+/* ---------------------------------------------------------------------- */
+/* The path's progress and the undo of a step (plan U2, R5).              */
+/* ---------------------------------------------------------------------- */
+
+payrollSwitchRouter.get(
+  '/orgs/:orgId/payroll/switch',
+  requirePermission(PAYROLL_MODULE, PermissionAction.VIEW, RESOURCE),
+  async (req, res) => {
+    if (!(await payrollRouteOk(req, res))) return;
+    const { accountId, orgId } = req.tenant!;
+    res.json(await switchState(accountId, orgId));
+  }
+);
+
+payrollSwitchRouter.post(
+  '/orgs/:orgId/payroll/switch/batches/:batchId/undo',
+  requirePermission(PAYROLL_MODULE, PermissionAction.EDIT, RESOURCE),
+  async (req, res) => {
+    if (!(await payrollRouteOk(req, res))) return;
+    const r = await undoSwitchBatch(req, String(req.params.batchId));
+    if ('status' in r) return res.status(r.status).json({ error: r.error, code: r.code });
+    res.json(r);
   }
 );

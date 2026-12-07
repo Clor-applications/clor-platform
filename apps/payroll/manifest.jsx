@@ -25,6 +25,7 @@ const SalaryComponents = screen('SalaryComponents');
 const PayGroups = screen('PayGroups');
 const PayrollPeriods = screen('PayrollPeriods');
 const PayrollSetup = screen('PayrollSetup');
+const MoveToClor = screen('MoveToClor');
 const BankChanges = screen('BankChanges');
 const FinalSettlements = screen('FinalSettlements');
 const TaxDeclarations = screen('TaxDeclarations');
@@ -85,7 +86,7 @@ export const payrollApp = {
     ] },
     { key: 'reports', label: 'Reports', items: ['reports'] },
     { key: 'settings', label: 'Settings', icon: Settings, groups: [
-      { label: 'Setup', items: ['setup', 'periods', 'payGroups'] },
+      { label: 'Setup', items: ['setup', 'moveToClor', 'periods', 'payGroups'] },
       { label: 'Salary design', items: ['components', 'structures'] },
       { label: 'Statutory', items: ['compliance', 'ledgers'] },
       { label: 'Access', items: ['rolesAccess', 'emailNotifications'] },
@@ -115,6 +116,8 @@ export const payrollApp = {
      */
     { section: 'Settings' },
     { key: 'setup', label: 'Setup', icon: I.setup, permission: 'PAYROLL::Payroll Settings::VIEW' },
+    /* Plan U2: bringing people, salaries and the year so far over from another payroll. */
+    { key: 'moveToClor', label: 'Move to CLOR', icon: I.setup, permission: 'PAYROLL::Payroll Settings::VIEW' },
     { key: 'periods', label: 'Pay calendar', icon: I.calendar, permission: 'PAYROLL::Payroll Settings::VIEW' },
     { key: 'payGroups', label: 'Pay groups', icon: I.groups, permission: 'PAYROLL::Payroll Settings::VIEW' },
     { key: 'components', label: 'Salary components', icon: I.components, permission: 'PAYROLL::Salary Structures::VIEW' },
@@ -148,6 +151,7 @@ export const payrollApp = {
     periods: PayrollPeriods,
     payGroups: PayGroups,
     setup: PayrollSetup,
+    moveToClor: MoveToClor,
     rolesAccess: RolesAccess,
     emailNotifications: EmailNotifications,
   },

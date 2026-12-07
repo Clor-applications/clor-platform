@@ -1473,6 +1473,10 @@ model PayrollSetting {
   /// Compliance). Whether the step is done is still read from the numbers
   /// themselves; this only records that the question was put and answered.
   statutoryRegistrationsAt DateTime?
+  /// Move your payroll to CLOR (payrollSwitch.ts): per-step progress and
+  /// whether a payslip register is stored. { steps: { people|salaries|ytd|check:
+  /// { status, at, batchId } }, registerStored: boolean }. Null: never started.
+  switchState Json?
 
   /// Statutory bonus (Payment of Bonus Act 1965, carried into the Code on
   /// Wages 2019). Each is the Act's figure as last checked, kept editable
@@ -1738,4 +1742,29 @@ model SwitchMapping {
 
   @@unique([orgId, kind, name])
   @@index([accountId, orgId])
+}
+
+/// One write of the move-to-CLOR path, remembered so it can be undone for 24
+/// hours until the first regular payroll is approved (services/payroll/switchUndo.ts).
+/// kind: people | salaries | ytd. createdIds: [{ id, updatedAt }] (or ids).
+/// updated: [{ table, id, before, updatedAt }]; before holds no PAN or bank number.
+/// access: member | outside | support; grant id is the outside access or support grant.
+model PayrollImportBatch {
+  id                  String    @id @default(cuid())
+  accountId           String
+  orgId               String
+  kind                String
+  createdIds          Json
+  updated             Json
+  linkedPeopleBatchId String?
+  actorUserId         String
+  actorAccess         String
+  actorGrantId        String?
+  createdAt           DateTime  @default(now())
+  undoneAt            DateTime?
+  undoneByUserId      String?
+  undoneByAccess      String?
+  undoneByGrantId     String?
+
+  @@index([accountId, orgId, createdAt])
 }

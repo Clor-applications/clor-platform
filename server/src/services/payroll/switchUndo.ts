@@ -1,0 +1,194 @@
+import type { Request } from 'express';
+
+import { payrollPrisma } from '../../utils/payrollPrisma.js';
+import { platformPrisma } from '../../utils/platformPrisma.js';
+import { outsideTenant } from '../../utils/tenantScope.js';
+import { recordAudit } from '../auditTrail.js';
+
+/**
+ * The move-to-CLOR undo record (plan KTD3, R5). Every step of the path that
+ * writes remembers what it created and the earlier values of what it changed,
+ * so the step can be undone for 24 hours, until the company's first regular
+ * payroll is approved. A changed row is put back only while nobody has edited
+ * it since; rows edited since are left alone and listed.
+ *
+ * Each kind restores its own rows through a restore function registered
+ * below; later steps register theirs.
+ */
+
+export const SWITCH_UNDO_HOURS = 24;
+export type SwitchKind = 'people' | 'salaries' | 'ytd';
+export type SwitchAccess = 'member' | 'outside' | 'support';
+export type CreatedRef = string | { id: string; updatedAt?: string };
+export type UpdatedRef = { table: string; id: string; before: Record<string, unknown>; updatedAt: string };
+export type Skipped = { table: string; id: string; reason: string };
+export type RestoreResult = { restored: number; removed: number; skipped: Skipped[] };
+export type RestoreFn = (b: { accountId: string; orgId: string; createdIds: CreatedRef[]; updated: UpdatedRef[]; userId: string }) => Promise<RestoreResult>;
+
+/** Runs past these statuses have been approved: from then on the switch stands. */
+const APPROVED_OR_LATER = ['APPROVED', 'LOCKED', 'PAID', 'POSTED'];
+export const STEP_KEYS = ['people', 'salaries', 'ytd', 'check'] as const;
+
+const restorers = new Map<string, RestoreFn>();
+export const registerSwitchRestore = (kind: SwitchKind, fn: RestoreFn) => void restorers.set(kind, fn);
+
+/** Who is acting, and through which door: their own company, a client's outside access grant, or a support grant. */
+export async function switchActorOf(req: Request): Promise<{ userId: string; access: SwitchAccess; grantId: string | null }> {
+  const userId = req.auth!.userId;
+  const t = req.tenant!;
+  if (t.supportGrant) return { userId, access: 'support', grantId: t.supportGrant.id };
+  if (t.outsideApps !== undefined) {
+    const row = await outsideTenant('switch: the outside access grant acting', () =>
+      platformPrisma.outsideAccess.findUnique({ where: { orgId_userId: { orgId: t.orgId, userId } }, select: { id: true } })
+    );
+    return { userId, access: 'outside', grantId: row?.id ?? null };
+  }
+  return { userId, access: 'member', grantId: null };
+}
+
+const idOf = (c: CreatedRef) => (typeof c === 'string' ? c : c.id);
+
+async function setStep(accountId: string, orgId: string, userId: string, key: string, step: Record<string, unknown>) {
+  const row = await payrollPrisma.payrollSetting.findUnique({ where: { orgId }, select: { switchState: true } });
+  const cur = ((row?.switchState as any) || {}) as { steps?: Record<string, unknown>; registerStored?: boolean };
+  const next = { ...cur, steps: { ...(cur.steps || {}), [key]: step } } as any;
+  await payrollPrisma.payrollSetting.upsert({ where: { orgId }, create: { accountId, orgId, updatedByUserId: userId, switchState: next }, update: { switchState: next } });
+}
+
+export async function recordSwitchBatch(req: Request, b: { kind: SwitchKind; createdIds: CreatedRef[]; updated: UpdatedRef[]; linkedPeopleBatchId?: string | null }) {
+  const { accountId, orgId } = req.tenant!;
+  const actor = await switchActorOf(req);
+  const batch = await payrollPrisma.payrollImportBatch.create({
+    data: {
+      accountId,
+      orgId,
+      kind: b.kind,
+      createdIds: b.createdIds as any,
+      updated: b.updated as any,
+      linkedPeopleBatchId: b.linkedPeopleBatchId ?? null,
+      actorUserId: actor.userId,
+      actorAccess: actor.access,
+      actorGrantId: actor.grantId,
+    },
+  });
+  await setStep(accountId, orgId, actor.userId, b.kind, { status: 'done', at: batch.createdAt.toISOString(), batchId: batch.id });
+  await recordAudit(req, {
+    entity: 'PAYROLL_SWITCH_BATCH',
+    entityId: batch.id,
+    action: 'CREATE',
+    message: `Move to CLOR: ${b.kind} step ran (${b.createdIds.length} added, ${b.updated.length} changed)`,
+    metadata: { kind: b.kind, access: actor.access, grantId: actor.grantId, created: b.createdIds.length, updated: b.updated.length },
+  });
+  return batch;
+}
+
+const approvedRunExists = (orgId: string) =>
+  payrollPrisma.payrollRun.count({ where: { orgId, kind: 'REGULAR', status: { in: APPROVED_OR_LATER } } }).then((n) => n > 0);
+
+const windowOpen = (createdAt: Date, now = Date.now()) => now - createdAt.getTime() < SWITCH_UNDO_HOURS * 3_600_000;
+
+export async function listSwitchBatches(accountId: string, orgId: string, take = 20) {
+  const [rows, approved] = await Promise.all([
+    payrollPrisma.payrollImportBatch.findMany({ where: { accountId, orgId }, orderBy: { createdAt: 'desc' }, take }),
+    approvedRunExists(orgId),
+  ]);
+  const now = Date.now();
+  return rows.map((b) => ({
+    id: b.id,
+    kind: b.kind,
+    created: (b.createdIds as unknown[]).length,
+    updated: (b.updated as unknown[]).length,
+    actorUserId: b.actorUserId,
+    actorAccess: b.actorAccess,
+    createdAt: b.createdAt,
+    undoneAt: b.undoneAt,
+    undoUntil: new Date(b.createdAt.getTime() + SWITCH_UNDO_HOURS * 3_600_000),
+    canUndo: !b.undoneAt && !approved && windowOpen(b.createdAt, now),
+  }));
+}
+
+export async function switchState(accountId: string, orgId: string) {
+  const [setting, batches] = await Promise.all([
+    payrollPrisma.payrollSetting.findUnique({ where: { orgId }, select: { switchState: true } }),
+    listSwitchBatches(accountId, orgId),
+  ]);
+  const st = ((setting?.switchState as any) || {}) as { steps?: Record<string, any>; registerStored?: boolean };
+  const steps = STEP_KEYS.map((key) => {
+    const s = st.steps?.[key] || {};
+    const lastBatch = batches.find((b) => b.kind === key) || null;
+    return { key, status: (s.status as string) || 'not_started', at: s.at || null, lastBatch };
+  });
+  return { steps, registerStored: !!st.registerStored, batches };
+}
+
+type Refusal = { status: number; error: string; code: string };
+
+export async function undoSwitchBatch(req: Request, batchId: string): Promise<Refusal | ({ ok: true } & RestoreResult)> {
+  const { accountId, orgId } = req.tenant!;
+  const batch = await payrollPrisma.payrollImportBatch.findFirst({ where: { id: batchId, accountId, orgId } });
+  if (!batch) return { status: 404, error: 'No such import.', code: 'NOT_FOUND' };
+  if (batch.undoneAt) return { status: 409, error: 'This step was already undone.', code: 'ALREADY_UNDONE' };
+  if (!windowOpen(batch.createdAt)) return { status: 409, error: `A step can be undone within ${SWITCH_UNDO_HOURS} hours; this one is older. Correct the figures by hand.`, code: 'UNDO_WINDOW_CLOSED' };
+  if (await approvedRunExists(orgId)) return { status: 409, error: 'A payroll has been approved since, so this step can no longer be undone. Correct the figures by hand.', code: 'UNDO_AFTER_APPROVED_RUN' };
+  const restore = restorers.get(batch.kind);
+  if (!restore) return { status: 409, error: 'This kind of step cannot be undone yet.', code: 'UNDO_NOT_SUPPORTED' };
+
+  const actor = await switchActorOf(req);
+  /* Claimed first, so two clicks cannot both undo it. */
+  const claimed = await payrollPrisma.payrollImportBatch.updateMany({
+    where: { id: batch.id, undoneAt: null },
+    data: { undoneAt: new Date(), undoneByUserId: actor.userId, undoneByAccess: actor.access, undoneByGrantId: actor.grantId },
+  });
+  if (!claimed.count) return { status: 409, error: 'This step was already undone.', code: 'ALREADY_UNDONE' };
+
+  let result: RestoreResult;
+  try {
+    result = await restore({ accountId, orgId, createdIds: batch.createdIds as CreatedRef[], updated: batch.updated as UpdatedRef[], userId: actor.userId });
+  } catch (e) {
+    /* Nothing was put back: release the claim so it can be tried again. */
+    await payrollPrisma.payrollImportBatch.update({ where: { id: batch.id }, data: { undoneAt: null, undoneByUserId: null, undoneByAccess: null, undoneByGrantId: null } });
+    throw e;
+  }
+  await setStep(accountId, orgId, actor.userId, batch.kind, { status: 'undone', at: new Date().toISOString(), batchId: batch.id });
+  await recordAudit(req, {
+    entity: 'PAYROLL_SWITCH_BATCH',
+    entityId: batch.id,
+    action: 'UNDO',
+    message: `Move to CLOR: ${batch.kind} step undone (${result.restored} put back, ${result.removed} removed, ${result.skipped.length} left as edited since)`,
+    metadata: { kind: batch.kind, access: actor.access, grantId: actor.grantId, ...result },
+  });
+  return { ok: true, ...result };
+}
+
+/* ---------------------------------------------------------------------- */
+/* Year-to-date (PayrollOpeningYtd): created rows are removed (deletedAt),  */
+/* changed rows put back while untouched since.                            */
+/* ---------------------------------------------------------------------- */
+
+const YTD_FIELDS = ['grossPay', 'taxablePay', 'tds', 'professionalTax', 'employeePf', 'basicDa', 'hraReceived', 'employerNps', 'throughMonth', 'note', 'deletedAt'] as const;
+const EDITED = 'Changed by someone after the import; left as it is.';
+
+registerSwitchRestore('ytd', async ({ accountId, orgId, createdIds, updated, userId }) => {
+  const skipped: Skipped[] = [];
+  let removed = 0;
+  let restored = 0;
+  for (const c of createdIds) {
+    const id = idOf(c);
+    const when = typeof c === 'string' ? undefined : c.updatedAt;
+    const r = await payrollPrisma.payrollOpeningYtd.updateMany({
+      where: { id, accountId, orgId, deletedAt: null, ...(when ? { updatedAt: new Date(when) } : {}) },
+      data: { deletedAt: new Date(), updatedByUserId: userId },
+    });
+    if (r.count) removed++;
+    else skipped.push({ table: 'PayrollOpeningYtd', id, reason: EDITED });
+  }
+  for (const u of updated) {
+    if (u.table !== 'PayrollOpeningYtd') continue;
+    const data: Record<string, unknown> = { updatedByUserId: userId };
+    for (const f of YTD_FIELDS) if (f in u.before) data[f] = u.before[f];
+    const r = await payrollPrisma.payrollOpeningYtd.updateMany({ where: { id: u.id, accountId, orgId, updatedAt: new Date(u.updatedAt) }, data });
+    if (r.count) restored++;
+    else skipped.push({ table: u.table, id: u.id, reason: EDITED });
+  }
+  return { restored, removed, skipped };
+});

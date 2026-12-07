@@ -211,6 +211,14 @@ export default function PayrollSetup({ onOpen = openScreen, params }) {
         ))}
       </ol>
 
+      {/* Coming from another payroll: the move-to-CLOR path (plan U2). */}
+      <p className="ui-caption">
+        Paying people in another payroll today?{' '}
+        <button type="button" className="underline underline-offset-[3px]" onClick={() => onOpen('moveToClor')}>
+          Move your payroll to CLOR
+        </button>
+      </p>
+
       {/* The numbers each return is filed under: asked here, kept where Compliance keeps them. */}
       <div ref={registrationsRef}>
         <StatutoryRegistrationsStep startOpen={registrationsOpen} onSaved={load} />

@@ -21,6 +21,7 @@ export { default as SalaryComponents } from './screens/SalaryComponents';
 export { default as PayGroups } from './screens/PayGroups';
 export { default as PayrollPeriods } from './screens/PayrollPeriods';
 export { default as PayrollSetup } from './screens/PayrollSetup';
+export { default as MoveToClor } from './screens/MoveToClor';
 export { default as BankChanges } from './screens/BankChanges';
 export { default as FinalSettlements } from './screens/FinalSettlements';
 export { default as TaxDeclarations } from './screens/TaxDeclarations';
