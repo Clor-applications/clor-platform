@@ -1,0 +1,12 @@
+# clor.in: the static site (dist) and its one function, the chat's answers
+# (functions/api/chat.js). Published by scripts/release-aws.sh from this folder:
+#   wrangler pages deploy dist --project-name clor --branch main
+# With this file present, the Pages project's bindings come from here and not
+# from the Cloudflare dashboard.
+name = "clor"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-10-01"
+
+# Workers AI on the free daily allowance, as the Console uses it.
+[ai]
+binding = "AI"

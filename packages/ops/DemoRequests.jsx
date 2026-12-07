@@ -151,7 +151,7 @@ export function DemoRequests({ openRequest }) {
                   </td>
                   <td>
                     <div>{r.company}</div>
-                    <div className="ws-item-sub">{[r.city, r.source].filter(Boolean).join(' · ')}</div>
+                    <div className="ws-item-sub">{[r.sourceDetail?.kind === 'enquiry' ? 'Enquiry' : '', r.city, r.source].filter(Boolean).join(' · ')}</div>
                   </td>
                   <td>{appsText(r.apps)}</td>
                   <td>{SIZE[r.companySize] || r.companySize || '—'}</td>
@@ -269,6 +269,8 @@ export function DemoRequestDetail({ id, role, back, openAccount }) {
           <Panel title="What they asked for">
             <dl className="ops-facts">
               {r.sourceDetail?.audience === 'firm' && <><dt>Walkthrough</dt><dd>Accounting firm</dd></>}
+              {r.sourceDetail?.channel === 'chat' && <><dt>Sent from</dt><dd>Chat on clor.in</dd></>}
+              {r.sourceDetail?.kind === 'enquiry' && <><dt>Type</dt><dd>Enquiry, not a demo</dd></>}
               <dt>Name</dt>
               <dd>{r.name}</dd>
               <dt>Work email</dt>
@@ -283,7 +285,7 @@ export function DemoRequestDetail({ id, role, back, openAccount }) {
               <dd>{r.users ?? '—'}</dd>
               <dt>Apps</dt>
               <dd>{appsText(r.apps)}</dd>
-              <dt>Message</dt>
+              <dt>{r.sourceDetail?.channel === 'chat' ? 'Conversation' : 'Message'}</dt>
               <dd style={{ whiteSpace: 'pre-line' }}>{r.message || '—'}</dd>
               <dt>Came from</dt>
               <dd>
