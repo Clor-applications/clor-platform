@@ -213,6 +213,32 @@ method, status, duration, timestamp, and release when the logs identify it.
 Engineer and Owner members can attach that summary to an open incident. The
 existing `console_incident.events` column stores the attachment.
 
+### Release Health and integrations
+
+The Console compares the 15 minutes on either side of the shared API's recorded
+go-live time using the existing request-log permission. It waits two more minutes
+for log ingestion and requires at least 30 completed requests in each window.
+`serving.json` records the previous API image on the next successful cutover.
+
+Integrations lists the Console's existing connections and links to its dashboards,
+notifications, activity, and audit log. The notification inbox refreshes while the
+Console is open. Read status is saved in the member's current browser.
+
+Set `/clor/console/CONSOLE_BEDROCK_MODEL_ID` to a Converse-compatible model or
+inference profile ID available from the API's AWS region to enable Explain this
+release. `apac.amazon.nova-lite-v1:0` is an example available from Mumbai. Grant
+the API instance role `bedrock:InvokeModel` for the selected
+inference resources. Verify model access under that role before using the feature.
+The Console sends aggregate release metrics and selected alarm states when an
+Engineer or Owner requests an explanation. It allows one request at a time and at
+most 20 attempts per hour on the Console server. Review quotas and billing in the
+AWS account before enabling inference.
+
+Optional dashboard links are read from `/clor/console/CONSOLE_GRAFANA_DASHBOARD_URL`,
+`/clor/console/CONSOLE_GLITCHTIP_URL`, and `/clor/console/CONSOLE_UPTIME_KUMA_URL`.
+Use the private HTTPS dashboard addresses without credentials, query strings, or
+fragments. The tools use their own sign-in and telemetry setup.
+
 ## Alerts
 
 `deploy/aws/alerts.cloudformation.yaml` is a stack of its own, `clor-alerts`,

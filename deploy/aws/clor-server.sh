@@ -82,7 +82,11 @@ case "${1:-}" in
     docker compose up -d --remove-orphans
     if ready 8080 36; then
       echo "now serving $IMAGE (was ${WAS:-nothing})"
-      record serving.json "{\"tag\":\"${IMAGE##*:}\",\"since\":\"$(now)\"}"
+      if [ "$WAS" != "$IMAGE" ] || [ ! -s state/serving.json ]; then
+        PREVIOUS_TAG=${WAS##*:}
+        [[ "$PREVIOUS_TAG" =~ ^[0-9a-f]{7}$ ]] && [ "$PREVIOUS_TAG" != "${IMAGE##*:}" ] || PREVIOUS_TAG=''
+        record serving.json "{\"tag\":\"${IMAGE##*:}\",\"since\":\"$(now)\",\"previousTag\":\"$PREVIOUS_TAG\"}"
+      fi
     else
       docker compose logs --tail 60 app >&2 || true
       if [ -n "$WAS" ]; then write_env "$WAS"; docker compose up -d; echo "$IMAGE did not come up; put $WAS back" >&2; fi

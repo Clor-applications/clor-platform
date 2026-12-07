@@ -31,6 +31,7 @@ export interface Config {
   /** `stateDir` holds serving.json and migration.json, written by deploy/aws/clor-server.sh on the server. */
   aws: { region: string; repository: string; dbInstance: string; stateDir: string };
   cloudflare: { accountId: string; token: string; webProject: string; siteProject: string };
+  integrations: { bedrockModel: string; grafana: string | null; glitchtip: string | null; uptimeKuma: string | null };
   /** Sign-in with a CLOR staff login. Off until the public key is set. */
   clor: { opsOrigin: string; grantPublicKey: string };
   readyUrl: string;
@@ -38,6 +39,15 @@ export interface Config {
 }
 
 const list = (v: string | undefined) => (v || '').split(',').map((s) => s.trim()).filter(Boolean);
+
+function dashboardUrl(value?: string): string | null {
+  try {
+    const url = new URL(value || '');
+    return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash ? url.href : null;
+  } catch {
+    return null;
+  }
+}
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
@@ -83,6 +93,12 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
       token: env.CONSOLE_CF_READ_TOKEN || '',
       webProject: env.CONSOLE_CF_WEB_PROJECT || 'clor-app',
       siteProject: env.CONSOLE_CF_SITE_PROJECT || 'clor',
+    },
+    integrations: {
+      bedrockModel: /^[a-z0-9][a-z0-9._-]{1,150}(?::\d{1,4})?$/i.test(env.CONSOLE_BEDROCK_MODEL_ID || '') ? env.CONSOLE_BEDROCK_MODEL_ID! : '',
+      grafana: dashboardUrl(env.CONSOLE_GRAFANA_DASHBOARD_URL),
+      glitchtip: dashboardUrl(env.CONSOLE_GLITCHTIP_URL),
+      uptimeKuma: dashboardUrl(env.CONSOLE_UPTIME_KUMA_URL),
     },
     clor: { opsOrigin: env.CONSOLE_CLOR_OPS_ORIGIN || 'https://ops.clor.in', grantPublicKey: (env.CONSOLE_CLOR_GRANT_PUBLIC_KEY || '').replace(/\\n/g, '\n') },
     readyUrl: env.CONSOLE_READY_URL || 'https://api.clor.in/ready',

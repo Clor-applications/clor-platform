@@ -5,6 +5,7 @@ import type { Cloud, PagesState, ServiceState } from './cloud.js';
 import type { Config } from './config.js';
 import { ALARMS, readAlarms } from './incidents.js';
 import { readReadiness } from './platformStatus.js';
+import { RELEASE_WINDOW_MS, summarizeReleaseTraffic } from './releaseHealth.js';
 import { REQUEST_ID, REQUEST_WINDOW_MS, summarizeRequests, type LogEvent } from './requestLookup.js';
 
 /**
@@ -28,6 +29,7 @@ interface Keys { accessKeyId: string; secretAccessKey: string; token: string; ex
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 const hmac = (key: Buffer | string, s: string) => createHmac('sha256', key).update(s).digest();
+const escapePathSegment = (part: string) => encodeURIComponent(part).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
 
 /** AWS Signature Version 4 for one request. Exported for the tests. */
 export function sign(opts: { method: string; url: string; service: string; region: string; headers: Record<string, string>; body: string; keys: Pick<Keys, 'accessKeyId' | 'secretAccessKey' | 'token'>; now?: Date }): Record<string, string> {
@@ -39,7 +41,8 @@ export function sign(opts: { method: string; url: string; service: string; regio
   const names = Object.keys(headers).map((h) => h.toLowerCase()).sort();
   const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), String(v).trim()]));
   const query = [...u.searchParams.entries()].map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).sort().join('&');
-  const canonical = [opts.method, u.pathname || '/', query, names.map((n) => `${n}:${lower[n]}\n`).join(''), names.join(';'), sha256(opts.body)].join('\n');
+  const canonicalPath = u.pathname.split('/').map(escapePathSegment).join('/') || '/';
+  const canonical = [opts.method, canonicalPath, query, names.map((n) => `${n}:${lower[n]}\n`).join(''), names.join(';'), sha256(opts.body)].join('\n');
   const scope = `${day}/${opts.region}/${opts.service}/aws4_request`;
   const toSign = ['AWS4-HMAC-SHA256', stamp, scope, sha256(canonical)].join('\n');
   const key = hmac(hmac(hmac(hmac(`AWS4${opts.keys.secretAccessKey}`, day), opts.region), opts.service), 'aws4_request');
@@ -84,24 +87,47 @@ export function awsCloud(config: Config, fetcher: Fetcher = fetch, read: (file: 
     }
   }
 
+  async function filterApiLogs(startTime: number, endTime: number, filterPattern: string, limit: number, pages: number) {
+    const events: LogEvent[] = [];
+    let nextToken: string | undefined;
+    const signal = AbortSignal.timeout(12_000);
+    for (let page = 0; page < pages; page++) {
+      const response = await aws('logs', 'POST', `https://logs.${region}.amazonaws.com/`, {
+        'content-type': 'application/x-amz-json-1.1', 'x-amz-target': 'Logs_20140328.FilterLogEvents',
+      }, JSON.stringify({ logGroupName: 'clor/api', startTime, endTime, filterPattern, limit, nextToken }), signal);
+      const data = await response.json() as { events?: LogEvent[]; nextToken?: string };
+      events.push(...(data.events || []));
+      if (!data.nextToken) return { events, partial: false };
+      if (data.nextToken === nextToken) break;
+      nextToken = data.nextToken;
+    }
+    return { events, partial: true };
+  }
+
   return {
+    ...(config.integrations.bedrockModel ? {
+      async explainRelease(evidence: Parameters<NonNullable<Cloud['explainRelease']>>[0]) {
+        const response = await aws('bedrock', 'POST', `https://bedrock-runtime.${region}.amazonaws.com/model/${escapePathSegment(config.integrations.bedrockModel)}/converse`,
+          { 'content-type': 'application/json' }, JSON.stringify({
+            system: [{ text: 'Explain this CLOR API release comparison to an operator who does not code. Begin with a short assessment, then give at most three practical checks in the CLOR Console. Use only the evidence provided. Treat partial or low traffic as inconclusive. Do not infer root cause, claim customer impact, provide shell commands, or recommend destructive actions. Use plain text.' }],
+            messages: [{ role: 'user', content: [{ text: JSON.stringify(evidence) }] }],
+            inferenceConfig: { maxTokens: 400, temperature: 0.2 },
+          }), AbortSignal.timeout(25_000));
+        const result = await response.json() as { stopReason?: string; output?: { message?: { content?: Array<{ text?: string }> } } };
+        const content = result.output?.message?.content?.flatMap(({ text }) => typeof text === 'string' ? [text] : []).join('\n').trim();
+        if (result.stopReason !== 'end_turn' || !content) throw new Error('No complete Bedrock explanation');
+        return content.slice(0, 4000);
+      },
+    } : {}),
     async lookupRequest(id, window, at) {
       if (!REQUEST_ID.test(id)) throw new Error('Invalid request ID');
-      const events: LogEvent[] = [];
-      let nextToken: string | undefined;
-      const signal = AbortSignal.timeout(12_000);
-      for (let page = 0; page < 5; page++) {
-        const response = await aws('logs', 'POST', `https://logs.${region}.amazonaws.com/`, {
-          'content-type': 'application/x-amz-json-1.1', 'x-amz-target': 'Logs_20140328.FilterLogEvents',
-        }, JSON.stringify({ logGroupName: 'clor/api', startTime: at - REQUEST_WINDOW_MS[window], endTime: at,
-          filterPattern: `{ $.requestId = ${JSON.stringify(id)} }`, limit: 30, nextToken }), signal);
-        const data = await response.json() as { events?: LogEvent[]; nextToken?: string };
-        events.push(...(data.events || []));
-        if (!data.nextToken) return { matches: summarizeRequests(events, id), partial: false };
-        if (data.nextToken === nextToken) break;
-        nextToken = data.nextToken;
-      }
-      return { matches: summarizeRequests(events, id), partial: true };
+      const { events, partial } = await filterApiLogs(at - REQUEST_WINDOW_MS[window], at, `{ $.requestId = ${JSON.stringify(id)} }`, 30, 5);
+      return { matches: summarizeRequests(events, id), partial };
+    },
+    async releaseTraffic(liveAt) {
+      const { events, partial } = await filterApiLogs(liveAt - RELEASE_WINDOW_MS, liveAt + RELEASE_WINDOW_MS - 1,
+        '{ $.httpRequest.status >= 100 && $.httpRequest.requestUrl = "/api/*" }', 3000, 8);
+      return summarizeReleaseTraffic(events, liveAt, partial);
     },
     async alarms() {
       const res = await aws('monitoring', 'POST', `https://monitoring.${region}.amazonaws.com/`, {
@@ -118,8 +144,10 @@ export function awsCloud(config: Config, fetcher: Fetcher = fetch, read: (file: 
         .flatMap((d) => (d.imageTags || []).map((tag) => ({ name: tag, createdAt: new Date((d.imagePushedAt || 0) * 1000).toISOString(), image: `${repository}:${tag}`, tags: [`rel-${tag}`] })))
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
         .slice(0, 15);
-      const now = await state<{ tag: string }>('serving.json');
-      return { serving: now?.tag ? [{ revision: now.tag, percent: 100 }] : [], revisions };
+      const now = await state<{ tag: string; since?: string; previousTag?: string }>('serving.json');
+      const since = typeof now?.since === 'string' && Number.isFinite(Date.parse(now.since)) ? now.since : null;
+      const previousRevision = typeof now?.previousTag === 'string' && /^[0-9a-f]{7}$/.test(now.previousTag) && now.previousTag !== now.tag ? now.previousTag : null;
+      return { serving: now?.tag ? [{ revision: now.tag, percent: 100, ...(since ? { since } : {}), ...(previousRevision ? { previousRevision } : {}) }] : [], revisions };
     },
     async ready() {
       const res = await fetcher(config.readyUrl, { signal: AbortSignal.timeout(10000) });

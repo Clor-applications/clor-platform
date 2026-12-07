@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, BookOpen, Compass, PanelsTopLeft, GitPullRequest, KeyRound, ListChecks, LogOut, Rocket, Stethoscope, Users } from 'lucide-react';
+import { Activity, Bell, BookOpen, Compass, History, House, PanelsTopLeft, GitPullRequest, KeyRound, ListChecks, LogOut, Plug, Rocket, Stethoscope, Users } from 'lucide-react';
 
 import ClorMark from '@ui/components/brand/ClorMark';
 
@@ -7,29 +7,39 @@ import { api } from './api';
 import { GuardProvider, Loading, Notice } from './kit';
 import Audit from './Audit';
 import Control from './Control';
+import DeveloperHome from './DeveloperHome';
 import Enrol from './Enrol';
 import Explore from './Explore';
+import Integrations from './Integrations';
 import Knowledge from './Knowledge';
 import Members from './Members';
 import Monitoring from './Monitoring';
+import Notifications, { useNotifications } from './Notifications';
 import Overview from './Overview';
 import Pulls from './Pulls';
+import ReleaseHealth from './ReleaseHealth';
 import Releases from './Releases';
 import SignIn from './SignIn';
 import SignInCode from './SignInCode';
+import ChangeTimeline from './ChangeTimeline';
 import YourSignIn from './YourSignIn';
 
 const SCREENS = [
-  { path: '/', label: 'Overview', icon: Activity, screen: Overview },
+  { path: '/', label: 'Developer Home', icon: House, screen: DeveloperHome },
   { path: '/control', label: 'Platform control', icon: PanelsTopLeft, screen: Control },
+  { path: '/notifications', label: 'Notifications', icon: Bell, screen: Notifications },
   { path: '/explore', label: 'Explore', icon: Compass, screen: Explore },
   { path: '/monitoring', label: 'Monitoring & fixes', icon: Stethoscope, screen: Monitoring },
+  { path: '/integrations', label: 'Integrations', icon: Plug, screen: Integrations },
   { path: '/knowledge', label: 'Knowledge base', icon: BookOpen, screen: Knowledge },
   { path: '/releases', label: 'Releases', icon: Rocket, screen: Releases },
   { path: '/pulls', label: 'Pull requests', icon: GitPullRequest, screen: Pulls },
-  { path: '/log', label: 'Log', icon: ListChecks, screen: Audit },
+  { path: '/log', label: 'Audit log', icon: ListChecks, screen: Audit },
   { path: '/members', label: 'Members', icon: Users, screen: Members, owner: true },
   { path: '/sign-in', label: 'Your sign-in', icon: KeyRound, screen: YourSignIn },
+  { path: '/overview', label: 'Overview', icon: Activity, screen: Overview, hidden: true },
+  { path: '/timeline', label: 'Change timeline', icon: History, screen: ChangeTimeline, hidden: true },
+  { path: '/release-health', label: 'Release health', icon: Activity, screen: ReleaseHealth, hidden: true },
 ];
 const ROLE = { OWNER: 'Owner', ENGINEER: 'Engineer', VIEWER: 'Viewer' };
 function usePath() {
@@ -70,6 +80,11 @@ export default function App() {
   if (!me.authenticator) return <Enrol me={me} onDone={load} />;
   if (me.needsCode) return <SignInCode me={me} onDone={load} />;
 
+  return <SignedInConsole key={me.id} me={me} path={path} go={go} load={load} />;
+}
+
+function SignedInConsole({ me, path, go, load }) {
+  const notifications = useNotifications(me.id);
   const screens = SCREENS.filter((s) => !s.owner || me.role === 'OWNER');
   const current = screens.find((s) => s.path === path.split('?')[0]) || screens[0];
   const Screen = current.screen;
@@ -86,11 +101,12 @@ export default function App() {
           </div>
           <nav aria-label="Console">
             <ul className="con-nav">
-              {screens.map((s) => (
+              {screens.filter((s) => !s.hidden).map((s) => (
                 <li key={s.path}>
                   <a href={s.path} className="con-nav-item" aria-current={s === current ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(s.path); }}>
                     <s.icon size={16} aria-hidden="true" />
                     <span>{s.label}</span>
+                    {s.path === '/notifications' && notifications.unread > 0 ? <span className="con-notification-count" aria-label={`${notifications.unread} unread`}>{notifications.unread}</span> : null}
                   </a>
                 </li>
               ))}
@@ -105,7 +121,7 @@ export default function App() {
           </div>
         </aside>
         <main id="con-main" className="con-main" tabIndex={-1}>
-          <Screen me={me} go={go} reloadMe={load} />
+          <Screen me={me} go={go} reloadMe={load} notifications={notifications} />
         </main>
       </div>
     </GuardProvider>

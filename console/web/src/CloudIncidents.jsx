@@ -3,6 +3,7 @@ import { Activity, Check, RefreshCw } from 'lucide-react';
 
 import { api } from './api';
 import { Loading, Notice, Pill, When, exact, useAction } from './kit';
+import useTargetFocus from './useTargetFocus';
 import './cloud-incidents.css';
 
 const STEPS = [
@@ -64,10 +65,13 @@ function Timeline({ incident, canEdit, action, busy }) {
   );
 }
 
-export default function CloudIncidents({ canEdit, result }) {
+export default function CloudIncidents({ canEdit, result, incidentId, alarmId }) {
   const { data, error, loading, reload } = result;
   const action = useAction(reload);
-  const [selectedId, setSelectedId] = useState(null);
+  const [selected, setSelectedId] = useState(null);
+  const linkedIncident = incidentId || data?.incidents?.find((item) => item.alarmId === alarmId && item.step !== 'VERIFIED')?.id;
+  const selectedId = selected === null ? linkedIncident : selected;
+  useTargetFocus(linkedIncident ? `incident-trigger-${linkedIncident}` : alarmId ? `alarm-${alarmId}` : null, Boolean(data?.connected));
   if (data?.connected === false) return null;
   const alarms = data?.alarms || [];
   const incidents = data?.incidents || [];
@@ -84,8 +88,8 @@ export default function CloudIncidents({ canEdit, result }) {
     const step = STEPS.find(({ id }) => id === incident.step);
     return (
       <li className="con-incident-item" key={incident.id}>
-        <button type="button" className="con-incident-expand" aria-expanded={expanded}
-          aria-controls={`incident-${incident.id}`} onClick={() => setSelectedId(expanded ? null : incident.id)}>
+        <button type="button" className="con-incident-expand" aria-expanded={expanded} id={`incident-trigger-${incident.id}`}
+          aria-controls={`incident-${incident.id}`} onClick={() => setSelectedId(expanded ? '' : incident.id)}>
           <span><strong>{alarm?.title || incident.alarmId}</strong><small>{alarm?.area} · {incident.owner}</small></span>
           <Pill tone={incident.step === 'VERIFIED' ? 'ok' : 'warn'}>{step.label}</Pill>
         </button>
@@ -120,7 +124,7 @@ export default function CloudIncidents({ canEdit, result }) {
       {data ? <>
         <p className="con-incident-totals">{data.checkedAt ? `${active.length} firing · ` : ''}{open.length} open {open.length === 1 ? 'incident' : 'incidents'}</p>
         {untracked.length ? <ul className="con-incident-list" aria-label="Alerts that need attention">
-          {untracked.map((alarm) => <li className="con-incident-item con-incident-alert" key={alarm.id}>
+          {untracked.map((alarm) => <li className="con-incident-item con-incident-alert" key={alarm.id} id={`alarm-${alarm.id}`} tabIndex={-1}>
             <div className="con-incident-heading"><h3>{alarm.title}</h3><AlarmStatus state={alarm.state} /></div>
             <small>{alarm.area}{alarm.changedAt ? <> · Started <When at={alarm.changedAt} /></> : null}</small>
             <p>{alarm.firstCheck}</p>

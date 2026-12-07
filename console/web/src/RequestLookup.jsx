@@ -84,7 +84,7 @@ export default function RequestLookup({ incidents, onAttached, preview }) {
       </header>
       <form className="con-request-form" onSubmit={search}>
         <label>Request ID
-          <input required autoComplete="off" spellCheck={false} value={id} onChange={(event) => setId(event.target.value)} maxLength={80} disabled={state.busy} />
+          <input id="monitor-request-id" required autoComplete="off" spellCheck={false} value={id} onChange={(event) => setId(event.target.value)} maxLength={80} disabled={state.busy} />
         </label>
         <label>Search range
           <select value={window} onChange={(event) => setWindow(event.target.value)} disabled={state.busy}>

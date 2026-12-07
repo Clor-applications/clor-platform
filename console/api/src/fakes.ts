@@ -175,7 +175,7 @@ export function fakeCloud(): FakeCloud {
       id, state: id === 'clor-api-errors' ? 'ALARM' : 'OK', changedAt: Date.now() - 12 * 60_000,
     })),
     service: {
-      serving: [{ revision: 'clor-api-00131-abc', percent: 100 }],
+      serving: [{ revision: 'clor-api-00131-abc', percent: 100, since: hoursAgo(26), previousRevision: '70e780f' }],
       revisions: [
         { name: 'clor-api-00131-abc', createdAt: hoursAgo(26), image: 'asia-south1-docker.pkg.dev/p/clor/api:8a8ed97', tags: ['rel-8a8ed97'] },
         { name: 'clor-api-00127-622', createdAt: hoursAgo(50), image: 'asia-south1-docker.pkg.dev/p/clor/api:70e780f', tags: ['rel-70e780f'] },
@@ -188,6 +188,15 @@ export function fakeCloud(): FakeCloud {
   };
   return {
     state,
+    async releaseTraffic() {
+      up();
+      return { partial: false, before: { requests: 1280, errors: 2, latencySamples: 1280, p95Ms: 212 },
+        after: { requests: 1350, errors: 39, latencySamples: 1350, p95Ms: 376 } };
+    },
+    async explainRelease() {
+      up();
+      return 'This preview shows more server errors and slower responses after the release.\n\nOpen the firing API alarm in Monitoring & fixes. Check a known failing request in Find request. Compare the warning time with the Change timeline.';
+    },
     async alarms() {
       up();
       return state.alarms;

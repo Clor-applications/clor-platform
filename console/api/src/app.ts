@@ -16,6 +16,7 @@ import { blocksConsoleMerge, marksFor, writtenBy } from './marks.js';
 import { DATABASES, PLATFORM_SURFACES, checkFrontDoor } from './platformStatus.js';
 import { checkPassword, hashPassword, hashSetupCode, MIN_PASSWORD, newSetupCode, sameHash } from './password.js';
 import { MAX_REPOSITORY_PREVIEW, repositoryPreview } from './repositoryPreview.js';
+import { assessReleaseHealth, RELEASE_ALARMS, RELEASE_LOG_RETENTION_MS, RELEASE_MIN_REQUESTS, RELEASE_SETTLE_MS, RELEASE_WINDOW_MINUTES, RELEASE_WINDOW_MS, type ReleaseTraffic } from './releaseHealth.js';
 import { REQUEST_ID, REQUEST_WINDOWS, type RequestSummary } from './requestLookup.js';
 import { seal, unseal } from './seal.js';
 import { atLeast, type Member, type Role, type Store } from './store.js';
@@ -742,7 +743,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     const headRun = (ci.value || []).find((x) => x.headSha === h.value?.sha) || null;
     const nightly = (ci.value || []).find((x) => x.event === 'schedule' && x.status === 'completed') || null;
     const sec = (security.value || []).find((x) => x.status === 'completed') || null;
-    const red = (open.value || []).filter((p) => p.checks === 'RED').length;
+    const failing = (open.value || []).filter((p) => p.checks === 'RED');
+    const red = failing.length;
     const pending = onlyReleaseRecord(wait.value) ? 0 : wait.value?.pulls.length || 0;
     const stagingRev = staging?.value?.revisions.find((x) => x.name === staging.value?.serving[0]?.revision);
     const gcpConsole =
@@ -752,6 +754,11 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     const actions = `https://github.com/${config.github.owner}/${config.github.repo}/actions`;
 
     res.json({
+      preview: config.devFakes,
+      liveApi: svc.ok && serving ? { revision: relTag || serving.revision, percent: serving.percent, checkedAt: svc.checkedAt } : null,
+      failedPulls: ghOn && open.ok ? failing.map(({ number, title, author, pushedAt, files }) => ({
+        number, title, author, pushedAt, area: marksFor(files).includes('BOOKS') ? 'Books' : 'Code checks',
+      })) : null,
       rows: [
         row('api', 'API', svc.ok && ready.ok ? svc : svc.ok ? ready : svc, ready.value?.ok ? 'ok' : 'bad', ready.value?.ok ? 'Working' : 'Not answering', serving ? `${relTag || serving.revision} is serving${serving.percent < 100 ? ` ${serving.percent}%` : ''}` : 'No revision is serving', gcpConsole),
         notConnected({ ...row('web', 'Web app', web, 'ok', 'Published', web.value ? `Commit ${sha7(web.value.commit)}` : 'No deployment found'), since: ago(web.value?.createdAt) }, cfOn, 'Cloudflare'),
@@ -794,6 +801,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
 
   guarded.get('/releases', wrap(async (_req, res) => {
     const s = await releaseState(sess(res).tok);
+    const active = s.svc.ok ? s.svc.value.serving[0] : null;
+    const activeTag = s.svc.value?.revisions.find(({ name }) => name === active?.revision)?.tags.find((tag) => tag.startsWith('rel-'));
     res.json({
       github: ghOn,
       reachable: s.next !== 'UNKNOWN',
@@ -802,12 +811,128 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       tests: s.full ? { status: s.full.status, conclusion: s.full.conclusion, url: s.full.url, at: s.full.updatedAt } : null,
       staged: s.stagedRev ? { revision: s.stagedRev.name, tag: s.tag, createdAt: s.stagedRev.createdAt } : null,
       serving: s.serving,
+      activeDeployment: active?.since ? { revision: active.revision, tag: activeTag || null, at: active.since } : null,
+      historyReachable: ghOn && s.t.ok,
       waiting: s.wait.value ? { pulls: onlyReleaseRecord(s.wait.value) ? [] : s.wait.value.pulls, commits: s.wait.value.commits, marks: marksFor(s.wait.value.files), since: s.t.value?.[0]?.name || null, complete: !s.wait.value.filesTruncated } : null,
       revisions: (s.svc.value?.revisions || []).map((x) => ({ name: x.name, createdAt: x.createdAt, tag: x.tags.find((y) => y.startsWith('rel-')) || null, serving: x.name === s.serving })),
       runs: (s.runs.value || []).slice(0, 12).map((x) => ({ id: x.id, kind: x.workflow === config.workflows.rollback ? 'Roll back' : 'Release', title: x.title, status: x.status, conclusion: x.conclusion, actor: x.actor, at: x.createdAt, url: x.url })),
       pending: s.pending,
       history: (s.t.value || []).map((x) => ({ tag: x.name, short: sha7(x.sha), by: x.by, at: x.date, message: x.message })),
     });
+  }));
+
+  // One shared scan for the live release, even when several people open the page together.
+  let releaseTrafficCheck: { liveAt: number; until: number; result: Promise<ReleaseTraffic | null> } | null = null;
+  function readReleaseTraffic(liveAt: number, at: number) {
+    if (!cloud.releaseTraffic || at < liveAt + RELEASE_WINDOW_MS + RELEASE_SETTLE_MS || at - (liveAt - RELEASE_WINDOW_MS) >= RELEASE_LOG_RETENTION_MS) return null;
+    if (releaseTrafficCheck?.liveAt === liveAt && releaseTrafficCheck.until > at) return releaseTrafficCheck.result;
+    const result = cloud.releaseTraffic(liveAt).catch(() => null);
+    releaseTrafficCheck = { liveAt, until: at + 120_000, result };
+    return result;
+  }
+
+  async function releaseHealth() {
+    const [service, ready, alarmSource, history] = await Promise.all([
+      apiService(), checked('ready', () => cloud.ready()),
+      readAlarms ? checked(alarmCacheKey, readAlarms, 30_000) : null,
+      ghOn ? tags() : null,
+    ]);
+    const at = now();
+    const serving = service.ok && service.value.serving.length === 1 && service.value.serving[0].percent === 100 ? service.value.serving[0] : null;
+    const since = serving?.since ? Date.parse(serving.since) : NaN;
+    const liveAt = Number.isFinite(since) && since > RELEASE_WINDOW_MS && since <= at ? since : null;
+    const tag = service.value?.revisions.find(({ name }) => name === serving?.revision)?.tags.find((name) => name.startsWith('rel-')) ?? null;
+    const recordedTags = history?.ok ? history.value : [];
+    const earlier = liveAt === null ? null : recordedTags.find((entry) => entry.name !== tag && entry.name !== `rel-${serving?.revision}` && Date.parse(entry.date) < liveAt);
+    const previous = serving?.previousRevision ? {
+      label: `rel-${serving.previousRevision}`, recorded: false,
+      tag: recordedTags.find(({ name }) => name === `rel-${serving.previousRevision}`)?.name ?? null,
+    } : earlier ? { label: earlier.name, recorded: true, tag: earlier.name } : null;
+    const traffic = liveAt === null ? null : await readReleaseTraffic(liveAt, at);
+    const readiness = ready.ok ? ready.value.ok : null;
+    const alarms = RELEASE_ALARMS.map((id) => {
+      const alarm = alarmSource?.ok ? alarmSource.value.find((item) => item.id === id) : null;
+      return { id, title: ALARMS[id].title, state: alarm?.state ?? null, changedAt: alarm?.changedAt ?? null };
+    });
+    return {
+      preview: config.devFakes,
+      aiAvailable: Boolean(cloud.explainRelease),
+      live: serving ? { revision: tag || serving.revision, at: liveAt } : null,
+      previous,
+      ...assessReleaseHealth({ liveAt, ready: readiness, alarms: alarms.map(({ state }) => state), traffic, at }),
+      at, readiness, alarms, traffic,
+      windowMinutes: RELEASE_WINDOW_MINUTES, minRequests: RELEASE_MIN_REQUESTS,
+    };
+  }
+
+  guarded.get('/releases/health', wrap(async (_req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json(await releaseHealth());
+  }));
+
+  const adviceAttempts: number[] = [];
+  let adviceRunning = false;
+  guarded.post('/releases/health/explain', requireRole('ENGINEER'), wrap(async (_req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (!cloud.explainRelease) return res.status(503).json({ error: 'Amazon Bedrock is not set up for the Console.' });
+    const at = now();
+    while (adviceAttempts.length && adviceAttempts[0] <= at - 3_600_000) adviceAttempts.shift();
+    if (adviceRunning || adviceAttempts.length >= 20 || at - (adviceAttempts.at(-1) ?? -Infinity) < 15_000) {
+      return res.status(429).json({ error: 'The explain tool is busy or has reached its usage limit. Try again later.' });
+    }
+    adviceRunning = true;
+    try {
+      const evidence = await releaseHealth();
+      if (!evidence.live?.at) return res.status(409).json({ error: 'The Console needs a confirmed go-live time before it can explain the release.' });
+      const { live, status, trafficState, readiness, alarms, traffic, windowMinutes } = evidence;
+      adviceAttempts.push(now());
+      const text = await cloud.explainRelease({ status, trafficState, readiness, alarms: alarms.map(({ id, state }) => ({ id, state })), traffic, windowMinutes });
+      res.json({ text, live });
+    } catch {
+      res.status(503).json({ error: 'Amazon Bedrock could not generate an explanation. The release evidence is still available.' });
+    } finally {
+      adviceRunning = false;
+    }
+  }));
+
+  guarded.get('/integrations', wrap(async (_req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const [alarms, git, pages] = await Promise.all([
+      readAlarms ? checked(alarmCacheKey, readAlarms, 30_000) : null,
+      ghOn ? head() : null,
+      cfOn ? checked('pages:web', () => cloud.pages(config.cloudflare.webProject), 60_000) : null,
+    ]);
+    const state = (source: Checked<unknown> | null) => source === null ? 'OFF' : source.ok ? 'CONNECTED' : 'UNREACHABLE';
+    res.json({
+      preview: config.devFakes,
+      cloudWatch: state(alarms), github: state(git), cloudflare: state(pages),
+      bedrock: cloud.explainRelease ? 'CONFIGURED' : 'OFF',
+      dashboards: { grafana: config.integrations.grafana, glitchtip: config.integrations.glitchtip, uptimeKuma: config.integrations.uptimeKuma },
+    });
+  }));
+
+  guarded.get('/notifications', wrap(async (_req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const [alarmSource, incidents, runs] = await Promise.all([
+      readAlarms ? checked(alarmCacheKey, readAlarms, 30_000) : null,
+      store.listIncidents().catch(() => null),
+      ghOn ? releaseRuns() : null,
+    ]);
+    const active = (incidents ?? []).filter(({ step }) => step !== 'VERIFIED');
+    const tracked = new Set((incidents ?? []).map(({ alarmId, detectedAt }) => `${alarmId}:${detectedAt}`));
+    const events = [
+      ...(alarmSource?.ok ? alarmSource.value : []).filter(({ id, state, changedAt }) => state === 'ALARM' && !tracked.has(`${id}:${changedAt}`)).map(({ id, changedAt }) => ({
+        id: `alarm:${id}:${changedAt}`, kind: 'ALARM', label: ALARMS[id].title, at: changedAt, href: `/monitoring?alarm=${id}`,
+      })),
+      ...active.map(({ id, alarmId, owner, detectedAt, step, events: history }) => {
+        const at = history.filter((event) => 'step' in event).at(-1)?.at ?? detectedAt;
+        return { id: `incident:${id}:${step}:${at}`, kind: 'INCIDENT', label: ALARMS[alarmId].title, at, detail: owner, href: `/monitoring?incident=${encodeURIComponent(id)}` };
+      }),
+      ...(runs?.ok ? runs.value : []).filter(({ status }) => status === 'waiting').map(({ id, title, updatedAt }) => ({
+        id: `approval:${id}`, kind: 'APPROVAL', label: title, at: Date.parse(updatedAt) || null, href: `/releases?run=${id}`,
+      })),
+    ].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+    res.json({ preview: config.devFakes, events, incomplete: !incidents || !alarmSource?.ok || !runs?.ok });
   }));
 
   guarded.get('/releases/runs/:id', wrap(async (req, res) => {
@@ -938,6 +1063,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
 
   // --- audit and members --------------------------------------------------
   guarded.get('/audit', wrap(async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
     const events = await store.listAudit({ action: typeof req.query.action === 'string' && req.query.action ? req.query.action : undefined, memberId: typeof req.query.who === 'string' && req.query.who ? req.query.who : undefined, limit: 200 });
     res.json({ events: events.map((e) => ({ id: e.id, at: e.at, who: e.actor, action: e.action, target: e.target, reason: e.reason, detail: e.detail })) });
   }));

@@ -1,10 +1,11 @@
 import type { Config } from './config.js';
 import type { Alarm } from './incidents.js';
 import { readReadiness, type Readiness } from './platformStatus.js';
+import type { ReleaseTraffic } from './releaseHealth.js';
 import type { RequestLookup, RequestWindow } from './requestLookup.js';
 
 export interface ServiceState {
-  serving: Array<{ revision: string; percent: number }>;
+  serving: Array<{ revision: string; percent: number; since?: string; previousRevision?: string }>;
   /** Newest first. `tags` are the Cloud Run traffic tags on the revision, e.g. rel-1a2b3c4. */
   revisions: Array<{ name: string; createdAt: string; image: string; tags: string[] }>;
 }
@@ -23,12 +24,23 @@ export interface PagesState {
  */
 export interface Cloud {
   alarms?(): Promise<Alarm[]>;
+  explainRelease?(evidence: ReleaseAdviceEvidence): Promise<string>;
+  releaseTraffic?(liveAt: number): Promise<ReleaseTraffic>;
   lookupRequest?(id: string, window: RequestWindow, at: number): Promise<RequestLookup>;
   service(name: string): Promise<ServiceState>;
   ready(): Promise<Readiness>;
   lastBackup(): Promise<{ status: string; endedAt: string } | null>;
   lastMigration(): Promise<{ ok: boolean; endedAt: string } | null>;
   pages(project: string): Promise<PagesState | null>;
+}
+
+export interface ReleaseAdviceEvidence {
+  status: string;
+  trafficState: string;
+  readiness: boolean | null;
+  alarms: Array<{ id: string; state: Alarm['state'] | null }>;
+  traffic: ReleaseTraffic | null;
+  windowMinutes: number;
 }
 
 const short = (name: string) => name.split('/').pop() || name;

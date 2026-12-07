@@ -145,7 +145,7 @@ export function PlatformAppPreview({ app, go }) {
             })}
           </ol>
           <div className="con-platform-detail-links">
-            {app.id === 'console' ? <PlatformLink href="/" go={go} className="ui-btn ui-btn-secondary">Open Console Overview</PlatformLink> :
+            {app.id === 'console' ? <PlatformLink href="/" go={go} className="ui-btn ui-btn-secondary">Open Developer Home</PlatformLink> :
               <a className="ui-btn ui-btn-secondary con-external" href={app.url} target="_blank" rel="noreferrer">Open {app.name}<ExternalLink size={14} aria-hidden="true" /></a>}
             {app.id === 'people' ? <PlatformLink href="/explore?view=guide" go={go} className="con-link">Walk through a leave request</PlatformLink> : null}
           </div>

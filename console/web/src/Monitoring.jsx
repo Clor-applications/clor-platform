@@ -6,6 +6,7 @@ import { Loading, Notice, PageHead, Pill, When, useLoad } from './kit';
 import CloudIncidents from './CloudIncidents';
 import RequestLookup from './RequestLookup';
 import { knowledgeArticles, knowledgeHref } from './knowledgeArticles';
+import useTargetFocus from './useTargetFocus';
 
 const TOOLS = [
   { name: 'Uptime Kuma', detail: 'Check that sites and APIs respond.', url: 'https://github.com/louislam/uptime-kuma' },
@@ -17,7 +18,7 @@ const TOOLS = [
 ];
 
 const SYMPTOMS = [
-  { id: 'outage', option: 'Site is down', label: 'A site is down', tooling: 'Check when the site stopped responding and whether a release went out around that time.', page: '/', action: 'Open Overview', evidence: 'Affected URL, first observed time and time zone, current status, and latest release' },
+  { id: 'outage', option: 'Site is down', label: 'A site is down', tooling: 'Check when the site stopped responding and whether a release went out around that time.', page: '/overview', action: 'Open Overview', evidence: 'Affected URL, first observed time and time zone, current status, and latest release' },
   { id: 'error', option: 'Screen error', label: 'A screen shows an error', tooling: 'Capture the error message and note which screen and role you were using.', page: '/explore?view=map', action: 'Open platform map', evidence: 'Exact error, request ID if available, affected role, screenshot or test trace' },
   { id: 'incorrect', option: 'Wrong result', label: 'A workflow gives the wrong result', tooling: 'Write down what you did, what you expected, and what happened.', page: '/explore?view=guide', action: 'Open walkthrough', evidence: 'Product, affected role, steps to reproduce, expected result, and actual result' },
   { id: 'build', option: 'Checks failed', label: 'A change fails its checks', tooling: 'Find the change and record the name of the first failing check.', page: '/pulls', action: 'Open pull requests', evidence: 'Pull request or run link, affected revision, and first failing job' },
@@ -148,14 +149,19 @@ export default function Monitoring({ go, me }) {
   const guide = useLoad(api.explore);
   const incidents = useLoad(api.incidents);
   const canEdit = me.role === 'ENGINEER' || me.role === 'OWNER';
+  const params = new URLSearchParams(window.location.search);
+  const incident = params.get('incident') || '';
+  const alarm = params.get('alarm') || '';
+  useTargetFocus('monitor-request-id', canEdit && params.get('focus') === 'request');
   const quickGuides = knowledgeArticles.filter(({ id }) => ['find-a-request', 'outage', 'release-failure'].includes(id));
   return (
     <div className="con-explore con-monitor">
       <PageHead title="Monitoring & fixes" titleClassName="con-display-title">
+        <ConsoleLink go={go} href="/timeline?type=alert">Change timeline</ConsoleLink>
         <ConsoleLink go={go} href="/knowledge?section=troubleshooting">Browse troubleshooting</ConsoleLink>
       </PageHead>
       {canEdit ? <RequestLookup incidents={incidents.data} onAttached={incidents.reload} preview={guide.data?.preview} /> : null}
-      <CloudIncidents canEdit={canEdit} result={incidents} />
+      <CloudIncidents key={incident || alarm} canEdit={canEdit} result={incidents} incidentId={incident} alarmId={alarm} />
       <div className="con-monitor-columns">
         <PlatformStatus overview={overview} preview={guide.data?.preview} />
         <Triage go={go} />
