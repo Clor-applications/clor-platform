@@ -477,3 +477,25 @@ describe('a part month (QA of PR #82, F3)', () => {
     expect(out.lines.find((l) => l.code === 'EPF')?.amount).toBe(840);
   });
 });
+
+describe('an amount set for one person (move to CLOR, KTD8)', () => {
+  it('pays the amount set on the assignment instead of the structure rule', () => {
+    const r = calculateStructure([BASIC, HRA, SPECIAL], input({ assignmentAmounts: { HRA: 17_500 } }));
+    const amount = (code: string) => r.lines.find((l) => l.code === code)?.amount;
+    expect(amount('BASIC')).toBe(50000);
+    expect(amount('HRA')).toBe(17500);
+    /* The balance still takes what is left. */
+    expect(amount('SPECIAL')).toBe(32500);
+    expect(r.trace.find((t) => t.code === 'HRA')?.ruleText).toMatch(/set for this person/i);
+  });
+
+  it('follows the structure rule when nothing is set for the person', () => {
+    const r = calculateStructure([BASIC, HRA, SPECIAL], input({ assignmentAmounts: { OTHER: 99 } }));
+    expect(r.lines.find((l) => l.code === 'HRA')?.amount).toBe(20000);
+  });
+
+  it('still prorates an amount set for the person', () => {
+    const r = calculateStructure([BASIC, HRA, SPECIAL], input({ payableDays: 15, assignmentAmounts: { HRA: 18_000 } }));
+    expect(r.lines.find((l) => l.code === 'HRA')?.amount).toBe(9000);
+  });
+});

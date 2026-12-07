@@ -7,8 +7,18 @@ import { errorWords } from '@ui/utils/errorWords';
 import ColumnMapper from '@ui/components/ColumnMapper';
 import { parseCsv, readFileText } from '@ui/utils/csv';
 import { readXlsx } from '@ui/utils/xlsx';
+import { moneyCell, rupees } from '@ui/utils/money';
 
-import { getPayrollSwitch, importSwitchPeople, listSwitchMappings, saveSwitchMapping, undoPayrollSwitchBatch } from '../api/payrollSwitch';
+import {
+  getPayrollSwitch,
+  importSwitchPeople,
+  listSwitchComponents,
+  listSwitchMappings,
+  previewSwitchSalaries,
+  saveSwitchMapping,
+  saveSwitchSalaries,
+  undoPayrollSwitchBatch,
+} from '../api/payrollSwitch';
 
 /**
  * Move your payroll to CLOR (plan U2). One path for the HR person or owner,
@@ -64,6 +74,7 @@ export default function MoveToClor() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [importing, setImporting] = useState(false);
+  const [building, setBuilding] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -161,7 +172,21 @@ export default function MoveToClor() {
                       }}
                     />
                   ) : null}
+                  {step.key === 'salaries' && building ? (
+                    <SalariesImport
+                      onClose={() => setBuilding(false)}
+                      onDone={() => {
+                        setBuilding(false);
+                        load();
+                      }}
+                    />
+                  ) : null}
                 </div>
+                {step.key === 'salaries' && !building && !b?.canUndo ? (
+                  <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm shrink-0" onClick={() => setBuilding(true)}>
+                    Bring in salaries
+                  </button>
+                ) : null}
                 {step.key === 'people' && !importing ? (
                   <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm shrink-0" onClick={() => setImporting(true)}>
                     {step.status === 'done' ? 'Import more' : 'Import people'}
@@ -305,6 +330,253 @@ function PeopleImport({ onClose, onDone }) {
         ) : sheet ? (
           <button type="button" className="ui-btn ui-btn-primary" disabled={busy || !hasName} aria-busy={busy || undefined} onClick={() => run(true)}>
             Check the file
+          </button>
+        ) : null}
+        <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------------ */
+/* The Salaries step (plan U4).                                             */
+/* ------------------------------------------------------------------------ */
+
+const REGISTER_FIXED = [
+  { value: 'employeeCode', label: 'Employee ID' },
+  { value: 'gross', label: 'Gross pay' },
+  { value: 'net', label: 'Net pay' },
+];
+const REG_ALIASES = { employeeid: 'employeeCode', employeecode: 'employeeCode', empid: 'employeeCode', empcode: 'employeeCode', gross: 'gross', grosspay: 'gross', grosssalary: 'gross', grossearnings: 'gross', net: 'net', netpay: 'net', netsalary: 'net', takehome: 'net' };
+const lastMonth = () => {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() - 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+const ruleWords = (r) => (r ? `${Number(r.percentage)}% of ${r.base === 'BASIC' ? 'basic' : 'gross'}` : 'Each person’s own amount');
+const names = (list) => {
+  const shown = list.slice(0, 5).map((d) => `${d.name} (${d.code})`);
+  return list.length > 5 ? `${shown.join(', ')} and ${list.length - 5} more` : shown.join(', ');
+};
+
+/**
+ * Register columns mapped to fields; component columns become `lines`. Only
+ * mapped pay columns leave the browser: PAN, bank and every unmapped column
+ * are dropped here, before upload.
+ */
+export function registerRowsOf(rows, mapping) {
+  return rows.map((r) => {
+    const out = { employeeCode: '', lines: {}, gross: null, net: null };
+    mapping.forEach((k, i) => {
+      if (!k) return;
+      const v = String(r[i] ?? '').trim();
+      if (k === 'employeeCode') out.employeeCode = v;
+      else if (k === 'gross' || k === 'net') out[k] = v === '' ? null : Number(v.replace(/[,₹\s]/g, ''));
+      else if (k.startsWith('c:') && v !== '') out.lines[k.slice(2)] = Number(v.replace(/[,₹\s]/g, ''));
+    });
+    return out;
+  });
+}
+
+/**
+ * The Salaries step: pick last month's payslip register, pair its columns
+ * with employee ID, gross, net and CLOR's components, confirm the suggested
+ * rules, see each person's register against CLOR, then save.
+ */
+function SalariesImport({ onClose, onDone }) {
+  const [sheet, setSheet] = useState(null);
+  const [mapping, setMapping] = useState([]);
+  const [saved, setSaved] = useState([]);
+  const [components, setComponents] = useState([]);
+  const [month, setMonth] = useState(lastMonth);
+  const [preview, setPreview] = useState(null);
+  const [answers, setAnswers] = useState({});
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    listSwitchMappings('register').then((r) => setSaved(r.mappings || [])).catch(() => setSaved([]));
+    listSwitchComponents().then((r) => setComponents(r.components || [])).catch(() => setComponents([]));
+  }, []);
+
+  const fields = [...REGISTER_FIXED, ...components.map((c) => ({ value: `c:${c.code}`, label: c.name }))];
+  const guess = (headers) => {
+    const seen = new Set();
+    return headers.map((h) => {
+      const k = squash(h);
+      const f = REG_ALIASES[k] || fields.find((x) => squash(x.label) === k || (x.value.startsWith('c:') && squash(x.value.slice(2)) === k))?.value || '';
+      if (!f || seen.has(f)) return '';
+      seen.add(f);
+      return f;
+    });
+  };
+
+  const pick = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const read = await readSheet(file);
+      const rows = (read.rows || []).filter((r) => r.some((c) => String(c ?? '').trim()));
+      if (!rows.length) return notify.error('That file has no rows under its heading row.');
+      setPreview(null);
+      setMapping([]);
+      setSheet({ name: file.name, headers: read.headers, rows });
+    } catch (err) {
+      notify.error(errorWords(err, 'read the file'));
+    }
+  };
+
+  const rulesOf = (p = preview) => (p?.suggestions || []).filter((s) => s.rule).map((s) => ({ componentCode: s.componentCode, accepted: answers[s.componentCode] !== false }));
+
+  const check = async (rules) => {
+    setBusy(true);
+    try {
+      const r = await previewSwitchSalaries({ registerRows: registerRowsOf(sheet.rows, mapping), month, ...(rules ? { rules } : {}) });
+      setPreview(r);
+    } catch (err) {
+      notify.error(errorWords(err, 'check the register'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggle = async (code) => {
+    const next = { ...answers, [code]: answers[code] === false };
+    setAnswers(next);
+    const rules = (preview?.suggestions || []).filter((s) => s.rule).map((s) => ({ componentCode: s.componentCode, accepted: next[s.componentCode] !== false }));
+    await check(rules);
+  };
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await saveSwitchSalaries({ registerRows: registerRowsOf(sheet.rows, mapping), month, rules: rulesOf() });
+      notify.success(`Salaries saved for ${r.ok === 1 ? '1 person' : `${r.ok} people`}${r.failed ? `; ${r.failed} ${r.failed === 1 ? 'row' : 'rows'} left out` : ''}.`);
+      onDone();
+    } catch (err) {
+      notify.error(errorWords(err, 'save the salaries'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveMapping = async (name, m) => {
+    try {
+      const r = await saveSwitchMapping({ name, kind: 'register', mapping: m });
+      setSaved((list) => [...list, r.mapping]);
+      notify.success(`Mapping "${name}" saved.`);
+    } catch (err) {
+      notify.error(errorWords(err, 'save the mapping'));
+    }
+  };
+
+  const ready = mapping.includes('employeeCode') && mapping.some((k) => k?.startsWith('c:'));
+  const ok = preview ? preview.ok : 0;
+  return (
+    <div className="mt-3 space-y-3">
+      <div className="flex flex-wrap gap-3">
+        <label className="ui-field">
+          <span className="ui-label">Payslip register (Excel or CSV)</span>
+          <input type="file" accept=".csv,.xlsx" className="ui-input" onChange={pick} />
+        </label>
+        <label className="ui-field">
+          <span className="ui-label">Month of the register</span>
+          <input type="month" className="ui-input" value={month} onChange={(e) => { setMonth(e.target.value); setPreview(null); }} />
+        </label>
+      </div>
+      {sheet ? (
+        <>
+          <ColumnMapper
+            headers={sheet.headers}
+            rows={sheet.rows}
+            fields={fields}
+            value={mapping}
+            onChange={(m) => {
+              setMapping(m);
+              setPreview(null);
+            }}
+            guess={guess}
+            savedMappings={saved}
+            onSaveMapping={saveMapping}
+          />
+          {!ready ? <p className="ui-caption">Match a column to Employee ID and at least one pay column to a component to go on. PAN, bank and columns left unmatched are not sent.</p> : null}
+        </>
+      ) : null}
+      {preview ? (
+        <>
+          <section aria-label="Suggested rules" className="space-y-2">
+            <h3 className="text-sm font-medium">Suggested rules</h3>
+            <p className="ui-caption">Turn off a rule to keep each person’s own amount for that component instead. People a rule does not fit keep their own amount.</p>
+            <div className="ui-table-scroll">
+              <table className="ui-table w-full">
+                <thead>
+                  <tr><th scope="col">Component</th><th scope="col">Rule</th><th scope="col">Fits</th><th scope="col">Who differs</th><th scope="col">Use</th></tr>
+                </thead>
+                <tbody className="ui-rows">
+                  {preview.suggestions.map((s) => (
+                    <tr key={s.componentCode}>
+                      <td>{s.name}</td>
+                      <td>{ruleWords(s.rule)}</td>
+                      <td className="tabular-nums">{s.rule ? `Fits ${s.fits} of ${s.of}` : 'No common share'}</td>
+                      <td className="ui-caption">{s.rule && s.differ.length ? names(s.differ) : ''}</td>
+                      <td>
+                        {s.rule ? (
+                          <label className="inline-flex items-center gap-2">
+                            <input type="checkbox" checked={answers[s.componentCode] !== false} disabled={busy} onChange={() => toggle(s.componentCode)} aria-label={`Use ${ruleWords(s.rule)} for ${s.name}`} />
+                            <span className="sr-only">Use</span>
+                          </label>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <section aria-label="Register against CLOR" className="space-y-2">
+            <h3 className="text-sm font-medium">Register against CLOR</h3>
+            <p className="ui-caption">
+              {ok} of {preview.results.length} {preview.results.length === 1 ? 'person is' : 'people are'} ready
+              {preview.belowMinimumWage ? `; ${preview.belowMinimumWage} below the minimum wage` : ''}. Deductions are worked out by CLOR and compared at the check step.
+            </p>
+            <div className="ui-table-scroll">
+              <table className="ui-table w-full">
+                <thead>
+                  <tr><th scope="col">Person</th><th scope="col" className="ui-col-amount">Register gross</th><th scope="col" className="ui-col-amount">CLOR gross</th><th scope="col">Result</th></tr>
+                </thead>
+                <tbody className="ui-rows">
+                  {preview.results.map((x) => (
+                    <tr key={x.row}>
+                      <td>{x.name || x.employeeCode}{x.name ? <span className="ui-caption"> {x.employeeCode}</span> : null}</td>
+                      <td className="ui-col-amount">{x.ok ? moneyCell(x.registerGross) : ''}</td>
+                      <td className="ui-col-amount">{x.ok ? moneyCell(x.clorGross) : ''}</td>
+                      <td className="ui-caption">
+                        {!x.ok ? (
+                          <><span className="ui-pill ui-pill-neg">Left out</span> {x.error}</>
+                        ) : x.minimumWage ? (
+                          <><span className="ui-pill ui-pill-warn">Below minimum wage</span> {x.minimumWage.message}</>
+                        ) : !x.matches ? (
+                          <><span className="ui-pill ui-pill-warn">Differs</span> {x.lines.filter((l) => Math.abs(l.register - l.clor) > 1).map((l) => `${l.code} ${rupees(l.register)} in the register, ${rupees(l.clor)} in CLOR`).join('; ')}</>
+                        ) : (
+                          'Matches'
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        {preview ? (
+          <button type="button" className="ui-btn ui-btn-primary" disabled={busy || !ok} aria-busy={busy || undefined} onClick={save}>
+            Save salaries
+          </button>
+        ) : sheet ? (
+          <button type="button" className="ui-btn ui-btn-primary" disabled={busy || !ready || !month} aria-busy={busy || undefined} onClick={() => check()}>
+            Check the register
           </button>
         ) : null}
         <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button>

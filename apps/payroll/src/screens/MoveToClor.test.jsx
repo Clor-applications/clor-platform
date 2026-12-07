@@ -3,11 +3,11 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 
-import MoveToClor, { guessPeopleFields } from './MoveToClor';
-import { getPayrollSwitch, importSwitchPeople, listSwitchMappings, saveSwitchMapping, undoPayrollSwitchBatch } from '../api/payrollSwitch';
+import MoveToClor, { guessPeopleFields, registerRowsOf } from './MoveToClor';
+import { getPayrollSwitch, importSwitchPeople, listSwitchComponents, listSwitchMappings, previewSwitchSalaries, saveSwitchMapping, saveSwitchSalaries, undoPayrollSwitchBatch } from '../api/payrollSwitch';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 
-vi.mock('../api/payrollSwitch', () => ({ getPayrollSwitch: vi.fn(), undoPayrollSwitchBatch: vi.fn(), importSwitchPeople: vi.fn(), listSwitchMappings: vi.fn(), saveSwitchMapping: vi.fn() }));
+vi.mock('../api/payrollSwitch', () => ({ getPayrollSwitch: vi.fn(), undoPayrollSwitchBatch: vi.fn(), importSwitchPeople: vi.fn(), listSwitchMappings: vi.fn(), saveSwitchMapping: vi.fn(), listSwitchComponents: vi.fn(), previewSwitchSalaries: vi.fn(), saveSwitchSalaries: vi.fn() }));
 vi.mock('@ui/components/ui/notify', () => ({ notify: { success: vi.fn(), error: vi.fn() }, confirmDialog: vi.fn() }));
 
 const batch = { id: 'b1', kind: 'ytd', created: 3, updated: 2, createdAt: '2026-12-07T09:00:00Z', undoUntil: '2026-12-08T09:00:00Z', undoneAt: null, canUndo: true };
@@ -26,6 +26,7 @@ const state = (over = {}) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(listSwitchMappings).mockResolvedValue({ mappings: [] });
+  vi.mocked(listSwitchComponents).mockResolvedValue({ components: [{ code: 'BASIC', name: 'Basic', type: 'EARNING' }, { code: 'HRA', name: 'House rent allowance', type: 'EARNING' }] });
 });
 
 it('shows the title and the four steps with their state', async () => {
@@ -140,4 +141,66 @@ it('people step: saves the mapping by name for the next file', async () => {
   await user.click(screen.getByRole('button', { name: 'Save mapping' }));
   await waitFor(() => expect(saveSwitchMapping).toHaveBeenCalled());
   expect(vi.mocked(saveSwitchMapping).mock.calls[0][0]).toMatchObject({ name: 'Old payroll', kind: 'people', mapping: { 'Employee Name': 'name', PAN: 'pan', 'IFSC Code': 'bankIfsc' } });
+});
+
+/* ---- Salaries step ---------------------------------------------------- */
+
+const register = ['Emp Code,Basic,HRA,Gross,Net Pay,PAN,Bank Account', 'E1,12000,6000,30000,29800,ABCDE1234F,123456789012', 'E2,10500,5250,30000,29800,ABCDE1234G,223456789012'].join('\n');
+const regFile = () => new File([register], 'register.csv', { type: 'text/csv' });
+const differ = Array.from({ length: 20 }, (_, i) => ({ employeeId: `d${i}`, name: `Person ${i}`, code: `D${i}`, register: 1, byRule: 2 }));
+const salaryPreview = (accepted = true) => ({
+  month: '2026-11',
+  ok: 2,
+  failed: 0,
+  belowMinimumWage: 1,
+  suggestions: [
+    { componentCode: 'BASIC', name: 'Basic', rule: { method: 'PERCENTAGE', percentage: 40, base: 'MONTHLY_CTC' }, fits: 180, of: 200, differ },
+    { componentCode: 'HRA', name: 'House rent allowance', rule: null, fits: 0, of: 200, differ: [] },
+  ],
+  results: [
+    { row: 1, ok: true, employeeCode: 'E1', name: 'Asha', registerGross: 30000, clorGross: 30000, matches: true, lines: [], minimumWage: null },
+    { row: 2, ok: true, employeeCode: 'E2', name: 'Ravi', registerGross: 30000, clorGross: accepted ? 30000 : 30000, matches: true, lines: [], minimumWage: { message: 'Below minimum wage for Karnataka, Unskilled: ₹25,000.00 a month, pays ₹10,500.00', minimum: 25000, pays: 10500 } },
+  ],
+});
+
+it('register rows carry only mapped pay columns: PAN, bank and unmapped columns are not sent', () => {
+  const rows = [['E1', '12,000', '6000', '30000', '29800', 'ABCDE1234F', '123456789012']];
+  const out = registerRowsOf(rows, ['employeeCode', 'c:BASIC', 'c:HRA', 'gross', 'net', '', '']);
+  expect(out).toEqual([{ employeeCode: 'E1', lines: { BASIC: 12000, HRA: 6000 }, gross: 30000, net: 29800 }]);
+  expect(JSON.stringify(out)).not.toMatch(/ABCDE1234F|123456789012/);
+});
+
+it('salaries: maps the register, shows suggested rules with who differs, the per-person preview, then saves the confirmed rules', async () => {
+  vi.mocked(getPayrollSwitch).mockResolvedValue(state());
+  vi.mocked(previewSwitchSalaries).mockResolvedValueOnce(salaryPreview()).mockResolvedValueOnce(salaryPreview(false));
+  vi.mocked(saveSwitchSalaries).mockResolvedValue({ ok: 2, failed: 0, batchId: 's1' });
+  const user = userEvent.setup();
+  render(<MoveToClor />);
+  await user.click(await screen.findByRole('button', { name: 'Bring in salaries' }));
+  await user.upload(screen.getByLabelText('Payslip register (Excel or CSV)'), regFile());
+  await user.click(await screen.findByRole('button', { name: 'Check the register' }));
+
+  await waitFor(() => expect(previewSwitchSalaries).toHaveBeenCalledTimes(1));
+  const body = vi.mocked(previewSwitchSalaries).mock.calls[0][0];
+  expect(body.registerRows[0]).toEqual({ employeeCode: 'E1', lines: { BASIC: 12000, HRA: 6000 }, gross: 30000, net: 29800 });
+  expect(JSON.stringify(body)).not.toMatch(/ABCDE1234F|123456789012/);
+
+  const rules = screen.getByRole('region', { name: 'Suggested rules' });
+  expect(within(rules).getByText('40% of gross')).toBeTruthy();
+  expect(within(rules).getByText('Fits 180 of 200')).toBeTruthy();
+  expect(within(rules).getByText(/Person 0 \(D0\).*and 15 more/)).toBeTruthy();
+  expect(within(rules).getByText('No common share')).toBeTruthy();
+  const people = screen.getByRole('region', { name: 'Register against CLOR' });
+  expect(within(people).getByText('Below minimum wage')).toBeTruthy();
+  expect(within(people).getAllByText('₹30,000.00').length).toBeGreaterThan(0);
+
+  /* Turning a rule off previews again with it rejected. */
+  await user.click(within(rules).getByRole('checkbox', { name: 'Use 40% of gross for Basic' }));
+  await waitFor(() => expect(previewSwitchSalaries).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(previewSwitchSalaries).mock.calls[1][0].rules).toEqual([{ componentCode: 'BASIC', accepted: false }]);
+
+  await user.click(screen.getByRole('button', { name: 'Save salaries' }));
+  await waitFor(() => expect(saveSwitchSalaries).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(saveSwitchSalaries).mock.calls[0][0]).toMatchObject({ month: expect.stringMatching(/^\d{4}-\d{2}$/), rules: [{ componentCode: 'BASIC', accepted: false }] });
+  await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Salaries saved for 2 people.'));
 });

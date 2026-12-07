@@ -10,6 +10,8 @@ import { switchState, undoSwitchBatch } from '../services/payroll/switchUndo.js'
 import { authorize, requirePermission } from '../middleware/rbac.js';
 /* Registers the People step's undo as well. */
 import { importSwitchPeople } from '../services/payroll/switchPeople.js';
+/* Registers the Salaries step's undo as well. */
+import { commitSwitchSalaries, previewSwitchSalaries } from '../services/payroll/switchSalaries.js';
 
 /**
  * Move your payroll to CLOR. Every endpoint of the path lives under
@@ -122,5 +124,55 @@ payrollSwitchRouter.post(
     if (!rows.length) return res.status(400).json({ error: 'Nothing to import.' });
     if (rows.length > 1000) return res.status(400).json({ error: 'Import up to 1,000 people at a time.' });
     res.json(await importSwitchPeople(req, { rows, dryRun: req.body?.dryRun === true }));
+  }
+);
+
+/* ---------------------------------------------------------------------- */
+/* Step 2: salaries from last month's payslip register (plan U4).         */
+/* ---------------------------------------------------------------------- */
+
+const rulesOf = (b: any) =>
+  Array.isArray(b?.rules) ? b.rules.filter((r: any) => r && typeof r.componentCode === 'string').map((r: any) => ({ componentCode: String(r.componentCode), accepted: r.accepted === true })) : undefined;
+
+/** The company's salary components, which the register's pay columns are paired with. */
+payrollSwitchRouter.get(
+  '/orgs/:orgId/payroll/switch/salaries/components',
+  requirePermission(PAYROLL_MODULE, PermissionAction.VIEW, RESOURCE),
+  async (req, res) => {
+    if (!(await payrollRouteOk(req, res))) return;
+    const { accountId, orgId } = req.tenant!;
+    const rows = await payrollPrisma.salaryComponent.findMany({ where: { accountId, orgId }, select: { code: true, name: true, type: true }, orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }] });
+    res.json({ components: rows });
+  }
+);
+
+/** Suggested rules and each person's register against CLOR. Nothing is saved. */
+payrollSwitchRouter.post(
+  '/orgs/:orgId/payroll/switch/salaries/preview',
+  requirePermission(PAYROLL_MODULE, PermissionAction.VIEW, RESOURCE),
+  async (req, res) => {
+    if (!(await payrollRouteOk(req, res))) return;
+    const r = await previewSwitchSalaries(req, { registerRows: req.body?.registerRows, month: req.body?.month, rules: rulesOf(req.body) });
+    if ('status' in r) return res.status(r.status).json({ error: r.error, code: r.code });
+    res.json(r);
+  }
+);
+
+payrollSwitchRouter.post(
+  '/orgs/:orgId/payroll/switch/salaries',
+  requirePermission(PAYROLL_MODULE, PermissionAction.EDIT, RESOURCE),
+  async (req, res) => {
+    if (!(await payrollRouteOk(req, res))) return;
+    /* Making structures and putting people on them: the grants Payroll's own screens need. */
+    for (const resource of [PAYROLL_RESOURCE.structures, PAYROLL_RESOURCE.assignments]) {
+      const refused = await authorize(req, PAYROLL_MODULE, PermissionAction.CREATE, resource);
+      if (refused) return res.status(refused.status).json(refused.body);
+    }
+    const r: any = await commitSwitchSalaries(req, { registerRows: req.body?.registerRows, month: req.body?.month, rules: rulesOf(req.body) || [], dryRun: req.body?.dryRun === true });
+    if ('status' in r) {
+      const { status, ...body } = r;
+      return res.status(status).json(body);
+    }
+    res.json(r);
   }
 );

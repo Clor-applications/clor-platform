@@ -21,3 +21,14 @@ export const saveSwitchMapping = (body) => apiFetch(`${base()}/mappings`, { meth
  * `{ imported, failed, results: [{ row, ok, name, code, error, note, bank, pan, bankAccountNumber }], incomplete, batchId }`.
  */
 export const importSwitchPeople = (rows, dryRun) => apiFetch(`${base()}/people`, { method: 'POST', body: { rows, dryRun } });
+
+/** The company's salary components for pairing register columns: `{ components: [{ code, name, type }] }`. */
+export const listSwitchComponents = () => apiFetch(`${base()}/salaries/components`);
+
+/**
+ * The Salaries step. `registerRows`: [{ employeeCode, lines: { CODE: amount }, gross, net }], only mapped pay columns.
+ * Preview saves nothing: `{ suggestions: [{ componentCode, name, rule, fits, of, differ }], results, ok, failed, belowMinimumWage }`.
+ * `rules`: [{ componentCode, accepted }].
+ */
+export const previewSwitchSalaries = (body) => apiFetch(`${base()}/salaries/preview`, { method: 'POST', body });
+export const saveSwitchSalaries = (body) => apiFetch(`${base()}/salaries`, { method: 'POST', body });

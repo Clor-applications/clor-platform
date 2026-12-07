@@ -1768,3 +1768,37 @@ model PayrollImportBatch {
 
   @@index([accountId, orgId, createdAt])
 }
+
+/// A fixed monthly amount for one component on one salary assignment (move to
+/// CLOR, KTD8). The calculator pays it instead of the structure's rule for that
+/// component, only where a row exists. Written for people whose amount in the
+/// old payroll did not follow the rule the rest of the company is on.
+model SalaryAssignmentAmount {
+  id            String   @id @default(cuid())
+  accountId     String
+  orgId         String
+  assignmentId  String
+  componentId   String
+  componentCode String
+  monthlyAmount Decimal
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([assignmentId, componentId])
+  @@index([accountId, orgId, assignmentId])
+}
+
+/// The payslip register brought in by the move-to-CLOR salary step: only the
+/// mapped pay columns (component amounts, gross, net), never PAN, bank or any
+/// unmapped column. One current register per company; month is YYYY-MM.
+/// rows: [{ employeeId, employeeCode, lines: { componentCode: amount }, gross, net }]
+model SwitchRegister {
+  id        String   @id @default(cuid())
+  accountId String
+  orgId     String   @unique
+  month     String
+  rows      Json
+  createdAt DateTime @default(now())
+
+  @@index([accountId, orgId])
+}

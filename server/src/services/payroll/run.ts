@@ -737,6 +737,17 @@ async function loadRunContext(orgId: string, runId: string) {
     }),
   ]);
 
+  /* Amounts set for one person on their assignment (move to CLOR, KTD8), read once for the run. */
+  const ownAmounts = assignments.length
+    ? await payrollPrisma.salaryAssignmentAmount.findMany({ where: { orgId, assignmentId: { in: assignments.map((a) => a.id) } } })
+    : [];
+  const assignmentAmounts = ownAmounts.reduce((m, r) => {
+    const of = m.get(r.assignmentId) || {};
+    of[r.componentCode.toUpperCase()] = Number(r.monthlyAmount);
+    m.set(r.assignmentId, of);
+    return m;
+  }, new Map<string, Record<string, number>>());
+
   const structureIds = [...new Set(assignments.map((a) => a.structureId))];
   const structures = await payrollPrisma.salaryStructure.findMany({
     where: { orgId, id: { in: structureIds } },
@@ -892,6 +903,7 @@ async function loadRunContext(orgId: string, runId: string) {
     }, new Map<string, typeof adjustments>()),
     assignments,
     structures: new Map(structures.map((s) => [s.id, s])),
+    assignmentAmounts,
     components: new Map(components.map((c) => [c.id, c])),
   };
 }
@@ -1131,6 +1143,7 @@ function calculateWithStatutory(
     payableDays: input.payableDays,
     lwpDays: input.lwpDays,
     variableAmounts: { VARIABLE_PAY: input.variablePay, OVERTIME: input.overtimeAmount, OVERTIME_HOURS: input.overtimeHours, OVERTIME_HOURS_AT_RATE: input.overtimeHoursAtRate },
+    assignmentAmounts: assignment?.id ? ctx.assignmentAmounts?.get(assignment.id) : undefined,
   };
 
   const firstPass = calculateStructure(engine, engineInput);
@@ -1752,6 +1765,7 @@ export async function validateRun(orgId: string, runId: string): Promise<{ issue
           payableDays: input.workingDays,
           lwpDays: 0,
           variableAmounts: { VARIABLE_PAY: 0, OVERTIME: 0, OVERTIME_HOURS: 0, OVERTIME_HOURS_AT_RATE: 0 },
+          assignmentAmounts: ctx.assignmentAmounts?.get(assignment.id),
         });
         const mw = minimumWageCheck({
           rows: minimumWages,

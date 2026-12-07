@@ -55,6 +55,13 @@ async function setStep(accountId: string, orgId: string, userId: string, key: st
   await payrollPrisma.payrollSetting.upsert({ where: { orgId }, create: { accountId, orgId, updatedByUserId: userId, switchState: next }, update: { switchState: next } });
 }
 
+/** Top-level flags beside the steps: whether a payslip register is stored, and its month (YYYY-MM). */
+export async function setSwitchFlags(accountId: string, orgId: string, userId: string, flags: { registerStored?: boolean; registerMonth?: string | null }) {
+  const row = await payrollPrisma.payrollSetting.findUnique({ where: { orgId }, select: { switchState: true } });
+  const next = { ...(((row?.switchState as any) || {}) as Record<string, unknown>), ...flags } as any;
+  await payrollPrisma.payrollSetting.upsert({ where: { orgId }, create: { accountId, orgId, updatedByUserId: userId, switchState: next }, update: { switchState: next } });
+}
+
 /** A step that wrote only part of what it was asked (the People step's second database): it stays incomplete, naming who is missing. */
 export type StepOutcome = { status: 'done' | 'incomplete'; missing?: Array<{ name: string; code: string | null }> };
 
@@ -133,13 +140,13 @@ export async function switchState(accountId: string, orgId: string) {
     payrollPrisma.payrollSetting.findUnique({ where: { orgId }, select: { switchState: true } }),
     listSwitchBatches(accountId, orgId),
   ]);
-  const st = ((setting?.switchState as any) || {}) as { steps?: Record<string, any>; registerStored?: boolean };
+  const st = ((setting?.switchState as any) || {}) as { steps?: Record<string, any>; registerStored?: boolean; registerMonth?: string | null };
   const steps = STEP_KEYS.map((key) => {
     const s = st.steps?.[key] || {};
     const lastBatch = batches.find((b) => b.kind === key) || null;
     return { key, status: (s.status as string) || 'not_started', at: s.at || null, missing: (s.missing as unknown[]) || [], lastBatch };
   });
-  return { steps, registerStored: !!st.registerStored, batches };
+  return { steps, registerStored: !!st.registerStored, registerMonth: st.registerStored ? st.registerMonth || null : null, batches };
 }
 
 type Refusal = { status: number; error: string; code: string };
