@@ -1,0 +1,206 @@
+.con-home-quick, .con-home-grid {
+  display: grid;
+  gap: 14px;
+}
+
+.con-home-quick {
+  margin-bottom: 18px;
+}
+
+.con-home-quick:has(.con-home-quick-link) {
+  grid-template-columns: minmax(12rem, 0.75fr) minmax(0, 1.6fr);
+}
+
+.con-home-quick-link, .con-home-quick form, .con-home-panel {
+  min-width: 0;
+  border: 1px solid rgb(var(--border));
+  border-radius: 12px;
+  background: rgb(var(--surface));
+}
+
+.con-home-quick-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  color: rgb(var(--fg));
+  font-weight: 700;
+  text-decoration: none;
+  transition: background 150ms ease;
+}
+
+.con-home-quick-link:hover {
+  background: rgb(var(--surface-sunken));
+}
+
+.con-home-quick-link:focus-visible {
+  outline: 2px solid rgb(var(--fg));
+  outline-offset: 2px;
+}
+
+.con-home-quick-link svg:last-child {
+  margin-inline-start: auto;
+}
+
+.con-home-quick form {
+  padding: 10px 14px;
+}
+
+.con-home-quick form label {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.con-home-quick form div {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.con-home-quick input {
+  min-width: 0;
+  width: 100%;
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 1px solid rgb(var(--border));
+  border-radius: 8px;
+  background: rgb(var(--surface-sunken));
+  color: rgb(var(--fg));
+  font: inherit;
+}
+
+.con-home-grid {
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: start;
+}
+
+.con-home-panel {
+  padding: clamp(14px, 2vw, 20px);
+}
+
+.con-home-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.con-home-heading h2 {
+  margin: 0;
+  font-size: 1.12rem;
+  line-height: 1.3;
+}
+
+.con-home-queue, .con-home-health {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.con-home-queue li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding-block: 12px;
+  border-top: 1px solid rgb(var(--border));
+}
+
+.con-home-queue li:last-child { padding-bottom: 0; }
+
+.con-home-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: rgb(var(--warn-soft));
+  color: rgb(var(--warn-ink));
+}
+
+.con-home-icon[data-tone='bad'] {
+  background: rgb(var(--neg-soft));
+  color: rgb(var(--neg));
+}
+
+.con-home-task {
+  min-width: 0;
+}
+
+.con-home-task > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.con-home-task strong, .con-home-release-next h3 {
+  overflow-wrap: anywhere;
+}
+
+.con-home-task p, .con-home-release-next p {
+  margin: 4px 0;
+  color: rgb(var(--fg-subtle));
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.con-home-task-actions a, .con-home-release-next a, .con-home-overview {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+
+.con-home-live {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgb(var(--surface-sunken));
+  overflow-wrap: anywhere;
+}
+
+.con-home-live small, .con-home-health small {
+  color: rgb(var(--fg-subtle));
+}
+
+.con-home-live strong { font-size: 1.05rem; }
+
+.con-home-health > li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-block: 9px;
+  border-bottom: 1px solid rgb(var(--border));
+}
+
+.con-home-health small { display: block; }
+
+.con-home-release-next {
+  padding-block: 12px;
+  margin-top: 5px;
+}
+
+.con-home-release-next h3 {
+  margin: 3px 0;
+  font-size: 14px;
+}
+
+.con-home-overview { margin-top: 5px; }
+.con-home-empty { margin: 0; color: rgb(var(--fg-muted)); }
+
+@media (max-width: 940px) {
+  .con-home-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 550px) {
+  .con-home-quick:has(.con-home-quick-link) { grid-template-columns: minmax(0, 1fr); }
+  .con-developer-home .con-head { align-items: flex-start; }
+  .con-developer-home .con-head-actions { flex-wrap: wrap; justify-content: flex-end; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .con-home-quick-link { transition: none; }
+}

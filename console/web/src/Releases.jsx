@@ -3,6 +3,7 @@ import { ExternalLink } from 'lucide-react';
 
 import { api } from './api';
 import { ConfirmDialog, Loading, Notice, PageHead, Pill, ReasonDialog, When, useAction, useLoad } from './kit';
+import useTargetFocus from './useTargetFocus';
 
 export const MARK = { MIGRATION: 'Database change', WORKFLOW: 'CI workflow', RELEASE: 'Release scripts', ACCESS: 'Sign-in or permissions', BOOKS: 'Books' };
 const can = (me, need) => ['VIEWER', 'ENGINEER', 'OWNER'].indexOf(me.role) >= ['VIEWER', 'ENGINEER', 'OWNER'].indexOf(need);
@@ -39,6 +40,11 @@ export default function Releases({ me }) {
   const { data, error, loading, reload } = useLoad(() => api.releases());
   const act = useAction(reload);
   const [ask, setAsk] = useState(null);
+  const requestedRun = Number(new URLSearchParams(window.location.search).get('run'));
+  const target = Number.isSafeInteger(requestedRun) && requestedRun > 0 ? `release-run-${requestedRun}` : null;
+  const running = data?.runs.find((r) => r.status !== 'completed');
+  const linkedRun = data?.runs.find((r) => r.id === requestedRun);
+  useTargetFocus(target, Boolean(linkedRun && (linkedRun.id === running?.id || linkedRun.status === 'completed')));
 
   /* While something is running, look again every ten seconds. */
   const moving = data && ['BUSY', 'TESTS_RUNNING'].includes(data.next);
@@ -58,7 +64,6 @@ export default function Releases({ me }) {
     : data.next === 'STAGE' && engineer ? { label: 'Stage', on: () => act.run('stage', api.stage, 'Staging has started. An owner approves it before anything is built.') }
     : data.next === 'RELEASE' && owner ? { label: 'Release', on: () => setAsk({ kind: 'release' }) }
     : null;
-  const running = data.runs.find((r) => r.status !== 'completed');
   const approvable = data.pending.find((p) => p.canApprove);
   const NEXT_NOTE = {
     UNKNOWN: data.github === false ? 'GitHub is not connected to the Console yet, so releases cannot be started from here. Roll back and release from the Mac for now.' : 'GitHub or Google Cloud could not be reached, so no step is offered. Nothing has changed.',
@@ -94,7 +99,7 @@ export default function Releases({ me }) {
         <section className="con-section" aria-labelledby="rel-running">
           <h2 id="rel-running" className="con-h2">Running now</h2>
           <div className="con-row con-row--split">
-            <span><strong>{running.kind}</strong> started by {running.actor}, <When at={running.at} /> <Pill tone="warn">{runWord(running)}</Pill></span>
+            <span id={`release-run-${running.id}`} tabIndex={-1}><strong>{running.kind}</strong> started by {running.actor}, <When at={running.at} /> <Pill tone="warn">{runWord(running)}</Pill></span>
             <span className="con-row-actions">
               <a className="con-link" href={running.url} target="_blank" rel="noreferrer">Open on GitHub</a>
               {approvable && owner ? <button type="button" className="ui-btn con-btn-primary ui-btn-sm" disabled={Boolean(act.busy)} onClick={() => setAsk({ kind: 'approve', id: running.id, what: running.kind })}>Approve</button> : null}
@@ -146,7 +151,7 @@ export default function Releases({ me }) {
             <h3 className="con-h3">Runs from the Console</h3>
             <ul className="con-list">
               {data.runs.filter((r) => r.status === 'completed').map((r) => (
-                <li key={r.id} className="con-row con-row--split">
+                <li key={r.id} className="con-row con-row--split" id={`release-run-${r.id}`} tabIndex={-1}>
                   <span>{r.kind}: {r.title} <Pill tone={RUN_TONE[r.conclusion] || 'none'}>{runWord(r)}</Pill></span>
                   <span className="con-quiet">{r.actor}, <When at={r.at} /> <a className="con-link con-link--icon" href={r.url} target="_blank" rel="noreferrer" aria-label="Open this run on GitHub"><ExternalLink size={14} aria-hidden="true" /></a></span>
                 </li>

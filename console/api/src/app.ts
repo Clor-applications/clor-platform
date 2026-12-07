@@ -742,7 +742,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     const headRun = (ci.value || []).find((x) => x.headSha === h.value?.sha) || null;
     const nightly = (ci.value || []).find((x) => x.event === 'schedule' && x.status === 'completed') || null;
     const sec = (security.value || []).find((x) => x.status === 'completed') || null;
-    const red = (open.value || []).filter((p) => p.checks === 'RED').length;
+    const failing = (open.value || []).filter((p) => p.checks === 'RED');
+    const red = failing.length;
     const pending = onlyReleaseRecord(wait.value) ? 0 : wait.value?.pulls.length || 0;
     const stagingRev = staging?.value?.revisions.find((x) => x.name === staging.value?.serving[0]?.revision);
     const gcpConsole =
@@ -752,6 +753,11 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     const actions = `https://github.com/${config.github.owner}/${config.github.repo}/actions`;
 
     res.json({
+      preview: config.devFakes,
+      liveApi: svc.ok && serving ? { revision: relTag || serving.revision, percent: serving.percent, checkedAt: svc.checkedAt } : null,
+      failedPulls: ghOn && open.ok ? failing.map(({ number, title, author, pushedAt, files }) => ({
+        number, title, author, pushedAt, area: marksFor(files).includes('BOOKS') ? 'Books' : 'Code checks',
+      })) : null,
       rows: [
         row('api', 'API', svc.ok && ready.ok ? svc : svc.ok ? ready : svc, ready.value?.ok ? 'ok' : 'bad', ready.value?.ok ? 'Working' : 'Not answering', serving ? `${relTag || serving.revision} is serving${serving.percent < 100 ? ` ${serving.percent}%` : ''}` : 'No revision is serving', gcpConsole),
         notConnected({ ...row('web', 'Web app', web, 'ok', 'Published', web.value ? `Commit ${sha7(web.value.commit)}` : 'No deployment found'), since: ago(web.value?.createdAt) }, cfOn, 'Cloudflare'),
