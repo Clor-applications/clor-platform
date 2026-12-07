@@ -16,6 +16,7 @@ const POLICY_FIELDS = ['leaveApproval', 'leavePeriodStartMonth', 'leavePeriodSta
 export const leaveArea: AreaModule = {
   key: 'leave',
   label: 'Leave policies',
+  description: 'Leave types, how much each gives and the rules for taking it.',
   db: 'people',
   after: ['lists'],
   tables: ['people.LeaveType', 'people.AttendanceSettings'],

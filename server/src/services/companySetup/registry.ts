@@ -19,6 +19,16 @@ export const areaByKey = new Map(AREAS.map((a) => [a.key, a]));
 /** The areas the picker shows. */
 export const offeredAreas = () => AREAS.filter((a) => a.offered);
 
+/** What the picker shows for each offered area (U4): plain label, one line, and whether it starts unticked from the sample (R5). */
+export const pickerAreas = () =>
+  offeredAreas().map((a) => ({ key: a.key, label: a.label, description: a.description, sampleDefaultOff: Boolean(a.sampleDefaultOff) }));
+
+/** Keys that are not offered areas; empty when every key is one. */
+export function unknownAreas(keys: unknown): string[] {
+  const offered = new Set(offeredAreas().map((a) => a.key));
+  return (Array.isArray(keys) ? keys : []).map(String).filter((k) => !offered.has(k));
+}
+
 /** The given keys, known and offered only, in apply order. */
 export function orderAreas(keys: unknown): string[] {
   const want = new Set(Array.isArray(keys) ? keys.map(String) : []);

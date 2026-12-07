@@ -14,6 +14,7 @@ const SKIP = new Set(['owner']);
 export const rolesArea: AreaModule = {
   key: 'roles',
   label: 'Roles',
+  description: 'The roles and what each one may see and do.',
   db: 'platform',
   after: [],
   tables: ['platform.Role', 'platform.RolePermission', 'platform.Permission'],

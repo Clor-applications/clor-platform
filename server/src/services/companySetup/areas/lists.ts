@@ -43,6 +43,7 @@ async function findOrCreate(tx: any, model: string, where: Record<string, unknow
 export const listsArea: AreaModule = {
   key: 'lists',
   label: 'Departments, designations and grades',
+  description: 'The lists people are filed under.',
   db: 'people',
   after: [],
   tables: ['people.Area', 'people.Department', 'people.JobPosition', 'people.JobRole', 'people.Grade', 'people.EmployeeType', 'people.WorkType', 'people.Shift'],

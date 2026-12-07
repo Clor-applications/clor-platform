@@ -5,6 +5,8 @@ import type { Request, Response } from 'express';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
+import { orderAreas, unknownAreas } from '../services/companySetup/registry.js';
+import { applyStart, createStart } from '../services/companySetup/apply.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { RoleType } from '../constants/enums.js';
 import { clearRefreshCookie, refreshTokenFrom, setRefreshCookie } from '../utils/refreshCookie.js';
@@ -790,8 +792,16 @@ authRouter.post('/setup-company', requireLiveAuth, async (req: Request, res: Res
        * as before. Accounting has no switch: every company keeps books.
        */
       apps: z.array(z.string()).max(20).optional(),
+      /* U4: started from the sample company in Explore; `areas` are the setup areas ticked (R3). Records never travel. */
+      fromSample: z.boolean().optional(),
+      areas: z.array(z.string()).max(30).optional(),
     })
     .parse(req.body);
+
+  if (body.fromSample) {
+    const bad = unknownAreas(body.areas || []);
+    if (bad.length) return res.status(400).json({ error: `These cannot be copied from the sample: ${bad.join(', ')}.`, code: 'UNKNOWN_AREA' });
+  }
 
   const stateName = String(body.state || '').trim();
   if (!deriveStateCodeFromInput(stateName)) {
@@ -843,10 +853,27 @@ authRouter.post('/setup-company', requireLiveAuth, async (req: Request, res: Res
   }
   const { org, branch } = made;
 
+  /*
+   * U4: copy the sample's setup into the new company. The company stands whatever happens here: a
+   * failed area is recorded on the start and can be tried again, and the answer says how it went.
+   */
+  let start: { id: string; status: string; areas: unknown; areaStatus: unknown } | null = null;
+  if (body.fromSample && orderAreas(body.areas).length) {
+    try {
+      const job = await createStart({ accountId: auth.accountId, userId: auth.userId, orgId: org.id, source: 'sample', areas: body.areas });
+      const done = await applyStart(job.id);
+      start = { id: done.id, status: done.status, areas: done.areas, areaStatus: done.areaStatus };
+    } catch (e) {
+      console.error('[setup-company] start from the sample failed', e);
+      start = start || { id: '', status: 'failed', areas: orderAreas(body.areas), areaStatus: {} };
+    }
+  }
+
   // Frontend expects { company: { id, name, orgId }, branch: { id } }
   return res.json({
     company: { id: org.id, name: org.name, orgId: org.id, slug: org.slug },
     branch: { id: branch.id },
+    ...(start ? { start } : {}),
   });
 });
 

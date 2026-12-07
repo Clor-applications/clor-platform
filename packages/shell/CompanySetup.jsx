@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Building2, Check, Mail } from '@ui/components/ui/lineIcons';
-import { resendVerification } from '@platform/auth';
+import { companySetupAreas, resendVerification } from '@platform/auth';
+import { clearStartFrom, startFrom } from './startFrom';
 
 import { GST_STATE_BY_CODE, getGstStateFromGstin } from '@ui/utils/gst';
 import { gstinError } from '@ui/utils/gstinValidation';
@@ -49,6 +50,26 @@ export default function CompanySetup({ onLanding } = {}) {
   const [error, setError] = useState('');
   /* R2: no company before the owner's email is proved. Set from /auth/me, or from the server's refusal. */
   const [unproved, setUnproved] = useState(() => user?.emailVerifiedAt === null);
+  /* U4: came from Explore's "Start your own company". A third step picks what to copy from the sample. */
+  const [fromSample] = useState(() => startFrom() === 'sample');
+  const [areas, setAreas] = useState(null);
+  const [ticked, setTicked] = useState([]);
+  useEffect(() => {
+    if (!fromSample || unproved) return undefined;
+    let off = false;
+    companySetupAreas()
+      .then((r) => {
+        if (off) return;
+        const list = r?.areas || [];
+        setAreas(list);
+        /* R5: an area of made-up examples starts unticked. */
+        setTicked(list.filter((a) => !a.sampleDefaultOff).map((a) => a.key));
+      })
+      .catch(() => { if (!off) setAreas([]); });
+    return () => { off = true; };
+  }, [fromSample, unproved]);
+  const toggleArea = (key) => setTicked((list) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]));
+  const stepCount = fromSample ? 3 : 2;
 
   const set = (patch) => {
     setForm((f) => {
@@ -93,6 +114,15 @@ export default function CompanySetup({ onLanding } = {}) {
     setStep(1);
   };
 
+  const toAreas = () => {
+    if (!chosen.length) {
+      setError('Choose at least one. You can add the others whenever you like.');
+      return;
+    }
+    setError('');
+    setStep(2);
+  };
+
   const finish = async () => {
     if (!chosen.length) {
       setError('Choose at least one. You can add the others whenever you like.');
@@ -109,8 +139,10 @@ export default function CompanySetup({ onLanding } = {}) {
         gstin: form.gstin.trim(),
         state: form.state.trim(),
         apps: chosen,
+        ...(fromSample ? { fromSample: true, areas: ticked } : {}),
       });
       clearAppIntent();
+      clearStartFrom();
     } catch (err) {
       const message = String(err?.message || 'Could not create that company. Try again.');
       setBusy(false);
@@ -137,17 +169,19 @@ export default function CompanySetup({ onLanding } = {}) {
   const steps = [
     { title: 'Whose books are these?', sub: 'The name goes on every invoice. The state decides how the tax on them splits.' },
     { title: `What does ${form.name || 'this company'} run?`, sub: 'Each one you switch on gets its own set of records. The others stay out of the way until you add them from More apps.' },
+    { title: 'What to copy from the sample company', sub: 'Its setup comes across. Its records never do: no employees, invoices or payslips.' },
   ];
+  const stepNames = ['Company', 'Apps', 'Copy'];
 
   return (
     <GatePage
       icon={Building2}
-      eyebrow={`Step ${step + 1} of 2 · ${step === 0 ? 'Company' : 'Apps'}`}
+      eyebrow={`Step ${step + 1} of ${stepCount} · ${stepNames[step]}`}
       title={steps[step].title}
       subtitle={steps[step].sub}
       who={user?.email || user?.name}
       onSignOut={signOut}
-      size={step === 1 ? 'wide' : 'narrow'}
+      size={step === 0 ? 'narrow' : 'wide'}
     >
         {step === 0 ? (
           <form onSubmit={toModules} className="space-y-6">
@@ -220,6 +254,50 @@ export default function CompanySetup({ onLanding } = {}) {
               </button>
             </div>
           </form>
+        ) : step === 2 ? (
+          <div className="space-y-6">
+            {areas === null ? (
+              <p className="ui-muted text-sm" role="status">Reading the sample company…</p>
+            ) : areas.length ? (
+              <fieldset className="space-y-3">
+                <legend className="sr-only">Setup areas to copy</legend>
+                {areas.map((a) => (
+                  <label key={a.key} className="flex items-start gap-3" htmlFor={`area-${a.key}`}>
+                    <input
+                      id={`area-${a.key}`}
+                      type="checkbox"
+                      className="ui-checkbox mt-0.5"
+                      checked={ticked.includes(a.key)}
+                      onChange={() => toggleArea(a.key)}
+                      aria-label={a.label}
+                      aria-describedby={`area-${a.key}-note`}
+                    />
+                    <span>
+                      <span className="block text-sm" style={{ fontWeight: 500, color: 'rgb(var(--fg))' }}>{a.label}</span>
+                      <span id={`area-${a.key}-note`} className="ui-caption block">
+                        {a.description}
+                        {a.sampleDefaultOff ? ' Made-up examples from the sample company.' : ''}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            ) : (
+              <p className="ui-muted text-sm">The sample company could not be read just now. Your company opens empty; you can set it up yourself.</p>
+            )}
+
+            {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
+
+            <div className="flex items-center justify-between gap-3">
+              <button type="button" className="ui-btn ui-btn-ghost" onClick={() => setStep(1)} disabled={busy}>
+                <ArrowLeft size={16} aria-hidden="true" /> Back
+              </button>
+              <button type="button" className="ui-btn ui-btn-primary" onClick={finish} disabled={busy || areas === null}>
+                {busy ? 'Setting up…' : `Open ${form.name || 'the books'}`}
+                <ArrowRight size={16} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="space-y-6">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -282,10 +360,16 @@ export default function CompanySetup({ onLanding } = {}) {
               <button type="button" className="ui-btn ui-btn-ghost" onClick={() => setStep(0)} disabled={busy}>
                 <ArrowLeft size={16} aria-hidden="true" /> Back
               </button>
-              <button type="button" className="ui-btn ui-btn-primary" onClick={finish} disabled={busy}>
-                {busy ? 'Setting up…' : `Open ${form.name || 'the books'}`}
-                <ArrowRight size={16} aria-hidden="true" />
-              </button>
+              {fromSample ? (
+                <button type="button" className="ui-btn ui-btn-primary" onClick={toAreas}>
+                  Continue <ArrowRight size={16} aria-hidden="true" />
+                </button>
+              ) : (
+                <button type="button" className="ui-btn ui-btn-primary" onClick={finish} disabled={busy}>
+                  {busy ? 'Setting up…' : `Open ${form.name || 'the books'}`}
+                  <ArrowRight size={16} aria-hidden="true" />
+                </button>
+              )}
             </div>
           </div>
         )}

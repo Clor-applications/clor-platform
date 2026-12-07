@@ -1,6 +1,8 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { requireAuth } from '../middleware/auth.js';
-import { offeredAreas } from '../services/companySetup/registry.js';
+import { areaByKey, offeredAreas, pickerAreas } from '../services/companySetup/registry.js';
+import { platformPrisma } from '../utils/platformPrisma.js';
+import { outsideTenant } from '../utils/tenantScope.js';
 import { SetupError, assertAccountAdmin, deleteSetup, listSetups, renameSetup, saveSetup } from '../services/companySetup/setups.js';
 
 /**
@@ -54,5 +56,40 @@ companySetupsRouter.delete('/accounts/setups/:id', requireAuth, async (req, res,
     res.status(204).end();
   } catch (err) {
     fail(res, next, err);
+  }
+});
+
+/* U4: the areas a new company can take from the sample, for the picker on company setup. Signed in, no company needed. */
+companySetupsRouter.get('/company-setup/areas', requireAuth, (_req, res) => {
+  res.json({ areas: pickerAreas() });
+});
+
+/*
+ * R10: where a company started from, for the short line on its first screen. Only for someone who
+ * can open the company; null when it was not started from a setup.
+ */
+companySetupsRouter.get('/orgs/:orgId/start', requireAuth, async (req, res, next) => {
+  try {
+    const { userId } = who(req);
+    const orgId = String(req.params.orgId);
+    const found = await outsideTenant('company start: the line on the new company', async () => {
+      const member = await platformPrisma.userOrgMembership.findFirst({ where: { userId, orgId }, select: { orgId: true } });
+      if (!member) return undefined;
+      return platformPrisma.companyStart.findFirst({ where: { orgId }, orderBy: { createdAt: 'desc' }, select: { source: true, status: true, areas: true, areaStatus: true, createdAt: true } });
+    });
+    if (found === undefined) return res.status(404).json({ error: 'No such company.' });
+    if (!found) return res.json({ start: null });
+    const status = (found.areaStatus as Record<string, { status?: string }>) || {};
+    const done = ((found.areas as string[]) || []).filter((k) => status[k]?.status === 'done');
+    res.json({
+      start: {
+        source: found.source,
+        status: found.status,
+        createdAt: found.createdAt,
+        copied: done.map((k) => ({ key: k, label: areaByKey.get(k)?.label || k })),
+      },
+    });
+  } catch (err) {
+    next(err);
   }
 });

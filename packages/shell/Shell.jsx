@@ -61,6 +61,8 @@ import { PageSearchContext } from '@ui/components/ui/PageSearchContext';
 import RecentPeople from '@ui/components/ui/RecentPeople';
 import CompanySetup from './CompanySetup';
 import { appIntent, captureAppIntent } from './appIntent';
+import { captureStartFrom } from './startFrom';
+import StartedFromNotice from './StartedFromNotice';
 import NoCompanyAccess from './NoCompanyAccess';
 import InviteAccept from './InviteAccept';
 import { appAddress, frontDoorForward } from './orgUrl';
@@ -135,6 +137,7 @@ function AppLoading() {
 const MARKETING_URL = import.meta.env.VITE_MARKETING_URL || 'https://clor.in';
 /* Before any page rewrites the address: remember the app a visitor came for. */
 captureAppIntent();
+captureStartFrom();
 
 /* Explore's way back to a person: the demo form on clor.in. */
 const DEMO_URL = `${MARKETING_URL.replace(/\/$/, '')}/demo`;
@@ -1515,7 +1518,8 @@ function ShellScreens() {
           )}
         </header>
 
-        <ExploreNotice explore={explore} demoUrl={DEMO_URL} />
+        <ExploreNotice explore={explore} demoUrl={DEMO_URL} onStartOwn={signOut} />
+        {explore ? null : <StartedFromNotice orgId={tenant.id} />}
         <SubscriptionBanner billing={tenant.billing} />
         <AnnouncementBar app={activeAppId} />
         {tenant.supportGrant ? (

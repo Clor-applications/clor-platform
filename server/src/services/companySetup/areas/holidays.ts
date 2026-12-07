@@ -14,6 +14,7 @@ import { counter, mapId, type AreaModule } from '../types.js';
 export const holidaysArea: AreaModule = {
   key: 'holidays',
   label: 'Holidays',
+  description: "The year's holiday calendar.",
   db: 'people',
   after: ['lists'],
   tables: ['people.Holiday', 'people.Area'],

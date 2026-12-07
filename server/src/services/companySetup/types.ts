@@ -20,6 +20,13 @@ export type IdMap = Record<string, string>;
 export type AreaModule = {
   key: string;
   label: string;
+  /** One plain line under the label in the picker. */
+  description: string;
+  /**
+   * R5: made-up examples in the sample company (parties, items). Offered from
+   * the sample unticked, with a note saying so.
+   */
+  sampleDefaultOff?: boolean;
   /** The database the area writes to; its apply runs in one transaction there. */
   db: Db;
   /** Areas whose ids this one maps through idMap when they were applied first. */

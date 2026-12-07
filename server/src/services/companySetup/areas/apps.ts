@@ -11,6 +11,7 @@ import { counter, type AreaModule } from '../types.js';
 export const appsArea: AreaModule = {
   key: 'apps',
   label: 'Apps switched on',
+  description: 'Which apps the company has switched on.',
   db: 'platform',
   after: [],
   tables: ['platform.FeatureSetting'],

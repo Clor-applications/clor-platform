@@ -31,6 +31,7 @@ const RULE_FIELDS = [
 export const payArea: AreaModule = {
   key: 'pay',
   label: 'Salary structures and pay components',
+  description: 'Salary structures and the components that make a payslip.',
   db: 'payroll',
   after: [],
   tables: ['payroll.PayGroup', 'payroll.SalaryComponent', 'payroll.SalaryComponentCondition', 'payroll.SalaryStructure', 'payroll.SalaryStructureComponent', 'payroll.PayrollSetting'],
