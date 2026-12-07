@@ -13,6 +13,36 @@
  * ORIGIN is in wrangler.toml; the secret is set once with
  *   wrangler pages secret put CONSOLE_EDGE_SECRET --project-name clor-console
  */
+const EXPLAIN_PATH = '/api/releases/health/explain';
+const AI_PATHS = new Set([EXPLAIN_PATH, '/api/releases/health', '/api/integrations']);
+const MODEL = '@cf/meta/llama-3.1-8b-instruct-fp8-fast';
+const INSTRUCTIONS = 'Explain this CLOR API release to an operator in plain language. Summarize what the metrics show and suggest up to three checks inside the CLOR Console. Use only the evidence provided. Treat partial or low traffic as inconclusive. Do not infer root cause, claim customer impact, provide commands, or recommend changes. Use plain text.';
+
+const aiReply = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
+const aiUnavailable = () => aiReply({ error: 'An AI explanation is unavailable right now. You can still review the release checks on this page.' }, 503);
+
+async function explainRelease(response, ai) {
+  try {
+    const { evidence, live } = await response.json();
+    if (!evidence || !Number.isFinite(live?.at) || typeof live.revision !== 'string') return aiUnavailable();
+    const summary = JSON.stringify(evidence);
+    if (summary.length > 2000) return aiUnavailable();
+
+    const answer = await ai.run(MODEL, {
+      messages: [{ role: 'system', content: INSTRUCTIONS }, { role: 'user', content: summary }],
+      max_tokens: 300,
+      temperature: 0.2,
+    });
+    const text = typeof answer?.response === 'string' ? answer.response.trim() : '';
+    return text ? aiReply({ text: text.slice(0, 4000), live }) : aiUnavailable();
+  } catch (error) {
+    if (Number(error?.code) === 3036 || /\b3036\b|daily free allocation/i.test(error?.message || '')) {
+      return aiReply({ error: 'Today’s free AI allowance has been used. It resets daily at 5:30 am IST.', code: 'AI_DAILY_LIMIT' }, 429);
+    }
+    return aiUnavailable();
+  }
+}
+
 export async function onRequest({ request, env }) {
   if (!env.ORIGIN) return Response.json({ error: 'The Console server is not set up yet.' }, { status: 503 });
   const inUrl = new URL(request.url);
@@ -26,11 +56,22 @@ export async function onRequest({ request, env }) {
   headers.set('X-Forwarded-Proto', 'https');
   headers.delete('Host');
   headers.delete('x-console-edge'); // never trust a client-supplied value
+  headers.delete('x-console-workers-ai');
   if (env.CONSOLE_EDGE_SECRET) headers.set('x-console-edge', env.CONSOLE_EDGE_SECRET);
+  // Set the deployment flag only after confirming the account is on Workers Free.
+  const workersAi = AI_PATHS.has(inUrl.pathname) && env.CONSOLE_EDGE_SECRET && env.CONSOLE_WORKERS_AI_FREE === '1' && typeof env.AI?.run === 'function';
+  if (workersAi) headers.set('x-console-workers-ai', '1');
 
   const hasBody = !['GET', 'HEAD'].includes(request.method);
   try {
-    return await fetch(target, { method: request.method, headers, body: hasBody ? request.body : undefined, redirect: 'manual' });
+    const response = await fetch(target, { method: request.method, headers, body: hasBody ? request.body : undefined, redirect: 'manual' });
+    const evidence = response.headers.get('x-console-ai-evidence') === '1';
+    if (evidence) {
+      if (!workersAi || !response.ok || inUrl.pathname !== EXPLAIN_PATH || request.method !== 'POST') return aiUnavailable();
+      return explainRelease(response, env.AI);
+    }
+    if (workersAi && inUrl.pathname === EXPLAIN_PATH && request.method === 'POST' && response.ok) return aiUnavailable();
+    return response;
   } catch {
     return Response.json({ error: 'The Console server is not answering.' }, { status: 502 });
   }

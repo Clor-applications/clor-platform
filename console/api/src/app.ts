@@ -6,7 +6,7 @@ import helmet from 'helmet';
 import QRCode from 'qrcode';
 import { z } from 'zod';
 
-import type { Cloud } from './cloud.js';
+import type { Cloud, ReleaseAdviceEvidence } from './cloud.js';
 import { cloudflareOn, githubOn, passwordOn, type Config } from './config.js';
 import { exploreGuide, guideRevision, visibleRepoPath } from './explore.js';
 import { GitHubError, onlyReleaseRecord, type GitHub, type Run } from './github.js';
@@ -856,7 +856,6 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     });
     return {
       preview: config.devFakes,
-      aiAvailable: Boolean(cloud.explainRelease),
       live: serving ? { revision: tag || serving.revision, at: liveAt } : null,
       previous,
       ...assessReleaseHealth({ liveAt, ready: readiness, alarms: alarms.map(({ state }) => state), traffic, at }),
@@ -865,16 +864,21 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     };
   }
 
-  guarded.get('/releases/health', wrap(async (_req, res) => {
+  // The edge secret middleware has authenticated the Pages forwarder before it can assert this header.
+  const workersAi = (req: Request) => Boolean(config.edgeSecret) && req.get('x-console-workers-ai') === '1';
+  const previewAdvice = !config.production && Boolean(cloud.explainRelease);
+
+  guarded.get('/releases/health', wrap(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
-    res.json(await releaseHealth());
+    res.json({ ...await releaseHealth(), aiAvailable: workersAi(req) || previewAdvice });
   }));
 
   const adviceAttempts: number[] = [];
   let adviceRunning = false;
-  guarded.post('/releases/health/explain', requireRole('ENGINEER'), wrap(async (_req, res) => {
+  guarded.post('/releases/health/explain', requireRole('ENGINEER'), wrap(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
-    if (!cloud.explainRelease) return res.status(503).json({ error: 'Amazon Bedrock is not set up for the Console.' });
+    const useWorkersAi = workersAi(req);
+    if (!useWorkersAi && !previewAdvice) return res.status(503).json({ error: 'Free AI explanations are unavailable in this Console.' });
     const at = now();
     while (adviceAttempts.length && adviceAttempts[0] <= at - 3_600_000) adviceAttempts.shift();
     if (adviceRunning || adviceAttempts.length >= 20 || at - (adviceAttempts.at(-1) ?? -Infinity) < 15_000) {
@@ -882,20 +886,24 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     }
     adviceRunning = true;
     try {
-      const evidence = await releaseHealth();
-      if (!evidence.live?.at) return res.status(409).json({ error: 'The Console needs a confirmed go-live time before it can explain the release.' });
-      const { live, status, trafficState, readiness, alarms, traffic, windowMinutes } = evidence;
+      const { live, status, trafficState, readiness, alarms, traffic, windowMinutes } = await releaseHealth();
+      if (!live?.at) return res.status(409).json({ error: 'The Console needs a confirmed go-live time before it can explain the release.' });
+      const evidence: ReleaseAdviceEvidence = { status, trafficState, readiness, alarms: alarms.map(({ id, state }) => ({ id, state })), traffic, windowMinutes };
       adviceAttempts.push(now());
-      const text = await cloud.explainRelease({ status, trafficState, readiness, alarms: alarms.map(({ id, state }) => ({ id, state })), traffic, windowMinutes });
+      if (useWorkersAi) {
+        res.setHeader('x-console-ai-evidence', '1');
+        return res.json({ evidence, live });
+      }
+      const text = await cloud.explainRelease!(evidence);
       res.json({ text, live });
     } catch {
-      res.status(503).json({ error: 'Amazon Bedrock could not generate an explanation. The release evidence is still available.' });
+      res.status(503).json({ error: 'The Console could not prepare a release explanation. The release evidence is still available.' });
     } finally {
       adviceRunning = false;
     }
   }));
 
-  guarded.get('/integrations', wrap(async (_req, res) => {
+  guarded.get('/integrations', wrap(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     const [alarms, git, pages] = await Promise.all([
       readAlarms ? checked(alarmCacheKey, readAlarms, 30_000) : null,
@@ -906,7 +914,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     res.json({
       preview: config.devFakes,
       cloudWatch: state(alarms), github: state(git), cloudflare: state(pages),
-      bedrock: cloud.explainRelease ? 'CONFIGURED' : 'OFF',
+      bedrock: 'OFF', // Older Console pages read this field until the next Pages deploy.
+      workersAi: workersAi(req) || previewAdvice ? 'CONFIGURED' : 'OFF',
       dashboards: { grafana: config.integrations.grafana, glitchtip: config.integrations.glitchtip, uptimeKuma: config.integrations.uptimeKuma },
     });
   }));

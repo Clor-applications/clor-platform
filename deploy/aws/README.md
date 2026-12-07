@@ -224,15 +224,14 @@ Integrations lists the Console's existing connections and links to its dashboard
 notifications, activity, and audit log. The notification inbox refreshes while the
 Console is open. Read status is saved in the member's current browser.
 
-Set `/clor/console/CONSOLE_BEDROCK_MODEL_ID` to a Converse-compatible model or
-inference profile ID available from the API's AWS region to enable Explain this
-release. `apac.amazon.nova-lite-v1:0` is an example available from Mumbai. Grant
-the API instance role `bedrock:InvokeModel` for the selected
-inference resources. Verify model access under that role before using the feature.
-The Console sends aggregate release metrics and selected alarm states when an
-Engineer or Owner requests an explanation. It allows one request at a time and at
-most 20 attempts per hour on the Console server. Review quotas and billing in the
-AWS account before enabling inference.
+The Console's Pages Function uses its Workers AI binding for release explanations.
+Verify that the Cloudflare account is on Workers Free before setting the Pages
+secret `CONSOLE_WORKERS_AI_FREE` to `1`. Deploy the Pages project, then test an
+explanation with an Engineer or Owner sign-in. Leave the flag unset on Workers
+Paid. Remove the flag and redeploy before any plan upgrade. Cloudflare stops
+inference when the daily free allowance runs out and resets it at midnight UTC.
+The Console passes aggregate release metrics and selected alarm states to the
+model when requested, with at most 20 attempts per hour on the Console server.
 
 Optional dashboard links are read from `/clor/console/CONSOLE_GRAFANA_DASHBOARD_URL`,
 `/clor/console/CONSOLE_GLITCHTIP_URL`, and `/clor/console/CONSOLE_UPTIME_KUMA_URL`.
