@@ -492,7 +492,7 @@ direction); it no longer shares the apps' off-white ground, ink button or serif.
 - **Heroes (owner, 7 Dec 2026):** Home's hero is a night picture of a corporate tower that drifts slowly, with
   rising motes of light and a sweep of light (`components/TowerMotion.jsx`), and white work cards that pop up in
   turn for each product (`components/WorkCards.jsx`, `HeroWork.jsx`). Each product page uses the same white
-  pop-up cards over its own photograph (`public/space/hero-<product>.webp`). Other pages keep the Earth at night
+  pop-up cards over its own photograph (`public/space/hero-<product>.webp`). The Security page opens on a photograph of server racks the same way (`PAGE_PHOTOS` in `App.jsx`). Other pages keep the Earth at night
   as a quiet backdrop (`components/earth-scene.js`, three.js). The hero cards are settled: do not change them
   without the owner.
 - **Sections below the hero (owner, 7 Dec 2026):** every section shows its story with moving pieces of product

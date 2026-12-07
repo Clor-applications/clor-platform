@@ -93,6 +93,8 @@ function usePlayOnView(route) {
 const HERO = 'main :is(.public-masthead, .hero.p-hero, .motion-directory-head, .motion-guide-head, .company-intro, .books-product-hero, .practice-head)';
 
 const TOWERS = ['books', 'people', 'attendance', 'payroll', 'projects', 'timesheet'];
+/* Pages that are not a product but open on a photograph of their own. */
+const PAGE_PHOTOS = { '/security': 'security' };
 
 function useHeroBackdrop(route) {
   useEffect(() => {
@@ -109,10 +111,11 @@ function useHeroBackdrop(route) {
     hero.classList.add('nx-dark');
     hero.append(holder);
     /* A product page opens on the tower at night, as Home does: the photograph drifting, motes rising, a light passing. */
-    if (route.product) {
+    const photoName = TOWERS.includes(route.product) ? route.product : PAGE_PHOTOS[route.path];
+    if (route.product || photoName) {
       holder.className = 'nx-tower';
       /* Each product has its own photograph (hands on a calculator, a team at work, a door reader, rupee notes, a planning wall, a watch at a laptop); a product without one keeps the tower. */
-      if (TOWERS.includes(route.product)) holder.style.setProperty('--nx-tower', `url('/space/hero-${route.product}.webp')`);
+      if (photoName) holder.style.setProperty('--nx-tower', `url('/space/hero-${photoName}.webp')`);
       const photo = document.createElement('div');
       photo.className = 'nx-tower-photo';
       const sweep = document.createElement('div');
