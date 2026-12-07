@@ -3314,3 +3314,6 @@ footer.ft .ft-word {
     gap: 8px;
   }
 }
+.books-existing + .books-existing {
+  margin-left: 20px;
+}

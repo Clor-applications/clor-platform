@@ -8,8 +8,8 @@ import '../styles/practice-guides.css';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { TEAM } from '../team.js';
 import QuoteBand from '../components/Quotes.jsx';
-import WorkStage from '../components/WorkStage.jsx';
 import { ScreenBand } from '../components/ScreenPieces.jsx';
+import WorkCards, { CARD_ACCENT } from '../components/WorkCards.jsx';
 import { DOCUMENTS } from '../../../packages/shell/legal/documents.jsx';
 
 export function PageHead({ title, intro, eyebrow, children }) {
@@ -31,8 +31,8 @@ export function Firms() {
         <div className="practice-actions"><Link href={firmDemoUrl}>Request a CA firm walkthrough <ArrowRight size={17}/></Link><Link href="/contact?about=firm">Talk to us <ArrowUpRight size={16}/></Link></div>
       </div>
       <figure className="firm-document motion-scene">
-        <div className="motion-photo-frame">
-          <WorkStage slug="books" steps={accountantSteps} />
+        <div className="nx-p-cards">
+          <WorkCards product={productBySlug('books')} name="Books" steps={accountantSteps} accent={CARD_ACCENT.books} loop />
         </div>
         <figcaption><span>Mehta Interiors</span><a href="/art/books-tax-invoice.webp" target="_blank" rel="noopener noreferrer">View the sample GST invoice <ArrowUpRight size={15} aria-hidden="true" /></a></figcaption>
       </figure>

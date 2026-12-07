@@ -33,13 +33,11 @@ function BooksHero() {
         </dl>
         <AccountActions product="books" />
         <Link className="books-existing" href="/solutions/accounting-firms">Review books for a client →</Link>
+        <a className="books-existing" href="/art/books-tax-invoice.webp" target="_blank" rel="noopener noreferrer">View the sample GST invoice <ArrowUpRight size={15} aria-hidden="true" /></a>
       </div>
-      <figure className="books-product-proof motion-scene">
-        <a className="books-invoice-link" href="/art/books-tax-invoice.webp" target="_blank" rel="noopener noreferrer" aria-label="Open full-size invoice INV-0412 in a new tab">
-          <img src="/art/books-tax-invoice.webp" width="1480" height="875" alt="Deccan Hardware tax invoice for Mehta Interiors, totalling ₹11,800"/>
-        </a>
-        <figcaption><span>Mehta Interiors · INV-0412</span><a href="/art/books-tax-invoice.webp" target="_blank" rel="noopener noreferrer">View invoice <ArrowUpRight size={15}/></a></figcaption>
-      </figure>
+      <div className="nx-p-cards books-product-cards">
+        <WorkCards product={productBySlug('books')} name="Books" steps={workStories.books.steps} accent={CARD_ACCENT.books} loop />
+      </div>
     </section>
   );
 }
