@@ -38,9 +38,12 @@ describe('Cloudflare release explanations', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it('sends only approved aggregate evidence to the bounded model and returns the explanation', async () => {
+  it.each([
+    ['```json\n["traffic","Invented release claim","traffic","timeline"]\n```'],
+    [['traffic', 'Invented release claim', 'traffic', 'timeline']],
+  ])('sends approved evidence and returns a grounded explanation for a provider response %j', async (providerResponse) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(aiEvidence()));
-    const run = vi.fn().mockResolvedValue({ response: '```json\n["traffic","Invented release claim","traffic","timeline"]\n```' });
+    const run = vi.fn().mockResolvedValue({ response: providerResponse });
 
     const response = await onRequest({ request: request(), env: { ...edge, AI: { run }, CONSOLE_WORKERS_AI_FREE: '1' } });
     expect(response.status).toBe(200);

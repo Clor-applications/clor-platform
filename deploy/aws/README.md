@@ -230,8 +230,9 @@ secret `CONSOLE_WORKERS_AI_FREE` to `1`. Deploy the Pages project, then test an
 explanation with an Engineer or Owner sign-in. Leave the flag unset on Workers
 Paid. Remove the flag and redeploy before any plan upgrade. Cloudflare stops
 inference when the daily free allowance runs out and resets it at midnight UTC.
-The Console passes aggregate release metrics and selected alarm states to the
-model when requested, with at most 20 attempts per hour on the Console server.
+The Console writes the status summary from its verified checks. The model
+receives aggregate release metrics and selected alarm states to choose the next
+checks from a fixed list, with at most 20 attempts per hour on the Console server.
 
 Optional dashboard links are read from `/clor/console/CONSOLE_GRAFANA_DASHBOARD_URL`,
 `/clor/console/CONSOLE_GLITCHTIP_URL`, and `/clor/console/CONSOLE_UPTIME_KUMA_URL`.

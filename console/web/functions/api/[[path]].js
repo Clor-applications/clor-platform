@@ -38,8 +38,7 @@ const aiReply = (body, status = 200) => Response.json(body, { status, headers: {
 const aiUnavailable = () => aiReply({ error: 'An AI explanation is unavailable right now. You can still review the release checks on this page.' }, 503);
 
 function selectedChecks(response) {
-  if (typeof response !== 'string' || !response.trim()) return [];
-  const keys = JSON.parse(response.trim().replace(/^```(?:json)?\s*|\s*```$/gi, ''));
+  const keys = typeof response === 'string' ? JSON.parse(response.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')) : response;
   return Array.isArray(keys) ? [...new Set(keys.filter((key) => typeof key === 'string' && Object.hasOwn(CHECKS, key)))].slice(0, 3) : [];
 }
 
