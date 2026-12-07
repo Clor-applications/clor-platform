@@ -678,6 +678,15 @@ model PayrollRun {
   /// calculatedAt }. Counts only for the calculation it was given on.
   statutoryWaiver Json?
 
+  /// The move-to-CLOR test run (switchCheck.ts): the register's month worked
+  /// out again to compare with the old payslips. Never approved, locked, paid
+  /// or posted, and left out of the list of payrolls.
+  switchTest  Boolean @default(false)
+  /// The comparison on a test run: { calculatedAt, differences: [{ key, …,
+  /// accepted: { note, userId, at } | null }] }. Counts only for the
+  /// calculation it was made on.
+  switchCheck Json?
+
   /// Who is working this run out right now (run.ts calculateRun): a lease,
   /// taken and let go without holding a database connection, so a payroll
   /// pool of one still calculates. Past calcLeaseUntil it may be taken over;

@@ -29,6 +29,7 @@ import { LIVE_LINE, paymentLockKey } from '../services/payroll/payment.js';
 import { gapsAdvice, gapsSentence, statutoryGapsOnRun, unwaived, waiverOf } from '../services/payroll/statutoryGaps.js';
 import { missingRegistrations } from '../services/payroll/statutoryRegistrations.js';
 import { statusWords } from '../utils/statusWords.js';
+import { afterFirstApproval, switchApprovalRefusal } from '../services/payroll/switchCheck.js';
 
 /**
  * A payroll run, from who is in it to payslips somebody can approve.
@@ -152,7 +153,8 @@ payrollRunsRouter.get(
     const { accountId, orgId } = req.tenant!;
 
     const runs = await payrollPrisma.payrollRun.findMany({
-      where: { accountId, orgId, ...(String(req.query.status || '').trim() ? { status: String(req.query.status) } : {}) },
+      /* The move-to-CLOR test run is never a payroll: it lives on the switch screen. */
+      where: { accountId, orgId, switchTest: false, ...(String(req.query.status || '').trim() ? { status: String(req.query.status) } : {}) },
       orderBy: [{ payrollDate: 'desc' }, { createdAt: 'desc' }],
       take: Math.min(200, Math.max(1, Number(req.query.limit || 50))),
     });
@@ -1089,6 +1091,11 @@ const transition = (
       const run = await runOr404(req, res);
       if (!run) return;
 
+      /* The move-to-CLOR test run is worked out and compared, never sent on, approved, locked, paid or posted (plan KTD5). */
+      if (run.switchTest) {
+        return res.status(409).json({ error: 'This is the move-to-CLOR test run. It is only for the check and is never paid.', code: 'SWITCH_TEST_RUN' });
+      }
+
       if (!from.includes(run.status)) {
         return res.status(409).json({
           error: `A payroll that is ${statusWords(run.status)} cannot be ${path === 'submit-review' ? 'sent for review' : `${path}d`}.`,
@@ -1241,6 +1248,12 @@ const transition = (
         }
       }
 
+      /* The company's first payroll after moving to CLOR: approved only once the check is current and clean (plan U6, R12). */
+      if (to === 'APPROVED') {
+        const refused = await switchApprovalRefusal(run.orgId);
+        if (refused) return res.status(409).json(refused);
+      }
+
       /* A-13: whoever prepared the run approves it only as the company's maker-checker setting allows. */
       if (to === 'APPROVED') {
         const refused = await ownWorkRefusal(req, { makers: [run.createdByUserId, run.submittedByUserId], module: PAYROLL_MODULE, resource: RESOURCE, entity: 'PAYROLL_RUN', entityId: run.id, what: 'payroll' });
@@ -1259,6 +1272,7 @@ const transition = (
       });
       if (moved.count !== 1) return res.status(409).json({ error: 'Somebody else has just changed this payroll. Reload it.', code: 'RUN_WRONG_STATUS' });
       const updated = await payrollPrisma.payrollRun.findUniqueOrThrow({ where: { id: run.id } });
+      if (to === 'APPROVED') await afterFirstApproval(updated, req.auth!.userId);
       if (noPanAcknowledged) {
         await recordAudit(req, {
           entity: 'PAYROLL_RUN',

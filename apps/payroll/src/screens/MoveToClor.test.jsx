@@ -4,10 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import MoveToClor, { guessPeopleFields, guessYtdFields, registerRowsOf } from './MoveToClor';
-import { getPayrollSwitch, importSwitchPeople, listSwitchComponents, listSwitchMappings, previewSwitchSalaries, saveSwitchMapping, saveSwitchSalaries, importSwitchYtd, undoPayrollSwitchBatch } from '../api/payrollSwitch';
+import { acceptSwitchDifference, getSwitchCheck, runSwitchCheck, getPayrollSwitch, importSwitchPeople, listSwitchComponents, listSwitchMappings, previewSwitchSalaries, saveSwitchMapping, saveSwitchSalaries, importSwitchYtd, undoPayrollSwitchBatch } from '../api/payrollSwitch';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 
-vi.mock('../api/payrollSwitch', () => ({ getPayrollSwitch: vi.fn(), undoPayrollSwitchBatch: vi.fn(), importSwitchPeople: vi.fn(), listSwitchMappings: vi.fn(), saveSwitchMapping: vi.fn(), listSwitchComponents: vi.fn(), previewSwitchSalaries: vi.fn(), saveSwitchSalaries: vi.fn(), importSwitchYtd: vi.fn() }));
+vi.mock('../api/payrollSwitch', () => ({ getPayrollSwitch: vi.fn(), undoPayrollSwitchBatch: vi.fn(), importSwitchPeople: vi.fn(), listSwitchMappings: vi.fn(), saveSwitchMapping: vi.fn(), listSwitchComponents: vi.fn(), previewSwitchSalaries: vi.fn(), saveSwitchSalaries: vi.fn(), importSwitchYtd: vi.fn(), getSwitchCheck: vi.fn(), runSwitchCheck: vi.fn(), acceptSwitchDifference: vi.fn() }));
 vi.mock('@ui/components/ui/notify', () => ({ notify: { success: vi.fn(), error: vi.fn() }, confirmDialog: vi.fn() }));
 
 const batch = { id: 'b1', kind: 'ytd', created: 3, updated: 2, createdAt: '2026-12-07T09:00:00Z', undoUntil: '2026-12-08T09:00:00Z', undoneAt: null, canUndo: true };
@@ -26,6 +26,7 @@ const state = (over = {}) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(listSwitchMappings).mockResolvedValue({ mappings: [] });
+  vi.mocked(getSwitchCheck).mockResolvedValue({ run: null, differences: [], total: 0, open: 0, current: false, stale: false });
   vi.mocked(listSwitchComponents).mockResolvedValue({ components: [{ code: 'BASIC', name: 'Basic', type: 'EARNING' }, { code: 'HRA', name: 'House rent allowance', type: 'EARNING' }] });
 });
 
@@ -250,4 +251,52 @@ it('year-to-date step: maps the file, previews every row with its reason, import
   expect(vi.mocked(importSwitchYtd).mock.calls[2][1]).toBe(false);
   await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Year-to-date totals saved for 1 person.'));
   expect(getPayrollSwitch).toHaveBeenCalledTimes(2);
+});
+
+const gap = { key: 'e1:NET', name: 'Asha Rao', employeeCode: 'E1', component: 'NET', componentName: 'Net pay', register: 30012, clor: 30000, difference: -12, reason: null, accepted: null };
+const round = { key: 'e1:BASIC', name: 'Asha Rao', employeeCode: 'E1', component: 'BASIC', componentName: 'Basic', register: 15000.4, clor: 15000, difference: -0.4, reason: 'rounding', accepted: null };
+const checked = (differences) => ({ run: { id: 'r1', number: 'SWITCH-202611-001', month: '2026-11' }, differences, total: differences.length, open: differences.filter((d) => !d.accepted).length, current: true, stale: false });
+
+it('check: runs the test run, lists each difference with reason and money, and says it is never paid', async () => {
+  vi.mocked(getPayrollSwitch).mockResolvedValue(state({ registerStored: true }));
+  vi.mocked(runSwitchCheck).mockResolvedValue(checked([gap, round]));
+  const user = userEvent.setup();
+  render(<MoveToClor />);
+  expect(await screen.findByText(/never paid/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Run the check' }));
+  expect(await screen.findByText('2 differences, 2 open')).toBeInTheDocument();
+  const row = screen.getByText('Net pay').closest('tr');
+  expect(within(row).getByText('₹30,012.00')).toBeInTheDocument();
+  expect(within(row).getByText('\u2212₹12.00')).toBeInTheDocument();
+  expect(within(screen.getByText('Basic').closest('tr')).getByText('Rounding')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Run the check again' })).toBeInTheDocument();
+});
+
+it('check: accepting needs a note, then shows it on record', async () => {
+  vi.mocked(getPayrollSwitch).mockResolvedValue(state({ registerStored: true }));
+  vi.mocked(getSwitchCheck).mockResolvedValue(checked([gap]));
+  vi.mocked(acceptSwitchDifference).mockResolvedValue(checked([{ ...gap, accepted: { note: 'Canteen refund by hand', at: '2026-12-07T10:00:00Z' } }]));
+  const user = userEvent.setup();
+  render(<MoveToClor />);
+  await user.click(await screen.findByRole('button', { name: 'Accept Net pay difference for Asha Rao' }));
+  await user.click(screen.getByRole('button', { name: 'Accept' }));
+  expect(acceptSwitchDifference).not.toHaveBeenCalled();
+  expect(vi.mocked(notify.error).mock.calls[0][0]).toMatch(/Say why/);
+  await user.type(screen.getByLabelText('Why this difference stands'), 'Canteen refund by hand');
+  await user.click(screen.getByRole('button', { name: 'Accept' }));
+  expect(acceptSwitchDifference).toHaveBeenCalledWith('e1:NET', 'Canteen refund by hand');
+  expect(await screen.findByText('Accepted: Canteen refund by hand')).toBeInTheDocument();
+  expect(screen.getByText('1 difference, 0 open')).toBeInTheDocument();
+});
+
+it('check: a clean check says no differences; a stale one asks to run again', async () => {
+  vi.mocked(getPayrollSwitch).mockResolvedValue(state({ registerStored: true }));
+  vi.mocked(getSwitchCheck).mockResolvedValueOnce(checked([]));
+  const { unmount } = render(<MoveToClor />);
+  expect(await screen.findByText('No differences')).toBeInTheDocument();
+  unmount();
+  vi.mocked(getSwitchCheck).mockResolvedValueOnce({ ...checked([gap]), current: false, stale: true });
+  render(<MoveToClor />);
+  expect(await screen.findByText(/calculated again since the last check/)).toBeInTheDocument();
+  expect(screen.queryByText('Net pay')).not.toBeInTheDocument();
 });

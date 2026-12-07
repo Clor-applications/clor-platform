@@ -15,6 +15,7 @@ import { authorize, requirePermission } from '../middleware/rbac.js';
 import { importSwitchPeople } from '../services/payroll/switchPeople.js';
 /* Registers the Salaries step's undo as well. */
 import { commitSwitchSalaries, previewSwitchSalaries } from '../services/payroll/switchSalaries.js';
+import { acceptDifference, runSwitchCheck, shapeCheck, testRunOf } from '../services/payroll/switchCheck.js';
 
 /**
  * Move your payroll to CLOR. Every endpoint of the path lives under
@@ -96,7 +97,11 @@ payrollSwitchRouter.get(
   async (req, res) => {
     if (!(await payrollRouteOk(req, res))) return;
     const { accountId, orgId } = req.tenant!;
-    res.json(await switchState(accountId, orgId));
+    const st = await switchState(accountId, orgId);
+    /* The check step's state is the test run's check itself, never a stored flag. */
+    const check = shapeCheck(await testRunOf(orgId));
+    const steps = st.steps.map((x) => (x.key === 'check' && check.run ? { ...x, status: check.current && !check.open ? 'done' : 'incomplete', at: check.run.calculatedAt, open: check.open } : x));
+    res.json({ ...st, steps });
   }
 );
 
@@ -215,5 +220,49 @@ payrollSwitchRouter.post(
     }
     const batch = await recordSwitchBatch(req, { kind: 'ytd', createdIds: r.created, updated: r.updated });
     res.json({ ...body, batchId: batch.id });
+  }
+);
+
+/* ---------------------------------------------------------------------- */
+/* Step 4: the first-run check against the register (plan U6, R10–R12).    */
+/* ---------------------------------------------------------------------- */
+
+/** The current check: differences, how many are open, and whether a later calculation made it stale. */
+payrollSwitchRouter.get(
+  '/orgs/:orgId/payroll/switch/check',
+  requirePermission(PAYROLL_MODULE, PermissionAction.VIEW, RESOURCE),
+  async (req, res) => {
+    if (!(await payrollRouteOk(req, res))) return;
+    res.json(shapeCheck(await testRunOf(req.tenant!.orgId)));
+  }
+);
+
+/** Work out the register's month again as the unpaid test run and compare it. Every earlier acceptance is cleared. */
+payrollSwitchRouter.post(
+  '/orgs/:orgId/payroll/switch/check/run',
+  requirePermission(PAYROLL_MODULE, PermissionAction.EDIT, RESOURCE),
+  async (req, res) => {
+    if (!(await payrollRouteOk(req, res))) return;
+    const r: any = await runSwitchCheck(req);
+    if ('status' in r && typeof r.status === 'number') {
+      const { status, ...body } = r;
+      return res.status(status).json(body);
+    }
+    res.json(r);
+  }
+);
+
+/** Accept one difference with a note, which stays on record. */
+payrollSwitchRouter.post(
+  '/orgs/:orgId/payroll/switch/check/differences/:key/accept',
+  requirePermission(PAYROLL_MODULE, PermissionAction.EDIT, RESOURCE),
+  async (req, res) => {
+    if (!(await payrollRouteOk(req, res))) return;
+    const r: any = await acceptDifference(req, String(req.params.key), req.body?.note);
+    if ('status' in r && typeof r.status === 'number') {
+      const { status, ...body } = r;
+      return res.status(status).json(body);
+    }
+    res.json(r);
   }
 );

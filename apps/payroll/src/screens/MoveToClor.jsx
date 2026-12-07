@@ -10,7 +10,10 @@ import { readXlsx } from '@ui/utils/xlsx';
 import { moneyCell, rupees } from '@ui/utils/money';
 
 import {
+  acceptSwitchDifference,
   getPayrollSwitch,
+  getSwitchCheck,
+  runSwitchCheck,
   importSwitchPeople,
   importSwitchYtd,
   listSwitchComponents,
@@ -183,6 +186,7 @@ export default function MoveToClor() {
                       }}
                     />
                   ) : null}
+                  {step.key === 'check' ? <CheckStep registerStored={data.registerStored} onChange={load} /> : null}
                   {step.key === 'ytd' && bringingYtd ? (
                     <YtdImport
                       registerMonth={data.registerMonth}
@@ -761,6 +765,133 @@ function YtdImport({ registerMonth, onClose, onDone }) {
         ) : null}
         <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button>
       </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------- */
+/* The Check step (plan U6): the register's month worked out again.        */
+/* ---------------------------------------------------------------------- */
+
+const REASON_WORDS = { rounding: 'Rounding', 'mid-month joiner': 'Mid-month joiner', 'missing component': 'Missing component' };
+
+/**
+ * Run the check, then each difference with its likely reason, accepted with a
+ * note or fixed (fixed ones are gone after the next run). The test run is
+ * never paid. Until nothing is open, the first real payroll is not approved.
+ */
+function CheckStep({ registerStored, onChange }) {
+  const [check, setCheck] = useState(null);
+  const [running, setRunning] = useState(false);
+  const [noting, setNoting] = useState('');
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    getSwitchCheck()
+      .then((r) => live && setCheck(r))
+      .catch(() => live && setCheck(null));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const run = async () => {
+    setRunning(true);
+    try {
+      setCheck(await runSwitchCheck());
+      onChange?.();
+    } catch (e) {
+      notify.error(errorWords(e, 'run the check'));
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const accept = async (key) => {
+    if (!note.trim()) return notify.error('Say why this difference stands. The note stays on record.');
+    setSaving(true);
+    try {
+      setCheck(await acceptSwitchDifference(key, note.trim()));
+      setNoting('');
+      setNote('');
+      onChange?.();
+    } catch (e) {
+      notify.error(errorWords(e, 'accept the difference'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const ran = Boolean(check?.run);
+  const list = check?.current ? check.differences : [];
+  return (
+    <div className="mt-3 space-y-3">
+      <p className="ui-caption">The test run is only for this check. It is never paid, sent to the bank or posted to the books.</p>
+      {ran && check.stale ? <p className="ui-caption" role="status">The test run has been calculated again since the last check. Run the check again.</p> : null}
+      {ran && check.current ? (
+        <p className="ui-caption" role="status">
+          {check.total ? `${check.total} ${check.total === 1 ? 'difference' : 'differences'}, ${check.open} open` : 'No differences'}
+        </p>
+      ) : null}
+      {list.length ? (
+        <div className="ui-table-scroll">
+          <table className="ui-table w-full">
+            <thead>
+              <tr>
+                <th scope="col">Person</th>
+                <th scope="col">Component</th>
+                <th scope="col" className="ui-col-amount">Register</th>
+                <th scope="col" className="ui-col-amount">CLOR</th>
+                <th scope="col" className="ui-col-amount">Difference</th>
+                <th scope="col">Likely reason</th>
+                <th scope="col"><span className="sr-only">Action</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((d) => (
+                <tr key={d.key}>
+                  <td>
+                    {d.name}
+                    {d.employeeCode && d.employeeCode !== d.name ? <span className="ui-caption"> {d.employeeCode}</span> : null}
+                  </td>
+                  <td>{d.componentName}</td>
+                  <td className="ui-col-amount">{d.register === null ? '—' : moneyCell(d.register, { zero: true })}</td>
+                  <td className="ui-col-amount">{d.clor === null ? '—' : moneyCell(d.clor, { zero: true })}</td>
+                  <td className="ui-col-amount">{moneyCell(d.difference)}</td>
+                  <td>{REASON_WORDS[d.reason] || '—'}</td>
+                  <td>
+                    {d.accepted ? (
+                      <span className="ui-caption">Accepted: {d.accepted.note}</span>
+                    ) : noting === d.key ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="sr-only" htmlFor={`note-${d.key}`}>Why this difference stands</label>
+                        <input id={`note-${d.key}`} className="ui-input" value={note} maxLength={300} placeholder="Why it stands" onChange={(e) => setNote(e.target.value)} />
+                        <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={saving} aria-busy={saving || undefined} onClick={() => accept(d.key)}>
+                          Accept
+                        </button>
+                        <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={saving} onClick={() => { setNoting(''); setNote(''); }}>
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" aria-label={`Accept ${d.componentName} difference for ${d.name}`} onClick={() => { setNoting(d.key); setNote(''); }}>
+                        Accept with note
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+      {ran && check.current && check.total ? <p className="ui-caption">To fix a difference, correct it in CLOR (the salary, a component or the year-to-date totals) and run the check again.</p> : null}
+      <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" disabled={running || !registerStored} aria-busy={running || undefined} onClick={run}>
+        {ran ? 'Run the check again' : 'Run the check'}
+      </button>
+      {!registerStored && !ran ? <p className="ui-caption">Bring in salaries from your payslip register first; the check compares CLOR with it.</p> : null}
     </div>
   );
 }

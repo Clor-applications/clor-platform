@@ -1461,6 +1461,8 @@ export async function validateRun(orgId: string, runId: string): Promise<{ issue
       orgId,
       periodId: ctx.run.periodId,
       id: { not: runId },
+      /* The move-to-CLOR test run pays nobody; neither side counts the other. */
+      switchTest: false,
       status: { in: ['CALCULATED', 'REVIEW', 'APPROVED', 'LOCKED', 'PAID', 'POSTED'] },
     },
     select: { id: true, number: true, kind: true },
@@ -1492,7 +1494,7 @@ export async function validateRun(orgId: string, runId: string): Promise<{ issue
   const openSalary = new Map<string, string>();
   if (ctx.extraOnly.size) {
     const open = await payrollPrisma.payrollRun.findMany({
-      where: { orgId, periodId: ctx.run.periodId, id: { not: runId }, status: { notIn: [...PT_COUNTED_RUNS, 'CANCELLED'] } },
+      where: { orgId, periodId: ctx.run.periodId, id: { not: runId }, switchTest: false, status: { notIn: [...PT_COUNTED_RUNS, 'CANCELLED'] } },
       select: { id: true, number: true },
     });
     if (open.length) {

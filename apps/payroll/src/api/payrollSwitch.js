@@ -38,3 +38,13 @@ export const saveSwitchSalaries = (body) => apiFetch(`${base()}/salaries`, { met
  * All or nothing: one wrong row saves nothing. `{ financialYear, ok, failed, saved, results: [{ row, ok, name, code, action, figures, error }], batchId }`.
  */
 export const importSwitchYtd = (rows, dryRun) => apiFetch(`${base()}/ytd`, { method: 'POST', body: { rows, dryRun } });
+
+/**
+ * The check step. `{ run: { id, number, month, calculatedAt } | null, differences: [{ key, name, employeeCode, component,
+ * componentName, register, clor, difference, reason, accepted: { note, at } | null }], total, open, current, stale }`.
+ */
+export const getSwitchCheck = () => apiFetch(`${base()}/check`);
+/** Work out the register's month again as the unpaid test run and compare it. Earlier acceptances are cleared. */
+export const runSwitchCheck = () => apiFetch(`${base()}/check/run`, { method: 'POST' });
+/** Accept one difference with a note (required). */
+export const acceptSwitchDifference = (key, note) => apiFetch(`${base()}/check/differences/${encodeURIComponent(key)}/accept`, { method: 'POST', body: { note } });
