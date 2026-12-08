@@ -86,6 +86,11 @@ describe('start a client from a setup', () => {
     const access = await bypass(() => platformPrisma.outsideAccess.findFirst({ where: { orgId, userId: ca.userId } }));
     expect(access).toMatchObject({ status: 'ACTIVE', homeAccountId: ca.accountId, accountId: client.accountId, apps: null });
     expect(await bypass(() => platformPrisma.userOrgMembership.count({ where: { orgId, userId: ca.userId } }))).toBe(1);
+    /* The CA holds the Accountant role only; Owner stays with the client. */
+    const caRoles = await bypass(() =>
+      platformPrisma.userRoleAssignment.findMany({ where: { orgId, userId: ca.userId }, select: { role: { select: { name: true } } } }),
+    );
+    expect(caRoles.map((r) => r.role.name)).toEqual(['Accountant']);
 
     const row = await bypass(() => platformPrisma.companyStart.findUniqueOrThrow({ where: { id: res.body.start.id } }));
     expect(row).toMatchObject({ status: 'done', orgId, tokenHash: null });

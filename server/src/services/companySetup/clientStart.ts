@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcrypt';
+import { ROLE_PRESETS } from '../../constants/permissionCatalog.js';
+import { ensureDefaultRoles } from '../defaultRoles.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import { outsideTenant, runInTenant } from '../../utils/tenantScope.js';
 import { ACCOUNT_ADMINS, accountRoleOf } from '../accountMembership.js';
@@ -261,11 +263,19 @@ async function letTheCaIn(t: { accountId: string; orgId: string; branchId: strin
       update: {},
       create: { accountId: t.accountId, orgId: t.orgId, branchId: t.branchId, userId: t.caUserId },
     });
-    /* The company's administrator role (made with the company for its owner): the CA set the company up and keeps running it. */
-    const admin = await platformPrisma.role.findFirst({ where: { accountId: t.accountId, orgId: t.orgId, branchId: null, name: 'Owner' }, select: { id: true } });
-    if (admin) {
+    /*
+     * The CA gets the standard Accountant role, never Owner: the client owns
+     * the company, and its owner can widen or narrow the CA's access (or give
+     * the Accountant role to anyone else) from the users screen.
+     */
+    await ensureDefaultRoles(t.accountId, t.orgId, t.byUserId);
+    const accountant = await platformPrisma.role.findFirst({
+      where: { accountId: t.accountId, orgId: t.orgId, branchId: null, name: ROLE_PRESETS.ACCOUNTANT.label },
+      select: { id: true },
+    });
+    if (accountant) {
       await platformPrisma.userRoleAssignment
-        .create({ data: { accountId: t.accountId, orgId: t.orgId, branchId: null, userId: t.caUserId, roleId: admin.id, createdByUserId: t.byUserId } })
+        .create({ data: { accountId: t.accountId, orgId: t.orgId, branchId: null, userId: t.caUserId, roleId: accountant.id, createdByUserId: t.byUserId } })
         .catch((err: any) => {
           if (String(err?.code || '') !== 'P2002') throw err;
         });
