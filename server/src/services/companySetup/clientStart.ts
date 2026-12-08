@@ -1,13 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcrypt';
-import { ROLE_PRESETS } from '../../constants/permissionCatalog.js';
-import { ensureDefaultRoles } from '../defaultRoles.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
-import { outsideTenant, runInTenant } from '../../utils/tenantScope.js';
+import { outsideTenant } from '../../utils/tenantScope.js';
 import { ACCOUNT_ADMINS, accountRoleOf } from '../accountMembership.js';
 import { SIGNUP_APPS, createAccountWithOwner, createCompany } from '../accountProvisioning.js';
 import { sendTemplate } from '../mailer.js';
-import { grantOutsideAccess } from '../outsideAccess.js';
+import { admitOutsider } from '../engagements.js';
 import { DEFAULT_POLICY, validatePassword } from '../policy.js';
 import { trialOffer } from '../trialPlan.js';
 import { applyStart, createStart } from './apply.js';
@@ -251,35 +249,7 @@ export async function acceptClientStart(input: { token?: unknown; signedInUserId
   });
 }
 
+/* The CA gets the standard Accountant role, never Owner: the client owns the company (engagements.ts admitOutsider). */
 async function letTheCaIn(t: { accountId: string; orgId: string; branchId: string; caUserId: string; caAccountId: string; byUserId: string }) {
-  await runInTenant(t.orgId, async () => {
-    await platformPrisma.userOrgMembership.upsert({
-      where: { accountId_orgId_userId: { accountId: t.accountId, orgId: t.orgId, userId: t.caUserId } },
-      update: {},
-      create: { accountId: t.accountId, orgId: t.orgId, userId: t.caUserId },
-    });
-    await platformPrisma.userBranchMembership.upsert({
-      where: { accountId_orgId_branchId_userId: { accountId: t.accountId, orgId: t.orgId, branchId: t.branchId, userId: t.caUserId } },
-      update: {},
-      create: { accountId: t.accountId, orgId: t.orgId, branchId: t.branchId, userId: t.caUserId },
-    });
-    /*
-     * The CA gets the standard Accountant role, never Owner: the client owns
-     * the company, and its owner can widen or narrow the CA's access (or give
-     * the Accountant role to anyone else) from the users screen.
-     */
-    await ensureDefaultRoles(t.accountId, t.orgId, t.byUserId);
-    const accountant = await platformPrisma.role.findFirst({
-      where: { accountId: t.accountId, orgId: t.orgId, branchId: null, name: ROLE_PRESETS.ACCOUNTANT.label },
-      select: { id: true },
-    });
-    if (accountant) {
-      await platformPrisma.userRoleAssignment
-        .create({ data: { accountId: t.accountId, orgId: t.orgId, branchId: null, userId: t.caUserId, roleId: accountant.id, createdByUserId: t.byUserId } })
-        .catch((err: any) => {
-          if (String(err?.code || '') !== 'P2002') throw err;
-        });
-    }
-    await grantOutsideAccess({ accountId: t.accountId, orgId: t.orgId, userId: t.caUserId, homeAccountId: t.caAccountId, byUserId: t.byUserId, apps: null });
-  });
+  await admitOutsider({ accountId: t.accountId, orgId: t.orgId, userId: t.caUserId, homeAccountId: t.caAccountId, byUserId: t.byUserId, apps: null });
 }

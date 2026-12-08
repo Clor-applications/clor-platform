@@ -44,7 +44,7 @@ export async function outsideAccessFor(userId: string, orgId: string, accountId:
     if (!user || user.accountId === accountId) return { own: true as const };
     const row = await platformPrisma.outsideAccess.findUnique({ where: { orgId_userId: { orgId, userId } } });
     const refused = refusalOf(row, now);
-    return refused ? { own: false as const, refused } : { own: false as const, apps: appsOf(row) };
+    return refused ? { own: false as const, refused } : { own: false as const, apps: appsOf(row), engagementId: row!.engagementId ?? null };
   });
 }
 

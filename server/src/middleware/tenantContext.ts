@@ -26,6 +26,8 @@ export type TenantContext = {
   allowedWarehouseIds?: string[];
   /** GAP-006: for a person from another account, the apps the company let them use here (null = all it has). */
   outsideApps?: string[] | null;
+  /** The CA engagement that let this outside person in; audit lines carry it (services/engagements.ts). */
+  engagementId?: string | null;
   /** The support grant this request came in on, when it is CLOR staff looking (docs/workspace/SUPPORT_GRANTS.md). */
   supportGrant?: { id: string; scope: 'READ_ONLY' | 'READ_WRITE' };
 };
@@ -207,6 +209,7 @@ async function resolveTenant(userId: string, orgId: string, branchId: string, wa
   const outside = grant ? ({ own: true } as const) : await outsideAccessFor(userId, orgId, accountId);
   if (!outside.own && 'refused' in outside && outside.refused) return { status: 403, error: outside.refused.error, code: outside.refused.code };
   const outsideApps = !outside.own && 'apps' in outside ? outside.apps ?? null : undefined;
+  const engagementId = !outside.own && 'engagementId' in outside ? outside.engagementId ?? null : null;
 
   /*
    * W-4.3: a person suspended in their own account opens none of its
@@ -328,6 +331,7 @@ async function resolveTenant(userId: string, orgId: string, branchId: string, wa
     requestedWarehouseId: warehouseId || undefined,
     allowedWarehouseIds: allowedWarehouseIds.length ? allowedWarehouseIds : undefined,
     ...(outsideApps !== undefined ? { outsideApps } : {}),
+    ...(engagementId ? { engagementId } : {}),
     /* Carried so the read-only rule and the audit trail know this was CLOR staff looking. */
     ...(grant ? { supportGrant: grant } : {}),
   };
