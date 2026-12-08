@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-a210fb3 - 2026-12-08
+
+API revision `aws:a210fb3`. Previous release `rel-478e0c7` (roll back there).
+
+- #623 Books page layout on People, Payroll, Attendance, Admin centre and Ops
+
 ## rel-ac665fa - 2026-12-07
 
 clor.in only: the API and the web app were not released and stay on `rel-da7a00e`. Previous release `rel-da7a00e` (roll the website back from the Cloudflare Pages project `clor`).
