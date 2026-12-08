@@ -1155,3 +1155,20 @@ html[data-portal='ops'] .ws-stat-value {
   .ops-need--marks { grid-template-columns: minmax(0, 1fr) auto; }
   .ops-need-marks { grid-column: 1 / -1; }
 }
+
+.ops-workflow-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 10px; }
+.ops-workflow-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: start;
+  padding: 13px;
+  border: 1px solid rgb(var(--border));
+  border-radius: 10px;
+  background: rgb(var(--surface));
+  color: rgb(var(--fg));
+}
+.ops-workflow-card:hover { border-color: rgb(var(--brand)); background: rgb(var(--brand-soft)); }
+.ops-workflow-card svg { flex: 0 0 auto; color: rgb(var(--brand-ink)); }
+.ops-workflow-card span { display: grid; gap: 4px; }
+.ops-workflow-card small { color: rgb(var(--fg-subtle)); line-height: 1.45; }

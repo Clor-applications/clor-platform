@@ -3,8 +3,9 @@ import { ChevronRight } from '@ui/components/ui/lineIcons';
 import { confirmDialog } from '@ui/components/ui/notify';
 
 import { PageHead, Panel, ago } from '../../apps/admin/src/screens/wsKit';
-import { APP_NAMES, Err, Loading, Pager, Tabs, appsText, countsChanged, day, may, when, errorWords, countLine } from './kit';
-import { opsAccount, opsInvoices, opsTicket, opsTicketChange, opsTicketReply, opsTickets } from './api';
+import { APP_NAMES, Err, Loading, Pager, ReasonDrawer, Tabs, appsText, countsChanged, day, may, when, errorWords, countLine } from './kit';
+import { ChooseCustomer } from './ChooseCustomer';
+import { opsOpenTicket, opsAccount, opsInvoices, opsTicket, opsTicketChange, opsTicketReply, opsTickets } from './api';
 import { StatusPill, customerStatus, unpaidOf } from './Customers';
 import { inr } from './money';
 import { exceptionsFirst } from '@ui/components/ui/ExceptionTag';
@@ -40,7 +41,7 @@ const appName = (a) => (a === 'workspace' ? 'Admin center' : APP_NAMES[a] || a);
 /* The server answers at most 200 tickets a view; the page shows them 50 at a time. */
 const PAGE = 50;
 
-export function Tickets({ initialStatus = 'active', openTicket, me }) {
+export function Tickets({ initialStatus = 'active', openTicket, newTicket, me }) {
   const [status, setStatus] = useState(initialStatus);
   const [response, setResponse] = useState(null);
   const [q, setQ] = useState('');
@@ -80,6 +81,7 @@ export function Tickets({ initialStatus = 'active', openTicket, me }) {
           crumbs={['Customers and sales']}
           title="Tickets"
           description="Questions and problems customers sent from their Admin center. The one waiting longest is at the top."
+          actions={newTicket && may(me?.role, 'SUPPORT') ? <button type="button" className="ws-btn ws-btn--primary" onClick={newTicket}>New ticket</button> : null}
           counts={d ? countLine([[d.counts.open, (k) => `${k} ${k === 1 ? 'needs' : 'need'} an answer`], [d.counts.waiting, 'waiting on customers']], 'No open tickets') : null}
         />
         <div className="ops-list-panel">
@@ -402,4 +404,50 @@ export function TicketPage({ id, back, openCustomer, openTicket, lookUp, me }) {
       </div>
     </div>
   );
+}
+
+export function NewOpsTicket({ accountId, go }) {
+  const [account, setAccount] = useState(null);
+  const [subject, setSubject] = useState('');
+  const [body, setBody] = useState('');
+  const [priority, setPriority] = useState('NORMAL');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!accountId) return undefined;
+    let live = true;
+    opsAccount(accountId).then((reply) => { if (live) setAccount(reply.account ?? reply); })
+      .catch((failure) => { if (live) setError(errorWords(failure, 'load the customer')); });
+    return () => { live = false; };
+  }, [accountId]);
+  const canSave = subject.trim().length >= 4 && body.trim().length > 0;
+  async function save() {
+    const ticket = await opsOpenTicket({ id: confirm, accountId, subject, body, priority });
+    countsChanged();
+    go('tickets', {}, ticket.id);
+  }
+
+  return <>
+    <PageHead title="New support ticket" description="Open a ticket for a customer account."
+      actions={<button type="button" className="ws-btn ws-btn--quiet" onClick={() => go('tickets')}>All tickets</button>} />
+    <Err>{error}</Err>
+    {!accountId ? <ChooseCustomer onSelect={(id) => go('tickets', { account: id }, 'new')} /> : null}
+    {accountId && !account && !error ? <Loading /> : null}
+    {account ? <Panel title={account.title || account.name}>
+      <p className="ws-card-blurb">The customer’s account owner can see the subject and message in the Admin Centre.</p>
+      <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); setConfirm(crypto.randomUUID()); }}>
+        <label>Subject<input className="ui-input block" value={subject} onChange={(event) => setSubject(event.target.value)} maxLength={160} required /></label>
+        <label>Message<textarea className="ui-input block" rows={5} value={body} onChange={(event) => setBody(event.target.value)} maxLength={8000} required /></label>
+        <label>Priority<select className="ui-select block" value={priority} onChange={(event) => setPriority(event.target.value)}>
+          {Object.entries(PRIORITY).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
+        </select></label>
+        <div className="flex gap-2">
+          <button type="submit" className="ws-btn ws-btn--primary" disabled={!canSave}>Review ticket</button>
+          <button type="button" className="ws-btn ws-btn--quiet" onClick={() => go('tickets', {}, 'new')}>Choose another customer</button>
+        </div>
+      </form>
+    </Panel> : null}
+    <ReasonDrawer open={Boolean(confirm)} title="Open this customer ticket?"
+      what={subject} confirmLabel="Open ticket" reasonOptional onConfirm={save} onClose={() => setConfirm('')} />
+  </>;
 }

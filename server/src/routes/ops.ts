@@ -26,6 +26,7 @@ import { opsListsRouter } from './opsLists.js';
 import { KIND_WORDS } from '../services/ops/approvals.js';
 import { ticketCode } from '../services/support/tickets.js';
 import { describe as paymentEventWords } from '../billing/events.js';
+import { collectedInvoiceRows } from '../billing/invoices.js';
 
 /**
  * The Clor operator console (W-8.2): Clor's own staff, looking across every
@@ -826,10 +827,10 @@ opsRouter.get('/ops/home', (req, res) =>
     const [signUps, demosYesterday, collected, lost] = await Promise.all([
       platformPrisma.account.count({ where: { createdAt: yesterdayIs } }),
       platformPrisma.demoRequest.count({ where: { createdAt: yesterdayIs } }),
-      platformPrisma.billingInvoice.aggregate({ where: { paidAt: yesterdayIs }, _sum: { paidAmount: true }, _count: true }),
+      collectedInvoiceRows(startOfYesterday, startOfDay),
       platformPrisma.subscription.count({ where: { status: 'cancelled', updatedAt: yesterdayIs } }),
     ]);
-    const yesterday = { signUps, demos: demosYesterday, collected: collected._sum.paidAmount || 0, invoicesPaid: collected._count, lost };
+    const yesterday = { signUps, demos: demosYesterday, collected: collected.reduce((total, invoice) => total + (invoice.paidAmount ?? 0), 0), invoicesPaid: collected.length, lost };
     const [titles, askers] = await Promise.all([
       customerTitles([...trialRows, ...invoiceRows, ...ticketRows, ...approvalRows, ...paymentRows, ...renewalRows, ...quietRows, ...stalledRows].map((r) => r.accountId)),
       approvalRows.length ? platformPrisma.user.findMany({ where: { id: { in: [...new Set(approvalRows.map((a) => a.requestedBy))] } }, select: { id: true, fullName: true, email: true } }) : [],

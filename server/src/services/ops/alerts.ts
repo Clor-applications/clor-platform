@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
 import { outsideTenant } from '../../utils/tenantScope.js';
@@ -42,6 +43,23 @@ export const RULES = {
   apiErrorsPerQuarterHour: 5,
 };
 
+export const OPS_ALERT_RULES_KEY = 'ops.alertRules';
+export const alertRulesSchema = z.object({
+  emailsFailingPerHour: z.number().int().min(1).max(100),
+  webhooksFailingPerDay: z.number().int().min(1).max(1000),
+  urgentTicketMinutes: z.number().int().min(5).max(240),
+  ticketWaitHours: z.number().int().min(1).max(168),
+  trialEndingDays: z.number().int().min(1).max(30),
+  lateJobsMeansStopped: z.number().int().min(2).max(20),
+  apiErrorsPerQuarterHour: z.number().int().min(1).max(100),
+});
+
+export async function opsAlertRules() {
+  const configured = await platformPrisma.platformSetting.findUnique({ where: { key: OPS_ALERT_RULES_KEY }, select: { value: true } });
+  const result = alertRulesSchema.safeParse(configured?.value);
+  return result.success ? result.data : RULES;
+}
+
 export type Finding = {
   key: string;
   kind: 'worker' | 'email' | 'webhook' | 'readers' | 'closure' | 'invoice' | 'ticket' | 'trial' | 'errors';
@@ -69,6 +87,7 @@ async function customerNames(ids: string[]) {
 
 /** What is wrong right now. Pure reads. */
 export async function collectFindings(now = Date.now()): Promise<Finding[]> {
+  const rules = await opsAlertRules();
   const out: Finding[] = [];
   const at = (ms: number) => new Date(now - ms);
 
@@ -81,7 +100,7 @@ export async function collectFindings(now = Date.now()): Promise<Finding[]> {
     platformPrisma.orgClosure.count({ where: { purgeError: { not: null }, deletedAt: null } }),
     platformPrisma.billingInvoice.findMany({ where: { status: 'ISSUED', dueDate: { lt: new Date(now) } }, select: { id: true, number: true, accountId: true, dueDate: true, total: true }, take: 200 }),
     platformPrisma.supportTicket.findMany({ where: { status: 'OPEN' }, select: { id: true, number: true, subject: true, accountId: true, priority: true, lastCustomerAt: true, createdAt: true }, take: 500 }),
-    platformPrisma.subscription.findMany({ where: { status: 'trialing', trialEndsAt: { gt: new Date(now), lt: at(-RULES.trialEndingDays * DAY) } }, select: { accountId: true, trialEndsAt: true }, take: 500 }),
+    platformPrisma.subscription.findMany({ where: { status: 'trialing', trialEndsAt: { gt: new Date(now), lt: at(-rules.trialEndingDays * DAY) } }, select: { accountId: true, trialEndsAt: true }, take: 500 }),
   ]);
 
   /* A worker the job-health check already has an alert open for is not reported a second time here. */
@@ -92,13 +111,13 @@ export async function collectFindings(now = Date.now()): Promise<Finding[]> {
   }
   /* Many jobs late at once is one problem, the job runner or its scheduler stopped: one urgent alert, not one per job. */
   const late = lines.filter((w) => w.state === 'late');
-  if (late.length >= RULES.lateJobsMeansStopped)
+  if (late.length >= rules.lateJobsMeansStopped)
     out.push({ key: 'workers-late', kind: 'worker', severity: 'critical', audience: 'SUPPORT', title: `${late.length} background jobs are late: the job runner may have stopped`, detail: `Check the scheduler that wakes the jobs. Late: ${late.slice(0, 6).map((w) => jobName(w.worker)).join(', ')}${late.length > 6 ? '…' : '.'}`, link: { page: 'health' } });
   else
     for (const w of late) out.push({ key: `worker-late:${w.worker}`, kind: 'worker', severity: 'warning', audience: 'SUPPORT', title: `Background job late: ${jobName(w.worker)}`, detail: `Usually runs ${w.usualGapMinutes != null && w.usualGapMinutes >= 60 ? `about every ${Math.round(w.usualGapMinutes / 60)} h` : `about every ${w.usualGapMinutes} min`}.`, link: { page: 'health' } });
-  if (emailsFailedHour >= RULES.emailsFailingPerHour) out.push({ key: 'emails-failing', kind: 'email', severity: 'critical', audience: 'SUPPORT', title: `${plural(emailsFailedHour, 'email')} failed in the last hour`, detail: 'Check the sending address and the mail provider.', link: { page: 'emailLog', params: { status: 'FAILED' } } });
+  if (emailsFailedHour >= rules.emailsFailingPerHour) out.push({ key: 'emails-failing', kind: 'email', severity: 'critical', audience: 'SUPPORT', title: `${plural(emailsFailedHour, 'email')} failed in the last hour`, detail: 'Check the sending address and the mail provider.', link: { page: 'emailLog', params: { status: 'FAILED' } } });
   if (emailsStuck) out.push({ key: 'emails-stuck', kind: 'email', severity: 'warning', audience: 'SUPPORT', title: `${plural(emailsStuck, 'email')} waiting more than an hour to send`, detail: 'The mail job may have stopped.', link: { page: 'emailLog', params: { status: 'QUEUED' } } });
-  if (webhooksFailed >= RULES.webhooksFailingPerDay) out.push({ key: 'webhooks-failing', kind: 'webhook', severity: 'warning', audience: 'SUPPORT', title: `${plural(webhooksFailed, 'webhook delivery', 'webhook deliveries')} failed in the last day`, link: { page: 'health' } });
+  if (webhooksFailed >= rules.webhooksFailingPerDay) out.push({ key: 'webhooks-failing', kind: 'webhook', severity: 'warning', audience: 'SUPPORT', title: `${plural(webhooksFailed, 'webhook delivery', 'webhook deliveries')} failed in the last day`, link: { page: 'health' } });
   if (closures) out.push({ key: 'closures-stuck', kind: 'closure', severity: 'critical', audience: 'SUPPORT', title: `${plural(closures, 'company deletion')} stopped part-way`, detail: 'Tell engineering; the customer asked for this data to go.', link: { page: 'health' } });
 
   const names = await customerNames([...offline.map((o) => o.accountId), ...overdue.map((i) => i.accountId), ...tickets.map((t) => t.accountId), ...trials.map((t) => t.accountId)]);
@@ -115,9 +134,9 @@ export async function collectFindings(now = Date.now()): Promise<Finding[]> {
   for (const t of tickets) {
     const since = (t.lastCustomerAt || t.createdAt).getTime();
     const waited = now - since;
-    if (t.priority === 'URGENT' && waited > RULES.urgentTicketMinutes * MIN)
+    if (t.priority === 'URGENT' && waited > rules.urgentTicketMinutes * MIN)
       out.push({ key: `ticket:${t.id}`, kind: 'ticket', severity: 'critical', audience: 'SUPPORT', accountId: t.accountId, title: `Urgent ${ticketCode(t.number)} from ${who(t.accountId)} has no answer`, detail: t.subject, link: { page: 'tickets', id: t.id } });
-    else if (waited > RULES.ticketWaitHours * HOUR)
+    else if (waited > rules.ticketWaitHours * HOUR)
       out.push({ key: `ticket:${t.id}`, kind: 'ticket', severity: 'warning', audience: 'SUPPORT', accountId: t.accountId, title: `${ticketCode(t.number)} from ${who(t.accountId)} waiting over a day`, detail: t.subject, link: { page: 'tickets', id: t.id } });
   }
   for (const s of trials) {
@@ -126,7 +145,7 @@ export async function collectFindings(now = Date.now()): Promise<Finding[]> {
   }
   /* The API itself failing requests: customers are seeing "Server error" right now. */
   const failed = await apiErrorsSince(at(15 * MIN), now);
-  if (failed.count >= RULES.apiErrorsPerQuarterHour) {
+  if (failed.count >= rules.apiErrorsPerQuarterHour) {
     out.push({ key: 'api-errors', kind: 'errors', severity: 'critical', audience: 'SUPPORT', title: `CLOR failed ${plural(failed.count, 'request')} in the last 15 minutes`, detail: failed.worst ? `Most often: ${failed.worst.route} (${plural(failed.worst.count, 'time')}). Tell engineering; the details are in Error Reporting.` : 'Tell engineering; the details are in Error Reporting.', link: { page: 'health' } });
   }
   return out;

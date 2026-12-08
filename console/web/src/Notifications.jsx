@@ -6,6 +6,7 @@ import { exact, Loading, Notice, PageHead, Pill, useLoad } from './kit';
 import './operations.css';
 
 const TYPES = {
+  PLATFORM_CHECK: { label: 'Platform check', icon: Siren, tone: 'warn' },
   ALARM: { label: 'Firing alarm', icon: Siren, tone: 'bad' },
   INCIDENT: { label: 'Open incident', icon: Bell, tone: 'warn' },
   APPROVAL: { label: 'Waiting for approval', icon: GitPullRequest, tone: 'warn' },
@@ -64,7 +65,7 @@ export default function Notifications({ notifications, go }) {
             go(href);
           }}>Open <ArrowRight size={14} aria-hidden="true" /></a>
         </li>;
-      })}</ul> : <p className="con-operations-empty">{data.incomplete ? 'No items from the available sources.' : 'No firing alarms, open incidents, or approvals waiting.'}</p>}
+      })}</ul> : <p className="con-operations-empty">{data.incomplete ? 'No items from the available sources.' : 'No firing alarms, open incidents, checks to review, or approvals waiting.'}</p>}
       <p className="con-quiet">Read status is saved on this browser. Resolved items are available in the change timeline.</p>
     </> : null}
   </div>;

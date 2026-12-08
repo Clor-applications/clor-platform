@@ -39,6 +39,9 @@ services:
     environment:
       # Shown in the logs and on the Ops health page as the running version.
       K_REVISION: ${API_TAG:-unknown}
+      OPS_PLATFORM_CHECKS_DIR: /platform-checks
+    volumes:
+      - ./state/platform-checks:/platform-checks
     # For the health check from the machine itself; not reachable from outside.
     ports:
       - "127.0.0.1:8080:8080"

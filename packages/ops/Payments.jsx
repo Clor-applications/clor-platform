@@ -550,7 +550,7 @@ const EVENT_STATUS = {
   FAILED: ['Failed', 'ws-pill ws-pill--danger'],
   REJECTED: ['Refused', 'ws-pill ws-pill--warn'],
 };
-const GATEWAY = { cashfree: 'Cashfree', razorpay: 'Razorpay', manual: 'By hand' };
+const GATEWAY = { cashfree: 'Cashfree', razorpay: 'Razorpay', manual: 'By hand', credits: 'CLOR credits' };
 /* An event applied to its account wears no tag; one only recorded (nothing changed yet), failed or refused does
    (DESIGN.md "Status tags"). The log stays newest first: it is a record of what happened, not a work list. */
 function EventStatus({ status }) {

@@ -58,6 +58,47 @@ opsTicketsRouter.get('/ops/tickets/:id', (req, res) =>
   }),
 );
 
+const staffTicketInput = z.object({
+  id: z.uuid(), accountId: z.string().trim().min(1).max(64),
+  subject: z.string().trim().min(4).max(160), body: z.string().trim().min(1).max(8000),
+  priority: z.enum(PRIORITIES).default('NORMAL'),
+});
+
+/** A staff-opened ticket carries a staff-authored first message and is visible to the selected customer's owners. */
+opsTicketsRouter.post('/ops/tickets', requireOperatorRole('SUPPORT'), requireOperatorStepUp, (req, res) =>
+  outsideTenant('ops: open a customer ticket', async () => {
+    const parsed = staffTicketInput.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Choose a customer and enter a subject and message.' });
+    const { id, accountId, subject, body, priority } = parsed.data;
+    const operatorUserId = req.auth!.userId;
+    const made = await platformPrisma.$transaction(async (tx) => {
+      const accounts = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Account" WHERE id = ${accountId} FOR UPDATE`;
+      if (!accounts.length) return { status: 404, error: 'No such customer.' } as const;
+      const earlier = await tx.supportTicket.findUnique({ where: { id }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
+      if (earlier) {
+        if (earlier.accountId !== accountId || earlier.subject !== subject || !earlier.messages.some((message) =>
+          message.fromStaff && message.authorUserId === operatorUserId && message.body === body)) {
+          return { status: 409, error: 'This ticket request was already used.' } as const;
+        }
+        return { status: 200, ticket: earlier } as const;
+      }
+      const owners = await tx.accountMembership.findMany({ where: { accountId, role: 'OWNER', status: 'ACTIVE' }, select: { userId: true } });
+      const owner = await tx.user.findFirst({ where: { id: { in: owners.map(({ userId }) => userId) }, accountId, isActive: true }, orderBy: { createdAt: 'asc' }, select: { id: true } });
+      if (!owner) return { status: 409, error: 'This customer needs an active account owner before you can open a ticket.' } as const;
+      const ticket = await tx.supportTicket.create({
+        data: { id, accountId, openedByUserId: owner.id, category: 'PROBLEM', subject, priority, lastStaffAt: new Date(),
+          messages: { create: { body, fromStaff: true, authorUserId: operatorUserId } } },
+        include: { messages: { orderBy: { createdAt: 'asc' } } },
+      });
+      await tx.operatorAuditEvent.create({ data: { operatorUserId, action: 'TICKET_OPENED_BY_STAFF', targetAccountId: accountId,
+        detail: { ticket: ticketCode(ticket.number), ticketId: id } } });
+      return { status: 201, ticket } as const;
+    });
+    if ('error' in made) return res.status(made.status).json({ error: made.error });
+    res.status(made.status).json({ ticket: await staffTicket(made.ticket) });
+  }),
+);
+
 const replySchema = z.object({
   body: z.string().trim().min(1, 'Write a reply.').max(8000),
   internal: z.boolean().optional(),

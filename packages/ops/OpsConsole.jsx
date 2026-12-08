@@ -56,6 +56,7 @@ import ForgotPassword from '../shell/ForgotPassword';
 import SignIn from '../shell/SignIn';
 import GatePage from '../shell/GatePage';
 import { DemoRequestDetail, DemoRequests } from './DemoRequests';
+import { CreditWallet } from './CreditWallet';
 import { Payments } from './Payments';
 import { InvoicePage, Invoices } from './Invoices';
 import { InvoiceSettings } from './InvoiceSettings';
@@ -76,7 +77,7 @@ import { AppCatalogue } from './AppCatalogue';
 import { AuditLog } from './AuditLog';
 import { Health } from './Health';
 import { BrokenConnections } from './Connections';
-import { TicketPage, Tickets } from './Tickets';
+import { NewOpsTicket, TicketPage, Tickets } from './Tickets';
 import { Alerts } from './Alerts';
 import { Announcements } from './Announcements';
 import { Proformas, TdsCertificates, VendorDocuments } from './Procurement';
@@ -90,6 +91,8 @@ import { OpsSearch } from './OpsSearch';
 import { Denials, FeatureSwitches, Organisations, Users } from './Lists';
 import { ROLE, errorWords } from './kit';
 import { opsEnableTwoFactor, opsHome, opsMe, opsMySupportGrants, opsStartTwoFactor } from './api';
+import { PlatformChecks } from './PlatformChecks';
+import { Workflows } from './Workflows';
 import { ConsoleGrant, consoleGrantState } from './ConsoleGrant';
 import { confirmLeave, hasUnsaved } from '@platform/unsaved';
 import { confirmDialog } from '@ui/components/ui/notify';
@@ -182,7 +185,7 @@ export const RAIL = [
  * is #/health, Staff audit log is #/audit.
  */
 export const NAV = [
-  { rail: 'overview', items: [['home', 'Overview', NI.overview], ['insights', 'Insights', NI.insights]] },
+  { rail: 'overview', items: [['home', 'Overview', NI.overview], ['workflows', 'Workflows', NI.jobs], ['insights', 'Insights', NI.insights]] },
   {
     label: 'Customers',
     rail: 'customers',
@@ -208,6 +211,7 @@ export const NAV = [
     label: 'Platform',
     rail: 'platform',
     items: [
+      ['platform-checks', 'Platform checks', NI.jobs],
       ['health', 'Background jobs', NI.jobs],
       ['connections', 'Broken connections', NI.connections],
       ['denials', 'Access refused', NI.denials],
@@ -250,6 +254,7 @@ export const NAV = [
       ['tds', 'TDS certificates', NI.tds],
       ['vendorDocs', 'Vendor documents', NI.vendorDocs],
       ['payments', 'Payments', NI.payments],
+      ['wallet', 'Subscription credits', NI.pricing],
       ['tax', 'Tax', NI.tax],
       ['invoicing', 'Invoice settings', NI.invoicing],
     ],
@@ -270,6 +275,7 @@ export const NAV = [
  * (#/page/id/tab?filters); `go(page, params, id, tab)` moves to another.
  */
 export const SCREENS = {
+  workflows: ({ go, has }) => <Workflows go={go} has={has} />,
   home: ({ go, has, me }) => <Home go={go} has={has} me={me} />,
   customers: ({ route, go, me }) =>
     route.id ? (
@@ -307,6 +313,7 @@ export const SCREENS = {
   switches: ({ go }) => <FeatureSwitches openAccount={(id) => go('customers', {}, id, 'limits')} />,
   approvals: ({ go }) => <Approvals openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
   /* Payments holds the gateways too (keys, test and live) on its Providers tab, so the menu has no Gateways entry of its own. */
+  wallet: ({ route, go, me }) => <CreditWallet key={route.id} me={me} go={go} accountId={route.id} />,
   payments: ({ go, me }) => <Payments role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
   tax: ({ me }) => <TaxSettings role={me.role} />,
   invoices: ({ route, go, me }) =>
@@ -328,10 +335,12 @@ export const SCREENS = {
   textMessages: ({ me }) => <TextMessages role={me.role} />,
   staff: ({ me }) => <Staff me={me} />,
   tickets: ({ route, go, me }) =>
-    route.id ? (
+    route.id === 'new' && ['SUPER_ADMIN', 'SUPPORT'].includes(me.role) ? (
+      <NewOpsTicket key={route.params.account || 'choose'} accountId={route.params.account} go={go} />
+    ) : route.id && route.id !== 'new' ? (
       <TicketPage key={route.id} id={route.id} me={me} back={() => go('tickets')} openCustomer={(id) => go('customers', {}, id)} openTicket={(id) => go('tickets', {}, id)} lookUp={(request) => go('health', { request })} />
     ) : (
-      <Tickets key={route.params.status || 'active'} me={me} initialStatus={route.params.status || 'active'} openTicket={(id) => go('tickets', {}, id)} />
+      <Tickets key={route.params.status || 'active'} me={me} initialStatus={route.params.status || 'active'} newTicket={() => go('tickets', {}, 'new')} openTicket={(id) => go('tickets', {}, id)} />
     ),
   alerts: ({ go, me }) => <Alerts go={go} me={me} />,
   announcements: ({ me }) => <Announcements me={me} />,
@@ -340,6 +349,7 @@ export const SCREENS = {
   status: ({ me, go }) => <StatusPage me={me} openCustomer={(id) => go('customers', {}, id)} />,
   forms: ({ me }) => <Switches me={me} />,
   connections: ({ go }) => <BrokenConnections openCustomer={(id) => go('customers', {}, id, 'connections')} />,
+  'platform-checks': ({ me }) => <PlatformChecks me={me} />,
   health: ({ route, go }) => <Health key={route.params.request || ''} go={go} request={route.params.request || ''} />,
   audit: ({ go }) => <AuditLog openCustomer={(id) => go('customers', {}, id)} />,
   access: ({ go }) => <AccessRequests openCustomer={(id) => go('customers', {}, id, 'access')} />,
