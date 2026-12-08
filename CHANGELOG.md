@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-7adea35 - 2026-12-08
+
+API revision `aws:7adea35`. Previous release `rel-a210fb3` (roll back there).
+
+- #621 Start a company from the sample or a saved setup
+- #624 Release record: rel-a210fb3
+
 ## rel-a210fb3 - 2026-12-08
 
 API revision `aws:a210fb3`. Previous release `rel-478e0c7` (roll back there).
