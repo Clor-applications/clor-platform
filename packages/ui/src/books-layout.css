@@ -142,14 +142,14 @@
   min-height: 2.25rem;
   padding: 0 0.875rem;
   gap: 0.5rem;
-  border-radius: 8px;
+  border-radius: 8px !important; /* motion.css sets 6px with !important */
   font-size: 0.8125rem;
   line-height: 1.125rem;
   font-weight: 600;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):not(#bk):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops'])
   :is(#main-content, #ops-main, .ui-drawer, .ws-drawer, .ui-modal):not(:has(.people-home, .people-home-layout, .payroll-overview, .ui-today-hero, .wsh-welcome, .ops-home-board))
-  :is(.ui-btn-sm, .ws-btn--sm) {
+  :is(.ui-btn-sm, .ws-btn--sm, .ws-btn--small) {
   min-height: 1.75rem;
   padding: 0 0.625rem;
 }
@@ -210,12 +210,12 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):not(#bk):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops'])
   :is(#main-content, #ops-main, .ui-drawer, .ws-drawer, .ui-modal):not(:has(.people-home, .people-home-layout, .payroll-overview, .ui-today-hero, .wsh-welcome, .ops-home-board))
   :is(.ui-input, .ui-select):hover:not(:disabled):not(:focus) {
-  border-color: rgb(var(--act));
+  border-color: rgb(var(--act)) !important; /* people.css paints the old magenta with !important */
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):not(#bk):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops'])
   :is(#main-content, #ops-main, .ui-drawer, .ws-drawer, .ui-modal):not(:has(.people-home, .people-home-layout, .payroll-overview, .ui-today-hero, .wsh-welcome, .ops-home-board))
   :is(.ui-input, .ui-select):focus {
-  border-color: rgb(var(--act));
+  border-color: rgb(var(--act)) !important;
   box-shadow: 0 0 0 1px rgb(var(--act) / 0.2);
 }
 /* Admin centre and Ops draw fields with .ws rules at 40px; Books is 36px. */
@@ -254,6 +254,13 @@
   :is(#main-content, #ops-main):not(:has(.people-home, .people-home-layout, .payroll-overview, .ui-today-hero, .wsh-welcome, .ops-home-board))
   :is(.ui-tab.is-active, .ui-tab[aria-selected='true']) {
   color: rgb(var(--fg));
+}
+/* Admin centre and Ops record tabs: same type as Books tabs. */
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4):not(#bk):is([data-app='admin'], [data-portal='ops'])
+  :is(#main-content, #ops-main):not(:has(.wsh-welcome, .ops-home-board))
+  .ws-tab {
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
 /* ------------------------------------------------------------ drawers and dialogs */
