@@ -20,6 +20,7 @@ import {
   uploadDocument,
   requestEngagement,
 } from '../services/engagements.js';
+import { firmBoard, remindClient } from '../services/firmBoard.js';
 import { otherCompany } from '../utils/companyWords.js';
 
 /**
@@ -32,7 +33,8 @@ import { otherCompany } from '../utils/companyWords.js';
 export const engagementsRouter = Router();
 const client = '/orgs/:orgId/engagements';
 const firm = '/orgs/:orgId/firm-engagements';
-engagementsRouter.use([client, firm], requireAuth, requireTenantContext);
+const board = '/orgs/:orgId/firm-board';
+engagementsRouter.use([client, firm, board], requireAuth, requireTenantContext);
 
 const VIEW = requirePermission('SETTINGS', PermissionAction.VIEW, 'Users');
 const EDIT = requirePermission('SETTINGS', PermissionAction.EDIT, 'Users');
@@ -77,6 +79,8 @@ engagementsRouter.get(firm, run(async (req) => ({ engagements: await listForFirm
 engagementsRouter.post(firm, run((req) => requestEngagement(me(req), req.body || {}), firmOk));
 engagementsRouter.post(`${firm}/:id/team`, run((req) => changeTeam(me(req), String(req.params.id), req.body || {}), firmOk));
 engagementsRouter.post(`${firm}/:id/renew`, run((req) => renewEngagement(me(req), String(req.params.id), req.body || {}), firmOk));
+engagementsRouter.post(`${firm}/:id/remind`, run((req) => remindClient(me(req), String(req.params.id)), firmOk));
+engagementsRouter.get(board, run((req) => firmBoard({ ...me(req), orgId: req.tenant!.orgId }), firmOk));
 
 /* A shared file goes out as a download only: never shown inline, never sniffed by the browser. */
 const sendFile = (res: Response, f: { name: string; mime: string; bytes: Buffer }) => {

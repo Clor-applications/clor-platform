@@ -66,3 +66,7 @@ async function saveFile(path, fallbackName) {
 }
 export const downloadEngagementDocument = (e, docId, name) => saveFile(`${client()}/${id(e)}/documents/${id(docId)}`, name || 'document');
 export const downloadFirmDocument = (e, docId, name) => saveFile(`${firm()}/${id(e)}/documents/${id(docId)}`, name || 'document');
+
+/* The firm board (server: services/firmBoard.ts). */
+export const getFirmBoard = () => apiFetch(`/orgs/${encodeURIComponent(orgId())}/firm-board`, opts);
+export const remindClient = (e) => post(`${firm()}/${id(e)}/remind`);

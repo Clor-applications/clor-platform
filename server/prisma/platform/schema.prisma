@@ -1034,6 +1034,8 @@ model Engagement {
   renewalOfId       String?
   /// When the 7-day end reminder went to both sides.
   reminderSentAt    DateTime?
+  /// When the firm last reminded the client about missing documents (firm board, once a day).
+  remindedAt        DateTime?
   /// What the firm changed, by app, written when the engagement ends (services/engagements.ts summarise).
   summary           Json?
   createdAt         DateTime  @default(now())

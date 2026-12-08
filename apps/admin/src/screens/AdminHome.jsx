@@ -6,7 +6,8 @@ import { ChevronRight, UserPlus } from '@ui/components/ui/lineIcons';
 import { getAccountMe, listAccountMembers, listInvitations, listTickets, memberDirectory } from '@platform/admin/account';
 import { getAccountOverview } from '@platform/admin/admin';
 import { planSentence } from './planWords';
-import { listEngagements } from '@platform/admin/engagements';
+import { getFirmBoard, listEngagements } from '@platform/admin/engagements';
+import { needWhen } from './firmBoardModel';
 import { AppMark, ICON, LoadError, Meter, colourIcon, productIcon, seatState } from './wsKit';
 import { rupees, seatsByApp, securityOf } from './overviewFigures';
 import { orgId } from '@platform/context';
@@ -146,6 +147,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const [waiting, setWaiting] = useState(null);
   const [tickets, setTickets] = useState(null);
   const [outside, setOutside] = useState(null);
+  const [board, setBoard] = useState(null);
   const [invites, setInvites] = useState(null);
   const [setupFacts, setSetupFacts] = useState(null);
   const [today, setToday] = useState({});
@@ -206,6 +208,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
           ]), ([profile, policy]) => setSetupFacts({ profile: profile?.company || null, policy: policy?.policy || null }));
           read('member access', memberDirectory, (result) => setDirectory(result?.members || []));
           read('engagements', listEngagements, (result) => setOutside(result ? { ...result, readAt: Date.now() } : null));
+          read('firm board', getFirmBoard, (result) => setBoard(result || null));
         }
         read('support tickets', listTickets, (result) => setTickets(result?.tickets || []));
         if (Array.isArray(r?.apps) && r.apps.length) read('waiting work', getWaiting, (result) => setWaiting(result || null));
@@ -319,6 +322,21 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
         go: go('engagements'),
       };
     });
+  /* A CA firm's top three client jobs from its board (overdue filings and missing documents first). */
+  const boardLines = (board?.needs || [])
+    .filter((n) => n.kind === 'task-overdue' || n.kind === 'documents' || n.kind === 'task-due')
+    .slice(0, 3)
+    .map((n) => ({
+      key: `board-${n.key}`,
+      tag: n.kind === 'task-overdue' ? 'Overdue' : n.kind === 'documents' ? 'Documents' : 'Due soon',
+      pill: n.kind === 'task-overdue' ? 'danger' : 'warn',
+      tone: n.kind === 'task-overdue' ? 'danger' : 'warn',
+      action: 'Open board',
+      icon: ICON.person,
+      title: `${n.client || 'A client'}: ${n.title}`,
+      sub: needWhen(n),
+      go: go('firmBoard'),
+    }));
   const noGstin = isAdmin && overview ? (overview.companies || []).filter((c) => !c.gstin && !c.archived) : [];
 
   const localSync = health?.alerts?.find((alert) => alert.orgId === tenant?.id);
@@ -328,6 +346,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
     seesPlan && bills?.overdue ? { key: 'overdue', tag: 'Overdue', action: 'Pay now', icon: ICON.plan, tone: 'danger', title: `${plural(bills.overdue, 'CLOR invoice')} overdue`, sub: <><N>{rupees(bills.due)}</N> to pay in all. Open Invoices to see how to pay.</>, go: go('invoices') || go('billing') } : null,
     renewalLine ? { key: 'renewal', tag: 'Plan', action: 'Choose plan', icon: ICON.plan, ...renewalLine, go: go('billing') || go('account') } : null,
     ...seatLines,
+    ...boardLines,
     ...endingLines,
     ...waitingLines,
     health?.status === 'attention' ? { key: 'sync', tag: 'Sync', icon: ICON.data, tone: 'warn', title: `${plural(health.issues, 'sync problem')}`, sub: localSync?.title || health.alerts?.[0]?.title || health.sources.filter((x) => x.issues).map((x) => x.label).join(', '), action: 'Review integrations', go: localSync ? go('integrations') : null } : null,

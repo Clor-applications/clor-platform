@@ -199,18 +199,18 @@ async function closeAccess(orgId: string, engagementId: string, userIds: string[
   });
 }
 
-async function firmName(firmAccountId: string) {
+export async function firmName(firmAccountId: string) {
   return outsideTenant('engagements: the firm\'s name for the client', async () => {
     const org = await platformPrisma.org.findFirst({ where: { accountId: firmAccountId }, orderBy: { createdAt: 'asc' }, select: { name: true } });
     return org?.name || 'A CA firm';
   });
 }
 
-const link = (id: string) => ({ app: 'admin', screen: 'engagements', params: { id } });
+export const link = (id: string) => ({ app: 'admin', screen: 'engagements', params: { id } });
 const openUrl = () => `${process.env.APP_URL || 'http://localhost:5173'}/admin/engagements`;
 
 /** The bell and an email, to each person: every engagement event reaches both sides by both. Run in that company's scope. */
-async function tell(accountId: string, orgId: string, userIds: string[], notice: { kind: string; title: string; body?: string | null; link?: any }) {
+export async function tell(accountId: string, orgId: string, userIds: string[], notice: { kind: string; title: string; body?: string | null; link?: any }) {
   if (!userIds.length) return;
   await notifyUsers(accountId, orgId, userIds, notice);
   const people = await outsideTenant('engagements: email addresses for a notice', () => platformPrisma.user.findMany({ where: { id: { in: userIds } }, select: { email: true, fullName: true } }));
@@ -608,7 +608,7 @@ export async function listForFirm(firmAccountId: string) {
     const names = await namesOf(rows);
     const orgs = await platformPrisma.org.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.orgId))] } }, select: { id: true, name: true } });
     const byId = new Map(orgs.map((o) => [o.id, o.name]));
-    return rows.map((e) => ({ ...shape(e, names), client: { name: byId.get(e.orgId) ?? null } }));
+    return rows.map((e) => ({ ...shape(e, names), orgId: e.orgId, client: { name: byId.get(e.orgId) ?? null } }));
   });
 }
 

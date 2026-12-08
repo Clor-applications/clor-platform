@@ -48,6 +48,7 @@ const SsoSettings = screen('SsoSettings');
 const Credentials = screen('Credentials');
 const Engagements = screen('Engagements');
 const FirmEngagements = screen('FirmEngagements');
+const FirmBoard = screen('FirmBoard');
 const SupportAccess = screen('SupportAccess');
 const Invitations = screen('Invitations');
 const Members = screen('Members');
@@ -224,6 +225,7 @@ export const adminApp = {
     /* CLOR staff asking to look, and the ones let in: approved here, never on the console (docs/workspace/SUPPORT_GRANTS.md). */
     /* CA firms' engagements: the client approves (Engagements); a firm asks from its own company (Client work). */
     { key: 'engagements', label: 'Engagements', parent: 'outsideAccess', icon: NAV.outsideAccess, permission: 'SETTINGS::Users::VIEW', keywords: ['ca firm', 'engagement', 'approve accountant'] },
+    { key: 'firmBoard', label: 'Board', parent: 'outsideAccess', icon: NAV.outsideAccess, keywords: ['firm board', 'clients', 'due', 'filings', 'ca'] },
     { key: 'firmEngagements', label: 'Client work', parent: 'outsideAccess', icon: NAV.outsideAccess, keywords: ['clients', 'ca', 'engagement request', 'renew'] },
     { key: 'supportAccess', label: 'Support access', parent: 'outsideAccess', icon: NAV.supportAccess, permission: 'SETTINGS::Users::VIEW' },
     { key: 'billing', label: 'Plan & seats', icon: NAV.billing, permission: 'SETTINGS::Company Profile::VIEW' },
@@ -268,6 +270,7 @@ export const adminApp = {
     outsideAccess: Engagements,
     engagements: Engagements,
     firmEngagements: FirmEngagements,
+    firmBoard: FirmBoard,
     supportAccess: SupportAccess,
     invitations: Invitations,
     members: Members,
@@ -296,7 +299,7 @@ const TAB_GROUPS = [
   { title: 'Audit log', crumbs: ['Security', 'Audit log'], tabs: [['accountActivity', 'Account'], ['audit', 'This company']] },
   { title: 'Roles', crumbs: ['Users & access', 'Roles'], tabs: [['roles', 'Roles'], ['permissions', 'Permissions']] },
   { title: 'Members', icon: NAV.members, crumbs: ['Users & access', 'Members'], tabs: [['members', 'Members'], ['invitations', 'Invited']] },
-  { title: 'Outside access', crumbs: ['Users & access', 'Outside access'], tabs: [['outsideAccess', 'Engagements'], ['firmEngagements', 'Client work'], ['supportAccess', 'CLOR support']] },
+  { title: 'Outside access', crumbs: ['Users & access', 'Outside access'], tabs: [['outsideAccess', 'Engagements'], ['firmBoard', 'Board'], ['firmEngagements', 'Client work'], ['supportAccess', 'CLOR support']] },
   { title: 'Plan & seats', crumbs: ['Billing', 'Plan & seats'], tabs: [['billing', 'Plan'], ['usage', 'Usage']] },
   { title: 'Data & closing', crumbs: ['Settings', 'Data & closing'], tabs: [['export', 'Export'], ['close', 'Close company']] },
 ];

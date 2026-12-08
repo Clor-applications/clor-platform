@@ -296,3 +296,24 @@ describe('old outside access moves into engagements (U8)', () => {
     expect(oa?.engagementId).toBe(rows[0].id);
   }, 120_000);
 });
+
+describe('firm board', () => {
+  it('lists what the firm must do, only for its own clients, and reminds the client once a day', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    const id = await requestAndApprove(client, firm);
+    const board = (await request(app).get(`/api/orgs/${firm.orgId}/firm-board`).set(at(firm)).expect(200)).body;
+    expect(board.clients).toHaveLength(1);
+    expect(board.clients[0]).toMatchObject({ engagementId: id, orgId: client.orgId, client: client.name, documents: { shared: 0, total: 1 } });
+    expect(board.needs.map((n: any) => n.kind)).toContain('documents');
+
+    // The client's own company cannot read a firm board for the firm.
+    expect((await request(app).get(`/api/orgs/${client.orgId}/firm-board`).set(at(client)).expect(200)).body.clients).toEqual([]);
+    // An outsider working in the client cannot speak for a firm there.
+    expect((await request(app).get(`/api/orgs/${client.orgId}/firm-board`).set(at(await asFirm(client, firm)))).status).toBe(403);
+
+    await request(app).post(`/api/orgs/${firm.orgId}/firm-engagements/${id}/remind`).set(at(firm)).expect(200);
+    expect((await request(app).post(`/api/orgs/${firm.orgId}/firm-engagements/${id}/remind`).set(at(firm))).status).toBe(429);
+    const notes = await outsideTenant('test', () => platformPrisma.notification.findMany({ where: { orgId: client.orgId, kind: 'engagement.document' } }));
+    expect(notes.length).toBeGreaterThan(0);
+  }, 120_000);
+});

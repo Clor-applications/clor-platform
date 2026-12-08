@@ -1415,6 +1415,11 @@
       "method": "POST",
       "path": "/api/orgs/:orgId/firm-engagements/:id/renew",
       "reason": "Client engagements (U4): the firm asks to carry on, from its own company (requireAuth + requireTenantContext; firmOk refuses outside persons and support grants). Rows are looked up by the firm's own account; a running engagement gets a pending change and an ended one a fresh request, both decided by the client under SETTINGS Users EDIT."
+    },
+    {
+      "method": "POST",
+      "path": "/api/orgs/:orgId/firm-engagements/:id/remind",
+      "reason": "The firm reminds its client about documents still missing on its own engagement (firmAccountId checked in services/firmBoard.ts), from its own company only (firmOk refuses outside persons and support grants). Sends a notice, at most once a day per engagement; changes no client data."
     }
   ]
 }
