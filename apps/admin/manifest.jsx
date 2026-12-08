@@ -47,6 +47,8 @@ const SecuritySettings = screen('SecuritySettings');
 const SsoSettings = screen('SsoSettings');
 const Credentials = screen('Credentials');
 const OutsideAccess = screen('OutsideAccess');
+const Engagements = screen('Engagements');
+const FirmEngagements = screen('FirmEngagements');
 const SupportAccess = screen('SupportAccess');
 const Invitations = screen('Invitations');
 const Members = screen('Members');
@@ -221,6 +223,9 @@ export const adminApp = {
     { key: 'invitations', label: 'Invitations', parent: 'members', icon: NAV.invitations, permission: 'SETTINGS::Users::VIEW' },
     { key: 'permissions', label: 'Permissions', parent: 'roles', icon: NAV.permissions, permission: 'SETTINGS::Roles::VIEW' },
     /* CLOR staff asking to look, and the ones let in: approved here, never on the console (docs/workspace/SUPPORT_GRANTS.md). */
+    /* CA firms' engagements: the client approves (Engagements); a firm asks from its own company (Client work). */
+    { key: 'engagements', label: 'Engagements', parent: 'outsideAccess', icon: NAV.outsideAccess, permission: 'SETTINGS::Users::VIEW', keywords: ['ca firm', 'engagement', 'approve accountant'] },
+    { key: 'firmEngagements', label: 'Client work', parent: 'outsideAccess', icon: NAV.outsideAccess, keywords: ['clients', 'ca', 'engagement request', 'renew'] },
     { key: 'supportAccess', label: 'Support access', parent: 'outsideAccess', icon: NAV.supportAccess, permission: 'SETTINGS::Users::VIEW' },
     { key: 'billing', label: 'Plan & seats', icon: NAV.billing, permission: 'SETTINGS::Company Profile::VIEW' },
     /* Is the account using what it pays for: seats per app, people not signing in, each company (src/screens/Usage.jsx). */
@@ -261,6 +266,8 @@ export const adminApp = {
     sso: SsoSettings,
     credentials: Credentials,
     outsideAccess: OutsideAccess,
+    engagements: Engagements,
+    firmEngagements: FirmEngagements,
     supportAccess: SupportAccess,
     invitations: Invitations,
     members: Members,
@@ -289,7 +296,7 @@ const TAB_GROUPS = [
   { title: 'Audit log', crumbs: ['Security', 'Audit log'], tabs: [['accountActivity', 'Account'], ['audit', 'This company']] },
   { title: 'Roles', crumbs: ['Users & access', 'Roles'], tabs: [['roles', 'Roles'], ['permissions', 'Permissions']] },
   { title: 'Members', icon: NAV.members, crumbs: ['Users & access', 'Members'], tabs: [['members', 'Members'], ['invitations', 'Invited']] },
-  { title: 'Outside access', crumbs: ['Users & access', 'Outside access'], tabs: [['outsideAccess', 'Accountants'], ['supportAccess', 'CLOR support']] },
+  { title: 'Outside access', crumbs: ['Users & access', 'Outside access'], tabs: [['engagements', 'Engagements'], ['outsideAccess', 'Accountants'], ['firmEngagements', 'Client work'], ['supportAccess', 'CLOR support']] },
   { title: 'Plan & seats', crumbs: ['Billing', 'Plan & seats'], tabs: [['billing', 'Plan'], ['usage', 'Usage']] },
   { title: 'Data & closing', crumbs: ['Settings', 'Data & closing'], tabs: [['export', 'Export'], ['close', 'Close company']] },
 ];

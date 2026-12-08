@@ -87,7 +87,7 @@ async function findClient(ownerEmail: unknown, companyName: unknown) {
   return outsideTenant('engagements: find the client company a CA asks to work in', async () => {
     const owner = await platformPrisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } }, select: { id: true, accountId: true } });
     if (!owner) {
-      throw new EngagementError(404, 'Nobody uses CLOR with that email yet. Start their company for them from Start a client company instead.', 'NO_CLIENT_SIGN_IN');
+      throw new EngagementError(404, 'Nobody uses CLOR with that email yet. Start their company for them from Company setups instead.', 'NO_CLIENT_SIGN_IN');
     }
     const orgs = await platformPrisma.org.findMany({ where: { accountId: owner.accountId }, select: { id: true, name: true } });
     const name = String(companyName ?? '').trim().toLowerCase();

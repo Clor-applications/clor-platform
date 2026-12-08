@@ -410,3 +410,9 @@
 .ws-member-handover ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 0.875rem; }
 .ws-member-handover li { padding-bottom: 8px; border-bottom: 1px solid rgb(var(--border)); }
 .ws-member-handover li:last-child { border-bottom: 0; padding-bottom: 0; }
+
+/* Engagements drawer: the terms as label and value side by side. */
+.eng-terms { display: grid; grid-template-columns: 9rem 1fr; gap: 0.5rem 1rem; margin: 0; font-size: 0.875rem; }
+.eng-terms > div { display: contents; }
+.eng-terms dt { color: var(--ink-muted, #6F6E69); }
+.eng-terms dd { margin: 0; color: var(--ink, #111111); }
