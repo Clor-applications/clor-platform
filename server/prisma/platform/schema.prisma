@@ -1672,6 +1672,21 @@ model AppCatalogueEntry {
 /// UPI ID or a customer's address never rewrites an invoice already sent.
 /// Money in paise. `books*` is the CLOR Books connector (item 10): the draft
 /// raised in CLOR's own Books company, and what became of it.
+/// Signed entries in CLOR's subscription-credit wallet. Refunds and deposits are separate payment records.
+model BillingCreditEntry {
+  id              String   @id
+  accountId       String
+  /// GRANT | REMOVE | INVOICE
+  kind            String
+  amount          Int
+  invoiceId       String?  @unique
+  reason          String
+  operatorUserId  String
+  createdAt       DateTime @default(now())
+
+  @@index([accountId, createdAt])
+}
+
 model BillingInvoice {
   id               String    @id @default(cuid())
   /// CLOR/26-27/0001; null while a draft, so a discarded draft leaves no gap in the series.

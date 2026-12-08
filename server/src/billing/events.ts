@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import type { Prisma } from '../generated/platform/index.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { getSubscription, syncAccountEntitlement } from '../services/subscriptions.js';
 import type { NormalizedEvent } from './gateway.js';
@@ -293,53 +294,61 @@ export async function recordManualPayment(input: { accountId: string; amount: nu
  * cancelled or paused subscription is not started again: the invoice is paid
  * and a person decides.
  */
-export async function recordInvoicePayment(input: { invoiceId: string; number: string | null; accountId: string; amount: number; reference: string; paidOn: Date; months: number; periodStart?: string | null; userId: string }) {
+type InvoicePayment = { invoiceId: string; number: string | null; accountId: string; amount: number; reference: string; paidOn: Date; months: number; periodStart?: string | null; userId: string };
+
+export async function recordInvoicePaymentTransaction(tx: Prisma.TransactionClient, input: InvoicePayment, credit = false) {
   const reference = input.reference.trim().toUpperCase();
   const label = input.number ? `Invoice ${input.number}` : 'The invoice';
-  let out: { eventId: string; moved: boolean; paidUntil: Date | null; detail: string };
+  const gateway = credit ? 'credits' : 'manual';
+  const type = credit ? 'payment.clor_credit' : 'payment.manual';
+  const paymentWords = credit ? 'with CLOR credits' : 'by hand';
+  const row = await tx.paymentEvent.create({
+    data: {
+      gateway,
+      eventId: gateway + ':' + reference,
+      type,
+      accountId: input.accountId,
+      payload: JSON.stringify({ amount: input.amount, reference, paidOn: input.paidOn.toISOString().slice(0, 10), months: input.months, note: label }),
+      amount: input.amount,
+      reference,
+      /* Kept as an invoice payment, so Retry never applies it a second time (retryable). */
+      normalized: { gateway, eventId: gateway + ':' + reference, type, accountId: input.accountId, amount: input.amount, reference, subscription: null, invoice: { invoiceId: input.invoiceId, linkId: '', amountPaid: input.amount } },
+      status: 'RECORDED',
+      recordedByUserId: input.userId,
+    },
+  });
+  const claimed = await tx.billingInvoice.updateMany({
+    where: { id: input.invoiceId, status: 'ISSUED' },
+    data: { status: 'PAID', paidAt: input.paidOn, paidAmount: input.amount, paymentReference: reference, paymentEventId: row.id, paidByUserId: input.userId },
+  });
+  if (!claimed.count) throw new PaymentsError('This invoice changed a moment ago. Open it again.', 409);
+  /* Seats the customer added themselves (billing/selfServe.ts): paid, they stay; the paid period does not move. */
+  const paidFor = await tx.billingInvoice.findUnique({ where: { id: input.invoiceId }, select: { source: true } });
+  if (paidFor?.source === 'ADDON') {
+    await tx.subscriptionChange.updateMany({ where: { invoiceId: input.invoiceId, status: 'OPEN' }, data: { status: 'PAID', settledAt: new Date(), settledByUserId: input.userId } });
+    const detail = `${label} paid ${paymentWords}. The seats added with it stay on the plan.`;
+    await tx.paymentEvent.update({ where: { id: row.id }, data: { status: 'APPLIED', detail, processed: true, processedAt: new Date(), attempts: 1 } });
+    return { eventId: row.id, moved: false, paidUntil: null, detail };
+  }
+  await tx.$queryRaw`SELECT id FROM "Subscription" WHERE "accountId" = ${input.accountId} FOR UPDATE`;
+  const sub = await tx.subscription.findUnique({ where: { accountId: input.accountId }, select: { status: true, currentPeriodEnd: true } });
+  const moved = Boolean(sub && LIVE.includes(sub.status));
+  const until = moved ? paidUntil(sub!.currentPeriodEnd, input.months, input.periodStart) : null;
+  if (moved) await tx.subscription.update({ where: { accountId: input.accountId }, data: { status: 'active', currentPeriodEnd: until } });
+  const detail = !sub
+    ? `${label} is paid. The account has no subscription, so nothing else changed.`
+    : moved
+      ? `${label} paid ${paymentWords}. The subscription is active, paid until ${day(until!)}.`
+      : `${label} is paid, but the subscription is ${STATUS_WORD[sub.status] || sub.status}, so it was not started again. Restart it or refund the customer.`;
+  await tx.paymentEvent.update({ where: { id: row.id }, data: { status: moved || !sub ? 'APPLIED' : 'RECORDED', detail, processed: true, processedAt: new Date(), attempts: 1 } });
+  return { eventId: row.id, moved, paidUntil: until, detail };
+}
+
+export async function recordInvoicePayment(input: InvoicePayment) {
+  const reference = input.reference.trim().toUpperCase();
+  let out: Awaited<ReturnType<typeof recordInvoicePaymentTransaction>>;
   try {
-    out = await platformPrisma.$transaction(async (tx) => {
-      const row = await tx.paymentEvent.create({
-        data: {
-          gateway: 'manual',
-          eventId: `manual:${reference}`,
-          type: 'payment.manual',
-          accountId: input.accountId,
-          payload: JSON.stringify({ amount: input.amount, reference, paidOn: input.paidOn.toISOString().slice(0, 10), months: input.months, note: label }),
-          amount: input.amount,
-          reference,
-          /* Kept as an invoice payment, so Retry never applies it a second time (retryable). */
-          normalized: { gateway: 'manual', eventId: `manual:${reference}`, type: 'payment.manual', accountId: input.accountId, amount: input.amount, reference, subscription: null, invoice: { invoiceId: input.invoiceId, linkId: '', amountPaid: input.amount } },
-          status: 'RECORDED',
-          recordedByUserId: input.userId,
-        },
-      });
-      const claimed = await tx.billingInvoice.updateMany({
-        where: { id: input.invoiceId, status: 'ISSUED' },
-        data: { status: 'PAID', paidAt: input.paidOn, paidAmount: input.amount, paymentReference: reference, paymentEventId: row.id, paidByUserId: input.userId },
-      });
-      if (!claimed.count) throw new PaymentsError('This invoice changed a moment ago. Open it again.', 409);
-      /* Seats the customer added themselves (billing/selfServe.ts): paid, they stay; the paid period does not move. */
-      const paidFor = await tx.billingInvoice.findUnique({ where: { id: input.invoiceId }, select: { source: true } });
-      if (paidFor?.source === 'ADDON') {
-        await tx.subscriptionChange.updateMany({ where: { invoiceId: input.invoiceId, status: 'OPEN' }, data: { status: 'PAID', settledAt: new Date(), settledByUserId: input.userId } });
-        const detail = `${label} paid by hand. The seats added with it stay on the plan.`;
-        await tx.paymentEvent.update({ where: { id: row.id }, data: { status: 'APPLIED', detail, processed: true, processedAt: new Date(), attempts: 1 } });
-        return { eventId: row.id, moved: false, paidUntil: null, detail };
-      }
-      await tx.$queryRaw`SELECT id FROM "Subscription" WHERE "accountId" = ${input.accountId} FOR UPDATE`;
-      const sub = await tx.subscription.findUnique({ where: { accountId: input.accountId }, select: { status: true, currentPeriodEnd: true } });
-      const moved = Boolean(sub && LIVE.includes(sub.status));
-      const until = moved ? paidUntil(sub!.currentPeriodEnd, input.months, input.periodStart) : null;
-      if (moved) await tx.subscription.update({ where: { accountId: input.accountId }, data: { status: 'active', currentPeriodEnd: until } });
-      const detail = !sub
-        ? `${label} is paid. The account has no subscription, so nothing else changed.`
-        : moved
-          ? `${label} paid by hand. The subscription is active, paid until ${day(until!)}.`
-          : `${label} is paid, but the subscription is ${STATUS_WORD[sub.status] || sub.status}, so it was not started again. Restart it or refund the customer.`;
-      await tx.paymentEvent.update({ where: { id: row.id }, data: { status: moved || !sub ? 'APPLIED' : 'RECORDED', detail, processed: true, processedAt: new Date(), attempts: 1 } });
-      return { eventId: row.id, moved, paidUntil: until, detail };
-    });
+    out = await platformPrisma.$transaction((tx) => recordInvoicePaymentTransaction(tx, input));
   } catch (e) {
     if (isUnique(e)) throw new PaymentsError(`A payment with reference ${reference} is already recorded.`, 409);
     throw e;
@@ -352,6 +361,7 @@ export async function recordInvoicePayment(input: { invoiceId: string; number: s
 /** In plain words, what an event was. */
 export function describe(type: string): string {
   const known: Record<string, string> = {
+    'payment.clor_credit': 'Paid with CLOR credits',
     PAYMENT_SUCCESS_WEBHOOK: 'Payment received',
     PAYMENT_FAILED_WEBHOOK: 'Payment failed',
     PAYMENT_USER_DROPPED_WEBHOOK: 'Customer left before paying',

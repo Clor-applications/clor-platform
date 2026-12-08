@@ -7,7 +7,9 @@ import { deriveStateCodeFromInput, gstinStateCode, isValidGstinChecksum, isValid
 import { gstOn } from '../services/pricing/engine.js';
 import { taxSetting } from '../services/pricing/settings.js';
 import { APP_CATALOG } from '../constants/appCatalog.js';
-import { recordInvoicePayment } from './events.js';
+import { recordInvoicePayment, recordInvoicePaymentTransaction } from './events.js';
+import { spendSubscriptionCredits } from './subscriptionCredits.js';
+import { syncAccountEntitlement } from '../services/subscriptions.js';
 import { cancelUnsentInvoiceMail } from './invoiceMailCancel.js';
 import { manualProblems, type ManualDetails } from './gateway.js';
 import { PaymentsError } from './providers.js';
@@ -204,12 +206,14 @@ export async function payToFor(total: number, number: string) {
 }
 
 /** Issue a draft: the next number of this financial year's series, today's date, and everything on it frozen. */
-export async function issueInvoice(id: string, userId: string | null, opts: { dueDays?: number } = {}) {
+export async function issueInvoice(id: string, userId: string | null, opts: { dueDays?: number; creditTotal?: number } = {}) {
   const inv = await getInvoice(id);
   if (inv.status !== 'DRAFT') throw new PaymentsError('This invoice is already issued.', 409);
   if (inv.total <= 0) throw new PaymentsError('An invoice for ₹0 cannot be issued. Put a price on the lines.', 400);
   const buyer = inv.buyer as Buyer;
   const t = await totalsFor(inv.lines as Line[], buyer.stateCode);
+  const useCredits = opts.creditTotal !== undefined;
+  if (useCredits && opts.creditTotal !== t.total) throw new PaymentsError('The invoice total changed. Open the draft again to approve the current amount.', 409);
   const gst = await taxSetting();
   const settings = await invoicing();
   const seller = { legalName: gst.legalName || 'CLOR Applications Private Limited', gstin: gst.registered ? gst.gstin : null, stateCode: gst.sellerStateCode || null, sac: gst.sac || null, address: settings.address, footer: settings.footer };
@@ -226,9 +230,11 @@ export async function issueInvoice(id: string, userId: string | null, opts: { du
       const cur = readInvoicing(row?.value);
       const n = (cur.counters[fy] || 0) + 1;
       const number = formatNumber(cur.prefix, fy, n);
-      const payTo = await payToFor(t.total, number);
+      if (useCredits && !userId) throw new PaymentsError('A billing operator must apply credits.', 403);
+      if (useCredits && userId) await spendSubscriptionCredits(tx, { ...inv, total: t.total }, userId);
+      const payTo = useCredits ? null : await payToFor(t.total, number);
       const done = await tx.billingInvoice.updateMany({
-        where: { id, status: 'DRAFT' },
+        where: { id, status: 'DRAFT', ...(useCredits ? { updatedAt: inv.updatedAt } : {}) },
         data: {
           status: 'ISSUED',
           number,
@@ -245,7 +251,14 @@ export async function issueInvoice(id: string, userId: string | null, opts: { du
           issuedByUserId: userId,
         },
       });
-      if (!done.count) throw new PaymentsError('This invoice was issued a moment ago.', 409);
+      if (!done.count) throw new PaymentsError('This invoice changed a moment ago. Open it again.', 409);
+      if (useCredits && userId) {
+        await recordInvoicePaymentTransaction(tx, {
+          invoiceId: id, number, accountId: inv.accountId, amount: t.total, reference: 'CLOR-CREDIT-' + id,
+          paidOn: now, months: inv.months, periodStart: inv.periodStart, userId,
+        }, true);
+        await syncAccountEntitlement(inv.accountId, tx);
+      }
       await tx.platformSetting.update({ where: { key: INVOICING_KEY }, data: { value: { ...cur, counters: { ...cur.counters, [fy]: n } } as any } });
       return tx.billingInvoice.findUniqueOrThrow({ where: { id } });
     }),

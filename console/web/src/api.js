@@ -61,6 +61,7 @@ export const api = {
   stepUp: (code) => call('POST', '/step-up', { code }),
   overview: () => call('GET', '/overview'),
   control: () => call('GET', '/control'),
+  platformChecks: () => call('GET', '/platform-checks'),
   explore: () => call('GET', '/explore'),
   exploreRepository: (revision = 'main') => call('GET', `/explore/repository?${new URLSearchParams({ revision })}`),
   exploreFile: (path, revision) => call('GET', `/explore/file?${new URLSearchParams({ path, revision })}`),

@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
+import { randomUUID } from 'node:crypto';
 
 /**
  * CLOR's invoices to customers (roadmap item 8) and the CLOR Books connector
@@ -143,6 +144,39 @@ describe('invoices to customers', () => {
     /* The shortfall CLOR agreed to is on the operator log. */
     expect((log.at(-1)?.detail as any)?.shortBy).toBe(48000);
   });
+
+  it('grants credits once and settles at most one competing subscription invoice', async () => {
+    const { op, h } = await operator();
+    const cust = await company();
+    const accountId = await accountOf(cust);
+    await db(() => setSubscription(accountId, { apps: [{ appCode: 'people', seats: 25, unitAmount: 9900 }], trialDays: 14 } as any));
+    const path = '/api/ops/credits/' + accountId;
+    const grant = { id: randomUUID(), kind: 'GRANT', amount: 247500, reason: 'Agreed subscription credit' };
+    await request(app).get(path).set(bearer(cust)).expect(403);
+    await request(app).post(path).set(bearer(op)).send(grant).expect(403);
+    expect((await request(app).post(path).set(h).send(grant).expect(201)).body.balance).toBe(247500);
+    expect((await request(app).post(path).set(h).send(grant).expect(200)).body.entries).toHaveLength(1);
+    await request(app).post(path).set(h).send({ ...grant, amount: 100 }).expect(409);
+    await request(app).post(path).set(h).send({ ...grant, id: randomUUID(), kind: 'REMOVE', amount: 247501 }).expect(409);
+
+    const draft = () => request(app).post('/api/ops/invoices').set(h)
+      .send({ accountId, lines: LINES, periodStart: '2027-01-01', periodEnd: '2027-01-31' }).expect(201);
+    const first = (await draft()).body;
+    const second = (await draft()).body;
+    expect(first.creditBalance).toBe(247500);
+    const spend = (id: string, creditTotal: number) => request(app).post('/api/ops/invoices/' + id + '/issue').set(h).send({ creditTotal });
+    await spend(first.id, 247499).expect(409);
+    const replies = await Promise.all([spend(first.id, 247500), spend(second.id, 247500)]);
+    expect(replies.map(({ status }) => status).sort()).toEqual([200, 409]);
+    const settled = replies.find(({ status }) => status === 200)!.body;
+    expect(settled).toMatchObject({ status: 'PAID', paidAmount: 247500, payTo: null, payLinkId: null, emailed: false });
+    const credit = (await request(app).get(path).set(h).expect(200)).body;
+    expect(credit.balance).toBe(0);
+    expect(credit.entries).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'INVOICE', amount: -247500, invoiceId: settled.id })]));
+    expect(credit.entries).toHaveLength(2);
+    expect(await db(() => platformPrisma.paymentEvent.count({ where: { gateway: 'credits', accountId } }))).toBe(1);
+    expect((await getSubscription(accountId))?.status).toBe('active');
+  }, 60_000);
 
   it('numbers run on without a gap: a discarded draft takes none, a cancelled invoice keeps its own', async () => {
     const { h } = await operator();

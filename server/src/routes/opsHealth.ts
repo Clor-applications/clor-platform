@@ -5,13 +5,15 @@ import { requireAuth } from '../middleware/auth.js';
 import { requireOperator } from '../middleware/operator.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
+import { platformCheckRunner } from '../services/ops/platformChecks.js';
+import { storeChecks } from './status.js';
 import { REQUEST_ID } from '../utils/log.js';
 import { accountsByPhone } from '../services/ops/phoneSearch.js';
 import { accountConnections, systemHealth, brokenConnections } from '../services/ops/systemHealth.js';
 import { audit, customerTitle } from './ops.js';
 import { requireOperatorRole } from '../middleware/operator.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
-import { RULES } from '../services/ops/alerts.js';
+import { alertRulesSchema, opsAlertRules, OPS_ALERT_RULES_KEY } from '../services/ops/alerts.js';
 import { doubledDocuments, type DoubledKind } from '../services/integrity/doubledPostings.js';
 
 /**
@@ -24,6 +26,29 @@ opsHealthRouter.use('/ops', requireAuth, requireOperator);
 
 /** Are the background workers running, and what failed in the last day. */
 opsHealthRouter.get('/ops/health', (_req, res) => outsideTenant('ops: system health', async () => res.json(await systemHealth())));
+
+const platformChecks = platformCheckRunner({
+  stores: storeChecks,
+  health: () => outsideTenant('ops: platform check counts', () => systemHealth()),
+});
+
+opsHealthRouter.get('/ops/platform-checks', async (_req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json(await platformChecks.read());
+});
+
+/* Starts diagnostics and records who asked. No customer or platform settings are written. */
+opsHealthRouter.post('/ops/platform-checks', async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const outcome = await platformChecks.run((runId) => audit(req, 'PLATFORM_CHECK_REQUESTED', {}, { runId }));
+  switch (outcome.status) {
+    case 'disabled': return res.status(503).json({ error: 'Platform checks are not set up on this server yet.' });
+    case 'busy': return res.status(409).json({ error: 'A platform check is already running. Check the latest result in a moment.' });
+    case 'recent': return res.json({ ...await platformChecks.read(), reused: true });
+    case 'saved': return res.status(201).json({ configured: true, runs: outcome.runs, reused: false });
+  }
+});
+
 
 /**
  * Books to check: companies where a document's amount stands in the ledger
@@ -162,7 +187,8 @@ opsHealthRouter.get('/ops/request-lookup', (req, res) => {
 opsHealthRouter.get('/ops/alerts', (req, res) =>
   outsideTenant('ops: alerts', async () => {
     const role = res.locals.operatorRole as string;
-    const [open, closed] = await Promise.all([
+    const [rules, open, closed] = await Promise.all([
+      opsAlertRules(),
       platformPrisma.opsAlert.findMany({ where: { resolvedAt: null }, orderBy: [{ firstSeenAt: 'asc' }], take: 500 }),
       platformPrisma.opsAlert.findMany({ where: { resolvedAt: { gt: new Date(Date.now() - 7 * 86_400_000) } }, orderBy: { resolvedAt: 'desc' }, take: 200 }),
     ]);
@@ -176,8 +202,23 @@ opsHealthRouter.get('/ops/alerts', (req, res) =>
       open: open.map(shape),
       closed: closed.map(shape),
       counts: { open: open.length, critical: open.filter((a) => a.severity === 'critical').length, unacknowledged: open.filter((a) => !a.acknowledgedAt).length },
-      rules: RULES,
+      rules,
     });
+  }),
+);
+
+opsHealthRouter.put('/ops/alerts/rules', requireOperatorRole('SUPER_ADMIN'), requireOperatorStepUp, (req, res) =>
+  outsideTenant('ops: update alert rules', async () => {
+    const parsed = alertRulesSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Check each alert threshold before saving.' });
+    const before = await opsAlertRules();
+    await platformPrisma.platformSetting.upsert({
+      where: { key: OPS_ALERT_RULES_KEY },
+      create: { key: OPS_ALERT_RULES_KEY, value: parsed.data },
+      update: { value: parsed.data },
+    });
+    await audit(req, 'OPS_ALERT_RULES_UPDATED', {}, { before, after: parsed.data });
+    res.json({ rules: parsed.data });
   }),
 );
 

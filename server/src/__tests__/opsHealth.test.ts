@@ -1,5 +1,9 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 /**
  * Operator console, Ops P0: the search box on every page (GSTIN and phone
@@ -19,6 +23,46 @@ afterAll(async () => {
 });
 const { company, staff } = opsKit(app);
 const db = <T>(fn: () => Promise<T>) => outsideTenant('test: ops health', fn);
+
+describe('operator workflows', () => {
+  it('saves one reusable diagnostic summary for operator readers', async () => {
+    const support = await staff('SUPPORT');
+    const viewer = await staff('READ_ONLY');
+    const customer = await company('checks');
+    const dir = await mkdtemp(join(tmpdir(), 'clor-ops-checks-'));
+    process.env.OPS_PLATFORM_CHECKS_DIR = dir;
+    const path = '/api/ops/platform-checks';
+    try {
+      await request(app).get(path).set(at(customer)).expect(403);
+      await request(app).post(path).set(viewer.h).expect(403);
+      const run = (await request(app).post(path).set(support.h).expect(201)).body.runs[0];
+      expect(run.stores).toEqual({ accounting: true, payroll: true, people: true, platform: true });
+      expect(run).toHaveProperty('id');
+      expect(Object.keys(run).sort()).toEqual(['at', 'id', 'signals', 'stores', 'workers']);
+      expect((await request(app).get(path).set(viewer.h).expect(200)).body.runs).toEqual([run]);
+      expect((await request(app).post(path).set(support.h).expect(200)).body).toMatchObject({ reused: true, runs: [run] });
+    } finally {
+      delete process.env.OPS_PLATFORM_CHECKS_DIR;
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('records a staff-opened ticket once and shows it only within the selected customer account', async () => {
+    const support = await staff('SUPPORT');
+    const customer = await company('ticket-customer');
+    const other = await company('ticket-other');
+    const body = { id: randomUUID(), accountId: customer.accountId, subject: 'Follow up on customer support', body: 'We are reviewing the reported issue.', priority: 'HIGH' };
+    const route = '/api/ops/tickets';
+    await request(app).post(route).set(at(customer)).send(body).expect(403);
+    const first = (await request(app).post(route).set(support.h).send(body).expect(201)).body.ticket;
+    expect(first).toMatchObject({ id: body.id, priority: 'HIGH', subject: body.subject });
+    await request(app).post(route).set(support.h).send(body).expect(200);
+    await request(app).post(route).set(support.h).send({ ...body, accountId: other.accountId }).expect(409);
+    const seen = await request(app).get('/api/support/tickets/' + first.id).set(at(customer)).expect(200);
+    expect(seen.body.ticket.messages).toEqual([expect.objectContaining({ author: 'CLOR support', fromStaff: true, body: body.body })]);
+    await request(app).get('/api/support/tickets/' + first.id).set(at(other)).expect(404);
+  }, 60_000);
+});
 
 describe('the search box', () => {
   it('finds a customer by GSTIN, by phone and by a person’s email; read-only staff can search', async () => {

@@ -183,6 +183,13 @@ image store, the serving one and the last migration from `/opt/clor/state`
 - New Console page: `npm run console:build`, then `wrangler pages deploy
   --branch main` in `console/web`.
 
+### Ops platform checks
+
+Ops writes the last 12 diagnostic summaries in `/opt/clor/state/platform-checks/runs.json`.
+Only the API container mounts that directory for writing. Console reads it through
+its existing read-only state volume. The summaries hold readiness results and counts.
+The API's operator audit records who started each run.
+
 ### Cloud alerts and incidents
 
 Apply the Console migrations to `clor_console` before starting the new Console
