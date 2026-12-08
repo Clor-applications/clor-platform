@@ -290,6 +290,8 @@ export const attendanceApp = {
    */
   /* Pages edge to edge on the white column, the way Accounting's are. */
   flush: true,
+  /* Places plugins may add to (@platform/plugins). */
+  slots: ['rail'],
   modules: [
     /* Six business modules (founder's navigation brief, 21 Oct 2026), then Me,
        the person's own self-service, apart at the foot of the rail. Module

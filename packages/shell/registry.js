@@ -6,6 +6,7 @@ import { attendanceApp } from '../../apps/attendance/manifest.jsx';
 import { peopleApp } from '../../apps/people/manifest.jsx';
 import { adminApp } from '../../apps/admin/manifest.jsx';
 import { INCLUDED_IN, includedIn, resolveIncludedLink, shownApps } from '@platform/includedApps';
+import { pluginsFor, withPlugins } from '@platform/plugins';
 
 /**
  * The applications CLOR is made of.
@@ -42,7 +43,43 @@ export const APPS = [
   planned('timesheet', 'Timesheet', CalendarClock, 'Time logged against projects and clients, approved and billed.'),
 ];
 
-export const appById = (id) => APPS.find((a) => a.id === id) || null;
+/**
+ * The plugins CLOR has built (@platform/plugins). None is sold yet; each
+ * lands here as its manifest is written (docs/platform/PLUGINS-PLAN.md).
+ */
+export const PLUGINS = [];
+
+/*
+ * The plugins of the company being worked in, set by the shell when its
+ * subscription is known. appById answers with each app's plugins merged in,
+ * so every place that opens a screen by key finds a plugin's screens too.
+ * One company is open at a time, so one set is held; a merged app is kept
+ * until the set changes, so a screen keeps the same app object between
+ * renders.
+ */
+let activePlugins = [];
+const merged = new Map();
+
+/** Sets the company's plugins from its subscription; returns them. */
+export const setActivePlugins = (subscriptions, catalogue = PLUGINS) => {
+  const next = pluginsFor(subscriptions, catalogue);
+  const same = next.length === activePlugins.length && next.every((p, i) => p === activePlugins[i]);
+  if (!same) {
+    activePlugins = next;
+    merged.clear();
+  }
+  return activePlugins;
+};
+
+export const activePluginList = () => activePlugins;
+
+const baseApp = (id) => APPS.find((a) => a.id === id) || null;
+
+export const appById = (id) => {
+  if (!activePlugins.length) return baseApp(id);
+  if (!merged.has(id)) merged.set(id, withPlugins(baseApp(id), activePlugins));
+  return merged.get(id);
+};
 
 /**
  * The apps this tenant has bought — and the platform's own workspace

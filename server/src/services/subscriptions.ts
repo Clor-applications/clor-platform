@@ -1,6 +1,7 @@
 import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { keepAddOnsIn } from '../billing/addOns.js';
 import { APP_CATALOG, APP_CODES, SELLABLE_APP_CODES, appByCode, appForFeature, isSellableApp } from '../constants/appCatalog.js';
+import { pluginByCode, pluginHostIn, requiresWords, withPluginHosts } from '../constants/pluginCatalog.js';
 import { statusWords } from '../utils/statusWords.js';
 
 /**
@@ -82,12 +83,14 @@ export async function appAccess(accountId: string): Promise<AppAccess> {
   }
   const good = inGoodStanding(sub);
   const owned = sub.items.map((i) => i.appCode);
+  /* A plugin is usable only beside an app it works with (constants/pluginCatalog.ts). */
+  const usable = withPluginHosts(owned);
   return {
     restricted: true,
     inGoodStanding: good,
     status: sub.status,
     ownedApps: owned,
-    entitledApps: good ? owned : [],
+    entitledApps: good ? usable : [],
     trialEndsAt: sub.trialEndsAt,
     currentPeriodEnd: sub.currentPeriodEnd,
   };
@@ -121,6 +124,11 @@ export async function appStanding(accountId: string, appCode: string): Promise<A
   const access = await appAccess(accountId);
   if (access.entitledApps.includes(appCode)) return { state: 'entitled' };
   if (!access.ownedApps.includes(appCode)) return { state: 'none' };
+  const plugin = pluginByCode(appCode);
+  if (plugin && !pluginHostIn(appCode, access.ownedApps)) {
+    const names = Object.fromEntries(APP_CATALOG.map((a) => [a.code, a.name]));
+    return { state: 'lapsed', reason: `${plugin.name} works with ${requiresWords(plugin, names)}, and none of them is on this account’s subscription. Everything is still here to read; an owner can add one under Admin center → Billing.` };
+  }
   return { state: 'lapsed', reason: lapseReason({ status: access.status || 'cancelled', trialEndsAt: access.trialEndsAt, currentPeriodEnd: access.currentPeriodEnd }) || 'This subscription has lapsed.' };
 }
 
