@@ -103,6 +103,14 @@ export type EngineInput = {
   variableAmounts?: Record<string, number>;
   /** What the statutory engine produced, keyed by component code. Phase 4. */
   statutoryAmounts?: Record<string, number>;
+  /**
+   * A fixed monthly amount set for this one person, keyed by component code
+   * (SalaryAssignmentAmount, move to CLOR KTD8). Read before the structure's
+   * own rule for that component, and only where present: someone whose HRA was
+   * not 40% of basic in the old payroll keeps their HRA without a structure of
+   * their own. Prorated and rounded like any other amount.
+   */
+  assignmentAmounts?: Record<string, number>;
 };
 
 export type TraceStep = {
@@ -253,7 +261,19 @@ function thresholdVerdict(
   };
 }
 
-export function calculateStructure(components: EngineComponent[], input: EngineInput): EngineResult {
+export function calculateStructure(given: EngineComponent[], input: EngineInput): EngineResult {
+  /* An amount set for this person turns that component into a fixed amount for them, balancing or not. Statutory lines are never set this way. */
+  const own = input.assignmentAmounts || {};
+  const ownCodes = new Set<string>();
+  const components = Object.keys(own).length
+    ? given.map((c) => {
+        const code = String(c.code || '').toUpperCase();
+        const v = own[code] ?? own[c.code];
+        if (v == null || !Number.isFinite(Number(v)) || c.calculationMethod === 'STATUTORY') return c;
+        ownCodes.add(code);
+        return { ...c, calculationMethod: 'FIXED' as const, amount: Number(v), isBalancing: false };
+      })
+    : given;
   const errors: EngineResult['errors'] = [];
   const warnings: EngineResult['warnings'] = [];
   const trace: TraceStep[] = [];
@@ -337,7 +357,7 @@ export function calculateStructure(components: EngineComponent[], input: EngineI
           value: c.amount,
           step: {
             code, componentId: c.componentId, baseLabel: null, baseAmount: null,
-            ruleText: 'A fixed amount', formula: null, computedAmount: c.amount,
+            ruleText: ownCodes.has(code) ? 'An amount set for this person' : 'A fixed amount', formula: null, computedAmount: c.amount,
           },
         };
       case 'VARIABLE': {

@@ -89,7 +89,8 @@ export function SupportAccess({ id, companies, role }) {
           <form onSubmit={ask} className="grid gap-3" style={{ maxWidth: '40rem' }}>
             <p className="ws-card-blurb">
               The customer reads your reason and decides how long. You get read-only access unless you ask to change something and
-              they agree. Salary and payslips, employee documents and bank details stay closed either way.
+              they agree. Salary and payslips, employee documents and bank details stay closed either way; in Payroll only the
+              Move to CLOR steps open, and you never approve a pay run.
             </p>
             {companies.length > 1 ? (
               <label className="block">

@@ -37,6 +37,8 @@ export type ImportTemplate = {
 };
 
 const DATE = 'A date, as 15/10/2026 or 2026-10-15.';
+/** The payroll columns are checked by every employee import and saved by Payroll's Move to CLOR. */
+const PAYROLL_ONLY = 'Checked here; saved when the file is brought in through Payroll, Move your payroll to CLOR.';
 const CODE = 'The employee ID exactly as it is on the person’s record.';
 
 export const IMPORT_TEMPLATES: ImportTemplate[] = [
@@ -66,6 +68,12 @@ export const IMPORT_TEMPLATES: ImportTemplate[] = [
       { key: 'contractEndDate', label: 'Contract ends', help: DATE, example: '' },
       { key: 'managerCode', label: 'Manager (employee ID)', help: 'The manager’s employee ID. The manager is already in CLOR, or on a row above this one.', example: '' },
       { key: 'workSite', label: 'Work site', help: 'The name of a work site already in CLOR.', example: '' },
+      { key: 'pan', label: 'PAN', help: `Ten characters, as ABCDE1234F. ${PAYROLL_ONLY}`, example: 'ABCDE1234F' },
+      { key: 'uan', label: 'UAN', help: `12 digits. ${PAYROLL_ONLY}`, example: '' },
+      { key: 'esiNumber', label: 'ESI number', help: `10 or 17 digits. ${PAYROLL_ONLY}`, example: '' },
+      { key: 'bankAccountNumber', label: 'Bank account number', help: `9 to 18 digits. ${PAYROLL_ONLY}`, example: '' },
+      { key: 'bankIfsc', label: 'IFSC', help: `Eleven characters, as HDFC0001234. ${PAYROLL_ONLY}`, example: '' },
+      { key: 'bankAccountName', label: 'Account holder name', help: `The name on the bank account. ${PAYROLL_ONLY}`, example: '' },
     ],
   },
   {

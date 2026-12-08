@@ -204,6 +204,7 @@ export async function createPayment(opts: {
    * against numbers nobody has agreed to, and no later correction gets it back
    * from four hundred bank accounts.
    */
+  if (run.switchTest) throw new PayrollPaymentError('SWITCH_TEST_RUN', 'This is the move-to-CLOR test run. It is never paid.');
   if (!['APPROVED', 'LOCKED', 'POSTED', 'PAID'].includes(run.status)) {
     throw new PayrollPaymentError('RUN_NOT_APPROVED', 'Only an approved payroll can be paid. Approve it first.');
   }

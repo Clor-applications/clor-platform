@@ -49,6 +49,8 @@ export async function routeBankUpdate(opts: {
   userId: string;
   current: BankDetails | null;
   incoming: BankDetails;
+  /** Every change waits for approval, first details included: set for CLOR staff on a support grant, so the company decides where pay goes. */
+  requireApproval?: boolean;
 }) {
   const before = Object.fromEntries(BANK_FIELDS.map((k) => [k, norm(opts.current?.[k])])) as Record<BankField, string | null>;
   const after = Object.fromEntries(BANK_FIELDS.map((k) => [k, k in opts.incoming ? norm(opts.incoming[k]) : before[k]])) as Record<BankField, string | null>;
@@ -71,7 +73,7 @@ export async function routeBankUpdate(opts: {
   };
 
   /* Nothing to divert yet: the first account on file is onboarding, recorded and applied. */
-  if (!before.bankAccountNumber && !before.bankIfsc) {
+  if (!opts.requireApproval && !before.bankAccountNumber && !before.bankIfsc) {
     await forLiveEmployee(opts.orgId, opts.employeeId, (tx) => tx.bankDetailChange.create({ data: { ...row, status: 'APPROVED', decidedByUserId: opts.userId, decidedAt: new Date(), note: 'First bank details on file.' } }));
     return { apply: after as BankDetails, pending: null };
   }

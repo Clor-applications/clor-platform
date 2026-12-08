@@ -1,5 +1,11 @@
 import { payrollPrisma } from '../../utils/payrollPrisma.js';
 import { round2 } from '../../utils/money.js';
+import { peoplePrisma } from '../../utils/peoplePrisma.js';
+import { anotherApproverExists } from '../makerChecker.js';
+import { permKey } from '../../constants/permissionCatalog.js';
+import { PermissionAction } from '../../constants/enums.js';
+import { recordAudit } from '../auditTrail.js';
+import { PAYROLL_MODULE, PAYROLL_RESOURCE } from './guards.js';
 
 /**
  * Opening year-to-date figures (audit 7 Nov 2026, #2).
@@ -223,4 +229,167 @@ export function parseOpeningCsv(text: string) {
     });
     return { line: r.line, ...row };
   });
+}
+
+/* ---------------------------------------------------------------------- */
+/* The import core: CSV records or mapped JSON rows, with a dry run.       */
+/* The CSV route (payrollTaxDeclarations.ts) and the move-to-CLOR path's   */
+/* year-to-date step (payrollSwitch.ts) both use it.                       */
+/* ---------------------------------------------------------------------- */
+
+/** One person's figures for the year, created or put over what was there. */
+export async function saveOpening(req: any, employeeId: string, financialYear: string, figures: Opening, db: any = payrollPrisma) {
+  const { accountId, orgId } = req.tenant;
+  const where = { orgId_employeeId_financialYear: { orgId, employeeId, financialYear } };
+  const before = await db.payrollOpeningYtd.findUnique({ where });
+  /* updatedAt from this clock, as calculatedAt is: runStale compares the two. */
+  const updatedAt = new Date();
+  const row = await db.payrollOpeningYtd.upsert({
+    where,
+    create: { accountId, orgId, employeeId, financialYear, ...figures, createdByUserId: req.auth.userId, updatedByUserId: req.auth.userId, updatedAt },
+    update: { ...figures, deletedAt: null, updatedByUserId: req.auth.userId, updatedAt },
+  });
+  return { before: shapeOpening(before), beforeRow: before, row };
+}
+
+export type OpeningRowResult = {
+  row: number;
+  ok: boolean;
+  employeeId: string | null;
+  name: string | null;
+  code: string | null;
+  /** add: nothing was entered for the year; change: figures already there are replaced. */
+  action?: 'add' | 'change';
+  figures?: Opening;
+  error?: string;
+};
+
+/** Raw before values as the ytd undo (switchUndo.ts) writes them back. */
+const SNAPSHOT_FIELDS = [...OPENING_FIELDS, 'throughMonth', 'note', 'deletedAt'] as const;
+const snapshot = (row: any) => {
+  const out: Record<string, unknown> = {};
+  for (const f of SNAPSHOT_FIELDS) {
+    const v = row[f];
+    out[f] = v === null || v === undefined ? null : v instanceof Date ? v.toISOString() : typeof v === 'object' ? String(v) : v;
+  }
+  return out;
+};
+
+const monthWords = (ym: string) => throughWords(ym) || ym;
+
+/**
+ * Checks every row, then — unless a dry run, or any row is wrong — saves them
+ * all in one transaction. One wrong row saves nothing.
+ *
+ * `beforeMonth`: a payslip register for this month is stored (plan R14), so
+ * totals must run through the month before it. `requireThrough`: the month the
+ * totals run to must be given (the move-to-CLOR path, so the first run knows
+ * where the earlier pay stops).
+ */
+export async function importOpening(
+  req: any,
+  opts: { rows: Array<Record<string, unknown> & { line?: number }>; financialYear: string; dryRun?: boolean; beforeMonth?: string | null; requireThrough?: boolean }
+) {
+  const { accountId, orgId } = req.tenant;
+  const { financialYear } = opts;
+  const profiles = await payrollPrisma.employeePayrollProfile.findMany({ where: { accountId, orgId }, select: { employeeId: true } });
+  const people = await peoplePrisma.employee.findMany({ where: { orgId, id: { in: profiles.map((p) => p.employeeId) } }, select: { id: true, name: true, code: true, userId: true } });
+  /* Codes match in any case; two people whose codes differ only by case cannot be told apart, so a row for either is refused. */
+  const byCode = new Map<string, (typeof people)[number] | 'TWO'>();
+  for (const p of people) {
+    const k = String(p.code || '').trim().toUpperCase();
+    if (k) byCode.set(k, byCode.has(k) ? 'TWO' : p);
+  }
+  const existing = await payrollPrisma.payrollOpeningYtd.findMany({ where: { orgId, financialYear, deletedAt: null }, select: { employeeId: true } });
+  const hasFigures = new Set(existing.map((r) => r.employeeId));
+
+  const results: OpeningRowResult[] = [];
+  const problems: { line: number; message: string }[] = [];
+  const ready: { person: (typeof people)[number]; figures: Opening }[] = [];
+  const seen = new Set<string>();
+  /* Your own row: refused while somebody else could enter it (worked out once, when the file has it). */
+  let someoneElseFor: boolean | null = null;
+  let ownRow: (typeof people)[number] | null = null;
+  const RESOURCE = PAYROLL_RESOURCE.profile;
+
+  for (const [i, r] of opts.rows.entries()) {
+    const line = typeof r.line === 'number' ? r.line : i + 1;
+    const code = String(r.code ?? '').trim();
+    const bad = (message: string, person?: (typeof people)[number]) => {
+      problems.push({ line, message: person ? `${person.name}: ${message}` : message });
+      results.push({ row: line, ok: false, employeeId: person?.id ?? null, name: person?.name ?? null, code: code || null, error: message });
+    };
+    const person = byCode.get(code.toUpperCase());
+    if (person === 'TWO') {
+      bad(`More than one person in payroll has the code ${code} (in capitals or small letters). Give them different codes first.`);
+      continue;
+    }
+    if (!person) {
+      bad(code ? `Nobody in payroll has the code ${code}.` : 'No employee code.');
+      continue;
+    }
+    if (seen.has(person.id)) {
+      /* Kept word for word: the CSV route has always said it this way. */
+      problems.push({ line, message: `${person.name} is in the file twice.` });
+      results.push({ row: line, ok: false, employeeId: person.id, name: person.name, code: code || null, error: `${person.name} is in the file twice.` });
+      continue;
+    }
+    seen.add(person.id);
+    const own = person.userId && person.userId === req.auth.userId;
+    if (own && someoneElseFor === null) {
+      someoneElseFor =
+        (await anotherApproverExists(accountId, orgId, req.auth.userId, permKey(PAYROLL_MODULE, RESOURCE, PermissionAction.EDIT))) ||
+        (await anotherApproverExists(accountId, orgId, req.auth.userId, permKey(PAYROLL_MODULE, PAYROLL_RESOURCE.runs, PermissionAction.APPROVE)));
+    }
+    if (own && someoneElseFor) {
+      problems.push({ line, message: 'This is your own pay record; somebody else has to enter it.' });
+      results.push({ row: line, ok: false, employeeId: person.id, name: person.name, code: code || null, error: 'This is your own pay record; somebody else has to enter it.' });
+      continue;
+    }
+    let figures: Opening;
+    try {
+      figures = checkOpening(r, financialYear);
+    } catch (err) {
+      if (err instanceof OpeningError) {
+        bad(err.message, person);
+        continue;
+      }
+      throw err;
+    }
+    if (opts.requireThrough && !figures.throughMonth) {
+      bad('Say the month these totals run to, such as Sep 2026.', person);
+      continue;
+    }
+    if (opts.beforeMonth && figures.throughMonth && figures.throughMonth >= opts.beforeMonth) {
+      bad(`The register brought in is for ${monthWords(opts.beforeMonth)}, so these totals must run to an earlier month; this row runs to ${monthWords(figures.throughMonth)}.`, person);
+      continue;
+    }
+    if (own) ownRow = person;
+    ready.push({ person, figures });
+    results.push({ row: line, ok: true, employeeId: person.id, name: person.name, code: code || null, action: hasFigures.has(person.id) ? 'change' : 'add', figures });
+  }
+
+  const summary = { results, problems, ok: ready.length, failed: problems.length };
+  if (opts.dryRun || problems.length) return { ...summary, saved: 0, created: [] as { id: string; updatedAt: string }[], updated: [] as { table: string; id: string; before: Record<string, unknown>; updatedAt: string }[] };
+
+  const created: { id: string; updatedAt: string }[] = [];
+  const updated: { table: string; id: string; before: Record<string, unknown>; updatedAt: string }[] = [];
+  await payrollPrisma.$transaction(async (tx) => {
+    for (const r of ready) {
+      const { beforeRow, row } = await saveOpening(req, r.person.id, financialYear, r.figures, tx);
+      if (beforeRow) updated.push({ table: 'PayrollOpeningYtd', id: row.id, before: snapshot(beforeRow), updatedAt: row.updatedAt.toISOString() });
+      else created.push({ id: row.id, updatedAt: row.updatedAt.toISOString() });
+    }
+  });
+  if (ownRow) {
+    await recordAudit(req, { entity: 'PAYROLL_OPENING_YTD', entityId: ownRow.id, action: 'SELF_ENTRY_SOLE_USER', message: `${ownRow.name} imported their own pay earlier this year: nobody else in the company can`, metadata: { employeeId: ownRow.id, ownRecord: true } });
+  }
+  await recordAudit(req, {
+    entity: 'PAYROLL_OPENING_YTD',
+    entityId: financialYear,
+    action: 'IMPORT',
+    message: `Imported pay earlier in ${financialYear} for ${ready.length} ${ready.length === 1 ? 'person' : 'people'}`,
+    metadata: { financialYear, employees: ready.map((r) => ({ employeeId: r.person.id, ...r.figures })) },
+  });
+  return { ...summary, saved: ready.length, created, updated };
 }

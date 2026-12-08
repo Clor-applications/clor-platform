@@ -678,6 +678,15 @@ model PayrollRun {
   /// calculatedAt }. Counts only for the calculation it was given on.
   statutoryWaiver Json?
 
+  /// The move-to-CLOR test run (switchCheck.ts): the register's month worked
+  /// out again to compare with the old payslips. Never approved, locked, paid
+  /// or posted, and left out of the list of payrolls.
+  switchTest  Boolean @default(false)
+  /// The comparison on a test run: { calculatedAt, differences: [{ key, …,
+  /// accepted: { note, userId, at } | null }] }. Counts only for the
+  /// calculation it was made on.
+  switchCheck Json?
+
   /// Who is working this run out right now (run.ts calculateRun): a lease,
   /// taken and let go without holding a database connection, so a payroll
   /// pool of one still calculates. Past calcLeaseUntil it may be taken over;
@@ -1473,6 +1482,10 @@ model PayrollSetting {
   /// Compliance). Whether the step is done is still read from the numbers
   /// themselves; this only records that the question was put and answered.
   statutoryRegistrationsAt DateTime?
+  /// Move your payroll to CLOR (payrollSwitch.ts): per-step progress and
+  /// whether a payslip register is stored. { steps: { people|salaries|ytd|check:
+  /// { status, at, batchId } }, registerStored: boolean }. Null: never started.
+  switchState Json?
 
   /// Statutory bonus (Payment of Bonus Act 1965, carried into the Code on
   /// Wages 2019). Each is the Act's figure as last checked, kept editable
@@ -1721,4 +1734,80 @@ model WeeklyWageLine {
 
   @@unique([sheetId, employeeId])
   @@index([orgId, employeeId])
+}
+
+/// A named column mapping for the move-to-CLOR import, shared by everyone in the company.
+/// kind: people | register | ytd. mapping: { "<file column>": "<CLOR field or component code>" }.
+model SwitchMapping {
+  id              String   @id @default(cuid())
+  accountId       String
+  orgId           String
+  name            String
+  kind            String
+  mapping         Json
+  createdByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([orgId, kind, name])
+  @@index([accountId, orgId])
+}
+
+/// One write of the move-to-CLOR path, remembered so it can be undone for 24
+/// hours until the first regular payroll is approved (services/payroll/switchUndo.ts).
+/// kind: people | salaries | ytd. createdIds: [{ id, updatedAt }] (or ids).
+/// updated: [{ table, id, before, updatedAt }]; before holds no PAN or bank number.
+/// access: member | outside | support; grant id is the outside access or support grant.
+model PayrollImportBatch {
+  id                  String    @id @default(cuid())
+  accountId           String
+  orgId               String
+  kind                String
+  createdIds          Json
+  updated             Json
+  linkedPeopleBatchId String?
+  actorUserId         String
+  actorAccess         String
+  actorGrantId        String?
+  createdAt           DateTime  @default(now())
+  undoneAt            DateTime?
+  undoneByUserId      String?
+  undoneByAccess      String?
+  undoneByGrantId     String?
+
+  @@index([accountId, orgId, createdAt])
+}
+
+/// A fixed monthly amount for one component on one salary assignment (move to
+/// CLOR, KTD8). The calculator pays it instead of the structure's rule for that
+/// component, only where a row exists. Written for people whose amount in the
+/// old payroll did not follow the rule the rest of the company is on.
+model SalaryAssignmentAmount {
+  id            String   @id @default(cuid())
+  accountId     String
+  orgId         String
+  assignmentId  String
+  componentId   String
+  componentCode String
+  monthlyAmount Decimal
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([assignmentId, componentId])
+  @@index([accountId, orgId, assignmentId])
+}
+
+/// The payslip register brought in by the move-to-CLOR salary step: only the
+/// mapped pay columns (component amounts, gross, net), never PAN, bank or any
+/// unmapped column. One current register per company; month is YYYY-MM.
+/// rows: [{ employeeId, employeeCode, lines: { componentCode: amount }, gross, net }]
+model SwitchRegister {
+  id        String   @id @default(cuid())
+  accountId String
+  orgId     String   @unique
+  month     String
+  rows      Json
+  createdAt DateTime @default(now())
+
+  @@index([accountId, orgId])
 }

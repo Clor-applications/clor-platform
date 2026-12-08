@@ -1958,6 +1958,17 @@ const GENDER_WORDS: Record<string, string> = { m: 'MALE', male: 'MALE', f: 'FEMA
 const importDate = z.preprocess(importDateToIso, date);
 const importGender = z.preprocess((v) => (typeof v === 'string' && v.trim() ? GENDER_WORDS[v.trim().toLowerCase().replace(/[^a-z]/g, '')] || v.trim().toUpperCase() : v), z.enum(GENDER_OPTIONS, { message: 'Gender should be Male, Female, Other, Non-binary or Prefer not to say.' }).optional().nullable().or(z.literal('')));
 
+/** A statutory or bank identifier from a file: spaces dropped, capitals, then the format check (identifiers.ts). */
+function importIdentifier(kind: 'pan' | 'uan' | 'esic' | 'ifsc') {
+  return z.preprocess(
+    (v) => String(v ?? '').replace(/\s+/g, '').toUpperCase() || null,
+    z.string().nullable().superRefine((v, ctx) => {
+      const why = checkIdentifier(kind, v);
+      if (why) ctx.addIssue({ code: z.ZodIssueCode.custom, message: why });
+    }),
+  );
+}
+
 export const importRow = z.object({
   name: z.string().trim().min(1).max(120),
   code: text(40),
@@ -1993,15 +2004,25 @@ export const importRow = z.object({
   ),
   gender: importGender,
   workEmail: z.string().trim().email().max(160).optional().nullable().or(z.literal('')),
+  /* The payroll half (Move your payroll to CLOR, plan U3): checked here so a
+     preview names a bad PAN or IFSC; written to the payroll profile only by
+     /payroll/switch/people. Spaces are dropped and letters made capitals. */
+  pan: importIdentifier('pan'),
+  uan: importIdentifier('uan'),
+  esiNumber: importIdentifier('esic'),
+  bankIfsc: importIdentifier('ifsc'),
+  bankAccountNumber: z.preprocess(
+    (v) => String(v ?? '').replace(/[\s-]/g, '') || null,
+    z.string().regex(/^\d{9,18}$/, 'A bank account number is 9 to 18 digits.').nullable(),
+  ),
+  bankAccountName: text(120),
 });
 
 peopleRouter.post('/orgs/:orgId/people/employees/import', can(PermissionAction.CREATE, EMPLOYEES), async (req, res) => {
   if (!(await peopleRouteOk(req, res)) || !(await wholeCompany(req, res))) return;
-  const { accountId, orgId } = req.tenant!;
   const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
   if (!rows.length) return res.status(400).json({ error: 'Nothing to import.' });
   if (rows.length > 1000) return res.status(400).json({ error: 'Import up to 1,000 people at a time.' });
-  const userId = req.auth!.userId;
   /* dryRun: every row checked, nothing created (departments included), so the screen can preview first. */
   const dryRun = req.body?.dryRun === true;
   /* update: a row whose code is already here changes that person (only the columns given); otherwise it is an error, as before. */
@@ -2011,10 +2032,24 @@ peopleRouter.post('/orgs/:orgId/people/employees/import', can(PermissionAction.C
     const refused = await authorize(req, PEOPLE_MODULE, PermissionAction.EDIT, EMPLOYEES);
     if (refused) return res.status(refused.status).json(refused.body);
   }
-  /* A department or designation change waits for its approver on the record; an import does not go round that. */
-  const jobRule = mode === 'UPDATE' ? await activeRule(orgId, 'JOB_CHANGE') : null;
   /* Only someone who may add to the company's lists gets new departments, types and grades made for them. */
   const canMakeLists = !(await authorize(req, PEOPLE_MODULE, PermissionAction.CREATE, STRUCTURE));
+  res.json(await runEmployeeImport(req, { rows, dryRun, mode, canMakeLists }));
+});
+
+export type EmployeeImportRowResult = { row: number; ok: boolean; id?: string; error?: string; action?: 'CREATE' | 'UPDATE'; warning?: string };
+
+/**
+ * The employee import itself, after the caller has checked who may run it:
+ * the People route above, and Payroll's Move to CLOR (services/payroll/switchPeople.ts),
+ * which writes the payroll half after it. Rows are People fields only here.
+ */
+export async function runEmployeeImport(req: Request, opts: { rows: unknown[]; dryRun: boolean; mode: 'CREATE' | 'UPDATE'; canMakeLists: boolean }) {
+  const { accountId, orgId } = req.tenant!;
+  const { rows, dryRun, mode, canMakeLists } = opts;
+  const userId = req.auth!.userId;
+  /* A department or designation change waits for its approver on the record; an import does not go round that. */
+  const jobRule = mode === 'UPDATE' ? await activeRule(orgId, 'JOB_CHANGE') : null;
   const codesInFile = new Set<string>();
   const createdIds: string[] = [];
   const updatedRows: Array<{ id: string; before: Record<string, unknown> }> = [];
@@ -2061,7 +2096,7 @@ peopleRouter.post('/orgs/:orgId/people/employees/import', can(PermissionAction.C
     return found.id;
   };
 
-  const results: Array<{ row: number; ok: boolean; id?: string; error?: string; action?: 'CREATE' | 'UPDATE'; warning?: string }> = [];
+  const results: EmployeeImportRowResult[] = [];
   for (let i = 0; i < rows.length; i += 1) {
     const parsed = importRow.safeParse(rows[i]);
     if (!parsed.success) {
@@ -2169,8 +2204,8 @@ peopleRouter.post('/orgs/:orgId/people/employees/import', can(PermissionAction.C
     ? await peoplePrisma.importBatch.create({ data: { accountId, orgId, mode, rows: rows.length, failed, createdIds, updated: updatedRows as any, createdByUserId: userId } })
     : null;
   if (batch) await recordAudit(req, { entity: 'PEOPLE_EMPLOYEES', entityId: batch.id, action: 'IMPORT', message: `Imported ${createdIds.length} new and ${updatedRows.length} updated ${createdIds.length + updatedRows.length === 1 ? 'employee' : 'employees'}`, metadata: { mode, rows: rows.length, failed, created: createdIds.length, updated: updatedRows.length } });
-  res.json({ dryRun, mode, imported, failed, results, batchId: batch?.id ?? null, undoUntil: batch ? new Date(batch.createdAt.getTime() + IMPORT_UNDO_HOURS * 3_600_000) : null });
-});
+  return { dryRun, mode, imported, failed, results, batchId: batch?.id ?? null, undoUntil: batch ? new Date(batch.createdAt.getTime() + IMPORT_UNDO_HOURS * 3_600_000) : null };
+}
 
 const IMPORT_UNDO_HOURS = 24;
 
@@ -2189,9 +2224,18 @@ peopleRouter.post('/orgs/:orgId/people/employees/import/:batchId/undo', can(Perm
   if (!batch) return res.status(404).json({ error: 'No such import.' });
   if (batch.undoneAt) return res.status(409).json({ error: 'This import was already undone.' });
   if (Date.now() - batch.createdAt.getTime() > IMPORT_UNDO_HOURS * 3_600_000) return res.status(409).json({ error: 'An import can be undone within 24 hours; this one is older. Correct the people by hand.' });
+  /* Brought in through Payroll's Move to CLOR: the payroll half goes with it, so it is undone there (plan KTD3). */
+  const linked = await payrollPrisma.payrollImportBatch.findFirst({ where: { orgId, linkedPeopleBatchId: batch.id }, select: { id: true } });
+  if (linked) return res.status(409).json({ error: 'This import came in through Payroll, Move your payroll to CLOR. Undo it there, so the payroll details go with it.', code: 'UNDO_THROUGH_SWITCH' });
   /* Claimed first, so two clicks cannot both undo it. */
   const claimed = await peoplePrisma.importBatch.updateMany({ where: { id: batch.id, undoneAt: null }, data: { undoneAt: new Date(), undoneByUserId: req.auth!.userId } });
   if (!claimed.count) return res.status(409).json({ error: 'This import was already undone.' });
+  res.json(await undoEmployeeImportRows(req, batch));
+});
+
+/** What an import undo does once the batch is claimed: shared with Payroll's Move to CLOR undo. */
+export async function undoEmployeeImportRows(req: Request, batch: { createdAt: Date; createdIds: unknown; updated: unknown }) {
+  const { orgId } = req.tenant!;
   const actor = actorOf(req, 'IMPORT', 'Import undone');
   const createdIds = batch.createdIds as string[];
   let removed = 0;
@@ -2224,8 +2268,8 @@ peopleRouter.post('/orgs/:orgId/people/employees/import/:batchId/undo', can(Perm
     await updateEmployee(actor, existing, u.before as any, {});
     restored += 1;
   }
-  res.json({ removed, restored, kept });
-});
+  return { removed, restored, kept };
+}
 
 peopleRouter.get('/orgs/:orgId/people/org-chart', can(PermissionAction.VIEW, EMPLOYEES), async (req, res) => {
   if (!(await peopleRouteOk(req, res))) return;

@@ -12,7 +12,7 @@ import { peoplePrisma } from '../utils/peoplePrisma.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE, payrollRouteOk } from '../services/payroll/guards.js';
 import { recordAudit } from '../services/auditTrail.js';
 import { DeclarationError, financialYearOf, parseItems, regimeFixedForYear, regimeInForce, saveDeclaration, shapeDeclaration } from '../services/payroll/taxDeclaration.js';
-import { OpeningError, checkOpening, firstPayrollYearOf, parseOpeningCsv, shapeOpening } from '../services/payroll/openingYtd.js';
+import { OpeningError, checkOpening, firstPayrollYearOf, importOpening, parseOpeningCsv, saveOpening, shapeOpening } from '../services/payroll/openingYtd.js';
 import { openingNeededFor } from '../services/payroll/run.js';
 import { todayIst } from '../utils/istDate.js';
 
@@ -120,20 +120,6 @@ payrollTaxDeclarationsRouter.get('/orgs/:orgId/payroll/opening-ytd', VIEW, async
   });
 });
 
-async function saveOpening(req: any, employeeId: string, financialYear: string, figures: ReturnType<typeof checkOpening>, db: any = payrollPrisma) {
-  const { accountId, orgId } = req.tenant;
-  const where = { orgId_employeeId_financialYear: { orgId, employeeId, financialYear } };
-  const before = await db.payrollOpeningYtd.findUnique({ where });
-  /* updatedAt from this clock, as calculatedAt is: runStale compares the two. */
-  const updatedAt = new Date();
-  const row = await db.payrollOpeningYtd.upsert({
-    where,
-    create: { accountId, orgId, employeeId, financialYear, ...figures, createdByUserId: req.auth.userId, updatedByUserId: req.auth.userId, updatedAt },
-    update: { ...figures, deletedAt: null, updatedByUserId: req.auth.userId, updatedAt },
-  });
-  return { before: shapeOpening(before), row };
-}
-
 payrollTaxDeclarationsRouter.put('/orgs/:orgId/payroll/opening-ytd/:employeeId', EDIT, async (req, res) => {
   if (!(await payrollRouteOk(req, res))) return;
   const e = await employeeOk(req, res);
@@ -191,69 +177,12 @@ payrollTaxDeclarationsRouter.post('/orgs/:orgId/payroll/opening-ytd/import', EDI
   } catch (err) {
     return fail(res, err);
   }
-  const profiles = await payrollPrisma.employeePayrollProfile.findMany({ where: { accountId, orgId }, select: { employeeId: true } });
-  const people = await peoplePrisma.employee.findMany({ where: { orgId, id: { in: profiles.map((p) => p.employeeId) } }, select: { id: true, name: true, code: true, userId: true } });
-  /* Codes match in any case; two people whose codes differ only by case cannot be told apart, so a row for either is refused. */
-  const byCode = new Map<string, (typeof people)[number] | 'TWO'>();
-  for (const p of people) {
-    const k = String(p.code || '').trim().toUpperCase();
-    if (k) byCode.set(k, byCode.has(k) ? 'TWO' : p);
+  const r = await importOpening(req, { rows: rows as any[], financialYear });
+  if (r.problems.length) {
+    const n = r.problems.length;
+    return res.status(400).json({ error: `Nothing was saved: ${n} row${n === 1 ? '' : 's'} need${n === 1 ? 's' : ''} correcting.`, code: 'IMPORT_ROWS', problems: r.problems });
   }
-  const problems: { line: number; message: string }[] = [];
-  const ready: { person: (typeof people)[number]; figures: ReturnType<typeof checkOpening> }[] = [];
-  const seen = new Set<string>();
-  /* Your own row: refused while somebody else could enter it (worked out once, when the file has it). */
-  let someoneElseFor: boolean | null = null;
-  let ownRow: (typeof people)[number] | null = null;
-  for (const r of rows as any[]) {
-    const person = byCode.get(String(r.code || '').trim().toUpperCase());
-    if (person === 'TWO') {
-      problems.push({ line: r.line, message: `More than one person in payroll has the code ${r.code} (in capitals or small letters). Give them different codes first.` });
-      continue;
-    }
-    if (!person) {
-      problems.push({ line: r.line, message: r.code ? `Nobody in payroll has the code ${r.code}.` : 'No employee code.' });
-      continue;
-    }
-    if (seen.has(person.id)) {
-      problems.push({ line: r.line, message: `${person.name} is in the file twice.` });
-      continue;
-    }
-    seen.add(person.id);
-    if (person.userId && person.userId === req.auth!.userId && someoneElseFor === null) {
-      someoneElseFor =
-        (await anotherApproverExists(accountId, orgId, req.auth!.userId, permKey(PAYROLL_MODULE, RESOURCE, PermissionAction.EDIT))) ||
-        (await anotherApproverExists(accountId, orgId, req.auth!.userId, permKey(PAYROLL_MODULE, PAYROLL_RESOURCE.runs, PermissionAction.APPROVE)));
-    }
-    if (person.userId && person.userId === req.auth!.userId && someoneElseFor) {
-      problems.push({ line: r.line, message: 'This is your own pay record; somebody else has to enter it.' });
-      continue;
-    }
-    if (person.userId && person.userId === req.auth!.userId) ownRow = person;
-    try {
-      ready.push({ person, figures: checkOpening(r, financialYear) });
-    } catch (err) {
-      if (err instanceof OpeningError) problems.push({ line: r.line, message: `${person.name}: ${err.message}` });
-      else throw err;
-    }
-  }
-  if (problems.length) {
-    return res.status(400).json({ error: `Nothing was saved: ${problems.length} row${problems.length === 1 ? '' : 's'} need${problems.length === 1 ? 's' : ''} correcting.`, code: 'IMPORT_ROWS', problems });
-  }
-  await payrollPrisma.$transaction(async (tx) => {
-    for (const r of ready) await saveOpening(req, r.person.id, financialYear, r.figures, tx);
-  });
-  if (ownRow) {
-    await recordAudit(req, { entity: 'PAYROLL_OPENING_YTD', entityId: ownRow.id, action: 'SELF_ENTRY_SOLE_USER', message: `${ownRow.name} imported their own pay earlier this year: nobody else in the company can`, metadata: { employeeId: ownRow.id, ownRecord: true } });
-  }
-  await recordAudit(req, {
-    entity: 'PAYROLL_OPENING_YTD',
-    entityId: financialYear,
-    action: 'IMPORT',
-    message: `Imported pay earlier in ${financialYear} for ${ready.length} ${ready.length === 1 ? 'person' : 'people'}`,
-    metadata: { financialYear, employees: ready.map((r) => ({ employeeId: r.person.id, ...r.figures })) },
-  });
-  res.json({ saved: ready.length });
+  res.json({ saved: r.saved });
 });
 
 /**

@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-a210fb3 - 2026-12-08
+
+API revision `aws:a210fb3`. Previous release `rel-478e0c7` (roll back there).
+
+- #623 Books page layout on People, Payroll, Attendance, Admin centre and Ops
+
 ## rel-3183db5 - 2026-12-08
 
 API revision `aws:3183db5`. Previous release `rel-ac665fa` (roll back there).
