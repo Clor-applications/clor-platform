@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-3183db5 - 2026-12-08
+
+API revision `aws:3183db5`. Previous release `rel-ac665fa` (roll back there).
+
+- #620 Add the Ask CLOR chat to clor.in
+- #617 Use free Cloudflare AI for Console release explanations
+- #616 Console release health, AI explanations, and operations tools
+- #615 Add Developer Home and Change Timeline to CLOR Console
+- #614 Release record: rel-ac665fa
+
 ## rel-ac665fa - 2026-12-07
 
 clor.in only: the API and the web app were not released and stay on `rel-da7a00e`. Previous release `rel-da7a00e` (roll the website back from the Cloudflare Pages project `clor`).
