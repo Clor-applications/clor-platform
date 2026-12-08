@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, ArrowRight, Bell, ChartNoAxesCombined, Cloud, ExternalLink, GitPullRequest, History, ListChecks, RefreshCw, Sparkles, Timer, TriangleAlert } from 'lucide-react';
+import { Activity, ArrowRight, Bell, ChartNoAxesCombined, Cloud, ExternalLink, GitFork, GitPullRequest, History, ListChecks, RefreshCw, Sparkles, Timer, TriangleAlert } from 'lucide-react';
 
 import { api } from './api';
 import { Loading, Notice, PageHead, Pill, useLoad } from './kit';
@@ -56,6 +56,11 @@ export default function Integrations({ go }) {
       {data?.preview ? <Pill>Preview data</Pill> : null}
       <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={loading} onClick={reload}><RefreshCw size={15} aria-hidden="true" /> Refresh</button>
     </PageHead>
+    <section className="con-skill-entry" aria-labelledby="operations-skills">
+      <span className="con-operations-icon"><GitFork size={19} aria-hidden="true" /></span>
+      <div><h2 id="operations-skills">Agent skills</h2><p className="con-quiet">Design diagrams, visualize data, and write evidence reports with Codex.</p></div>
+      <InternalLink go={go} href="/agent-skills">Open agent skills</InternalLink>
+    </section>
     <section className="con-operations-section" aria-labelledby="operations-workspace">
       <h2 id="operations-workspace">Dashboards and activity</h2>
       <div className="con-operations-grid con-operations-workspace">{WORKSPACE.map(([name, detail, href, Icon]) => <ToolCard key={name} name={name} detail={detail} icon={Icon}>
