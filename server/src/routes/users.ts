@@ -1,3 +1,4 @@
+import { joinEngagementFromInvite } from '../services/engagements.js';
 import { flagCreatorRemoved } from '../services/credentialReview.js';
 import { actorFrom } from '../services/credentials.js';
 import { Router, type Request as ExpressRequest } from 'express';
@@ -998,6 +999,7 @@ usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE
         if (refusalOf(row)) {
           try {
             await grantOutsideAccess({ accountId, orgId: req.tenant!.orgId, userId: existing.id, homeAccountId: existing.accountId, byUserId: createdByUserId, apps: body.outsideAccess?.apps, expiresAt: body.outsideAccess?.expiresAt });
+            await joinEngagementFromInvite({ accountId, orgId: req.tenant!.orgId, userId: existing.id, homeAccountId: existing.accountId, byUserId: createdByUserId });
           } catch (e) {
             if (e instanceof OutsideAccessError) return res.status(e.status).json({ error: e.message });
             throw e;
@@ -1125,6 +1127,7 @@ usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE
       await runInTenant(orgId, () =>
         grantOutsideAccess({ accountId, orgId, userId: user.id, homeAccountId: invited!.accountId, byUserId: createdByUserId, apps: body.outsideAccess?.apps, expiresAt: body.outsideAccess?.expiresAt })
       );
+      await joinEngagementFromInvite({ accountId, orgId, userId: user.id, homeAccountId: invited!.accountId, byUserId: createdByUserId });
     }
   }
 

@@ -20,7 +20,7 @@ vi.mock('@platform/admin/account', () => ({
   listTickets: (...a) => api.listTickets(...a),
 }));
 vi.mock('@platform/admin/security', () => ({ getPolicy: async () => ({}), getAuthEvents: async () => ({ events: [] }) }));
-vi.mock('@platform/admin/outsideAccess', () => ({ listOutsideAccess: async () => ({ outsideAccess: [] }) }));
+vi.mock('@platform/admin/engagements', () => ({ listEngagements: async () => ({ engagements: [] }) }));
 vi.mock('@platform/admin/admin', () => ({ getAccountOverview: (...a) => api.getAccountOverview(...a) }));
 vi.mock('@platform/operator', () => ({ operator: { contactEmail: 'info@clor.in' } }));
 const http = vi.hoisted(() => ({ apiFetch: vi.fn() }));

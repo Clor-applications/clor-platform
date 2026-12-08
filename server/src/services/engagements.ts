@@ -155,6 +155,41 @@ export async function admitOutsider(t: {
   });
 }
 
+/**
+ * An administrator adding an outside accountant from the users screen is the
+ * client's approval: tie the grant to the firm's open engagement, starting an
+ * approved one when there is none, so every outside person sits in one.
+ */
+export async function joinEngagementFromInvite(t: { accountId: string; orgId: string; userId: string; homeAccountId: string; byUserId: string }) {
+  await runInTenant(t.orgId, async () => {
+    const grant = await platformPrisma.outsideAccess.findUnique({ where: { orgId_userId: { orgId: t.orgId, userId: t.userId } } });
+    if (!grant || grant.status !== 'ACTIVE') return;
+    let eng = await platformPrisma.engagement.findFirst({
+      where: { orgId: t.orgId, firmAccountId: t.homeAccountId, status: { in: ['REQUESTED', 'ACTIVE'] } },
+      select: { id: true, status: true },
+    });
+    if (!eng) {
+      const now = new Date();
+      eng = await platformPrisma.engagement.create({
+        data: {
+          accountId: t.accountId, orgId: t.orgId, firmAccountId: t.homeAccountId, requestedByUserId: t.byUserId,
+          status: 'ACTIVE', apps: grant.apps, endsAt: grant.expiresAt, note: 'Added from the users screen',
+          approvedByUserId: t.byUserId, approvedAt: now, decidedAt: now,
+        },
+        select: { id: true, status: true },
+      });
+    }
+    await platformPrisma.engagementMember.upsert({
+      where: { engagementId_userId: { engagementId: eng.id, userId: t.userId } },
+      update: { removedAt: null, removedByUserId: null },
+      create: { engagementId: eng.id, orgId: t.orgId, userId: t.userId, addedByUserId: t.byUserId },
+    });
+    if (eng.status === 'ACTIVE') {
+      await platformPrisma.outsideAccess.update({ where: { orgId_userId: { orgId: t.orgId, userId: t.userId } }, data: { engagementId: eng.id } });
+    }
+  });
+}
+
 /** End one person's access that this engagement gave; leaves anyone let in some other way alone. */
 async function closeAccess(orgId: string, engagementId: string, userIds: string[], byUserId: string, reason: string) {
   if (!userIds.length) return;

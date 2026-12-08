@@ -6,7 +6,7 @@ import { ChevronRight, UserPlus } from '@ui/components/ui/lineIcons';
 import { getAccountMe, listAccountMembers, listInvitations, listTickets, memberDirectory } from '@platform/admin/account';
 import { getAccountOverview } from '@platform/admin/admin';
 import { planSentence } from './planWords';
-import { listOutsideAccess } from '@platform/admin/outsideAccess';
+import { listEngagements } from '@platform/admin/engagements';
 import { AppMark, ICON, LoadError, Meter, colourIcon, productIcon, seatState } from './wsKit';
 import { rupees, seatsByApp, securityOf } from './overviewFigures';
 import { orgId } from '@platform/context';
@@ -205,7 +205,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
             getPolicy(),
           ]), ([profile, policy]) => setSetupFacts({ profile: profile?.company || null, policy: policy?.policy || null }));
           read('member access', memberDirectory, (result) => setDirectory(result?.members || []));
-          read('outside access', listOutsideAccess, (result) => setOutside(result ? { ...result, readAt: Date.now() } : null));
+          read('engagements', listEngagements, (result) => setOutside(result ? { ...result, readAt: Date.now() } : null));
         }
         read('support tickets', listTickets, (result) => setTickets(result?.tickets || []));
         if (Array.isArray(r?.apps) && r.apps.length) read('waiting work', getWaiting, (result) => setWaiting(result || null));
@@ -299,24 +299,24 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
         go: go('billing'),
       };
     });
-  /* Outside access that ends within a week: renew it or let it lapse. */
+  /* Engagements that end within a week: renew them or let them lapse. */
   const readAt = outside?.readAt || 0;
-  const endingLines = (outside?.outsideAccess || [])
-    .filter((r) => r.effective === 'ACTIVE' && r.expiresAt && Date.parse(r.expiresAt) - readAt < WEEK && Date.parse(r.expiresAt) >= readAt)
+  const endingLines = (outside?.engagements || [])
+    .filter((e) => e.status === 'ACTIVE' && e.endsAt && Date.parse(e.endsAt) - readAt < WEEK && Date.parse(e.endsAt) >= readAt)
     .slice(0, 3)
-    .map((r) => {
-      const days = Math.max(0, Math.ceil((Date.parse(r.expiresAt) - readAt) / DAY));
-      const who = r.from?.name || r.person?.name || r.person?.email || 'An accountant';
+    .map((e) => {
+      const days = Math.max(0, Math.ceil((Date.parse(e.endsAt) - readAt) / DAY));
+      const who = e.firm?.name || 'A CA firm';
       return {
-        key: `outside-${r.id}`,
-        tag: days === 0 ? 'Expires today' : `Expires in ${plural(days, 'day')}`,
+        key: `engagement-${e.id}`,
+        tag: days === 0 ? 'Ends today' : `Ends in ${plural(days, 'day')}`,
         pill: 'warn',
         tone: 'warn',
-        action: 'Review access',
+        action: 'Review engagement',
         icon: ICON.person,
-        title: `${who}’s access ends ${dateWords(r.expiresAt)}`,
-        sub: 'Renew it or let it lapse.',
-        go: go('outsideAccess'),
+        title: `${who}’s engagement ends ${dateWords(e.endsAt)}`,
+        sub: 'The firm can ask to renew it, or let it end.',
+        go: go('engagements'),
       };
     });
   const noGstin = isAdmin && overview ? (overview.companies || []).filter((c) => !c.gstin && !c.archived) : [];

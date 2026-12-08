@@ -249,3 +249,50 @@ describe('documents the client shares', () => {
     expect((await owner(client).post(`${id}/documents/${doc.id}`, { file: asData('application/pdf', PDF), fileName: 'late.pdf' })).status).toBe(409);
   }, 150_000);
 });
+
+describe('old outside access moves into engagements (U8)', () => {
+  const addFromUsersScreen = async (client: Ctx, firm: Ctx) => {
+    await outsideTenant('test: the accountant confirmed their address', () => platformPrisma.user.update({ where: { id: firm.userId }, data: { emailVerifiedAt: new Date() } }));
+    return request(app)
+      .post('/api/users')
+      .set(at(client))
+      .send({ email: firm.email, fullName: 'Firm accountant', password: 'Irrelevant!23', orgIds: [client.orgId], branchIdsByOrg: { [client.orgId]: [client.branchId] }, outsideAccess: { apps: ['accounting'] } });
+  };
+
+  it('adding an outside accountant from the users screen starts an approved engagement', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    expect((await addFromUsersScreen(client, firm)).status).toBeLessThan(300);
+    const listed = (await owner(client).list().expect(200)).body.engagements;
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({ status: 'ACTIVE', apps: ['accounting'], people: [{ id: firm.userId }] });
+    const oa = await outsideTenant('test', () => platformPrisma.outsideAccess.findUnique({ where: { orgId_userId: { orgId: client.orgId, userId: firm.userId } } }));
+    expect(oa?.engagementId).toBe(listed[0].id);
+  }, 120_000);
+
+  it('the carry-over migration gathers a pre-engagement grant into one engagement, and is safe to run twice', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    expect((await addFromUsersScreen(client, firm)).status).toBeLessThan(300);
+    // As a grant from before engagements existed would look.
+    await outsideTenant('test: an older grant', async () => {
+      await platformPrisma.outsideAccess.update({ where: { orgId_userId: { orgId: client.orgId, userId: firm.userId } }, data: { engagementId: null } });
+      await platformPrisma.engagement.deleteMany({ where: { orgId: client.orgId } });
+    });
+    const { readFileSync } = await import('node:fs');
+    const sql = readFileSync(new URL('../../prisma/platform/migrations/20270104090400_engagements_carry_over/migration.sql', import.meta.url), 'utf8');
+    const statements = sql.split(/;\s*\n/).map((s) => s.replace(/^\s*--.*$/gm, '').trim()).filter((s) => s && !s.startsWith('SET '));
+    for (let i = 0; i < 2; i++) {
+      await outsideTenant('test: run the carry-over', () =>
+        platformPrisma.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe(`SET LOCAL clor.bypass = 'on'`);
+          for (const s of statements) await tx.$executeRawUnsafe(s);
+        })
+      );
+    }
+    const rows = await outsideTenant('test', () => platformPrisma.engagement.findMany({ where: { orgId: client.orgId }, include: { members: true } }));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: 'ACTIVE', firmAccountId: firm.accountId, apps: 'accounting', note: 'Carried over from outside access' });
+    expect(rows[0].members.map((m) => m.userId)).toEqual([firm.userId]);
+    const oa = await outsideTenant('test', () => platformPrisma.outsideAccess.findUnique({ where: { orgId_userId: { orgId: client.orgId, userId: firm.userId } } }));
+    expect(oa?.engagementId).toBe(rows[0].id);
+  }, 120_000);
+});

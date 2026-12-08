@@ -46,7 +46,6 @@ const RolePermissionManager = screen('RolePermissionManager');
 const SecuritySettings = screen('SecuritySettings');
 const SsoSettings = screen('SsoSettings');
 const Credentials = screen('Credentials');
-const OutsideAccess = screen('OutsideAccess');
 const Engagements = screen('Engagements');
 const FirmEngagements = screen('FirmEngagements');
 const SupportAccess = screen('SupportAccess');
@@ -265,7 +264,8 @@ export const adminApp = {
     security: SecuritySettings,
     sso: SsoSettings,
     credentials: Credentials,
-    outsideAccess: OutsideAccess,
+    /* Every outside accountant now sits in an engagement; the old per-person list is folded into it. */
+    outsideAccess: Engagements,
     engagements: Engagements,
     firmEngagements: FirmEngagements,
     supportAccess: SupportAccess,
@@ -296,7 +296,7 @@ const TAB_GROUPS = [
   { title: 'Audit log', crumbs: ['Security', 'Audit log'], tabs: [['accountActivity', 'Account'], ['audit', 'This company']] },
   { title: 'Roles', crumbs: ['Users & access', 'Roles'], tabs: [['roles', 'Roles'], ['permissions', 'Permissions']] },
   { title: 'Members', icon: NAV.members, crumbs: ['Users & access', 'Members'], tabs: [['members', 'Members'], ['invitations', 'Invited']] },
-  { title: 'Outside access', crumbs: ['Users & access', 'Outside access'], tabs: [['engagements', 'Engagements'], ['outsideAccess', 'Accountants'], ['firmEngagements', 'Client work'], ['supportAccess', 'CLOR support']] },
+  { title: 'Outside access', crumbs: ['Users & access', 'Outside access'], tabs: [['outsideAccess', 'Engagements'], ['firmEngagements', 'Client work'], ['supportAccess', 'CLOR support']] },
   { title: 'Plan & seats', crumbs: ['Billing', 'Plan & seats'], tabs: [['billing', 'Plan'], ['usage', 'Usage']] },
   { title: 'Data & closing', crumbs: ['Settings', 'Data & closing'], tabs: [['export', 'Export'], ['close', 'Close company']] },
 ];
