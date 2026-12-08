@@ -416,3 +416,8 @@
 .eng-terms > div { display: contents; }
 .eng-terms dt { color: var(--ink-muted, #6F6E69); }
 .eng-terms dd { margin: 0; color: var(--ink, #111111); }
+
+/* Actions inside the Engagements side panels (a portal, outside .ws): ink and underlined, as DESIGN.md links. */
+.eng-link { display: inline-flex; align-items: center; padding: 4px 0; border: 0; background: none; font: inherit; font-size: 0.8125rem; font-weight: 600; color: var(--ink, #111111); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.eng-link:disabled, .eng-link[aria-disabled='true'] { cursor: default; opacity: 0.55; }
+.eng-link--danger { color: #B42318; }

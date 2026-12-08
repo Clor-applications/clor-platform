@@ -212,3 +212,40 @@ describe('the end date', () => {
     await books(await asFirm(client, firm)).expect(200);
   }, 150_000);
 });
+
+describe('documents the client shares', () => {
+  const PDF = Buffer.from('%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n');
+  const asData = (mime: string, b: Buffer) => `data:${mime};base64,${b.toString('base64')}`;
+
+  it('the client shares a file; the firm downloads it while the work runs, not after', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    const id = await requestAndApprove(client, firm);
+    const doc = (await owner(client).list().expect(200)).body.engagements[0].documents[0];
+
+    /* Bytes that are not what they claim are refused. */
+    const fake = await owner(client).post(`${id}/documents/${doc.id}`, { file: asData('application/pdf', Buffer.from('<html>no</html>')), fileName: 'x.pdf' });
+    expect(fake.status).toBe(400);
+
+    await owner(client).post(`${id}/documents/${doc.id}`, { file: asData('application/pdf', PDF), fileName: 'Bank April.pdf' }).expect(200);
+    const listed = (await owner(client).list().expect(200)).body.engagements[0].documents[0];
+    expect(listed).toMatchObject({ uploaded: true, fileName: 'Bank April.pdf', size: PDF.length });
+
+    const got = await request(app).get(`/api/orgs/${firm.orgId}/firm-engagements/${id}/documents/${doc.id}`).set(at(firm)).buffer(true).parse((res, cb) => {
+      const parts: Buffer[] = [];
+      res.on('data', (c: Buffer) => parts.push(c));
+      res.on('end', () => cb(null, Buffer.concat(parts)));
+    }).expect(200);
+    expect(got.headers['content-type']).toMatch(/application\/pdf/);
+    expect(got.headers['content-disposition']).toMatch(/attachment/);
+    expect(Buffer.compare(got.body as Buffer, PDF)).toBe(0);
+
+    /* A stranger firm cannot reach it. */
+    const other = await company('other');
+    expect((await request(app).get(`/api/orgs/${other.orgId}/firm-engagements/${id}/documents/${doc.id}`).set(at(other))).status).toBe(404);
+
+    await owner(client).post(`${id}/end`).expect(200);
+    expect((await request(app).get(`/api/orgs/${firm.orgId}/firm-engagements/${id}/documents/${doc.id}`).set(at(firm))).status).toBe(403);
+    await request(app).get(`/api/orgs/${client.orgId}/engagements/${id}/documents/${doc.id}`).set(at(client)).expect(200);
+    expect((await owner(client).post(`${id}/documents/${doc.id}`, { file: asData('application/pdf', PDF), fileName: 'late.pdf' })).status).toBe(409);
+  }, 150_000);
+});

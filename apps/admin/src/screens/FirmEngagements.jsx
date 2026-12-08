@@ -7,7 +7,7 @@ import { Button } from '@ui/components/ui/Primitives';
 import { errorWords } from '@ui/utils/errorWords';
 import { Plus } from '@ui/components/ui/lineIcons';
 import { accountPeople } from '@platform/admin/account';
-import { listFirmEngagements, renewEngagement, requestEngagement } from '@platform/admin/engagements';
+import { downloadFirmDocument, listFirmEngagements, renewEngagement, requestEngagement } from '@platform/admin/engagements';
 import { Empty, Loading, PageHead } from './wsKit';
 import { APP_LABEL, appsWords, canRenew, dateOf, ordered, peopleWords, tagFor } from './engagementsModel';
 import './workspace.css';
@@ -135,6 +135,27 @@ function Renew({ e, onClose, onDone }) {
   );
 }
 
+function Documents({ e, onClose }) {
+  const running = e.status === 'ACTIVE';
+  return (
+    <Drawer open onClose={onClose} title={`Documents from ${e.client?.name || 'the client'}`} description={running ? 'What you asked for, and what the client has shared.' : 'The engagement is not running, so its files stay with the client.'}>
+      <ul className="ws-list" aria-label="Documents">
+        {e.documents.map((d) => (
+          <li key={d.id} className="flex items-center justify-between gap-3 py-2">
+            <span className="min-w-0">
+              <span className="block">{d.name}</span>
+              <span className="ui-caption block">{d.uploaded ? `${d.fileName || 'File'}, shared ${dateOf(d.uploadedAt)}` : 'Not shared yet'}</span>
+            </span>
+            {d.uploaded && running ? (
+              <button type="button" className="eng-link" aria-label={`Download ${d.name}`} onClick={() => downloadFirmDocument(e.id, d.id, d.fileName).catch((err) => notify.error(errorWords(err, 'download it')))}>Download</button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </Drawer>
+  );
+}
+
 export default function FirmEngagements() {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState('');
@@ -183,7 +204,7 @@ export default function FirmEngagements() {
           <div className="ws-table-wrap">
             <table className="ws-table" aria-label="Client work">
               <thead>
-                <tr><th scope="col">Client</th><th scope="col">State</th><th scope="col">People</th><th scope="col">Apps</th><th scope="col">Access ends</th><th scope="col"><span className="sr-only">Actions</span></th></tr>
+                <tr><th scope="col">Client</th><th scope="col">State</th><th scope="col">People</th><th scope="col">Apps</th><th scope="col">Access ends</th><th scope="col">Documents</th><th scope="col"><span className="sr-only">Actions</span></th></tr>
               </thead>
               <tbody>
                 {rows.map((e) => {
@@ -195,6 +216,7 @@ export default function FirmEngagements() {
                       <td>{peopleWords(e.people)}</td>
                       <td>{appsWords(e.apps)}</td>
                       <td>{e.endsAt ? dateOf(e.endsAt) : 'No end date'}</td>
+                      <td>{e.documents?.length ? <button type="button" className="ws-row-link" onClick={() => setDrawer({ kind: 'docs', e })}>{`${e.documents.filter((d) => d.uploaded).length} of ${e.documents.length} shared`}</button> : 'None asked'}</td>
                       <td>{canRenew(e, data.readAt) ? <button type="button" className="ws-row-link" onClick={() => setDrawer({ kind: 'renew', e })}>Renew</button> : null}</td>
                     </tr>
                   );
@@ -207,6 +229,7 @@ export default function FirmEngagements() {
         )}
       </div>
       {drawer?.kind === 'new' ? <NewRequest apps={data?.apps || Object.keys(APP_LABEL)} onClose={() => setDrawer(null)} onDone={done} /> : null}
+      {drawer?.kind === 'docs' ? <Documents e={drawer.e} onClose={() => setDrawer(null)} /> : null}
       {drawer?.kind === 'renew' ? <Renew e={drawer.e} onClose={() => setDrawer(null)} onDone={done} /> : null}
     </div>
   );

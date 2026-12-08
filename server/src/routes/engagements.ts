@@ -15,6 +15,9 @@ import {
   listForFirm,
   removeMember,
   renewEngagement,
+  readDocumentForClient,
+  readDocumentForFirm,
+  uploadDocument,
   requestEngagement,
 } from '../services/engagements.js';
 import { otherCompany } from '../utils/companyWords.js';
@@ -74,3 +77,24 @@ engagementsRouter.get(firm, run(async (req) => ({ engagements: await listForFirm
 engagementsRouter.post(firm, run((req) => requestEngagement(me(req), req.body || {}), firmOk));
 engagementsRouter.post(`${firm}/:id/team`, run((req) => changeTeam(me(req), String(req.params.id), req.body || {}), firmOk));
 engagementsRouter.post(`${firm}/:id/renew`, run((req) => renewEngagement(me(req), String(req.params.id), req.body || {}), firmOk));
+
+/* A shared file goes out as a download only: never shown inline, never sniffed by the browser. */
+const sendFile = (res: Response, f: { name: string; mime: string; bytes: Buffer }) => {
+  res.setHeader('Content-Type', f.mime);
+  res.setHeader('Content-Disposition', `attachment; filename="${f.name.replace(/[^\w.\- ]/g, '_')}"`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.end(f.bytes);
+};
+const download = (fn: (req: Request) => Promise<{ name: string; mime: string; bytes: Buffer }>, check = orgOk) => async (req: Request, res: Response) => {
+  if (!check(req, res)) return;
+  try {
+    sendFile(res, await fn(req));
+  } catch (e) {
+    if (e instanceof EngagementError) return res.status(e.status).json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
+    throw e;
+  }
+};
+engagementsRouter.post(`${client}/:id/documents/:docId`, EDIT, run((req) => uploadDocument(req.tenant!.orgId, String(req.params.id), String(req.params.docId), req.auth!.userId, req.body || {})));
+engagementsRouter.get(`${client}/:id/documents/:docId`, VIEW, download((req) => readDocumentForClient(req.tenant!.orgId, String(req.params.id), String(req.params.docId))));
+engagementsRouter.get(`${firm}/:id/documents/:docId`, download((req) => readDocumentForFirm(req.tenant!.accountId, String(req.params.id), String(req.params.docId)), firmOk));

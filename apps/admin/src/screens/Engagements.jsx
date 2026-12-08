@@ -12,6 +12,8 @@ import {
   endEngagement,
   listEngagements,
   removeEngagementPerson,
+  shareEngagementDocument,
+  downloadEngagementDocument,
 } from '@platform/admin/engagements';
 import { Empty, Loading, PageHead } from './wsKit';
 import { appsWords, changeWords, dateOf, ordered, peopleWords, summaryLines, tagFor } from './engagementsModel';
@@ -72,7 +74,7 @@ function Detail({ e, onChanged, onClose }) {
             <li key={p.id} className="flex items-center justify-between py-2">
               <span>{p.name || 'Unnamed'}</span>
               {open ? (
-                <button type="button" className="ws-row-link ws-row-link--danger" aria-label={`Remove ${p.name || 'this person'}`} disabled={Boolean(busy)}
+                <button type="button" className="eng-link eng-link--danger" aria-label={`Remove ${p.name || 'this person'}`} disabled={Boolean(busy)}
                   onClick={async () => (await ask('Remove this person?', `${p.name || 'They'} lose access to this company at once.`, 'Remove')) && run(`rm-${p.id}`, () => removeEngagementPerson(e.id, p.id), 'Removed.')}>
                   Remove
                 </button>
@@ -91,8 +93,8 @@ function Detail({ e, onChanged, onClose }) {
               <li key={c.id} className="py-2">
                 <p className="text-sm">{changeWords(c)}</p>
                 <div className="flex gap-3 mt-1">
-                  <button type="button" className="ws-row-link" disabled={Boolean(busy)} onClick={() => run(`ca-${c.id}`, () => decideEngagementChange(e.id, c.id, true), 'Change approved.')}>Approve change</button>
-                  <button type="button" className="ws-row-link" disabled={Boolean(busy)} onClick={() => run(`cd-${c.id}`, () => decideEngagementChange(e.id, c.id, false), 'Change declined.')}>Decline change</button>
+                  <button type="button" className="eng-link" disabled={Boolean(busy)} onClick={() => run(`ca-${c.id}`, () => decideEngagementChange(e.id, c.id, true), 'Change approved.')}>Approve change</button>
+                  <button type="button" className="eng-link" disabled={Boolean(busy)} onClick={() => run(`cd-${c.id}`, () => decideEngagementChange(e.id, c.id, false), 'Change declined.')}>Decline change</button>
                 </div>
               </li>
             ))}
@@ -104,13 +106,35 @@ function Detail({ e, onChanged, onClose }) {
       {e.documents.length ? (
         <ul className="ws-list" aria-label="Documents asked for">
           {e.documents.map((d) => (
-            <li key={d.id} className="flex items-center justify-between py-2">
-              <span>{d.name}</span>
-              <span className="ui-caption">{d.uploaded ? `Shared ${dateOf(d.uploadedAt)}` : 'Not shared yet'}</span>
+            <li key={d.id} className="flex items-center justify-between gap-3 py-2">
+              <span className="min-w-0">
+                <span className="block">{d.name}</span>
+                <span className="ui-caption block">{d.uploaded ? `${d.fileName || 'File'}, shared ${dateOf(d.uploadedAt)}` : 'Not shared yet'}</span>
+              </span>
+              <span className="flex shrink-0 gap-3">
+                {d.uploaded ? (
+                  <button type="button" className="eng-link" aria-label={`Download ${d.name}`} onClick={() => downloadEngagementDocument(e.id, d.id, d.fileName).catch((err) => notify.error(errorWords(err, 'download it')))}>Download</button>
+                ) : null}
+                {open ? (
+                  <label className={`eng-link${busy ? ' opacity-50' : ''}`} style={{ cursor: 'pointer' }}>
+                    {busy === `up-${d.id}` ? 'Sharing…' : d.uploaded ? 'Replace' : 'Share file'}
+                    <input type="file" className="sr-only" aria-label={`Share a file for ${d.name}`} disabled={Boolean(busy)}
+                      accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.docx,.csv"
+                      onChange={(ev) => {
+                        const f = ev.target.files?.[0];
+                        ev.target.value = '';
+                        if (!f) return;
+                        if (f.size > 5 * 1024 * 1024) return notify.error('Files up to 5 MB. Split a larger one, or share it as a PDF.');
+                        run(`up-${d.id}`, () => shareEngagementDocument(e.id, d.id, f), `${d.name} shared with the firm.`);
+                      }} />
+                  </label>
+                ) : null}
+              </span>
             </li>
           ))}
         </ul>
       ) : <p className="ui-caption">The firm asked for no documents.</p>}
+      {e.documents.length ? <p className="ui-caption">PDF, photo, Excel, Word or CSV, up to 5 MB each. The firm can download them while the engagement runs; the files stay with you after it ends.</p> : null}
 
       {e.status === 'ENDED' ? (
         <>

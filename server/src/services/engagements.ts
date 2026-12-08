@@ -8,6 +8,9 @@ import { sendTemplate } from './mailer.js';
 import { exclusive, leaseFor } from './jobLease.js';
 import { registerJob } from './jobRegistry.js';
 import { dateWords } from '../utils/istDate.js';
+import { createHash } from 'node:crypto';
+import { fileStore, keyFor } from './fileStore.js';
+import { sniffMime } from './fileType.js';
 
 /**
  * Client-approved engagements: a CA firm (the firm's own account) asks to
@@ -526,6 +529,9 @@ export async function decideChange(orgId: string, id: string, changeId: string, 
   }
 }
 
+/* A document as lists show it: never its bytes. */
+const DOC_LIST = { id: true, name: true, fileId: true, uploadedAt: true, fileName: true, size: true } as const;
+
 const shape = (e: any, names: Map<string, string | null>) => ({
   id: e.id,
   status: e.status,
@@ -540,7 +546,7 @@ const shape = (e: any, names: Map<string, string | null>) => ({
   createdAt: e.createdAt,
   summary: e.summary ?? null,
   people: (e.members || []).filter((m: any) => !m.removedAt).map((m: any) => ({ id: m.userId, name: names.get(m.userId) ?? null })),
-  documents: (e.documents || []).map((d: any) => ({ id: d.id, name: d.name, uploaded: Boolean(d.fileId), uploadedAt: d.uploadedAt })),
+  documents: (e.documents || []).map((d: any) => ({ id: d.id, name: d.name, uploaded: Boolean(d.fileId), uploadedAt: d.uploadedAt, fileName: d.fileName ?? null, size: d.size ?? null })),
   pendingChanges: (e.changes || []).filter((c: any) => c.status === 'PENDING').map((c: any) => ({ id: c.id, kind: c.kind, payload: c.payload, createdAt: c.createdAt })),
 });
 
@@ -553,7 +559,7 @@ async function namesOf(rows: any[]) {
 
 /** The client's one list of every outside firm: run in the client company's scope. */
 export async function listForClient(orgId: string) {
-  const rows = await platformPrisma.engagement.findMany({ where: { orgId }, include: { members: true, documents: true, changes: true }, orderBy: [{ createdAt: 'desc' }] });
+  const rows = await platformPrisma.engagement.findMany({ where: { orgId }, include: { members: true, documents: { select: DOC_LIST }, changes: true }, orderBy: [{ createdAt: 'desc' }] });
   const names = await namesOf(rows);
   const firms = new Map<string, string>();
   for (const f of new Set(rows.map((r) => r.firmAccountId))) firms.set(f, await firmName(f));
@@ -563,10 +569,83 @@ export async function listForClient(orgId: string) {
 /** The firm's own requests across its clients. */
 export async function listForFirm(firmAccountId: string) {
   return outsideTenant('engagements: the firm\'s requests across its clients', async () => {
-    const rows = await platformPrisma.engagement.findMany({ where: { firmAccountId }, include: { members: true, documents: true, changes: true }, orderBy: [{ createdAt: 'desc' }] });
+    const rows = await platformPrisma.engagement.findMany({ where: { firmAccountId }, include: { members: true, documents: { select: DOC_LIST }, changes: true }, orderBy: [{ createdAt: 'desc' }] });
     const names = await namesOf(rows);
     const orgs = await platformPrisma.org.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.orgId))] } }, select: { id: true, name: true } });
     const byId = new Map(orgs.map((o) => [o.id, o.name]));
     return rows.map((e) => ({ ...shape(e, names), client: { name: byId.get(e.orgId) ?? null } }));
   });
+}
+
+/* ------------------------------------------------------------------ documents */
+
+const DOC_MAX_BYTES = 5 * 1024 * 1024;
+const DOC_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/csv',
+]);
+
+/** data:<mime>;base64,… The bytes must prove the type (A-42): PDF, photo, Excel, Word or CSV up to 5 MB. */
+export function decodeDocument(input: unknown) {
+  const m = /^data:([\w.+/-]+);base64,(.+)$/s.exec(String(input || ''));
+  if (!m) throw new EngagementError(400, 'The file did not come through. Choose it again.');
+  const claimed = m[1].toLowerCase();
+  const data = Buffer.from(m[2], 'base64');
+  if (!data.length) throw new EngagementError(400, 'The file is empty.');
+  if (data.length > DOC_MAX_BYTES) throw new EngagementError(400, 'Files up to 5 MB. Split a larger one, or share it as a PDF.');
+  const real = sniffMime(data);
+  /* A CSV is plain text to the bytes; anything else must be what it claims. */
+  const mime = real === 'text/plain' && claimed === 'text/csv' ? 'text/csv' : real;
+  if (!mime || mime !== claimed || !DOC_TYPES.has(mime)) throw new EngagementError(400, 'Share a PDF, a photo, an Excel or Word file, or a CSV.');
+  return { mime, data, sha256: createHash('sha256').update(data).digest('hex') };
+}
+
+const cleanFileName = (v: unknown) => String(v ?? '').replace(/[\\/\r\n"]/g, ' ').trim().slice(0, 150) || 'document';
+
+/** The client shares the file for one requested document; sharing again replaces it. Run in the client company's scope. */
+export async function uploadDocument(orgId: string, id: string, docId: string, byUserId: string, input: { file?: unknown; fileName?: unknown }, now = new Date()) {
+  const e = await loadForClient(orgId, id);
+  if (!OPEN.includes(e.status)) throw new EngagementError(409, 'This engagement has ended. Files can no longer be shared on it.');
+  const doc = await platformPrisma.engagementDocument.findFirst({ where: { id: docId, engagementId: e.id } });
+  if (!doc) throw new EngagementError(404, 'No such document on this engagement.');
+  const file = decodeDocument(input.file);
+  const store = fileStore();
+  const key = store ? keyFor(orgId, 'engagement-documents', doc.id) : null;
+  if (store && key) await store.put(orgId, key, file.data, file.mime);
+  await platformPrisma.engagementDocument.update({
+    where: { id: doc.id },
+    data: { fileId: doc.id, fileName: cleanFileName(input.fileName), mime: file.mime, size: file.data.length, sha256: file.sha256, data: store ? null : file.data, storageKey: key, uploadedByUserId: byUserId, uploadedAt: now },
+  });
+  await tellFirm(e, { kind: 'engagement.document', title: `${await companyName(orgId)} shared ${doc.name}`, body: 'Open Client work to download it.' });
+}
+
+async function bytesOf(orgId: string, doc: { data: Uint8Array | null; storageKey: string | null }) {
+  if (doc.storageKey) {
+    const store = fileStore();
+    const b = store ? await store.get(orgId, doc.storageKey) : null;
+    if (!b) throw new EngagementError(404, 'The file is missing from storage. Ask the client to share it again.');
+    return b;
+  }
+  if (doc.data?.length) return Buffer.from(doc.data);
+  throw new EngagementError(404, 'Nothing has been shared for this document yet.');
+}
+
+/** The client reads its own shared file, whatever the engagement's state. Run in the client company's scope. */
+export async function readDocumentForClient(orgId: string, id: string, docId: string) {
+  const doc = await platformPrisma.engagementDocument.findFirst({ where: { id: docId, engagementId: id, orgId } });
+  if (!doc?.fileId) throw new EngagementError(404, 'Nothing has been shared for this document yet.');
+  return { name: doc.fileName || doc.name, mime: doc.mime || 'application/octet-stream', bytes: await bytesOf(orgId, doc) };
+}
+
+/** The firm downloads a shared file while the engagement runs; once it ends, the files stay with the client. */
+export async function readDocumentForFirm(firmAccountId: string, id: string, docId: string) {
+  const e = await outsideTenant('engagements: the firm opens a shared document', () => platformPrisma.engagement.findFirst({ where: { id, firmAccountId }, select: { id: true, orgId: true, status: true } }));
+  if (!e) throw new EngagementError(404, 'No such engagement.');
+  if (e.status !== 'ACTIVE') throw new EngagementError(403, 'This engagement is not running, so its files stay with the client.', 'ENGAGEMENT_NOT_ACTIVE');
+  return runInTenant(e.orgId, () => readDocumentForClient(e.orgId, e.id, docId));
 }

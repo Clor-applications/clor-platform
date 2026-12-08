@@ -344,6 +344,8 @@ export function buildApp() {
   app.use('/api/portal/punch', express.json({ limit: '3mb' }));
   /* A document on an employee file (≤ 5 MB, base64). */
   app.use('/api/orgs/:orgId/people/employees/:id/documents', express.json({ limit: '7mb' }));
+  /* A document a client shares with its CA firm (services/engagements.ts uploadDocument): up to 5 MB as base64. */
+  app.use('/api/orgs/:orgId/engagements/:id/documents/:docId', express.json({ limit: '7mb' }));
   /* A compliance proof (a challan, a receipt, a certificate; ≤ 5 MB, base64). */
   app.use('/api/orgs/:orgId/people/compliance/obligations/:id/proofs', express.json({ limit: '7mb' }));
   /* A résumé or a training certificate, up to 5 MB, sent as base64 (Talent). */

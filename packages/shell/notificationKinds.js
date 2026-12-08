@@ -19,6 +19,7 @@ export const KIND = {
   'engagement.ending': 'Engagements ending soon',
   'engagement.ended': 'Engagements ended',
   'engagement.renew': 'Engagement renewals',
+  'engagement.document': 'Documents shared with your firm',
   'people.data_request': 'Data requests',
   'people.joined': 'Joiners',
   'people.left': 'Leavers',

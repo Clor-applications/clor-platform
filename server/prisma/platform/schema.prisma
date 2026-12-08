@@ -1091,6 +1091,14 @@ model EngagementDocument {
   fileId           String?
   uploadedByUserId String?
   uploadedAt       DateTime?
+  /// The client's file: name as uploaded, type proved from its bytes, size and hash.
+  fileName         String?
+  mime             String?
+  size             Int?
+  sha256           String?
+  /// Bytes here when no file store is set up; otherwise empty, with the object under storageKey.
+  data             Bytes?
+  storageKey       String?
   createdAt        DateTime   @default(now())
   engagement       Engagement @relation(fields: [engagementId], references: [id], onDelete: Cascade)
 
