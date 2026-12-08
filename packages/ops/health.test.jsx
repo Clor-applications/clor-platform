@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ opsHealth: vi.fn(), opsBooksCheck: vi.fn(), opsRequestLookup: vi.fn(), opsSearch: vi.fn() }));
+const api = vi.hoisted(() => ({ opsHealth: vi.fn(), opsBooksCheck: vi.fn(), opsRequestLookup: vi.fn(), opsSearch: vi.fn(), opsParkedEvents: vi.fn(), opsRetryEvent: vi.fn() }));
 vi.mock('./api', () => api);
 
-import { BooksCheck, Health, kindsText, workerName } from './Health';
+import { BooksCheck, Health, ParkedEvents, kindsText, workerName } from './Health';
 import { OpsSearch } from './OpsSearch';
 
 beforeEach(() => {
@@ -128,5 +128,20 @@ describe('the search box', () => {
     render(<OpsSearch go={() => {}} />);
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'zzz' } });
     expect(await screen.findByText('Nothing matches “zzz”.', {}, { timeout: 2000 })).toBeInTheDocument();
+  });
+});
+
+describe('Parked events', () => {
+  it('lists parked platform events and retries one', async () => {
+    api.opsParkedEvents.mockResolvedValue({ events: [{ id: 'ev1', name: 'payroll.run.paid.v1', lastError: 'compliance.edit-log: store down', parkedAt: '2026-12-09T06:00:00Z' }] });
+    api.opsRetryEvent.mockResolvedValue({ retried: true });
+    const onChange = vi.fn();
+    render(<ParkedEvents onChange={onChange} />);
+    expect(await screen.findByText('payroll.run.paid.v1')).toBeInTheDocument();
+    expect(screen.getByText('compliance.edit-log: store down')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(api.opsRetryEvent).toHaveBeenCalledWith('ev1'));
+    await waitFor(() => expect(screen.getByText('No event is parked.')).toBeInTheDocument());
+    expect(onChange).toHaveBeenCalled();
   });
 });

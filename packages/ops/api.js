@@ -106,6 +106,8 @@ export const opsHealth = () => apiFetch('/ops/health', o);
 export const opsPlatformChecks = () => apiFetch('/ops/platform-checks', o);
 export const opsRunPlatformChecks = () => apiFetch('/ops/platform-checks', { ...o, method: 'POST', body: {} });
 export const opsBooksCheck = () => apiFetch('/ops/books-check', o);
+export const opsParkedEvents = () => apiFetch('/ops/events/parked', o);
+export const opsRetryEvent = (id) => apiFetch(`/ops/events/${encodeURIComponent(id)}/retry`, { ...o, method: 'POST', body: {} });
 export const opsBrokenConnections = () => apiFetch('/ops/connections/broken', o);
 export const opsSearch = (q) => apiFetch(`/ops/search?q=${encodeURIComponent(q)}`, o);
 export const opsRequestLookup = (id) => apiFetch(`/ops/request-lookup?id=${encodeURIComponent(id)}`, o);
