@@ -185,9 +185,9 @@ it approves (and it reopens) or refuses with a note. Requests are kept
 (`setSubscription`), and the shell adds entitled plugins to a company's apps.
 
 Next for Compliance: Books periods (with the Books developer), auditor portal,
-audit packs, proof of filing. Open: a company with a single approver cannot
-reopen at all while Compliance is on; decide whether the owner may approve
-their own request with a second factor.
+audit packs, proof of filing. Decided (owner, 9 Dec 2026): always two people.
+The owner may not approve their own request, not even with a second factor; a
+company with one approver adds a second before it can reopen.
 
 ## Open questions
 
