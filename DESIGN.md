@@ -691,3 +691,14 @@ same PR:
 | 29 Nov 2026 | One muted primary per app (slate, terracotta, pine, umber, teal); grounds stay neutral | Owner: "primary colours use different for each"; reverses the same day's no-per-app-colour rule for the primary only |
 | 29 Nov 2026 | Dashboard rows level, lone cards span, short side column sticky | Owner: check dashboards for empty places and align cards |
 | 29 Nov 2026 | Kept from earlier: count line, one primary per screen, tags only on exception rows (lists of people keep Active), tick/cross approvals, no card-in-card, light only, money tabular and never mono, printed documents black on white, the twenty design laws | Product rules, not visual style |
+
+## Books layout on every app (owner, 8 Dec 2026)
+
+List pages, forms, record pages and buttons in People, Payroll, Attendance,
+Admin centre and Ops follow Books' measurements (`packages/ui/src/books-layout.css`):
+40px header bar with a hairline under it and a 24px title; column heads on
+a pale wash of the app's primary (8%), 12px semibold, with 1px rules between columns; 40px rows
+at 13px; text left, figures right, dates centred; 36px fields with a `#C8C8C8`
+edge and 8px corners; 13px semibold buttons, 36px (28px small), white secondary
+with a `#C8C8C8` edge, filled red danger. Each app keeps its own primary colour
+and fonts. Home pages are not changed.
