@@ -1,3 +1,4 @@
+import { Prisma } from '../generated/platform/index.js';
 import QRCode from 'qrcode';
 import { unitWord } from '../services/pricing/deals.js';
 
@@ -314,6 +315,17 @@ export async function getInvoice(id: string) {
   const inv = await outsideTenant('billing: an invoice', () => platformPrisma.billingInvoice.findUnique({ where: { id } }));
   if (!inv) throw new PaymentsError('No such invoice.', 404);
   return inv;
+}
+
+/** Receipts against invoices. A credit-wallet settlement closes the invoice without collecting money. */
+export async function collectedInvoiceRows(from: Date, before?: Date) {
+  const end = before ? Prisma.sql`AND invoice."paidAt" < ${before}` : Prisma.empty;
+  return platformPrisma.$queryRaw<{ paidAt: Date; paidAmount: number | null; total: number }[]>`
+    SELECT invoice."paidAt", invoice."paidAmount", invoice.total
+    FROM "BillingInvoice" invoice
+    WHERE invoice."paidAt" >= ${from} ${end} AND invoice."voidedAt" IS NULL
+      AND NOT EXISTS (SELECT 1 FROM "BillingCreditEntry" credit WHERE credit."invoiceId" = invoice.id)
+  `;
 }
 
 export const isOverdue = (inv: { status: string; dueDate: Date | null }, now = new Date()) => inv.status === 'ISSUED' && Boolean(inv.dueDate && inv.dueDate < now);

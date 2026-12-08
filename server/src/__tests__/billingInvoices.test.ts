@@ -176,6 +176,18 @@ describe('invoices to customers', () => {
     expect(credit.entries).toHaveLength(2);
     expect(await db(() => platformPrisma.paymentEvent.count({ where: { gateway: 'credits', accountId } }))).toBe(1);
     expect((await getSubscription(accountId))?.status).toBe('active');
+
+    const yesterday = new Date(Date.now() - 86_400_000);
+    const month = yesterday.toISOString().slice(0, 7);
+    const home = async () => (await request(app).get('/api/ops/home').set(h).expect(200)).body.yesterday;
+    const monthly = async () => (await request(app).get('/api/ops/insights').set(h).expect(200)).body.months.find((row: { month: string }) => row.month === month).collected;
+    const [beforeHome, beforeMonth] = await Promise.all([home(), monthly()]);
+    await db(() => platformPrisma.billingInvoice.update({ where: { id: settled.id }, data: { paidAt: yesterday } }));
+    await db(() => platformPrisma.billingInvoice.create({ data: { accountId, status: 'PAID', paidAt: yesterday, paidAmount: 1200, total: 1500 } }));
+    const [afterHome, afterMonth] = await Promise.all([home(), monthly()]);
+    expect(afterHome.collected - beforeHome.collected).toBe(1200);
+    expect(afterHome.invoicesPaid - beforeHome.invoicesPaid).toBe(1);
+    expect(afterMonth - beforeMonth).toBe(1200);
   }, 60_000);
 
   it('numbers run on without a gap: a discarded draft takes none, a cancelled invoice keeps its own', async () => {

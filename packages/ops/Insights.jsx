@@ -122,7 +122,7 @@ export function Insights() {
               </tbody>
             </table>
           </div>
-          <p className="ws-card-blurb mt-2">Collected counts paid CLOR invoices. Cancelled counts plans ended from this console.</p>
+          <p className="ws-card-blurb mt-2">Collected shows money received against CLOR invoices. Subscription credit activity appears in the wallet. Cancelled counts plans ended from this console.</p>
         </Panel>
 
         <Panel title="Customers by state">
