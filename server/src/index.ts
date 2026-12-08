@@ -22,6 +22,7 @@ import { startEngagement } from './services/people/engagement/index.js';
 import { registerPeopleEffects } from './services/people/approvals/effects.js';
 import { startDocumentReminders } from './services/people/documentReminders.js';
 import { startNotificationPruning } from './services/notifications.js';
+import { startEngagementJob } from './services/engagements.js';
 import { startOpsAlerts } from './services/ops/alerts.js';
 import { startEmailRetries } from './services/emailRetry.js';
 import { startRenewals } from './billing/renewals.js';
@@ -134,6 +135,7 @@ jobTimersInTurn(() => {
   /* Ready-made automations, greetings and exit-interview answers past keeping (WORKFLOW-GAP-RESEARCH 4.7, 4.8, 4.9). */
   startEngagement();
   startNotificationPruning();
+  startEngagementJob();
   /* Alerts for CLOR staff on ops.clor.in: failing jobs, stuck mail, offline readers, overdue invoices, waiting tickets. */
   startOpsAlerts();
   /* Mail that failed is sent again, later each time, and mail left unsent by a stopped instance is picked up. */

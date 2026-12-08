@@ -4,6 +4,10 @@ import { ROLE_PRESETS } from '../constants/permissionCatalog.js';
 import { ensureDefaultRoles } from './defaultRoles.js';
 import { OUTSIDE_APPS, grantOutsideAccess } from './outsideAccess.js';
 import { notifyUsers, usersWithPermission } from './notifications.js';
+import { sendTemplate } from './mailer.js';
+import { exclusive, leaseFor } from './jobLease.js';
+import { registerJob } from './jobRegistry.js';
+import { dateWords } from '../utils/istDate.js';
 
 /**
  * Client-approved engagements: a CA firm (the firm's own account) asks to
@@ -165,6 +169,18 @@ async function firmName(firmAccountId: string) {
 }
 
 const link = (id: string) => ({ app: 'admin', screen: 'engagements', params: { id } });
+const openUrl = () => `${process.env.APP_URL || 'http://localhost:5173'}/admin/engagements`;
+
+/** The bell and an email, to each person: every engagement event reaches both sides by both. Run in that company's scope. */
+async function tell(accountId: string, orgId: string, userIds: string[], notice: { kind: string; title: string; body?: string | null; link?: any }) {
+  if (!userIds.length) return;
+  await notifyUsers(accountId, orgId, userIds, notice);
+  const people = await outsideTenant('engagements: email addresses for a notice', () => platformPrisma.user.findMany({ where: { id: { in: userIds } }, select: { email: true, fullName: true } }));
+  for (const u of people) {
+    if (!u.email) continue;
+    await sendTemplate({ templateKey: 'engagement.notice', to: u.email, toName: u.fullName || undefined, accountId, orgId, relatedType: 'Engagement', transactional: true, data: { title: notice.title, detail: notice.body || '', openUrl: openUrl() } });
+  }
+}
 
 /**
  * The firm asks to work in a client company. A second request from the same
@@ -223,7 +239,7 @@ export async function requestEngagement(firm: { accountId: string; userId: strin
   });
 
   const name = await firmName(firm.accountId);
-  await runInTenant(client.orgId, () => notifyUsers(client.accountId, client.orgId, [client.ownerUserId], {
+  await runInTenant(client.orgId, () => tell(client.accountId, client.orgId, [client.ownerUserId], {
     kind: created.change ? 'engagement.change' : 'engagement.request',
     title: created.change ? `${name} asks to change its engagement` : `${name} asks to work in your company`,
     body: 'Open it to see who, which apps and until when, then approve or decline.',
@@ -245,10 +261,11 @@ async function claim(id: string, from: string, data: Record<string, unknown>) {
 }
 
 async function tellFirm(e: { firmAccountId: string; requestedByUserId: string }, notice: { kind: string; title: string; body?: string }) {
+  /* Read from the firm's side, whatever company scope the caller is in. */
   const firmOrg = await outsideTenant('engagements: the firm company to notify', () =>
     platformPrisma.org.findFirst({ where: { accountId: e.firmAccountId }, orderBy: { createdAt: 'asc' }, select: { id: true } })
   );
-  if (firmOrg) await runInTenant(firmOrg.id, () => notifyUsers(e.firmAccountId, firmOrg.id, [e.requestedByUserId], { ...notice, link: { app: 'admin', screen: 'engagements' } }));
+  if (firmOrg) await runInTenant(firmOrg.id, () => tell(e.firmAccountId, firmOrg.id, [e.requestedByUserId], { ...notice, link: { app: 'admin', screen: 'engagements' } }));
 }
 
 async function companyName(orgId: string) {
@@ -279,8 +296,151 @@ export async function declineEngagement(orgId: string, id: string, byUserId: str
 export async function endEngagement(orgId: string, id: string, byUserId: string, reason?: unknown, now = new Date()) {
   const e = await loadForClient(orgId, id);
   if (!OPEN.includes(e.status)) throw new EngagementError(409, 'This engagement has already ended.');
-  await claim(e.id, e.status, { status: e.status === 'REQUESTED' ? 'CANCELLED' : 'ENDED', endedAt: now, endedByUserId: byUserId, endReason: clean.note(reason) });
+  const ended = e.status === 'ACTIVE';
+  await claim(e.id, e.status, { status: ended ? 'ENDED' : 'CANCELLED', endedAt: now, endedByUserId: byUserId, endReason: clean.note(reason) });
   await closeAccess(orgId, e.id, e.members.map((m) => m.userId), byUserId, 'Engagement ended');
+  if (!ended) return;
+  const summary = await summarise(e.id, e.apps);
+  await platformPrisma.engagement.update({ where: { id: e.id }, data: { summary: summary as any } });
+  const words = summaryWords(summary);
+  const deciders = await usersWithPermission(e.accountId, orgId, CLIENT_DECIDES);
+  await tell(e.accountId, orgId, deciders, { kind: 'engagement.ended', title: `Your engagement with ${await firmName(e.firmAccountId)} has ended`, body: `Their access has stopped. ${words}`, link: link(e.id) });
+  await tellFirm(e, { kind: 'engagement.ended', title: `Your engagement with ${await companyName(orgId)} has ended`, body: 'Your access to the company has stopped. You can send a renewal from Engagements.' });
+}
+
+const APP_OF: Array<[RegExp, string]> = [
+  [/^(ACCOUNTING|BOOKS|LEDGER|INVOICE|SALES|PURCHASE|GST|BANK)/, 'accounting'],
+  [/^(PAYROLL|SALARY|PAYSLIP)/, 'payroll'],
+  [/^(ATTENDANCE|LEAVE|SHIFT|HOLIDAY)/, 'attendance'],
+  [/^(PEOPLE|EMPLOYEE)/, 'people'],
+];
+const appOfEntity = (entity: string) => APP_OF.find(([re]) => re.test(entity.toUpperCase()))?.[1] || 'other';
+
+type Summary = { apps: Record<string, { added: number; edited: number; deleted: number; other: number }>; quiet: string[]; total: number };
+
+/**
+ * What the firm changed, by app, from the audit lines tied to the engagement.
+ * Only what the audit log records: an app with no lines is listed as "no
+ * changes recorded", which may also mean the log does not cover that app yet.
+ */
+export async function summarise(engagementId: string, apps: string | null): Promise<Summary> {
+  const rows = await platformPrisma.auditLog.groupBy({ by: ['entity', 'action'], where: { engagementId }, _count: { _all: true } });
+  const out: Summary = { apps: {}, quiet: [], total: 0 };
+  for (const r of rows) {
+    const app = appOfEntity(r.entity);
+    const a = (out.apps[app] ||= { added: 0, edited: 0, deleted: 0, other: 0 });
+    const n = r._count._all;
+    if (r.action === 'CREATE') a.added += n;
+    else if (r.action === 'UPDATE') a.edited += n;
+    else if (r.action === 'DELETE') a.deleted += n;
+    else a.other += n;
+    out.total += n;
+  }
+  const scope = apps ? apps.split(',') : [...OUTSIDE_APPS];
+  out.quiet = scope.filter((a) => !out.apps[a]);
+  return out;
+}
+
+const NAMES: Record<string, string> = { accounting: 'Books', payroll: 'Payroll', people: 'People', attendance: 'Attendance', other: 'Other' };
+export function summaryWords(s: Summary) {
+  if (!s.total) return 'No changes by the firm were recorded.';
+  const parts = Object.entries(s.apps).map(([app, a]) => `${NAMES[app] || app}: ${[a.added && `${a.added} added`, a.edited && `${a.edited} edited`, a.deleted && `${a.deleted} deleted`, a.other && `${a.other} other`].filter(Boolean).join(', ')}`);
+  const quiet = s.quiet.length ? ` No changes recorded in ${s.quiet.map((a) => NAMES[a] || a).join(', ')}.` : '';
+  return `What the firm changed: ${parts.join('; ')}.${quiet}`;
+}
+
+/**
+ * The firm asks to carry on. An engagement still running gets a new end date
+ * (a change the owner approves); one that has ended becomes a fresh request
+ * with the same people, apps and documents.
+ */
+export async function renewEngagement(firm: { accountId: string; userId: string }, id: string, input: { endsAt?: unknown }, now = new Date()) {
+  const endsAt = clean.endsAt(input.endsAt, now);
+  if (!endsAt) throw new EngagementError(400, 'Choose the new end date.');
+  const e = await outsideTenant('engagements: the firm renews', () =>
+    platformPrisma.engagement.findFirst({ where: { id, firmAccountId: firm.accountId }, include: { members: true, documents: true } })
+  );
+  if (!e) throw new EngagementError(404, 'No such engagement.');
+  if (e.status === 'ACTIVE') {
+    if (e.endsAt && endsAt <= e.endsAt) throw new EngagementError(400, 'The new end date must be after the current one.');
+    const change = await runInTenant(e.orgId, () =>
+      platformPrisma.engagementChange.create({ data: { engagementId: e.id, orgId: e.orgId, kind: 'TERMS', payload: { endsAt } as any, askedByUserId: firm.userId } })
+    );
+    const deciders = await runInTenant(e.orgId, () => usersWithPermission(e.accountId, e.orgId, CLIENT_DECIDES));
+    await runInTenant(e.orgId, async () => tell(e.accountId, e.orgId, deciders, { kind: 'engagement.renew', title: `${await firmName(e.firmAccountId)} asks to carry on until ${dateWords(endsAt)}`, body: 'Approve it in one tap, or let the engagement end.', link: link(e.id) }));
+    return { id: e.id, changeId: change.id };
+  }
+  if (e.status !== 'ENDED') throw new EngagementError(409, 'Only a running or ended engagement can be renewed.');
+  const fresh = await runInTenant(e.orgId, async () => {
+    try {
+      return await platformPrisma.engagement.create({
+        data: {
+          accountId: e.accountId,
+          orgId: e.orgId,
+          firmAccountId: e.firmAccountId,
+          requestedByUserId: firm.userId,
+          apps: e.apps,
+          endsAt,
+          note: e.note,
+          renewalOfId: e.id,
+          members: { create: e.members.filter((m) => !m.removedAt).map((m) => ({ orgId: e.orgId, userId: m.userId, addedByUserId: firm.userId })) },
+          documents: { create: e.documents.map((d) => ({ orgId: e.orgId, name: d.name })) },
+        },
+      });
+    } catch (err: any) {
+      if (String(err?.code || '') === 'P2002') throw new EngagementError(409, 'Your firm already has an open request with this company.', 'ALREADY_OPEN');
+      throw err;
+    }
+  });
+  const deciders = await runInTenant(e.orgId, () => usersWithPermission(e.accountId, e.orgId, CLIENT_DECIDES));
+  await runInTenant(e.orgId, async () => tell(e.accountId, e.orgId, deciders, { kind: 'engagement.request', title: `${await firmName(e.firmAccountId)} asks to work in your company again`, body: `Same people and apps, until ${dateWords(endsAt)}. Approve it in one tap.`, link: link(fresh.id) }));
+  return { id: fresh.id, changeId: null };
+}
+
+/**
+ * The hourly job: a reminder to both sides seven days before the end, then the
+ * end itself. What is due is read from the database, so a run after downtime
+ * catches up; the reminder is sent once (reminderSentAt).
+ */
+export async function runEngagementTick(now = new Date()) {
+  const week = new Date(now.getTime() + 7 * 86_400_000);
+  const due = await outsideTenant('engagements: which are ending soon or past their end', () =>
+    platformPrisma.engagement.findMany({ where: { status: 'ACTIVE', endsAt: { not: null, lte: week } }, select: { id: true, orgId: true, accountId: true, endsAt: true, reminderSentAt: true, firmAccountId: true, requestedByUserId: true } })
+  );
+  let reminded = 0;
+  let ended = 0;
+  for (const e of due) {
+    await runInTenant(e.orgId, async () => {
+      if (e.endsAt! <= now) {
+        await endEngagement(e.orgId, e.id, 'system', 'The end date passed', now).catch((err) => {
+          if (!(err instanceof EngagementError)) throw err;
+        });
+        ended++;
+        return;
+      }
+      if (e.reminderSentAt) return;
+      const r = await platformPrisma.engagement.updateMany({ where: { id: e.id, reminderSentAt: null }, data: { reminderSentAt: now } });
+      if (!r.count) return;
+      const when = dateWords(e.endsAt!);
+      const deciders = await usersWithPermission(e.accountId, e.orgId, CLIENT_DECIDES);
+      await tell(e.accountId, e.orgId, deciders, { kind: 'engagement.ending', title: `Your engagement with ${await firmName(e.firmAccountId)} ends on ${when}`, body: 'Their access stops then. You will get a summary of what they changed.', link: link(e.id) });
+      await tellFirm(e, { kind: 'engagement.ending', title: `Your engagement with ${await companyName(e.orgId)} ends on ${when}`, body: 'Send a renewal from Engagements if the work goes on.' });
+      reminded++;
+    });
+  }
+  return { reminded, ended };
+}
+
+export function startEngagementJob({ intervalMs = 3_600_000, startupDelayMs = 180_000 } = {}) {
+  if (process.env.NODE_ENV === 'test' || process.env.VITEST) return () => {};
+  const tick = () => exclusive('engagements.tick', leaseFor(intervalMs), () => runEngagementTick(), { idempotent: true }).catch((e) => console.error('[engagements] tick failed:', e instanceof Error ? e.message : e));
+  registerJob('startEngagementJob', tick, intervalMs);
+  const t = setTimeout(() => {
+    tick();
+    const i = setInterval(tick, intervalMs);
+    i.unref?.();
+  }, startupDelayMs);
+  return () => clearTimeout(t);
 }
 
 /** The client removes one firm person. */
@@ -319,7 +479,7 @@ export async function changeTeam(firm: { accountId: string; userId: string }, id
     for (const m of gone) await platformPrisma.engagementMember.update({ where: { id: m.id }, data: { removedAt: now, removedByUserId: firm.userId } });
     await closeAccess(e.orgId, e.id, gone.map((m) => m.userId), firm.userId, 'Removed by the firm');
     const deciders = await usersWithPermission(e.accountId, e.orgId, CLIENT_DECIDES);
-    await notifyUsers(e.accountId, e.orgId, deciders, {
+    await tell(e.accountId, e.orgId, deciders, {
       kind: 'engagement.team',
       title: `${await firmName(e.firmAccountId)} changed who works on your company`,
       body: [add.length ? `${add.length} added` : '', gone.length ? `${gone.length} removed` : ''].filter(Boolean).join(', ') + '. You can remove anyone from the engagement.',
@@ -378,6 +538,7 @@ const shape = (e: any, names: Map<string, string | null>) => ({
   endedAt: e.endedAt,
   endReason: e.endReason,
   createdAt: e.createdAt,
+  summary: e.summary ?? null,
   people: (e.members || []).filter((m: any) => !m.removedAt).map((m: any) => ({ id: m.userId, name: names.get(m.userId) ?? null })),
   documents: (e.documents || []).map((d: any) => ({ id: d.id, name: d.name, uploaded: Boolean(d.fileId), uploadedAt: d.uploadedAt })),
   pendingChanges: (e.changes || []).filter((c: any) => c.status === 'PENDING').map((c: any) => ({ id: c.id, kind: c.kind, payload: c.payload, createdAt: c.createdAt })),

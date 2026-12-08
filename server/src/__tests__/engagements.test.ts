@@ -12,6 +12,7 @@ import jwt from 'jsonwebtoken';
 const { buildApp } = await import('../app.js');
 const { platformPrisma } = await import('../utils/platformPrisma.js');
 const { outsideTenant } = await import('../utils/tenantScope.js');
+const { runEngagementTick } = await import('../services/engagements.js');
 
 const app = buildApp().listen(0, '127.0.0.1');
 afterAll(() => new Promise((done) => app.close(done)));
@@ -153,4 +154,61 @@ describe('changes by firm people are tied to the engagement', () => {
     expect(lines.some((l) => l.createdByUserId === firm.userId)).toBe(true);
     expect(lines.filter((l) => l.createdByUserId === client.userId).every((l) => l.engagementId === null)).toBe(true);
   }, 120_000);
+});
+
+const mailsTo = (email: string) => outsideTenant('test: mail sent', () => platformPrisma.emailOutbox.findMany({ where: { toEmail: email, templateKey: 'engagement.notice' }, select: { subject: true, bodyText: true } }));
+const engagementRow = (id: string) => outsideTenant('test', () => platformPrisma.engagement.findUniqueOrThrow({ where: { id } }));
+
+describe('the end date', () => {
+  it('reminds both sides once a week before, then ends it with a summary', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    const end = new Date(Date.now() + 10 * 86_400_000);
+    const id = await requestAndApprove(client, firm, { apps: null, endsAt: end.toISOString() });
+    expect((await mailsTo(client.email)).some((m) => /asks to work in your company/.test(m.subject))).toBe(true);
+    expect((await mailsTo(firm.email)).some((m) => /approved your engagement/.test(m.subject))).toBe(true);
+
+    /* Nine days out: nothing yet. Five days out: one reminder each, not twice. */
+    await runEngagementTick(new Date(end.getTime() - 9 * 86_400_000));
+    expect((await engagementRow(id)).reminderSentAt).toBeNull();
+    const fiveOut = new Date(end.getTime() - 5 * 86_400_000);
+    await runEngagementTick(fiveOut);
+    await runEngagementTick(fiveOut);
+    expect((await mailsTo(client.email)).filter((m) => /ends on/.test(m.subject))).toHaveLength(1);
+    expect((await mailsTo(firm.email)).filter((m) => /ends on/.test(m.subject))).toHaveLength(1);
+
+    /* A change by the firm, so the summary has something to count. */
+    const admin = await outsideTenant('test', () => platformPrisma.role.findFirst({ where: { orgId: client.orgId, name: { not: 'Accountant' } }, orderBy: { createdAt: 'asc' }, select: { id: true } }));
+    await request(app).post(`/api/orgs/${client.orgId}/users/${firm.userId}/roles`).set(at(client)).send({ roleId: admin!.id }).expect(201);
+    await request(app).post(`/api/orgs/${client.orgId}/attendance/leave/types`).set(at(await asFirm(client, firm))).send({ name: 'Casual', annualDays: 12 }).expect((r) => expect(r.status).toBeLessThan(300));
+    await new Promise((r) => setTimeout(r, 300));
+
+    /* Past the end: access stops, the summary is written and sent. */
+    const r = await runEngagementTick(new Date(end.getTime() + 60_000));
+    expect(r.ended).toBeGreaterThanOrEqual(1);
+    const row = await engagementRow(id);
+    expect(row.status).toBe('ENDED');
+    expect((row.summary as any).apps.attendance.added).toBeGreaterThanOrEqual(1);
+    expect((row.summary as any).quiet).toContain('payroll');
+    expect((await books(await asFirm(client, firm))).status).toBe(403);
+    const ended = (await mailsTo(client.email)).find((m) => /has ended/.test(m.subject));
+    expect(ended?.bodyText).toMatch(/Attendance: \d+ added/);
+  }, 150_000);
+
+  it('a running engagement renews by a change; an ended one by a fresh request', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    const end = new Date(Date.now() + 5 * 86_400_000);
+    const id = await requestAndApprove(client, firm, { endsAt: end.toISOString() });
+    const later = new Date(end.getTime() + 30 * 86_400_000).toISOString();
+    const renew = await request(app).post(`/api/orgs/${firm.orgId}/firm-engagements/${id}/renew`).set(at(firm)).send({ endsAt: later }).expect(200);
+    await owner(client).post(`${id}/changes/${renew.body.changeId}/approve`).expect(200);
+    expect((await engagementRow(id)).endsAt?.toISOString()).toBe(later);
+
+    await owner(client).post(`${id}/end`).expect(200);
+    const again = await request(app).post(`/api/orgs/${firm.orgId}/firm-engagements/${id}/renew`).set(at(firm)).send({ endsAt: later }).expect(200);
+    expect(again.body.id).not.toBe(id);
+    const fresh = await engagementRow(again.body.id);
+    expect(fresh).toMatchObject({ status: 'REQUESTED', renewalOfId: id, apps: 'accounting' });
+    await owner(client).post(`${again.body.id}/approve`).expect(200);
+    await books(await asFirm(client, firm)).expect(200);
+  }, 150_000);
 });

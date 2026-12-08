@@ -1032,6 +1032,10 @@ model Engagement {
   endedAt           DateTime?
   endReason         String?
   renewalOfId       String?
+  /// When the 7-day end reminder went to both sides.
+  reminderSentAt    DateTime?
+  /// What the firm changed, by app, written when the engagement ends (services/engagements.ts summarise).
+  summary           Json?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 

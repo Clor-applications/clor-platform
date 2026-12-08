@@ -309,6 +309,21 @@ The company is yours: you own it and its trial, and {{caName}} works in it with 
     transactional: true,
   },
   {
+    key: 'engagement.notice',
+    label: 'CA engagement news',
+    description: 'Sent to a client owner and a CA firm when an engagement is asked for, approved, declined, changed, about to end or ended (Admin center → Engagements).',
+    subject: '{{title}}',
+    body: `Hello,
+
+{{title}}.
+
+{{detail}}
+
+{{openUrl}}`,
+    fields: ['title', 'detail', 'openUrl'],
+    transactional: true,
+  },
+  {
     key: 'account.welcome',
     label: 'Your account is ready',
     description: 'Sent to a new owner when the CLOR team creates their account (after a demo). Carries the link to set a password.',

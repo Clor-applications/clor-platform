@@ -1410,6 +1410,11 @@
       "method": "POST",
       "path": "/api/orgs/:orgId/firm-engagements/:id/team",
       "reason": "Client engagements (U1/U2): the firm acts from its own company (requireAuth + requireTenantContext; firmOk refuses outside persons and support grants). Any person of the firm's own account may ask or change the firm's team; every named person must belong to that account (firmPeople), and nothing opens until the client's owner approves (approve route is guarded by SETTINGS Users EDIT)."
+    },
+    {
+      "method": "POST",
+      "path": "/api/orgs/:orgId/firm-engagements/:id/renew",
+      "reason": "Client engagements (U4): the firm asks to carry on, from its own company (requireAuth + requireTenantContext; firmOk refuses outside persons and support grants). Rows are looked up by the firm's own account; a running engagement gets a pending change and an ended one a fresh request, both decided by the client under SETTINGS Users EDIT."
     }
   ]
 }

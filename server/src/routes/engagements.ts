@@ -14,6 +14,7 @@ import {
   listForClient,
   listForFirm,
   removeMember,
+  renewEngagement,
   requestEngagement,
 } from '../services/engagements.js';
 import { otherCompany } from '../utils/companyWords.js';
@@ -72,3 +73,4 @@ engagementsRouter.post(`${client}/:id/changes/:changeId/decline`, EDIT, run((req
 engagementsRouter.get(firm, run(async (req) => ({ engagements: await listForFirm(req.tenant!.accountId), apps: OUTSIDE_APPS }), firmOk));
 engagementsRouter.post(firm, run((req) => requestEngagement(me(req), req.body || {}), firmOk));
 engagementsRouter.post(`${firm}/:id/team`, run((req) => changeTeam(me(req), String(req.params.id), req.body || {}), firmOk));
+engagementsRouter.post(`${firm}/:id/renew`, run((req) => renewEngagement(me(req), String(req.params.id), req.body || {}), firmOk));
