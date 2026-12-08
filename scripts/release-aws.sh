@@ -167,9 +167,14 @@ if [ "$SKIP_API" = 1 ]; then
   step "API: skipped (--skip-api)"
 else
   if [ "$MODE" != dry ]; then
-    SERVING=$(on_server stage "which image is serving" "cd /opt/clor 2>/dev/null && ./clor-server.sh serving || true" | sed -n 's/^     | //p' | tail -1)
+    # Asked twice: an answer lost on the way (seen 26 Nov 2026, "nothing yet" while an image served)
+    # left the release without a rollback target.
+    for _ in 1 2; do
+      SERVING=$(on_server stage "which image is serving" "cd /opt/clor 2>/dev/null && ./clor-server.sh serving || true" | sed -n 's/^     | //p' | tail -1 || true)
+      [ -z "$SERVING" ] || break
+    done
   fi
-  say "Serving now (the rollback target): ${SERVING:-nothing yet}"
+  say "Serving now (the rollback target): ${SERVING:-the server did not say}"
 
   step "1. The on-site connector, signed"
   if [ -f "$SIGNING_KEY" ]; then
@@ -268,6 +273,15 @@ else
 fi
 
 step "Done$([ "$MODE" = dry ] && echo ' (dry run: nothing was run)')"
-say "To roll the API back, name the release that was serving before (the part after the colon of: ${SERVING:-<image>}):"
-say "  scripts/release-aws.sh --rollback <sha7>          (prints the plan; add --go to do it)"
+# The release to go back to: the image that served before this one, else the previous release tag.
+case "$SERVING" in *:*) BACK=${SERVING##*:} ;; *) BACK=${PREVIOUS#rel-} ;; esac
+if [ "$SKIP_API" = 1 ]; then
+  say "The API was not changed by this release."
+elif [[ "$BACK" =~ ^[0-9a-f]{7}$ ]] && [ "$BACK" != "$SHA7" ]; then
+  [[ "$SERVING" == *:* ]] || say "$([ "$MODE" = dry ] && echo "A dry run does not ask the server" || echo "The server did not say") what served before; the previous release tag is used instead."
+  say "To roll the API back to what served before (prints the plan; add --go to do it):"
+  say "  scripts/release-aws.sh --rollback $BACK"
+else
+  say "No earlier release to roll the API back to was found. Name one from: git tag --list 'rel-*'"
+fi
 say "To roll the web app or the website back: Cloudflare dashboard, the Pages project, Deployments, the one before, Rollback."
