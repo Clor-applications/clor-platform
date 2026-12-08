@@ -50,7 +50,7 @@ payrollOverviewRouter.get(
     const [periods, runs, profiles, openAdjustments, activeLoans, openRevisions] = await Promise.all([
       payrollPrisma.payrollPeriod.findMany({ where: { orgId }, orderBy: { startDate: 'desc' }, take: 24 }),
       payrollPrisma.payrollRun.findMany({
-        where: { accountId, orgId, status: { not: 'CANCELLED' } },
+        where: { accountId, orgId, switchTest: false, status: { not: 'CANCELLED' } },
         orderBy: { payrollDate: 'desc' },
         take: 12,
       }),

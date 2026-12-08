@@ -3,6 +3,7 @@ import { peoplePrisma } from '../utils/peoplePrisma.js';
 import { exclusive, leaseFor, pruneJobRuns } from './jobLease.js';
 import { BIOMETRIC_GRACE_UNTIL, isMinor } from './attendance/biometrics.js';
 import { registerJob } from './jobRegistry.js';
+import { purgeClosedSnapshots } from './payroll/switchUndo.js';
 
 /**
  * Deletes sign-in records once they have no further use.
@@ -121,6 +122,8 @@ export async function purgeExpiredRecords() {
     sessions: sessions.count,
     authEvents: events.count,
     jobRuns: await pruneJobRuns(),
+    /* Earlier PAN, UAN and ESI numbers kept for a Move to CLOR undo, once its window has closed. */
+    switchSnapshots: await purgeClosedSnapshots(),
   };
 }
 

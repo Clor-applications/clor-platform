@@ -98,7 +98,7 @@ grant that outlives a ticket.
 Paths are matched on the whole URL (`originalUrl`), because the limits run
 inside routers where `req.path` is only the tail.
 
-Closed to a grant even to read: all of Payroll, salary revisions and advances,
+Closed to a grant even to read: all of Payroll except the move-to-CLOR steps (below), salary revisions and advances,
 the salary question, letters (they carry pay), people documents and form
 files, résumés, the statutory record (PAN, Aadhaar, UAN, bank account),
 private cases, every export, and the employee portal. Closed to any write,
@@ -113,3 +113,32 @@ production), as a suspension does.
 
 Not yet: telling the customer by e-mail when support asks (today the request
 waits on the Workspace screen and in the account's security activity).
+
+## Decided (owner, 7 Dec 2026): the move-to-CLOR steps open to a grant
+
+Support grants open the Payroll switch steps (Payroll → Move to CLOR) and
+nothing else in Payroll. Staff help a customer bring their people, salaries and
+year-to-date totals across, can view and annotate the check (accept a
+difference with a reason) and calculate the test run, but never approve a real
+run. Pay runs, structures, payslips, Form 16, bank changes and every export
+stay shut, reads included.
+
+How it is enforced (`middleware/supportGrantLimits.ts` `GRANT_SWITCH_OPEN`):
+
+- An exact list of method and path pairs, one per route in
+  `routes/payrollSwitch.ts`, checked before the closed list. Each is anchored
+  (`^/api/orgs/<id>/payroll/switch/...$`), so `/payroll/switchX`, a path not on
+  the list, an extra segment, and a route added later stay closed until listed.
+- Encoded slashes, backslashes and dots (`%2F`, `%5C`, `%2E`) and any `.` or
+  `..` segment are refused before matching, so `/payroll/switch/../runs` and
+  its encoded forms never match. Anything with `export` in the path stays shut.
+- A read-only grant gets only the GETs (step state, saved mappings, salary
+  components, the check). Committing a step, undoing a batch, previews sent as
+  POST, calculating the test run and accepting a difference need a read-write
+  grant.
+- PAN and bank account numbers in the People step come back masked to a support
+  session (`switchReveal`). The salary, year-to-date and check responses carry
+  no PAN or bank numbers; they do carry salary figures, which is what the owner
+  agreed to for these steps.
+- People identifier writes on a grant go only through the switch People step;
+  the People statutory pages stay closed.

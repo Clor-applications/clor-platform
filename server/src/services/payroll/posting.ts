@@ -317,6 +317,7 @@ export async function postPayrollRun(opts: {
    * payroll becomes a company's published numbers, and a draft in the trial
    * balance is worse than no payroll at all.
    */
+  if (run.switchTest) throw new PayrollPostingError('SWITCH_TEST_RUN', 'This is the move-to-CLOR test run. It is never posted.');
   if (!['APPROVED', 'LOCKED', 'PAID'].includes(run.status)) {
     throw new PayrollPostingError(
       'RUN_NOT_APPROVED',

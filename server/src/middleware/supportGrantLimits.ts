@@ -78,8 +78,55 @@ export const GRANT_NO_WRITE: RegExp[] = [
 
 export const GRANT_READ_ONLY_TEXT =
   'This is a read-only support session. Ask the customer for a session that allows changes if you need to fix something.';
-export const GRANT_CLOSED_TEXT = 'Support sessions never open salary, employee documents or bank details, even to read.';
+export const GRANT_CLOSED_TEXT =
+  'Support sessions never open salary, employee documents or bank details, even to read. The only part of Payroll they reach is the move-to-CLOR steps.';
 export const GRANT_NO_WRITE_TEXT = 'A support session cannot change who has access to this company.';
+
+/**
+ * The one way into Payroll on a grant (owner, 7 Dec 2026): the move-to-CLOR
+ * switch steps, so staff can help a customer bring their payroll across.
+ * Staff may view and annotate the check and calculate the test run; they never
+ * approve a real run, and every other Payroll route stays shut.
+ *
+ * Exact method and path pairs, anchored, one per route in
+ * `routes/payrollSwitch.ts`. A route added there stays closed until it is
+ * listed here. A read-only grant gets only the GETs.
+ */
+const SEG = '[^/]+';
+const SWITCH = (tail: string) => new RegExp(`^/api/orgs/${SEG}/payroll/switch${tail}$`);
+export const GRANT_SWITCH_OPEN: Array<[string, RegExp]> = [
+  ['GET', SWITCH('')],
+  ['GET', SWITCH('/mappings')],
+  ['POST', SWITCH('/mappings')],
+  ['DELETE', SWITCH(`/mappings/${SEG}`)],
+  ['POST', SWITCH(`/batches/${SEG}/undo`)],
+  ['POST', SWITCH('/people')],
+  ['GET', SWITCH('/salaries/components')],
+  ['POST', SWITCH('/salaries/preview')],
+  ['POST', SWITCH('/salaries')],
+  ['POST', SWITCH('/ytd')],
+  ['GET', SWITCH('/check')],
+  ['POST', SWITCH('/check/run')],
+  ['POST', SWITCH(`/check/differences/${SEG}/accept`)],
+];
+
+/**
+ * True only for a listed switch route. Refuses anything encoded that could
+ * change the shape of the path (a slash, a backslash, a dot) and any `.` or
+ * `..` segment, so `/payroll/switch/../runs` and its encoded forms never match.
+ */
+export function isOpenSwitchRoute(method: string, path: string): boolean {
+  if (/%(2f|5c|2e)/i.test(path) || path.includes('\\')) return false;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    return false;
+  }
+  if (decoded.split('/').some((seg) => seg === '.' || seg === '..')) return false;
+  const m = method === 'HEAD' ? 'GET' : method;
+  return GRANT_SWITCH_OPEN.some(([verb, r]) => verb === m && r.test(decoded));
+}
 
 /** Writes a session needs to go on and to end, whatever its scope. */
 const ALLOWED_WRITES: Array<[string, RegExp]> = [
@@ -95,6 +142,12 @@ export function supportGrantLimits(req: Request, res: Response, next: NextFuncti
   if (!grant) return next();
 
   const path = fullPath(req);
+  /* Exports stay shut ahead of the switch exception (the list has none, this is belt and braces). */
+  const isExport = /export/i.test(path);
+  if (!isExport && isOpenSwitchRoute(req.method, path)) {
+    if (READS.has(req.method) || grant.scope === 'READ_WRITE') return next();
+    return res.status(403).json({ error: GRANT_READ_ONLY_TEXT, code: 'SUPPORT_GRANT_READ_ONLY' });
+  }
   if (GRANT_CLOSED.some((r) => r.test(path))) {
     return res.status(403).json({ error: GRANT_CLOSED_TEXT, code: 'SUPPORT_GRANT_CLOSED' });
   }

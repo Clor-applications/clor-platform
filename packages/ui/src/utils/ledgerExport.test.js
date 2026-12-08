@@ -53,6 +53,9 @@ vi.mock('jspdf', () => ({
 vi.mock('jspdf-autotable', () => ({ default: (...a) => autoTableSpy(...a) }));
 
 beforeEach(() => {
+  /* The header prints today's date; keep it off the dates the rows must not show. */
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2027-01-15T06:00:00Z'));
   csvText = '';
   pdfLines = [];
   htmlText = '';
@@ -73,6 +76,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });

@@ -14,6 +14,7 @@ import { parseCsv, readFileText } from '@ui/utils/csv';
 import { downloadImportTemplate } from '@ui/utils/importTemplate';
 import { readXlsx } from '@ui/utils/xlsx';
 import PopupSelect from '@ui/components/pickers/PopupSelect';
+import ColumnMapper from '@ui/components/ColumnMapper';
 import { IMPORT_FIELDS } from '@ui/personnel/Employees';
 
 /* The spreadsheet keys stay as they are (the template uses them); people choose from names. */
@@ -192,24 +193,8 @@ export default function ImportEmployees({ openScreen }) {
             {twice.length ? <Alert tone="neg" title="Two columns go to the same field">{[...new Set(twice)].join(', ')}: choose one.</Alert> : null}
             {!mappedKeys.includes('name') ? <Alert tone="info" title="A name column is needed">Map one column to name.</Alert> : null}
             <ImportReadNotes file={file} mapping={mapping} />
-            <div className="ui-table-scroll">
-              <table className="ui-table w-full">
-                <thead><tr><th scope="col">Column in the file</th><th scope="col">First rows</th><th scope="col">Goes to</th></tr></thead>
-                <tbody className="ui-rows">
-                  {file.headers.map((h, i) => (
-                    <tr key={`${h}-${i}`}>
-                      <td>{h || `Column ${i + 1}`}</td>
-                      <td className="ui-caption">{file.rows.slice(0, 3).map((r) => r[i]).filter(Boolean).join(' · ') || '—'}</td>
-                      <td>
-                        <PopupSelect showValueSubtext={false} ariaLabel={`Field for ${h || `column ${i + 1}`}`} value={mapping[i]} alwaysSearch
-                          onChange={(v) => { const m = [...mapping]; m[i] = v || ''; setMapping(m); setPreview(null); }}
-                          options={[{ value: '', label: 'Ignore this column' }, ...IMPORT_FIELDS.map((f) => ({ value: f.key, label: FIELD_WORDS[f.key] || f.label }))]} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ColumnMapper headers={file.headers} rows={file.rows} value={mapping} onChange={(m) => { setMapping(m); setPreview(null); }}
+              fields={IMPORT_FIELDS.map((f) => ({ value: f.key, label: FIELD_WORDS[f.key] || f.label }))} />
             <div className="max-w-md">
               <PopupSelect showValueSubtext={false} label="When an employee ID is already here" value={mode} onChange={(v) => { setMode(v || 'create'); setPreview(null); }}
                 options={[{ value: 'create', label: 'Skip that row' }, { value: 'update', label: 'Update that employee' }]} />

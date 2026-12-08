@@ -251,7 +251,7 @@ payrollPeriodsRouter.post(
       /* Locking a period with a run still in progress would strand it: the run
          could never be approved, and could never be abandoned cleanly either. */
       const open = await payrollPrisma.payrollRun.count({
-        where: { orgId, periodId: existing.id, status: { in: ['DRAFT', 'CALCULATED', 'REVIEW'] } },
+        where: { orgId, periodId: existing.id, switchTest: false, status: { in: ['DRAFT', 'CALCULATED', 'REVIEW'] } },
       });
       if (open > 0) {
         return res.status(409).json({

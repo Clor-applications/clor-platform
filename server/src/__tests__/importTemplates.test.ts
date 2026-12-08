@@ -70,6 +70,22 @@ describe('import templates', () => {
     for (const col of importTemplate('employees')!.columns) expect(reads.has(col.key), col.key).toBe(true);
   });
 
+  it('employees: carries PAN, UAN, ESI number and bank columns, each format-checked', () => {
+    const keys = importTemplate('employees')!.columns.map((col) => col.key);
+    for (const k of ['pan', 'uan', 'esiNumber', 'bankAccountNumber', 'bankIfsc', 'bankAccountName']) expect(keys, k).toContain(k);
+    const ok = importRow.safeParse({ name: 'A', pan: 'abcde 1234f', uan: '1002 0030 0400', esiNumber: '1234567890', bankAccountNumber: '1234 5678 9012', bankIfsc: 'hdfc0001234' });
+    expect(ok.success).toBe(true);
+    expect(ok.data).toMatchObject({ pan: 'ABCDE1234F', uan: '100200300400', bankAccountNumber: '123456789012', bankIfsc: 'HDFC0001234' });
+    const bad = (k: string, v: string) => importRow.safeParse({ name: 'A', [k]: v });
+    expect(bad('pan', 'ABC123').error?.issues[0].message).toBe('PAN looks like ABCDE1234F.');
+    expect(bad('uan', '123').error?.issues[0].message).toBe('UAN looks like 12 digits.');
+    expect(bad('esiNumber', '12').error?.issues[0].message).toMatch(/^ESIC number looks like/);
+    expect(bad('bankIfsc', 'HDFC1234').error?.issues[0].message).toBe('IFSC looks like HDFC0001234.');
+    expect(bad('bankAccountNumber', '12345678').error?.issues[0].message).toBe('A bank account number is 9 to 18 digits.');
+    expect(bad('bankAccountNumber', '1234567890123456789').success).toBe(false);
+    expect(importRow.safeParse({ name: 'A', pan: '', bankAccountNumber: '' }).success).toBe(true);
+  });
+
   it('refuses a kind it does not have, and anyone not signed in', async () => {
     await request(app).get(`/api/orgs/${c.orgId}/import-templates/payslips`).set(at(c)).expect(404);
     await request(app).get(`/api/orgs/${c.orgId}/import-templates/employees`).expect(401);

@@ -194,3 +194,78 @@ describe('when a grant is live', () => {
     expect(isLive(null)).toBe(false);
   });
 });
+
+describe('the switch steps under a support grant (owner, 7 Dec 2026)', () => {
+  const S = '/api/orgs/o1/payroll/switch';
+  const READS_LIST: Array<[string, string]> = [
+    ['GET', S],
+    ['GET', `${S}/mappings`],
+    ['GET', `${S}/salaries/components`],
+    ['GET', `${S}/check`],
+  ];
+  const WRITES_LIST: Array<[string, string]> = [
+    ['POST', `${S}/mappings`],
+    ['DELETE', `${S}/mappings/m1`],
+    ['POST', `${S}/batches/b1/undo`],
+    ['POST', `${S}/people`],
+    ['POST', `${S}/salaries/preview`],
+    ['POST', `${S}/salaries`],
+    ['POST', `${S}/ytd`],
+    ['POST', `${S}/check/run`],
+    ['POST', `${S}/check/differences/k1/accept`],
+  ];
+
+  it('opens every listed switch route to a read-write grant', () => {
+    for (const [m, p] of [...READS_LIST, ...WRITES_LIST]) expect(run(m, p, READ_WRITE).passed, `${m} ${p}`).toBe(true);
+  });
+
+  it('opens only the reads to a read-only grant', () => {
+    for (const [m, p] of READS_LIST) expect(run(m, p, READ_ONLY).passed, `${m} ${p}`).toBe(true);
+    for (const [m, p] of WRITES_LIST) {
+      const r = run(m, p, READ_ONLY);
+      expect(r.passed, `${m} ${p}`).toBe(false);
+      expect(r.status).toBe(403);
+    }
+  });
+
+  it('keeps the rest of Payroll shut', () => {
+    for (const p of [
+      '/api/orgs/o1/payroll/runs',
+      '/api/orgs/o1/payroll/runs/r1/approve',
+      '/api/orgs/o1/payroll/structures',
+      '/api/orgs/o1/payroll/payslips/p1',
+      '/api/orgs/o1/payroll/switch/export',
+      '/api/orgs/o1/payroll/switch/check/export.csv',
+      '/api/orgs/o1/payroll/switch/export/people',
+    ]) {
+      for (const m of ['GET', 'POST']) expect(run(m, p, READ_WRITE).code, `${m} ${p}`).toBe('SUPPORT_GRANT_CLOSED');
+    }
+  });
+
+  it('refuses look-alikes, traversal and encoded forms', () => {
+    for (const p of [
+      '/api/orgs/o1/payroll/switchX',
+      '/api/orgs/o1/payroll/switch/',
+      '/api/orgs/o1/payroll/switch/foo',
+      '/api/orgs/o1/payroll/switch/../runs',
+      '/api/orgs/o1/payroll/switch/%2e%2e/runs',
+      '/api/orgs/o1/payroll/switch/%2E%2E/runs',
+      '/api/orgs/o1/payroll/switch/.%2e/runs',
+      '/api/orgs/o1/payroll/switch%2Fpeople',
+      '/api/orgs/o1/payroll/switch/mappings%2F..%2F..%2Fruns',
+      '/api/orgs/o1/payroll/switch/mappings/a%2Fb',
+      '/api/orgs/o1/payroll/switch/./people',
+      '/api/orgs/o1/payroll/switch//people',
+      '/api/orgs/o1/payroll/switch/people/extra',
+      '/api/orgs/o%2F1/payroll/switch/people',
+    ]) {
+      expect(run('POST', p, READ_WRITE).passed, p).toBe(false);
+      expect(run('GET', p, READ_WRITE).passed, p).toBe(false);
+    }
+  });
+
+  it('does not open a switch route with the wrong method', () => {
+    expect(run('PUT', `${S}/people`, READ_WRITE).passed).toBe(false);
+    expect(run('DELETE', `${S}/check`, READ_WRITE).passed).toBe(false);
+  });
+});

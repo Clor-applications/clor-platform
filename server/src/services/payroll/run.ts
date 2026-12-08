@@ -737,6 +737,17 @@ async function loadRunContext(orgId: string, runId: string) {
     }),
   ]);
 
+  /* Amounts set for one person on their assignment (move to CLOR, KTD8), read once for the run. */
+  const ownAmounts = assignments.length
+    ? await payrollPrisma.salaryAssignmentAmount.findMany({ where: { orgId, assignmentId: { in: assignments.map((a) => a.id) } } })
+    : [];
+  const assignmentAmounts = ownAmounts.reduce((m, r) => {
+    const of = m.get(r.assignmentId) || {};
+    of[r.componentCode.toUpperCase()] = Number(r.monthlyAmount);
+    m.set(r.assignmentId, of);
+    return m;
+  }, new Map<string, Record<string, number>>());
+
   const structureIds = [...new Set(assignments.map((a) => a.structureId))];
   const structures = await payrollPrisma.salaryStructure.findMany({
     where: { orgId, id: { in: structureIds } },
@@ -892,6 +903,7 @@ async function loadRunContext(orgId: string, runId: string) {
     }, new Map<string, typeof adjustments>()),
     assignments,
     structures: new Map(structures.map((s) => [s.id, s])),
+    assignmentAmounts,
     components: new Map(components.map((c) => [c.id, c])),
   };
 }
@@ -1131,6 +1143,7 @@ function calculateWithStatutory(
     payableDays: input.payableDays,
     lwpDays: input.lwpDays,
     variableAmounts: { VARIABLE_PAY: input.variablePay, OVERTIME: input.overtimeAmount, OVERTIME_HOURS: input.overtimeHours, OVERTIME_HOURS_AT_RATE: input.overtimeHoursAtRate },
+    assignmentAmounts: assignment?.id ? ctx.assignmentAmounts?.get(assignment.id) : undefined,
   };
 
   const firstPass = calculateStructure(engine, engineInput);
@@ -1448,6 +1461,8 @@ export async function validateRun(orgId: string, runId: string): Promise<{ issue
       orgId,
       periodId: ctx.run.periodId,
       id: { not: runId },
+      /* The move-to-CLOR test run pays nobody; neither side counts the other. */
+      switchTest: false,
       status: { in: ['CALCULATED', 'REVIEW', 'APPROVED', 'LOCKED', 'PAID', 'POSTED'] },
     },
     select: { id: true, number: true, kind: true },
@@ -1479,7 +1494,7 @@ export async function validateRun(orgId: string, runId: string): Promise<{ issue
   const openSalary = new Map<string, string>();
   if (ctx.extraOnly.size) {
     const open = await payrollPrisma.payrollRun.findMany({
-      where: { orgId, periodId: ctx.run.periodId, id: { not: runId }, status: { notIn: [...PT_COUNTED_RUNS, 'CANCELLED'] } },
+      where: { orgId, periodId: ctx.run.periodId, id: { not: runId }, switchTest: false, status: { notIn: [...PT_COUNTED_RUNS, 'CANCELLED'] } },
       select: { id: true, number: true },
     });
     if (open.length) {
@@ -1752,6 +1767,7 @@ export async function validateRun(orgId: string, runId: string): Promise<{ issue
           payableDays: input.workingDays,
           lwpDays: 0,
           variableAmounts: { VARIABLE_PAY: 0, OVERTIME: 0, OVERTIME_HOURS: 0, OVERTIME_HOURS_AT_RATE: 0 },
+          assignmentAmounts: ctx.assignmentAmounts?.get(assignment.id),
         });
         const mw = minimumWageCheck({
           rows: minimumWages,
@@ -1941,6 +1957,36 @@ export async function undoCarries(tx: Prisma.TransactionClient, orgId: string, r
 }
 
 /**
+ * Cancelling a run inside the caller's transaction: what its payslips took
+ * goes back to being owed (carried deductions back on what they came from,
+ * instalments to pending, one-off adjustments to approved), its payslips go,
+ * and it is cancelled from the status the caller checked. Refused while it is
+ * being calculated (RunBusyError) or when a later run took what it carried
+ * (CarryTakenError). Returns false when its status moved meanwhile.
+ */
+export async function cancelRunInTx(tx: Prisma.TransactionClient, orgId: string, runId: string, fromStatus: string): Promise<boolean> {
+  const free = await tx.payrollRun.updateMany({ where: { orgId, id: runId, ...leaseFree() }, data: { calcLeaseToken: null, calcLeaseUntil: null } });
+  if (!free.count) throw new RunBusyError('This payroll is being calculated right now. Try again in a minute.');
+  const slips = await tx.salarySlip.findMany({ where: { orgId, runId }, select: { id: true } });
+  const ids = slips.map((s) => s.id);
+  const undone = await undoCarries(tx, orgId, runId);
+  const instalments = ids.length ? await tx.payrollLoanInstallment.findMany({ where: { orgId, slipId: { in: ids } }, select: { loanId: true } }) : [];
+  if (ids.length) await tx.payrollLoanInstallment.updateMany({ where: { orgId, slipId: { in: ids }, status: 'RECOVERED' }, data: { status: 'PENDING', slipId: null, recoveredAt: null } });
+  /* An extra pay run's own amounts go with it: entered for this run only, nobody else's to pay. */
+  await tx.payrollAdjustment.updateMany({ where: { orgId, id: { startsWith: extraItemPrefix(runId) } }, data: { status: 'CANCELLED', consumedByRunId: null } });
+  await tx.payrollAdjustment.updateMany({ where: { orgId, consumedByRunId: runId, status: 'CONSUMED' }, data: { status: 'APPROVED', consumedByRunId: null } });
+  await rederiveLoans(tx, orgId, [...undone.loanIds, ...instalments.map((i) => i.loanId)]);
+  if (ids.length) {
+    await tx.payrollCalculationTrace.deleteMany({ where: { slipId: { in: ids } } });
+    await tx.salarySlipLine.deleteMany({ where: { slipId: { in: ids } } });
+    await tx.salarySlip.deleteMany({ where: { id: { in: ids } } });
+  }
+  /* Only from the status that was checked (compare-and-set). */
+  const moved = await tx.payrollRun.updateMany({ where: { orgId, id: runId, status: fromStatus }, data: { status: 'CANCELLED', deductionCap: Prisma.DbNull } });
+  return moved.count === 1;
+}
+
+/**
  * What changed since a run was calculated, in words, or null (QA of #82, F4):
  * an adjustment for somebody in it, the days or inputs, a salary, a payroll
  * profile, who is in it, or the payroll settings. The calculation stamps
@@ -2074,7 +2120,15 @@ export const leaseFree = () => ({ OR: [{ calcLeaseToken: null }, { calcLeaseUnti
  * stops the write (RunSourcesMovedError); the calculation is then worked out
  * again from what is left, so nothing is taken twice.
  */
-export async function calculateRun(orgId: string, runId: string, userId: string): Promise<{ slips: CalculatedSlip[]; issues: RunIssue[] }> {
+/**
+ * sideEffects false (always so for the move-to-CLOR test run): the payslips
+ * are worked out and written, but no loan instalment is marked recovered, no
+ * deduction is carried and no adjustment is marked spent. What the run read
+ * stays exactly as it was, for the real payroll to take.
+ */
+export type CalculateOptions = { sideEffects?: boolean };
+
+export async function calculateRun(orgId: string, runId: string, userId: string, opts: CalculateOptions = {}): Promise<{ slips: CalculatedSlip[]; issues: RunIssue[] }> {
   const token = `${process.pid}:${randomUUID()}`;
   const started = Date.now();
   for (;;) {
@@ -2090,7 +2144,7 @@ export async function calculateRun(orgId: string, runId: string, userId: string)
   try {
     for (let attempt = 1; ; attempt += 1) {
       try {
-        return await calculateRunLocked(orgId, runId, userId, token);
+        return await calculateRunLocked(orgId, runId, userId, token, opts);
       } catch (e) {
         if (!(e instanceof RunSourcesMovedError) || attempt >= 3) throw e;
       }
@@ -2100,7 +2154,7 @@ export async function calculateRun(orgId: string, runId: string, userId: string)
   }
 }
 
-async function calculateRunLocked(orgId: string, runId: string, userId: string, token: string): Promise<{ slips: CalculatedSlip[]; issues: RunIssue[] }> {
+async function calculateRunLocked(orgId: string, runId: string, userId: string, token: string, opts: CalculateOptions): Promise<{ slips: CalculatedSlip[]; issues: RunIssue[] }> {
   const { issues } = await validateRun(orgId, runId);
   const blocking = issues.filter((i) => i.severity === 'ERROR');
   if (blocking.length) {
@@ -2113,6 +2167,8 @@ async function calculateRunLocked(orgId: string, runId: string, userId: string, 
   }
 
   const ctx = await loadRunContext(orgId, runId);
+  /* Payslips only: nothing it read is marked taken (CalculateOptions). */
+  const quiet = opts.sideEffects === false || Boolean(ctx.run.switchTest);
   const periodsPerYear = (structureId: string) =>
     PERIODS_PER_YEAR[ctx.structures.get(structureId)?.frequency || 'MONTHLY'] ?? 12;
 
@@ -2570,6 +2626,7 @@ async function calculateRunLocked(orgId: string, runId: string, userId: string, 
 
       /* The instalment records which payslip took it, which is what lets
          somebody asked about a recovery answer from the loan. */
+      if (quiet) continue;
       const taken = recoveredInstallments.filter((r) => r.employeeId === w.slip.employeeId && r.take >= r.due).map((r) => r.installmentId);
       if (taken.length) {
         /* Only while still owed (or this run's own from before): one a full and final settled meanwhile is not taken again. */
@@ -2657,7 +2714,7 @@ async function calculateRunLocked(orgId: string, runId: string, userId: string, 
      * same set: a rerun replaces the payslips wholesale, so the adjustments
      * belong to whichever calculation currently stands.
      */
-    const toConsume = [...new Set(consumedAdjustmentIds)];
+    const toConsume = quiet ? [] : [...new Set(consumedAdjustmentIds)];
     const consumed = await tx.payrollAdjustment.updateMany({
       /* Only what is still owed: a row a full and final took meanwhile keeps its settlement, and the whole calculation is worked out again. */
       where: { orgId, id: { in: toConsume }, ...live },
@@ -2668,7 +2725,7 @@ async function calculateRunLocked(orgId: string, runId: string, userId: string, 
        was taken out of the payroll — goes back to being owed. */
     await tx.payrollAdjustment.updateMany({
       /* Never an extra pay run's own amounts: entered for this run, they stay its own while somebody is taken out and put back. */
-      where: { orgId, consumedByRunId: runId, id: { notIn: consumedAdjustmentIds }, NOT: { id: { startsWith: extraItemPrefix(runId) } } },
+      where: { orgId, consumedByRunId: runId, id: { notIn: toConsume }, NOT: { id: { startsWith: extraItemPrefix(runId) } } },
       data: { status: 'APPROVED', consumedByRunId: null },
     });
 
@@ -2680,12 +2737,13 @@ async function calculateRunLocked(orgId: string, runId: string, userId: string, 
      * after somebody was taken out of it leaves their loan looking repaid by a
      * payslip that no longer exists.
      */
+    const keptRecovered = quiet ? [] : recoveredInstallments.map((r) => r.installmentId);
     const unrecovered = await tx.payrollLoanInstallment.findMany({
-      where: { orgId, slipId: { in: oldIds }, status: 'RECOVERED', id: { notIn: recoveredInstallments.map((r) => r.installmentId) } },
+      where: { orgId, slipId: { in: oldIds }, status: 'RECOVERED', id: { notIn: keptRecovered } },
       select: { loanId: true },
     });
     await tx.payrollLoanInstallment.updateMany({
-      where: { orgId, slipId: { in: oldIds }, status: 'RECOVERED', id: { notIn: recoveredInstallments.map((r) => r.installmentId) } },
+      where: { orgId, slipId: { in: oldIds }, status: 'RECOVERED', id: { notIn: keptRecovered } },
       data: { status: 'PENDING', slipId: null, recoveredAt: null },
     });
     loanIdsTouched.push(...unrecovered.map((u) => u.loanId));
