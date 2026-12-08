@@ -1,5 +1,8 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Building2, Check } from '@ui/components/ui/lineIcons';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, ArrowRight, Building2, Check, Mail } from '@ui/components/ui/lineIcons';
+import { companySetupAreas, resendVerification } from '@platform/auth';
+import AreaChecklist from '@ui/components/ui/AreaChecklist';
+import { clearStartFrom, startFrom } from './startFrom';
 
 import { GST_STATE_BY_CODE, getGstStateFromGstin } from '@ui/utils/gst';
 import { gstinError } from '@ui/utils/gstinValidation';
@@ -46,6 +49,28 @@ export default function CompanySetup({ onLanding } = {}) {
   const [chosen, setChosen] = useState(() => [appIntent() || 'accounting']);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  /* R2: no company before the owner's email is proved. Set from /auth/me, or from the server's refusal. */
+  const [unproved, setUnproved] = useState(() => user?.emailVerifiedAt === null);
+  /* U4: came from Explore's "Start your own company". A third step picks what to copy from the sample. */
+  const [fromSample] = useState(() => startFrom() === 'sample');
+  const [areas, setAreas] = useState(null);
+  const [ticked, setTicked] = useState([]);
+  useEffect(() => {
+    if (!fromSample || unproved) return undefined;
+    let off = false;
+    companySetupAreas()
+      .then((r) => {
+        if (off) return;
+        const list = r?.areas || [];
+        setAreas(list);
+        /* R5: an area of made-up examples starts unticked. */
+        setTicked(list.filter((a) => !a.sampleDefaultOff).map((a) => a.key));
+      })
+      .catch(() => { if (!off) setAreas([]); });
+    return () => { off = true; };
+  }, [fromSample, unproved]);
+  const toggleArea = (key) => setTicked((list) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]));
+  const stepCount = fromSample ? 3 : 2;
 
   const set = (patch) => {
     setForm((f) => {
@@ -90,6 +115,15 @@ export default function CompanySetup({ onLanding } = {}) {
     setStep(1);
   };
 
+  const toAreas = () => {
+    if (!chosen.length) {
+      setError('Choose at least one. You can add the others whenever you like.');
+      return;
+    }
+    setError('');
+    setStep(2);
+  };
+
   const finish = async () => {
     if (!chosen.length) {
       setError('Choose at least one. You can add the others whenever you like.');
@@ -106,11 +140,17 @@ export default function CompanySetup({ onLanding } = {}) {
         gstin: form.gstin.trim(),
         state: form.state.trim(),
         apps: chosen,
+        ...(fromSample ? { fromSample: true, areas: ticked } : {}),
       });
       clearAppIntent();
+      clearStartFrom();
     } catch (err) {
       const message = String(err?.message || 'Could not create that company. Try again.');
       setBusy(false);
+      if (err?.code === 'EMAIL_NOT_PROVED') {
+        setUnproved(true);
+        return;
+      }
       /* A GSTIN the server refused: back to the step that has the field, with the words under it. */
       if (/GSTIN/i.test(message)) {
         setError('');
@@ -123,22 +163,26 @@ export default function CompanySetup({ onLanding } = {}) {
     }
   };
 
+  if (unproved) return <CheckEmail email={user?.email} onSignOut={signOut} />;
+
   const gstinLooksTyped = form.gstin.trim().length > 0;
 
   const steps = [
     { title: 'Whose books are these?', sub: 'The name goes on every invoice. The state decides how the tax on them splits.' },
     { title: `What does ${form.name || 'this company'} run?`, sub: 'Each one you switch on gets its own set of records. The others stay out of the way until you add them from More apps.' },
+    { title: 'What to copy from the sample company', sub: 'Its setup comes across. Its records never do: no employees, invoices or payslips.' },
   ];
+  const stepNames = ['Company', 'Apps', 'Copy'];
 
   return (
     <GatePage
       icon={Building2}
-      eyebrow={`Step ${step + 1} of 2 · ${step === 0 ? 'Company' : 'Apps'}`}
+      eyebrow={`Step ${step + 1} of ${stepCount} · ${stepNames[step]}`}
       title={steps[step].title}
       subtitle={steps[step].sub}
       who={user?.email || user?.name}
       onSignOut={signOut}
-      size={step === 1 ? 'wide' : 'narrow'}
+      size={step === 0 ? 'narrow' : 'wide'}
     >
         {step === 0 ? (
           <form onSubmit={toModules} className="space-y-6">
@@ -211,6 +255,28 @@ export default function CompanySetup({ onLanding } = {}) {
               </button>
             </div>
           </form>
+        ) : step === 2 ? (
+          <div className="space-y-6">
+            {areas === null ? (
+              <p className="ui-muted text-sm" role="status">Reading the sample company…</p>
+            ) : areas.length ? (
+              <AreaChecklist areas={areas} ticked={ticked} onToggle={toggleArea} legend="Setup areas to copy" sampleNote />
+            ) : (
+              <p className="ui-muted text-sm">The sample company could not be read just now. Your company opens empty; you can set it up yourself.</p>
+            )}
+
+            {error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
+
+            <div className="flex items-center justify-between gap-3">
+              <button type="button" className="ui-btn ui-btn-ghost" onClick={() => setStep(1)} disabled={busy}>
+                <ArrowLeft size={16} aria-hidden="true" /> Back
+              </button>
+              <button type="button" className="ui-btn ui-btn-primary" onClick={finish} disabled={busy || areas === null}>
+                {busy ? 'Setting up…' : `Open ${form.name || 'the books'}`}
+                <ArrowRight size={16} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="space-y-6">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -273,13 +339,61 @@ export default function CompanySetup({ onLanding } = {}) {
               <button type="button" className="ui-btn ui-btn-ghost" onClick={() => setStep(0)} disabled={busy}>
                 <ArrowLeft size={16} aria-hidden="true" /> Back
               </button>
-              <button type="button" className="ui-btn ui-btn-primary" onClick={finish} disabled={busy}>
-                {busy ? 'Setting up…' : `Open ${form.name || 'the books'}`}
-                <ArrowRight size={16} aria-hidden="true" />
-              </button>
+              {fromSample ? (
+                <button type="button" className="ui-btn ui-btn-primary" onClick={toAreas}>
+                  Continue <ArrowRight size={16} aria-hidden="true" />
+                </button>
+              ) : (
+                <button type="button" className="ui-btn ui-btn-primary" onClick={finish} disabled={busy}>
+                  {busy ? 'Setting up…' : `Open ${form.name || 'the books'}`}
+                  <ArrowRight size={16} aria-hidden="true" />
+                </button>
+              )}
             </div>
           </div>
         )}
+    </GatePage>
+  );
+}
+
+/**
+ * Before the company: the owner proves the email (R2). The trial and the company both wait for it,
+ * so this screen offers only a new link and, once the link is opened, a way on.
+ */
+function CheckEmail({ email, onSignOut }) {
+  const [sending, setSending] = useState(false);
+  const [note, setNote] = useState('');
+  const resend = async () => {
+    setSending(true);
+    setNote('');
+    try {
+      const r = await resendVerification();
+      setNote(r?.alreadyVerified ? 'Your email is proved. Continue to set up your company.' : `A new link is on its way to ${email || 'your email'}.`);
+    } catch (err) {
+      setNote(String(err?.message || 'Could not send a new link. Try again in a minute.'));
+    } finally {
+      setSending(false);
+    }
+  };
+  return (
+    <GatePage
+      icon={Mail}
+      title="Check your email"
+      subtitle={`We sent a link to ${email || 'your email'}. Open it to prove the address, then set up your company. Your trial starts then.`}
+      who={email}
+      onSignOut={onSignOut}
+    >
+      <div className="space-y-4">
+        <div className="flex flex-wrap gap-3">
+          <button type="button" className="ui-btn ui-btn-primary" onClick={() => window.location.reload()}>
+            I have opened the link <ArrowRight size={16} aria-hidden="true" />
+          </button>
+          <button type="button" className="ui-btn ui-btn-secondary" disabled={sending} onClick={resend}>
+            {sending ? 'Sending…' : 'Send a new link'}
+          </button>
+        </div>
+        {note ? <p role="status" className="text-sm">{note}</p> : null}
+      </div>
     </GatePage>
   );
 }

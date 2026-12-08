@@ -48,7 +48,12 @@ export const as = (s: Partial<Session>) => ({
 });
 
 export const auth = {
-  signup: (email: string, password: string, name: string) => call('POST', '/auth/signup', { body: { email, password, name } }).then((r) => r.body as { token: string }),
+  /* Signs up and proves the email from the dev link, as the owner would: a company waits for the proof (R2). */
+  signup: async (email: string, password: string, name: string) => {
+    const body = (await call('POST', '/auth/signup', { body: { email, password, name } })).body as { token: string; devVerifyToken?: string };
+    if (body.devVerifyToken) await call('POST', '/auth/verify-email', { body: { token: body.devVerifyToken } });
+    return body;
+  },
   login: (email: string, password: string) => call('POST', '/auth/login', { body: { email, password } }).then((r) => r.body as { token: string }),
   setupCompany: (token: string, companyName: string, state: string) =>
     call('POST', '/auth/setup-company', { body: { companyName, state }, headers: { Authorization: `Bearer ${token}` } }).then((r) => r.body as { company: { orgId: string }; branch: { id: string } }),

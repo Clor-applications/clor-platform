@@ -40,6 +40,13 @@ export const signup = ({ email, password, fullName, noticeVersion }) =>
 export const setupCompany = (payload) =>
   apiFetch('/auth/setup-company', { method: 'POST', body: payload, skipBranchHeader: true, skipWarehouseHeader: true });
 
+/* U4: the setup areas a new company can take from the sample, and where a company started from (R10). */
+export const companySetupAreas = () =>
+  apiFetch('/company-setup/areas', { skipBranchHeader: true, skipWarehouseHeader: true });
+
+export const companyStart = (orgId) =>
+  apiFetch(`/orgs/${encodeURIComponent(orgId)}/start`, { skipBranchHeader: true, skipWarehouseHeader: true });
+
 /*
  * The three calls behind the links in Clor's emails. All public: the person
  * following a reset link is by definition not signed in, and a stale token in

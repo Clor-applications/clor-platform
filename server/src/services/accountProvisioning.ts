@@ -17,6 +17,7 @@ import { track } from './productEvents.js';
 import { issuePasswordResetToken, recordAuthEvent } from './auth.js';
 import { sendTemplate } from './mailer.js';
 import { newCompanyAdminTwoFactor } from './policy.js';
+import { trialOffer } from './trialPlan.js';
 
 /**
  * Making an account: the one code path.
@@ -81,6 +82,23 @@ export async function createAccountWithOwner(input: { email: string; name: strin
     await tx.accountMembership.create({ data: { accountId: account.id, userId: user.id, role: 'OWNER' } });
     return { account, user };
   });
+}
+
+/**
+ * R2 / KTD6: a self-serve sign-up's trial starts when the owner proves the email. Restarts the
+ * trial window from now only for the account's owner, on a trial, before the account has any
+ * company: so a later proof (an email change, an invited person) never moves an existing trial.
+ */
+export async function startTrialAtProof(accountId: string, userId: string) {
+  const owner = await platformPrisma.accountMembership.findFirst({ where: { accountId, userId, role: 'OWNER' }, select: { id: true } });
+  if (!owner) return null;
+  if (await platformPrisma.org.count({ where: { accountId } })) return null;
+  const sub = await platformPrisma.subscription.findFirst({ where: { accountId, status: 'trialing' }, select: { id: true } });
+  if (!sub) return null;
+  const offer = await trialOffer();
+  const trialEndsAt = new Date(Date.now() + offer.trialDays * 86_400_000);
+  await platformPrisma.subscription.update({ where: { id: sub.id }, data: { trialEndsAt } });
+  return trialEndsAt;
 }
 
 /** The owner's Owner role in a new company, with the whole Administrator preset. */

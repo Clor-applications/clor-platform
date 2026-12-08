@@ -1073,6 +1073,51 @@
     },
     {
       "method": "POST",
+      "path": "/api/accounts/setups",
+      "reason": "Start-from-setup (U2/U6): account-level, above any company (no company headers, so requireAccountRole middleware cannot apply); requireAuth, account from the sign-in, owner/administrator checked in the service (assertAccountAdmin, 403 otherwise); rows are looked up within that account only."
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/accounts/setups/:id",
+      "reason": "Start-from-setup (U2/U6): account-level, above any company (no company headers, so requireAccountRole middleware cannot apply); requireAuth, account from the sign-in, owner/administrator checked in the service (assertAccountAdmin, 403 otherwise); rows are looked up within that account only."
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/accounts/setups/:id",
+      "reason": "Start-from-setup (U2/U6): account-level, above any company (no company headers, so requireAccountRole middleware cannot apply); requireAuth, account from the sign-in, owner/administrator checked in the service (assertAccountAdmin, 403 otherwise); rows are looked up within that account only."
+    },
+    {
+      "method": "POST",
+      "path": "/api/accounts/setups/:id/start",
+      "reason": "Start-from-setup (U2/U6): account-level, above any company (no company headers, so requireAccountRole middleware cannot apply); requireAuth, account from the sign-in, owner/administrator checked in the service (assertAccountAdmin, 403 otherwise); rows are looked up within that account only. Source setup must belong to the account."
+    },
+    {
+      "method": "POST",
+      "path": "/api/accounts/client-starts/:id/resend",
+      "reason": "Start-from-setup (U2/U6): account-level, above any company (no company headers, so requireAccountRole middleware cannot apply); requireAuth, account from the sign-in, owner/administrator checked in the service (assertAccountAdmin, 403 otherwise); rows are looked up within that account only."
+    },
+    {
+      "method": "POST",
+      "path": "/api/accounts/client-starts/:id/cancel",
+      "reason": "Start-from-setup (U2/U6): account-level, above any company (no company headers, so requireAccountRole middleware cannot apply); requireAuth, account from the sign-in, owner/administrator checked in the service (assertAccountAdmin, 403 otherwise); rows are looked up within that account only."
+    },
+    {
+      "method": "POST",
+      "path": "/api/company-starts/preview",
+      "reason": "Start-from-setup U6: the client, before they have a sign-in. The token (body, not URL) is the key; only its SHA-256 is stored; expiry checked; answers with the company name, areas and the invited address only, never ids."
+    },
+    {
+      "method": "POST",
+      "path": "/api/company-starts/accept",
+      "reason": "Start-from-setup U6: taking a client company over with a new login. Single-use token (waiting to setting_up under a conditional update, hash cleared), expiry; refused when the address already has a sign-in; signupLimiter."
+    },
+    {
+      "method": "POST",
+      "path": "/api/company-starts/accept-signed-in",
+      "reason": "Start-from-setup U6: taking over with an existing login (requireAuth). The signed-in user must be the invited address and an owner/administrator of their account (checked in acceptClientStart); single-use token."
+    },
+    {
+      "method": "POST",
       "path": "/api/internal/jobs/tick",
       "reason": "Cloud Scheduler wake call for background jobs; x-jobs-token compared in constant time with JOBS_TOKEN (Secret Manager), 404 when unset; behind the edge Worker like every route; runs only the registered jobs, each under its lease (closure audit, 27 Oct 2026)."
     },

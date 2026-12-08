@@ -15,6 +15,21 @@ describe('Explore in the shell', () => {
     expect(screen.getByRole('link', { name: 'Request a demo' })).toHaveAttribute('href', 'https://clor.in/demo');
   });
 
+  it('offers Start your own company, which leads to sign-up from the sample (U4)', () => {
+    render(<ExploreNotice explore={{ daysLeft: 12 }} demoUrl="https://clor.in/demo" />);
+    expect(screen.getByRole('link', { name: 'Start your own company' })).toHaveAttribute('href', '/signup?from=sample');
+    expect(screen.getByRole('link', { name: 'Request a demo' })).toHaveAttribute('href', 'https://clor.in/demo');
+  });
+
+  it('remembers ?from=sample for company setup', async () => {
+    const { captureStartFrom, startFrom, clearStartFrom } = await import('./startFrom');
+    clearStartFrom();
+    expect(startFrom()).toBeNull();
+    captureStartFrom('?from=sample');
+    expect(startFrom()).toBe('sample');
+    clearStartFrom();
+  });
+
   it('draws nothing outside Explore', () => {
     const { container } = render(<ExploreNotice explore={null} demoUrl="https://clor.in/demo" />);
     expect(container).toBeEmptyDOMElement();

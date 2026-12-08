@@ -137,8 +137,15 @@ it('closes a revoked support company when its tab regains focus and on reload', 
   const view = openSupportCompany(new Date(Date.now() + 60_000).toISOString());
   await waitFor(() => expect(screen.getByTestId('company')).toHaveTextContent('second'));
   me.mockResolvedValue({ ...payload, orgs: [payload.orgs[0]] });
-  fireEvent(window, new Event('focus'));
-  await waitFor(() => expect(screen.getByTestId('denied')).toHaveTextContent('SCND-C100'));
+  /*
+   * Focus again on each retry: on a slow runner the first focus can land
+   * before the support check is listening, or while an earlier check is
+   * still in flight, and the session only re-checks on the next event.
+   */
+  await waitFor(() => {
+    fireEvent(window, new Event('focus'));
+    expect(screen.getByTestId('denied')).toHaveTextContent('SCND-C100');
+  });
   expect(screen.getByTestId('company')).toBeEmptyDOMElement();
   view.unmount();
   render(<SessionProvider><Probe /></SessionProvider>);

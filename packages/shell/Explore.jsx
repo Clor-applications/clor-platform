@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Building2, Clock } from '@ui/components/ui/lineIcons';
 import { ClorMark } from '@ui/components/brand';
 import GatePage from './GatePage';
+import { START_OWN_URL } from './startFrom';
 
 import { EXPLORE_TEXT, KNOWN_APPS, exchangeOnce, readLinkOnce } from './exploreLink';
 import { Button } from '@ui/components/ui/Primitives';
@@ -127,7 +128,12 @@ export function ExploreEnded({ demoUrl, title = 'This link has ended', text = 'L
   );
 }
 
-export function ExploreNotice({ explore, demoUrl }) {
+/*
+ * `onStartOwn`: ends the Explore session first (the shell's signOut), so /signup shows the sign-up
+ * form and not the sample company again. Both buttons are secondary: the screen under the line keeps
+ * its own primary (DESIGN.md, one primary per screen).
+ */
+export function ExploreNotice({ explore, demoUrl, onStartOwn = null }) {
   if (!explore) return null;
   const days = Number(explore.daysLeft);
   const left = Number.isFinite(days) ? (days <= 1 ? 'Last day' : `${days} days left`) : '';
@@ -140,7 +146,18 @@ export function ExploreNotice({ explore, demoUrl }) {
       {/* A phone gives the sentence its own line; wider, it shares one with the days and the button. */}
       <span className="min-w-0 grow basis-full sm:basis-0">{EXPLORE_TEXT}</span>
       {left ? <span className="tabular-nums" style={{ color: 'rgb(var(--explore-ink))' }}>{left}</span> : null}
-      {/* TODO(explore): "Start your own company" once self-serve sign-up from Explore opens (roadmap). */}
+      <a
+        className="ui-btn ui-btn-secondary ui-btn-sm"
+        href={START_OWN_URL}
+        onClick={async (e) => {
+          if (!onStartOwn) return;
+          e.preventDefault();
+          await onStartOwn();
+          window.location.assign(START_OWN_URL);
+        }}
+      >
+        Start your own company
+      </a>
       <a className="ui-btn ui-btn-secondary ui-btn-sm" href={demoUrl}>Request a demo</a>
     </div>
   );

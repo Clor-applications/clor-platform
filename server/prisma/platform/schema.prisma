@@ -2384,3 +2384,57 @@ model OpsBreach {
 
   @@index([createdAt])
 }
+
+/// A firm's saved setup (start-from-setup plan, KTD1): a snapshot of chosen
+/// setup areas taken from one company, never its records. Ids inside `data`
+/// are the source company's; an apply maps them to new ones. Later changes to
+/// the source never reach it (R9). Belongs to the saver's own account.
+model CompanySetup {
+  id              String   @id @default(cuid())
+  accountId       String
+  name            String
+  sourceOrgId     String
+  /// The area keys captured, in apply order.
+  areas           Json
+  /// { [areaKey]: whatever that area's capture returned }
+  data            Json
+  createdByUserId String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([accountId, name])
+  @@index([accountId])
+}
+
+/// One company being started from the sample or a saved setup (KTD3): which
+/// areas, how far each got, and the source-to-new id map so a retry carries on
+/// where it stopped and never copies an area twice.
+model CompanyStart {
+  id              String   @id @default(cuid())
+  accountId       String
+  /// The new company; null while a client start waits for the client's proof (KTD5).
+  orgId           String?
+  setupId         String?
+  /// sample | setup
+  source          String
+  areas           Json
+  /// { [areaKey]: { status: 'pending' | 'done' | 'failed', error?, at? } }
+  areaStatus      Json     @default("{}")
+  /// { [sourceId]: newId }, kept between areas and across retries.
+  idMap           Json     @default("{}")
+  /// waiting | setting_up | done | failed
+  status          String   @default("setting_up")
+  createdByUserId String
+  clientEmail     String?
+  companyName     String?
+  /// A client start (U6): sha256 of the proof link's token, cleared when used or cancelled.
+  tokenHash       String?   @unique
+  expiresAt       DateTime?
+  lastSentAt      DateTime?
+  sendCount       Int       @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([accountId, status])
+  @@index([orgId])
+}

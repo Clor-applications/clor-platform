@@ -465,12 +465,13 @@ export function SessionProvider({ children, companyAddress = true }) {
    * then sent Attendance to People).
    */
   const createCompany = useCallback(
-    async ({ name, gstin, state, apps = [] }) => {
+    async ({ name, gstin, state, apps = [], fromSample = false, areas = [] }) => {
       const made = await setupCompany({
         companyName: name,
         ...(gstin ? { gstin } : {}),
         ...(state ? { state } : {}),
         apps,
+        ...(fromSample ? { fromSample: true, areas } : {}),
       });
 
       const data = await apiMe();

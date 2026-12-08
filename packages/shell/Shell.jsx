@@ -61,8 +61,11 @@ import { PageSearchContext } from '@ui/components/ui/PageSearchContext';
 import RecentPeople from '@ui/components/ui/RecentPeople';
 import CompanySetup from './CompanySetup';
 import { appIntent, captureAppIntent } from './appIntent';
+import { captureStartFrom } from './startFrom';
+import StartedFromNotice from './StartedFromNotice';
 import NoCompanyAccess from './NoCompanyAccess';
 import InviteAccept from './InviteAccept';
+import TakeOverAccept from './TakeOverAccept';
 import { appAddress, frontDoorForward } from './orgUrl';
 import ScreenBoundary from './ScreenBoundary';
 import SignIn from './SignIn';
@@ -135,6 +138,7 @@ function AppLoading() {
 const MARKETING_URL = import.meta.env.VITE_MARKETING_URL || 'https://clor.in';
 /* Before any page rewrites the address: remember the app a visitor came for. */
 captureAppIntent();
+captureStartFrom();
 
 /* Explore's way back to a person: the demo form on clor.in. */
 const DEMO_URL = `${MARKETING_URL.replace(/\/$/, '')}/demo`;
@@ -668,6 +672,14 @@ function ShellScreens() {
       return '';
     }
   });
+  /* Start-from-setup U6: app.clor.in/take-over?token=... — a client taking over the company their accountant started. */
+  const [takeOverToken, setTakeOverToken] = useState(() => {
+    try {
+      return window.location.pathname.replace(/\/+$/, '') === '/take-over' ? String(new URLSearchParams(window.location.search).get('token') || '') : '';
+    } catch {
+      return '';
+    }
+  });
   /* The page is in the address (/signin, /signup), so clor.in's buttons can open the right one and a refresh keeps it. */
   const setPublicPage = (page) => {
     setPublicPageState(page);
@@ -696,7 +708,7 @@ function ShellScreens() {
       const legacy = String(q.get('token') || '').trim();
       const onVerifyPath = /\/verify-email\/?$/.test(window.location.pathname);
       /* W-3: an invitation carries ?token= too; it is not an old reset link. */
-      if (/\/invite\/?$/.test(window.location.pathname)) return null;
+      if (/\/(invite|take-over)\/?$/.test(window.location.pathname)) return null;
       const reset = String(q.get('reset') || '').trim() || (!onVerifyPath ? legacy : '');
       const verify = String(q.get('verify') || '').trim() || (onVerifyPath ? legacy : '');
       if (reset) return { kind: 'reset', token: reset };
@@ -772,7 +784,7 @@ function ShellScreens() {
   const urlReady = useRef(false);
   // Verification, invite and signup links own their addresses even for a signed-in visitor.
   const canRouteApp = user && tenant && subscriptions && !twoFactorSetupRequired && !startLink &&
-    !inviteToken && !emailLink && !legalDoc && !exploreLink && !appPublicPage;
+    !inviteToken && !takeOverToken && !emailLink && !legalDoc && !exploreLink && !appPublicPage;
   const ownsAddress = Boolean(canRouteApp && activeAppId && !appById(activeAppId)?.Root);
   useEffect(() => {
     if (!ownsAddress) return;
@@ -931,6 +943,20 @@ function ShellScreens() {
     );
   }
 
+  /* U6: the take-over link opens its own page, signed in or not. */
+  if (takeOverToken) {
+    return (
+      <TakeOverAccept
+        token={takeOverToken}
+        onHome={() => window.location.assign(MARKETING_URL)}
+        onSignIn={() => {
+          setTakeOverToken('');
+          setPublicPage('signin');
+        }}
+      />
+    );
+  }
+
   /* W-3: an invitation link opens its own page, signed in or not. */
   if (inviteToken) {
     return (
@@ -1010,7 +1036,9 @@ function ShellScreens() {
   const holds = (p) => holdsPermission(p, granted, extraAccess);
   /* `wholeCompany`: a screen of company-wide figures, which a team-only role (a Team Manager) is refused by the server; not offered to it. */
   const teamOnly = grants.key === tenantKey && Boolean(grants.teamOnly);
-  const allowed = withoutEmptyHubs((app?.nav || []).filter((item) => item.section || (holds(item.permission) && switchedOn(item) && !(item.wholeCompany && teamOnly))), app?.modules);
+  /* `accountAdmin`: a page above any one company (Company setups), for owners and administrators of the person's own account. */
+  const homeAccountAdmin = ['OWNER', 'ADMIN'].includes((accounts || []).find((a) => a.home)?.role);
+  const allowed = withoutEmptyHubs((app?.nav || []).filter((item) => item.section || (holds(item.permission) && switchedOn(item) && !(item.wholeCompany && teamOnly) && !(item.accountAdmin && !homeAccountAdmin))), app?.modules);
   const nav = allowed.filter((item, i) => !item.section || (allowed[i + 1] && !allowed[i + 1].section));
   /* A screen the open app does not have is not a screen: the same company
      switch that changes the app leaves last app's screen key behind, and
@@ -1515,7 +1543,8 @@ function ShellScreens() {
           )}
         </header>
 
-        <ExploreNotice explore={explore} demoUrl={DEMO_URL} />
+        <ExploreNotice explore={explore} demoUrl={DEMO_URL} onStartOwn={signOut} />
+        {explore ? null : <StartedFromNotice orgId={tenant.id} />}
         <SubscriptionBanner billing={tenant.billing} />
         <AnnouncementBar app={activeAppId} />
         {tenant.supportGrant ? (
@@ -1778,6 +1807,8 @@ function ShellScreens() {
                           apps={mine}
                           catalog={catalog}
                           companies={tenants.filter((t) => t.accountId && t.accountId === tenant.accountId)}
+                          /* Every company this person reaches, in any account (Company setups saves from a client's company too). */
+                          allCompanies={tenants}
                           accountName={accounts.find((x) => x.id === tenant.accountId)?.name || ''}
                           openApp={openApp}
                           openMoreApps={() => setShowMoreApps(true)}

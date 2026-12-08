@@ -390,6 +390,8 @@ export default async function setup() {
   await applyStatement(asOwner(platform), 'CREATE UNIQUE INDEX IF NOT EXISTS "OpsAlert_one_open_per_key" ON "OpsAlert"("key") WHERE "resolvedAt" IS NULL');
   /* Ops portal: customer notes and tags are staff only. */
   await applyPolicies(asOwner(platform), 'prisma/platform/migrations/20261215090100_ops_notes_rls');
+  /* Saved setups and company starts: account-owned, read only through outsideTenant. */
+  await applyPolicies(asOwner(platform), 'prisma/platform/migrations/20270102090100_company_setups_rls');
 
   await grantToAppRole(database, schemas);
 

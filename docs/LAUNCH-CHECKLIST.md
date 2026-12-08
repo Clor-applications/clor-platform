@@ -212,7 +212,7 @@ secret in the repository. Its findings are all medium or low.
 ### Medium: billing and operations
 
 - [ ] A payment event from the gateway makes a subscription active without checking the amount, the invoice or the period — `billing/events.ts:156-164`, `billing/razorpay.ts:155`
-- [~] `/auth/signup` gives a full trial to an email nobody proved, and ignores the switch that pauses sign-ups — `routes/auth.ts:621-655` (pause switch honoured; proving the email still open, fix/ops-medium)
+- [x] `/auth/signup` gives a full trial to an email nobody proved, and ignores the switch that pauses sign-ups — `routes/auth.ts:621-655` (fixed: trial and first company wait for email proof, feat/start-from-setup)
 - [x] A lapsed People, Payroll or Attendance app refuses reading too, so employees lose their payslips, though the message says everything can still be read — `services/people/guards.ts:43`, `services/payroll/guards.ts:46` (fixed: appGate reads on lapse, fix/ops-medium)
 - [ ] A trial that turns paid keeps its old trial end as the expiry of extras — `services/subscriptions.ts:276`
 - [ ] Nothing moves a subscription to past due when its period ends, so "stop at period end" never stops — `services/subscriptions.ts:107`, `routes/billing.ts:293`
