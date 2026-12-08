@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-c014690 - 2026-12-08
+
+API revision `aws:c014690`. Previous release `rel-52aa141` (roll back there).
+
+- #629 Build Ops workflows and subscription credits
+
 ## rel-7adea35 - 2026-12-08
 
 API revision `aws:7adea35`. Previous release `rel-a210fb3` (roll back there).
