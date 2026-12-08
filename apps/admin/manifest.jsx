@@ -175,6 +175,8 @@ export const adminApp = {
    * one home page: Companies has its own module, the company's record history sits with the audit log under
    * Security, and the three pages that only linked elsewhere (Access overview, Security overview, Data) are gone.
    */
+  /* Places plugins may add to (@platform/plugins). */
+  slots: ['rail'],
   modules: [
     { key: 'home', label: 'Home', icon: RAIL.home, items: ['home', 'inbox', 'support'] },
     /* "Users", not "People" (owner, 17 Nov 2026): People is the name of an app, and the two read as one thing. */

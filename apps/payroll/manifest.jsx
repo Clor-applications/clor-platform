@@ -72,6 +72,8 @@ export const payrollApp = {
   /* Pages edge to edge on the white column, the way Accounting's are. */
   flush: true,
   /* The split sidebar: modules on a rail, the open module's screens grouped (see Attendance). */
+  /* Places plugins may add to (@platform/plugins). */
+  slots: ['rail'],
   modules: [
     { key: 'overview', label: 'Overview', items: ['overview'] },
     { key: 'runs', label: 'Pay runs', groups: [
