@@ -2,8 +2,8 @@
  * Books layout on every other app (owner, 8 Dec 2026).
  *
  * List pages, forms, record pages and buttons in People, Payroll, Attendance,
- * Admin centre and Ops take Books' measurements: header bar, blue column heads
- * with column rules, 40px rows, 36px controls, 8px corners, 13px semibold
+ * Admin centre and Ops take Books' measurements: header bar, column heads
+ * in a pale wash of the app's primary, with column rules, 40px rows, 36px controls, 8px corners, 13px semibold
  * buttons, labels above fields. Each app keeps its own primary colour
  * (--btn / --act from motion.css) and its own fonts. Home pages are left as
  * they are: the scope below skips any main area that holds a Home.
@@ -12,8 +12,6 @@
  */
 
 :root {
-  --bk-head: 234 242 248;        /* Books column-head blue #EAF2F8 */
-  --bk-head-hover: 221 233 242;  /* #DDE9F2 */
   --bk-rule: 229 229 229;        /* #E5E5E5 hairline */
   --bk-edge: 200 200 200;        /* #C8C8C8 control edge */
 }
@@ -60,7 +58,7 @@
   :is(table.ui-table, table.ws-table, table.con-table) > thead > tr > th {
   height: auto;
   padding: 0.5rem 0.75rem;
-  background-color: rgb(var(--bk-head)) !important;
+  background-color: rgb(var(--act) / 0.08) !important;  /* pale wash of the app's primary (Books uses its own blue) */
   color: rgb(var(--fg)) !important;
   font-size: 0.75rem;
   line-height: 1rem;
@@ -72,7 +70,7 @@
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):not(#bk):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops'])
   :is(#main-content, #ops-main, .ui-drawer, .ws-drawer):not(:has(.people-home, .people-home-layout, .payroll-overview, .ui-today-hero, .wsh-welcome, .ops-home-board))
   :is(table.ui-table, table.ws-table, table.con-table) > thead > tr > th:hover {
-  background-color: rgb(var(--bk-head-hover)) !important;
+  background-color: rgb(var(--act) / 0.13) !important;
 }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):not(#bk):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops'])
   :is(#main-content, #ops-main, .ui-drawer, .ws-drawer):not(:has(.people-home, .people-home-layout, .payroll-overview, .ui-today-hero, .wsh-welcome, .ops-home-board))

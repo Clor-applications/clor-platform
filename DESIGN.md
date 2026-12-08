@@ -697,7 +697,7 @@ same PR:
 List pages, forms, record pages and buttons in People, Payroll, Attendance,
 Admin centre and Ops follow Books' measurements (`packages/ui/src/books-layout.css`):
 40px header bar with a hairline under it and a 24px title; column heads on
-Books blue `#EAF2F8`, 12px semibold, with 1px rules between columns; 40px rows
+a pale wash of the app's primary (8%), 12px semibold, with 1px rules between columns; 40px rows
 at 13px; text left, figures right, dates centred; 36px fields with a `#C8C8C8`
 edge and 8px corners; 13px semibold buttons, 36px (28px small), white secondary
 with a `#C8C8C8` edge, filled red danger. Each app keeps its own primary colour
