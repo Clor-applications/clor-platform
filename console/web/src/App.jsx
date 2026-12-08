@@ -5,6 +5,7 @@ import ClorMark from '@ui/components/brand/ClorMark';
 
 import { api } from './api';
 import { GuardProvider, Loading, Notice } from './kit';
+import AgentSkills from './AgentSkills';
 import Audit from './Audit';
 import Control from './Control';
 import DeveloperHome from './DeveloperHome';
@@ -31,6 +32,7 @@ const SCREENS = [
   { path: '/explore', label: 'Explore', icon: Compass, screen: Explore },
   { path: '/monitoring', label: 'Monitoring & fixes', icon: Stethoscope, screen: Monitoring },
   { path: '/integrations', label: 'Integrations', icon: Plug, screen: Integrations },
+  { path: '/agent-skills', label: 'Agent skills', icon: Plug, screen: AgentSkills, hidden: true },
   { path: '/knowledge', label: 'Knowledge base', icon: BookOpen, screen: Knowledge },
   { path: '/releases', label: 'Releases', icon: Rocket, screen: Releases },
   { path: '/pulls', label: 'Pull requests', icon: GitPullRequest, screen: Pulls },
