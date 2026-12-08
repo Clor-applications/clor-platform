@@ -299,7 +299,7 @@ const TAB_GROUPS = [
   { title: 'Audit log', crumbs: ['Security', 'Audit log'], tabs: [['accountActivity', 'Account'], ['audit', 'This company']] },
   { title: 'Roles', crumbs: ['Users & access', 'Roles'], tabs: [['roles', 'Roles'], ['permissions', 'Permissions']] },
   { title: 'Members', icon: NAV.members, crumbs: ['Users & access', 'Members'], tabs: [['members', 'Members'], ['invitations', 'Invited']] },
-  { title: 'Outside access', crumbs: ['Users & access', 'Outside access'], tabs: [['outsideAccess', 'Engagements'], ['firmBoard', 'Board'], ['firmEngagements', 'Client work'], ['supportAccess', 'CLOR support']] },
+  { title: 'Outside access', crumbs: ['Users & access', 'Outside access'], tabs: [['outsideAccess', 'Engagements'], ['firmBoard', 'Board'], ['firmEngagements', 'Client work'], ['supportAccess', 'CLOR support']], ownCompanyOnly: ['firmBoard', 'firmEngagements'] },
   { title: 'Plan & seats', crumbs: ['Billing', 'Plan & seats'], tabs: [['billing', 'Plan'], ['usage', 'Usage']] },
   { title: 'Data & closing', crumbs: ['Settings', 'Data & closing'], tabs: [['export', 'Export'], ['close', 'Close company']] },
 ];

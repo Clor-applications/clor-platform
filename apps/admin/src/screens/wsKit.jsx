@@ -147,7 +147,9 @@ export function tabbedPage(group, active, Screen) {
   const Tabbed = (props) => {
     /* Only the tabs this person may open (the shell passes the screens their permissions leave them). */
     const allowed = Array.isArray(props.navItems) && props.navItems.length ? new Set(props.navItems.map((n) => n.key)) : null;
-    const tabs = group.tabs.filter(([key]) => key === active || !allowed || allowed.has(key));
+    /* Working inside somebody else's company (outside access): the firm's own tabs stay in the firm's company. */
+    const outside = Boolean(props.user?.accountId && props.tenant?.accountId && props.user.accountId !== props.tenant.accountId);
+    const tabs = group.tabs.filter(([key]) => key === active || ((!allowed || allowed.has(key)) && !(outside && group.ownCompanyOnly?.includes(key))));
     return (
       <PageTabsContext.Provider value={{ ...group, tabs, active }}>
         <Screen {...props} />
