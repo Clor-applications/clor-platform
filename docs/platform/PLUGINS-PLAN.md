@@ -145,6 +145,20 @@ the same transaction, nothing else changes there.
 - Duplicate delivery has one effect (test).
 - A handler that keeps failing is parked and shown in Ops.
 
+### Step 2 status (9 Dec 2026)
+
+Built: `PlatformOutboxEvent` and `PlatformEventDelivery` (platform DB, row
+security), `server/src/services/events/bus.ts` (emit in the caller's
+transaction, handlers by stable id with an optional plugin code, per-handler
+delivery records, the same back-off and parking as People), People's events
+forwarded with a unique source key (`services/events/peopleForward.ts`), and
+parked events on Ops → Background jobs with Retry. Tests:
+`server/src/__tests__/platformEventBus.test.ts`.
+
+Not yet: the hosts emitting. Books events wait for the Books developer.
+Payroll lives in its own database, so its events need a Payroll outbox
+forwarded the way People's is; build that with the first plugin that uses them.
+
 ## After steps 1–2
 
 1. **Compliance:** period locks with reason and approver, auditor portal (reuse

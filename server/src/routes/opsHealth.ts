@@ -15,6 +15,7 @@ import { requireOperatorRole } from '../middleware/operator.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
 import { alertRulesSchema, opsAlertRules, OPS_ALERT_RULES_KEY } from '../services/ops/alerts.js';
 import { doubledDocuments, type DoubledKind } from '../services/integrity/doubledPostings.js';
+import { parkedEvents, retryParkedEvent } from '../services/events/bus.js';
 
 /**
  * Operator console, Ops P0: system health, one customer's connections, the
@@ -235,3 +236,16 @@ opsHealthRouter.post('/ops/alerts/:id/acknowledge', requireOperatorRole('SUPPORT
     res.json({ alert: updated });
   }),
 );
+
+/** Platform events whose handlers failed every retry (services/events/bus.ts): names and errors, never the payload. */
+opsHealthRouter.get('/ops/events/parked', async (req, res) => {
+  res.json({ events: await parkedEvents(Number(req.query.limit) || 100) });
+});
+
+/** Send a parked event again on the next tick. Handlers that already succeeded with it are skipped. */
+opsHealthRouter.post('/ops/events/:id/retry', requireOperatorRole('SUPPORT'), requireOperatorStepUp, async (req, res) => {
+  const id = String(req.params.id);
+  if (!(await retryParkedEvent(id))) return res.status(404).json({ error: 'No parked event with that id. It may have been retried already.' });
+  await audit(req, 'PLATFORM_EVENT_RETRIED', {}, { eventId: id }, { customerLog: false });
+  res.json({ retried: true });
+});

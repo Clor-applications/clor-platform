@@ -8,6 +8,8 @@ import { startRecycleBinPurge } from './services/recycleBin.js';
 import { startHrSync } from './services/hr/sync.js';
 import { startReportSchedules } from './services/attendance/reportSchedules.js';
 import { startPeopleOutbox } from './services/people/outbox.js';
+import { startPlatformEvents } from './services/events/bus.js';
+import { forwardPeopleEvents } from './services/events/peopleForward.js';
 import { startScheduledChanges } from './services/people/effectiveDating.js';
 import { startApprovalDues } from './services/people/approvals/engine.js';
 import { startDeskDues } from './services/people/desk.js';
@@ -116,6 +118,9 @@ jobTimersInTurn(() => {
   startDocumentReminders();
   /* People's outbox: events written with a change are delivered every few seconds — see services/people/outbox.ts. */
   startPeopleOutbox();
+  /* The platform event bus: People's events forwarded, every app's delivered to plugin handlers — see services/events/bus.ts. */
+  forwardPeopleEvents();
+  startPlatformEvents();
   /* Changes dated for a future day are applied on that day — see services/people/effectiveDating.ts. */
   startScheduledChanges();
   /* Approvals: what an approved request does, and overdue steps reminded or handed on — see services/people/approvals. */
