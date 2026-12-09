@@ -13,6 +13,7 @@ import { GitHubError, onlyReleaseRecord, type GitHub, type Run } from './github.
 import { ALARMS, INCIDENT_STEPS } from './incidents.js';
 import { verifyGrant, type Grant } from './grant.js';
 import { blocksConsoleMerge, marksFor, writtenBy } from './marks.js';
+import { savedPlatformChecks } from './platformChecks.js';
 import { DATABASES, PLATFORM_SURFACES, checkFrontDoor } from './platformStatus.js';
 import { checkPassword, hashPassword, hashSetupCode, MIN_PASSWORD, newSetupCode, sameHash } from './password.js';
 import { MAX_REPOSITORY_PREVIEW, repositoryPreview } from './repositoryPreview.js';
@@ -682,6 +683,17 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     res.json({ ok: true });
   }));
 
+  const checkHistory = () => config.cloud === 'aws'
+    ? checked('platformChecks', () => savedPlatformChecks(config.aws.stateDir), 5000)
+    : null;
+
+  guarded.get('/platform-checks', wrap(async (_req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const history = await checkHistory();
+    if (history && !history.ok) return res.status(503).json({ error: 'Saved checks could not be loaded.' });
+    res.json({ configured: Boolean(history), runs: history?.value ?? [] });
+  }));
+
   guarded.get('/control', wrap(async (_req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     const [ready, surfaces] = await Promise.all([
@@ -922,14 +934,24 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
 
   guarded.get('/notifications', wrap(async (_req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
-    const [alarmSource, incidents, runs] = await Promise.all([
+    const [alarmSource, incidents, runs, checks] = await Promise.all([
       readAlarms ? checked(alarmCacheKey, readAlarms, 30_000) : null,
       store.listIncidents().catch(() => null),
       ghOn ? releaseRuns() : null,
+      checkHistory(),
     ]);
+    const latestCheck = checks?.ok ? checks.value[0] : null;
+    const checkNeedsReview = latestCheck && (
+      Object.values(latestCheck.stores ?? {}).includes(false) ||
+      latestCheck.workers?.failing || latestCheck.workers?.late || latestCheck.signals?.flagged
+    );
     const active = (incidents ?? []).filter(({ step }) => step !== 'VERIFIED');
     const tracked = new Set((incidents ?? []).map(({ alarmId, detectedAt }) => `${alarmId}:${detectedAt}`));
     const events = [
+      ...(checkNeedsReview && latestCheck ? [{
+        id: 'platform-check:' + latestCheck.id, kind: 'PLATFORM_CHECK', label: 'Platform check needs attention',
+        at: Date.parse(latestCheck.at), href: '/control?' + new URLSearchParams({ task: 'checks', run: latestCheck.id }),
+      }] : []),
       ...(alarmSource?.ok ? alarmSource.value : []).filter(({ id, state, changedAt }) => state === 'ALARM' && !tracked.has(`${id}:${changedAt}`)).map(({ id, changedAt }) => ({
         id: `alarm:${id}:${changedAt}`, kind: 'ALARM', label: ALARMS[id].title, at: changedAt, href: `/monitoring?alarm=${id}`,
       })),
@@ -941,7 +963,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
         id: `approval:${id}`, kind: 'APPROVAL', label: title, at: Date.parse(updatedAt) || null, href: `/releases?run=${id}`,
       })),
     ].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
-    res.json({ preview: config.devFakes, events, incomplete: !incidents || !alarmSource?.ok || !runs?.ok });
+    res.json({ preview: config.devFakes, events, incomplete: !incidents || !alarmSource?.ok || !runs?.ok || checks?.ok === false });
   }));
 
   guarded.get('/releases/runs/:id', wrap(async (req, res) => {

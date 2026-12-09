@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 
 import { PageHead, Panel, ago } from '../../apps/admin/src/screens/wsKit';
 import { Err, Loading, day, when, errorWords } from './kit';
-import { opsBooksCheck, opsHealth, opsRequestLookup } from './api';
+import { opsBooksCheck, opsHealth, opsParkedEvents, opsRequestLookup, opsRetryEvent } from './api';
 
 /**
  * Jobs & workers (operator console, Platform; Ops P0): whether the background workers
@@ -109,11 +109,70 @@ export function Health({ go, request = '' }) {
               </table>
             </div>
           </section>
+          {d.signals.some((s) => s.key === 'events-parked' && s.count) ? <ParkedEvents onChange={load} /> : null}
         </>
       )}
       <BooksCheck openAccount={(id) => go('customers', {}, id)} />
       <RequestLookup initial={request} />
     </>
+  );
+}
+
+/** Platform events whose handlers failed every retry (server: services/events/bus.ts). Retry puts one back in the queue. */
+export function ParkedEvents({ onChange }) {
+  const [events, setEvents] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+  const load = useCallback(() => {
+    opsParkedEvents().then((r) => (setEvents(r.events), setError(''))).catch((e) => setError(errorWords(e, 'load the parked events')));
+  }, []);
+  useEffect(load, [load]);
+  const retry = (id) => {
+    setBusy(id);
+    opsRetryEvent(id)
+      .then(() => (setEvents((list) => (list || []).filter((e) => e.id !== id)), onChange?.()))
+      .catch((e) => setError(errorWords(e, 'retry the event')))
+      .finally(() => setBusy(''));
+  };
+  return (
+    <section className="ops-section" aria-labelledby="ops-parked">
+      <h2 id="ops-parked" className="ops-h2">Parked events</h2>
+      <p className="ws-card-blurb">Events an app sent that a plugin could not handle after every retry. Fix the cause with engineering, then retry.</p>
+      <Err onRetry={() => { setError(''); load(); }}>{error}</Err>
+      {!events ? (
+        error ? null : <Loading />
+      ) : events.length ? (
+        <div className="ws-table-wrap">
+          <table className="ws-table">
+            <caption className="sr-only">Parked events</caption>
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>Error</th>
+                <th>Parked</th>
+                <th><span className="sr-only">Retry</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {events.map((e) => (
+                <tr key={e.id}>
+                  <td><code>{e.name}</code></td>
+                  <td style={{ whiteSpace: 'normal' }}>{e.lastError || 'No error recorded'}</td>
+                  <td>{when(e.parkedAt)}</td>
+                  <td className="num">
+                    <button type="button" className="ws-btn ws-btn--quiet" disabled={busy === e.id} onClick={() => retry(e.id)}>
+                      {busy === e.id ? 'Retrying' : 'Retry'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="ws-card-blurb">No event is parked.</p>
+      )}
+    </section>
   );
 }
 

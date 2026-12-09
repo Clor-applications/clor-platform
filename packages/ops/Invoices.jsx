@@ -12,6 +12,7 @@ import {
   opsInvoiceStart,
   opsInvoices,
   opsIssueInvoice,
+  opsIssueInvoiceWithCredits,
   opsMarkInvoicePaid,
   opsNewInvoice,
   opsPaymentAccounts,
@@ -665,6 +666,9 @@ export function InvoicePage({ id, role, back, openCustomer }) {
           <div className="flex flex-wrap gap-2">
             {inv.status === 'DRAFT' ? (
               <>
+                {inv.total > 0 && inv.creditBalance >= inv.total ? (
+                  <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setDoing('issue-credits')}>Issue using credits</button>
+                ) : null}
                 <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setDoing('edit')}>
                   Change the draft
                 </button>
@@ -737,6 +741,15 @@ export function InvoicePage({ id, role, back, openCustomer }) {
         {numbered ? <EmailsSent sends={sends} /> : null}
       </div>
 
+      <ReasonDrawer
+        open={doing === 'issue-credits'}
+        title="Issue and pay with credits?"
+        what={inr(inv.total) + ' will be taken from ' + (inv.account?.name || 'the customer') + '’s subscription credits. The invoice will be issued as paid.'}
+        confirmLabel="Issue and apply credits"
+        reasonOptional
+        onClose={() => setDoing(null)}
+        onConfirm={async () => done(await opsIssueInvoiceWithCredits(inv.id, inv.total), 'Invoice issued and paid with subscription credits.')}
+      />
       {doing === 'edit' ? <InvoiceForm invoice={inv} onClose={() => setDoing(null)} onSaved={(r) => done(r)} /> : null}
       <ReasonDrawer
         open={doing === 'issue'}

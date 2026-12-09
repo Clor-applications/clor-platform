@@ -3,6 +3,7 @@ import { PermissionAction, type PermissionAction as PermissionActionType } from 
 import { resolveAccess, resolveGrantAccess } from '../services/access.js';
 import { appStanding } from '../services/subscriptions.js';
 import { appByCode } from '../constants/appCatalog.js';
+import { pluginByCode, pluginForModule } from '../constants/pluginCatalog.js';
 import { CHOOSE_COMPANY_TEXT, NO_ROLE_TEXT, ROLE_DOES_NOT_ALLOW_TEXT, SIGNED_OUT_TEXT } from '../utils/companyWords.js';
 
 // DB-stored RBAC:
@@ -47,6 +48,9 @@ const MODULE_APPS: Record<string, string[]> = {
 };
 export const appsForModule = (m: string, subModule?: string | null): string[] | null => {
   if (ACCOUNTING_MODULES.has(m)) return ['accounting'];
+  /* A plugin's module opens with the plugin; whether the plugin has an app beside it is services/subscriptions.ts's question. */
+  const plugin = pluginForModule(m);
+  if (plugin) return [plugin.code];
   if (m === 'PEOPLE') return ATTENDANCE_OPENS_PEOPLE.has(String(subModule || '')) ? ['people', 'attendance'] : ['people'];
   return MODULE_APPS[m] || null;
 };
@@ -122,7 +126,7 @@ export async function authorize(
       if (lapsed) return { status: 402, body: { error: lapsed, app: apps[0], code: 'SUBSCRIPTION_LAPSED' } };
       return {
         status: 402,
-        body: { error: `${appByCode(apps[0])?.name || apps[0]} is not on this account’s subscription. An owner can add it under Admin center → Billing.`, app: apps[0], code: 'APP_NOT_SUBSCRIBED' },
+        body: { error: `${appByCode(apps[0])?.name || pluginByCode(apps[0])?.name || apps[0]} is not on this account’s subscription. An owner can add it under Admin center → Billing.`, app: apps[0], code: 'APP_NOT_SUBSCRIBED' },
       };
     }
     /* GAP-006: and, for a person from another account, an app the company let them use. */

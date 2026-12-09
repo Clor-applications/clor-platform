@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 
 import { api } from './api';
+import SavedPlatformChecks from './SavedPlatformChecks';
 import { Loading, Notice, Pill, When, useAction, useLoad } from './kit';
 import './control.css';
 
@@ -20,12 +21,14 @@ const RELEASE_NEXT = {
 
 const TASKS = [
   { id: 'health', label: 'Check health', Icon: Activity },
+  { id: 'checks', label: 'Saved checks', Icon: ListChecks },
   { id: 'issue', label: 'Investigate an issue', Icon: Stethoscope },
   { id: 'release', label: 'Release a change', Icon: Rocket },
   { id: 'operations', label: 'Manage operations', Icon: SlidersHorizontal },
 ];
 
 const OPS = [
+  { path: 'workflows', label: 'Ops workflows', detail: 'Alerts, tickets, checks, offers, pricing and subscription credits.', Icon: ListChecks },
   { path: 'customers', label: 'Customer accounts', detail: 'Workspaces, access, and subscriptions.', Icon: Building2 },
   { path: 'tickets', label: 'Support tickets', detail: 'Customer issues and replies.', Icon: Headset },
   { path: 'health', label: 'Background jobs', detail: 'Job runs and failures.', Icon: Activity },
@@ -284,7 +287,7 @@ export default function Control({ me, go }) {
     <div className="con-explore con-control">
       <header className="con-head">
         <h1 className="con-control-title">Platform control</h1>
-        {task !== 'operations' ? <button type="button" className="ui-btn ui-btn-secondary" disabled={refresh.loading} onClick={refresh.reload}>
+        {task !== 'operations' && task !== 'checks' ? <button type="button" className="ui-btn ui-btn-secondary" disabled={refresh.loading} onClick={refresh.reload}>
           <RefreshCw size={15} aria-hidden="true" />{refresh.loading ? 'Checking…' : 'Check status'}
         </button> : null}
       </header>
@@ -298,6 +301,7 @@ export default function Control({ me, go }) {
       {health.data?.preview ? <p className="con-quiet con-control-preview">Preview data</p> : null}
       <div className="con-control-panel">
         {task === 'release' ? <ReleaseGuide release={release} action={action} submittedStep={submittedStep} startStep={startStep} me={me} go={go} /> : null}
+        {task === 'checks' ? <SavedPlatformChecks key={params.get('run')} runId={params.get('run')} /> : null}
         {task === 'operations' ? <Operations go={go} me={me} /> : null}
         {task === 'health' || task === 'issue' ? <>
           {health.error ? <Notice tone="bad">{health.error.message}</Notice> : null}

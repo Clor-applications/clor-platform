@@ -58,7 +58,7 @@ export function workerLines(runs: Run[], now = Date.now()) {
 export async function systemHealth(now = Date.now()) {
   const since = new Date(now - DAY);
   const offlineBefore = new Date(now - READER_OFFLINE_MS);
-  const [runs, emailsFailed, emailsStuck, webhooksFailed, readersOffline, readerAlerts, einvoiceErrors, closuresStuck, hrErrors, ssoErrors] = await Promise.all([
+  const [runs, emailsFailed, emailsStuck, webhooksFailed, readersOffline, readerAlerts, einvoiceErrors, closuresStuck, hrErrors, ssoErrors, eventsParked] = await Promise.all([
     platformPrisma.jobRun.findMany({ where: { startedAt: { gt: new Date(now - 7 * DAY) } }, orderBy: { startedAt: 'desc' }, take: 2000, select: { worker: true, startedAt: true, finishedAt: true, outcome: true, error: true } }),
     platformPrisma.emailOutbox.count({ where: { status: 'FAILED', createdAt: { gt: since } } }),
     platformPrisma.emailOutbox.count({ where: { status: 'QUEUED', createdAt: { lt: new Date(now - HOUR) } } }),
@@ -69,6 +69,7 @@ export async function systemHealth(now = Date.now()) {
     platformPrisma.orgClosure.count({ where: { purgeError: { not: null }, deletedAt: null } }),
     peoplePrisma.hrConnection.count({ where: { enabled: true, lastError: { not: null } } }),
     platformPrisma.authProvider.count({ where: { enabled: true, lastError: { not: null } } }),
+    platformPrisma.platformOutboxEvent.count({ where: { status: 'PARKED' } }),
   ]);
   const workers = workerLines(runs, now);
   const signals = [
@@ -80,6 +81,7 @@ export async function systemHealth(now = Date.now()) {
     { key: 'einvoice-errors', label: 'Companies whose e-invoice connection reports an error', count: einvoiceErrors, screen: 'connections' },
     { key: 'hr-errors', label: 'HR connections reporting an error', count: hrErrors, screen: 'connections' },
     { key: 'sso-errors', label: 'Single sign-on setups reporting an error', count: ssoErrors, screen: 'connections' },
+    { key: 'events-parked', label: 'Platform events parked after every retry', count: eventsParked, screen: null },
     { key: 'closures-stuck', label: 'Company deletions that stopped part-way', count: closuresStuck, screen: null },
   ];
   const failing = workers.filter((w) => w.state === 'failing').length;

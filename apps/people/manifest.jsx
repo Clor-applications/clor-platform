@@ -495,6 +495,8 @@ export const peopleApp = {
   /* The rail by section (R&D hand-off, 14 Nov 2026): Home, Employees, Leave & attendance, Hiring, Performance, Engage,
      Insights and Settings, each section's pages in the panel beside it. Every screen keeps its key, so old links work;
      the Inbox sits under Home, where its count is. */
+  /* Places plugins may add to (@platform/plugins). */
+  slots: ['rail'],
   modules: [
     { key: 'overview', label: 'Home', icon: M.home, groups: [
       { label: '', items: ['overview', 'approvals'] },

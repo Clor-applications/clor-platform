@@ -154,7 +154,7 @@ export default function TimeOverview({ peopleTimePage, openScreen }) {
             <li key={`${c.date}:${c.group || ''}`} className="flex flex-wrap items-center gap-3 py-2">
               <span className="ui-pill ui-pill-warn whitespace-nowrap">{clashWords(c.count)}</span>
               <span className="tabular-nums whitespace-nowrap">{range(c.date, c.to)}</span>
-              <span className="min-w-0 flex-1">{c.group ? `${c.group}: ` : ''}{c.names.join(', ')}{c.waiting ? <span className="ui-caption"> ({c.waiting} waiting)</span> : null}</span>
+              <span className="min-w-0 flex-auto [overflow-wrap:anywhere]">{c.group ? `${c.group}: ` : ''}{c.names.join(', ')}{c.waiting ? <span className="ui-caption"> ({c.waiting} waiting)</span> : null}</span>
             </li>
           ))}
         </Group>

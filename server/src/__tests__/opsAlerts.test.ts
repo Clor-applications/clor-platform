@@ -45,6 +45,29 @@ describe('what the alerts job finds', () => {
   }, 60_000);
 });
 
+it('uses owner-approved alert thresholds in the automatic evaluation', async () => {
+  const owner = await staff('SUPER_ADMIN');
+  const support = await staff('SUPPORT');
+  const customer = await company('alert-rules');
+  const now = Date.now();
+  const alerts = '/api/ops/alerts';
+  const initial = (await request(app).get(alerts).set(owner.h).expect(200)).body.rules;
+  const end = new Date(now + 5 * 86_400_000);
+  await db(() => platformPrisma.subscription.upsert({ where: { accountId: customer.accountId },
+    create: { accountId: customer.accountId, status: 'trialing', trialEndsAt: end },
+    update: { status: 'trialing', trialEndsAt: end } }));
+  try {
+    expect((await db(() => collectFindings(now))).some((finding) => finding.key === 'trial:' + customer.accountId)).toBe(false);
+    await request(app).put(alerts + '/rules').set(support.h).send({ ...initial, trialEndingDays: 7 }).expect(403);
+    await request(app).put(alerts + '/rules').set(owner.h).send({ ...initial, urgentTicketMinutes: 0 }).expect(400);
+    await request(app).put(alerts + '/rules').set(owner.h).send({ ...initial, trialEndingDays: 7 }).expect(200);
+    expect((await db(() => collectFindings(now))).find((finding) => finding.key === 'trial:' + customer.accountId)).toMatchObject({ audience: 'SALES' });
+    expect((await request(app).get(alerts).set(support.h).expect(200)).body.rules.trialEndingDays).toBe(7);
+  } finally {
+    await db(() => platformPrisma.platformSetting.deleteMany({ where: { key: 'ops.alertRules' } }));
+  }
+}, 60_000);
+
 describe('raising, refreshing and closing alerts', () => {
   const f = (key: string, severity: 'warning' | 'critical' = 'warning', audience: 'SUPPORT' | 'BILLING' | 'SALES' = 'SUPPORT') => ({ key, kind: 'email' as const, severity, audience, title: `Test ${key}` });
   const mine = (key: string) => db(() => platformPrisma.opsAlert.findMany({ where: { key }, orderBy: { firstSeenAt: 'asc' } }));

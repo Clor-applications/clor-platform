@@ -103,7 +103,11 @@ export const opsRetryEmails = (id, reason) => apiFetch(`${acct(id)}/emails/retry
 export const opsCustomerConnections = (id) => apiFetch(`${acct(id)}/connections`, o);
 /* Jobs & workers, the search box and the request-ID lookup (server: routes/opsHealth.ts). */
 export const opsHealth = () => apiFetch('/ops/health', o);
+export const opsPlatformChecks = () => apiFetch('/ops/platform-checks', o);
+export const opsRunPlatformChecks = () => apiFetch('/ops/platform-checks', { ...o, method: 'POST', body: {} });
 export const opsBooksCheck = () => apiFetch('/ops/books-check', o);
+export const opsParkedEvents = () => apiFetch('/ops/events/parked', o);
+export const opsRetryEvent = (id) => apiFetch(`/ops/events/${encodeURIComponent(id)}/retry`, { ...o, method: 'POST', body: {} });
 export const opsBrokenConnections = () => apiFetch('/ops/connections/broken', o);
 export const opsSearch = (q) => apiFetch(`/ops/search?q=${encodeURIComponent(q)}`, o);
 export const opsRequestLookup = (id) => apiFetch(`/ops/request-lookup?id=${encodeURIComponent(id)}`, o);
@@ -134,6 +138,9 @@ export const opsResendEmail = (id, reason) => apiFetch(`/ops/email/log/${encodeU
 export const opsApps = () => apiFetch('/ops/apps', o);
 export const opsSaveApp = (code, body) => apiFetch(`/ops/apps/${encodeURIComponent(code)}`, { ...o, method: 'PUT', body });
 /* CLOR's invoices to customers, and Invoice settings with the CLOR Books connector (server: routes/opsInvoices.ts). */
+export const opsCredits = (accountId) => apiFetch('/ops/credits/' + enc(accountId), o);
+export const opsAdjustCredits = (accountId, body) => apiFetch('/ops/credits/' + enc(accountId), { ...o, method: 'POST', body });
+export const opsIssueInvoiceWithCredits = (id, creditTotal) => apiFetch('/ops/invoices/' + enc(id) + '/issue', { ...o, method: 'POST', body: { creditTotal } });
 export const opsInvoices = (params) => apiFetch(`/ops/invoices${q(params)}`, o);
 export const opsInvoice = (id) => apiFetch(`/ops/invoices/${encodeURIComponent(id)}`, o);
 export const opsInvoiceStart = (accountId) => apiFetch(`/ops/invoices/start${q({ accountId })}`, o);
@@ -163,11 +170,13 @@ export const opsRunRenewals = () => apiFetch('/ops/invoicing/renewals/run', { ..
 
 /* Customer tickets (Ops plan P1; server: routes/opsTickets.ts). */
 export const opsTickets = (params) => apiFetch(`/ops/tickets${q(params)}`, o);
+export const opsOpenTicket = (body) => apiFetch('/ops/tickets', { ...o, method: 'POST', body }).then((r) => r.ticket);
 export const opsTicket = (id) => apiFetch(`/ops/tickets/${encodeURIComponent(id)}`, o).then((r) => r?.ticket);
 export const opsTicketReply = (id, body) => apiFetch(`/ops/tickets/${encodeURIComponent(id)}/reply`, { ...o, method: 'POST', body });
 export const opsTicketChange = (id, body) => apiFetch(`/ops/tickets/${encodeURIComponent(id)}`, { ...o, method: 'PATCH', body }).then((r) => r?.ticket);
 
 /* Alerts (Ops plan P1; server: routes/opsHealth.ts). */
+export const opsSaveAlertRules = (body) => apiFetch('/ops/alerts/rules', { ...o, method: 'PUT', body });
 export const opsAlerts = () => apiFetch('/ops/alerts', o);
 export const opsAcknowledgeAlert = (id) => apiFetch(`/ops/alerts/${encodeURIComponent(id)}/acknowledge`, { ...o, method: 'POST', body: {} });
 

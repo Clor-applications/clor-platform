@@ -1,3 +1,4 @@
+import { collectedInvoiceRows } from '../billing/invoices.js';
 import { Router } from 'express';
 import { z } from 'zod';
 
@@ -48,7 +49,7 @@ opsInsightsRouter.get('/ops/insights', (_req, res) =>
     const [subs, accounts, paid, cancelled] = await Promise.all([
       platformPrisma.subscription.findMany({ select: { status: true, periodAmount: true, billingInterval: true, planName: true, trialEndsAt: true, items: { select: { appCode: true } } } }),
       platformPrisma.account.findMany({ where: { createdAt: { gte: since } }, select: { createdAt: true } }),
-      platformPrisma.billingInvoice.findMany({ where: { paidAt: { gte: since }, voidedAt: null }, select: { paidAt: true, paidAmount: true, total: true } }),
+      collectedInvoiceRows(since),
       platformPrisma.operatorAuditEvent.findMany({ where: { action: 'SUBSCRIPTION_CANCELLED', at: { gte: since } }, select: { at: true } }),
     ]);
 

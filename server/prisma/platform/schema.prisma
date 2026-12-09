@@ -1767,6 +1767,21 @@ model AppCatalogueEntry {
 /// UPI ID or a customer's address never rewrites an invoice already sent.
 /// Money in paise. `books*` is the CLOR Books connector (item 10): the draft
 /// raised in CLOR's own Books company, and what became of it.
+/// Signed entries in CLOR's subscription-credit wallet. Refunds and deposits are separate payment records.
+model BillingCreditEntry {
+  id              String   @id
+  accountId       String
+  /// GRANT | REMOVE | INVOICE
+  kind            String
+  amount          Int
+  invoiceId       String?  @unique
+  reason          String
+  operatorUserId  String
+  createdAt       DateTime @default(now())
+
+  @@index([accountId, createdAt])
+}
+
 model BillingInvoice {
   id               String    @id @default(cuid())
   /// CLOR/26-27/0001; null while a draft, so a discarded draft leaves no gap in the series.
@@ -2532,4 +2547,44 @@ model CompanyStart {
 
   @@index([accountId, status])
   @@index([orgId])
+}
+
+/// The platform event bus (docs/platform/PLUGINS-PLAN.md, step 2). An event is
+/// written in the same transaction as the change it reports, so a crash loses
+/// none; the worker in services/events/bus.ts delivers it to the handlers
+/// registered for its name. Names carry a version: accounting.voucher.posted.v1.
+model PlatformOutboxEvent {
+  id            String    @id @default(cuid())
+  accountId     String
+  orgId         String
+  name          String
+  /// The record the event is about (a voucher, a payroll run, an employee).
+  subjectId     String?
+  /// Where it came from when forwarded from another outbox ("people:<id>"): one row per source event.
+  sourceKey     String?   @unique
+  correlationId String?
+  payload       Json
+  occurredAt    DateTime  @default(now())
+  /// PENDING | DELIVERED | PARKED
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime?
+  lastError     String?
+  deliveredAt   DateTime?
+  parkedAt      DateTime?
+
+  @@index([status, nextAttemptAt, occurredAt])
+  @@index([orgId, name, occurredAt])
+}
+
+/// One handler's success with one event. A redelivered event skips the
+/// handlers already recorded here, so each has one effect.
+model PlatformEventDelivery {
+  id          String   @id @default(cuid())
+  eventId     String
+  orgId       String
+  handler     String
+  deliveredAt DateTime @default(now())
+
+  @@unique([eventId, handler])
 }

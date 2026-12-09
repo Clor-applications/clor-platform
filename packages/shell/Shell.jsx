@@ -19,7 +19,7 @@ import { paramsForOpen, resolveScreenOpen } from './openParams';
 import { SkeletonCard } from '@ui/components/ui/Primitives';
 
 import { useAppCatalogue, listingFor } from './appCatalogue';
-import { APPS, appById, availableApps, catalogueFor, landingApp, landingFor, subscribedApps } from './registry';
+import { APPS, appById, availableApps, catalogueFor, landingApp, landingFor, setActivePlugins, subscribedApps } from './registry';
 import { ADMIN_APP_ID, appFromHost, hostForApp, isFrontDoor } from '../platform/appHosts';
 import { includedForward } from './includedForward';
 import { PHONE_QUERY, TABLET_QUERY, mobileTabsFor } from './mobileTabs';
@@ -296,6 +296,8 @@ function ShellScreens() {
   const subscriptions = tenant?.subscriptions;
   /* The sample company somebody is exploring keeps every app apart; a real one on People has Attendance inside People. */
   const listAll = Boolean(explore);
+  /* Before any appById below: each app answers with this company's plugins merged in (@platform/plugins). Same set, no change. */
+  setActivePlugins(subscriptions || []);
   const mine = useMemo(() => subscribedApps(subscriptions || [], { all: listAll }), [subscriptions, listAll]);
   const catalog = useMemo(() => catalogueFor(subscriptions || [], { all: listAll }), [subscriptions, listAll]);
 

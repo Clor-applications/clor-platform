@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { adjustSubscriptionCredits, availableSubscriptionCredits, mayUseSubscriptionCredits, subscriptionCredits } from '../billing/subscriptionCredits.js';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 
@@ -41,13 +42,44 @@ import { istDate as istDay } from '../utils/istDate.js';
  * email did: the answer says `emailed: false` and why.
  */
 export const opsInvoicesRouter = Router();
-opsInvoicesRouter.use(['/ops/invoices', '/ops/invoicing'], requireAuth, requireOperator);
+opsInvoicesRouter.use(['/ops/invoices', '/ops/invoicing', '/ops/credits'], requireAuth, requireOperator);
 
 const refused = (res: Response, e: unknown) => {
   if (!(e instanceof PaymentsError)) throw e;
   return res.status(e.status).json({ error: e.message, problems: e.problems });
 };
 const BILLING = [requireOperatorRole('BILLING'), requireOperatorStepUp] as const;
+
+const adjustment = z.object({
+  id: z.uuid(), kind: z.enum(['GRANT', 'REMOVE']), amount: z.number().int().positive().max(1_00_00_000_00),
+  reason: z.string().trim().min(3).max(500),
+});
+opsInvoicesRouter.get('/ops/credits/:accountId', (req, res) =>
+  outsideTenant('ops: read subscription credits', async () => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    try {
+      res.json(await subscriptionCredits(String(req.params.accountId)));
+    } catch (error) {
+      return refused(res, error);
+    }
+  }),
+);
+opsInvoicesRouter.post('/ops/credits/:accountId', ...BILLING, (req, res) =>
+  outsideTenant('ops: adjust subscription credits', async () => {
+    const parsed = adjustment.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Enter a valid credit amount and a reason.' });
+    const accountId = String(req.params.accountId);
+    try {
+      const { entry, repeated } = await adjustSubscriptionCredits({ ...parsed.data, accountId, operatorUserId: req.auth!.userId });
+      if (!repeated) await audit(req, 'SUBSCRIPTION_CREDIT_ADJUSTED', { accountId },
+        { entryId: entry.id, amount: entry.amount, reason: entry.reason }, { customerLog: false });
+      res.status(repeated ? 200 : 201).json(await subscriptionCredits(accountId));
+    } catch (error) {
+      return refused(res, error);
+    }
+  }),
+);
+
 
 /** The whole of one invoice for the console, with the account's name and what may be done next. */
 async function full(id: string) {
@@ -58,7 +90,8 @@ async function full(id: string) {
   /* Who the last email went to, and who the next one would go to (null: no email on the invoice and no owner to tell). */
   const last = (await lastSends([inv.id])).get(inv.id);
   const emailTo = inv.status === 'PAID' || inv.status === 'VOID' ? null : ((await recipientFor(inv))?.email ?? null);
-  return { ...inv, payTo, account, overdue: isOverdue(inv), sentTo: last?.sentTo ?? null, lastSentAt: last?.lastSentAt ?? null, emailTo };
+  const creditBalance = inv.status === 'DRAFT' && mayUseSubscriptionCredits(inv) ? await availableSubscriptionCredits(inv.accountId) : null;
+  return { ...inv, payTo, account, creditBalance, overdue: isOverdue(inv), sentTo: last?.sentTo ?? null, lastSentAt: last?.lastSentAt ?? null, emailTo };
 }
 
 /** What an attempt to email an invoice came to, in the words the console shows. Never throws. */
@@ -178,14 +211,15 @@ opsInvoicesRouter.delete('/ops/invoices/:id', ...BILLING, (req: Request, res) =>
  * does not send the field (the one live before the drawer had its box) must not start mailing
  * customers the day this is deployed. The email failing never undoes or fails the issue.
  */
-const issueBody = z.object({ email: z.boolean().optional() });
+const issueBody = z.object({ email: z.boolean().optional(), creditTotal: z.number().int().positive().optional() })
+  .refine(({ email, creditTotal }) => !email || creditTotal === undefined);
 opsInvoicesRouter.post('/ops/invoices/:id/issue', ...BILLING, (req: Request, res) =>
   outsideTenant('ops: issue an invoice', async () => {
     const parsed = issueBody.safeParse(req.body ?? {});
     if (!parsed.success) return res.status(400).json({ error: 'Say whether to email the customer: yes or no.' });
     try {
-      const inv = await issueInvoice(String(req.params.id), req.auth!.userId);
-      await audit(req, 'INVOICE_ISSUED', { accountId: inv.accountId }, { invoiceId: inv.id, number: inv.number, total: inv.total });
+      const inv = await issueInvoice(String(req.params.id), req.auth!.userId, { creditTotal: parsed.data.creditTotal });
+      await audit(req, 'INVOICE_ISSUED', { accountId: inv.accountId }, { invoiceId: inv.id, number: inv.number, total: inv.total, ...(parsed.data.creditTotal ? { paidWithCredits: true } : {}) });
       const books = await autoSend(inv.id);
       const mail = parsed.data.email !== true ? { emailed: false, emailedTo: null, emailError: null } : await emailOutcome(req, inv.id, 'ISSUED').then(({ email: _r, ...m }) => m);
       res.json({ ...(await full(inv.id)), books, ...mail });

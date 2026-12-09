@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-c014690 - 2026-12-08
+
+API revision `aws:c014690`. Previous release `rel-52aa141` (roll back there).
+
+- #629 Build Ops workflows and subscription credits
+- #633 Release record: rel-52aa141
+
+## rel-52aa141 - 2026-12-08
+
+API revision `aws:52aa141`. Previous release `rel-0d99543` (roll back there).
+
+- #632 Plugins step 1: entitlement and host slots
+- #631 Plugins platform plan: entitlement, UI slots and event bus
+- #630 Name a real rollback target at the end of an AWS release
+- #628 Add diagram and scientific agent skills to Console
+- #626 Release record: rel-7adea35
+
+## rel-7adea35 - 2026-12-08
+
+API revision `aws:7adea35`. Previous release `rel-a210fb3` (roll back there).
+
+- #621 Start a company from the sample or a saved setup
+- #624 Release record: rel-a210fb3
+
 ## rel-a210fb3 - 2026-12-08
 
 API revision `aws:a210fb3`. Previous release `rel-478e0c7` (roll back there).
