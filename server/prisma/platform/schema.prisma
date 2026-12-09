@@ -427,11 +427,14 @@ model AuditLog {
   correlationId   String?
   /// Before and after values of the change, `{ field: { from, to } }`, masked (middleware/auditMutations.ts).
   changes         Json?
+  /// The CA engagement the change was made under, when an outside firm person made it.
+  engagementId    String?
 
   org       Org  @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@index([accountId, orgId, branchId])
   @@index([orgId, entityId])
+  @@index([engagementId])
 }
 
 /// Product telemetry, written on the server only (PRODUCT-VIEW §7): what a
@@ -991,12 +994,104 @@ model OutsideAccess {
   endedByUserId    String?
   endedAt          DateTime?
   reason           String?
+  /// The engagement that let this person in; null = granted directly, before engagements.
+  engagementId     String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
   @@unique([orgId, userId])
   @@index([userId])
   @@index([accountId, orgId])
+  @@index([engagementId])
+}
+
+/// A piece of work between one CA firm (the firm's own account) and one client
+/// company: who works on it, which apps, until when, which documents. The
+/// client's owner approves it; its people reach the company through
+/// OutsideAccess rows the engagement owns (services/engagements.ts).
+model Engagement {
+  id                String    @id @default(cuid())
+  /// The client company's account and company.
+  accountId         String
+  orgId             String
+  firmAccountId     String
+  requestedByUserId String
+  /// REQUESTED | ACTIVE | DECLINED | ENDED | CANCELLED
+  status            String    @default("REQUESTED")
+  /// Comma separated app keys; null = whatever the company has.
+  apps              String?
+  periodFrom        DateTime?
+  periodTo          DateTime?
+  /// When access ends; null = open-ended.
+  endsAt            DateTime?
+  note              String?
+  approvedByUserId  String?
+  approvedAt        DateTime?
+  decidedAt         DateTime?
+  endedByUserId     String?
+  endedAt           DateTime?
+  endReason         String?
+  renewalOfId       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  members   EngagementMember[]
+  changes   EngagementChange[]
+  documents EngagementDocument[]
+
+  @@index([orgId, status])
+  @@index([firmAccountId, status])
+}
+
+model EngagementMember {
+  id              String     @id @default(cuid())
+  engagementId    String
+  orgId           String
+  userId          String
+  addedByUserId   String
+  addedAt         DateTime   @default(now())
+  removedAt       DateTime?
+  removedByUserId String?
+  engagement      Engagement @relation(fields: [engagementId], references: [id], onDelete: Cascade)
+
+  @@unique([engagementId, userId])
+  @@index([orgId])
+}
+
+/// A change the firm asked for on an open engagement (terms or documents); the owner decides.
+model EngagementChange {
+  id              String     @id @default(cuid())
+  engagementId    String
+  orgId           String
+  /// TERMS | DOCUMENTS
+  kind            String
+  payload         Json
+  /// PENDING | APPROVED | DECLINED
+  status          String     @default("PENDING")
+  askedByUserId   String
+  decidedByUserId String?
+  decidedAt       DateTime?
+  createdAt       DateTime   @default(now())
+  engagement      Engagement @relation(fields: [engagementId], references: [id], onDelete: Cascade)
+
+  @@index([engagementId, status])
+  @@index([orgId])
+}
+
+/// One document the firm asked the client for; fileId is set when uploaded.
+model EngagementDocument {
+  id               String     @id @default(cuid())
+  engagementId     String
+  orgId            String
+  name             String
+  fileId           String?
+  uploadedByUserId String?
+  uploadedAt       DateTime?
+  createdAt        DateTime   @default(now())
+  engagement       Engagement @relation(fields: [engagementId], references: [id], onDelete: Cascade)
+
+  @@index([engagementId])
+  @@index([orgId])
 }
 
 /// Every credential CLOR has issued to a machine or a link (GAP-004, Batch 5):

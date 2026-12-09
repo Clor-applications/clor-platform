@@ -384,6 +384,7 @@ function describe(req: Request, r: Route, changes: Changes | null) {
     createdByUserId: req.auth!.userId,
     correlationId: typeof (req as any).id === 'string' ? String((req as any).id).slice(0, 80) : null,
     ...(changes ? { changes } : {}),
+    ...(req.tenant?.engagementId ? { engagementId: req.tenant.engagementId } : {}),
   };
 }
 

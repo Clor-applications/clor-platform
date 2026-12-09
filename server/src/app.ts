@@ -24,6 +24,7 @@ import { emailRouter } from './routes/email.js';
 import { securityRouter } from './routes/security.js';
 import { credentialsRouter } from './routes/credentials.js';
 import { outsideAccessRouter } from './routes/outsideAccess.js';
+import { engagementsRouter } from './routes/engagements.js';
 import { opsSupportGrantsRouter, supportGrantsRouter } from './routes/supportGrants.js';
 import { opsNotesRouter } from './routes/opsNotes.js';
 import { opsBreachesRouter } from './routes/opsBreaches.js';
@@ -614,6 +615,7 @@ export function buildApp() {
   /* Batch 5: Workspace → Credentials. */
   app.use('/api', credentialsRouter);
   app.use('/api', outsideAccessRouter);
+  app.use('/api', engagementsRouter);
   app.use('/api', supportGrantsRouter);
   app.use('/api', notificationsRouter);
   app.use('/api', payRequestsRouter);
