@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-d81ea87 - 2026-12-09
+
+API revision `aws:d81ea87`. Previous release `rel-c014690` (roll back there).
+
+- #637 Compliance plugin: period locks with a second approver
+- #636 Plugins step 2: platform event bus
+- #635 Release record: rel-c014690
+- #633 Release record: rel-52aa141
+
 ## rel-c014690 - 2026-12-08
 
 API revision `aws:c014690`. Previous release `rel-52aa141` (roll back there).
