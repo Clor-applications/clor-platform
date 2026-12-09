@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-c5f4968 - 2026-12-09
+
+API revision `aws:c5f4968`. Previous release `rel-d81ea87` (roll back there).
+
+- #639 Analytics plugin: Workforce screen
+- #638 Release record: rel-d81ea87
+
 ## rel-d81ea87 - 2026-12-09
 
 API revision `aws:d81ea87`. Previous release `rel-c014690` (roll back there).
