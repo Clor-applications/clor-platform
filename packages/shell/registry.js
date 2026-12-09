@@ -6,6 +6,7 @@ import { attendanceApp } from '../../apps/attendance/manifest.jsx';
 import { peopleApp } from '../../apps/people/manifest.jsx';
 import { adminApp } from '../../apps/admin/manifest.jsx';
 import { compliancePlugin } from '../plugins/compliance/manifest.jsx';
+import { analyticsPlugin } from '../plugins/analytics/manifest.jsx';
 import { INCLUDED_IN, includedIn, resolveIncludedLink, shownApps } from '@platform/includedApps';
 import { pluginsFor, withPlugins } from '@platform/plugins';
 
@@ -48,7 +49,7 @@ export const APPS = [
  * The plugins CLOR has built (@platform/plugins). None is sold yet; each
  * lands here as its manifest is written (docs/platform/PLUGINS-PLAN.md).
  */
-export const PLUGINS = [compliancePlugin];
+export const PLUGINS = [compliancePlugin, analyticsPlugin];
 
 /*
  * The plugins of the company being worked in, set by the shell when its

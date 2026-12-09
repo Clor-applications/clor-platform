@@ -2520,3 +2520,23 @@ model CmpReopenRequest {
   @@index([orgId, status, requestedAt])
   @@index([orgId, kind, subjectId])
 }
+
+/// Analytics plugin, Workforce (docs/platform/PLUGINS-PLAN.md): one row per
+/// company and month, rebuilt from People's employee records. Headcount is at
+/// the month's end; joiners and leavers are the stints that began and ended in
+/// it. A derived table: rebuilt whole when People changes, never edited.
+model AnaPeopleMonth {
+  id           String   @id @default(cuid())
+  accountId    String
+  orgId        String
+  /// YYYY-MM
+  month        String
+  headcount    Int
+  joiners      Int
+  leavers      Int
+  /// [{ department, headcount, joiners, leavers }]
+  byDepartment Json
+  builtAt      DateTime @default(now())
+
+  @@unique([orgId, month])
+}
