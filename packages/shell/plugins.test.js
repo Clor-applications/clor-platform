@@ -92,6 +92,13 @@ describe('the company app list', () => {
     /* An app with its switch off stays off even though it is entitled. */
     expect(visibleApps(['accounting', 'people'], billing)).toEqual(['people', 'compliance']);
     expect(visibleApps(['accounting', 'people'], { restricted: true, ownedApps: ['people'], entitledApps: ['people'] })).toEqual(['people']);
-    expect(visibleApps(['accounting'], null)).toEqual(['accounting']);
+    expect(visibleApps(['accounting'], null)).toEqual(['accounting']);  });
+
+  it('keeps a lapsed company reading the plugins it owns, as it reads its apps', async () => {
+    const { visibleApps } = await import('@platform/auth');
+    const lapsed = { restricted: true, ownedApps: ['accounting', 'people', 'analytics'], entitledApps: [] };
+    expect(visibleApps(['accounting', 'people'], lapsed)).toEqual(['accounting', 'people', 'analytics']);
+    /* Not restricted: only what is entitled now. */
+    expect(visibleApps(['accounting', 'people'], { restricted: false, ownedApps: ['analytics'], entitledApps: [] })).toEqual(['accounting', 'people']);
   });
 });

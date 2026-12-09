@@ -171,7 +171,9 @@ const FEATURE_APPS = ['accounting', 'people', 'attendance', 'payroll'];
  */
 export const visibleApps = (flagApps, billing) => {
   const apps = billing?.restricted ? flagApps.filter((a) => (billing.ownedApps || []).includes(a)) : flagApps;
-  const plugins = (billing?.entitledApps || []).filter((c) => !FEATURE_APPS.includes(c) && !apps.includes(c));
+  /* A lapsed company keeps reading its plugins, as it does its apps (the server refuses changes): owned counts then. */
+  const codes = [...(billing?.entitledApps || []), ...(billing?.restricted ? billing.ownedApps || [] : [])];
+  const plugins = [...new Set(codes)].filter((c) => !FEATURE_APPS.includes(c) && !apps.includes(c));
   return plugins.length ? [...apps, ...plugins] : apps;
 };
 
