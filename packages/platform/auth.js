@@ -161,8 +161,19 @@ export const billingFor = (orgId, branchId) =>
   });
 
 /** What a company sees: the apps it switched on, within the apps it owns. */
-export const visibleApps = (flagApps, billing) =>
-  billing?.restricted ? flagApps.filter((a) => (billing.ownedApps || []).includes(a)) : flagApps;
+/* Apps that are switched on per company (appsFromFeatures); every other entitled code is a plugin. */
+const FEATURE_APPS = ['accounting', 'people', 'attendance', 'payroll'];
+
+/**
+ * The company's apps: switched on and, on a restricted account, bought. Plugins
+ * have no switch, so the server's usable list adds them (it counts a plugin
+ * only beside an app it works with; docs/platform/PLUGINS-PLAN.md).
+ */
+export const visibleApps = (flagApps, billing) => {
+  const apps = billing?.restricted ? flagApps.filter((a) => (billing.ownedApps || []).includes(a)) : flagApps;
+  const plugins = (billing?.entitledApps || []).filter((c) => !FEATURE_APPS.includes(c) && !apps.includes(c));
+  return plugins.length ? [...apps, ...plugins] : apps;
+};
 
 export const APP_FEATURE = { payroll: 'payroll', people: 'people', attendance: 'attendance' };
 

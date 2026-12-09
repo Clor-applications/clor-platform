@@ -1,7 +1,7 @@
 import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { keepAddOnsIn } from '../billing/addOns.js';
 import { APP_CATALOG, APP_CODES, SELLABLE_APP_CODES, appByCode, appForFeature, isSellableApp } from '../constants/appCatalog.js';
-import { pluginByCode, pluginHostIn, requiresWords, withPluginHosts } from '../constants/pluginCatalog.js';
+import { isPlugin, pluginByCode, pluginHostIn, requiresWords, withPluginHosts } from '../constants/pluginCatalog.js';
 import { statusWords } from '../utils/statusWords.js';
 
 /**
@@ -181,7 +181,8 @@ export function peopleIncludesAttendance<T extends { appCode: string; priceModel
  * because no pricing model is chosen yet.
  */
 export async function setSubscription(accountId: string, input: SetSubscriptionInput, db?: PlatformDb) {
-  const apps = peopleIncludesAttendance((input.apps || []).filter((a) => isSellableApp(a.appCode)));
+  /* Plugins are subscription items too (constants/pluginCatalog.ts); usable only beside an app they work with. */
+  const apps = peopleIncludesAttendance((input.apps || []).filter((a) => isSellableApp(a.appCode) || isPlugin(a.appCode)));
   const trialEndsAt =
     input.trialEndsAt ??
     (input.trialDays && input.trialDays > 0 ? new Date(Date.now() + input.trialDays * 86400000) : null);

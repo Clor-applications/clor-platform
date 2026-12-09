@@ -83,3 +83,15 @@ describe('named places on host screens', () => {
     expect(slotContributions({ id: 'payroll', slots: ['rail'] }, [hello], 'payroll.run')).toEqual([]);
   });
 });
+
+describe('the company app list', () => {
+  it('adds plugins the server counts as usable, beside the switched-on apps', async () => {
+    const { visibleApps } = await import('@platform/auth');
+    const billing = { restricted: true, ownedApps: ['people', 'payroll', 'compliance'], entitledApps: ['people', 'payroll', 'compliance'] };
+    expect(visibleApps(['accounting', 'people', 'payroll'], billing)).toEqual(['people', 'payroll', 'compliance']);
+    /* An app with its switch off stays off even though it is entitled. */
+    expect(visibleApps(['accounting', 'people'], billing)).toEqual(['people', 'compliance']);
+    expect(visibleApps(['accounting', 'people'], { restricted: true, ownedApps: ['people'], entitledApps: ['people'] })).toEqual(['people']);
+    expect(visibleApps(['accounting'], null)).toEqual(['accounting']);
+  });
+});

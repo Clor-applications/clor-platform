@@ -172,6 +172,23 @@ forwarded the way People's is; build that with the first plugin that uses them.
    Built on existing POS routes; fix the integrity findings in
    `docs/POS_ACCOUNTING_INTEGRITY_DESIGN.md` first, with the Books developer.
 
+## Compliance, first piece (9 Dec 2026)
+
+Built: period locks with a second approver. With Compliance on, a locked
+payroll period or a closed attendance month cannot be reopened directly
+(`REOPEN_NEEDS_APPROVAL`); someone asks under Admin center → Compliance →
+Period locks with a reason, and a different person who could have reopened
+it approves (and it reopens) or refuses with a note. Requests are kept
+(`CmpReopenRequest`) as the auditor's record. Server:
+`services/compliance/reopen.ts`, `routes/compliance.ts`; screen:
+`packages/plugins/compliance/`. Plugins can now be subscription items
+(`setSubscription`), and the shell adds entitled plugins to a company's apps.
+
+Next for Compliance: Books periods (with the Books developer), auditor portal,
+audit packs, proof of filing. Decided (owner, 9 Dec 2026): always two people.
+The owner may not approve their own request, not even with a second factor; a
+company with one approver adds a second before it can reopen.
+
 ## Open questions
 
 - Does POS stay inside Books for existing Books customers, with the plugin only

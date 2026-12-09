@@ -245,6 +245,9 @@ payrollPeriodsRouter.post(
       if (await authorize(req, PAYROLL_MODULE, PermissionAction.APPROVE, PAYROLL_RESOURCE.runs)) {
         return res.status(403).json({ error: 'Only somebody who can approve payroll can reopen a locked period.', code: 'APPROVE_REQUIRED' });
       }
+      /* With Compliance on, a locked period reopens only on a request a second person approves (services/compliance/reopen.ts). */
+      const { reopenNeedsApproval } = await import('../services/compliance/reopen.js');
+      if (await reopenNeedsApproval(accountId)) return res.status(409).json(reopenNeedsApproval.body('period'));
     }
 
     if (locked && !existing.isLocked) {

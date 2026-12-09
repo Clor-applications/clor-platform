@@ -1607,18 +1607,11 @@ attendanceRouter.post('/orgs/:orgId/attendance/months/:month/reopen', can(Permis
   if (!(await teamScope(req)).all) return res.status(403).json({ error: 'Reopening a month is done by someone who sees the whole company.', code: 'TEAM_SCOPED' });
   const lock = await peoplePrisma.attendanceMonthLock.findUnique({ where: { orgId_month: { orgId, month } } });
   if (!lock) return res.status(409).json({ error: `${month} is not closed.` });
-  /*
-   * Reader punches counted while it was closed left their days alone: work those days out now (final review of #144),
-   * in the same transaction, so a reopen that fails leaves the month closed with its marks rather than open without them.
-   */
-  const pendingDays = await peopleWrite(orgId, async () => {
-    await peoplePrisma.attendanceMonthLock.deleteMany({ where: { orgId, month } });
-    return workOutPendingDays(orgId, month);
-  });
-  /* The month is open again: days the old full-day rule held in it are corrected now, not at the next daily run (fullDayFix.ts). */
-  const { fixFullDaysQuietly } = await import('../services/attendance/fullDayFix.js');
-  await fixFullDaysQuietly({ accountId, orgId });
-  await recordAudit(req, { entity: 'ATTENDANCE_MONTH', entityId: month, action: 'REOPEN', message: `Reopened ${month}: ${reason}`, metadata: { month, reason, closedAt: lock.lockedAt, closedByUserId: lock.lockedByUserId, pendingDays } });
-  res.json({ month, closed: null, pendingDays });
-  emitWebhook(orgId, 'month.reopened', { month: String(req.params.month), byUserId: req.auth!.userId });
+  /* With Compliance on, a closed month reopens only on a request a second person approves (services/compliance/reopen.ts). */
+  const { reopenNeedsApproval } = await import('../services/compliance/reopen.js');
+  if (await reopenNeedsApproval(accountId)) return res.status(409).json(reopenNeedsApproval.body('month'));
+  const { reopenAttendanceMonth } = await import('../services/attendance/monthReopen.js');
+  const done = await reopenAttendanceMonth(req, { accountId, orgId, month, reason });
+  if (!done) return res.status(409).json({ error: `${month} is not closed.` });
+  res.json({ month, closed: null, pendingDays: done.pendingDays });
 });
