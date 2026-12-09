@@ -2492,6 +2492,8 @@ model PlatformEventDelivery {
   deliveredAt DateTime @default(now())
 
   @@unique([eventId, handler])
+}
+
 /// Compliance plugin: a request to reopen a closed period (docs/platform/
 /// PLUGINS-PLAN.md). With Compliance on, a locked payroll period or a closed
 /// attendance month reopens only when a second person approves a request that
