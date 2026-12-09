@@ -195,3 +195,49 @@ company with one approver adds a second before it can reopen.
   as a price line? Ask the owner and Books developer.
 - Plugin prices and whether any is bundled into a plan.
 - Folder: `plugins/` at the root (proposed) or `apps/` with a `kind: 'plugin'` flag.
+
+## Analytics, first piece (9 Dec 2026)
+
+**Built: People → Analytics → Workforce.** For companies whose subscription has
+Analytics (`analytics` in `PLUGIN_CATALOG`), the People rail gets an Analytics
+group with one screen, Workforce.
+
+- **Table.** `AnaPeopleMonth` (platform database): one row per company and
+  month with headcount at the month's end, joiners, leavers and the same by
+  department (`byDepartment`, JSON). Migration pair
+  `20270107090000_analytics_people_months` and `…_rls` (fail-closed policy,
+  applied in the test setup).
+- **Rebuild.** `services/analytics/workforce.ts` reads People's employees and
+  their `EmploymentEpisode` stints, so a rejoin is a leaver in one month and a
+  joiner in a later one. A person with no episode row counts as one stint from
+  `firstJoiningDate` (or `dateOfJoining`) to `dateOfLeaving`. Counting matches
+  People's own Headcount & attrition report: the end date is the last working
+  day, so a person whose last day is the month's last day is in that month's
+  closing headcount. Department is today's: a transfer does not move past
+  months.
+- **Events.** Handler `analytics.workforce` on the platform bus (plugin
+  `analytics`) rebuilds a company's 24 months on `people.employee.created`,
+  `updated`, `separated`, `rejoined`, `transferred` and
+  `people.employment.changed`. The screen also rebuilds when a month is missing
+  or older than a day.
+- **API.** `GET /orgs/:orgId/analytics/workforce?months=6|12|24` (months,
+  totals, attrition = leavers in the window over the average month-end
+  headcount, one decimal; departments with headcount now and joiners and
+  leavers over the window) and `GET …/workforce.csv`
+  (`month,headcount,joiners,leavers`). Gated by `appGate(['analytics'])`; needs
+  People Employees view and the whole company in view.
+- **Screen.** `packages/plugins/analytics/Workforce.jsx`: count line, four key
+  figures, a line for the headcount trend, bars for joiners against leavers,
+  the department table, 6/12/24-month chips and Export CSV.
+- **Tests.** `server/src/__tests__/analyticsWorkforce.test.ts`,
+  `packages/plugins/analytics/Workforce.test.jsx`.
+
+**Next.**
+1. Books revenue by month, once Books emits `accounting.voucher.posted.v1` and
+   `accounting.invoice.issued.v1` (agree with the Books developer).
+2. Payroll cost by month and department, once Payroll writes its outbox
+   (`payroll.run.approved.v1` / `paid.v1`).
+3. Saved reports: a chosen set of figures and filters kept per company, and a
+   monthly email of them.
+4. Department history from People's employment events, so a transfer moves the
+   months it covers.

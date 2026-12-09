@@ -36,6 +36,7 @@ import { quoteDocsRouter } from './routes/quoteDocs.js';
 import { orgMastersRouter } from './routes/orgMasters.js';
 import { auditRouter } from './routes/audit.js';
 import { complianceRouter } from './routes/compliance.js';
+import { analyticsRouter } from './routes/analytics.js';
 import { dimensionsRouter } from './routes/dimensions.js';
 import { posTenderAccountsRouter } from './routes/posTenderAccounts.js';
 import { payrollComponentsRouter } from './routes/payrollComponents.js';
@@ -531,6 +532,7 @@ export function buildApp() {
   app.use('/api', orgMastersRouter);
   app.use('/api', auditRouter);
   app.use('/api', complianceRouter);
+  app.use('/api', analyticsRouter);
   app.use('/api', dimensionsRouter);
   app.use('/api', posTenderAccountsRouter);
   app.use('/api', payrollComponentsRouter);

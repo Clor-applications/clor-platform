@@ -394,6 +394,7 @@ export default async function setup() {
   await applyPolicies(asOwner(platform), 'prisma/platform/migrations/20270102090100_company_setups_rls');
   await applyPolicies(asOwner(platform), 'prisma/platform/migrations/20270105090100_platform_event_bus_rls');
   await applyPolicies(asOwner(platform), 'prisma/platform/migrations/20270106090100_compliance_reopen_requests_rls');
+  await applyPolicies(asOwner(platform), 'prisma/platform/migrations/20270107090100_analytics_people_months_rls');
 
   await grantToAppRole(database, schemas);
 
