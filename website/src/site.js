@@ -32,7 +32,7 @@ export const SITE = {
   contactEmail: 'info@clor.in',
   salesEmail: 'sales@clor.in',
   supportEmail: 'support@clor.in',
-  address: 'No. 8, Ground Floor, 5th Cross, Veerasagara Main Road, Meneshwara Layout, Attur, Yelahanka, Bengaluru 560064',
+  address: 'No. 12, 3rd Floor, 5th Cross, Muneshwara Layout, Veersagara Main Road, Yelahanka, Bengaluru, Karnataka – 560064',
   /* Production API and database region (deploy/aws/README.md). */
   hosting: 'AWS, Mumbai region',
 };
