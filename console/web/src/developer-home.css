@@ -162,7 +162,10 @@
 }
 
 .con-home-live small, .con-home-health small {
-  color: rgb(var(--fg-subtle));
+  color: rgb(var(--fg-muted));
+  font-size: .8125rem;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 .con-home-live strong { font-size: 1.05rem; }

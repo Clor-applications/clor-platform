@@ -26,11 +26,18 @@ import { describe, expect, it } from 'vitest';
 const SRC = dirname(dirname(fileURLToPath(import.meta.url)));
 const app = readFileSync(join(SRC, 'App.jsx'), 'utf8');
 const registry = readFileSync(join(SRC, 'features/settings/settingsRegistry.js'), 'utf8');
+const admin = readFileSync(new URL('../../../../apps/admin/manifest.jsx', import.meta.url), 'utf8');
 
 /* Screens that genuinely cannot stand up from a cold link, with the reason. */
 const NEEDS_A_DOCUMENT = new Set([
   /* The single-ledger view is a ledger's own page; without one it is blank. */
   'ledger',
+]);
+
+// ADR-010 places account management and billing in the Admin Centre.
+const ADMIN_CENTRE_SCREENS = new Map([
+  ['settingsAccount', 'account: AccountOverview'],
+  ['settingsBilling', 'billing: BillingPreview'],
 ]);
 
 const screensInSwitch = () => {
@@ -53,7 +60,7 @@ const railScreens = () => {
   for (const line of app.split('\n')) {
     if (!line.includes('key:')) continue;
     if (!/(icon:|Icon:|perm:|permAny:|feature:)/.test(line)) continue;
-    const m = line.match(/key: '([A-Za-z0-9]+)'/);
+    const m = line.match(/key: '([A-Za-z0-9_]+)'/);
     if (m) out.add(m[1]);
   }
   return out;
@@ -65,8 +72,16 @@ const settingsScreens = () =>
 describe('the address bar', () => {
   it('can open every screen the render switch knows', () => {
     const known = new Set([...hubScreens(), ...railScreens(), ...settingsScreens()]);
-    const orphans = [...screensInSwitch()].filter((k) => !known.has(k) && !NEEDS_A_DOCUMENT.has(k)).sort();
+    const orphans = [...screensInSwitch()].filter((k) => !known.has(k) && !NEEDS_A_DOCUMENT.has(k) && !ADMIN_CENTRE_SCREENS.has(k)).sort();
     expect(orphans).toEqual([]);
+  });
+
+  it('keeps account management and billing routed in the Admin Centre', () => {
+    for (const [booksKey, adminRoute] of ADMIN_CENTRE_SCREENS) {
+      expect(hubScreens().has(booksKey)).toBe(false);
+      expect(railScreens().has(booksKey)).toBe(false);
+      expect(admin).toContain(adminRoute);
+    }
   });
 
   it('keeps the reports reachable — the set that started this', () => {

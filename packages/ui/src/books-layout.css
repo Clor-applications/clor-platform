@@ -3,7 +3,7 @@
  *
  * List pages, forms, record pages and buttons in People, Payroll, Attendance,
  * Admin centre and Ops take Books' measurements: header bar, column heads
- * in a pale wash of the app's primary, with column rules, 40px rows, 36px controls, 8px corners, 13px semibold
+ * in a pale wash of the app's primary, with row separators, 40px rows, 36px controls, 8px corners, 13px semibold
  * buttons, labels above fields. Each app keeps its own primary colour
  * (--btn / --act from motion.css) and its own fonts. Home pages are left as
  * they are: the scope below skips any main area that holds a Home.
@@ -47,7 +47,7 @@
   :is(.ui-card, .ws-card, .ws-table-wrap, .ui-datatable-card) {
   border: 1px solid rgb(var(--bk-rule));
   border-radius: 8px !important;
-  box-shadow: 0 1px 2px rgb(11 31 68 / 0.04);
+  box-shadow: none;
   background-color: rgb(255 255 255);
 }
 
@@ -60,8 +60,8 @@
   padding: 0.5rem 0.75rem;
   background-color: rgb(var(--act) / 0.08) !important;  /* pale wash of the app's primary (Books uses its own blue) */
   color: rgb(var(--fg)) !important;
-  font-size: 0.75rem;
-  line-height: 1rem;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
   font-weight: 600;
   text-transform: none;
   letter-spacing: 0;
@@ -81,11 +81,11 @@
   line-height: 1.125rem;
   border-bottom: 1px solid rgb(var(--bk-rule));
 }
-/* Column rules, as in Books. */
+/* Align values with spacing and retain horizontal row separators. */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):not(#bk):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops'])
   :is(#main-content, #ops-main, .ui-drawer, .ws-drawer):not(:has(.people-home, .people-home-layout, .payroll-overview, .ui-today-hero, .wsh-welcome, .ops-home-board))
   :is(table.ui-table, table.ws-table, table.con-table) > :is(thead, tbody, tfoot) > tr > :is(th, td) + :is(th, td) {
-  border-left: 1px solid rgb(var(--bk-rule));
+  border-inline-start: 0;
 }
 /* Text reads from the left; figures right; dates centred (Books). */
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4):not(#bk):is([data-app='people'], [data-app='admin'], [data-app='payroll'], [data-app='attendance'], [data-portal='ops'])
@@ -129,8 +129,8 @@
   :is(.ui-pill, .ws-pill, .ws-status) {
   padding: 0.125rem 0.5rem;
   border-radius: 9999px;
-  font-size: 0.75rem;
-  line-height: 1rem;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
   font-weight: 600;
 }
 

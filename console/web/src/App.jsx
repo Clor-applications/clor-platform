@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, Bell, BookOpen, Compass, History, House, PanelsTopLeft, GitPullRequest, KeyRound, ListChecks, LogOut, Plug, Rocket, Stethoscope, Users } from 'lucide-react';
+import { Activity, Bell, BookOpen, Compass, History, House, PanelsTopLeft, GitPullRequest, KeyRound, ListChecks, LogOut, Menu, Plug, Rocket, Stethoscope, Users } from 'lucide-react';
 
 import ClorMark from '@ui/components/brand/ClorMark';
 
@@ -87,6 +87,7 @@ export default function App() {
 
 function SignedInConsole({ me, path, go, load }) {
   const notifications = useNotifications(me.id);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const screens = SCREENS.filter((s) => !s.owner || me.role === 'OWNER');
   const current = screens.find((s) => s.path === path.split('?')[0]) || screens[0];
   const Screen = current.screen;
@@ -101,11 +102,15 @@ function SignedInConsole({ me, path, go, load }) {
             <ClorMark size={24} />
             <span>Console</span>
           </div>
-          <nav aria-label="Console">
+          <button type="button" className="ui-btn ui-btn-secondary con-mobile-nav-button"
+            aria-expanded={mobileNavOpen} aria-controls="con-navigation" onClick={() => setMobileNavOpen((open) => !open)}>
+            <Menu size={16} aria-hidden="true" /> Menu
+          </button>
+          <nav id="con-navigation" aria-label="Console" data-mobile-open={mobileNavOpen ? 'true' : undefined}>
             <ul className="con-nav">
               {screens.filter((s) => !s.hidden).map((s) => (
                 <li key={s.path}>
-                  <a href={s.path} className="con-nav-item" aria-current={s === current ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(s.path); }}>
+                  <a href={s.path} className="con-nav-item" aria-current={s === current ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); setMobileNavOpen(false); go(s.path); }}>
                     <s.icon size={16} aria-hidden="true" />
                     <span>{s.label}</span>
                     {s.path === '/notifications' && notifications.unread > 0 ? <span className="con-notification-count" aria-label={`${notifications.unread} unread`}>{notifications.unread}</span> : null}

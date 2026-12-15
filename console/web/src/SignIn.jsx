@@ -78,7 +78,7 @@ export default function SignIn({ onDone }) {
             {mode === 'setup' ? (
               <div className="space-y-2">
                 <label className="ui-label" htmlFor="si-code">Setup code</label>
-                <input id="si-code" className="ui-input h-11 w-full" autoComplete="off" required spellCheck={false} value={form.code} onChange={set('code')} aria-describedby="si-code-help" />
+                <input id="si-code" data-code-text="" className="ui-input h-11 w-full" autoComplete="off" required spellCheck={false} value={form.code} onChange={set('code')} aria-describedby="si-code-help" />
                 <p id="si-code-help" className="ui-caption">The long one-time code you were given (20 characters or more). It is not your authenticator code.</p>
               </div>
             ) : null}

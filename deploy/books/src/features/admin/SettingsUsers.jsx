@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Plus, Search } from 'lucide-react';
 import { TableSkeleton } from '../../components/ui/Primitives';
-import { exportRows } from '../../components/ListToolbar';
+import { exportFormatFromKey, exportMenuItem, runListExport } from '../../components/list/exportMenu';
 import { MoreButton } from '../../components/list/ListPageParts';
 import { confirmDialog } from '../../components/ui/notify';
 import { listUsers,
@@ -444,18 +444,23 @@ export function SettingsUsers({ orgId }) {
         />
       </label>
       <MoreButton
-        items={[{ key: 'export', label: 'Export users' }]}
-        onSelect={() => exportRows({
-          fileName: 'Users',
-          label: 'user(s)',
-          columns: [
-            { key: 'fullName', label: 'Name' },
-            { key: 'email', label: 'Email' },
-            { key: 'username', label: 'Username' },
-            { key: 'status', label: 'Status', value: (r) => (r.isActive === false ? 'Inactive' : 'Active') },
-          ],
-          rows: filteredUsers,
-        })}
+        items={[exportMenuItem('Export users')]}
+        onSelect={(key) => {
+          const format = exportFormatFromKey(key);
+          if (!format) return;
+          runListExport({
+            format,
+            fileName: 'Users',
+            label: 'user(s)',
+            columns: [
+              { key: 'fullName', label: 'Name' },
+              { key: 'email', label: 'Email' },
+              { key: 'username', label: 'Username' },
+              { key: 'status', label: 'Status', value: (r) => (r.isActive === false ? 'Inactive' : 'Active') },
+            ],
+            rows: filteredUsers,
+          });
+        }}
       />
       <button type="button" onClick={openCreate} className="ui-btn ui-btn-primary">
         <Plus size={16} aria-hidden="true" /> Create User

@@ -41,7 +41,7 @@ const COMPANY = {
   state: 'Karnataka',
   /* TDS on: the chooser tests below exercise the compact control, which is
      offered only where the company tracks TDS. */
-  profile: { taxCompliances: { tds: { enabled: true, tan: 'BLRN12345F' } } },
+  profile: { taxCompliances: { gstEnabled: true, tds: { enabled: true, tan: 'BLRN12345F' } } },
 };
 
 const baseDb = (over = {}) => ({
@@ -159,7 +159,7 @@ describe('the receipt wears the invoice layout', () => {
   it('keeps the figure that must match the bank on screen', () => {
     renderReceipt();
     expect(screen.getAllByText('Net into the account').length).toBeGreaterThan(0);
-    expect(screen.getByText(/invoice\(s\) allocated/)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Receipt summary' })).toHaveTextContent('Against documents');
   });
 });
 

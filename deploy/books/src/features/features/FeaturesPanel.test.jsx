@@ -31,6 +31,7 @@ vi.mock('../settings/featureRegistry', () => ({
   DISPLAY_FEATURE_KEYS: new Set(['salesOrders', 'quotations']),
   TAX_FEATURES: [],
   groupForFeature: () => 'sales',
+  labelForFeature: (_key, label) => label,
   iconForFeature: () => null,
   settingsLinkFor: (k) => (k === 'salesOrders' ? { key: 'settingsSalesOrders', label: 'Configure' } : null),
 }));
@@ -204,7 +205,7 @@ describe('FeaturesPanel', () => {
     render(<Shell />);
     await openPanel();
     expect(screen.queryByRole('button', { name: 'Sales' })).toBeNull();
-    expect(screen.getByText('Sales')).toBeInTheDocument();
+    expect(await screen.findByText('Sales')).toBeInTheDocument();
   });
 
   it('hands Configure to the shell and does not navigate itself', async () => {

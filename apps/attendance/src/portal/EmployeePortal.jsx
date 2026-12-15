@@ -351,7 +351,7 @@ export function PortalSignIn({ onDone }) {
         <form onSubmit={submit} className="space-y-4" id="portal-signin-panel" role="tabpanel" aria-labelledby={`portal-tab-${mode}`}>
           <label className="block">
             <span className="ui-label">Company code</span>
-            <input className="ui-input ui-num w-full" required inputMode="numeric" autoComplete="organization" value={form.company} onChange={set('company')} placeholder="e.g. 4831920657" />
+            <input className="ui-input ui-num w-full" required data-code-text="" inputMode="numeric" autoComplete="organization" value={form.company} onChange={set('company')} placeholder="e.g. 4831920657" />
           </label>
           <label className="block">
             <span className="ui-label">Employee code</span>

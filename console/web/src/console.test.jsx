@@ -172,7 +172,14 @@ describe('signing in', () => {
     expect(api.notifications).not.toHaveBeenCalled();
     await user.type(screen.getByLabelText('Six-digit code'), '123456');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByRole('navigation')).toBeTruthy();
+    const navigation = await screen.findByRole('navigation');
+    const menu = screen.getByRole('button', { name: 'Menu' });
+    expect(menu).toHaveAttribute('aria-expanded', 'false');
+    await user.click(menu);
+    expect(menu).toHaveAttribute('aria-expanded', 'true');
+    expect(navigation).toHaveAttribute('data-mobile-open', 'true');
+    await user.click(within(navigation).getByRole('link', { name: 'Developer Home' }));
+    expect(menu).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('heading', { name: 'Developer Home' })).toBeTruthy();
     expect(api.stepUp).toHaveBeenCalledWith('123456');
   });

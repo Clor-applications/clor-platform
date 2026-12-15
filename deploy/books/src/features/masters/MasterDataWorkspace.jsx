@@ -17,6 +17,7 @@ const GROUPS = [
     items: [
       { key: 'bankCash', label: 'Chart of Accounts', icon: Building2, perm: 'ACCOUNTING::Chart of Accounts::VIEW' },
       { key: 'centres', label: 'Cost & Profit Centres', icon: Network, permAny: ['MASTERS::Cost Centers::VIEW', 'MASTERS::Profit Centers::VIEW'], feature: 'centres' },
+      { key: 'dimensionRules', label: 'Centre Rules', icon: Network, perm: 'MASTERS::Centre Rules::VIEW', feature: 'centres' },
       { key: 'gstRates', label: 'GST Rates', icon: BadgePercent, perm: 'MASTERS::GST Rates::VIEW', feature: 'gst' },
       { key: 'tdsRates', label: 'TDS', icon: BadgePercent, perm: 'MASTERS::GST Rates::VIEW', feature: 'tds' },
       { key: 'tcsRates', label: 'TCS Rates', icon: BadgePercent, perm: 'MASTERS::GST Rates::VIEW', feature: 'tcs' },

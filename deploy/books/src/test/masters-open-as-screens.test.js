@@ -46,10 +46,12 @@ describe('master forms are screens', () => {
     expect(APP).toMatch(/title: 'New Ledger'/);
   });
 
-  it('keeps master routes inside the Master Data workspace before considering report routes', () => {
-    const masterBranch = APP.indexOf('{dedicatedMasterDataMode ? (');
-    const reportBranch = APP.indexOf(': reportPageKeys.has(String(active))', masterBranch);
-    expect(masterBranch).toBeGreaterThan(-1);
-    expect(reportBranch).toBeGreaterThan(masterBranch);
+  it('renders master pages in the configuration area beside the active Master Data section', () => {
+    expect(APP).toContain('const dedicatedMasterDataMode = MASTER_DATA_KEYS.has(active);');
+    expect(APP).toMatch(/\{dedicatedMasterDataMode \|\| isSettingsKey\(active\) \? \(\s*<div className="embedded-configuration-page">\s*<Suspense[^\n]*\{page\}<\/Suspense>/);
+    const masterGroup = APP.slice(APP.indexOf("key: 'mdm',"), APP.indexOf("type: 'group', key: 'settings'"));
+    for (const key of ['items', 'bankCash', 'gstRates', 'invoiceTemplates']) {
+      expect(masterGroup).toContain(`key: '${key}'`);
+    }
   });
 });

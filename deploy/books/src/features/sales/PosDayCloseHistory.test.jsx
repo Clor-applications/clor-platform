@@ -33,9 +33,11 @@ describe('recent day closes', () => {
       />
     );
 
-    const row = screen.getByText('2026-09-08').closest('tr');
+    const row = screen.getByText('08/09/2026').closest('tr');
     expect(row).toBeTruthy();
     expect(row.textContent).toMatch(/12/);
+    expect(row.textContent).toMatch(/6,300\.50/);
+    expect(row.textContent).toMatch(/4,250\.50/);
     expect(row.textContent).toMatch(/Short/);
     expect(row.textContent).toMatch(/50/);
   });
@@ -49,7 +51,7 @@ describe('recent day closes', () => {
       />
     );
 
-    expect(screen.getByText('2026-09-07').closest('tr').textContent).toMatch(/Tallied/);
+    expect(screen.getByText('07/09/2026').closest('tr').textContent).toMatch(/Tallied/);
   });
 
   it('leaves another company\'s till out of it', () => {
@@ -61,7 +63,7 @@ describe('recent day closes', () => {
       />
     );
 
-    expect(screen.queryByText('2026-09-06')).toBeNull();
+    expect(screen.queryByText('06/09/2026')).toBeNull();
     expect(screen.queryByText(/Recent day closes/i)).toBeNull();
   });
 });

@@ -34,7 +34,7 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
   useEffect(() => {
     let cancelled = false;
     setImportedEntries([]);
-    getJournalEntries(200, 'IMPORT_JOURNAL').then(({ entries = [] }) => {
+    Promise.resolve().then(() => getJournalEntries(200, 'IMPORT_JOURNAL')).then(({ entries = [] }) => {
       if (cancelled) return;
       const reversalIds = new Set(entries.map((entry) => entry.reversedById).filter(Boolean));
       setImportedEntries(entries.filter((entry) => entry.status !== 'REVERSED' && !reversalIds.has(entry.id)).map((entry) => {
@@ -59,7 +59,9 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
           status: entry.status || 'POSTED',
         };
       }));
-    }).catch(() => { if (!cancelled) setImportedEntries([]); });
+    }).catch(() => {
+      // Local entries remain available if the import history cannot be loaded.
+    });
     return () => { cancelled = true; };
   }, [currentCompany.id]);
   const allJournals = useMemo(() => {

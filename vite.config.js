@@ -25,9 +25,31 @@ let localApiPort = '4001'
 try { localApiPort = readFileSync(new URL('./server/.env', import.meta.url), 'utf8').match(/^PORT\s*=\s*["']?(\d+)/m)?.[1] || localApiPort } catch { /* The API's own default applies before local setup. */ }
 const apiTarget = process.env.VITE_API_PROXY_TARGET || `http://127.0.0.1:${process.env.PORT || localApiPort}`
 
+const pagesPreview = {
+  name: 'clor-pages-previews',
+  apply: 'build',
+  generateBundle() {
+    const configuration = readFileSync(new URL('./public/_headers', import.meta.url), 'utf8');
+    const defaults = configuration.match(/^\/\*\r?\n((?:[ \t]+[^\r\n]+\r?\n)+)/m);
+    if (!defaults) throw new Error('Expected the platform-wide header rules in public/_headers.');
+    const headers = Object.fromEntries(defaults[1].trim().split(/\r?\n/).map((line) => {
+      const colon = line.indexOf(':');
+      return [line.slice(0, colon).trim(), line.slice(colon + 1).trim()];
+    }));
+    const source = readFileSync(new URL('./deploy/cloudflare/frontend-preview.mjs', import.meta.url), 'utf8');
+    const marker = '/* @clor-page-headers */ {}';
+    if (!source.includes(marker)) throw new Error('Missing the Pages preview security header marker.');
+    this.emitFile({
+      type: 'asset',
+      fileName: '_worker.js',
+      source: source.replace(marker, JSON.stringify(headers)),
+    });
+  },
+};
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), pagesPreview],
   build: {
     rollupOptions: {
       output: {

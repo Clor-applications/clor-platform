@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../../permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: () => true }) }));
@@ -41,7 +41,7 @@ const db = {
     { id: 2, companyId: 1, name: 'Sundry Debtors' },
   ],
 };
-const company = { id: 1, name: 'Test Co', state: 'Karnataka' };
+const company = { id: 1, name: 'Test Co', state: 'Karnataka', gstEnabled: true };
 
 const renderVendor = () =>
   render(<VendorForm db={db} setDb={() => {}} currentCompany={company} onClose={() => {}} />);
@@ -67,7 +67,11 @@ describe('the vendor form is the customer form, re-labelled', () => {
       onClose={() => {}}
     />);
     await user.type(screen.getByLabelText('Opening Balance'), '750');
-    expect(screen.getByLabelText('Opening Balance Branch')).toBeRequired();
+    const location = screen.getByRole('combobox', { name: 'Opening Balance Location' });
+    expect(location).toBeRequired();
+    await user.click(location);
+    await user.click(screen.getByRole('option', { name: 'South Branch' }));
+    expect(location).toHaveValue('South Branch');
   });
 
   it('carries the same tabs', () => {
@@ -98,8 +102,12 @@ describe('the vendor form is the customer form, re-labelled', () => {
   it('provides search inside address dropdowns', async () => {
     const user = userEvent.setup();
     renderVendor();
-    await user.click(screen.getByLabelText('Country, address 1'));
-    expect(screen.getByPlaceholderText(/Search select country/i)).toBeInTheDocument();
+    const country = screen.getByRole('combobox', { name: 'Country, address 1' });
+    await user.click(country);
+    await user.type(country, 'Ind');
+    expect(country).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByRole('option', { name: 'India' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'France' })).toBeNull();
   });
 
   /* Including the prose on the tabs, which is where the noun kept leaking. */
@@ -132,8 +140,8 @@ describe('what is genuinely different', () => {
     renderVendor();
     expect(screen.getByRole('radio', { name: /Cr \(Default\)/ })).toBeChecked();
 
-    render(<CustomerForm db={db} setDb={() => {}} currentCompany={company} onClose={() => {}} />);
-    expect(screen.getAllByRole('radio', { name: /Dr \(Default\)/ }).at(-1)).toBeChecked();
+    const { container } = render(<CustomerForm db={db} setDb={() => {}} currentCompany={company} onClose={() => {}} />);
+    expect(within(container).getByRole('radio', { name: 'Dr' })).toBeChecked();
   });
 
   it('offers a purchase price list rather than a sales one', async () => {
@@ -151,19 +159,22 @@ describe('what is genuinely different', () => {
 
     expect(screen.getByLabelText('GSTIN')).toBeInTheDocument();
     expect(screen.getByLabelText('PAN')).toBeInTheDocument();
-    expect(screen.getByLabelText('MSME registered')).toHaveValue('no');
+    const msme = screen.getByRole('combobox', { name: 'MSME registered' });
+    expect(msme).toHaveValue('No');
     expect(screen.queryByLabelText('MSME / Udyam number')).toBeNull();
     expect(screen.queryByLabelText('TDS applicable')).toBeNull();
     expect(screen.queryByLabelText('GST Registration / Treatment')).toBeNull();
     expect(screen.queryByLabelText('Others')).toBeNull();
 
-    await user.selectOptions(screen.getByLabelText('MSME registered'), 'yes');
+    await user.click(msme);
+    await user.click(screen.getByRole('option', { name: 'Yes' }));
     expect(screen.getByLabelText('MSME / Udyam number')).toBeRequired();
 
     await user.type(screen.getByLabelText('MSME / Udyam number'), 'udyam-ka-01-1234567');
     expect(screen.getByLabelText('MSME / Udyam number')).toHaveValue('UDYAM-KA-01-1234567');
 
-    await user.selectOptions(screen.getByLabelText('MSME registered'), 'no');
+    await user.click(msme);
+    await user.click(screen.getByRole('option', { name: 'No' }));
     expect(screen.queryByLabelText('MSME / Udyam number')).toBeNull();
   });
 
@@ -271,10 +282,9 @@ describe('the price list', () => {
     render(<VendorForm db={withLists} setDb={() => {}} currentCompany={company} onClose={() => {}} />);
     await user.click(screen.getByRole('tab', { name: 'Credit Details' }));
 
-    const select = screen.getByLabelText('Purchase Price List');
-    const labels = Array.from(select.options).map((o) => o.textContent);
-    expect(labels).toContain('Bulk purchase');
-    expect(labels).not.toContain('Retired card');
+    await user.click(screen.getByRole('combobox', { name: 'Purchase Price List' }));
+    expect(screen.getByRole('option', { name: 'Bulk purchase' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Retired card' })).toBeNull();
   });
 
   it('stores the list id, which is what pricing reads', async () => {
@@ -284,7 +294,8 @@ describe('the price list', () => {
 
     await fillMinimum(user);
     await user.click(screen.getByRole('tab', { name: 'Credit Details' }));
-    await user.selectOptions(screen.getByLabelText('Purchase Price List'), '3');
+    await user.click(screen.getByRole('combobox', { name: 'Purchase Price List' }));
+    await user.click(screen.getByRole('option', { name: 'Bulk purchase' }));
     await user.click(screen.getByRole('button', { name: /^Save$/ }));
 
     expect(setDb.mock.calls.at(-1)[0].vendors.at(-1).priceListId).toBe('3');
@@ -353,6 +364,8 @@ describe('Fetch from GSTIN', () => {
     await user.click(screen.getByRole('button', { name: /Fetch from GSTIN/i }));
 
     expect(await screen.findByDisplayValue('Umbrella Chemicals Private Limited')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Statutory Details' }));
+    expect(screen.getByLabelText('PAN')).toHaveValue('AABCU9603R');
   });
 
   /* The spec: do not silently overwrite manually entered information. */

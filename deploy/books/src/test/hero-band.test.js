@@ -12,46 +12,34 @@ import { describe, expect, it } from 'vitest';
 const SRC = dirname(dirname(fileURLToPath(import.meta.url)));
 const read = (p) => readFileSync(join(SRC, p), 'utf8');
 
-/**
- * Every landing screen opens with the same band.
- *
- * Home had it and the modules did not: Sales, Purchases and Inventory each
- * opened with a plain heading and a sentence, so moving from Home into a module
- * changed the shape and the ground at the top of the page for no reason a
- * reader could name.
- *
- * Stated as "they all use the one component", not "they all look alike",
- * because two copies of the same markup drift and a shared one cannot.
- */
-
-const LANDINGS = [
-  'features/dashboard/DashboardOverview.jsx',
-  'features/sales/SalesOverview.jsx',
-  'features/purchase/PurchaseOverview.jsx',
+const MODULE_OVERVIEWS = [
+  ['features/sales/SalesOverview.jsx', 'Sales Overview'],
+  ['features/purchase/PurchaseOverview.jsx', 'Purchase Overview'],
 ];
+const home = read('features/dashboard/DashboardOverview.jsx');
 
-describe('the landing band is one component', () => {
-  it('is used by Home and by the module overviews', () => {
-    for (const file of LANDINGS) {
-      const source = read(file);
-      expect(source).toMatch(/import HeroBand from/);
-      expect(source).toMatch(/<HeroBand/);
-    }
+describe('landing screen headings', () => {
+  it('gives Home one page heading, then a welcome band with a section heading', () => {
+    expect(home.match(/<h1\b/g)).toHaveLength(1);
+    expect(home).toMatch(/<header className="books-home-heading">\s*<div>\s*<h1>Home<\/h1>/);
+    expect(home).toMatch(/<HeroBand\s+headingLevel="h2"/);
   });
 
-  it('none of them prints its own heading instead', () => {
-    /* A landing that still writes <h1 className="ui-t-page"> by hand is one
-       that has drifted back out of the band. */
-    for (const file of LANDINGS.slice(1)) {
-      expect(read(file)).not.toMatch(/<h1 className="ui-t-page">/);
+  it('gives each module overview one title and its period controls in the header', () => {
+    for (const [file, title] of MODULE_OVERVIEWS) {
+      const source = read(file);
+      expect(source.match(/<h1\b/g)).toHaveLength(1);
+      const header = source.match(/<header\b[^>]*>([\s\S]*?)<\/header>/)?.[1];
+      expect(header).toContain(`<h1 className="ui-t-page">${title}</h1>`);
+      expect(header).toContain('aria-label="Period"');
     }
   });
 
   it('carries the drawing on Home and nowhere else', () => {
     /* The blank first hour is the day somebody decides what they think of the
        product. A module landing is not that moment and gets no picture. */
-    expect(read('features/dashboard/DashboardOverview.jsx')).toMatch(/art=\{<HeroArt/);
-    for (const file of LANDINGS.slice(1)) {
+    expect(home).toMatch(/art=\{<HeroArt/);
+    for (const [file] of MODULE_OVERVIEWS) {
       expect(read(file)).not.toMatch(/HeroArt/);
     }
   });

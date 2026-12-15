@@ -73,6 +73,7 @@ const LEFT_ROWS = {
     branch: 'lg:col-start-2 lg:row-start-4',
   },
 };
+const VENDOR_CODE_ROWS = ['lg:col-start-2 lg:row-start-4', 'lg:col-start-2 lg:row-start-5', 'lg:col-start-2 lg:row-start-6'];
 
 export function PartyFormLayout({
   tdsLedgerOptions = [],
@@ -120,6 +121,8 @@ export function PartyFormLayout({
   const gstEnabled = isCompanyGstEnabled(currentCompany);
   const { options: currencyOptions } = useEnabledCurrencies({ currency: baseCurrency });
   const rows = gstEnabled && formData.gstRegistration === 'Registered' ? LEFT_ROWS.withGstin : LEFT_ROWS.withoutGstin;
+  const requiresOpeningLocation = multiBranchEnabled && Number(formData.openingBalance || 0) !== 0;
+  const requiresExchangeRate = multiCurrencyEnabled && String(formData.currency || '').toUpperCase() !== String(baseCurrency || 'INR').toUpperCase();
 
   useEffect(() => {
     if (multiCurrencyEnabled) return;
@@ -232,7 +235,7 @@ export function PartyFormLayout({
           </FormRow> : null}
 
           {gstEnabled && formData.gstRegistration === 'Registered' ? (
-            <FormRow className={rows.gstin} label="GSTIN" hint="The first two digits are the state code and characters 3–12 are the PAN, so both are filled from the number.">
+            <FormRow className={rows.gstin} label="GSTIN" htmlFor="party-gstin" hint="The first two digits are the state code and characters 3–12 are the PAN, so both are filled from the number.">
               {/* The field is 15 characters wide or it is not a GSTIN field.
                   Sharing one 256px cell with the fetch button left it 77px —
                   six characters of what you type — so the row wraps and the
@@ -240,6 +243,7 @@ export function PartyFormLayout({
               <div className="customer-gstin-controls grid gap-2">
                 <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[minmax(11rem,1fr)_auto]">
                   <input
+                    id="party-gstin"
                     type="text"
                     value={formData.gstin}
                     onChange={(e) => setFormData((p) => ({ ...p, gstin: e.target.value.toUpperCase() }))}
@@ -364,13 +368,13 @@ export function PartyFormLayout({
                 />
               </FormRow> : null}
 
-              {multiCurrencyEnabled && String(formData.currency || '').toUpperCase() !== String(baseCurrency || 'INR').toUpperCase() ? (
-                <FormRow className="lg:col-start-2 lg:row-start-4" label={`Conversion rate to ${String(baseCurrency || 'INR').toUpperCase()}`} required>
-                  <input type="number" min="0.000001" step="0.000001" value={formData.exchangeRate || ''} onChange={(event) => setFormData((previous) => ({ ...previous, exchangeRate: event.target.value }))} className="ui-input w-full" placeholder={`1 ${formData.currency} in ${String(baseCurrency || 'INR').toUpperCase()}`} required />
+              {requiresExchangeRate ? (
+                <FormRow className={requiresOpeningLocation ? 'lg:col-start-2 lg:row-start-5' : 'lg:col-start-2 lg:row-start-4'} label={`Conversion rate to ${String(baseCurrency || 'INR').toUpperCase()}`} htmlFor="party-exchange-rate" required>
+                  <input id="party-exchange-rate" type="number" min="0.000001" step="0.000001" value={formData.exchangeRate || ''} onChange={(event) => setFormData((previous) => ({ ...previous, exchangeRate: event.target.value }))} className="ui-input w-full" placeholder={`1 ${formData.currency} in ${String(baseCurrency || 'INR').toUpperCase()}`} required />
                 </FormRow>
               ) : null}
 
-              {multiBranchEnabled && Number(formData.openingBalance || 0) !== 0 ? (
+              {requiresOpeningLocation ? (
                 <FormRow
                   className={rows.branch}
                   label="Opening Balance Location"
@@ -379,14 +383,16 @@ export function PartyFormLayout({
                   hint="The location whose books carry this opening balance."
                 >
                   <PopupSelect
-                    aria-label="Opening Balance Location"
+                    id="party-opening-branch"
                     ariaLabel="Opening Balance Location"
+                    required
                     value={String(formData.openingBalanceBranchId || '')}
                     onChange={(value) => setFormData((p) => ({ ...p, openingBalanceBranchId: value }))}
                     options={branchOptions}
                     placeholder="Select location"
                     title="Select Location"
                     alwaysSearch
+                    showValueSubtext={false}
                     icon={null}
                   />
                 </FormRow>
@@ -395,9 +401,7 @@ export function PartyFormLayout({
                 <FormRow
                   className={cfg.noun === 'Customer'
                     ? 'lg:col-start-1 lg:row-start-4'
-                    : multiBranchEnabled && Number(formData.openingBalance || 0) !== 0
-                      ? 'lg:col-start-2 lg:row-start-5'
-                      : 'lg:col-start-2 lg:row-start-4'}
+                    : VENDOR_CODE_ROWS[Number(requiresOpeningLocation) + Number(requiresExchangeRate)]}
                   label={`${cfg.noun} Code`}
                   htmlFor="party-code-preview"
                   hint={`Customize the format or enter a code of your own.`}
@@ -497,6 +501,7 @@ export function PartyFormLayout({
                     placeholder="— none —"
                     title={`Select ${cfg.priceListLabel}`}
                     alwaysSearch
+                    showValueSubtext={false}
                     icon={null}
                   />
                   <p className="ui-caption mt-1">
@@ -606,6 +611,7 @@ export function PartyFormLayout({
                       options={[{ value: 'no', label: 'No' }, { value: 'yes', label: 'Yes' }]}
                       title="Select MSME registration"
                       alwaysSearch
+                      showValueSubtext={false}
                       icon={null}
                     />
                     <p className="ui-caption mt-1">Record whether this vendor is registered under MSME/Udyam.</p>

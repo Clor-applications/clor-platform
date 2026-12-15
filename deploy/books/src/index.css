@@ -1010,6 +1010,24 @@
     font-size: 0.75rem;
     line-height: 1rem;
   }
+  /* An input inside a shared search or picker shell uses the shell’s focus ring. */
+  .ui-input > .ui-input-content {
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    outline: none;
+    color: inherit;
+    font: inherit;
+  }
+
+  .ui-input:has(> .ui-input-content:focus-visible) {
+    outline: 2px solid rgb(var(--ring));
+    outline-offset: 2px;
+  }
+
   /* A compact select still has to clear its own mark. */
   .ui-ctl-compact.ui-select {
     padding-inline-end: 1.875rem;
@@ -1295,11 +1313,7 @@
   }
 
   /* --- tables --- */
-  /* A ruled grid, not a list of rows.
-     Vertical rules between columns make a wide financial table readable
-     across, which matters when a row carries eight fields and the eye has to
-     land on the right one. Applied here so all 90 tables get it from one
-     place, and a new module gets it by writing .ui-table. */
+  /* Use spacing and type alignment between columns, with horizontal row rules. */
   .ui-table {
     /* Let ordinary data columns grow to their content. The surrounding list
        viewport provides horizontal scrolling when the result is wider than
@@ -1310,10 +1324,6 @@
     border-collapse: separate;
     border-spacing: 0;
     font-size: 0.8125rem;
-  }
-  .ui-table thead th + th,
-  .ui-table tbody td + td {
-    border-left: 1px solid rgb(var(--border));
   }
   /* Rows hold their height whatever the cell contains, so a status pill or a
      two-line date does not make one row taller than its neighbours. */
@@ -5522,8 +5532,7 @@ th.ui-th {
 .import-review-toolbar .import-status-tabs { border:0; gap:.75rem; flex-shrink:0; }
 .import-status-tabs button { padding:.7rem .25rem; border-bottom:2px solid transparent; background:transparent; font-size:.75rem; color:rgb(var(--fg-muted)); white-space:nowrap; }
 .import-status-tabs button b { font-weight:500; }
-.import-review-search { display:flex; align-items:center; gap:.4rem; margin-left:auto; padding:.35rem .5rem; border:1px solid rgb(var(--border)); border-radius:.3rem; color:rgb(var(--fg-muted)); }
-.import-review-search input { outline:none; background:transparent; color:rgb(var(--fg)); font-size:.75rem; width:14rem; max-width:100%; }
+.import-review-search { display:flex; align-items:center; gap:.4rem; margin-left:auto; width:min(16rem, 100%); }
 .import-review-scroll { flex:1; min-height:0; overflow:auto; margin-top:.25rem; }
 .import-review-table { min-width:60rem; }
 .import-review-table th:first-child { width:2.5rem; }

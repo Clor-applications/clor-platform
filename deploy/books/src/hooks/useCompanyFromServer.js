@@ -12,9 +12,8 @@ import { rememberCompanyDisplaySettings } from '../utils/money';
  * answered once already, against books that existed the whole time.
  *
  * `/auth/me` now returns each org's name and stored profile, so the record is
- * rebuilt from it. Local edits win: this fills a company in, it does not
- * overwrite one. A field is taken from the server only where the local value
- * is empty or still the placeholder.
+ * rebuilt from the active organization. Its server profile replaces cached
+ * profile fields while preserving other local bookkeeping settings.
  */
 
 const PLACEHOLDER_NAMES = new Set(['company', 'accounting', 'my company', '']);

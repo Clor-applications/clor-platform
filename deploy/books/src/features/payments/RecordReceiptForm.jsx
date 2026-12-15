@@ -3,7 +3,7 @@ import React, { useMemo, useState, useRef } from 'react';
 
 import { cashReceiptWarning } from '../../utils/cashLimits';
 import { useDocumentFormKeys } from '../../components/ui/useDocumentFormKeys';
-import { DocFormActions } from '../../components/DocumentForm';
+import { DocFormActions, DocFormFootnote } from '../../components/DocumentForm';
 import { notify } from '../../components/ui/notify';
 import { blockIfClosed } from '../../utils/bookClose';
 import { useFieldErrors } from '../../components/ui/useFieldErrors';
@@ -1096,11 +1096,14 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
         </JournalTabs>
 
         <div className="flex justify-end">
-          <div className="w-full max-w-sm rounded-lg border border-[rgb(var(--warn)/0.45)] bg-[rgb(var(--warn-soft))] px-3 py-2.5">
+          <section aria-label="Receipt summary" className="w-full max-w-sm rounded-lg border border-[rgb(var(--warn)/0.45)] bg-[rgb(var(--warn-soft))] px-3 py-2.5">
             <div className="flex items-center justify-between text-sm"><span>Against documents</span><span className="ui-money">{formatMoney(computed.allocated, currentCompany)}</span></div>
             <div className="mt-1 flex items-center justify-between text-sm"><span>On account</span><span className="ui-money">{formatMoney(computed.advance, currentCompany)}</span></div>
-            <div className="mt-2 flex items-center justify-between border-t border-[rgb(var(--warn)/0.35)] pt-2"><span className="text-base font-semibold">Total</span><span className="ui-money-lg">{formatMoney(receiptAmountFromRows, currentCompany)}</span></div>
-          </div>
+            {computed.deductions > 0 ? (
+              <div className="mt-1 flex items-center justify-between text-sm"><span>Deductions</span><span className="ui-money">{formatMoney(computed.deductions, currentCompany)}</span></div>
+            ) : null}
+            <div className="mt-2 flex items-center justify-between border-t border-[rgb(var(--warn)/0.35)] pt-2"><span className="text-base font-semibold">Net into the account</span><span className="ui-money-lg">{formatMoney(computed.netCash, currentCompany)}</span></div>
+          </section>
         </div>
 
         {billsOpen ? (
@@ -1245,6 +1248,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
           />
         </div>
 
+      <DocFormFootnote />
       <FieldErrorSummary errors={fieldErrors.errors} />
     </form>
   );

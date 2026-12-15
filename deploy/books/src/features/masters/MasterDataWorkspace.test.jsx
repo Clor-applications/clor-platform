@@ -50,21 +50,22 @@ describe('MasterDataWorkspace', () => {
     expect(screen.getByRole('button', { name: 'Item List' })).toBeInTheDocument();
   });
 
-  it('shows TDS and TCS rate masters only when their features are enabled', () => {
+  it('shows deduction and collection rate masters for the company’s enabled tax compliances', () => {
+    const companyWithTax = (tax) => ({ profile: { taxCompliances: { [tax]: { enabled: true } } } });
     const { rerender } = render(
-      <MasterDataWorkspace activeKey="tdsRates" isEnabled={(feature) => feature === 'tds'} onNavigate={() => {}}>
+      <MasterDataWorkspace activeKey="tdsRates" currentCompany={companyWithTax('tds')} onNavigate={() => {}}>
         <div />
       </MasterDataWorkspace>,
     );
-    expect(screen.getByRole('button', { name: 'TDS Rates' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'TDS' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('button', { name: 'TCS Rates' })).toBeNull();
 
     rerender(
-      <MasterDataWorkspace activeKey="tcsRates" isEnabled={(feature) => feature === 'tcs'} onNavigate={() => {}}>
+      <MasterDataWorkspace activeKey="tcsRates" currentCompany={companyWithTax('tcs')} onNavigate={() => {}}>
         <div />
       </MasterDataWorkspace>,
     );
-    expect(screen.queryByRole('button', { name: 'TDS Rates' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'TCS Rates' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'TDS' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'TCS Rates' })).toHaveAttribute('aria-current', 'page');
   });
 });

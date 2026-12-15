@@ -1,7 +1,28 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
 
-import { AmountInWordsBand } from './DocumentForm';
+import { AmountInWordsBand, DocFormActions } from './DocumentForm';
+
+describe('DocFormActions', () => {
+  it('submits a form that handles validation itself from its action menu', async () => {
+    const onSelect = vi.fn();
+    const onSubmit = vi.fn((event) => {
+      event.preventDefault();
+      expect(onSelect).toHaveBeenCalledTimes(1);
+    });
+    const user = userEvent.setup();
+    render(<form noValidate onSubmit={onSubmit}>
+      <DocFormActions primaryLabel="Save" menu={[{ key: 'saveAndNew', label: 'Save and add another', submit: true, onSelect }]} />
+      <input aria-label="Name" required />
+    </form>);
+
+    await user.click(screen.getByRole('button', { name: 'More options' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Save and add another' }));
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('AmountInWordsBand', () => {
   /*

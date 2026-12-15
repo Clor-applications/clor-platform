@@ -84,6 +84,7 @@ export default function ReceiptVoucher({ company, receipt, db, template = {}, pr
   const firstAmountColumn = tableColumns.findIndex((column) => ['invoiceAmount', 'tdsAmount', 'receivedAmount'].includes(column.key));
 
   return <article className={`receipt-voucher receipt-voucher-${template.templateId === 'compact' ? 'compact' : 'modern'}${preview ? ' receipt-voucher-preview' : ''}`} data-accent={template.accentId || 'blue'} aria-label="Receipt voucher">
+    {receipt === SAMPLE_RECEIPT ? <p role="status" className="ui-caption">Sample data for preview</p> : null}
     <header className="receipt-voucher-header">
       {show('companyLogo') ? <div className="receipt-voucher-logo"><img src={logo} alt="CLOR" /></div> : null}
       <div className="receipt-voucher-company">

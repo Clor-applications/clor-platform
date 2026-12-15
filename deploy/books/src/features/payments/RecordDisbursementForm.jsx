@@ -15,7 +15,7 @@ import { FieldError, FieldErrorSummary } from '../../components/ui/Primitives';
 import { createPayment } from '../../api/payments';
 import { allocationLedgerOptions } from './allocationLedgerOptions';
 import usePaymentModes, { modeLabel } from './usePaymentModes';
-import { formatMoney, round2 } from '../../utils/money';
+import { amountInWordsInr, formatMoney, round2 } from '../../utils/money';
 import { payableOutstanding, sourceTdsOf } from '../../utils/onAccount';
 import { bumpCompanyNextNumber, getDocSettings, nextFreeVoucherNumber } from '../../utils/docSettings';
 import DocNumberField from '../../components/DocNumberField';
@@ -1160,7 +1160,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
       </JournalTabs>
 
       <div className="flex justify-end">
-        <div className="w-full max-w-sm rounded-lg border border-[rgb(var(--warn)/0.45)] bg-[rgb(var(--warn-soft))] px-3 py-2.5">
+        <section aria-label="Payment summary" className="w-full max-w-sm rounded-lg border border-[rgb(var(--warn)/0.45)] bg-[rgb(var(--warn-soft))] px-3 py-2.5">
           <div className="flex items-center justify-between text-sm">
             <span>Against documents</span>
             <span className="ui-money">{formatMoney(computed.allocated, currentCompany)}</span>
@@ -1169,11 +1169,22 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
             <span>On account</span>
             <span className="ui-money">{formatMoney(computed.advance, currentCompany)}</span>
           </div>
+          {computed.deductions > 0 ? <>
+            <div className="mt-1 flex items-center justify-between text-sm">
+              <span>Gross payment</span>
+              <span className="ui-money">{formatMoney(paymentAmountFromRows, currentCompany)}</span>
+            </div>
+            <div className="mt-1 flex items-center justify-between text-sm">
+              <span>Deductions</span>
+              <span className="ui-money">{formatMoney(computed.deductions, currentCompany)}</span>
+            </div>
+          </> : null}
           <div className="mt-2 flex items-center justify-between border-t border-[rgb(var(--warn)/0.35)] pt-2">
-            <span className="text-base font-semibold">Total</span>
-            <span className="ui-money-lg">{formatMoney(paymentAmountFromRows, currentCompany)}</span>
+            <span className="text-base font-semibold">Paid from the account</span>
+            <span className="ui-money-lg">{formatMoney(computed.netCash, currentCompany)}</span>
           </div>
-        </div>
+          {computed.netCash > 0 ? <p className="ui-caption mt-1 text-end">{amountInWordsInr(computed.netCash, currentCompany)}</p> : null}
+        </section>
       </div>
 
       {billsOpen ? (

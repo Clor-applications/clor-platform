@@ -49,7 +49,9 @@ describe('a page that is not wired says so', () => {
     for (const file of jsxFiles(SRC)) {
       const text = readFileSync(file, 'utf8');
       if (!/\bSAMPLE_[A-Z_]+\s*=/.test(text)) continue;
-      if (!/sample\b/i.test(text) || !/<NotConnected[^>]*\bsample\b/.test(text)) {
+      const marksSample = /<NotConnected[^>]*\bsample\b/.test(text)
+        || /<p\b[^>]*\brole="status"[^>]*>\s*Sample data\b/i.test(text);
+      if (!marksSample) {
         unmarked.push(relative(SRC, file));
       }
     }

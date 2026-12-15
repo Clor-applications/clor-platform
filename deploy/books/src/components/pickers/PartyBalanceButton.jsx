@@ -32,7 +32,7 @@ export default function PartyBalanceButton({ db, currentCompany, partyId, kind }
         </div>
         <div className="party-ledger-toolbar">
           <span className="ui-caption">All entries · {statement.rows.length} {statement.rows.length === 1 ? 'entry' : 'entries'}</span>
-          <label className="party-ledger-search"><Search size={15} aria-hidden="true"/><input aria-label="Search ledger entries" placeholder="Search entries…" value={search} onChange={event => setSearch(event.target.value)}/></label>
+          <label className="ui-input ui-ctl-compact party-ledger-search"><Search size={15} aria-hidden="true"/><input className="ui-input-content" aria-label="Search ledger entries" placeholder="Search entries…" value={search} onChange={event => setSearch(event.target.value)}/></label>
         </div>
         <div className="party-ledger-table-wrap">
           <table className="party-ledger-table" aria-label={`${name} ledger statement`}>

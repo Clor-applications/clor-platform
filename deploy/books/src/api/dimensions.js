@@ -8,7 +8,7 @@ const path = (kind) => {
 };
 const opts = { skipWarehouseHeader: true };
 
-export const listDimensions = (kind) => apiFetch(path(kind), opts);
+export const listDimensions = async (kind) => apiFetch(path(kind), opts);
 export const listCentreGroups = (kind) => apiFetch(`${path(kind)}/groups`, opts);
 export const createCentreGroup = (kind, body) => apiFetch(`${path(kind)}/groups`, { ...opts, method: 'POST', body });
 export const updateCentreGroup = (kind, id, body) => apiFetch(`${path(kind)}/groups/${encodeURIComponent(id)}`, { ...opts, method: 'PATCH', body });

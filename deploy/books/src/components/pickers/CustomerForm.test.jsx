@@ -15,7 +15,7 @@ vi.mock('../ui/notify', () => ({
   confirmDialog: vi.fn(async () => true),
 }));
 
-import { lookupGstin, updateCustomer } from '../../api/masters';
+import { createCustomer, lookupGstin, updateCustomer } from '../../api/masters';
 import { CustomerForm } from './CustomerPicker';
 
 /**
@@ -27,7 +27,7 @@ import { CustomerForm } from './CustomerPicker';
  */
 
 const db = { customers: [], chartOfAccounts: [], accountGroups: [{ id: 1, companyId: 1, name: 'Sundry Debtors' }], accountTypes: [] };
-const company = { id: 1, name: 'Test Co', state: 'Karnataka' };
+const company = { id: 1, name: 'Test Co', state: 'Karnataka', gstEnabled: true };
 
 const renderForm = (props = {}) =>
   render(<CustomerForm db={db} setDb={() => {}} currentCompany={company} onClose={() => {}} {...props} />);
@@ -35,6 +35,7 @@ const renderForm = (props = {}) =>
 beforeEach(() => {
   notify.success.mockReset();
   notify.error.mockReset();
+  createCustomer.mockReset();
   lookupGstin.mockReset();
   updateCustomer.mockReset();
 });
@@ -62,11 +63,13 @@ describe('basic details', () => {
       currentCompany={company}
       onClose={() => {}}
     />);
-    expect(screen.queryByLabelText('Opening Balance Branch')).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Opening Balance Location' })).toBeNull();
     await user.type(screen.getByLabelText('Opening Balance'), '500');
-    const branch = screen.getByLabelText('Opening Balance Branch');
+    const branch = screen.getByRole('combobox', { name: 'Opening Balance Location' });
     expect(branch).toBeRequired();
-    expect(Array.from(branch.options).map((option) => option.textContent)).toEqual(['Select branch', 'Head Office', 'South Branch']);
+    expect(branch).toHaveAttribute('placeholder', 'Select location');
+    await user.click(branch);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Head Office', 'South Branch']);
   });
 
   it('asks the six things every customer needs, in order', () => {
@@ -112,11 +115,11 @@ describe('basic details', () => {
     const user = userEvent.setup();
     renderForm();
 
-    expect(screen.getByLabelText('Customer Code')).toHaveValue('200000');
+    expect(screen.getByLabelText('Customer Code')).toHaveValue('CUST-00001');
     await user.type(screen.getByPlaceholderText('Enter 15 digit GSTIN'), '29AABCU9603R1ZJ');
     await user.click(screen.getByRole('button', { name: /Fetch from GSTIN/i }));
 
-    expect(screen.getByLabelText('Customer Code')).toHaveValue('200000');
+    expect(screen.getByLabelText('Customer Code')).toHaveValue('CUST-00001');
   });
 
   it('refuses to fetch a number that is not 15 characters', async () => {
@@ -169,12 +172,13 @@ describe('addresses', () => {
     const city = screen.getByLabelText('City, address 1');
     expect(city).toBeDisabled();
 
-    await waitFor(() => expect(screen.getByLabelText('Country, address 1').options.length).toBeGreaterThan(1));
+    expect(screen.getByLabelText('Country, address 1')).toHaveValue('India');
     const state = screen.getByLabelText('State, address 1');
     expect(state).toBeEnabled();
-    await user.selectOptions(state, 'Karnataka');
-    await waitFor(() => expect(screen.getByLabelText('City, address 1')).toBeEnabled());
-    expect(screen.getByLabelText('City, address 1').options.length).toBeGreaterThan(1);
+    await setBillingState(user);
+    expect(city).toBeEnabled();
+    await user.click(city);
+    await waitFor(() => expect(screen.getAllByRole('option').length).toBeGreaterThan(1));
   });
 
   it('asks only for what an Indian address prints — district is not one of them', () => {
@@ -214,7 +218,7 @@ describe('the remaining tabs', () => {
     const user = userEvent.setup();
     renderForm();
 
-    expect(screen.getByLabelText('Customer Code')).toHaveValue('200000');
+    expect(screen.getByLabelText('Customer Code')).toHaveValue('CUST-00001');
 
     await user.click(screen.getByRole('tab', { name: 'Credit Details' }));
     expect(screen.getByLabelText(/Credit Period/)).toBeInTheDocument();
@@ -243,7 +247,7 @@ describe('the remaining tabs', () => {
     await user.type(screen.getByPlaceholderText('Enter 15 digit GSTIN'), '29AABCU9603R1ZJ');
     await user.click(screen.getByRole('tab', { name: 'Statutory Details' }));
 
-    const shown = screen.getByLabelText('GSTIN');
+    const shown = screen.getByLabelText('GSTIN', { selector: '#cust-stat-gstin' });
     expect(shown).toHaveValue('29AABCU9603R1ZJ');
     expect(shown).not.toHaveAttribute('readonly');
 
@@ -266,7 +270,6 @@ describe('the record reaches the server', () => {
    * asks to be auto generated, was never asked for.
    */
   it('sends the whole master, and keeps the code the server allotted', async () => {
-    const { createCustomer } = await import('../../api/masters');
     createCustomer.mockResolvedValue({ party: { id: 'srv_1', code: '200000' } });
 
     const rows = [];
@@ -297,7 +300,7 @@ describe('the record reaches the server', () => {
     expect(createCustomer).toHaveBeenCalledTimes(1);
     const sent = createCustomer.mock.calls[0][0];
     expect(sent.name).toBe('Acme Traders');
-    expect(sent.code).toBe('200000');
+    expect(sent.code).toBeUndefined();
     expect(sent.msmeNumber).toBe('UDYAM-KR-03-0001234');
     expect(sent.contacts).toEqual([{ name: 'Priya Nair', position: 'Accounts', email: undefined, mobile: undefined, isPrimary: false }]);
 
@@ -310,7 +313,6 @@ describe('the record reaches the server', () => {
 
   /* A refused write must not lose the entry. */
   it('keeps the customer on this device when the server refuses', async () => {
-    const { createCustomer } = await import('../../api/masters');
     createCustomer.mockRejectedValue(new Error('offline'));
 
     const rows = [];
@@ -323,8 +325,22 @@ describe('the record reaches the server', () => {
     await user.click(screen.getByRole('button', { name: /^Save$/ }));
 
     expect(rows.at(-1).customers.at(-1).name).toBe('Offline Co');
-    expect(rows.at(-1).customers.at(-1).code).toBe('200000');
+    expect(rows.at(-1).customers.at(-1).code).toBe('CUST-00001');
     expect(notify.error).toHaveBeenCalled();
+  });
+
+  it('saves without a GSTIN when the company has GST disabled', async () => {
+    const user = userEvent.setup();
+    renderForm({ currentCompany: { ...company, gstEnabled: false } });
+
+    expect(screen.queryByLabelText('GSTIN')).toBeNull();
+    await user.type(screen.getByLabelText(/^Customer Name/), 'Domestic Customer');
+    await setBillingState(user);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(createCustomer).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Domestic Customer', gstRegistrationType: 'UNREGISTERED', gstin: undefined,
+    }));
   });
 });
 
@@ -406,11 +422,11 @@ describe('customer status', () => {
 
     const status = screen.getByRole('combobox', { name: 'Customer Status' });
     expect(status).toBeInTheDocument();
-    expect(status).toHaveTextContent('Active');
+    expect(status).toHaveValue('Active');
 
     await user.click(status);
     await user.click(screen.getByRole('option', { name: /Inactive/ }));
-    expect(status).toHaveTextContent('Inactive');
+    expect(status).toHaveValue('Inactive');
 
     await user.click(screen.getByRole('button', { name: /^Save changes$/ }));
     expect(updateCustomer).toHaveBeenCalledWith('party-8', expect.objectContaining({ isActive: false }));

@@ -24,12 +24,6 @@ const db = {
 const noop = () => {};
 const view = () => render(<PriceLists db={db} setDb={noop} currentCompany={COMPANY} />);
 
-/*
- * Price Lists, on the shared layout.
- *
- * It had the tabs and the search already but no figures, and its export was a
- * lone download icon parked beside the tabs where no other list keeps one.
- */
 describe('Price Lists, laid out like every other list', () => {
   it('names itself and puts search in the header', () => {
     view();
@@ -37,18 +31,13 @@ describe('Price Lists, laid out like every other list', () => {
     expect(screen.getByLabelText(/Search price lists/i)).toBeTruthy();
   });
 
-  it('carries five figures across the top', () => {
+  it('shows the count of explicitly priced items on each price list', () => {
     view();
-    expect(screen.getByRole('region', { name: /Summary/i }).children).toHaveLength(5);
-  });
+    const retail = screen.getByRole('button', { name: 'Retail' }).closest('tr');
+    const wholesale = screen.getByRole('button', { name: 'Wholesale' }).closest('tr');
 
-  it('counts a list that prices nothing, which is the one worth finding', () => {
-    // Wholesale has no rates: every invoice quietly falls back to the item's
-    // own price and says nothing about it.
-    view();
-    const summary = screen.getByRole('region', { name: /Summary/i });
-    const card = [...summary.children].find((c) => c.textContent.includes('Pricing nothing'));
-    expect(card.textContent).toMatch(/1/);
+    expect(retail).toHaveTextContent('1 item priced');
+    expect(wholesale).toHaveTextContent('0 items priced');
   });
 
   it('keeps the status filter in the header and export behind More', () => {

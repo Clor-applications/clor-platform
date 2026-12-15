@@ -79,7 +79,7 @@ function Quotes() {
     >
       <div key={i} className="ui-auth-fact" aria-live="off">
         <p className="ui-auth-fact-about">{q.about}</p>
-        <blockquote>“{q.text}”</blockquote>
+        <blockquote className="clor-quotation"><span className="clor-opening-quote">“</span>{q.text}”</blockquote>
         <figcaption>{q.by}</figcaption>
       </div>
       <span className="ui-auth-fact-bar" aria-hidden="true">
@@ -152,7 +152,7 @@ export default function AuthLayout({ title, subtitle, wide = false, onHome, chil
           </aside>
         )}
 
-        <div className="ui-auth-side relative flex-1 flex flex-col items-center justify-center px-6 py-10">
+        <main className="ui-auth-side relative flex-1 flex flex-col items-center justify-center px-6 py-10">
           {file ? (
             <button type="button" onClick={onHome} className="ui-auth-back hidden lg:inline-flex">
               <span aria-hidden="true">←</span> Back to clor.in
@@ -187,7 +187,7 @@ export default function AuthLayout({ title, subtitle, wide = false, onHome, chil
             <LegalLinks className="flex justify-center" />
             <p className="ui-auth-foot-line">© 2026 CLOR Applications Private Limited</p>
           </div>
-        </div>
+        </main>
       </div>
     </div>
   );

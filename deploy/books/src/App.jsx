@@ -192,6 +192,10 @@ const HUB_SCREENS = new Set([
   'settingsAccounting',
   'settingsPaymentsReceipts',
   'settingsDocuments',
+  'approvalSettings',
+  'approvals',
+  'approvalsMine',
+  'approvalsRequests',
   'balanceSheet',
   'cashBankImport',
   'cashFlow',
@@ -217,6 +221,8 @@ const HUB_SCREENS = new Set([
   'salesBySalesman',
   'salesReports',
   'settingsNumbering',
+  'settingsGovernance',
+  'settingsPosAccounts',
   'settingsProfile',
   'stockAdjustment',
   'tallyExport',
@@ -228,6 +234,12 @@ const HUB_SCREENS = new Set([
 ]);
 
 const HUB_SCREEN_FEATURES = {
+  approvalSettings: ['approvals'],
+  approvals: ['approvals'],
+  approvalsMine: ['approvals'],
+  approvalsRequests: ['approvals'],
+  settingsGovernance: ['approvals'],
+  settingsPosAccounts: ['pos'],
   costCenters: ['costCenters'],
   profitCenters: ['profitCenters'],
   dimensionSettings: ['centres'],
@@ -237,7 +249,10 @@ const HUB_SCREEN_FEATURES = {
   salesBySalesman: ['salesmen'],
   stockAdjustment: ['inventory'],
 };
-const CENTRE_SCREEN_PERMISSIONS = {
+const SCREEN_PERMISSIONS = {
+  approvalSettings: 'SETTINGS::Roles::VIEW',
+  settingsGovernance: 'SETTINGS::Roles::VIEW',
+  settingsPosAccounts: 'SETTINGS::Company Profile::VIEW',
   costCenters: 'MASTERS::Cost Centers::VIEW',
   profitCenters: 'MASTERS::Profit Centers::VIEW',
   dimensionSettings: 'SETTINGS::Centre Settings::VIEW',
@@ -286,10 +301,10 @@ import { usePermissions } from './permissions/usePermissions';
 import { PermissionButton } from './permissions/ActionGuard';
 import { MASTER_DATA_KEYS } from './features/masters/MasterDataWorkspace';
 import { TcsRatesMaster } from './features/masters/TaxRateMaster';
-import { isSettingsKey, isSettingsRoute, settingsBackTarget, visibleCategories, visibleSettings, SETTINGS_KEYS } from './features/settings/settingsRegistry';
+import { canOpenSetting, isSettingsKey, isSettingsRoute, settingsBackTarget, visibleCategories, visibleSettings } from './features/settings/settingsRegistry';
 import FeaturesPage from './features/features/FeaturesPage';
 import FeaturesPanel from './features/features/FeaturesPanel';
-import { featuresPresentationFor } from './features/features/featuresPresentation';
+import { FEATURES_PAGE_ROUTES, featuresPresentationFor } from './features/features/featuresPresentation';
 import PosPaymentAccounts from './features/admin/PosPaymentAccounts';
 import ModulePicker from './features/settings/ModulePicker';
 import { AddressTab, ContactsTab, CURRENCY_OPTIONS, FormRow as PartyFormRow } from './components/pickers/customerFormParts';
@@ -12660,6 +12675,7 @@ const AppShell = () => {
           { type: 'subgroup', label: 'Accounting' },
           { key: 'bankCash', label: 'Chart of Accounts', icon: Building2, perm: 'ACCOUNTING::Chart of Accounts::VIEW' },
           { key: 'centres', label: 'Cost & Profit Centres', icon: Network, permAny: ['MASTERS::Cost Centers::VIEW', 'MASTERS::Profit Centers::VIEW'], feature: 'centres' },
+          { key: 'dimensionRules', label: 'Centre Rules', icon: Network, perm: 'MASTERS::Centre Rules::VIEW', feature: 'centres' },
           { key: 'gstRates', label: 'GST Rates', icon: BadgePercent, enabled: isCompanyGstEnabled(currentCompany), perm: 'MASTERS::GST Rates::VIEW' },
           { key: 'tdsRates', label: 'TDS', icon: BadgePercent, enabled: currentCompany?.profile?.taxCompliances?.tds?.enabled === true, perm: 'MASTERS::GST Rates::VIEW' },
           { key: 'tcsRates', label: 'TCS Rates', icon: BadgePercent, enabled: currentCompany?.profile?.taxCompliances?.tcs?.enabled === true, perm: 'MASTERS::GST Rates::VIEW' },
@@ -12735,21 +12751,13 @@ const AppShell = () => {
   const isKnownScreen = useCallback(
     (key) => {
       const want = String(key || '');
-      if (CENTRE_SCREEN_PERMISSIONS[want] && !can(CENTRE_SCREEN_PERMISSIONS[want])) return false;
+      if (SCREEN_PERMISSIONS[want] && !can(SCREEN_PERMISSIONS[want])) return false;
+      if ((FEATURES_PAGE_ROUTES.has(want) || want === 'settings') && !can('SETTINGS::Company Profile::VIEW')) return false;
+      // Hidden catalogue entries remain destinations for document menus and deep links.
+      // Master routes use the rail's permission and company tax rules.
+      if (isSettingsRoute(want) && !MASTER_DATA_KEYS.has(want)) return canOpenSetting(want, { can, isEnabled });
       const featureList = HUB_SCREEN_FEATURES[want] || [];
       if (HUB_SCREENS.has(want)) return featureList.every((feature) => isEnabled(feature));
-      // Master Data owns its own navigation rail. Its child routes are not all
-      // repeated in the application's main rail, so validating only against
-      // navModel made valid pages such as TDS briefly open and then get reset
-      // to Dashboard by the unknown-screen guard below.
-      if (MASTER_DATA_KEYS.has(want)) {
-        if (want === 'centres') return isEnabled('centres') && (can('MASTERS::Cost Centers::VIEW') || can('MASTERS::Profit Centers::VIEW'));
-        if (want === 'tdsRates') return can('MASTERS::GST Rates::VIEW') && isEnabled('tds');
-        if (want === 'tcsRates') return can('MASTERS::GST Rates::VIEW') && isEnabled('tcs');
-        if (want === 'gstRates') return can('MASTERS::GST Rates::VIEW') && isCompanyGstEnabled(currentCompany);
-        return true;
-      }
-      if (visibleSettings({ can, isEnabled }).some((item) => String(item.key) === want)) return true;
       for (const node of navModel || []) {
         const candidates = node.items ? [node, ...(node.items || [])] : [node];
         const item = candidates.find((candidate) => String(candidate?.key) === want);
@@ -12759,16 +12767,18 @@ const AppShell = () => {
           (!item.perm || can(item.perm)) &&
           (!item.permsAll || item.permsAll.every((permission) => can(permission))) &&
           (!item.permAny || item.permAny.some((permission) => can(permission))) &&
+          isEnabled(node.feature) &&
           isEnabled(item.feature) &&
+          (!item.featureAny || item.featureAny.some((feature) => isEnabled(feature))) &&
           (!item.features || item.features.every((feature) => isEnabled(feature)))
         );
       }
       return false;
     },
-    [navModel, can, isEnabled, currentCompany]
+    [navModel, can, isEnabled]
   );
 
-  useScreenUrl({ active, setActive, isKnown: isKnownScreen });
+  useScreenUrl({ active, setActive, isKnown: isKnownScreen, ready: isAuthenticated && !featuresLoading && !permsLoading });
 
   /* What the keyboard does, on `?`. */
   const shortcutSheet = useShortcutSheet();
@@ -15649,16 +15659,17 @@ const AppShell = () => {
                       );
                     }
                     const Icon = item.icon;
-                    const isActive = active === item.key || (item.key === 'features' && featuresOpen);
+                    const isFeatures = item.key === 'features';
+                    const isActive = active === item.key;
                     const state = typeof item.state === 'function' ? item.state() : item.state;
                     return (
-                      <button key={item.key} type="button" onClick={() => {
+                      <button key={item.key} type="button" onClick={(event) => {
                         if (item.reportBucket || item.reportItem) {
                           setReportNavigation((previous) => ({ bucketKey: item.reportBucket || item.reportItem.bucketKey || 'sales', report: item.reportItem || null, seq: (previous?.seq || 0) + 1 }));
-                          setActive('reports');
-                        } else if (item.key === 'features') handleFeaturesNavigation();
+                          goTo('reports');
+                        } else if (isFeatures) handleFeaturesNavigation(event.currentTarget);
                         else goTo(item.key);
-                      }} className="app-nav-section-item ui-nav-item" data-tone={selectedNavGroup.tone} data-active={(isActive || (active === 'reports' && item.reportBucket === reportNavigation?.bucketKey && !reportNavigation?.report)) || undefined} aria-current={isActive ? 'page' : undefined}>
+                      }} className="app-nav-section-item ui-nav-item" data-tone={selectedNavGroup.tone} data-active={(isActive || (active === 'reports' && item.reportBucket === reportNavigation?.bucketKey && !reportNavigation?.report)) || undefined} aria-current={isActive ? 'page' : undefined} aria-expanded={isFeatures ? featuresOpen : undefined}>
                         {Icon ? <Icon size={15} aria-hidden="true" /> : null}
                         <span className={selectedNavGroup.key === 'reports' ? 'min-w-0 break-words leading-tight' : 'min-w-0 truncate'} title={item.label}>{item.label}</span>
                         {state ? <span className="ml-auto shrink-0 text-xs ui-subtle tabular-nums">{state}</span> : null}

@@ -10,10 +10,8 @@ import { panelWidthFor } from './featurePanelGeometry';
 /**
  * Features, opened over the screen you are on.
  *
- * This is Features as a TOOL, reached from ⌘K while you are in the middle of
- * something. Features as a DESTINATION is FeaturesPage on `#/features`, which
- * is what the rail goes to — the two are not the same thing and the shell
- * keeps them apart.
+ * The sidebar and ⌘K open this tool while you are working in another screen.
+ * Home and saved links open FeaturesPage on `#/features`.
  *
  * Switching Sales Orders on from inside a half-typed invoice used to cost the
  * invoice: navigating remounted <main> on its new key and the form came back
@@ -71,7 +69,7 @@ export default function FeaturesPanel({
   onNavigate = null,
   currentCompany = null,
   setDb = null,
-  /** The rail button that opened the panel; focus goes back to it on close. */
+  /** The trigger that receives focus when the panel closes. */
   returnFocusRef = null,
 }) {
   /* Exit is the entrance reversed, over --dur-exit; the timer is the fallback

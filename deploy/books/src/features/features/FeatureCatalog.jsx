@@ -39,8 +39,7 @@ const YesNo = ({ value, onChange, disabled, label }) => (
 );
 
 /**
- * Search, the group chips and the state chips. `searchRef` lets the frame
- * that holds the search decide what Escape means while it has text.
+ * `searchRef` lets the frame decide what Escape means while search has text.
  */
 export const FeatureFilters = ({ model, searchRef = null }) => (
   <div className="ui-feature-search-row">

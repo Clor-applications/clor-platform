@@ -109,7 +109,7 @@ export default function CostCentreReports({ mode, currentCompany, db, canExport 
   };
 
   if (isPnl) return <div>
-    {error && <p className="ui-card m-2 p-3 text-sm text-red-700" role="alert">{error}</p>}
+    {error && <p className="ui-card m-2 p-3 text-sm text-[rgb(var(--neg))]" role="alert">{error}</p>}
     <ProfitLossReport db={db} currentCompany={currentCompany} centre={selected || (centreKey === 'UNALLOCATED' ? { id: 'UNALLOCATED', name: 'Unallocated' } : { id: 'ALL', name: 'All centres' })} centreEntries={data.entries} centreOptions={data.centres} selectedCentreId={centreKey} onCentreChange={setCentreKey} canExport={canExport} onBack={() => setCentreKey('')} />
     {loading && <p className="px-3 text-xs ui-muted">Loading centre postings…</p>}
   </div>;
@@ -133,8 +133,8 @@ export default function CostCentreReports({ mode, currentCompany, db, canExport 
         <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => window.print()}><Printer size={14} /> Print</button>
       </div>
     </header>
-    {!validRange && <p className="ui-card p-3 text-sm text-red-700">Choose a valid period.</p>}
-    {error && <p className="ui-card p-3 text-sm text-red-700" role="alert">{error}</p>}
+    {!validRange && <p className="ui-card p-3 text-sm text-[rgb(var(--neg))]">Choose a valid period.</p>}
+    {error && <p className="ui-card p-3 text-sm text-[rgb(var(--neg))]" role="alert">{error}</p>}
     <div className="catalog-report-print-area">
       <div className="catalog-report-print-heading text-center"><strong>{currentCompany?.name || ''}</strong><strong>{detailKey ? detail?.name + ' · Transactions' : title}</strong><div>{period}</div></div>
       <div ref={tableContainerRef} className="min-w-0 overflow-x-hidden">

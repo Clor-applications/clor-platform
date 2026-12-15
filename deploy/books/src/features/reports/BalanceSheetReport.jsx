@@ -1,3 +1,4 @@
+import { csvCell } from '../../utils/csv';
 import React, { useMemo, useState } from 'react';
 import { ArrowLeft, ChevronDown, ChevronRight, Download, Printer, Settings2, X } from 'lucide-react';
 import { buildLedgerStatement } from '../../data/db';
@@ -10,7 +11,6 @@ import { formatDateIn } from '../../utils/dates';
 const sectionNames = { assets: 'Assets', liabilities: 'Liabilities', equity: 'Equity' };
 const pct = (value, total) => total ? `${Math.round(value / Math.abs(total) * 100)}%` : '-';
 const variancePct = (current, base) => base ? `${Math.round((current - base) / Math.abs(base) * 100)}%` : current ? 'New' : '-';
-const csvValue = value => `"${String(value ?? '').replaceAll('"', '""')}"`;
 const asAtDate = range => formatDateIn(range.end);
 const addressOf = company => {
   const profile = company?.profile?.companySettings || {};
@@ -120,7 +120,7 @@ export default function BalanceSheetReport({ db, currentCompany, onBack }) {
       const first = valueFor(row, 0);
       return [row.label, current, ...(effectivePercent ? [pct(current, totalBase(-1))] : []), ...compareRanges.flatMap((_, index) => { const amount = valueFor(row, index); return [amount, ...(effectivePercent ? [pct(amount, totalBase(index))] : [])]; }), ...(effectiveVariance ? [current - first, variancePct(current, first)] : [])];
     })];
-    const url = URL.createObjectURL(new Blob(['\uFEFF', lines.map(line => line.map(csvValue).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const url = URL.createObjectURL(new Blob(['\uFEFF', lines.map(line => line.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a'); link.href = url; link.download = `Balance Sheet ${currentRange.end}.csv`; link.click(); URL.revokeObjectURL(url);
   };
   const numberCell = (value, total) => <><td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{formatReportAmount(value)}</td>{effectivePercent && <td className="px-1 py-1.5 text-right tabular-nums ui-muted">{pct(value, total)}</td>}</>;

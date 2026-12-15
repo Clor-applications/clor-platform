@@ -63,18 +63,25 @@ describe('rebuilding the company from the server', () => {
     expect(book.companies[0].state).toBe('Karnataka');
   });
 
-  it('never overwrites what somebody typed here', () => {
-    // A corrected trade name or a deliberately different state is an answer,
-    // not a gap. Reverting it on every sign-in would be worse than the bug.
+  it('refreshes stale identity details without dropping local bookkeeping settings', () => {
     const book = run({
       companies: [
-        { id: 4, name: 'Neev Steels & Co', gstin: '29ZZZZZ9999Z1Z5', state: 'Kerala', profile: { backendCompanyId: 'org-1' } },
+        {
+          id: 4, name: 'Cached company', gstin: '29ZZZZZ9999Z1Z5', state: 'Kerala',
+          financialYearStart: '2026-04-01',
+          profile: { backendCompanyId: 'org-1', companySettings: { companyName: 'Cached company' } },
+        },
       ],
     });
 
-    expect(book.companies[0].name).toBe('Neev Steels & Co');
-    expect(book.companies[0].gstin).toBe('29ZZZZZ9999Z1Z5');
-    expect(book.companies[0].state).toBe('Kerala');
+    expect(book.companies[0]).toMatchObject({
+      name: 'Neev Steels',
+      gstin: '29ABCDE1234F1Z5',
+      state: 'Karnataka',
+      financialYearStart: '2026-04-01',
+    });
+    expect(book.companies[0].profile).not.toHaveProperty('companySettings');
+    expect(book.activeCompanyId).toBe(4);
   });
 
   it('fills only the blanks on a company it already knows', () => {
@@ -93,20 +100,8 @@ describe('rebuilding the company from the server', () => {
     expect(run(start, { orgs: [] })).toBe(start);
   });
 
-  it('leaves the book alone when the record is already complete', () => {
-    const start = {
-      companies: [
-        {
-          id: 4,
-          name: 'Neev Steels',
-          gstin: '29ABCDE1234F1Z5',
-          state: 'Karnataka',
-          country: 'India',
-          currency: 'INR',
-          profile: { backendCompanyId: 'org-1', handle: 'neev-steels' },
-        },
-      ],
-    };
+  it('leaves the book alone when the active company already matches the server profile', () => {
+    const start = run({ companies: [] });
     expect(run(start)).toBe(start);
   });
 });

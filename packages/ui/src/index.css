@@ -9084,15 +9084,14 @@ button.ui-side-alert { cursor: pointer; }
 
 /* ---------------------------------------------------------------------------
  * Sign-in pages, tidied (owner, 13 Nov 2026: "check sign in pages, fix layout").
- * The form side gets the three-colour line of clor.in across its top, a way back
+ * The form side gets a single-hue accent line across its top, a way back
  * to the site, and the policy links with the company line at its foot instead of
  * hanging under the button. The quote card names its subject, shows how long the
  * line has left, and has arrows; twenty lines no longer mean twenty dots.
  */
 .ui-auth-side {
   background:
-    radial-gradient(520px 360px at 100% 0%, rgb(255 84 0 / 0.07), transparent 70%),
-    radial-gradient(420px 320px at 0% 100%, rgb(18 181 229 / 0.06), transparent 70%),
+    radial-gradient(520px 360px at 100% 0%, rgb(var(--act, var(--brand)) / .08), rgb(var(--act, var(--brand)) / .055) 28%, rgb(var(--act, var(--brand)) / .017) 54%, transparent 75%),
     rgb(var(--auth-bg));
 }
 .ui-auth.has-scene .ui-auth-side::before {
@@ -9100,7 +9099,7 @@ button.ui-side-alert { cursor: pointer; }
   position: absolute;
   inset: 0 0 auto;
   height: 3px;
-  background: linear-gradient(90deg, #ff7a33, #ffc24a 50%, #38c6e6);
+  background: linear-gradient(90deg, rgb(var(--act, var(--brand))), rgb(var(--act, var(--brand)) / .46) 58%, rgb(var(--act, var(--brand)) / .22) 84%, rgb(var(--act, var(--brand)) / .15));
 }
 .ui-auth-back {
   position: absolute;
@@ -9191,7 +9190,7 @@ button.ui-side-alert { cursor: pointer; }
   display: block;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #ff7a33, #ffc24a);
+  background: rgb(255 255 255 / .9);
   transform-origin: left;
   animation: ui-auth-fact-run linear both;
 }
@@ -9393,7 +9392,7 @@ button.ui-side-alert { cursor: pointer; }
  * shares the height with the title and the card.
  */
 @media (min-width: 1024px) {
-  .ui-auth-brand--scene { width: min(58%, calc(100% - 460px)); position: sticky; top: 0; height: 100dvh; align-self: flex-start; }
+  .ui-auth-brand--scene { width: min(58%, calc(100% - 460px)); position: sticky; top: 0; height: var(--clor-screen-height, 100vh); align-self: flex-start; }
   .ui-auth-scene {
     height: 100%;
     min-height: 0;
@@ -9432,7 +9431,7 @@ button.ui-side-alert { cursor: pointer; }
   .ui-auth-scene .ui-auth-facts { width: min(560px, 100%); }
   /* The blurred copy only tints the side; at full strength its dark edges showed as a band. */
   .ui-auth-scene .ui-auth-scene-fill { opacity: 0.35; }
-  .ui-auth.has-scene .ui-auth-side { min-height: 100dvh; }
+  .ui-auth.has-scene .ui-auth-side { min-height: var(--clor-screen-height, 100vh); }
   .ui-auth-scene .ui-auth-fact { min-height: 0; }
   /* The form column: the logo, title and fields centred as one block. */
   .ui-auth.has-scene .ui-auth-side > .relative:not(.max-w-3xl) { max-width: 400px; }
