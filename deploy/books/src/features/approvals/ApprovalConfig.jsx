@@ -2,8 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react';
 
 /* Borderless table-cell input — no box, no spinners, inherits row padding */
-const cellInput = 'w-full bg-transparent border-0 outline-none focus:outline-none text-sm';
-const cellMoney = `${cellInput} tabular-nums text-right [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`;
+const cellMoney = `tabular-nums text-right [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`;
 import {
   createApprovalRule,
   deleteApprovalRule,
@@ -351,7 +350,7 @@ function ApprovalRuleDrawer({ open, editingRule, roles, branches, users, onClose
                     <input
                       type="number"
                       step="1"
-                      className={cellMoney}
+                      className={`ui-input ui-ctl-compact w-full ${cellMoney}`}
                       placeholder="0"
                       value={r.fromAmount}
                       style={{ color: 'rgb(var(--fg))' }}
@@ -364,7 +363,7 @@ function ApprovalRuleDrawer({ open, editingRule, roles, branches, users, onClose
                     <input
                       type="number"
                       step="1"
-                      className={cellMoney}
+                      className={`ui-input ui-ctl-compact w-full ${cellMoney}`}
                       placeholder="∞"
                       value={r.toAmount}
                       style={{ color: 'rgb(var(--fg))' }}
@@ -375,7 +374,7 @@ function ApprovalRuleDrawer({ open, editingRule, roles, branches, users, onClose
                   {/* Approver Role */}
                   <td>
                     <select
-                      className={`${cellInput} cursor-pointer`}
+                      className="ui-select ui-ctl-compact w-full cursor-pointer"
                       style={{ color: 'rgb(var(--fg))' }}
                       value={r.approverRoleId}
                       onChange={(e) => updateRange(idx, 'approverRoleId', e.target.value)}
@@ -390,7 +389,7 @@ function ApprovalRuleDrawer({ open, editingRule, roles, branches, users, onClose
                   {/* Approval Mode */}
                   <td>
                     <select
-                      className={`${cellInput} cursor-pointer`}
+                      className="ui-select ui-ctl-compact w-full cursor-pointer"
                       style={{ color: 'rgb(var(--fg))' }}
                       value={r.approvalMode}
                       onChange={(e) => updateRange(idx, 'approvalMode', e.target.value)}
@@ -414,7 +413,7 @@ function ApprovalRuleDrawer({ open, editingRule, roles, branches, users, onClose
                   <td>
                     <input
                       type="text"
-                      className={cellInput}
+                      className="ui-input ui-ctl-compact w-full"
                       placeholder="Note"
                       value={r.remarks}
                       style={{ color: 'rgb(var(--fg))' }}

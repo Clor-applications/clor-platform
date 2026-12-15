@@ -5,11 +5,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: () => false }) }));
 vi.mock('../../utils/bankBookSync', () => ({
-  pushBankTransaction: vi.fn(async () => ({})),
-  removeBankTransaction: vi.fn(async () => ({})),
+  patchBankEntry: vi.fn(async () => ({})),
+  saveBankEntry: vi.fn(async () => ({})),
+  removeBankEntry: vi.fn(async () => ({})),
+}));
+vi.mock('../../utils/journalSync', () => ({
+  postJournalToLedger: vi.fn(async () => ({})),
 }));
 
 import CashBankModule from './CashBankModule';
+import { postJournalToLedger } from '../../utils/journalSync';
 
 /**
  * A bank statement, imported as evidence.
@@ -33,10 +38,11 @@ const db0 = {
   chartOfAccounts: [
     { id: 502, companyId: 1, name: 'HDFC Current A/c', type: 'Asset', groupId: 21 },
     { id: 610, companyId: 1, name: 'Bank Charges', type: 'Expense' },
+    { id: 611, companyId: 1, name: 'Steel Depot', type: 'Liability' },
   ],
   bankTransactions: [],
   journalEntries: [],
-  customers: [], vendors: [], invoices: [], bills: [], payments: [], items: [], uoms: [], gstRates: [],
+  customers: [], vendors: [{ id: 9, companyId: 1, accountId: 611, name: 'Steel Depot' }], invoices: [], bills: [], payments: [], items: [], uoms: [], gstRates: [],
 };
 
 const STATEMENT = [
@@ -104,6 +110,7 @@ describe('what an import writes', () => {
   /* The critical architecture line: a statement import is not an accounting
      event. Nothing posts until an allocation says what the money was. */
   it('creates no journal, no payment and no ledger movement', async () => {
+    postJournalToLedger.mockClear();
     const user = userEvent.setup();
     render(<Host />);
     await importStatement(user);
@@ -112,9 +119,12 @@ describe('what an import writes', () => {
     expect(latest.db.journalEntries).toHaveLength(0);
     expect(latest.db.payments).toHaveLength(0);
     expect(latest.db.bankTransactions.every((t) => t.ledgerId === undefined || t.ledgerId === null)).toBe(true);
+    expect(postJournalToLedger).not.toHaveBeenCalled();
   });
 
-  it('allocates a mapped ledger and creates its balanced journal during import', async () => {
+  it('imports a mapped ledger as a suggestion until the operator reviews and posts it', async () => {
+    postJournalToLedger.mockClear();
+    postJournalToLedger.mockResolvedValueOnce({ backendEntryId: 'journal-450' });
     const user = userEvent.setup();
     render(<Host />);
     const mapped = [
@@ -128,13 +138,70 @@ describe('what an import writes', () => {
     await user.click(screen.getByRole('button', { name: 'Import rows' }));
 
     await waitFor(() => expect(latest.db.bankTransactions).toHaveLength(1));
-    expect(latest.db.bankTransactions[0]).toMatchObject({ ledgerId: 610, allocationStatus: 'Allocated' });
-    expect(latest.db.journalEntries).toHaveLength(1);
-    expect(latest.db.journalEntries[0]).toMatchObject({
+    const imported = latest.db.bankTransactions[0];
+    expect(imported).toMatchObject({
+      suggestedLedgerId: 610,
+      statementLedgerName: 'Bank Charges',
+      amount: 450,
+      direction: 'OUT',
+      reference: 'UTR900333',
+      imported: true,
+    });
+    expect(imported.ledgerId).toBeUndefined();
+    expect(latest.db.journalEntries).toHaveLength(0);
+    expect(postJournalToLedger).not.toHaveBeenCalled();
+    expect(screen.getByText('Suggested: Bank Charges')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Uncategorised' }));
+    expect(screen.getByLabelText('Ledger')).toHaveValue('610');
+    expect(screen.getByLabelText('Amount')).toHaveValue(450);
+    expect(postJournalToLedger).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /Allocate & post/ }));
+
+    await waitFor(() => expect(latest.db.journalEntries).toHaveLength(1));
+    const journal = latest.db.journalEntries[0];
+    expect(journal).toMatchObject({
       totalDebit: 450,
       totalCredit: 450,
-      sourceBankTransactionId: latest.db.bankTransactions[0].id,
+      backendEntryId: 'journal-450',
+      sourceBankTransactionId: imported.id,
     });
+    expect(latest.db.bankTransactions[0]).toMatchObject({ ...imported, allocationJournalId: journal.id });
+    expect(postJournalToLedger).toHaveBeenCalledTimes(1);
+    expect(postJournalToLedger).toHaveBeenCalledWith(expect.objectContaining({
+      entry: expect.objectContaining({
+        lines: expect.arrayContaining([
+          expect.objectContaining({ accountId: '610', debit: 450, credit: 0 }),
+          expect.objectContaining({ accountId: '502', debit: 0, credit: 450 }),
+        ]),
+      }),
+    }));
+    const row = screen.getByRole('row', { name: /Categorised/i });
+    fireEvent.contextMenu(row);
+    expect(screen.queryByRole('button', { name: /Allocate \/ split/ })).toBeNull();
+  });
+
+  it('suggests the mapped vendor for review without recording a payment', async () => {
+    postJournalToLedger.mockClear();
+    const user = userEvent.setup();
+    render(<Host />);
+
+    await user.click(screen.getByRole('button', { name: /More/i }));
+    await user.click(await screen.findByRole('menuitem', { name: /Paste statement rows/i }));
+    fireEvent.change(await screen.findByLabelText('Statement rows'), { target: { value: [
+      'Date,Payments,Receipts,Narration,Ref No / UTR,Ledger Name',
+      '03-09-2026,450,,Vendor payment,UTR901,Steel Depot',
+    ].join('\n') } });
+    await user.click(screen.getByRole('button', { name: 'Import rows' }));
+
+    await waitFor(() => expect(latest.db.bankTransactions).toHaveLength(1));
+    expect(latest.db.bankTransactions[0]).toMatchObject({ suggestedLedgerId: 611, statementLedgerName: 'Steel Depot' });
+    await user.click(screen.getByRole('button', { name: 'Uncategorised' }));
+    expect(screen.getByLabelText('Ledger')).toHaveValue('611');
+    expect(screen.getByLabelText('Amount')).toHaveValue(450);
+    expect(postJournalToLedger).not.toHaveBeenCalled();
+    expect(latest.db.journalEntries).toHaveLength(0);
+    expect(latest.db.payments).toHaveLength(0);
   });
 });
 
@@ -202,7 +269,7 @@ describe('allocating an imported line', () => {
     await waitFor(() => expect((latest.db.bankTransactions || []).length).toBe(2));
     /* Description and narration both print the text; anchor on the row. */
     const row = screen.getAllByText('GST Paid').map((el) => el.closest('tr')).find(Boolean);
-    await user.click(within(row).getByTitle('Actions'));
+    fireEvent.contextMenu(row);
     await user.click(await screen.findByRole('button', { name: /Allocate \/ split/ }));
     return screen.findByText('Allocate bank transaction');
   };

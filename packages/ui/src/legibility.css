@@ -75,25 +75,16 @@
 :root:not(#lg1):not(#lg2):not(#lg3) .ws :is(.ws-activity-bars li, .ws-activity-person, .ws-activity-list li) { font-size: 0.875rem; }
 :root:not(#lg1):not(#lg2):not(#lg3) .ws .ws-tab { font-size: 0.875rem; line-height: 1.25rem; }
 :root:not(#lg1):not(#lg2):not(#lg3) .ws .ws-row-link { font-size: 0.875rem; }
-/* Tags keep their size but lose the faint end: 12px is their floor. */
-:root:not(#lg1):not(#lg2):not(#lg3) .ws :is(.ws-state, .ws-tag) { font-size: 0.75rem; }
+/* Tags use legible support size and weight. */
+:root:not(#lg1):not(#lg2):not(#lg3) .ws :is(.ws-state, .ws-tag) { font-size: 0.8125rem; font-weight: 600; }
 :root:not(#lg1):not(#lg2):not(#lg3) .ws .ws-sec-record { font-size: 0.8125rem; color: rgb(74 72 66); }
 /* Bar labels at 14px need room: "Departments" ran into its bar at 4.5rem. */
 :root:not(#lg1):not(#lg2):not(#lg3) .ws .ws-activity-bars li { grid-template-columns: 6.5rem minmax(0, 1fr) 1.75rem; }
 :root:not(#lg1):not(#lg2):not(#lg3) .ws .ws-activity-bars--wide li { grid-template-columns: 7.5rem minmax(0, 1fr) 1.75rem; }
 :root:not(#lg1):not(#lg2):not(#lg3) .ws .ws-activity-bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---- Focus rings after a pointer (owner, 19 Nov 2026) ---- */
-/* main.jsx marks the last input on <html>. After a click or tap, a ring handed back by a menu or a page
-   change is noise; after a key it stays, for keyboard users. */
-/* Only on what is clicked and left: buttons, links, tabs, menu rows. A field keeps its ring after a
-   click, because the ring is what says where the typing will go (interaction audit 21 Nov 2026).
-   Books keeps its own rule unchanged. */
-:root[data-input='pointer'][data-palette='indigo']:not(#lg1):not(#lg2) :focus-visible { outline: none !important; }
-:root[data-input='pointer'][data-palette='indigo']:not(#lg1):not(#lg2) :is(.ui-input, .ui-select, textarea, select, input):focus-visible { box-shadow: none; }
-:root[data-input='pointer']:not([data-palette='indigo']):not(#lg1):not(#lg2) :is(a, button, summary, [role='button'], [role='tab'], [role='menuitem'], [role='option'], [role='link'], [tabindex]:not(input):not(textarea):not(select)):focus-visible { outline: none !important; }
 /* The open side-panel item: its word in the app colour on the hover grey says "here" (DESIGN.md). */
-:root:not(#lg1):not(#lg2):not(#lg3):not([data-palette='indigo']) .ui-split-panel .ui-split-item[aria-current='page'] { box-shadow: none; color: rgb(var(--act-ink, var(--fg))); }
+:root:not(#lg1):not(#lg2):not(#lg3):not([data-palette='indigo']) .ui-split-panel .ui-split-item[aria-current='page'] { box-shadow: inset 3px 0 rgb(var(--act, var(--fg))); color: rgb(var(--act-ink, var(--fg))); }
 :root:not(#lg1):not(#lg2):not(#lg3):not([data-palette='indigo']) .ui-split-rail :is(.ui-split-mod[data-current], .ui-split-mod[aria-pressed='true']) > span { color: rgb(var(--act-ink, var(--fg))); }
 
 /* ---- The 12px floor (DESIGN.md "Don't reach below 12px type"; page audit 19 Nov 2026) ---- */
@@ -200,11 +191,11 @@
 }
 :root:not(#lg1):not(#lg2):not(#lg3):not([data-palette='indigo']) .ui-empty-state .ui-empty-head { font-size: 0.875rem !important; line-height: 1.25rem !important; }
 
-/* S9. Focus is a 3px ring of the app colour at 28%, on every control (DESIGN.md "Buttons").
+/* S9. Focus is a solid ring of the app colour (DESIGN.md "Buttons").
    The one focus treatment: drawn as an outline, so it never wipes a control's own inset shadow
    (a selected row's bar, a tab's underline). The 2px and 18% rings that competed with it are gone. */
 :root:not(#lg1):not(#lg2):not(#lg3):not([data-palette='indigo']) :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-  outline: 3px solid rgb(var(--act, var(--fg)) / 0.28);
+  outline: 2px solid rgb(var(--act, var(--fg)));
   outline-offset: 0;
 }
 /* The halos fields drew on focus (1px at 20%, 3px at 16% on the sign-in pages) gave a field two rings. */
@@ -212,7 +203,7 @@
 /* A field drawn by its wrapper (the filter menu's search line, the centred amount): the wrapper takes the ring. */
 :root:not(#lg1):not(#lg2):not(#lg3):not([data-palette='indigo']) :is(.ui-chip-search-input, .ui-money-centred > .ui-input):focus-visible { outline: none; }
 :root:not(#lg1):not(#lg2):not(#lg3):not([data-palette='indigo']) :is(.ui-chip-search, .ui-money-centred):focus-within {
-  outline: 3px solid rgb(var(--act, var(--fg)) / 0.28);
+  outline: 2px solid rgb(var(--act, var(--fg)));
   outline-offset: 0;
   box-shadow: none;
 }

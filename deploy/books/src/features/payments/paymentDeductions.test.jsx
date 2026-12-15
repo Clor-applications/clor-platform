@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -84,7 +84,7 @@ describe('the payment carries a number', () => {
         currentCompany={co}
         onClose={() => {}}
         screenTitle="New Payment"
-        initialData={{ vendorId: '3', amount: '500' }}
+        initialData={{ vendorId: '3', amount: '500', branchId: 'b1' }}
       />
     );
     fireEvent.change(screen.getByLabelText('Payment No.'), { target: { value: 'PAY-9' } });
@@ -92,7 +92,9 @@ describe('the payment carries a number', () => {
     /* Two payments wearing one number cannot be told apart in a ledger or on a
        bank statement. */
     expect(setDb).not.toHaveBeenCalled();
-    expect(screen.getByText(/already used by another payment/i)).toBeInTheDocument();
+    expect(screen.getAllByRole('alert').some((alert) =>
+      /already used by another payment/i.test(alert.textContent)
+    )).toBe(true);
   });
 });
 
@@ -104,7 +106,7 @@ describe('the bills a payment can settle', () => {
     return (await screen.findByText('PUR-1')).closest('table');
   };
 
-  it('shows the bill, what is left of it, and when it fell due', async () => {
+  it('shows the bill date, total, and outstanding balance', async () => {
     const user = userEvent.setup();
     renderForm({ initialData: { vendorId: '3' } });
     const table = await openBills(user);
@@ -114,7 +116,7 @@ describe('the bills a payment can settle', () => {
        date instead, which is the more useful of the two when deciding what to
        settle — noted rather than smuggled back in, because the column set is
        the one the drawing specifies. */
-    expect(table.textContent).toMatch(/2026-08-10/);
+    expect(table.textContent).toMatch(/10\/08\/2026/);
   });
 
   it('queues the oldest bill first', async () => {
@@ -147,7 +149,7 @@ describe('the running bar agrees with the summary', () => {
     await allocate(user, '10000');
     type('TDS deduction', '1000');
     /* The label says "paid from the account", and 9,000 is what goes. */
-    const bar = document.querySelector('.ui-entry-summary');
+    const bar = screen.getByText('Paid from the account').parentElement;
     expect(bar.textContent).toMatch(/9,000/);
     expect(bar.textContent).not.toMatch(/10,000/);
   });
@@ -185,8 +187,9 @@ describe('what is held back', () => {
     await allocate(user, '10000');
     const summary = screen.getByRole('region', { name: 'Payment summary' });
     /* Nothing allocated yet, so the whole payment is sitting on account. */
-    expect(summary.textContent).toMatch(/Advance \(unallocated\)/i);
-    expect(summary.textContent).toMatch(/10,000/);
+    const advance = within(summary).getByText('On account').parentElement;
+    expect(summary).toContainElement(advance);
+    expect(advance).toHaveTextContent(/10,000/);
   });
 
   it('reads the net back in words', async () => {

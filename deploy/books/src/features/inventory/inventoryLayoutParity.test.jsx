@@ -87,6 +87,7 @@ const PAGES = [
   },
   {
     name: 'Warehouse Transfers',
+    transfer: true,
     heading: /Warehouse Transfers/i,
     search: /Search transfers/i,
     render: () => (
@@ -94,8 +95,9 @@ const PAGES = [
     ),
   },
   {
-    name: 'Branch Transfers',
-    heading: /Branch Transfers/i,
+    name: 'Location Transfers',
+    transfer: true,
+    heading: /Location Transfers/i,
     search: /Search transfers/i,
     render: () => (
       <StockTransfersList db={db} setDb={noop} currentCompany={COMPANY} openModal={noop} branches={branches} warehouses={warehouses} mode="branch" />
@@ -114,9 +116,13 @@ describe.each(PAGES)('$name, laid out like every other list', (page) => {
     expect(screen.getByLabelText(page.search)).toBeTruthy();
   });
 
-  it('carries five figures across the top', () => {
+  it('keeps the stock summary or transfer quantity column visible', () => {
     render(page.render());
-    expect(screen.getByRole('region', { name: /Summary/i }).children).toHaveLength(5);
+    if (page.transfer) {
+      expect(screen.getByRole('columnheader', { name: /Transfer Qty/ })).toBeVisible();
+    } else {
+      expect(screen.getByRole('region', { name: /Summary/i }).children).toHaveLength(5);
+    }
   });
 
   it('offers its filters as tabs with counts', () => {
@@ -169,13 +175,13 @@ describe('what the inventory screens count', () => {
     };
     render(<InventoryModule db={scopedDb} setDb={noop} currentCompany={COMPANY} warehouses={[...warehouses, otherWarehouse]} />);
     fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'thisYear' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Branch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Location' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Head Office' }));
     fireEvent.click(screen.getByRole('button', { name: 'Warehouse' }));
     expect(screen.queryByRole('checkbox', { name: 'North Store' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Branch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Location' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'North Branch' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Branch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Location' }));
     fireEvent.click(screen.getByRole('button', { name: 'Warehouse' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Main Store' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'North Store' }));
@@ -188,7 +194,7 @@ describe('what the inventory screens count', () => {
     const serverBranches = branches.map(({ companyId, ...branch }) => branch);
     const serverWarehouses = warehouses.map(({ companyId, ...warehouse }) => warehouse);
     render(<InventoryModule db={{ ...db, branches: serverBranches }} setDb={noop} currentCompany={COMPANY} warehouses={serverWarehouses} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Branch' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Location' }));
     expect(screen.getByRole('checkbox', { name: 'Head Office' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Warehouse' }));
     expect(screen.getByRole('checkbox', { name: 'Main Store' })).toBeInTheDocument();
@@ -201,13 +207,16 @@ describe('what the inventory screens count', () => {
       <StockTransfersList db={db} setDb={noop} currentCompany={COMPANY} openModal={noop} branches={branches} warehouses={warehouses} mode="warehouse" />
     );
     const heads = [...container.querySelectorAll('thead th')].map((th) => th.textContent.trim());
-    expect(heads.slice(0, 6)).toEqual(['Transfer #', 'Type', 'From', 'To', 'Date', 'Status']);
+    expect(heads.slice(0, 8)).toEqual([
+      'Transfer No.', 'Transfer Date', 'From Location / Warehouse', 'To Location / Warehouse',
+      'Items', 'Transfer Qty', 'Value', 'Status',
+    ]);
     const row = [...container.querySelectorAll('tbody tr')].find((tr) => tr.textContent.includes('TRF-1'));
     const cells = [...row.querySelectorAll('td')].map((td) => td.textContent);
     expect(cells[2]).toMatch(/Main Store/);
     expect(cells[3]).toMatch(/Yard/);
     /* Read as this country writes it; the ISO value stays on the element. */
-    expect(cells[4]).toMatch(/02\/09\/2026/);
+    expect(cells[1]).toMatch(/02\/09\/2026/);
 
     // And the filter behind the label reaches the same column the label names.
     // Reading the header text alone cannot see the mistake: the labels were in
@@ -219,13 +228,16 @@ describe('what the inventory screens count', () => {
     expect(values.some((v) => /2026-09/.test(v))).toBe(false);
   });
 
-  it('counts units in transit, which belong to neither end', () => {
+  it('shows the units in transit while filtering out received transfers', () => {
     render(
       <StockTransfersList db={db} setDb={noop} currentCompany={COMPANY} openModal={noop} branches={branches} warehouses={warehouses} mode="warehouse" />
     );
-    const summary = screen.getByRole('region', { name: /Summary/i });
-    const card = [...summary.children].find((c) => c.textContent.includes('Units in transit'));
-    expect(card.textContent).toMatch(/10/);
+    fireEvent.click(screen.getByRole('tab', { name: /^In transit/i }));
+    const table = within(screen.getByRole('table'));
+    const row = table.getByText('TRF-1').closest('tr');
+    const quantityColumn = table.getAllByRole('columnheader').indexOf(table.getByRole('columnheader', { name: /Transfer Qty/ }));
+    expect(within(row).getAllByRole('cell')[quantityColumn]).toHaveTextContent(/^10$/);
+    expect(table.queryByText('TRF-2')).toBeNull();
   });
 });
 

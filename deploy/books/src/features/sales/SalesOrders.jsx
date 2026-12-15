@@ -83,7 +83,7 @@ function SalesOrderRow({ order, progress, onEdit, onInvoice, onPrint, onDelete, 
     <tr {...rowActionProps(openMenu)}>
       {children}
       {position ? createPortal(
-        <div ref={menuRef} className="fixed z-[1000] rounded-lg border bg-[rgb(var(--surface))] p-1 text-start shadow-xl ui-border-c" style={position} role="menu">
+        <div ref={menuRef} className="fixed rounded-lg border bg-[rgb(var(--surface))] p-1 text-start shadow-xl ui-border-c" style={{ ...position, zIndex: 'var(--z-popover)' }} role="menu">
             <button type="button" role="menuitem" className="report-menu-item" onClick={() => choose(onEdit)}><Pencil size={14} /> Edit</button>
             {progress.billed < progress.ordered ? <button type="button" role="menuitem" className="report-menu-item" onClick={() => choose(onInvoice)}><Receipt size={14} /> Convert to Invoice</button> : null}
             <button type="button" role="menuitem" className="report-menu-item" onClick={() => choose(onPrint)} aria-label={`Print sales order ${order.number}`}><Printer size={14} /> Print</button>

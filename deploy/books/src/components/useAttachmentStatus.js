@@ -15,10 +15,11 @@ export default function useAttachmentStatus(target, draftKey = '') {
   const entityType = target?.entityType;
   const entityId = String(target?.entityId || '');
   const branchId = String(target?.branchId || '');
+  const orgId = String(localStorage.getItem('activeOrgId') || '').trim();
   useEffect(() => {
     let alive = true;
     setCount(draftKey && !entityId ? pendingAttachmentFiles(draftKey).length : 0);
-    if (entityType && entityId && branchId) {
+    if (orgId && entityType && entityId && branchId) {
       listAttachments({ entityType, entityId, branchId })
         .then((result) => { if (alive) setCount(result.attachments?.length || 0); })
         .catch(() => {});
@@ -30,6 +31,6 @@ export default function useAttachmentStatus(target, draftKey = '') {
     };
     window.addEventListener('attachments:changed', onChange);
     return () => { alive = false; window.removeEventListener('attachments:changed', onChange); };
-  }, [entityType, entityId, branchId, draftKey]);
+  }, [orgId, entityType, entityId, branchId, draftKey]);
   return count;
 }

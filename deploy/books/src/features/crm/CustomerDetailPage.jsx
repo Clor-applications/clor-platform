@@ -77,7 +77,7 @@ const printVoucherPreview = (number) => {
 function Trend({ value, label = 'vs last month' }) {
   const positive = value >= 0;
   const Icon = positive ? ArrowUpRight : ArrowDownRight;
-  return <span className={`inline-flex items-center gap-1 text-xs font-semibold ${positive ? 'text-emerald-700' : 'text-rose-700'}`}><Icon size={13} />{Math.abs(value).toFixed(1)}% <span className="font-normal ui-subtle">{label}</span></span>;
+  return <span className={`inline-flex items-center gap-1 text-xs font-semibold ${positive ? 'text-emerald-700' : 'text-[rgb(var(--neg))]'}`}><Icon size={13} />{Math.abs(value).toFixed(1)}% <span className="font-normal ui-subtle">{label}</span></span>;
 }
 
 function SummaryMetric({ label, value, hint, trend, icon: Icon, tone }) {
@@ -455,7 +455,7 @@ export default function CustomerDetailPage({ db, currentCompany, customer, onBac
             <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-bold">{name}</h1>
-              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${customer?.isActive === false ? 'bg-slate-100 text-slate-700' : 'bg-emerald-100 text-emerald-800'}`}>{customer?.isActive === false ? 'Inactive' : 'Active'}</span>
+              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${customer?.isActive === false ? 'bg-[rgb(var(--surface-sunken))] ui-muted' : 'bg-[rgb(var(--pos-soft))] text-[rgb(var(--pos))]'}`}>{customer?.isActive === false ? 'Inactive' : 'Active'}</span>
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm ui-subtle">
               <span>{displayCustomerCode || '—'}</span><span>{groupName || customer?.customerType || (isVendor ? 'Regular Vendor' : 'Regular Customer')}</span>
@@ -562,21 +562,21 @@ export default function CustomerDetailPage({ db, currentCompany, customer, onBac
                 <div className="rounded-full border bg-[rgb(var(--surface))] px-3 py-1.5 text-xs font-semibold ui-border-c">Updated from live transactions</div>
               </div>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-                <SummaryMetric label={isVendor ? 'Total purchases' : 'Total sales'} value={formatMoney(totalSales, currentCompany)} hint={`${invoices.length} ${isVendor ? 'purchase bill' : 'sales invoice'}${invoices.length === 1 ? '' : 's'}`} trend={salesMom} icon={FileText} tone="bg-blue-500" />
+                <SummaryMetric label={isVendor ? 'Total purchases' : 'Total sales'} value={formatMoney(totalSales, currentCompany)} hint={`${invoices.length} ${isVendor ? 'purchase bill' : 'sales invoice'}${invoices.length === 1 ? '' : 's'}`} trend={salesMom} icon={FileText} tone="bg-[rgb(var(--brand))]" />
                 <SummaryMetric label={isVendor ? 'Amount paid' : 'Amount received'} value={formatMoney(totalReceipts, currentCompany)} hint={`${collectionRate.toFixed(1)}% of ${isVendor ? 'purchases paid' : 'sales collected'}`} trend={receiptsMom} icon={CreditCard} tone="bg-emerald-500" />
                 <SummaryMetric label="Average payment time" value={`${averagePaymentDays} days`} hint={`${settledInvoices.length} fully settled ${isVendor ? 'bill' : 'invoice'}${settledInvoices.length === 1 ? '' : 's'}`} icon={CalendarDays} tone="bg-violet-500" />
-                <SummaryMetric label={isVendor ? 'Debit notes' : 'Credit notes'} value={formatMoney(totalCreditNotes, currentCompany)} hint={`${returnPercent.toFixed(1)}% return against ${isVendor ? 'purchases' : 'sales'}`} icon={FileText} tone="bg-amber-500" />
+                <SummaryMetric label={isVendor ? 'Debit notes' : 'Credit notes'} value={formatMoney(totalCreditNotes, currentCompany)} hint={`${returnPercent.toFixed(1)}% return against ${isVendor ? 'purchases' : 'sales'}`} icon={FileText} tone="bg-[rgb(var(--warn))]" />
                 <SummaryMetric label="Outstanding ratio" value={`${outstandingPercent.toFixed(1)}%`} hint={`${formatMoney(outstanding, currentCompany)} currently due`} icon={Wallet} tone="bg-rose-500" />
               </div>
 
               <div className="grid gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(16rem,1fr)]">
                 <section className="rounded-2xl border bg-[rgb(var(--surface))] p-5 ui-border-c">
-                  <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">{isVendor ? 'Purchases and payments' : 'Sales and collections'}</h3><p className="mt-1 text-sm ui-subtle">Six-month movement</p></div><div className="flex gap-4 text-xs font-medium"><span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-blue-500" />{isVendor ? 'Purchases' : 'Sales'}</span><span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-emerald-500" />{isVendor ? 'Payments' : 'Receipts'}</span></div></div>
+                  <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">{isVendor ? 'Purchases and payments' : 'Sales and collections'}</h3><p className="mt-1 text-sm ui-subtle">Six-month movement</p></div><div className="flex gap-4 text-xs font-medium"><span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[rgb(var(--brand))]" />{isVendor ? 'Purchases' : 'Sales'}</span><span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-emerald-500" />{isVendor ? 'Payments' : 'Receipts'}</span></div></div>
                   <div className="mt-6 grid h-52 grid-cols-6 items-end gap-3 border-b ui-border-c">
                     {monthlyActivity.map((month) => (
                       <div key={month.key} className="flex h-full min-w-0 flex-col justify-end">
                         <div className="flex h-[10rem] items-end justify-center gap-1.5">
-                          <div title={`${isVendor ? 'Purchases' : 'Sales'}: ${formatMoney(month.sales, currentCompany)}`} className="w-3 rounded-t bg-blue-500/85 transition-all" style={{ height: `${Math.max(month.sales ? 6 : 1, (month.sales / chartMax) * 100)}%` }} />
+                          <div title={`${isVendor ? 'Purchases' : 'Sales'}: ${formatMoney(month.sales, currentCompany)}`} className="w-3 rounded-t bg-[rgb(var(--brand)/0.85)] transition-all" style={{ height: `${Math.max(month.sales ? 6 : 1, (month.sales / chartMax) * 100)}%` }} />
                           <div title={`${isVendor ? 'Payments' : 'Receipts'}: ${formatMoney(month.receipts, currentCompany)}`} className="w-3 rounded-t bg-emerald-500/85 transition-all" style={{ height: `${Math.max(month.receipts ? 6 : 1, (month.receipts / chartMax) * 100)}%` }} />
                         </div>
                         <div className="mt-3 text-center text-xs font-medium ui-subtle">{month.label}</div>
@@ -586,10 +586,10 @@ export default function CustomerDetailPage({ db, currentCompany, customer, onBac
                 </section>
 
                 <section className="rounded-2xl border bg-[rgb(var(--surface))] p-5 ui-border-c">
-                  <div className="flex items-center justify-between gap-3"><div><h3 className="font-bold">Top 5 outstanding {isVendor ? 'bills' : 'invoices'}</h3><p className="mt-1 text-sm ui-subtle">Oldest open balances</p></div><span className="rounded-full border px-3 py-1 text-xs font-semibold text-blue-700 ui-border-c">{openInvoices.length} open</span></div>
+                  <div className="flex items-center justify-between gap-3"><div><h3 className="font-bold">Top 5 outstanding {isVendor ? 'bills' : 'invoices'}</h3><p className="mt-1 text-sm ui-subtle">Oldest open balances</p></div><span className="rounded-full border px-3 py-1 text-xs font-semibold text-[rgb(var(--link))] ui-border-c">{openInvoices.length} open</span></div>
                   <div className="mt-4 overflow-x-auto">
                     <table className="w-full text-sm"><thead><tr className="border-b text-left text-xs ui-subtle ui-border-c"><th className="py-2">Invoice</th><th className="py-2">Date</th><th className="py-2 text-right">Outstanding</th></tr></thead><tbody>
-                      {[...openInvoices].sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).slice(0, 5).map((invoice) => <tr key={invoice.id} className="border-b last:border-0 ui-border-c"><td className="py-3 font-semibold text-blue-700">{invoice.number || '—'}</td><td className="py-3"><DocDate company={currentCompany} value={invoice.date} /></td><td className="py-3 text-right font-semibold">{formatMoney(Math.max(0, num(invoice.total) - num(invoice.paidAmount)), currentCompany)}</td></tr>)}
+                      {[...openInvoices].sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).slice(0, 5).map((invoice) => <tr key={invoice.id} className="border-b last:border-0 ui-border-c"><td className="py-3 font-semibold text-[rgb(var(--link))]">{invoice.number || '—'}</td><td className="py-3"><DocDate company={currentCompany} value={invoice.date} /></td><td className="py-3 text-right font-semibold">{formatMoney(Math.max(0, num(invoice.total) - num(invoice.paidAmount)), currentCompany)}</td></tr>)}
                       {!openInvoices.length ? <tr><td colSpan={3} className="py-8 text-center ui-subtle">No outstanding {isVendor ? 'bills' : 'invoices'}</td></tr> : null}
                     </tbody></table>
                   </div>

@@ -16,10 +16,7 @@ const APP = readFileSync(join(SRC, 'App.jsx'), 'utf8');
 /**
  * Every glyph in the rail sits on one line.
  *
- * The rail indents a child under its module — that is how rank is read in a
- * tree. The collapse control carries no `data-level`, so it matched the child
- * rule and was pushed 2rem in: its icon sat half an inch right of every other
- * icon in the rail, under nothing.
+ * The close control lives in the section heading, outside the indented list.
  */
 
 describe('the rail has one left edge', () => {
@@ -47,7 +44,9 @@ describe('the rail has one left edge', () => {
     expect(CSS).toMatch(/:not\(\.ui-nav-collapse\)\s*\{[^}]*padding-inline-start:\s*1rem/);
   });
 
-  it('keeps the control in the rail, where the icons are', () => {
-    expect(APP).toMatch(/ui-nav-item ui-nav-collapse/);
+  it('keeps the close control in the section header', () => {
+    expect(APP).toMatch(/className="app-nav-section-title"[^\n]*className="app-nav-section-close ui-icon-btn"[^\n]*aria-label="Close sidebar"/);
+    expect(CSS).toMatch(/\.app-nav-section-title \{[^}]*justify-content: space-between/);
+    expect(CSS).toMatch(/\.app-nav-section-close \{[^}]*flex: none/);
   });
 });

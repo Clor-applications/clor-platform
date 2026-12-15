@@ -1,3 +1,4 @@
+import { csvCell } from '../../utils/csv';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ChevronDown, ChevronRight, Download, Printer, Settings2, X } from 'lucide-react';
 import { buildLedgerStatement } from '../../data/db';
@@ -11,7 +12,6 @@ const labels = { sales: 'Sales', cogs: 'Cost of Goods Sold', openingStock: 'Open
 const children = ['openingStock', 'purchases', 'directExpenses', 'closingStock'];
 const pct = (part, whole) => whole ? `${Math.round(part / whole * 100)}%` : '-';
 const variancePct = (now, before) => before ? `${Math.round((now - before) / Math.abs(before) * 100)}%` : now ? 'New' : '-';
-const csvValue = value => `"${String(value ?? '').replaceAll('"', '""')}"`;
 const displayPeriod = range => {
   return `${formatDateIn(range.start)} – ${formatDateIn(range.end)}`;
 };
@@ -187,7 +187,7 @@ export default function ProfitLossReport({ db, currentCompany, onBack, onLoadSam
     if (requested && requested !== 'excel' && requested !== 'csv') return;
     const heading = ['Particulars', `Amount ${rangeLabel(currentRange)}`, ...(effectivePercent ? ['% of Sales'] : []), ...compareRanges.flatMap(range => [`Amount ${rangeLabel(range)}`, ...(effectivePercent ? ['% of Sales'] : [])]), ...(effectiveVariance ? ['Variance', 'Variance %'] : [])];
     const lines = [heading, ...rows.map(row => [row.label, row.current, ...(effectivePercent ? [pct(row.current, model.current.sales)] : []), ...compareRanges.flatMap((range, index) => { const value = comparisonValue(row, index); return [value, ...(effectivePercent ? [pct(value, index === 0 ? model.previous.sales : additionalModels[index - 1].previous.sales)] : [])]; }), ...(effectiveVariance ? [row.current - row.previous, variancePct(row.current, row.previous)] : [])])];
-    const url = URL.createObjectURL(new Blob(['\uFEFF', lines.map(line => line.map(csvValue).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const url = URL.createObjectURL(new Blob(['\uFEFF', lines.map(line => line.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a'); link.href = url; link.download = `${centre?.name || 'Profit and Loss'} ${currentRange.start} to ${currentRange.end}.csv`; link.click(); URL.revokeObjectURL(url);
   };
   const numberCells = (value, sales) => <><td className="px-1.5 py-1.5 text-right tabular-nums whitespace-nowrap">{money(value)}</td>{effectivePercent && <td className="px-1 py-1.5 text-right tabular-nums ui-muted whitespace-nowrap">{pct(value, sales)}</td>}</>;

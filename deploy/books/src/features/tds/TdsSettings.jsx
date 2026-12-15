@@ -1,5 +1,5 @@
 import { formatNumber } from '../../utils/money';
-import { useMemo, useState } from 'react';
+import { cloneElement, useId, useMemo, useState } from 'react';
 import { MoreVertical, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { PageHeader, StatusPill } from '../../components/ui/Primitives';
 import { notify } from '../../components/ui/notify';
@@ -11,7 +11,16 @@ import { TDS_NATURES, resolveRule, ruleReference } from './ruleMaster';
 const DEDUCTOR_TYPES = ['Company', 'Firm', 'Individual/HUF', 'AOP/BOI', 'Local Authority', 'Government', 'Others'];
 const today = () => new Date().toISOString().slice(0, 10);
 const blank = { code: '', name: '', applicableTo: 'Vendor', nature: '', rate: '', threshold: '', deducteeType: 'All', lowerDeduction: 'As per certificate', allowOverride: true, linkedLedgerId: '', active: true, custom: true };
-const Field = ({ label, children, className = '' }) => <div className={className}><label className="ui-label">{label}</label>{children}</div>;
+const Field = ({ label, children, className = '' }) => {
+  const id = useId();
+  const isControl = children.type === 'input' || children.type === 'select';
+  return (
+    <div className={className}>
+      {isControl ? <label className="ui-label" htmlFor={id}>{label}</label> : <span className="ui-label">{label}</span>}
+      {isControl ? cloneElement(children, { id }) : children}
+    </div>
+  );
+};
 
 export default function TdsSettings({ db, setDb, currentCompany, sectionsOnly = false }) {
   const companyId = currentCompany?.id;

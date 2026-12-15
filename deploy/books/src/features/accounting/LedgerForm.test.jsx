@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createPortal } from 'react-dom';
 
@@ -9,6 +9,7 @@ vi.mock('../../api/masters', async (importOriginal) => ({
 }));
 
 import { ChartAccountForm, expenseTdsBase } from '../../App';
+import Modal from '../../components/ui/Modal';
 
 /**
  * The ledger master: one form whose shape follows the group.
@@ -251,11 +252,13 @@ describe('Save and New', () => {
     const name = screen.getByLabelText(/^Ledger Name \*$/);
     await user.type(name, 'Office Rent');
     await pickGroup(user, 'Indirect Expenses');
-    await user.click(screen.getByRole('button', { name: 'Save and New' }));
+    await user.click(screen.getByRole('button', { name: 'More options' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Save and add another' }));
 
     expect(setDb).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText(/^Ledger Name \*$/)).toHaveValue('');
     // The next ledger is almost always a sibling of the one just saved.
+    expect(groupTrigger()).toHaveValue('Indirect Expenses');
     expect(screen.getByRole('tab', { name: 'Statutory Details' })).toBeInTheDocument();
   });
 
@@ -269,7 +272,7 @@ describe('Save and New', () => {
         initialData={{ id: 5, companyId: 1, name: 'Office Rent', groupId: 11 }}
       />
     );
-    expect(screen.queryByRole('button', { name: 'Save and New' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More options' })).toBeNull();
   });
 });
 
@@ -359,7 +362,7 @@ describe('the group list is the chart, in tree order', () => {
     const user = userEvent.setup();
     render(<ChartAccountForm db={nested} setDb={() => {}} currentCompany={company} onClose={() => {}} />);
     await user.click(groupTrigger());
-    await user.type(screen.getByPlaceholderText(/search select group/i), 'TDS');
+    await user.type(groupTrigger(), 'TDS');
 
     const labels = (await screen.findAllByRole('option')).map((o) => o.textContent.trim());
     expect(labels).toContain('TDS Payable');
@@ -375,7 +378,7 @@ describe('the two columns of Basic Details', () => {
   const rowOf = (el) => (el.className.match(/lg:row-start-(\d)/) || [])[1];
 
   it('puts the halves on the same rows', () => {
-    renderForm({ fullPage: true });
+    renderForm();
     expect(rowOf(screen.getByLabelText(/^Ledger Name/).closest('div.grid'))).toBe('1');
     /* The label is beside its control now, so the row is the pair. */
     expect(rowOf(screen.getByText('Ledger Group').closest('div.grid'))).toBe('1');
@@ -384,19 +387,19 @@ describe('the two columns of Basic Details', () => {
   });
 
   it('gives every control the one width', () => {
-    renderForm({ fullPage: true });
+    renderForm();
     expect(screen.getByLabelText(/^Ledger Name/).parentElement.className).toContain('max-w-[25rem]');
-    expect(screen.getByLabelText('Ledger Group *').closest('div').className).toContain('max-w-[25rem]');
+    expect(groupTrigger().closest('.ui-input').parentElement.className).toContain('max-w-[25rem]');
   });
 
   it('keeps the balance and its side together', () => {
-    renderForm({ fullPage: true });
+    renderForm();
     /* Balance Type is under the balance it qualifies, not across the card. */
     expect(rowOf(screen.getByRole('radio', { name: /Dr \(Default\)/ }).closest('div.grid'))).toBe('3');
   });
 
   it('calls the lookup by the number it takes', () => {
-    renderForm({ fullPage: true });
+    renderForm();
     /* GSTIN, not GSTN — the same wording as the party masters. */
     expect(screen.getByRole('button', { name: /Fetch from GSTIN/i })).toBeInTheDocument();
   });
@@ -410,40 +413,45 @@ describe('as a screen rather than a dialog', () => {
    * cards as the customer and vendor masters.
    */
   it('brings its own bar, with every way out of the screen on it', () => {
-    renderForm({ fullPage: true });
+    renderForm();
     expect(screen.getByRole('heading', { name: 'New Ledger' })).toBeInTheDocument();
     for (const name of ['Back', 'Cancel', 'Save']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     }
-    /* The dialog's own footer would be a second set of the same buttons. */
-    expect(screen.queryByRole('button', { name: 'Save and New' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Save', exact: true })).toHaveLength(1);
   });
 
   it('says it is an edit when it is one', () => {
-    renderForm({ fullPage: true, initialData: { id: 5, companyId: 1, name: 'HDFC Current', groupId: 10 } });
+    renderForm({ initialData: { id: 5, companyId: 1, name: 'HDFC Current', groupId: 10 } });
     expect(screen.getByRole('heading', { name: 'Edit Ledger' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
   });
 
   it('lays the identity out in cards, not one column of rows', () => {
-    const { container } = renderForm({ fullPage: true });
+    const { container } = renderForm();
     expect(container.querySelectorAll('.ui-card').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('Enter the primary information about this ledger.')).toBeInTheDocument();
   });
 
   it('asks for the same things either way', async () => {
     const user = userEvent.setup();
-    const { unmount } = renderForm({ fullPage: true });
+    const { unmount } = renderForm();
     await pickGroup(user, 'Bank Accounts');
     /* The group still decides the tabs — the shell changed, not the form. */
     expect(screen.getByRole('tab', { name: 'Bank Details' })).toBeInTheDocument();
     expect(screen.getByLabelText(/^Ledger Name \*$/)).toBeInTheDocument();
     unmount();
 
-    /* And the dialog is unchanged: it keeps its own footer. */
-    renderForm();
-    expect(screen.queryByRole('heading', { name: 'New Ledger' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Save and New' })).toBeInTheDocument();
+    render(<Modal title="New Cash/Bank Account" onClose={() => {}}>
+      <ChartAccountForm db={db} setDb={() => {}} currentCompany={company} onClose={() => {}} />
+    </Modal>);
+    await pickGroup(user, 'Bank Accounts');
+    const dialog = within(screen.getByRole('dialog', { name: 'New Cash/Bank Account' }));
+    expect(dialog.getByRole('heading', { name: 'New Ledger' })).toBeInTheDocument();
+    expect(dialog.getByRole('tab', { name: 'Bank Details' })).toBeInTheDocument();
+    expect(dialog.getByLabelText(/^Ledger Name \*$/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'More options' }));
+    expect(screen.getByRole('menuitem', { name: 'Save and add another' })).toBeInTheDocument();
   });
 });
 
@@ -484,7 +492,7 @@ describe('expense-ledger TDS applicability', () => {
   it('shows the option immediately when quick-create is restricted to expense groups', () => {
     renderForm({ includeGroupIds: [11] });
     expect(screen.getByLabelText('TDS Applicable')).toBeInTheDocument();
-    expect(screen.getByLabelText('Ledger Group *')).toHaveTextContent('Indirect Expenses');
+    expect(groupTrigger()).toHaveValue('Indirect Expenses');
   });
 
   it('stores an explicit applicability choice on an expense ledger', async () => {

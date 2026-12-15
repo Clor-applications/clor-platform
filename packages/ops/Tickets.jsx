@@ -24,7 +24,7 @@ export const STATUS = {
   SOLVED: ['Solved', 'ws-pill--ok'],
   CLOSED: ['Closed', 'ws-pill--off'],
 };
-const PRIORITY = { NORMAL: ['Normal', 'ws-pill'], HIGH: ['High', 'ws-pill--warn'], URGENT: ['Urgent', 'ws-pill--danger'] };
+const PRIORITY = { NORMAL: ['Normal', 'ws-pill'], HIGH: ['High priority', 'ws-pill--warn'], URGENT: ['Urgent', 'ws-pill--danger'] };
 /* In the list only a ticket still open wears a status tag, and only a raised priority wears one (DESIGN.md
    "Status tags"): solved, closed and normal are the expected states. The ticket page keeps its full pill. */
 const isOpen = (t) => t.status === 'OPEN' || t.status === 'WAITING';

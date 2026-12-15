@@ -55,7 +55,7 @@ const noop = () => {};
  * list at all.
  *
  * Each of these is the layout contract, not decoration: the figures, the
- * status tabs with counts, search in the header, page actions behind More, one
+ * status dropdowns, search in the header, page actions behind More, one
  * primary top right, and a single card holding the table.
  */
 const PAGES = [
@@ -65,6 +65,8 @@ const PAGES = [
     primary: /New Quotation/i,
     search: /Search quotations/i,
     status: /Quotation status/i,
+    sampleNumber: 'QT-1',
+    differentStatus: 'Draft',
     render: () => <EstimatesList db={db} setDb={noop} openModal={noop} currentCompany={COMPANY} />,
   },
   {
@@ -73,6 +75,8 @@ const PAGES = [
     primary: /New Sales Order/i,
     search: /Search sales orders/i,
     status: /Sales order status/i,
+    sampleNumber: 'SO-1',
+    differentStatus: 'Billed',
     render: () => <SalesOrders db={db} setDb={noop} currentCompany={COMPANY} />,
   },
   {
@@ -81,6 +85,8 @@ const PAGES = [
     primary: /New Challan/i,
     search: /Search challans/i,
     status: /Challan status/i,
+    sampleNumber: 'DC-1',
+    differentStatus: 'Invoiced',
     render: () => <DeliveryChallans db={db} setDb={noop} currentCompany={COMPANY} />,
   },
   {
@@ -89,6 +95,8 @@ const PAGES = [
     primary: /New Credit Note/i,
     search: /Search credit notes/i,
     status: /Credit note status/i,
+    sampleNumber: 'CN-1',
+    differentStatus: 'Draft',
     render: () => <CreditNotesList db={db} setDb={noop} openModal={noop} currentCompany={COMPANY} />,
   },
   {
@@ -120,12 +128,16 @@ describe.each(PAGES)('$name, laid out like Sales Invoices', (page) => {
     expect(summary.children).toHaveLength(5);
   });
 
-  it('puts a compact status dropdown with counts before search', () => {
+  it('puts a working status dropdown before search', () => {
     render(page.render());
     const status = screen.getByRole('combobox', { name: page.status });
     const search = screen.getByLabelText(page.search);
     expect(status.querySelectorAll('option').length).toBeGreaterThanOrEqual(3);
-    for (const option of status.querySelectorAll('option')) expect(option.textContent).toMatch(/\d/);
+    if (page.sampleNumber) {
+      expect(screen.getByText(page.sampleNumber)).toBeInTheDocument();
+      fireEvent.change(status, { target: { value: page.differentStatus } });
+      expect(screen.queryByText(page.sampleNumber)).toBeNull();
+    }
     expect(status.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -177,47 +189,47 @@ describe('an empty list is centred on what you can see', () => {
   });
 });
 
-describe('the recurring schedule narrowings remain compact', () => {
-  /*
-   * They were a band across the page — a strip of controls in a card of their
-   * own above the table, which is the one piece of furniture the shared shell
-   * has no slot for. The status row was already on the screen with an empty
-   * right half, so that is where they went.
-   */
-  it('keeps customer, frequency and the date window on the screen', () => {
-    render(
-      <RecurringInvoices db={db} setDb={noop} currentCompany={COMPANY} branches={[]} warehouses={[]} />
-    );
-    expect(screen.getByRole('combobox', { name: 'Customer' })).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: 'Frequency' })).toBeTruthy();
-    expect(screen.getByLabelText('Next invoice date from')).toBeTruthy();
-    expect(screen.getByLabelText('Next invoice date to')).toBeTruthy();
+describe('recurring schedule filters', () => {
+  const schedules = {
+    ...db,
+    recurringTemplates: [
+      { id: 11, companyId: 1, name: 'Monthly retainer', customerName: 'Acme Traders', frequency: 'MONTHLY', active: true, nextRunDate: '2026-09-15' },
+      { id: 12, companyId: 1, name: 'Weekly delivery', customerName: 'Steel Supply', frequency: 'WEEKLY', active: false, nextRunDate: '2026-09-22' },
+    ],
+  };
+  const renderSchedules = () => render(<RecurringInvoices db={schedules} setDb={noop} currentCompany={COMPANY} />);
+
+  const openFilter = (column) => {
+    fireEvent.click(screen.getByRole('button', { name: `Sort and filter ${column}` }));
+    return within(screen.getByRole('dialog', { name: `Filter ${column}` }));
+  };
+
+  it('filters active and paused schedules from the status dropdown', () => {
+    renderSchedules();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Schedule status' }), { target: { value: 'Paused' } });
+    expect(screen.getByText('Weekly delivery')).toBeInTheDocument();
+    expect(screen.queryByText('Monthly retainer')).toBeNull();
   });
 
-  it('keeps them together in one compact row above the table', () => {
-    render(
-      <RecurringInvoices db={db} setDb={noop} currentCompany={COMPANY} branches={[]} warehouses={[]} />
-    );
-    const row = screen.getByRole('combobox', { name: 'Customer' }).parentElement;
-    expect(row.contains(screen.getByRole('combobox', { name: 'Customer' }))).toBe(true);
-    expect(row.className).toContain('flex');
+  it.each([
+    ['Customer', 'Steel Supply'],
+    ['Frequency', 'Weekly'],
+  ])('narrows schedules using the %s column filter', (column, exclude) => {
+    renderSchedules();
+    const filter = openFilter(column);
+    fireEvent.click(filter.getByRole('checkbox', { name: exclude }));
+    fireEvent.click(filter.getByRole('button', { name: /Apply Filter/ }));
+    expect(screen.getByText('Monthly retainer')).toBeInTheDocument();
+    expect(screen.queryByText('Weekly delivery')).toBeNull();
   });
 
-  it('still narrows the list', () => {
-    render(
-      <RecurringInvoices db={db} setDb={noop} currentCompany={COMPANY} branches={[]} warehouses={[]} />
-    );
-    /* The control is bound to the filtering, not decoration: choosing a
-       frequency no schedule has empties the list. */
-    fireEvent.change(screen.getByRole('combobox', { name: 'Frequency' }), { target: { value: 'YEARLY' } });
-    expect(screen.getByText(/No recurring schedules|Nothing matches/i)).toBeTruthy();
-  });
-
-  it('opens the same window from the column it narrows', () => {
-    render(
-      <RecurringInvoices db={db} setDb={noop} currentCompany={COMPANY} branches={[]} warehouses={[]} />
-    );
-    fireEvent.click(screen.getByLabelText('Sort and filter Next invoice date'));
-    expect(screen.getAllByLabelText('Next invoice date from')).toHaveLength(2);
+  it('filters next invoice dates using the bounds from that column', () => {
+    renderSchedules();
+    const filter = openFilter('Next invoice date');
+    fireEvent.change(filter.getByLabelText('Next invoice date from'), { target: { value: '2026-09-20' } });
+    fireEvent.change(filter.getByLabelText('Next invoice date to'), { target: { value: '2026-09-30' } });
+    fireEvent.click(filter.getByRole('button', { name: /Apply Filter/ }));
+    expect(screen.getByText('Weekly delivery')).toBeInTheDocument();
+    expect(screen.queryByText('Monthly retainer')).toBeNull();
   });
 });

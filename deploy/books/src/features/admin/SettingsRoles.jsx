@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Search } from 'lucide-react';
 import { TableSkeleton } from '../../components/ui/Primitives';
-import { exportRows } from '../../components/ListToolbar';
+import { exportFormatFromKey, exportMenuItem, runListExport } from '../../components/list/exportMenu';
 import { confirmDialog } from '../../components/ui/notify';
 import { listRoles, createRole, updateRole, deleteRole } from '../../api/admin';
 import Popover from '../../components/ui/Popover';
@@ -219,17 +219,22 @@ export function SettingsRoles({ orgId }) {
         <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search roles" aria-label="Search roles" className="ui-input ui-ctl-compact w-full ps-9 ui-surface" />
       </label>
       <MoreButton
-        items={[{ key: 'export', label: 'Export roles' }]}
-        onSelect={() => exportRows({
-          fileName: 'Roles',
-          label: 'role(s)',
-          columns: [
-            { key: 'name', label: 'Role' },
-            { key: 'description', label: 'Description' },
-            { key: 'roleType', label: 'Type' },
-          ],
-          rows: filteredRoles,
-        })}
+        items={[exportMenuItem('Export roles')]}
+        onSelect={(key) => {
+          const format = exportFormatFromKey(key);
+          if (!format) return;
+          runListExport({
+            format,
+            fileName: 'Roles',
+            label: 'role(s)',
+            columns: [
+              { key: 'name', label: 'Role' },
+              { key: 'description', label: 'Description' },
+              { key: 'roleType', label: 'Type' },
+            ],
+            rows: filteredRoles,
+          });
+        }}
       />
       <button type="button" onClick={openCreate} className="ui-btn ui-btn-primary">
         <Plus size={16} aria-hidden="true" /> Create Role

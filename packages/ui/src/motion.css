@@ -3020,7 +3020,7 @@
   gap: 12px;
   border: 1px solid rgb(var(--edge));
   border-radius: 10px;
-  background: linear-gradient(180deg, var(--welcome-wash, #e3f2fc), white 70%);
+  background: linear-gradient(180deg, var(--welcome-wash, #e3f2fc), color-mix(in srgb, var(--welcome-wash, #e3f2fc) 72%, white) 26%, color-mix(in srgb, var(--welcome-wash, #e3f2fc) 24%, white) 56%, white 86%);
 }
 @media (max-width: 480px) {
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='people'] .people-home-highlights .people-welcome { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }

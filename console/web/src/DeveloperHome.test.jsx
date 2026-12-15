@@ -55,7 +55,7 @@ describe('Developer Home', () => {
     render(<DeveloperHome go={vi.fn()} me={{ role: 'VIEWER' }} />);
     expect(await screen.findByText('Cloud alarm status is unavailable.')).toBeTruthy();
     expect(await screen.findByRole('link', { name: 'Open incident' })).toBeTruthy();
-    expect(screen.queryByText('Firing')).toBeNull();
+    expect(screen.queryByText('Action needed now')).toBeNull();
     expect(screen.queryByText('rel-012abcd')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Find request' })).toBeNull();
   });

@@ -17,9 +17,7 @@
 .party-ledger-kpi:nth-child(4) strong { color: #61508a; }
 .party-ledger-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .party-ledger-toolbar .ui-caption { font-size: var(--type-support, 12px); }
-.party-ledger-search { display: flex; align-items: center; gap: 7px; border: 1px solid rgb(var(--border)); border-radius: 7px; padding: 6px 8px; width: 190px; max-width: 55%; color: rgb(var(--fg-muted)); }
-.party-ledger-search:focus-within { outline: 2px solid #1b5597; outline-offset: 1px; }
-.party-ledger-search input { width: 100%; min-width: 0; outline: none; background: transparent; color: inherit; font: inherit; border: 0; padding: 0; }
+.party-ledger-search { display: flex; align-items: center; gap: 7px; width: 190px; max-width: 55%; }
 .party-ledger-table-wrap { border: 1px solid rgb(var(--border)); border-radius: 8px; overflow: hidden; }
 .party-ledger-table { width: 100% !important; min-width: 0 !important; table-layout: fixed; border-collapse: collapse; font-size: var(--type-support, 12px); }
 .party-ledger-date { width: 14%; }

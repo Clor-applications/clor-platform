@@ -301,7 +301,8 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
    * interest — and there is no single ledger to write back, so the voucher it
    * produced is what marks it done.
    */
-  const isCategorised = (t) => Boolean(t?.ledgerId || t?.linkedPaymentId);
+  const hasImportedJournal = (t) => t?.imported && Boolean(t.linkedJournalEntryId || t.allocationJournalId);
+  const isCategorised = (t) => Boolean(t?.ledgerId || t?.linkedPaymentId || hasImportedJournal(t));
 
   const ledgerById = useMemo(() => {
     const m = new Map();
@@ -1589,8 +1590,8 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
           narration,
           reference,
           cashBankAccountId,
-          ledgerId: mappedLedgerId,
-          ledgerName: ledgerText,
+          suggestedLedgerId: mappedLedgerId,
+          statementLedgerName: ledgerText,
           transactionType,
           /* Which line of the pasted or uploaded statement this came from —
              the trail back to the source when a figure is questioned. */
@@ -1659,7 +1660,8 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
         cashBankAccountId: Number(t.cashBankAccountId),
         date: t.date,
         direction: t.direction,
-        ledgerId: t.ledgerId || undefined,
+        suggestedLedgerId: t.suggestedLedgerId || undefined,
+        statementLedgerName: t.statementLedgerName || undefined,
         transactionType: t.transactionType || (t.direction === 'IN' ? 'Receipt' : 'Payment'),
         amount: t.amount,
         narration: t.narration,
@@ -1673,40 +1675,7 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
         sourceRow: t.sourceRow,
         createdAt: new Date().toISOString(),
       }));
-      let nextJournalId = safeArray(prev.journalEntries).reduce((m, x) => Math.max(m, Number(x?.id || 0)), 0) + 1;
-      const mappedJournals = [];
-      const finalAppended = appended.map((txn) => {
-        if (!txn.ledgerId) return txn;
-        const incoming = String(txn.direction || '').toUpperCase() === 'IN';
-        const fromId = incoming ? String(txn.ledgerId) : String(txn.cashBankAccountId);
-        const toId = incoming ? String(txn.cashBankAccountId) : String(txn.ledgerId);
-        const from = safeArray(prev.chartOfAccounts).find((a) => String(a.id) === fromId);
-        const to = safeArray(prev.chartOfAccounts).find((a) => String(a.id) === toId);
-        if (!from || !to) return txn;
-        const journalId = nextJournalId++;
-        mappedJournals.push({
-          id: journalId,
-          companyId,
-          number: `${txn.transactionType === 'Contra' ? 'AUTO-CONTRA' : 'AUTO-BANK'}-${txn.id}`,
-          date: txn.date,
-          narration: txn.narration || `Transfer from ${from.name} to ${to.name}`,
-          lines: [
-            { accountId: toId, accountName: to.name || '', accountCode: to.code || '', debit: txn.amount, credit: 0 },
-            { accountId: fromId, accountName: from.name || '', accountCode: from.code || '', debit: 0, credit: txn.amount },
-          ],
-          totalDebit: txn.amount,
-          totalCredit: txn.amount,
-          voucherKind: txn.transactionType === 'Contra' ? 'contra' : 'bank-allocation',
-          sourceBankTransactionId: txn.id,
-          createdAt: new Date().toISOString(),
-        });
-        return { ...txn, linkedJournalEntryId: journalId, allocationStatus: 'Allocated' };
-      });
-      return {
-        ...prev,
-        bankTransactions: [...list, ...finalAppended],
-        journalEntries: [...safeArray(prev.journalEntries), ...mappedJournals],
-      };
+      return { ...prev, bankTransactions: [...list, ...appended] };
     });
 
     setView('all');
@@ -1871,7 +1840,12 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
 
   const deleteSelectedTxns = async () => {
     if (!selectedTxnIds.size) return;
-    const locked = safeArray(db.bankTransactions).filter((txn) => selectedTxnIds.has(String(txn.id))).map((txn) => blockIfClosed(db, companyId, txn.date, 'This cash or bank entry')).find(Boolean);
+    const selected = safeArray(db.bankTransactions).filter((txn) => txn.companyId === companyId && selectedTxnIds.has(String(txn.id)));
+    if (selected.some(hasImportedJournal)) {
+      notify.error('The selection includes transactions linked to a journal entry.');
+      return;
+    }
+    const locked = selected.map((txn) => blockIfClosed(db, companyId, txn.date, 'This cash or bank entry')).find(Boolean);
     if (locked) { notify.error(locked); return; }
     const ok = await confirmDialog({ title: 'Please confirm', message: `Delete ${selectedTxnIds.size} selected transaction(s)?`, confirmLabel: 'Yes, continue' });
     if (!ok) return;
@@ -1900,6 +1874,10 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
   const openCategorise = (txn) => {
     if (!txn) return;
     if (isCategorised(txn) || txn.readOnly) return;
+    if (ledgerById.has(String(txn.suggestedLedgerId))) {
+      setAllocatingTxn(txn);
+      return;
+    }
     const dir = String(txn.direction || '').toUpperCase();
     const party = txn.ledgerId ? resolvePartyByLedgerId(txn.ledgerId) : null;
     const shared = {
@@ -1945,7 +1923,7 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
   };
 
   const deleteTxn = async (txn) => {
-    if (!txn) return;
+    if (!txn || hasImportedJournal(txn)) return;
     const locked = blockIfClosed(db, companyId, txn.date, 'This cash or bank entry');
     if (locked) { notify.error(locked); return; }
     const ok = await confirmDialog({ title: 'Please confirm', message: 'Delete this transaction?', confirmLabel: 'Yes, continue' });
@@ -2193,8 +2171,8 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
             <div className="space-y-3">
               <p className="ui-caption">
                 Copy the rows from net-banking or a spreadsheet — header first — and paste them here. Columns
-                understood: Date, Payments, Receipts (or a single Amount), Narration, Ref No / UTR. Rows import as
-                the bank’s side only; nothing posts until each is allocated.
+                understood: Date, Payments, Receipts (or a single Amount), Narration, Ref No / UTR, and an optional Ledger
+                Name. Matched ledgers are suggested for review. Importing rows does not post them.
               </p>
               <textarea
                 value={pasteText}
@@ -2329,9 +2307,10 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
                     const isOut = t.direction === 'OUT';
                     const categorised = isCategorised(t);
                     const ledger = t.ledgerId ? ledgerById.get(String(t.ledgerId)) : null;
-                    const ledgerName = categorised ? (ledger?.name || '-') : 'Uncategorised';
+                    const suggestedLedger = ledgerById.get(String(t.suggestedLedgerId));
+                    const ledgerName = categorised ? (ledger?.name || '—') : suggestedLedger ? `Suggested: ${suggestedLedger.name}` : 'Uncategorised';
                     return (
-                      <tr key={t.id} className="ui-hover-sunken" {...rowActionProps(t.readOnly ? null : (row) => { rowMenuAnchor.current = row; setOpenActionId(t.id); })}>
+                      <tr key={t.id} className="ui-hover-sunken" {...rowActionProps(t.readOnly || hasImportedJournal(t) ? null : (row) => { rowMenuAnchor.current = row; setOpenActionId(t.id); })}>
                         <td className="px-4 py-3">
                           <input
                             type="checkbox"
@@ -2355,7 +2334,7 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
                             <button
                               type="button"
                               onClick={() => openCategorise(t)}
-                              title={`Record this as a ${String(t.direction).toUpperCase() === 'IN' ? 'receipt' : 'payment'}`}
+                              title={suggestedLedger ? 'Review suggested allocation' : `Record this as a ${String(t.direction).toUpperCase() === 'IN' ? 'receipt' : 'payment'}`}
                             >
                               <StatusPill status="Uncategorised" />
                             </button>

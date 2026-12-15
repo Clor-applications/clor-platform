@@ -702,3 +702,19 @@ at 13px; text left, figures right, dates centred; 36px fields with a `#C8C8C8`
 edge and 8px corners; 13px semibold buttons, 36px (28px small), white secondary
 with a `#C8C8C8` edge, filled red danger. Each app keeps its own primary colour
 and fonts. Home pages are not changed.
+
+## Cross-app finishing details
+
+Books, People, Payroll, Attendance, Ops, Admin Centre and Console share the
+same rules for control alignment, readable supporting text, visible keyboard
+focus, and row separators. Use a single hue for an accent and its tints.
+Keep named colours for distinct states and pair urgent states with explicit
+words. Use slashed zeros for code, and hang opening quote marks outside the
+text measure.
+
+Full screens use the small viewport height. Wrap action rows and tabs on
+phones. Normal tables fit their container at phone width. Wide comparison
+and entry grids keep their own viewport where columns must stay readable.
+Use opacity for group fades, tint overlay shadows with the surface accent,
+and use eased stops for existing single-hue gradients. Aim for at least
+24 frames per second on the tested device, with reduced motion respected.

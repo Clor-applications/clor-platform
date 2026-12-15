@@ -2,6 +2,8 @@ import { prepareSignupArrival } from '../../../packages/platform/signupArrival';
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import '@fontsource-variable/jetbrains-mono'
+import '../../../packages/ui/src/platform-finish.css'
 import App from './App.jsx'
 import ErrorBoundary from './components/ui/ErrorBoundary.jsx'
 

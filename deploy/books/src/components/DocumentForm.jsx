@@ -166,11 +166,16 @@ export const DocFormActions = ({
                       return (
                         <button
                           key={item.key}
-                          type={item.submit ? 'submit' : 'button'}
+                          type="button"
                           role="menuitem"
+                          disabled={item.submit && disabled}
                           onClick={() => {
                             setOpen(false);
+                            // The popover is portalled outside the form.
+                            const form = item.submit ? shellRef.current?.closest('form') : null;
+                            if (item.submit && (!form || (!form.noValidate && !form.reportValidity()))) return;
                             item.onSelect?.();
+                            form?.requestSubmit();
                           }}
                           className={`w-full text-left flex items-center gap-2 px-3 py-2 text-sm hover:bg-[rgb(var(--surface-sunken))] ${
                             item.danger ? 'text-[rgb(var(--neg-ink))]' : ''

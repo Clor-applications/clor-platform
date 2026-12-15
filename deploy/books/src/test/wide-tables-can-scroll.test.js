@@ -58,14 +58,15 @@ const insideScroller = (lines, index) => {
   for (let i = index - 1; i >= 0; i -= 1) {
     const line = lines[i];
     balance += (line.match(/<\/div>/g) || []).length;
-    for (const open of line.match(/<div\b[^>]*>?/g) || []) {
+    for (const open of line.match(/<div\b(?:[^>\n]|=>)*(?<![=])>?/g) || []) {
       /* A self-closing div cannot be an ancestor of anything. */
       if (/\/>$/.test(open)) continue;
       if (balance > 0) {
         balance -= 1;
         continue;
       }
-      if (/ui-table-scroll/.test(open)) return true;
+      const tag = open.endsWith('>') ? open : [open, ...lines.slice(i + 1, index)].join('\n').split(/\n\s*>|\/?>/)[0];
+      if (/ui-table-scroll/.test(tag)) return true;
     }
   }
   return false;

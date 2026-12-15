@@ -78,7 +78,8 @@ export const SETTINGS_ITEMS = [
   { key: 'settingsBranches', title: 'Locations', category: 'organisation', icon: Building2, perm: 'MASTERS::Company/Branch setup::VIEW', description: 'The places you trade from, and the number series each one uses.', keywords: ['location', 'office', 'place of business'] },
   { key: 'settingsWarehouses', title: 'Warehouses', category: 'organisation', icon: Package, perm: 'MASTERS::Company/Branch setup::VIEW', description: 'Where stock is held, and which location each store belongs to.', keywords: ['godown', 'store', 'stock location'] },
   { key: 'periodLock', title: 'Period Lock', category: 'organisation', icon: Settings, perm: 'SETTINGS::Company Profile::VIEW', description: 'Module posting cutoffs, user exceptions and independent financial year locks.', keywords: ['lock', 'period', 'financial year', 'year end', 'posting', 'exception', 'auto lock'] },
-  { key: 'settingsCurrencies', title: 'Currency', category: 'organisation', icon: Coins, perm: 'ACCOUNTING::Ledger::VIEW', feature: 'multiCurrency', description: 'The currencies you bill in and the rates they convert at.', keywords: ['forex', 'exchange rate', 'multi currency'] },
+  { key: 'settingsCurrencies', standalone: true, title: 'Currency', category: 'organisation', icon: Coins, perm: 'ACCOUNTING::Ledger::VIEW', feature: 'multiCurrency', description: 'The currencies you bill in and the rates they convert at.', keywords: ['forex', 'exchange rate', 'multi currency'] },
+  { key: 'settingsDataBackup', standalone: true, title: 'Backup', category: 'organisation', icon: HardDriveDownload, perm: 'ACCOUNTING::Ledger::VIEW', description: 'Take a copy of this company\u2019s data.', keywords: ['backup', 'export', 'download', 'copy', 'restore', 'archive'] },
 
   // Document and module controls live with the other platform settings.
   { key: 'settingsModules', title: 'Modules', category: 'platform', icon: Boxes, perm: 'SETTINGS::Company Profile::VIEW', group: 'System', description: 'Which parts of the product this company uses.', keywords: ['features', 'turn on', 'enable', 'switch off'] },
@@ -104,12 +105,6 @@ export const SETTINGS_ITEMS = [
   { key: 'invoiceTemplates', standalone: true, title: 'Invoice Templates', category: 'platform', icon: FileText, perm: 'SETTINGS::Document Templates::VIEW', group: 'Documents', description: 'What a printed document looks like.', keywords: ['template', 'print', 'layout', 'letterhead'] },
   { key: 'docNumbering', title: 'Numbering', category: 'platform', icon: Settings, perm: 'SETTINGS::Document Numbering::VIEW', group: 'Documents', description: 'The prefix and next number for every kind of document.', keywords: ['prefix', 'series', 'sequence', 'next number'] },
   { key: 'codeNumbering', standalone: true, title: 'Code Numbering', category: 'platform', icon: Settings, perm: 'SETTINGS::Company Profile::VIEW', group: 'Masters', description: 'Customer and vendor code formats and sequences.', keywords: ['customer code', 'vendor code', 'prefix', 'master numbering'] },
-  /*
-   * Backup was written, wired to a screen, and never put here — so there was no
-   * route to it from anywhere in the product. A company's own data, and the
-   * only way out of it, reachable by nobody.
-   */
-  { key: 'settingsDataBackup', standalone: true, title: 'Backup', category: 'platform', icon: HardDriveDownload, perm: 'ACCOUNTING::Ledger::VIEW', group: 'System', description: 'Take a copy of this company\u2019s data.', keywords: ['backup', 'export', 'download', 'copy', 'restore', 'archive'] },
   { key: 'dataImport', standalone: true, title: 'Data & Import', category: 'platform', icon: Upload, perm: 'ACCOUNTING::Ledger::VIEW', feature: 'imports', group: 'System', description: 'Bring journals, invoices and bills in from a file.', keywords: ['import', 'csv', 'migrate', 'template', 'upload'] },
 ];
 
@@ -169,6 +164,14 @@ export const settingFor = (key) => SETTINGS_ITEMS.find((i) => i.key === String(k
 
 export const categoryFor = (id) => SETTINGS_CATEGORIES.find((c) => c.id === String(id || '')) || null;
 
+const allowsSetting = (item, { can, isEnabled }) =>
+  (!item.perm || !can || can(item.perm)) && (!item.feature || !isEnabled || isEnabled(item.feature));
+
+export const canOpenSetting = (key, access) => {
+  const item = settingFor(key);
+  return Boolean(item && allowsSetting(item, access));
+};
+
 /**
  * What this person may actually open.
  *
@@ -178,7 +181,7 @@ export const categoryFor = (id) => SETTINGS_CATEGORIES.find((c) => c.id === Stri
  */
 export const visibleSettings = ({ can, isEnabled }) =>
   SETTINGS_ITEMS.filter(
-    (item) => !HIDDEN_FROM_SETTINGS.has(item.key) && (!item.perm || !can || can(item.perm)) && (!item.feature || !isEnabled || isEnabled(item.feature))
+    (item) => !HIDDEN_FROM_SETTINGS.has(item.key) && allowsSetting(item, { can, isEnabled })
   );
 
 /** Categories that still hold something, with their settings and a count. */

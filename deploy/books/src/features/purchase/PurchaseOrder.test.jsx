@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: () => false }) }));
+vi.mock('../../permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: (key) => ['branches', 'warehouses'].includes(key) }) }));
 vi.mock('../../api/purchaseDocs', () => ({
   createDocApi: vi.fn(async () => ({})),
   hasApiSession: () => false,
@@ -75,6 +75,7 @@ describe('the purchase order wears the bill\'s header', () => {
   ];
   const WAREHOUSES = [
     { id: 'w-blr', companyId: 1, name: 'Bengaluru Store', branchId: 'b-blr' },
+    { id: 'w-blr-backup', companyId: 1, name: 'Bengaluru Backup', branchId: 'b-blr' },
     { id: 'w-hyd', companyId: 1, name: 'Hyderabad Store', branchId: 'b-hyd' },
   ];
   const renderWithBranches = () =>
@@ -91,7 +92,9 @@ describe('the purchase order wears the bill\'s header', () => {
 
   it('asks which branch, before the warehouse', () => {
     renderWithBranches();
-    expect(screen.getByRole('combobox', { name: 'Branch' })).toBeInTheDocument();
+    const location = screen.getByRole('combobox', { name: 'Location' });
+    const warehouse = screen.getByRole('combobox', { name: /^Warehouse/ });
+    expect(location.compareDocumentPosition(warehouse) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   /* A shelf that belongs to another branch is the mis-post the ordering
@@ -99,11 +102,11 @@ describe('the purchase order wears the bill\'s header', () => {
   it('narrows the warehouses to the chosen branch', async () => {
     const user = userEvent.setup();
     renderWithBranches();
-    await user.click(screen.getByRole('combobox', { name: 'Branch' }));
-    await user.click(screen.getByRole('option', { name: 'Bengaluru' }));
+    await user.click(screen.getByRole('combobox', { name: 'Location' }));
+    await user.click(screen.getByRole('option', { name: /Bengaluru/ }));
     await user.click(screen.getByRole('combobox', { name: /^Warehouse/ }));
     const panel = screen.getByRole('listbox');
-    expect(within(panel).getAllByRole('option').map((o) => o.textContent.trim())).toEqual(['Bengaluru Store']);
+    expect(within(panel).getAllByRole('option').map((o) => o.textContent.trim())).toEqual(['Bengaluru Backup', 'Bengaluru Store']);
   });
 
   it('keeps the series control on the number field', () => {
@@ -131,7 +134,7 @@ describe('printing a purchase order', () => {
       <PurchaseOrdersList db={dbWith({ purchaseOrders: [PO] })} setDb={() => {}} openModal={() => {}} currentCompany={COMPANY} />
     );
     // Print lives in the row's actions menu, beside Edit and Convert to Bill.
-    fireEvent.click(screen.getByRole('button', { name: 'Actions for PO-5' }));
+    fireEvent.contextMenu(screen.getByText('PO-5').closest('tr'));
     fireEvent.click(screen.getByRole('button', { name: 'Print purchase order PO-5' }));
     return document.querySelector('.printable');
   };

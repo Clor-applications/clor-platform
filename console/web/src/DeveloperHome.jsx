@@ -29,7 +29,7 @@ function StatusQueue({ alarms, overview, go }) {
     return {
       key: incident.id, priority: firing ? 0 : 1, title: alarm?.title || incident.alarmId,
       detail: [latest?.operation, alarm?.area, `Owner ${incident.owner}`, firing && incidentLabels[incident.step]].filter(Boolean).join(' · '),
-      time: incident.detectedAt, label: firing ? 'Firing' : incidentLabels[incident.step], tone: firing ? 'bad' : 'warn',
+      time: incident.detectedAt, label: firing ? 'Action needed now' : incidentLabels[incident.step], tone: firing ? 'bad' : 'warn',
       guide: incidentGuide(incident.alarmId, evidence),
       href: `/monitoring?${new URLSearchParams({ incident: incident.id })}`, action: 'Open incident', icon: Siren,
     };
@@ -37,7 +37,7 @@ function StatusQueue({ alarms, overview, go }) {
   const untracked = available ? (feed?.alarms || []).filter((alarm) => alarm.state === 'ALARM' && !open.some(({ alarmId }) => alarmId === alarm.id)) : [];
   const flagged = untracked.map((alarm) => ({
     key: alarm.id, priority: 0, title: alarm.title, detail: `${alarm.area} · Unassigned`,
-    time: alarm.changedAt, label: 'Firing', tone: 'bad', guide: incidentGuide(alarm.id),
+    time: alarm.changedAt, label: 'Action needed now', tone: 'bad', guide: incidentGuide(alarm.id),
     href: `/monitoring?${new URLSearchParams({ alarm: alarm.id })}`, action: 'Open alert', icon: Siren,
   }));
   const rows = overview.error ? [] : overview.data?.rows || [];
@@ -55,7 +55,7 @@ function StatusQueue({ alarms, overview, go }) {
   }
   if (health?.tone === 'bad' && !tracked.some(({ priority }) => priority === 0) && !flagged.length) checks.unshift({
     key: 'api-health', priority: 0, title: 'API health check failed', detail: 'Shared API · Check affected apps', time: health.checkedAt,
-    label: health.state, tone: 'bad', href: '/control?task=health', action: 'Check health', icon: Activity,
+    label: 'Action needed now', tone: 'bad', href: '/control?task=health', action: 'Check health', icon: Activity,
   });
   const queue = [...tracked, ...flagged, ...checks].sort((a, b) => a.priority - b.priority || new Date(b.time || 0) - new Date(a.time || 0));
   const checksUnknown = !Array.isArray(failedPulls) || !test || test.tone === 'none';

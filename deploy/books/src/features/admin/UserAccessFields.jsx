@@ -50,7 +50,7 @@ export default function UserAccessFields({ branches, warehouses, roles, value, o
           </div>;
         })}
       </div>
-      <p className="text-xs text-slate-500">A warehouse role adds permissions at that warehouse only.</p>
+      <p className="text-xs ui-muted">A warehouse role adds permissions at that warehouse only.</p>
     </div> : null}
   </div>;
 }
