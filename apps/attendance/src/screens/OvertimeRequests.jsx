@@ -72,7 +72,7 @@ export default function OvertimeRequests({ peopleTimePage = false, params, updat
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 1050px)').matches);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  const loadVersion = useRef(0);
+  const latestLoad = useRef(null);
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1050px)');
     const resize = () => setNarrow(media.matches);
@@ -83,12 +83,13 @@ export default function OvertimeRequests({ peopleTimePage = false, params, updat
   const [perPage, setPerPage] = useState(25);
   /* The server answers one status at a time; the tabs count all four, so all four are asked for together. */
   const load = useCallback(() => {
-    const version = ++loadVersion.current;
+    const request = {};
+    latestLoad.current = request;
     return Promise.all(TABS.map((t) => listOvertimeRequests(t.value)))
-      .then((list) => { if (version !== loadVersion.current) return; setByStatus(Object.fromEntries(TABS.map((t, i) => [t.value, list[i]?.requests || []]))); setError(''); })
-      .catch((e) => { if (version === loadVersion.current) setError(errorWords(e, 'load requests')); });
+      .then((list) => { if (request !== latestLoad.current) return; setByStatus(Object.fromEntries(TABS.map((t, i) => [t.value, list[i]?.requests || []]))); setError(''); })
+      .catch((e) => { if (request === latestLoad.current) setError(errorWords(e, 'load requests')); });
   }, []);
-  useEffect(() => { load(); return () => { loadVersion.current++; }; }, [load]);
+  useEffect(() => { load(); return () => { latestLoad.current = null; }; }, [load]);
   useEffect(() => {
     getOvertimeRules().then((r) => { setRules(r.rules); setTypes(r.leaveTypes || []); }).catch(() => null);
   }, []);
