@@ -53,6 +53,8 @@ describe('teams and seats', () => {
     const refused = await people(hr).post('/employees', { name: 'Arjun Shah', code: 'T-2', dateOfJoining: '2026-01-05', teamId: team.id, seatId: s1.id }).expect(409);
     expect(refused.body.error).toContain('Anil Iyer (T-1) already holds that seat');
     await people(hr).post('/employees', { name: 'Bad Seat', code: 'T-9', seatId: 'nope' }).expect(400);
+    const invalidTeam = await people(hr).post('/employees', { name: 'Bad Team', code: 'T-9', teamId: null, seatId: s2.id }).expect(400);
+    expect(invalidTeam.body.error).toContain('selected team');
     const b = (await people(hr).post('/employees', { name: 'Arjun Shah', code: 'T-2', dateOfJoining: '2026-01-05', teamId: team.id }).expect(201)).body.employee;
     /* The chart shows the open seat; filled, it is gone. */
     expect((await people(hr).get('/org-chart').expect(200)).body.openSeats).toEqual([expect.objectContaining({ id: s2.id, name: 'Night guard 2', teamName: 'Night shift', budgetRef: 'FY27-OPS-04' })]);
@@ -60,7 +62,9 @@ describe('teams and seats', () => {
     expect((await people(hr).get('/org-chart').expect(200)).body.openSeats).toEqual([]);
     /* Moving teams is history. */
     const day = (await people(hr).post('/structure/teams', { name: 'Day shift', departmentId: ops.id }).expect(201)).body.item;
-    await people(hr).put(`/employees/${a.id}`, { teamId: day.id, seatId: null, effectiveFrom: '2026-10-01' }).expect(200);
+    await people(hr).put(`/employees/${a.id}`, { teamId: day.id, seatId: s1.id }).expect(400);
+    await people(hr).put(`/employees/${a.id}`, { teamId: day.id, effectiveFrom: '2026-10-01' }).expect(200);
+    expect((await people(hr).get(`/employees/${a.id}`).expect(200)).body.employee.seatId).toBeNull();
     const moved = (await people(hr).get(`/employees/${a.id}/history`).expect(200)).body.events.find((x: any) => x.field === 'teamId');
     expect(moved).toMatchObject({ from: 'Night shift', to: 'Day shift', title: 'Team changed' });
     expect((await people(hr).get('/org-chart').expect(200)).body.openSeats.map((x: any) => x.id)).toEqual([s1.id]);

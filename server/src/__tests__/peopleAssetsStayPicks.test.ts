@@ -74,6 +74,19 @@ beforeAll(async () => {
 }, 180_000);
 
 describe('company things in the employee app (round 51)', () => {
+  it('reserves a returned asset tag and permits updating the same record', async () => {
+    const returned = { title: 'Returned tablet', status: 'RETURNED', details: { assetTag: 'TAB-77' } };
+    const results = await Promise.all([
+      ppl(hr).post('/workspace/assets', returned),
+      ppl(hr).post('/workspace/assets', { ...returned, details: { assetTag: ' tab-77 ' } }),
+    ]);
+    expect(results.map((result) => result.status).sort()).toEqual([201, 409]);
+    const record = results.find((result) => result.status === 201)!.body.record;
+    expect(results.find((result) => result.status === 409)!.body).toMatchObject({ code: 'ASSET_TAG_EXISTS', existingAssetId: record.id });
+    const saved = (await ppl(hr).put(`/workspace/assets/${record.id}`, { ...returned, version: record.version, title: 'Reusable tablet', status: 'AVAILABLE' }).expect(200)).body.record;
+    expect(saved).toMatchObject({ id: record.id, status: 'AVAILABLE' });
+  });
+
   it('keeps Good, Fair or Damaged and a value; the holder confirms, reports a problem and asks for something; HR saves keep what the holder wrote', async () => {
     const base = { title: 'Laptop', status: 'ASSIGNED', employeeId: ravi.id, details: { assetTag: 'LT-9', serialNumber: '', category: 'Laptop', issuedOn: '', condition: '' } };
     await ppl(hr).post('/workspace/assets', { ...base, details: { ...base.details, state: 'BROKEN' } }).expect(400);

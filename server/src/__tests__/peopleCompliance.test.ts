@@ -105,12 +105,17 @@ describe('compliance', () => {
 
   it('the employee register exports per establishment with the fields the rule names, and the leave register reads approved leave (COMP-06)', async () => {
     const pune = (await people(hr).get('/structure/establishments').expect(200)).body.items.find((e: any) => e.name === 'Pune shop');
+    const { addDays, todayIst } = await import('../utils/istDate.js');
+    await people(hr).post('/employees', { name: 'Future joiner', code: 'FUTURE-01', dateOfJoining: addDays(todayIst(), 1), establishmentId: pune.id }).expect(201);
     const reg = (await people(hr).get(`/compliance/registers/employees?establishmentId=${pune.id}`).expect(200)).body;
     expect(reg.establishment).toMatchObject({ name: 'Pune shop', state: 'Maharashtra' });
     expect(reg.columns).toEqual(['Sl. no.', 'Employee ID', 'Name', 'Father’s / guardian’s name', 'Date of birth', 'Gender', 'Designation', 'Department', 'Date of joining', 'Employee type', 'Phone', 'Address', 'UAN / ESIC: in Payroll']);
     expect(reg.rows).toHaveLength(10);
     expect(reg.rows[0].slice(0, 4)).toEqual(['1', 'C-0', 'Person 0', 'Parent 0']);
-    expect((await people(hr).get('/compliance/registers/employees').expect(200)).body.rows.length).toBeGreaterThanOrEqual(10);
+    const whole = (await people(hr).get('/compliance/registers/employees').expect(200)).body;
+    expect(whole.generatedOn).toBe(todayIst());
+    expect(whole.rows).toHaveLength(10);
+    expect(whole.rows.some((row: string[]) => row[1] === 'FUTURE-01')).toBe(false);
     await people(hr).get('/compliance/registers/leave?from=2026-13-01&to=x').expect(400);
     const leave = (await people(hr).get(`/compliance/registers/leave?establishmentId=${pune.id}&from=2026-01-01&to=2026-12-31`).expect(200)).body;
     expect(leave.columns).toEqual(['Employee ID', 'Name', 'Leave type', 'From', 'To', 'Days', 'Approved on']);

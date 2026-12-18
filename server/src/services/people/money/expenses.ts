@@ -490,6 +490,8 @@ export async function submitClaim(me: Me, claimId: string, input: { title?: unkn
     if (!claim) throw new MoneyError('No such claim.', 404);
     if (claim.status !== 'DRAFT') throw new MoneyError('This claim has already been sent.', 409, 'NOT_DRAFT');
     if (!claim.lines.length) throw new MoneyError('Add a bill first.');
+    const unexplained = claim.lines.find((line) => !line.billId && !line.note?.trim());
+    if (unexplained) throw new MoneyError(`Explain why there is no receipt for ${unexplained.merchant}.`, 400, 'RECEIPT_NOTE_REQUIRED');
     const title = String(input.title ?? '').trim().slice(0, 120) || claim.title;
     const total = round2(claim.lines.reduce((t, l) => t + owed(l), 0));
     await tx.expenseClaim.update({ where: { id: claim.id }, data: { status: 'SUBMITTED', title, advanceId, claimedTotal: total, submittedAt: new Date(), approvalRequestId: `${PENDING}${key}` } });

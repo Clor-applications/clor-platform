@@ -70,6 +70,12 @@ export async function committeeOf(orgId: string, kind: string) {
   return { kind, members: shaped, warnings: committeeWarnings(kind, shaped), updatedAt: row?.updatedAt ?? null };
 }
 
+export async function intakeAvailability(orgId: string) {
+  const committees = await peoplePrisma.committeeSetup.findMany({ where: { orgId, kind: { in: [...COMMITTEE_KINDS] } }, select: { kind: true, members: true } });
+  const staffed = new Set(committees.filter(({ members }) => Array.isArray(members) && members.length > 0).map(({ kind }) => kind));
+  return { POSH: staffed.has(COMMITTEE_OF.POSH), GRIEVANCE: staffed.has(COMMITTEE_OF.GRIEVANCE) };
+}
+
 export async function saveCommittee(who: Who, kind: string, input: { members?: unknown }) {
   if (!COMMITTEE_KINDS.includes(kind as any)) throw new CaseError('The committee is POSH_IC or GRIEVANCE.');
   const raw = Array.isArray(input.members) ? input.members : [];

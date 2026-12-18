@@ -222,13 +222,15 @@ export async function buildObligations(accountId: string, orgId: string, now = n
   const today = todayIst(now);
   const from = addDays(today, -62);
   const to = addDays(today, 183);
-  const [rules, ests, headcount, applies, org] = await Promise.all([
+  const [rules, sites, headcount, applies, org] = await Promise.all([
     rulesOf(accountId, orgId),
-    peoplePrisma.establishment.findMany({ where: { orgId, isActive: true }, select: { id: true, name: true, kind: true, state: true, createdAt: true, registrations: true } }),
+    peoplePrisma.establishment.findMany({ where: { orgId }, select: { id: true, name: true, kind: true, state: true, createdAt: true, registrations: true, isActive: true } }),
     peoplePrisma.employee.count({ where: { orgId, status: { not: 'LEFT' } } }),
     applicability(accountId, orgId),
     platformPrisma.org.findUnique({ where: { id: orgId }, select: { createdAt: true } }),
   ]);
+  const ests = sites.filter((site) => site.isActive);
+  const retiredSites = new Set(sites.filter((site) => !site.isActive).map((site) => site.id));
   const rows: Array<{ ruleId: string; ruleVersion: number; establishmentId: string | null; period: string; title: string; dueOn: string; source: string }> = [];
   for (const r of rules) {
     const targets: Array<{ id: string; name: string; kind: string; state: string | null; createdAt: Date } | null> = r.jurisdiction === 'IN' && !r.establishmentKinds.length ? [null] : ests;
@@ -262,6 +264,7 @@ export async function buildObligations(accountId: string, orgId: string, now = n
    * at once (Home and Compliance opening together) would otherwise both add it.
    */
   const note = (was: string | null, line: string) => (was && was.includes(line) ? was : [was, line].filter(Boolean).join('\n').slice(0, 2000));
+  const retiredReason = 'Work site retired. The generated renewal is retained here for history.';
   await peoplePrisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`obligations:${orgId}`}))`;
     const existing = new Set((await tx.obligation.findMany({ where: { orgId }, select: { ruleId: true, establishmentId: true, period: true } })).map((o) => `${o.ruleId}|${o.establishmentId || ''}|${o.period}`));
@@ -270,9 +273,18 @@ export async function buildObligations(accountId: string, orgId: string, now = n
     /* A renewal is settled only by a newer registration of the same kind on the same site; one removed from the site stays open for someone to close. */
     const latestTill = new Map<string, string>();
     for (const est of ests) for (const r of registrationsOf(est.registrations)) if (r.validTill && (latestTill.get(`${est.id}|${r.type}`) || '') < r.validTill) latestTill.set(`${est.id}|${r.type}`, r.validTill);
-    const open = await tx.obligation.findMany({ where: { orgId, source: 'REGISTRATION', status: { notIn: DONE_STATES } }, select: { id: true, ruleId: true, establishmentId: true, period: true, dueOn: true, note: true } });
+    const open = await tx.obligation.findMany({ where: { orgId, source: 'REGISTRATION', OR: [{ status: { notIn: DONE_STATES } }, { status: 'NOT_APPLICABLE', note: { contains: retiredReason } }] }, select: { id: true, ruleId: true, establishmentId: true, period: true, dueOn: true, note: true, status: true } });
     for (const o of open) {
-      if (current.has(`${o.ruleId}|${o.establishmentId}|${o.period}`)) continue;
+      const isCurrent = current.has(`${o.ruleId}|${o.establishmentId}|${o.period}`);
+      if (o.status === 'NOT_APPLICABLE') {
+        if (isCurrent) await tx.obligation.update({ where: { id: o.id }, data: { status: 'UPCOMING', doneAt: null, note: o.note?.split('\n').filter((line) => line !== retiredReason).join('\n') || null } });
+        continue;
+      }
+      if (o.establishmentId && retiredSites.has(o.establishmentId)) {
+        await tx.obligation.update({ where: { id: o.id }, data: { status: 'NOT_APPLICABLE', doneAt: now, note: note(o.note?.slice(0, 1900) ?? null, retiredReason) } });
+        continue;
+      }
+      if (isCurrent) continue;
       const newer = latestTill.get(`${o.establishmentId}|${o.ruleId.replace(/^REG-/, '')}`);
       if (!newer || newer <= o.dueOn) continue;
       await tx.obligation.update({ where: { id: o.id }, data: { status: 'DONE', doneAt: now, note: note(o.note, `Renewed: the work site has it valid till ${newer}.`) } });
@@ -498,14 +510,18 @@ export function startObligationDues({ intervalMs = 6 * 3_600_000, startupDelayMs
 
 /** The employee register for an establishment (COMP-06): the fields the codes name, from the record. */
 export async function employeeRegister(orgId: string, establishmentId: string | null) {
-  const rows = await peoplePrisma.employee.findMany({ where: { orgId, status: { not: 'LEFT' }, ...(establishmentId ? { establishmentId } : {}) }, orderBy: [{ code: 'asc' }, { name: 'asc' }] });
+  const asOf = todayIst();
+  const rows = await peoplePrisma.employee.findMany({
+    where: { orgId, status: { not: 'LEFT' }, OR: [{ dateOfJoining: null }, { dateOfJoining: { lte: asOf } }], ...(establishmentId ? { establishmentId } : {}) },
+    orderBy: [{ code: 'asc' }, { name: 'asc' }],
+  });
   const est = establishmentId ? await peoplePrisma.establishment.findFirst({ where: { id: establishmentId, orgId }, select: { name: true, state: true, address: true } }) : null;
   const columns = ['Sl. no.', 'Employee ID', 'Name', 'Father’s / guardian’s name', 'Date of birth', 'Gender', 'Designation', 'Department', 'Date of joining', 'Employee type', 'Phone', 'Address', 'UAN / ESIC: in Payroll'];
   const data = rows.map((e, i) => [String(i + 1), e.code || '', e.name, e.guardianName || '', e.dateOfBirth || '', e.gender || '', e.designation || '', e.department || '', e.dateOfJoining || '', '', e.phone || '', [e.addressLine, e.city, e.state, e.pincode].filter(Boolean).join(', '), 'see Payroll']);
   const types = await peoplePrisma.employeeType.findMany({ where: { orgId }, select: { id: true, name: true } });
   const typeOf = new Map(types.map((t) => [t.id, t.name]));
   rows.forEach((e, i) => { data[i][9] = e.employeeTypeId ? typeOf.get(e.employeeTypeId) || '' : ''; });
-  return { establishment: est, columns, rows: data, generatedOn: todayIst() };
+  return { establishment: est, columns, rows: data, generatedOn: asOf };
 }
 
 /** The leave register view (COMP-06): approved leave in a range, by person — the leave engine's records, read here. */
