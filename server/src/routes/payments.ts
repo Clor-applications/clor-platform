@@ -6,6 +6,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { requireTenantContext } from '../middleware/tenantContext.js';
 import { authorize, requireAnyPermission } from '../middleware/rbac.js';
 import { ownDocsWhere } from '../services/access.js';
+import { recordAudit } from '../services/auditTrail.js';
 import { PermissionAction } from '../constants/enums.js';
 import { ensureLedgerSetup, postEntry, reverseEntry } from '../services/ledger.js';
 import { allocateNumber, ensureDefaultSeries } from '../services/numbering.js';
@@ -121,7 +122,10 @@ paymentsRouter.get(
      validates where a tender posts, and two copies of a rule about where money
      may land would drift. */
   const accounts = await receiptAccountsFor(prisma, { orgId, branchId });
-  const modes = accounts.map(({ id, code, name, controlKind }) => ({ id, code, name, controlKind }));
+  const includeBranch = req.query.includeBranch === 'true';
+  const modes = accounts.map(({ id, code, name, controlKind, branchId }) => ({
+    id, code, name, controlKind, ...(includeBranch ? { branchId } : {}),
+  }));
 
   res.json({ modes });
 });
@@ -154,7 +158,20 @@ paymentsRouter.get('/orgs/:orgId/payments', async (req, res) => {
     include: { allocations: true },
   });
 
-  res.json({ payments: rows.map(normalize) });
+  const accountIds = [...new Set(rows.map((row) => row.ledgerAccountId).filter(Boolean))];
+  const accounts = accountIds.length ? await prisma.ledgerAccount.findMany({
+    where: { accountId, orgId, id: { in: accountIds } },
+    select: { id: true, name: true, controlKind: true },
+  }) : [];
+  const byId = new Map(accounts.map((account) => [account.id, account]));
+  res.json({ payments: rows.map((row) => {
+    const ledger = byId.get(row.ledgerAccountId);
+    return {
+      ...normalize(row),
+      ledgerAccountName: ledger?.name || '',
+      ledgerControlKind: ledger?.controlKind || '',
+    };
+  }) });
 });
 
 paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
@@ -429,6 +446,9 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
 
   /* The settled documents travel back with the receipt, so a browser holding
      its own copy can take the server's numbers instead of recomputing them. */
+  const receipt = created.direction === 'RECEIPT';
+  await recordAudit(req, { entity: receipt ? 'RECEIPT' : 'PAYMENT', entityId: created.id, action: 'CREATE',
+    message: `Recorded ${receipt ? 'receipt' : 'payment'} ${created.number}`, metadata: { voucherNumber: created.number, direction: created.direction } });
   res.status(201).json({ payment: normalize(created), settlements: (created as any).settlements ?? [] });
 });
 

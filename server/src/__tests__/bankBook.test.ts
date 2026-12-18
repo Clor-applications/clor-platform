@@ -51,6 +51,32 @@ beforeAll(async () => {
 }, 60_000);
 
 describe('the cash and bank book', () => {
+  it('preserves statement evidence and batch provenance across reload and duplicate retries', async () => {
+    const url = `/api/orgs/${owner.orgId}/bank-book`;
+    const accounts = await request(app).get(`/api/orgs/${owner.orgId}/ledger/accounts`).set(auth(owner)).expect(200);
+    const bank = accounts.body.accounts.find((account: any) => account.controlKind === 'BANK');
+    const original = {
+      ledgerAccountId: bank.id,
+      direction: 'OUT',
+      date: '2026-12-02',
+      amount: 11.23,
+      narration: 'Bank debit fixture',
+      reference: 'QA-RECO-OUT-01',
+      source: 'STATEMENT',
+      statementImport: { batchId: 'statement-first', fileName: 'December.csv', row: 2, originalDate: '02-12-2026' },
+    };
+    await request(app).post(url).set(auth(owner)).send({ ...original, date: '2026-02-31' }).expect(400);
+    const first = (await request(app).post(url).set(auth(owner)).send(original).expect(201)).body.entry;
+    const retry = await request(app).post(url).set(auth(owner)).send({
+      ...original, statementImport: { ...original.statementImport, batchId: 'statement-second' },
+    }).expect(200);
+    expect(retry.body).toMatchObject({ duplicate: true, entry: { id: first.id, statementImport: original.statementImport } });
+
+    const loaded = (await request(app).get(`${url}?ledgerAccountId=${bank.id}`).set(auth(owner)).expect(200)).body.entries;
+    expect(loaded.filter((row: any) => row.reference === original.reference)).toEqual([expect.objectContaining({ ...original, id: first.id })]);
+    await request(app).patch(`${url}/${first.id}`).set(auth(owner)).send({ amount: 15 }).expect(409);
+  });
+
   it('stores a line and reads it back', async () => {
     const created = await request(app)
       .post(`/api/orgs/${owner.orgId}/bank-book`)

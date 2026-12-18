@@ -287,9 +287,13 @@ export async function assertAllocationsFit(
   for (const { docType, docId, paise: wantPaise } of wanted.values()) {
     const doc =
       docType === 'INVOICE'
-        ? await tx.invoice.findFirst({ where: { id: docId, accountId: opts.accountId, orgId: opts.orgId }, select: { total: true, number: true, extrasJson: true } })
-        : await tx.bill.findFirst({ where: { id: docId, accountId: opts.accountId, orgId: opts.orgId }, select: { total: true, number: true, extrasJson: true } });
+        ? await tx.invoice.findFirst({ where: { id: docId, accountId: opts.accountId, orgId: opts.orgId }, select: { total: true, number: true, extrasJson: true, status: true } })
+        : await tx.bill.findFirst({ where: { id: docId, accountId: opts.accountId, orgId: opts.orgId }, select: { total: true, number: true, extrasJson: true, status: true } });
     if (!doc) throw new OverAllocationError(`Cannot allocate to a ${docType.toLowerCase()} that does not exist`);
+    if (String(doc.status || '').trim().toLowerCase() === 'draft') {
+      throw new OverAllocationError(`Issue ${docType.toLowerCase()} ${doc.number} before allocating a payment`);
+    }
+
 
     const rows = await tx.paymentAllocation.findMany({
       where: { accountId: opts.accountId, orgId: opts.orgId, docType, docId },

@@ -40,13 +40,17 @@ describe('quote-stage documents', () => {
     const res = await request(app)
       .post(`/api/orgs/${A.orgId}/estimates`)
       .set(auth(A))
-      .send({ date: '2026-08-18', partyName: 'Prospect Ltd', total: 5000, items: [{ description: 'Consulting', rate: 5000 }] })
+      .send({ date: '2026-08-18', validUntil: '2026-09-02', partyName: 'Prospect Ltd', total: 5000, items: [{ description: 'Consulting', rate: 5000 }] })
       .expect(201);
     expect(res.body.document.number).toMatch(/^EST-/);
+    expect(res.body.document.validUntil).toBe('2026-09-02');
+    await request(app).patch(`/api/orgs/${A.orgId}/estimates/${res.body.document.id}`)
+      .set(auth(A)).send({ validUntil: '2026-09-05' }).expect(200);
 
     const list = await request(app).get(`/api/orgs/${A.orgId}/estimates`).set(auth(A)).expect(200);
     expect(list.body.documents.length).toBe(1);
     expect(list.body.documents[0].items[0].description).toBe('Consulting');
+    expect(list.body.documents[0].validUntil).toBe('2026-09-05');
   });
 
   it('creates a purchase order, updates its status, deletes it', async () => {
@@ -70,6 +74,24 @@ describe('quote-stage documents', () => {
       .expect(200);
     const list = await request(app).get(`/api/orgs/${A.orgId}/purchase-orders`).set(auth(A)).expect(200);
     expect(list.body.documents.length).toBe(0);
+  });
+
+  it('keeps a vendorless reorder purchase order in draft until a real vendor and amount are submitted', async () => {
+    const base = `/api/orgs/${A.orgId}`;
+    const { body: { document } } = await request(app).post(`${base}/purchase-orders`).set(auth(A))
+      .send({ date: '2026-12-04', partyName: 'To be decided', status: 'Pending', sourceReorderAlert: true, total: 62.5 })
+      .expect(201);
+    const load = () => request(app).get(`${base}/purchase-orders`).set(auth(A)).expect(200);
+    const edit = (body: object) => request(app).patch(`${base}/purchase-orders/${document.id}`).set(auth(A)).send(body);
+    expect((await load()).body.documents).toContainEqual(expect.objectContaining({ id: document.id, status: 'Draft', total: 62.5 }));
+    await edit({ status: 'Pending' }).expect(400);
+
+    const { body: { party } } = await request(app).post(`${base}/vendors`).set(auth(A)).send({ name: 'Reorder vendor' }).expect(201);
+    await edit({ status: 'Pending', partyId: party.id, total: 0 }).expect(400);
+    await edit({ status: 'Pending', partyId: party.id, total: 62.5 }).expect(200);
+    expect((await load()).body.documents).toContainEqual(expect.objectContaining({
+      id: document.id, number: document.number, status: 'Pending', partyId: party.id, partyName: 'Reorder vendor', total: 62.5,
+    }));
   });
 
   it('creates a sales order with an SO number, expected date and warehouse', async () => {

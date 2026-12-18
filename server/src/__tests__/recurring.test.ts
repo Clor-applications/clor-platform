@@ -168,6 +168,15 @@ describe('raising what is due', () => {
     expect(Number(inv.total)).toBe(11800);
   });
 
+  it('refuses a schedule end date before its first run', async () => {
+    const org = await makeOwner('reversed-dates');
+    const response = await request(app).post(`/api/orgs/${org.orgId}/recurring`).set(auth(org))
+      .send(schedule({ nextRunDate: '2027-01-01', endDate: '2026-12-31' })).expect(400);
+    expect(response.body.error).toBe('End date must be on or after the start date.');
+    const list = await request(app).get(`/api/orgs/${org.orgId}/recurring`).set(auth(org)).expect(200);
+    expect(list.body.schedules).toHaveLength(0);
+  });
+
   it('stops at the end date', async () => {
     const org = await makeOwner('enddate');
     await request(app)
@@ -188,6 +197,12 @@ describe('raising what is due', () => {
       .send(schedule({ nextRunDate: '2026-01-01', maxOccurrences: 3 }))
       .expect(201);
     await runDueSchedules({ orgId: org.orgId, today: '2026-12-01' });
+    expect(await drafts(org.orgId)).toHaveLength(3);
+    const list = await request(app).get(`/api/orgs/${org.orgId}/recurring`).set(auth(org)).expect(200);
+    expect(list.body.schedules[0]).toMatchObject({
+      generatedCount: 3, isActive: false, latestInvoice: { status: 'Draft', date: '2026-03-01' },
+    });
+    await runDueSchedules({ orgId: org.orgId, today: '2027-01-01' });
     expect(await drafts(org.orgId)).toHaveLength(3);
   });
 

@@ -1,9 +1,9 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../utils/prisma.js';
 import { requireAuth } from '../middleware/auth.js';
-import { requireTenantContext } from '../middleware/tenantContext.js';
+import { requireTenantContext, userMayUseBranch, warehouseRefusal } from '../middleware/tenantContext.js';
 import { authorizeAny, requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
 import { ensureDefaultSeries, peekNumber } from '../services/numbering.js';
@@ -30,6 +30,7 @@ const itemSchema = z.object({
   code: z.string().max(40).optional().nullable(),
   name: z.string().min(1).max(200),
   description: z.string().max(500).optional().nullable(),
+  category: z.string().trim().max(200).optional(),
   itemType: z.enum(['STOCK', 'SERVICE', 'CAPITAL_ASSET']).optional(),
   unit: z.string().max(20).optional(),
   hsnSac: z.string().max(10).optional().nullable(),
@@ -39,12 +40,32 @@ const itemSchema = z.object({
   openingQty: z.number().optional(),
   /** Where the opening quantity sits; see ItemMaster.openingWarehouseId. */
   openingWarehouseId: z.string().optional().nullable(),
+  openingBranchId: z.string().trim().optional().nullable(),
+  openingRate: z.number().min(0).optional(),
+  openingDate: z.union([z.iso.date(), z.literal('')]).optional(),
   reorderLevel: z.number().min(0).optional(),
   trackBy: z.enum(['NONE', 'BATCH', 'SERIAL']).optional(),
   isActive: z.boolean().optional(),
 });
 
 const dec = (v: number | undefined, fallback = 0) => new Prisma.Decimal(Number(v ?? fallback).toFixed(4));
+
+async function openingLocation(req: Request, branchId: string | null | undefined, warehouseId: string | null | undefined) {
+  const { accountId, orgId } = req.tenant!;
+  const warehouseError = await warehouseRefusal(req, warehouseId);
+  if (warehouseError) return { error: warehouseError };
+  if (warehouseId) {
+    const warehouse = await prisma.warehouse.findFirst({ where: { id: warehouseId, accountId, orgId }, select: { branchId: true } });
+    if (!warehouse || (branchId && warehouse.branchId !== branchId)) {
+      return { error: { status: 400, body: { error: 'Choose a warehouse in the opening stock branch.' } } };
+    }
+    return { branchId: warehouse.branchId };
+  }
+  if (branchId && !(await userMayUseBranch(accountId, orgId, req.auth!.userId, branchId))) {
+    return { error: { status: 403, body: { error: 'You do not have access to the opening stock branch.' } } };
+  }
+  return { branchId: branchId ?? null };
+}
 
 const validItemCode = (itemType: string, code: string) =>
   itemType === 'SERVICE' ? /^1\d{4}$/.test(code) : /^[2-9]\d{4}$/.test(code);
@@ -76,6 +97,7 @@ const normalize = (row: any) => ({
   salePrice: Number(row.salePrice),
   purchasePrice: Number(row.purchasePrice),
   openingQty: Number(row.openingQty),
+  openingRate: row.openingRate == null ? null : Number(row.openingRate),
   reorderLevel: Number(row.reorderLevel),
 });
 
@@ -138,6 +160,10 @@ itemsRouter.post('/orgs/:orgId/items', CREATE, async (req, res) => {
     return res.status(400).json({ error: 'Only goods can be tracked by batch or serial number' });
   }
 
+  const warehouseId = body.openingWarehouseId?.trim() || null;
+  const location = await openingLocation(req, body.openingBranchId, warehouseId);
+  if (location.error) return res.status(location.error.status).json(location.error.body);
+
   try {
     const created = await prisma.itemMaster.create({
       data: {
@@ -146,6 +172,7 @@ itemsRouter.post('/orgs/:orgId/items', CREATE, async (req, res) => {
         code: itemCode,
         name: body.name.trim(),
         description: body.description ?? null,
+        category: body.category ?? null,
         itemType,
         unit: body.unit || 'Pcs',
         hsnSac: body.hsnSac ?? null,
@@ -153,7 +180,10 @@ itemsRouter.post('/orgs/:orgId/items', CREATE, async (req, res) => {
         salePrice: dec(body.salePrice),
         purchasePrice: dec(body.purchasePrice),
         openingQty: dec(body.openingQty),
-        openingWarehouseId: String(body.openingWarehouseId || '').trim() || null,
+        openingWarehouseId: warehouseId,
+        openingBranchId: location.branchId,
+        openingRate: body.openingRate == null ? null : dec(body.openingRate),
+        openingDate: body.openingDate ?? null,
         reorderLevel: dec(body.reorderLevel),
         trackBy: body.trackBy || 'NONE',
         isActive: body.isActive ?? true,
@@ -197,10 +227,18 @@ itemsRouter.patch('/orgs/:orgId/items/:itemId', EDIT, async (req, res) => {
   const data: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(body)) {
     if (v === undefined) continue;
-    if (['gstRate', 'salePrice', 'purchasePrice', 'openingQty', 'reorderLevel'].includes(k)) {
+    if (['gstRate', 'salePrice', 'purchasePrice', 'openingQty', 'openingRate', 'reorderLevel'].includes(k)) {
       data[k] = dec(v as number);
     } else if (k === 'name') data[k] = String(v).trim();
     else data[k] = v;
+  }
+
+  if (body.openingWarehouseId !== undefined || body.openingBranchId !== undefined) {
+    const warehouseId = body.openingWarehouseId === undefined ? existing.openingWarehouseId : body.openingWarehouseId?.trim() || null;
+    const location = await openingLocation(req, body.openingBranchId, warehouseId);
+    if (location.error) return res.status(location.error.status).json(location.error.body);
+    data.openingWarehouseId = warehouseId;
+    data.openingBranchId = location.branchId;
   }
 
   const updated = await prisma.itemMaster.update({ where: { id: existing.id }, data });
@@ -236,6 +274,58 @@ itemsRouter.delete('/orgs/:orgId/items/:itemId', DELETE, async (req, res) => {
 
 const SETTINGS_VIEW = requirePermission('SETTINGS', PermissionAction.VIEW, 'Document Numbering');
 const SETTINGS_EDIT = requirePermission('SETTINGS', PermissionAction.EDIT, 'Document Numbering');
+
+const VOUCHER_SERIES_KIND = 'VOUCHER_NUMBER_SERIES';
+const voucherFormatSchema = z.object({
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
+  name: z.string().trim().min(1).max(120),
+  nextNumber: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  digits: z.number().int().min(0).max(10),
+  mode: z.enum(['auto', 'manual']).optional(),
+  enabled: z.boolean().optional(),
+  prefix: z.string().max(120).optional(),
+  suffix: z.string().max(120).optional(),
+  dateFormat: z.enum(['none', 'yyyy', 'yy', 'yyyy-mm', 'yy-mm', 'fy']).optional(),
+  separator: z.enum(['-', '/', '.', '']).optional(),
+  resetFrequency: z.enum(['never', 'yearly', 'financial-year', 'monthly']).optional(),
+  includeBranchCode: z.boolean().optional(),
+  includeDocumentTypeCode: z.boolean().optional(),
+  documentTypeCode: z.string().max(40).optional(),
+  includeLocationCode: z.boolean().optional(),
+  locationCode: z.string().max(40).optional(),
+  allowManualOverride: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+});
+const voucherFormatKeySchema = z.enum([
+  'invoice', 'estimate', 'bill', 'purchaseOrder', 'debitNote', 'expense', 'creditNote', 'journalEntry',
+  'warehouseTransfer', 'branchTransfer', 'salesOrder', 'pos', 'deliveryChallan', 'receipt', 'payment', 'stockAdjustment',
+]);
+
+// These formats are reference data for transaction forms. The separate server
+// number-series routes continue to own automatic allocation for server-numbered documents.
+itemsRouter.get('/orgs/:orgId/voucher-formats', async (req, res) => {
+  if (!orgOk(req, res)) return;
+  const { accountId, orgId } = req.tenant!;
+  const rows = await prisma.orgMaster.findMany({
+    where: { accountId, orgId, kind: VOUCHER_SERIES_KIND }, orderBy: { createdAt: 'asc' },
+  });
+  res.json({ formats: rows.map((row) => ({ ...JSON.parse(row.dataJson), updatedAt: row.updatedAt })) });
+});
+
+itemsRouter.put('/orgs/:orgId/voucher-formats/:voucherKey', SETTINGS_EDIT, async (req, res) => {
+  if (!orgOk(req, res)) return;
+  const { accountId, orgId } = req.tenant!;
+  const voucherKey = voucherFormatKeySchema.parse(req.params.voucherKey);
+  const series = voucherFormatSchema.parse(req.body);
+  const name = `${voucherKey}:${series.id}`;
+  const dataJson = JSON.stringify({ voucherKey, series });
+  const row = await prisma.orgMaster.upsert({
+    where: { accountId_orgId_kind_name: { accountId, orgId, kind: VOUCHER_SERIES_KIND, name } },
+    create: { accountId, orgId, kind: VOUCHER_SERIES_KIND, name, dataJson, createdByUserId: req.auth!.userId },
+    update: { dataJson },
+  });
+  res.json({ format: { voucherKey, series, updatedAt: row.updatedAt } });
+});
 
 const seriesSchema = z.object({
   docType: z.string().min(1).max(30),
