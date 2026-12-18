@@ -1,3 +1,4 @@
+import { activateWords } from './paymentText';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { confirmDialog, notify } from '@ui/components/ui/notify';
@@ -5,7 +6,7 @@ import { exceptionsFirst } from '@ui/components/ui/ExceptionTag';
 import { PageHead, WsDrawer } from '../../apps/admin/src/screens/wsKit';
 import { opsActivateProvider, opsPaymentAccounts, opsPaymentEvents, opsPayments, opsProviderMode, opsRecordPayment, opsRetryPaymentEvent, opsSaveProvider, opsTestProvider } from './api';
 import { inr, toPaise } from './money';
-import { Err, ErrorSummary, FieldMsg, HoldOpen, Loading, errorWords, fieldErr, subWord } from './kit';
+import { Tabs, PageFeedback, Err, ErrorSummary, FieldMsg, HoldOpen, Loading, errorWords, fieldErr, subWord } from './kit';
 import { Button } from '@ui/components/ui/Primitives';
 
 /**
@@ -37,25 +38,6 @@ function Field({ id, label, hint, children }) {
       {hint ? <span className="ws-card-blurb">{hint}</span> : null}
     </div>
   );
-}
-/**
- * What making a provider active does, in words: which one it replaces, and whether money is real.
- * Shared by the confirm and its test.
- */
-export function activateWords(p, current) {
-  const mode = p.code === 'manual'
-    ? 'Customers pay by UPI or bank transfer, and each payment is recorded by hand.'
-    : p.mode === 'LIVE'
-      ? `${p.name} is on its Live keys: customers who pay an invoice online pay real money into CLOR’s account.`
-      : `${p.name} is on its Test keys: payments go to the provider’s sandbox and no real money moves. Customers trying to pay an invoice online cannot pay for real.`;
-  const replaced = current && current.code !== p.code
-    ? `${current.name}${current.code === 'manual' ? '' : current.mode === 'LIVE' ? ' (Live)' : ' (Test)'} stops taking payments.`
-    : 'No provider is active now.';
-  return {
-    title: `Make ${p.name}${p.code === 'manual' ? '' : p.mode === 'LIVE' ? ' (Live)' : ' (Test)'} the active provider?`,
-    message: `${replaced} ${mode}`,
-    confirmLabel: `Make ${p.name} active`,
-  };
 }
 const errorOf = (e) => ({ message: errorWords(e, 'change the payment provider'), problems: e?.data?.problems || [] });
 
@@ -119,7 +101,7 @@ export function Payments({ role, openCustomer }) {
   }, []);
   useEffect(load, [load]);
   const mayChange = may(role, 'BILLING');
-  if (!data) return error ? <Err onRetry={load}>{error}</Err> : <Loading />;
+  if (!data) return <PageFeedback title="Payments" error={error} onRetry={load} />;
   const active = data.providers.find((p) => p.active);
   const open = data.providers.find((p) => p.code === editing);
 
@@ -137,21 +119,12 @@ export function Payments({ role, openCustomer }) {
           ) : null
         }
       />
-      <div className="ws-tabs" role="tablist" aria-label="Payments">
-        {[
-          ['providers', 'Providers'],
-          ['log', 'Payments log'],
-        ].map(([k, label]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} className="ws-tab" onClick={() => setTab(k)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs label="Payments" tabs={[['providers', 'Providers'], ['log', 'Payments log']]} value={tab} onChange={setTab} />
       {tab === 'providers' ? (
         <>
           <p className="ws-notice">When Cashfree or Razorpay is the active provider, customers can pay each invoice online on its page (card, UPI or netbanking), and its webhook marks the invoice paid. Nothing is charged on its own: there is no saved card and no automatic charge.</p>
           <div className="ws-table-wrap">
-            <table className="ws-table">
+            <table className="ws-table ops-stack">
               <caption className="sr-only">Payment providers</caption>
               <thead>
                 <tr>
@@ -167,20 +140,20 @@ export function Payments({ role, openCustomer }) {
               <tbody>
                 {exceptionsFirst(data.providers, (p) => !p.enabled).map((p) => (
                   <tr key={p.code}>
-                    <td style={{ whiteSpace: 'normal' }}>
+                    <td className="ops-primary" style={{ whiteSpace: 'normal' }}>
                       <button type="button" className="ws-name-link" onClick={() => setEditing(p.code)}>
                         {p.name}
                       </button>
                       <div className="ws-item-sub">{HELP[p.code].lines}</div>
                     </td>
-                    <td>
+                    <td data-label="Status">
                       <RowStatus p={p} />
                     </td>
-                    <td>{p.code === 'manual' ? <span className="ws-item-sub">—</span> : <ModePill mode={p.mode} />}</td>
-                    <td style={{ whiteSpace: 'normal', maxWidth: 360 }}>
+                    <td data-label="Mode">{p.code === 'manual' ? <span className="ws-item-sub">—</span> : <ModePill mode={p.mode} />}</td>
+                    <td data-label="Last test" style={{ whiteSpace: 'normal', maxWidth: 360 }}>
                       <LastTest t={p.lastTest} />
                     </td>
-                    <td>
+                    <td className="ops-stack-actions">
                       <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setEditing(p.code)}>
                         {mayChange ? 'Set up' : 'View'}
                       </button>

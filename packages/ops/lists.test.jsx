@@ -27,6 +27,58 @@ describe('the lists across every account', () => {
     expect(open).toHaveBeenCalledWith('a1');
   });
 
+  it('previews company information without opening the account or reloading the page', async () => {
+    const open = vi.fn();
+    api.opsOrganisations.mockResolvedValueOnce({ total: 1, pageSize: 50, organisations: [
+      { id: '1', name: 'Aster', code: 'CO-100', status: 'active', members: 0, account: { id: 'a', name: 'Group' } },
+    ] });
+    render(<Organisations openAccount={open} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Preview Aster/ }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Company details' }));
+    expect(dialog.getByText('CO-100')).toBeTruthy();
+    expect(dialog.getByText('0')).toBeTruthy();
+    expect(dialog.queryByRole('button', { name: 'Next record' })).toBeNull();
+    expect(open).not.toHaveBeenCalled();
+    expect(api.opsOrganisations).toHaveBeenCalledTimes(1);
+  });
+
+  it('reviews only the checked companies in row order and clears selection on sort', async () => {
+    const organisations = ['Aster', 'Brick', 'Cedar'].map(name => ({
+      id: name, name, status: 'active', members: 1, account: { id: 'a', name: 'Group' },
+    }));
+    api.opsOrganisations.mockResolvedValue({ total: 3, pageSize: 50, organisations });
+    render(<Organisations openAccount={vi.fn()} account="locked" />);
+    fireEvent.click(await screen.findByLabelText('Select Cedar'));
+    fireEvent.click(screen.getByLabelText('Select Aster'));
+    fireEvent.click(screen.getByText('Review selected'));
+    const dialog = await screen.findByRole('dialog', { name: 'Company details' });
+    expect(within(dialog).getByText('Aster')).toBeInTheDocument();
+    fireEvent.keyDown(dialog, { key: 'ArrowRight' });
+    expect(within(dialog).getByText('Cedar')).toBeInTheDocument();
+    fireEvent.keyDown(dialog, { key: 'ArrowLeft' });
+    expect(within(dialog).getByText('Aster')).toBeInTheDocument();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'nameDesc' } });
+    await waitFor(() => expect(api.opsOrganisations).toHaveBeenLastCalledWith(expect.objectContaining({ account: 'locked', sort: 'nameDesc', page: 0 })));
+    expect(screen.queryByText('Review selected')).toBeNull();
+  });
+
+  it('hides the previous result during a failed search and retries the same filters', async () => {
+    const result = { total: 1, pageSize: 50, organisations: [{ id: 'o1', name: 'First company', account: { id: 'a', name: 'Group' }, status: 'active' }] };
+    api.opsOrganisations.mockResolvedValueOnce(result).mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce({ ...result, total: 0, organisations: [] }).mockResolvedValueOnce(result);
+    render(<Organisations openAccount={vi.fn()} />);
+    await screen.findByText('First company');
+    fireEvent.change(screen.getByLabelText('Search companies'), { target: { value: 'second' } });
+    expect(screen.queryByText('First company')).toBeNull();
+    expect(screen.getByText('Loading companies…')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByText('First company')).toBeInTheDocument();
+    expect(screen.getByLabelText('Search companies')).toHaveFocus();
+    expect(api.opsOrganisations.mock.calls.map(([v]) => v.q)).toEqual(['', 'second', 'second', '']);
+  });
+
   it('Users: role, sign-in with authenticator, last seen and state; filters ask the server', async () => {
     api.opsUsers.mockResolvedValue({
       total: 1,

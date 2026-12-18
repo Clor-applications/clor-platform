@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Err, ErrorSummary, FieldMsg, HoldOpen, Loading, errorWords, fieldErr } from './kit';
+import { PageFeedback, Err, ErrorSummary, FieldMsg, HoldOpen, Loading, errorWords, fieldErr } from './kit';
 import { ArrowLeft } from '@ui/components/ui/lineIcons';
 
 import Modal from '@ui/components/ui/Modal';
@@ -124,7 +124,7 @@ export function Pricing({ role }) {
   useEffect(load, [load]);
 
   if (bookId) return <PriceBook id={bookId} role={role} catalogue={data?.apps || []} back={() => (setBookId(''), load())} open={setBookId} live={data?.books?.find((b) => b.status === 'PUBLISHED') || null} />;
-  if (!data) return error ? <Err onRetry={load}>{error}</Err> : <Loading />;
+  if (!data) return <PageFeedback title="Pricing" error={error} onRetry={load} />;
   const live = data.books.find((b) => b.status === 'PUBLISHED');
   const draft = data.books.find((b) => b.status === 'DRAFT');
   const mayChange = may(role, 'BILLING');
@@ -153,7 +153,7 @@ export function Pricing({ role }) {
         </div>
       ) : (
         <div className="ws-table-wrap">
-          <table className="ws-table">
+          <table className="ws-table ops-stack">
             <caption className="sr-only">Price books, newest first</caption>
             <thead>
               <tr>
@@ -167,17 +167,17 @@ export function Pricing({ role }) {
             <tbody>
               {data.books.map((b) => (
                 <tr key={b.id}>
-                  <td>
+                  <td className="ops-primary">
                     <button type="button" className="ws-name-link" onClick={() => setBookId(b.id)}>
                       Version {b.version}
                     </button>
                   </td>
-                  <td>
+                  <td data-label="Status">
                     <StatusPill status={b.status} />
                   </td>
-                  <td className="num">{b.planCount}</td>
-                  <td>{day(b.publishedAt)}</td>
-                  <td style={{ whiteSpace: 'normal' }}>{b.note || '—'}</td>
+                  <td data-label="Plans" className="num">{b.planCount}</td>
+                  <td data-label="Published">{day(b.publishedAt)}</td>
+                  <td data-label="Note" style={{ whiteSpace: 'normal' }}>{b.note || '—'}</td>
                 </tr>
               ))}
             </tbody>

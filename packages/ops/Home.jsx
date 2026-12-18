@@ -1,25 +1,20 @@
+import { signupViews, n } from './signupFigures';
 import '@ui/components/ui/DashboardBoard.css';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { confirmDialog } from '@ui/components/ui/notify';
 
 import { PageHead, ago } from '../../apps/admin/src/screens/wsKit';
-import welcomeArt from './assets/welcome-service-desk.svg';
+import { DashboardArt } from '@ui/components/brand/DashboardArt';
+import welcomeScene from './assets/ops-scene.webp';
 import { ChevronRight } from '@ui/components/ui/lineIcons';
 import { Err, Loading, ROLE, Tabs, day, may, useRowBusy, errorWords } from './kit';
 import { workerName } from './Health';
-import { daysLeft } from './Trials';
+import { daysLeft } from './trialDays';
 import { inr } from './money';
 import { opsAudit, opsHandover, opsHealth, opsHome, opsMarkQueue, opsOverview, opsUnmarkQueue, opsWriteHandover } from './api';
 import { Button } from '@ui/components/ui/Primitives';
 import { FigureLedger, PartsRing, ViewSwitch } from '@ui/components/ui/FigureViews';
 
-/**
- * Overview (operator console; R&D CLOR-05): the customer base as one figure
- * and a ledger, sign-ups over the month, the background services, the work that needs a staff member today
- * (the things themselves, not a count of them), and what staff did last. Each part loads on its own, so a role that cannot see one
- * still gets the rest.
- */
-const n = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 const nf = (count, one, many) => `${Number(count).toLocaleString('en-IN')} ${count === 1 ? one : many}`;
 const WORKER = { ok: ['Healthy', 'ws-pill ws-pill--ok'], late: ['Slow', 'ws-pill ws-pill--warn'], failing: ['Failing', 'ws-pill ws-pill--danger'] };
 const initials = (s) =>
@@ -85,6 +80,11 @@ export function Home({ go, has, me }) {
         title="Overview"
         actions={
           <>
+            {canTriage ? (
+              <button type="button" className="ws-btn ws-btn--primary" onClick={openWork}>
+                {roleAction && has(roleAction[0]) ? roleAction[1] : 'Go to today’s queue'}
+              </button>
+            ) : null}
             {has('health') ? (
               <button type="button" className="ws-btn ws-btn--quiet" onClick={() => go('health')}>
                 Jobs &amp; workers
@@ -95,11 +95,6 @@ export function Home({ go, has, me }) {
                 Post an announcement
               </button>
             ) : null}
-            {canTriage ? (
-              <button type="button" className="ws-btn ws-btn--primary" onClick={openWork}>
-                {roleAction && has(roleAction[0]) ? roleAction[1] : 'Go to today’s queue'}
-              </button>
-            ) : null}
           </>
         }
       />
@@ -107,66 +102,36 @@ export function Home({ go, has, me }) {
         <div className="ops-home-highlights">
           <section className="wsh-welcome" aria-labelledby="ops-welcome-title">
             <div className="wsh-welcome-copy">
-              <span className="wsh-welcome-company">CLOR Ops</span>
+              <div className="wsh-identity">
+                <span className="wsh-welcome-company">CLOR Ops</span>
+                {ROLE[me?.role] && <span className="ws-pill">{ROLE[me.role]}</span>}
+              </div>
               <h2 id="ops-welcome-title">{name ? `Welcome back, ${name}.` : 'Welcome back.'}</h2>
-              {ROLE[me?.role] && <span className="ws-pill">{ROLE[me.role]}</span>}
-              {queues.length > 0 && <div className="wsh-welcome-metrics">
-                {queues.map(([page, label, count]) => (
-                  <button key={page} type="button" className="wsh-welcome-metric" aria-label={`${label}: ${count.toLocaleString('en-IN')}`} onClick={() => go(page)}>
-                    <span>{label}</span><strong>{count.toLocaleString('en-IN')} <ChevronRight size={14} aria-hidden="true" /></strong>
-                  </button>
-                ))}
-              </div>}
             </div>
-            <img src={welcomeArt} alt="" width="240" height="180" />
+            {queues.length > 0 && <div className="wsh-welcome-metrics">
+              {queues.map(([page, label, count]) => (
+                <button key={page} type="button" className="wsh-welcome-metric" onClick={() => go(page)}>
+                  <span>{label}</span>{' '}<strong>{count.toLocaleString('en-IN')} <ChevronRight size={14} aria-hidden="true" /></strong>
+                </button>
+              ))}
+            </div>}
+            <DashboardArt src={welcomeScene} />
           </section>
-          {views.length > 0 && views[0].points.some(point => point.value > 0) && (
-            <section className="dashboard-panel" aria-labelledby="ops-signups">
-              <h2 id="ops-signups" className="ops-h2">Sign-ups</h2>
-              <ViewSwitch views={views} label="Sign-ups, how to look" />
-            </section>
-          )}
         </div>
         <div className="dashboard-panel ops-home-wide"><NeedsAction d={today.d} error={today.error} onRetry={today.reload} go={go} has={has} canMark={canTriage} headingRef={queueHeading} /></div>
-        <div className="dashboard-panel"><RecentActions d={audit.d} error={audit.error} onRetry={audit.reload} go={go} has={has} /></div>
         <div className="dashboard-panel"><Handover canWrite={canTriage} /></div>
+        {views.length > 0 && views[0].points.some(point => point.value > 0) && (
+          <section className="dashboard-panel ops-signups" aria-labelledby="ops-signups">
+            <h2 id="ops-signups" className="ops-h2">Sign-ups</h2>
+            <ViewSwitch views={views} label="Sign-ups, how to look" />
+          </section>
+        )}
+        <div className="dashboard-panel"><RecentActions d={audit.d} error={audit.error} onRetry={audit.reload} go={go} has={has} /></div>
         <Figures d={ov.d} error={ov.error} onRetry={ov.reload} go={go} has={has} />
         <div className="dashboard-panel"><Services d={health.d} error={health.error} onRetry={health.reload} go={go} has={has} /></div>
       </div>
     </>
   );
-}
-
-/* --------------------------------------------------------------- figures */
-const SHORT = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-const shortDay = (iso) => SHORT.format(new Date(`${iso}T00:00:00Z`));
-
-/**
- * New accounts over the last 30 days, two ways (style H): day by day, and in
- * weeks counted back from today. The newest column is drawn strong.
- */
-export function signupViews(signups = []) {
-  if (!signups.length) return [];
-  const total = signups.reduce((s, d) => s + d.count, 0);
-  const days = signups.map((d, i) => ({
-    key: d.day,
-    label: shortDay(d.day),
-    /* A date under every seventh column, counted back from today: one number fits a column. */
-    tick: (signups.length - 1 - i) % 7 === 0 ? String(Number(d.day.slice(8, 10))) : '',
-    value: d.count,
-    words: n(d.count, 'new account', 'new accounts'),
-  }));
-  const weeks = [];
-  for (let end = signups.length; end > 0; end -= 7) {
-    const part = signups.slice(Math.max(0, end - 7), end);
-    const c = part.reduce((s, d) => s + d.count, 0);
-    weeks.unshift({ key: part[0].day, label: `${shortDay(part[0].day)} to ${shortDay(part[part.length - 1].day)}`, tick: shortDay(part[0].day), value: c, words: n(c, 'new account', 'new accounts') });
-  }
-  const week = weeks[weeks.length - 1].value;
-  return [
-    { key: 'days', label: 'Last 30 days', value: n(total, 'new account', 'new accounts'), short: total.toLocaleString('en-IN'), note: 'Sign-ups day by day', colsLabel: 'New accounts, day by day', points: days },
-    { key: 'weeks', label: 'Week by week', value: n(week, 'new account', 'new accounts'), short: `${week} this week`, note: 'The last seven days, against the weeks before', colsLabel: 'New accounts, week by week', points: weeks },
-  ];
 }
 
 /**

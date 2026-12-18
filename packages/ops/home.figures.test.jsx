@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { signupViews } from './Home';
+import { signupViews } from './signupFigures';
 
 
 describe('signupViews', () => {

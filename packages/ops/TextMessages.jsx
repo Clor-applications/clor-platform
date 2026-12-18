@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 
 import { notify } from '@ui/components/ui/notify';
 import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
-import { Err, ErrorSummary, Loading, when, errorWords } from './kit';
+import { PageFeedback, ErrorSummary, when, errorWords } from './kit';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { opsSaveSms, opsSms, opsTestSms } from './api';
 import { Button } from '@ui/components/ui/Primitives';
@@ -41,7 +41,7 @@ export function TextMessages({ role }) {
   /* A change not saved: leaving the page asks first, and the test (which uses what is saved) waits. */
   const dirty = Boolean(f && sms) && (f.enabled !== sms.enabled || f.templateId !== (sms.templateId || '') || f.senderId !== (sms.senderId || '') || Boolean(f.authKey));
   useUnsavedChanges(dirty);
-  if (!f) return error ? <Err onRetry={() => { setError(''); load(); }}>{error}</Err> : <Loading />;
+  if (!f) return <PageFeedback title="Text messages" error={error} onRetry={() => { setError(''); load(); }} />;
   const mayChange = role === 'SUPER_ADMIN';
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
 

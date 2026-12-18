@@ -1,3 +1,4 @@
+import { PART_NAMES, STATE_WORD } from './statusLabels';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { PageHead, Panel, WsDrawer } from '../../apps/admin/src/screens/wsKit';
@@ -5,28 +6,7 @@ import { opsAccounts, opsAssignStatus, opsPostStatus, opsRemoveStatus, opsStatus
 import { Empty, Err, HoldOpen, Loading, Tabs, errorWords, may, when } from './kit';
 import { Button } from '@ui/components/ui/Primitives';
 
-/**
- * Status page (server: routes/opsStatus.ts). clor.in/status checks CLOR's
- * databases by itself; what it cannot know — e-invoices failing at the
- * government portal, Payroll down tonight for an upgrade — Support posts here,
- * updates as it goes, and resolves. Each post asks for the authenticator code
- * and is audited.
- *
- * Each post also says who at CLOR is handling it and which customers are known
- * to be hit. Both stay inside Ops: the public page never shows them. A hit
- * customer's own page in Ops shows the open post.
- */
-export const PART_NAMES = { platform: 'Sign-in and Admin center', accounting: 'Books', people: 'People and Attendance', payroll: 'Payroll' };
 const IMPACT = { MINOR: ['Minor', 'ws-pill'], MAJOR: ['Major', 'ws-pill ws-pill--warn'], OUTAGE: ['Down', 'ws-pill ws-pill--danger'] };
-export const STATE_WORD = {
-  INVESTIGATING: 'Looking into it',
-  IDENTIFIED: 'Cause found',
-  MONITORING: 'Fixed, watching',
-  RESOLVED: 'Resolved',
-  SCHEDULED: 'Planned',
-  IN_PROGRESS: 'Under way',
-  COMPLETED: 'Done',
-};
 const NEXT = {
   INCIDENT: ['INVESTIGATING', 'IDENTIFIED', 'MONITORING', 'RESOLVED'],
   MAINTENANCE: ['SCHEDULED', 'IN_PROGRESS', 'COMPLETED'],
@@ -384,7 +364,7 @@ function PostItem({ p, canWrite, onUpdate, onAssign, onRemove, openCustomer }) {
           </ol>
         </span>
         {canWrite && !p.resolvedAt ? (
-          <span className="inline-flex gap-1">
+          <span className="inline-flex flex-wrap gap-2">
             <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => onUpdate(p)}>Add update</button>
             <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => onAssign(p)}>Handler and customers</button>
             <button type="button" className="ws-btn ws-btn--danger-quiet ws-btn--small" onClick={() => onRemove(p)}>Remove</button>

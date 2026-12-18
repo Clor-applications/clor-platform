@@ -6,7 +6,8 @@ import { PageHead, Panel, ago } from '../../apps/admin/src/screens/wsKit';
 import { APP_NAMES, Err, Loading, Pager, ReasonDrawer, Tabs, appsText, countsChanged, day, may, when, errorWords, countLine } from './kit';
 import { ChooseCustomer } from './ChooseCustomer';
 import { opsOpenTicket, opsAccount, opsInvoices, opsTicket, opsTicketChange, opsTicketReply, opsTickets } from './api';
-import { StatusPill, customerStatus, unpaidOf } from './Customers';
+import { StatusPill } from './Customers';
+import { customerStatus, unpaidOf } from './customerStatus';
 import { inr } from './money';
 import { exceptionsFirst } from '@ui/components/ui/ExceptionTag';
 import { SavedReplyPicker } from './SavedReplies';
@@ -18,7 +19,7 @@ import { SavedReplyPicker } from './SavedReplies';
  * an internal note is for CLOR only. The list puts the longest-waiting
  * active ticket first.
  */
-export const STATUS = {
+const STATUS = {
   OPEN: ['Needs an answer', 'ws-pill--warn'],
   WAITING: ['Waiting on customer', 'ws-pill'],
   SOLVED: ['Solved', 'ws-pill--ok'],

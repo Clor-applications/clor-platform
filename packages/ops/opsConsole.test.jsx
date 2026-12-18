@@ -41,7 +41,8 @@ vi.mock('../shell/SignIn', () => ({
   default: ({ onForgot }) => <><p>Sign in form</p><button onClick={onForgot}>Forgot password?</button></>,
 }));
 
-import OpsConsole, { NAV, SCREENS, parseRoute, routeHash } from './OpsConsole';
+import OpsConsole from './OpsConsole';
+import { NAV, SCREENS, parseRoute, routeHash } from './opsRoutes';
 
 beforeEach(() => {
   api.opsMe.mockReset();
@@ -76,6 +77,21 @@ describe('the operator console', () => {
     expect(screen.getByRole('textbox', { name: 'Email address' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(screen.getByText('Sign in form')).toBeInTheDocument();
+  });
+
+  it.each(['/ops', '/ops/forgot-password'])('opens and reloads a policy document from %s', (path) => {
+    session.value = { user: null, restoring: false };
+    window.history.replaceState(null, '', path);
+    const view = render(<OpsConsole />);
+    window.history.replaceState(null, '', path + '#/legal/accessibility');
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(screen.getByRole('heading', { name: 'Accessibility' })).toBeInTheDocument();
+    view.unmount();
+    render(<OpsConsole />);
+    expect(screen.getByRole('heading', { name: 'Accessibility' })).toBeInTheDocument();
+    window.history.replaceState(null, '', path);
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(path.endsWith('/forgot-password') ? screen.getByRole('heading', { name: 'Reset your password' }) : screen.getByText('Sign in form')).toBeInTheDocument();
   });
 
   it('opens staff recovery even when the current session belongs to a customer', async () => {
@@ -133,10 +149,20 @@ describe('the operator console', () => {
   it('shows the staff bar, the menu in groups, names the role, and keeps Staff and roles for the owner', async () => {
     api.opsMe.mockResolvedValue({ user: { id: 'u1', fullName: 'Asha' }, role: 'SUPPORT' });
     render(<OpsConsole />);
-    expect(await screen.findByRole('button', { name: 'Asha · Support' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'A · Asha · Support' })).toBeInTheDocument();
     expect(screen.getByRole('note', { name: 'Staff console' })).toHaveTextContent('CLOR Ops · internal · every action is logged with your name and a reason');
     expect(screen.getByRole('heading', { name: 'Home screen' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Staff console' });
+    const menu = screen.getByRole('button', { name: 'Menu' });
+    fireEvent.click(menu);
+    expect(menu).toHaveAttribute('aria-controls', nav.id);
+    expect(within(nav).getByRole('button', { name: 'Overview' })).toHaveFocus();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(menu).toHaveFocus();
+    const hash = window.location.hash;
+    fireEvent.click(screen.getByRole('link', { name: 'Skip to main content' }));
+    expect(window.location.hash).toBe(hash);
+    expect(screen.getByRole('main')).toHaveFocus();
     expect([...nav.querySelectorAll('.ops-group-label')].map((n) => n.textContent)).toEqual(['Customers', 'Sales', 'Platform', 'Messages', 'Trust', 'Billing', 'Product']);
     expect([...nav.querySelectorAll('.ops-nav-label')].map((b) => b.textContent.trim())).toEqual([
       'Overview', 'Workflows', 'Insights', 'Accounts', 'Companies', 'Users', 'Subscriptions', 'Tickets', 'Saved replies', 'Trials', 'Demo requests', 'Explore links', 'Platform checks', 'Background jobs', 'Broken connections', 'Access refused', 'Feature switches', 'Alerts', 'Status page', 'Announcements', 'Email addresses', 'Email templates', 'Email log', 'Text messages', 'Staff audit log', 'Access requests', 'Approvals', 'Data breaches', 'Pricing', 'Custom plans', 'Offers', 'Invoices', 'Proformas', 'TDS certificates', 'Vendor documents', 'Payments', 'Subscription credits', 'Tax', 'Invoice settings', 'App catalogue', 'Sample company', 'Forms on clor.in',
@@ -161,8 +187,13 @@ describe('the operator console', () => {
     /* Keyboard users can skip both bars and the menu. */
     expect(screen.getByRole('link', { name: 'Skip to main content' })).toHaveAttribute('href', '#ops-main');
     /* Sign out sits in the avatar's menu. */
-    fireEvent.click(screen.getByRole('button', { name: 'Asha · Support' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: /Sign out/ }));
+    const profile = screen.getByRole('button', { name: 'A · Asha · Support' });
+    fireEvent.keyDown(profile, { key: 'ArrowDown' });
+    const signOut = await screen.findByRole('menuitem', { name: /Sign out/ });
+    fireEvent.keyDown(signOut, { key: 'Escape' });
+    await waitFor(() => expect(profile).toHaveFocus());
+    fireEvent.click(profile);
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Sign out/ }));
     expect(session.value.signOut).toHaveBeenCalled();
   });
 
@@ -171,7 +202,7 @@ describe('the operator console', () => {
     window.history.replaceState(null, '', '/ops#/customers/a1/users');
     render(<OpsConsole />);
     expect(await screen.findByRole('heading', { name: 'Customer a1 users' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Ravi · Owner' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'R · Ravi · Owner' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Staff and roles/ }));
     expect(screen.getByRole('heading', { name: 'Staff screen' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/staff');

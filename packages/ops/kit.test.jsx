@@ -2,9 +2,25 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { Err, ErrorSummary, Loading, ReasonDrawer } from './kit';
+import { Err, ErrorSummary, Loading, ReasonDrawer, Tabs } from './kit';
 
 describe('the console kit', () => {
+  it('moves focus and selection together across the status tabs', () => {
+    function Filters() {
+      const [value, select] = React.useState('all');
+      return <Tabs label="Invoices" tabs={[['all', 'All'], ['paid', 'Paid'], ['cancelled', 'Cancelled']]} value={value} onChange={select} />;
+    }
+    render(<Filters />);
+    const [all, paid, cancelled] = screen.getAllByRole('tab');
+    all.focus();
+    for (const [key, target] of [['End', cancelled], ['ArrowRight', all], ['ArrowRight', paid], ['Home', all], ['ArrowLeft', cancelled]]) {
+      fireEvent.keyDown(document.activeElement, { key });
+      expect(target).toHaveFocus();
+      expect(target).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getAllByRole('tab').filter(tab => tab.tabIndex === 0)).toEqual([target]);
+    }
+  });
+
   it('keeps a confirm open while its request runs: Cancel, Escape and × wait', async () => {
     let finish;
     const onConfirm = vi.fn(() => new Promise((r) => { finish = r; }));

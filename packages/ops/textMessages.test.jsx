@@ -23,8 +23,8 @@ beforeEach(() => {
 describe('the Text messages page', () => {
   it('saves the key, template and sender an owner pastes', async () => {
     render(<TextMessages role="SUPER_ADMIN" />);
-    expect(await screen.findByRole('heading', { name: 'Text messages' })).toBeInTheDocument();
-    expect(screen.getByText('No test sent yet.')).toBeInTheDocument();
+    expect(await screen.findByText('No test sent yet.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Text messages' })).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText(/Offer sign-in codes by text message/));
     fireEvent.change(screen.getByLabelText('Auth key'), { target: { value: 'Abcd1234Efgh5678Ijkl9012' } });
     fireEvent.change(screen.getByLabelText('Template ID'), { target: { value: 'tmpl1234abcd' } });

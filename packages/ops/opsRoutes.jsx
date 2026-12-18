@@ -1,0 +1,329 @@
+import {
+  Banknote,
+  BadgeCheck,
+  BarChart3,
+  BellRing,
+  Boxes,
+  Building,
+  Building2,
+  CalendarClock,
+  CalendarOff,
+  ClipboardList,
+  Coins,
+  FileCode,
+  FilePen,
+  FolderOpen,
+  FileSignature,
+  FileText,
+  Gift,
+  Globe,
+  HandCoins,
+  Headset,
+  History,
+  House,
+  Inbox,
+  KeyRound as KeyEmoji,
+  Landmark,
+  Link2,
+  Mail,
+  Megaphone,
+  MonitorSmartphone,
+  Notebook,
+  Receipt,
+  ScrollText,
+  RefreshCw,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Smartphone,
+  Store,
+  UserCog,
+  Users as UsersIcon,
+} from '@ui/components/ui/navEmoji';
+import { DemoRequestDetail, DemoRequests } from './DemoRequests';
+import { CreditWallet } from './CreditWallet';
+import { Payments } from './Payments';
+import { InvoicePage, Invoices } from './Invoices';
+import { InvoiceSettings } from './InvoiceSettings';
+import { Trials } from './Trials';
+import { Pricing } from './Pricing';
+import { Settings as TaxSettings } from './Settings';
+import { Insights } from './Insights';
+import { SavedReplies } from './SavedReplies';
+import { StatusPage } from './StatusPage';
+import { Switches } from './Switches';
+import { ExploreLinks, SampleCompany } from './Explore';
+import { CustomerPage, Customers } from './Customers';
+import { Home } from './Home';
+import { Staff } from './Staff';
+import { EmailAddresses, EmailLog, EmailTemplates } from './Email';
+import { TextMessages } from './TextMessages';
+import { AppCatalogue } from './AppCatalogue';
+import { AuditLog } from './AuditLog';
+import { Health } from './Health';
+import { BrokenConnections } from './Connections';
+import { NewOpsTicket, TicketPage, Tickets } from './Tickets';
+import { Alerts } from './Alerts';
+import { Announcements } from './Announcements';
+import { Proformas, TdsCertificates, VendorDocuments } from './Procurement';
+import { Breaches } from './Breaches';
+import { CustomPlans } from './CustomPlans';
+import { Offers } from './Offers';
+import { Subscriptions } from './Deals';
+import { Approvals } from './Approvals';
+import { AccessRequests } from './AccessRequests';
+import { Denials, FeatureSwitches, Organisations, Users } from './Lists';
+import { PlatformChecks } from './PlatformChecks';
+import { Workflows } from './Workflows';
+
+/* ------------------------------------------------------------- navigation */
+/* The Ops icon provider supplies Books artwork for destinations. */
+const NI = {
+  overview: House,
+  insights: BarChart3,
+  savedReplies: Notebook,
+  status: Globe,
+  forms: ClipboardList,
+  accounts: Building2,
+  orgs: Building,
+  users: UsersIcon,
+  denials: CalendarOff,
+  switches: SlidersHorizontal,
+  subscriptions: Receipt,
+  tickets: Headset,
+  trials: CalendarClock,
+  demos: MonitorSmartphone,
+  links: Link2,
+  jobs: RefreshCw,
+  connections: Link2,
+  alerts: BellRing,
+  pricing: Coins,
+  customPlans: FilePen,
+  offers: Gift,
+  invoices: FileText,
+  proformas: ScrollText,
+  tds: Receipt,
+  vendorDocs: FolderOpen,
+  breaches: ShieldAlert,
+  payments: Banknote,
+  tax: Landmark,
+  invoicing: FileSignature,
+  catalogue: Boxes,
+  sample: Store,
+  announcements: Megaphone,
+  emailAddresses: Mail,
+  emailTemplates: FileCode,
+  emailLog: Inbox,
+  textMessages: Smartphone,
+  audit: History,
+  access: KeyEmoji,
+  approvals: BadgeCheck,
+  staff: UserCog,
+  trust: ShieldCheck,
+  platform: Settings,
+  setup: HandCoins,
+};
+
+/*
+ * The rail: five sections (Overview · Customers · Platform · Trust · Billing
+ * and setup), each its icon with its name under it. A section opens its first
+ * page and stays lit while you are on any of its pages; the panel beside it
+ * lists that section's pages only, so the menu is one screen, not a scroll of
+ * thirty-odd. On a phone there is no rail, and the sheet lists every page.
+ */
+export const RAIL = [
+  ['overview', 'Overview', NI.overview],
+  ['customers', 'Customers and sales', NI.users, 'Customers'],
+  ['platform', 'Platform', NI.platform],
+  ['trust', 'Trust', NI.trust],
+  ['setup', 'Billing and setup', NI.setup, 'Billing'],
+];
+
+/*
+ * The menu, in groups. A screen is listed only when this console has it
+ * (SCREENS below). Keys are the addresses (#/customers), kept from before the
+ * R&D names so old links still open: Accounts is #/customers, Jobs & workers
+ * is #/health, Staff audit log is #/audit.
+ */
+export const NAV = [
+  { rail: 'overview', items: [['home', 'Overview', NI.overview], ['workflows', 'Workflows', NI.jobs], ['insights', 'Insights', NI.insights]] },
+  {
+    label: 'Customers',
+    rail: 'customers',
+    items: [
+      ['customers', 'Accounts', NI.accounts],
+      ['orgs', 'Companies', NI.orgs],
+      ['users', 'Users', NI.users],
+      ['subscriptions', 'Subscriptions', NI.subscriptions],
+      ['tickets', 'Tickets', NI.tickets],
+      ['savedReplies', 'Saved replies', NI.savedReplies],
+    ],
+  },
+  {
+    label: 'Sales',
+    rail: 'customers',
+    items: [
+      ['trials', 'Trials', NI.trials],
+      ['demos', 'Demo requests', NI.demos],
+      ['links', 'Explore links', NI.links],
+    ],
+  },
+  {
+    label: 'Platform',
+    rail: 'platform',
+    items: [
+      ['platform-checks', 'Platform checks', NI.jobs],
+      ['health', 'Background jobs', NI.jobs],
+      ['connections', 'Broken connections', NI.connections],
+      ['denials', 'Access refused', NI.denials],
+      ['switches', 'Feature switches', NI.switches],
+      ['alerts', 'Alerts', NI.alerts],
+      ['status', 'Status page', NI.status],
+    ],
+  },
+  {
+    label: 'Messages',
+    rail: 'platform',
+    items: [
+      ['announcements', 'Announcements', NI.announcements],
+      ['emailAddresses', 'Email addresses', NI.emailAddresses],
+      ['emailTemplates', 'Email templates', NI.emailTemplates],
+      ['emailLog', 'Email log', NI.emailLog],
+      ['textMessages', 'Text messages', NI.textMessages],
+    ],
+  },
+  {
+    label: 'Trust',
+    rail: 'trust',
+    items: [
+      ['audit', 'Staff audit log', NI.audit],
+      ['access', 'Access requests', NI.access],
+      ['approvals', 'Approvals', NI.approvals],
+      ['breaches', 'Data breaches', NI.breaches],
+      ['staff', 'Staff and roles', NI.staff, 'SUPER_ADMIN'],
+    ],
+  },
+  {
+    label: 'Billing',
+    rail: 'setup',
+    items: [
+      ['pricing', 'Pricing', NI.pricing],
+      ['customPlans', 'Custom plans', NI.customPlans],
+      ['offers', 'Offers', NI.offers],
+      ['invoices', 'Invoices', NI.invoices],
+      ['proformas', 'Proformas', NI.proformas],
+      ['tds', 'TDS certificates', NI.tds],
+      ['vendorDocs', 'Vendor documents', NI.vendorDocs],
+      ['payments', 'Payments', NI.payments],
+      ['wallet', 'Subscription credits', NI.pricing],
+      ['tax', 'Tax', NI.tax],
+      ['invoicing', 'Invoice settings', NI.invoicing],
+    ],
+  },
+  {
+    label: 'Product',
+    rail: 'setup',
+    items: [
+      ['catalogue', 'App catalogue', NI.catalogue],
+      ['sample', 'Sample company', NI.sample],
+      ['forms', 'Forms on clor.in', NI.forms],
+    ],
+  },
+];
+
+/**
+ * Every screen the console has, by its menu key. `route` is the address
+ * (#/page/id/tab?filters); `go(page, params, id, tab)` moves to another.
+ */
+export const SCREENS = {
+  workflows: ({ go, has }) => <Workflows go={go} has={has} />,
+  home: ({ go, has, me }) => <Home go={go} has={has} me={me} />,
+  customers: ({ route, go, me }) =>
+    route.id ? (
+      <CustomerPage
+        id={route.id}
+        tab={route.tab || 'overview'}
+        role={me.role}
+        back={() => go('customers')}
+        setTab={(tab) => go('customers', {}, route.id, tab, true)}
+        openDemo={(id) => go('demos', {}, id)}
+        openLink={(l) => go(l.page, {}, l.id || '')}
+        openDenials={(account) => go('denials', { account })}
+        openOrgs={(account) => go('orgs', { account })}
+      />
+    ) : (
+      <Customers key={`${route.params.status || 'all'}|${route.params.tag || ''}`} initialStatus={route.params.status || 'all'} initialTag={route.params.tag || ''} openCustomer={(id) => go('customers', {}, id)} />
+    ),
+  demos: ({ route, go, me }) =>
+    route.id ? (
+      <DemoRequestDetail id={route.id} role={me.role} back={() => go('demos')} openAccount={(id) => go('customers', {}, id)} />
+    ) : (
+      <DemoRequests openRequest={(id) => go('demos', {}, id)} />
+    ),
+  /* `ending`: Overview's "See all" opens the trials ending within that many days, not the whole list. */
+  trials: ({ route, go, me }) => <Trials key={route.params.ending || 'all'} role={me.role} ending={route.params.ending || ''} openAccount={(id) => go('customers', {}, id)} openSubscription={(id) => go('customers', {}, id, 'subscription')} />,
+  links: ({ go, me }) => <ExploreLinks role={me.role} openRequest={(id) => go('demos', {}, id)} />,
+  pricing: ({ me }) => <Pricing role={me.role} />,
+  customPlans: ({ go, me }) => <CustomPlans role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
+  offers: ({ me }) => <Offers role={me.role} />,
+  subscriptions: ({ go }) => <Subscriptions openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
+  /* Lists across every account (R&D OPS-05, 06, 08, 09): read-only; changes stay on the account's own page. */
+  orgs: ({ route, go }) => <Organisations account={route.params.account || ''} openAccount={(id) => go('customers', {}, id)} clearAccount={() => go('orgs', {}, '', '', true)} />,
+  users: ({ go }) => <Users openAccount={(id) => go('customers', {}, id, 'users')} />,
+  denials: ({ route, go }) => <Denials account={route.params.account || ''} openAccount={(id) => go('customers', {}, id)} clearAccount={() => go('denials', {}, '', '', true)} />,
+  switches: ({ go }) => <FeatureSwitches openAccount={(id) => go('customers', {}, id, 'limits')} />,
+  approvals: ({ go }) => <Approvals openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
+  /* Payments holds the gateways too (keys, test and live) on its Providers tab, so the menu has no Gateways entry of its own. */
+  wallet: ({ route, go, me }) => <CreditWallet key={route.id} me={me} go={go} accountId={route.id} />,
+  payments: ({ go, me }) => <Payments role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
+  tax: ({ me }) => <TaxSettings role={me.role} />,
+  invoices: ({ route, go, me }) =>
+    route.id ? (
+      <InvoicePage key={route.id} id={route.id} role={me.role} back={() => go('invoices')} openCustomer={(id) => go('customers', {}, id)} />
+    ) : (
+      <Invoices key={route.params.status || 'all'} role={me.role} initialStatus={route.params.status || 'all'} openInvoice={(id) => go('invoices', {}, id)} />
+    ),
+  proformas: ({ go, me }) => <Proformas role={me.role} openInvoice={(id) => go('invoices', {}, id)} />,
+  tds: ({ go, me }) => <TdsCertificates role={me.role} openInvoice={(id) => go('invoices', {}, id)} />,
+  vendorDocs: ({ me }) => <VendorDocuments role={me.role} />,
+  breaches: ({ go, me }) => <Breaches me={me} openCustomer={(id) => go('customers', {}, id)} />,
+  invoicing: ({ go, me }) => <InvoiceSettings role={me.role} openTax={() => go('tax')} openPayments={() => go('payments')} openTemplates={() => go('emailTemplates')} />,
+  catalogue: ({ me }) => <AppCatalogue role={me.role} />,
+  sample: ({ go, me }) => <SampleCompany role={me.role} openLinks={() => go('links')} />,
+  emailAddresses: ({ me }) => <EmailAddresses role={me.role} />,
+  emailTemplates: ({ me }) => <EmailTemplates role={me.role} />,
+  emailLog: ({ route, go, me }) => <EmailLog key={route.params.status || 'all'} role={me.role} initialStatus={route.params.status || 'all'} openCustomer={(id) => go('customers', {}, id)} />,
+  textMessages: ({ me }) => <TextMessages role={me.role} />,
+  staff: ({ me }) => <Staff me={me} />,
+  tickets: ({ route, go, me }) =>
+    route.id === 'new' && ['SUPER_ADMIN', 'SUPPORT'].includes(me.role) ? (
+      <NewOpsTicket key={route.params.account || 'choose'} accountId={route.params.account} go={go} />
+    ) : route.id && route.id !== 'new' ? (
+      <TicketPage key={route.id} id={route.id} me={me} back={() => go('tickets')} openCustomer={(id) => go('customers', {}, id)} openTicket={(id) => go('tickets', {}, id)} lookUp={(request) => go('health', { request })} />
+    ) : (
+      <Tickets key={route.params.status || 'active'} me={me} initialStatus={route.params.status || 'active'} newTicket={() => go('tickets', {}, 'new')} openTicket={(id) => go('tickets', {}, id)} />
+    ),
+  alerts: ({ go, me }) => <Alerts go={go} me={me} />,
+  announcements: ({ me }) => <Announcements me={me} />,
+  insights: () => <Insights />,
+  savedReplies: ({ me }) => <SavedReplies me={me} />,
+  status: ({ me, go }) => <StatusPage me={me} openCustomer={(id) => go('customers', {}, id)} />,
+  forms: ({ me }) => <Switches me={me} />,
+  connections: ({ go }) => <BrokenConnections openCustomer={(id) => go('customers', {}, id, 'connections')} />,
+  'platform-checks': ({ me }) => <PlatformChecks me={me} />,
+  health: ({ route, go }) => <Health key={route.params.request || ''} go={go} request={route.params.request || ''} />,
+  audit: ({ go }) => <AuditLog openCustomer={(id) => go('customers', {}, id)} />,
+  access: ({ go }) => <AccessRequests openCustomer={(id) => go('customers', {}, id, 'access')} />,
+};
+
+/* The address is the place: #/customers/<id>/users. Back and reload keep it. */
+export function parseRoute(hash) {
+  const [path, query = ''] = String(hash || '').replace(/^#\/?/, '').split('?');
+  const [page, id, tab] = path.split('/').map((s) => decodeURIComponent(s || ''));
+  return { page: page || 'home', id: id || '', tab: tab || '', params: Object.fromEntries(new URLSearchParams(query)) };
+}
+export function routeHash({ page, id, tab, params }) {
+  const qs = new URLSearchParams(Object.entries(params || {}).filter(([, v]) => v)).toString();
+  return `#/${[page, id, tab].filter(Boolean).map(encodeURIComponent).join('/')}${qs ? `?${qs}` : ''}`;
+}

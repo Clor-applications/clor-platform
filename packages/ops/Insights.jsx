@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ICON, PageHead, Panel, Stat } from '../../apps/admin/src/screens/wsKit';
 import { opsInsights } from './api';
 import { inr } from './money';
-import { APP_NAMES, Empty, Err, Loading, when, errorWords } from './kit';
+import { PageFeedback, APP_NAMES, Empty, when, errorWords } from './kit';
 
 /**
  * Insights (server: routes/opsInsights.ts): how CLOR is doing as a business,
@@ -22,11 +22,7 @@ export function Insights() {
   useEffect(() => {
     opsInsights().then((r) => (setD(r), setError(''))).catch((e) => setError(errorWords(e, 'load the insights')));
   }, [tick]);
-  if (!d) {
-    return (
-      <div className="ws"><div className="ws-inner">{error ? <Err onRetry={() => { setError(''); setTick((n) => n + 1); }}>{error}</Err> : <Loading />}</div></div>
-    );
-  }
+  if (!d) return <PageFeedback title="Insights" error={error} onRetry={() => { setError(''); setTick((n) => n + 1); }} />;
   const months = [...d.months].reverse();
   return (
     <div className="ws">
