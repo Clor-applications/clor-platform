@@ -13,7 +13,7 @@ import { costCentreRefusal } from '../services/payroll/accounting/references.js'
 import { ownPayRefusal } from '../services/payroll/ownPay.js';
 import { tickWhenDone } from '../services/people/checklists.js';
 import { minimumWageForSalary } from '../services/payroll/minimumWage.js';
-import { dateWords } from '../utils/istDate.js';
+import { dateWords, todayIst } from '../utils/istDate.js';
 
 /**
  * What one person is paid, from a date.
@@ -106,15 +106,22 @@ payrollAssignmentsRouter.get(
     const { accountId, orgId } = req.tenant!;
 
     const employeeId = String(req.query.employeeId || '').trim();
-    const rows = await payrollPrisma.salaryAssignment.findMany({
-      where: {
-        accountId,
-        orgId,
-        ...(employeeId ? { employeeId } : {}),
-        ...(String(req.query.status || '').trim() ? { status: String(req.query.status) } : {}),
-      },
-      orderBy: [{ effectiveFrom: 'desc' }],
-      take: Math.min(500, Math.max(1, Number(req.query.limit || 200))),
+    const currentOrUpcoming = req.query.currentOrUpcoming === 'true';
+    const base = { accountId, orgId, ...(employeeId ? { employeeId } : {}) };
+    const take = Math.min(500, Math.max(1, Number(req.query.limit || 200)));
+    const today = todayIst();
+    const rows = currentOrUpcoming ? (await Promise.all([
+      payrollPrisma.salaryAssignment.findMany({
+        where: { ...base, status: { not: 'CANCELLED' }, effectiveFrom: { lte: today }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: today } }] },
+        orderBy: { effectiveFrom: 'desc' }, distinct: ['employeeId'], take,
+      }),
+      payrollPrisma.salaryAssignment.findMany({
+        where: { ...base, status: { not: 'CANCELLED' }, effectiveFrom: { gt: today } },
+        orderBy: { effectiveFrom: 'asc' }, distinct: ['employeeId'], take,
+      }),
+    ])).flat() : await payrollPrisma.salaryAssignment.findMany({
+      where: { ...base, ...(String(req.query.status || '').trim() ? { status: String(req.query.status) } : {}) },
+      orderBy: { effectiveFrom: 'desc' }, take,
     });
 
     /* The names the screen shows, fetched once rather than per row. */

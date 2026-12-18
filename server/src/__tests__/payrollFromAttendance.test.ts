@@ -106,12 +106,15 @@ describe('days from Attendance', () => {
 
     await pay.post(c, `/runs/${runId}/inputs/from-attendance`).expect(200);
     expect(Number((await inputOf(runId, employeeId))!.overtimeHours)).toBe(2);
+    const unpriced = await pay.post(c, `/runs/${runId}/validate`).expect(200);
+    expect(unpriced.body.issues).toContainEqual(expect.objectContaining({ code: 'OVERTIME_NOT_PAID', severity: 'WARNING', employeeId }));
 
     // Overtime for everyone: twice the hourly Basic (Basic / 26 days / 8 hours), not cut by loss-of-pay days.
     await pay
       .post(c, '/components', { name: 'Overtime', code: 'OT', type: 'EARNING', calculationMethod: 'FORMULA', formula: 'BASIC / 26 / 8 * 2 * OVERTIME_HOURS', prorate: false, appliesTo: 'ALL_EMPLOYEES', displayOrder: 5 })
       .expect(201);
-    await pay.post(c, `/runs/${runId}/validate`).expect(200);
+    const priced = await pay.post(c, `/runs/${runId}/validate`).expect(200);
+    expect(priced.body.issues).not.toContainEqual(expect.objectContaining({ code: 'OVERTIME_NOT_PAID' }));
     await pay.post(c, `/runs/${runId}/calculate`).expect(200);
     const slip = await payrollPrisma.salarySlip.findFirst({ where: { runId, employeeId } });
     const line = await payrollPrisma.salarySlipLine.findFirst({ where: { slipId: slip!.id, componentCode: 'OT' } });
@@ -140,7 +143,8 @@ describe('days from Attendance', () => {
     await pay
       .post(c, '/components', { name: 'Overtime', code: 'OT', type: 'EARNING', calculationMethod: 'FORMULA', formula: 'BASIC / 26 / 8 * OVERTIME_HOURS_AT_RATE', prorate: false, appliesTo: 'ALL_EMPLOYEES', displayOrder: 5 })
       .expect(201);
-    await pay.post(c, `/runs/${runId}/validate`).expect(200);
+    const check = await pay.post(c, `/runs/${runId}/validate`).expect(200);
+    expect(check.body.issues).not.toContainEqual(expect.objectContaining({ code: 'OVERTIME_NOT_PAID' }));
     await pay.post(c, `/runs/${runId}/calculate`).expect(200);
     const slip = await payrollPrisma.salarySlip.findFirst({ where: { runId, employeeId } });
     const line = await payrollPrisma.salarySlipLine.findFirst({ where: { slipId: slip!.id, componentCode: 'OT' } });

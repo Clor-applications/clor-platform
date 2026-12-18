@@ -7,7 +7,7 @@ import { requireTenantContext } from '../middleware/tenantContext.js';
 import { requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
 import { payrollPrisma } from '../utils/payrollPrisma.js';
-import { peoplePrisma } from '../utils/peoplePrisma.js';
+import { peoplePrisma, peopleWrite } from '../utils/peoplePrisma.js';
 import { accountingFor } from '../services/payroll/accounting/client.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE, payrollRouteOk } from '../services/payroll/guards.js';
 import { PayrollPostingError, previewPosting, postPayrollRun } from '../services/payroll/posting.js';
@@ -24,6 +24,13 @@ export const payrollPostingRouter = Router();
 payrollPostingRouter.use(requireAuth, requireTenantContext);
 
 const RESOURCE = PAYROLL_RESOURCE.posting;
+const TALLY_RUN_STATES = ['APPROVED', 'LOCKED', 'PAID', 'POSTED'];
+
+function requireTallyReady(status: string) {
+  if (!TALLY_RUN_STATES.includes(status)) {
+    throw new PayrollPostingError('RUN_NOT_APPROVED', 'Approve this payroll run before sending it to Tally or downloading a journal.');
+  }
+}
 
 const handle = (res: any, e: unknown) => {
   if (e instanceof PayrollPostingError) return res.status(e.status).json({ error: e.message, code: e.code });
@@ -98,20 +105,22 @@ payrollPostingRouter.get(
     try {
       const run = await payrollPrisma.payrollRun.findFirst({ where: { accountId, orgId, id: String(req.params.id) } });
       if (!run) return res.status(404).json({ error: 'No such payroll run.' });
+      requireTallyReady(run.status);
       const period = await payrollPrisma.payrollPeriod.findFirst({ where: { id: run.periodId } });
       const preview = await previewPosting(accountId, orgId, run.id);
-      if (!preview.lines.length) return res.status(400).json({ error: 'Nothing to export: the run has no amounts, or no component is mapped to a ledger.' });
+      if (!preview.lines.length || !preview.balanced || preview.problems.length) return res.status(400).json({ error: 'The entry must balance with every component mapped before it can go to Tally.' });
       const ledgers = await accountingFor(accountId).getLedgersByIds(orgId, [...new Set(preview.lines.map((l) => l.ledgerAccountId))]);
       const names = new Map(ledgers.map((l) => [l.id, l.name]));
       const date = period?.endDate || new Date().toISOString().slice(0, 10);
       const label = period?.name || date.slice(0, 7);
       const xml = tallyJournalXml({
         date,
-        voucherNumber: `PAY-${label.replace(/\s+/g, '-')}`,
-        narration: `Payroll ${label} (CLOR run ${run.id.slice(-6)})`,
+        voucherNumber: run.number,
+        remoteId: `clor-payroll-${run.id}`,
+        narration: `Payroll ${label} (${run.number})`,
         lines: preview.lines.map((l) => ({ ledgerName: names.get(l.ledgerAccountId) || l.ledgerName, debit: l.debit, credit: l.credit })),
       });
-      res.json({ filename: `payroll-${label.replace(/[^\w.-]+/g, '-')}-tally.xml`, xml, lines: preview.lines.length, totalDebit: preview.totalDebit, totalCredit: preview.totalCredit, balanced: preview.balanced, problems: preview.problems });
+      res.json({ filename: `payroll-${run.number.replace(/[^\w.-]+/g, '-')}-tally.xml`, xml, lines: preview.lines.length, totalDebit: preview.totalDebit, totalCredit: preview.totalCredit, balanced: preview.balanced, problems: preview.problems });
     } catch (e) {
       return handle(res, e);
     }
@@ -138,16 +147,25 @@ payrollPostingRouter.post(
     try {
       const run = await payrollPrisma.payrollRun.findFirst({ where: { accountId, orgId, id: String(req.params.id) } });
       if (!run) return res.status(404).json({ error: 'No such payroll run.' });
+      requireTallyReady(run.status);
       const period = await payrollPrisma.payrollPeriod.findFirst({ where: { id: run.periodId } });
       const preview = await previewPosting(accountId, orgId, run.id);
-      if (!preview.lines.length || !preview.balanced) return res.status(400).json({ error: 'The entry must balance with every component mapped before it can go to Tally.' });
+      if (!preview.lines.length || !preview.balanced || preview.problems.length) return res.status(400).json({ error: 'The entry must balance with every component mapped before it can go to Tally.' });
       const ledgers = await accountingFor(accountId).getLedgersByIds(orgId, [...new Set(preview.lines.map((l) => l.ledgerAccountId))]);
       const names = new Map(ledgers.map((l) => [l.id, l.name]));
       const date = period?.endDate || new Date().toISOString().slice(0, 10);
       const label = period?.name || date.slice(0, 7);
-      const xml = tallyJournalXml({ date, voucherNumber: `PAY-${label.replace(/\s+/g, '-')}`, narration: `Payroll ${label} (CLOR run ${run.id.slice(-6)})`, lines: preview.lines.map((l) => ({ ledgerName: names.get(l.ledgerAccountId) || l.ledgerName, debit: l.debit, credit: l.credit })), companyName: cfg.tally.company || undefined });
-      const job = await peoplePrisma.agentJob.create({ data: { accountId, orgId, agentId: agent.id, kind: 'TALLY_XML', payloadJson: JSON.stringify({ label: `Payroll ${label} → Tally`, xml, runId: run.id }), createdByUserId: req.auth!.userId } });
-      res.status(201).json({ job: { id: job.id, status: job.status }, agent: agent.name });
+      const xml = tallyJournalXml({ date, voucherNumber: run.number, remoteId: `clor-payroll-${run.id}`, narration: `Payroll ${label} (${run.number})`, lines: preview.lines.map((l) => ({ ledgerName: names.get(l.ledgerAccountId) || l.ledgerName, debit: l.debit, credit: l.credit })), companyName: cfg.tally.company || undefined });
+      const { job, replayed } = await peopleWrite(orgId, async () => {
+        await peoplePrisma.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`payroll-tally:${agent.id}:${run.id}`}))`;
+        const existing = await peoplePrisma.agentJob.findFirst({
+          where: { accountId, orgId, agentId: agent.id, kind: 'TALLY_XML', status: { in: ['PENDING', 'SENT', 'DONE'] }, payloadJson: { contains: `"runId":${JSON.stringify(run.id)}` } },
+        });
+        if (existing) return { job: existing, replayed: true };
+        const created = await peoplePrisma.agentJob.create({ data: { accountId, orgId, agentId: agent.id, kind: 'TALLY_XML', payloadJson: JSON.stringify({ label: `Payroll ${label} → Tally`, xml, runId: run.id }), createdByUserId: req.auth!.userId } });
+        return { job: created, replayed: false };
+      });
+      res.status(replayed ? 200 : 201).json({ job: { id: job.id, status: job.status }, agent: agent.name, replayed });
     } catch (e) {
       return handle(res, e);
     }

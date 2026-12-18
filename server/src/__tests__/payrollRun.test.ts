@@ -62,24 +62,24 @@ async function makeOwner(): Promise<Ctx> {
 }
 
 /** ₹12,00,000 a year: Basic 50% of monthly CTC, HRA 40% of Basic, allowance the rest. */
-async function setUpPayroll(c: Ctx) {
+async function setUpPayroll(c: Ctx, rounding = 'NEAREST') {
   const basic = await api
     .post(c, '/components', {
       name: 'Basic', code: 'BASIC', type: 'EARNING',
       calculationMethod: 'PERCENTAGE', percentage: 50, calculationBase: 'MONTHLY_CTC',
-      includeInPfWage: true, displayOrder: 1,
+      includeInPfWage: true, displayOrder: 1, rounding,
     })
     .expect(201);
   const hra = await api
     .post(c, '/components', {
       name: 'House Rent Allowance', code: 'HRA', type: 'EARNING',
-      calculationMethod: 'FORMULA', formula: 'BASIC * 0.4', displayOrder: 2,
+      calculationMethod: 'FORMULA', formula: 'BASIC * 0.4', displayOrder: 2, rounding,
     })
     .expect(201);
   const special = await api
     .post(c, '/components', {
       name: 'Special Allowance', code: 'SPECIAL', type: 'EARNING',
-      calculationMethod: 'BALANCING', displayOrder: 3,
+      calculationMethod: 'BALANCING', displayOrder: 3, rounding,
     })
     .expect(201);
   const bonus = await api
@@ -128,7 +128,7 @@ async function addPerson(c: Ctx, name: string, ctc: number, over: Record<string,
     .expect(201);
   const id = made.body.employee.id;
   if (ctc > 0) {
-    await api.post(c, '/assignments', { employeeId: id, structureId, effectiveFrom: '2026-01-01', annualCtc: ctc }).expect(201);
+    await api.post(c, '/assignments', { employeeId: id, structureId, effectiveFrom: over.dateOfJoining || '2026-01-01', annualCtc: ctc }).expect(201);
   }
   return id;
 }
@@ -178,6 +178,36 @@ describe('starting a payroll', () => {
     const check = await api.post(owner, `/runs/${runId}/validate`).expect(200);
     expect(check.body.canCalculate).toBe(true);
     expect(check.body.issues.some((i: any) => i.code === 'DAYS_DERIVED')).toBe(true);
+  });
+
+  it('keeps weekly and fortnightly calendars and pay groups out of monthly payroll', async () => {
+    const c = await makeOwner();
+    const setup = await setUpPayroll(c);
+    structureId = setup.structureId;
+    await addPerson(c, 'Monthly employee', 300_000);
+    const monthlyGroup = (await api.post(c, '/pay-groups', { name: 'Monthly staff', frequency: 'MONTHLY' }).expect(201)).body.payGroup.id;
+
+    let weeklyPeriod = '';
+    for (const [frequency, endDate] of [['WEEKLY', '2026-09-07'], ['FORTNIGHTLY', '2026-09-14']]) {
+      const short = (await api.post(c, '/periods', { name: `${frequency} September`, startDate: '2026-09-01', endDate, frequency }).expect(201)).body.period.id;
+      const shortGroup = (await api.post(c, '/pay-groups', { name: `${frequency} staff`, frequency }).expect(201)).body.payGroup.id;
+      const badPeriod = await api.post(c, '/runs', { periodId: short, payGroupId: shortGroup }).expect(400);
+      expect(badPeriod.body.code).toBe('RUN_PERIOD_CYCLE');
+      await api.post(c, '/runs', { periodId: short, kind: 'OFF_CYCLE' }).expect(400);
+      const badGroup = await api.post(c, '/runs', { periodId: setup.periodId, payGroupId: shortGroup }).expect(400);
+      expect(badGroup.body.code).toBe('RUN_GROUP_CYCLE');
+      if (frequency === 'WEEKLY') weeklyPeriod = short;
+    }
+
+    const monthly = await api.post(c, '/runs', { periodId: setup.periodId, payGroupId: monthlyGroup }).expect(201);
+    const id = monthly.body.run.id;
+    await api.post(c, `/runs/${id}/calculate`).expect(200);
+    /* A run created before the calendar guard still has to obey it. */
+    await payrollPrisma.payrollRun.update({ where: { id }, data: { periodId: weeklyPeriod } });
+    expect((await api.get(c, `/runs/${id}`).expect(200)).body.run.cycleError).toMatch(/Weekly Wages/);
+    expect((await api.post(c, `/runs/${id}/submit-review`).expect(409)).body.code).toBe('RUN_PERIOD_CYCLE');
+    const calculate = await api.post(c, `/runs/${id}/calculate`).expect(409);
+    expect(calculate.body.issues).toContainEqual(expect.objectContaining({ code: 'RUN_PERIOD_CYCLE', severity: 'ERROR' }));
   });
 });
 
@@ -400,6 +430,119 @@ describe('days somebody actually worked', () => {
     const check = await api.post(c, `/runs/${runId}/validate`).expect(200);
     expect(check.body.canCalculate).toBe(true);
     expect(check.body.issues.some((i: any) => i.code === 'ZERO_PAYABLE_DAYS')).toBe(true);
+  });
+});
+
+it('warns about saved overtime that produces no earnings and records the warning on the draft', async () => {
+  const c = await makeOwner();
+  const setup = await setUpPayroll(c);
+  structureId = setup.structureId;
+  const basic = await payrollPrisma.salaryComponent.findFirstOrThrow({ where: { orgId: c.orgId, code: 'BASIC' } });
+  await payrollPrisma.salaryStructureComponent.deleteMany({ where: { structureId, componentId: { not: basic.id } } });
+  await payrollPrisma.salaryComponent.update({ where: { id: basic.id }, data: { percentage: 100 } });
+  const employeeId = await addPerson(c, 'Employee with overtime', 300_000);
+  const runId = (await api.post(c, '/runs', { periodId: setup.periodId }).expect(201)).body.run.id;
+  await api.put(c, `/runs/${runId}/inputs`, { inputs: [{ employeeId, workingDays: 30, payableDays: 30, overtimeHours: 2 }] }).expect(200);
+  const check = await api.post(c, `/runs/${runId}/validate`).expect(200);
+  expect(check.body.issues).toContainEqual(expect.objectContaining({ code: 'OVERTIME_NOT_PAID', severity: 'WARNING', employeeId }));
+  await api.post(c, `/runs/${runId}/calculate`).expect(200);
+  const slipId = (await api.get(c, `/runs/${runId}`).expect(200)).body.slips[0].id;
+  const slip = (await api.get(c, `/slips/${slipId}`).expect(200)).body.slip;
+  expect(slip).toMatchObject({ grossEarnings: 25_000, overtimeNotPaid: true });
+
+  await api.post(c, '/components', { name: 'Overtime', code: 'OT', type: 'EARNING', calculationMethod: 'FORMULA', formula: '100 * OVERTIME_HOURS', prorate: false, appliesTo: 'ALL_EMPLOYEES' }).expect(201);
+  const recalculated = await api.post(c, `/runs/${runId}/calculate`).expect(200);
+  expect(recalculated.body.issues).not.toContainEqual(expect.objectContaining({ code: 'OVERTIME_NOT_PAID' }));
+  const newSlipId = (await api.get(c, `/runs/${runId}`).expect(200)).body.slips[0].id;
+  const updated = (await api.get(c, `/slips/${newSlipId}`).expect(200)).body.slip;
+  expect(updated).toMatchObject({ grossEarnings: 25_200, overtimeNotPaid: false });
+  expect(updated.earnings).toContainEqual(expect.objectContaining({ code: 'OT', amount: 200 }));
+});
+
+describe('day inputs on a pay run', () => {
+  it.each([
+    { name: 'cross-month custom period', frequency: 'CUSTOM', startDate: '2026-10-20', endDate: '2026-11-19', joined: '2026-11-04', workingDays: 31, payableDays: 16, gross: 12903 },
+    { name: 'monthly period', frequency: 'MONTHLY', startDate: '2026-11-01', endDate: '2026-11-30', joined: '2026-11-02', workingDays: 30, payableDays: 29, gross: 24167 },
+  ])('shows the calculated days for a $name and preserves import and manual inputs', async ({ name, frequency, startDate, endDate, joined, workingDays, payableDays, gross }) => {
+    const c = await makeOwner();
+    structureId = (await setUpPayroll(c, 'NONE')).structureId;
+    const joiner = await addPerson(c, 'New joiner', 300_000, { dateOfJoining: joined });
+    const fullPeriod = await addPerson(c, 'Full period', 300_000);
+    const imported = await addPerson(c, 'Attendance import', 300_000);
+    const period = await api.post(c, '/periods', { name, frequency, startDate, endDate }).expect(201);
+    const { body: { run: { id: runId } } } = await api.post(c, '/runs', { periodId: period.body.period.id }).expect(201);
+    const path = `/runs/${runId}`;
+    const run = await payrollPrisma.payrollRun.findUniqueOrThrow({ where: { id: runId } });
+    await payrollPrisma.payrollInput.create({ data: {
+      accountId: run.accountId, orgId: c.orgId, runId, employeeId: imported, source: 'ATTENDANCE',
+      workingDays, payableDays: workingDays - 1.5, lwpDays: 1.5, overtimeHours: 2, overtimeHoursAtRate: 3,
+      notes: 'From attendance', createdByUserId: run.createdByUserId,
+    } });
+    const member = (body: any, employeeId: string) => body.employees.find((m: any) => m.employeeId === employeeId);
+    const first = (await api.get(c, path).expect(200)).body;
+    expect(member(first, joiner)).toMatchObject({ automaticDays: { workingDays, payableDays }, input: null });
+    expect(member(first, fullPeriod)).toMatchObject({ automaticDays: { workingDays, payableDays: workingDays }, input: null });
+    await api.post(c, `${path}/calculate`).expect(200);
+    const calculated = (await api.get(c, path).expect(200)).body;
+    expect(Math.round(calculated.slips.find((s: any) => s.employeeId === joiner).grossEarnings)).toBe(gross);
+    expect(member(calculated, joiner)).toMatchObject({ automaticDays: { workingDays, payableDays }, input: null });
+    expect(member(calculated, imported).input).toMatchObject({ source: 'ATTENDANCE', workingDays, payableDays: workingDays - 1.5, lwpDays: 1.5, overtimeHours: 2, notes: 'From attendance' });
+
+    await api.put(c, `${path}/inputs`, { inputs: [{ employeeId: joiner, workingDays, payableDays: workingDays }] }).expect(200);
+    await api.post(c, `${path}/calculate`).expect(200);
+    const corrected = (await api.get(c, path).expect(200)).body;
+    expect(member(corrected, joiner).input).toMatchObject({ source: 'MANUAL', workingDays, payableDays: workingDays });
+    expect(member(corrected, imported).input).toEqual(member(calculated, imported).input);
+    expect(corrected.slips.find((s: any) => s.employeeId === joiner).grossEarnings).toBe(25000);
+  });
+
+  it('rejects the whole batch for impossible days and blocks legacy values until recalculation', async () => {
+    const c = await makeOwner();
+    const setup = await setUpPayroll(c, 'NONE');
+    structureId = setup.structureId;
+    const joiner = await addPerson(c, 'New joiner', 300_000, { dateOfJoining: '2026-10-16' });
+    const fullPeriod = await addPerson(c, 'Full period', 300_000);
+    const period = await api.post(c, '/periods', { name: 'October', startDate: '2026-10-01', endDate: '2026-10-31' }).expect(201);
+    const { body: { run: { id: runId } } } = await api.post(c, '/runs', { periodId: period.body.period.id }).expect(201);
+    const path = `/runs/${runId}`;
+    const invalid = await api.put(c, `${path}/inputs`, { inputs: [
+      { employeeId: fullPeriod, workingDays: 31, payableDays: 0 },
+      { employeeId: joiner, workingDays: 31, payableDays: 32 },
+    ] }).expect(400);
+    expect(invalid.body).toMatchObject({ code: 'PAYABLE_EXCEEDS_WORKING', employeeId: joiner, field: 'payableDays' });
+    expect(await payrollPrisma.payrollInput.count({ where: { orgId: c.orgId, runId } })).toBe(0);
+    await api.put(c, `${path}/inputs`, { inputs: [{ employeeId: joiner, workingDays: 0, payableDays: 1 }] }).expect(400);
+
+    await api.post(c, `${path}/calculate`).expect(200);
+    const run = await payrollPrisma.payrollRun.findUniqueOrThrow({ where: { id: runId } });
+    /* A calculated run saved before validation blocked these values did not have a stale timestamp or a blocking error. */
+    await payrollPrisma.payrollInput.create({ data: {
+      accountId: run.accountId, orgId: c.orgId, runId, employeeId: joiner, source: 'MANUAL',
+      workingDays: 31, payableDays: 32, createdByUserId: run.createdByUserId, updatedAt: run.calculatedAt!,
+    } });
+    expect((await api.get(c, path).expect(200)).body.run).toMatchObject({ stale: null, invalidDays: true });
+    const review = await api.post(c, `${path}/submit-review`).expect(409);
+    expect(review.body.code).toBe('PAYABLE_EXCEEDS_WORKING');
+    const refused = await api.post(c, `${path}/calculate`).expect(409);
+    expect(refused.body.issues).toContainEqual(expect.objectContaining({ code: 'PAYABLE_EXCEEDS_WORKING', severity: 'ERROR', employeeId: joiner }));
+    const checked = await api.post(c, `${path}/validate`).expect(200);
+    expect(checked.body.canCalculate).toBe(false);
+
+    /* A legacy run already sent on can still be returned for correction. */
+    await payrollPrisma.payrollRun.update({ where: { id: runId }, data: { status: 'REVIEW' } });
+    await api.post(c, `${path}/approve`).expect(409);
+    await api.post(c, `${path}/reject`, { reason: 'Correct the payable days.' }).expect(200);
+
+    await api.put(c, `${path}/inputs`, { inputs: [
+      { employeeId: fullPeriod, workingDays: 0, payableDays: 0 },
+      { employeeId: joiner, workingDays: 31, payableDays: 16 },
+    ] }).expect(200);
+    await api.post(c, `${path}/calculate`).expect(200);
+    const corrected = (await api.get(c, path).expect(200)).body;
+    expect(corrected.run).toMatchObject({ errorCount: 0, stale: null, invalidDays: false });
+    expect(Math.round(corrected.slips.find((s: any) => s.employeeId === joiner).grossEarnings)).toBe(12903);
+    expect(corrected.slips.find((s: any) => s.employeeId === fullPeriod).grossEarnings).toBe(0);
+    await api.post(c, `${path}/submit-review`).expect(200);
   });
 });
 

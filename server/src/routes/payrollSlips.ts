@@ -6,7 +6,7 @@ import { requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
 import { payrollPrisma } from '../utils/payrollPrisma.js';
 import { peoplePrisma } from '../utils/peoplePrisma.js';
-import { snapshotPerson } from '../services/payroll/payment.js';
+import { PAYABLE_RUN, livePaymentsForSlips, snapshotPerson } from '../services/payroll/payment.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE, payrollRouteOk } from '../services/payroll/guards.js';
 import { levelFor, resolveAccess } from '../services/access.js';
 import { countOf, readableLines, splitOf } from '../services/payroll/slipLines.js';
@@ -77,6 +77,16 @@ const summary = (s: any) => ({
   extraPayRun: Boolean(parse(s.inputSnapshotJson ?? null).extraPayRun),
 });
 
+function slipPayment(slip: { status: string; paymentStatus: string; netPay: unknown; heldAt: Date | null }, runStatus: string, payment?: { status: string; payment: { paymentDate: string } }) {
+  if (slip.status === 'CANCELLED' || runStatus === 'CANCELLED') return { state: 'CANCELLED', paidDate: null };
+  if (slip.paymentStatus === 'PAID') return { state: 'PAID', paidDate: payment?.status === 'PAID' ? payment.payment.paymentDate : null };
+  if (!PAYABLE_RUN.includes(runStatus)) return { state: 'CALCULATED', paidDate: null };
+  if (Number(slip.netPay) <= 0) return { state: 'NO_PAY', paidDate: null };
+  if (payment) return { state: 'IN_PAYMENT', paidDate: null };
+  if (slip.heldAt) return { state: 'HELD', paidDate: null };
+  return { state: 'OWED', paidDate: null };
+}
+
 payrollSlipsRouter.get(
   '/orgs/:orgId/payroll/slips',
   requirePermission(PAYROLL_MODULE, PermissionAction.VIEW, RESOURCE),
@@ -94,11 +104,12 @@ payrollSlipsRouter.get(
         ...(String(req.query.paymentStatus || '').trim() ? { paymentStatus: String(req.query.paymentStatus) } : {}),
       },
       orderBy: [{ payrollDate: 'desc' }, { number: 'asc' }],
+      include: { run: { select: { status: true } } },
       take: Math.min(500, Math.max(1, Number(req.query.limit || 200))),
     });
 
     /* Names and periods once, not once per payslip. */
-    const [employees, periods] = await Promise.all([
+    const [employees, periods, payments] = await Promise.all([
       peoplePrisma.employee.findMany({
         where: { orgId, id: { in: [...new Set(slips.map((s) => s.employeeId))] } },
         select: { id: true, name: true, code: true, designation: true, department: true },
@@ -107,6 +118,7 @@ payrollSlipsRouter.get(
         where: { orgId, id: { in: [...new Set(slips.map((s) => s.periodId))] } },
         select: { id: true, name: true, startDate: true, endDate: true },
       }),
+      livePaymentsForSlips(orgId, slips.map((s) => s.id)),
     ]);
     const byEmployee = new Map(employees.map((e) => [e.id, e]));
     const byPeriod = new Map(periods.map((p) => [p.id, p]));
@@ -131,6 +143,7 @@ payrollSlipsRouter.get(
     res.json({
       slips: slips.map((s) => ({
         ...summary(s),
+        payment: slipPayment(s, s.run.status, payments.get(s.id)),
         employee: named(s),
         period: byPeriod.get(s.periodId) || null,
       })),
@@ -164,10 +177,11 @@ payrollSlipsRouter.get(
     const access = await resolveAccess(accountId, orgId, req.auth!.userId, branchId);
     const reveal = levelFor(access, PAYROLL_MODULE, PAYROLL_RESOURCE.profile, PermissionAction.VIEW) >= SENSITIVE_LEVEL;
 
-    const [period, run, profile] = await Promise.all([
+    const [period, run, profile, payments] = await Promise.all([
       payrollPrisma.payrollPeriod.findFirst({ where: { orgId, id: slip.periodId } }),
       payrollPrisma.payrollRun.findFirst({ where: { orgId, id: slip.runId }, select: { number: true, status: true } }),
       payrollPrisma.employeePayrollProfile.findFirst({ where: { orgId, employeeId: slip.employeeId } }),
+      livePaymentsForSlips(orgId, [slip.id]),
     ]);
 
     const employeeSnapshot: any = parse(slip.employeeSnapshotJson);
@@ -192,6 +206,7 @@ payrollSlipsRouter.get(
     res.json({
       slip: {
         ...summary(slip),
+        payment: slipPayment(slip, run?.status || slip.status, payments.get(slip.id)),
         run,
         period,
         /* The person as they were, from the snapshot. */
@@ -221,6 +236,7 @@ payrollSlipsRouter.get(
           lwpDays: Number(inputSnapshot.lwpDays ?? 0),
           periodDays: Number(inputSnapshot.periodDays ?? 0),
         },
+        overtimeNotPaid: Boolean(inputSnapshot.overtimeNotPaid),
         ctc: {
           annual: Number(assignmentSnapshot.annualCtc ?? 0),
           monthly: Number(assignmentSnapshot.monthlyCtc ?? 0),
@@ -274,7 +290,12 @@ payrollSlipsRouter.get(
         payrollDate: { gte: fyStart, lte: slip.payrollDate },
         status: { in: ['CALCULATED', 'APPROVED', 'LOCKED', 'PAID'] },
       },
-      select: { grossEarnings: true, totalDeductions: true, netPay: true, employerContributions: true },
+      select: { id: true, grossEarnings: true, totalDeductions: true, netPay: true, employerContributions: true },
+    });
+
+    const actual = await payrollPrisma.payrollPaymentLine.aggregate({
+      where: { orgId, slipId: { in: slips.map((s) => s.id) }, status: 'PAID', payment: { status: { not: 'CANCELLED' } } },
+      _sum: { amount: true },
     });
 
     const sum = (pick: (s: (typeof slips)[number]) => unknown) =>
@@ -287,6 +308,7 @@ payrollSlipsRouter.get(
         grossEarnings: sum((s) => s.grossEarnings),
         totalDeductions: sum((s) => s.totalDeductions),
         netPay: sum((s) => s.netPay),
+        netPaid: Number(actual._sum.amount || 0),
         employerContributions: sum((s) => s.employerContributions),
       },
     });

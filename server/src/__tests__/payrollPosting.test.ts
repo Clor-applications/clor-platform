@@ -20,6 +20,8 @@ const { buildApp } = await import('../app.js');
 const { prisma } = await import('../utils/prisma.js');
 const { platformPrisma } = await import('../utils/platformPrisma.js');
 const { payrollPrisma } = await import('../utils/payrollPrisma.js');
+const { peoplePrisma } = await import('../utils/peoplePrisma.js');
+const { runInTenant } = await import('../utils/tenantScope.js');
 const { PAYROLL_SOURCE_DOC_TYPE, postPayrollRun, PayrollPostingError } = await import('../services/payroll/posting.js');
 const { accountingFor } = await import('../services/payroll/accounting/client.js');
 
@@ -72,6 +74,11 @@ async function makeOwner(): Promise<Ctx> {
 
 const ledger = (c: Ctx, name: string, accountType: string) =>
   request(app).post(`/api/orgs/${c.orgId}/ledger/accounts`).set(at(c)).send({ name, accountType }).expect(201);
+
+const tallyConnector = (c: Ctx) => runInTenant(c.orgId, () => peoplePrisma.siteAgent.create({ data: {
+  accountId: c.accountId, orgId: c.orgId, name: 'Tally fixture', tokenHash: `tally-fixture-${rnd()}`, tokenPrefix: 'fixture',
+  configJson: JSON.stringify({ tally: { host: 'localhost', company: 'Tally fixture' } }), createdByUserId: 'test',
+} }));
 
 /**
  * A company that can actually post: salary expense, PF expense, and the two
@@ -192,6 +199,22 @@ describe('the entry payroll would write', () => {
     const p = (await api.get(c, `/runs/${runId}/posting-preview`).expect(200)).body.preview;
     expect(p.balanced).toBe(true);
     expect(p.totalDebit).toBe(p.totalCredit);
+  });
+
+  it('uses the same Tally voucher identity for downloads and connector retries', async () => {
+    const agent = await tallyConnector(c);
+    const file = (await api.get(c, `/runs/${runId}/tally`).expect(200)).body;
+    expect(file.xml).toContain('ACTION="Create"');
+    expect(file.xml).toContain(`REMOTEID="clor-payroll-${runId}"`);
+    expect((await api.get(c, `/runs/${runId}/tally`).expect(200)).body.xml).toBe(file.xml);
+
+    const send = () => api.post(c, `/runs/${runId}/tally/send`, { agentId: agent.id });
+    const replies = await Promise.all([send(), send()]);
+    expect(replies.map((reply) => reply.status).sort()).toEqual([200, 201]);
+    expect(replies[0].body.job.id).toBe(replies[1].body.job.id);
+    const jobs = await runInTenant(c.orgId, () => peoplePrisma.agentJob.findMany({ where: { agentId: agent.id } }));
+    expect(jobs).toHaveLength(1);
+    expect(JSON.parse(jobs[0].payloadJson).xml).toContain(`REMOTEID="clor-payroll-${runId}"`);
   });
 
   it('debits the cost and credits what is owed', async () => {
@@ -356,6 +379,12 @@ describe('what will not be posted', () => {
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe('RUN_NOT_APPROVED');
     expect(await prisma.journalEntry.count({ where: { orgId: c.orgId, sourceDocType: PAYROLL_SOURCE_DOC_TYPE } })).toBe(0);
+    const tally = await api.get(c, `/runs/${run.body.run.id}/tally`).expect(409);
+    expect(tally.body).toMatchObject({ code: 'RUN_NOT_APPROVED' });
+    expect(tally.body).not.toHaveProperty('xml');
+    const agent = await tallyConnector(c);
+    await api.post(c, `/runs/${run.body.run.id}/tally/send`, { agentId: agent.id }).expect(409);
+    expect(await runInTenant(c.orgId, () => peoplePrisma.agentJob.count({ where: { agentId: agent.id } }))).toBe(0);
   });
 
   it('refuses a component with nowhere to post, and names it', async () => {

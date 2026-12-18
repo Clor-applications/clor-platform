@@ -286,6 +286,26 @@ describe('owner/HR QA F2: correcting a carried row', () => {
 });
 
 describe('owner/HR QA F4: figures that changed since the calculation', () => {
+  it('blocks stale totals after payable days change during review', async () => {
+    const c = await makeOwner();
+    const { periodId, employeeId } = await onePerson(c);
+    const { body: { run } } = await api.post(c, '/runs', { periodId }).expect(201);
+    const path = `/runs/${run.id}`;
+    const saveDays = (payableDays: number) => api.put(c, `${path}/inputs`, {
+      inputs: [{ employeeId, workingDays: 15, payableDays, lwpDays: 15 - payableDays }],
+    }).expect(200);
+    await saveDays(15);
+    await api.post(c, `${path}/validate`).expect(200);
+    await api.post(c, `${path}/calculate`).expect(200);
+    await api.post(c, `${path}/submit-review`, {}).expect(200);
+    await saveDays(14);
+    const changed = (await api.get(c, path).expect(200)).body.run;
+    expect(changed.status).toBe('REVIEW');
+    expect(changed.stale).toBeTruthy();
+    expect((await api.post(c, `${path}/approve`, {}).expect(409)).body.code).toBe('RUN_STALE');
+    expect((await api.get(c, path).expect(200)).body.run.status).toBe('REVIEW');
+  }, 120_000);
+
   it('are flagged on the run, and it is not sent for review until calculated again', async () => {
     const c = await makeOwner();
     const r = await onePerson(c);

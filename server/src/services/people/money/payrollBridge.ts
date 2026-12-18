@@ -168,15 +168,17 @@ export async function payCap(orgId: string, employeeId: string) {
   if (!(wages > 0)) return null;
   const period = await periodToPayIn(orgId, undefined, employeeId);
   const [loans, pending] = await Promise.all([
-    payrollPrisma.payrollLoan.findMany({ where: { orgId, employeeId, status: { in: ['ACTIVE', 'DRAFT', 'APPROVED'] } }, select: { status: true, principal: true, installmentCount: true, installmentAmount: true, interestRate: true, outstandingBalance: true } }),
+    payrollPrisma.payrollLoan.findMany({ where: { orgId, employeeId, status: { in: ['ACTIVE', 'APPROVED'] } }, select: { status: true, principal: true, installmentCount: true, installmentAmount: true, interestRate: true, outstandingBalance: true } }),
     /* This month's deductions, and what earlier runs carried and nobody has taken yet: the next payslip takes those first. */
     payrollPrisma.payrollAdjustment.findMany({
       where: { orgId, employeeId, type: 'DEDUCTION', OR: [...(period ? [{ periodId: period.id, status: { not: 'CANCELLED' } }] : []), { carriedByRunId: { not: null }, status: 'APPROVED', ...(period ? { periodId: { not: period.id } } : {}) }] },
       select: { amount: true, periodId: true, status: true },
     }),
   ]);
-  /* A draft loan has no instalment written yet: its principal over its months. */
-  const instalmentOf = (l: (typeof loans)[number]) => (l.status === 'ACTIVE' ? Number(l.installmentAmount) : l.installmentCount > 0 ? Number(l.principal) / l.installmentCount : Number(l.principal));
+  const instalmentOf = (l: (typeof loans)[number]) => {
+    if (l.status === 'ACTIVE' || Number(l.installmentAmount) > 0) return Number(l.installmentAmount);
+    return l.installmentCount > 0 ? Number(l.principal) / l.installmentCount : Number(l.principal);
+  };
   const loanInstalments = round2(loans.reduce((t, l) => t + instalmentOf(l), 0));
   /* Those the open payslip already took are in `other` above; not counted twice. */
   const thisMonth = round2(pending.filter((a) => !(slipMonthOpen && a.periodId === slipMonthOpen && a.status === 'CONSUMED')).reduce((t, a) => t + Number(a.amount), 0));
