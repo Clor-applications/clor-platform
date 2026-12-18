@@ -539,3 +539,22 @@
 :root:not(#ux1):not(#ux2):not(#ux3) .ws .ws-tone-count { color: color-mix(in srgb, rgb(var(--tab)) 70%, black); }
 :root:not(#ux1):not(#ux2):not(#ux3) .ws .ws-tone-tabs .ws-tab:is([aria-selected='true'], [aria-pressed='true']) .ws-tone-count { background: color-mix(in srgb, rgb(var(--tab)) 70%, black); color: rgb(255 255 255); }
 :root:not(#ux1):not(#ux2):not(#ux3) .ws .ws-inbox-link { color: rgb(29 100 196); }
+
+.ws-signin-log { container-type: inline-size; }
+@container (max-width: 48rem) {
+  .ws-signin-log table, .ws-signin-log tbody { display: block; min-width: 0; }
+  .ws-signin-log thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .ws-signin-log tbody tr {
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px;
+    padding: 14px; border-bottom: 1px solid rgb(var(--border));
+  }
+  .ws .ws-signin-log tbody tr td[data-caption] {
+    display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 8px;
+    align-items: baseline; overflow-wrap: anywhere; white-space: normal;
+    min-width: 0; width: auto; height: auto !important; padding: 0 !important; border: 0 !important;
+  }
+  .ws-signin-log td[data-caption]::before { content: attr(data-caption); color: rgb(var(--fg-muted)); }
+  .ws .ws-signin-log tbody tr td[data-caption]:empty { display: none; }
+}

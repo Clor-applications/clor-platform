@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PermissionContext } from '@ui/permissions/context';
 
 /* Workspace → Company → Company profile: round 64 "companyprofile" A, one page in four flat sections. */
 const api = vi.hoisted(() => ({ apiFetch: vi.fn(), me: vi.fn(), success: vi.fn(), error: vi.fn() }));
@@ -41,7 +42,7 @@ describe('Company profile', () => {
 
   it('keeps the page when the logo cannot be read, and saves the typed fields', async () => {
     api.me.mockRejectedValue(new Error('offline'));
-    render(<CompanyProfile />);
+    render(<PermissionContext.Provider value={{ permissions: new Set(['SETTINGS::Company Profile::EDIT']) }}><CompanyProfile /></PermissionContext.Provider>);
     const save = await screen.findByRole('button', { name: /Save changes/ });
     expect(save).toBeDisabled();
     expect(await screen.findByText('No logo yet')).toBeInTheDocument();

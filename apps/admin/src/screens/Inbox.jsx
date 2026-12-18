@@ -5,6 +5,7 @@ import { ArrowRight, RefreshCw } from '@ui/components/ui/lineIcons';
 import { orgId } from '@platform/context';
 import { apiFetch } from '@platform/http';
 import { errorWords } from '@ui/utils/errorWords';
+import { markRead } from '@ui/api/notifications';
 import { AppTag, Avatar, FilterSelect, LoadError, Loading, PageHead, ago, appName } from './wsKit';
 import './workspace.css';
 import './ws-security.css';
@@ -18,7 +19,8 @@ const DAY = 86400000;
 const VIEWS = [
   { key: 'decide', label: 'To decide', empty: 'Nothing waits for your decision.' },
   { key: 'task', label: 'Your tasks', empty: 'No tasks are assigned to you.' },
-  { key: 'updates', label: 'Updates', empty: 'No updates in the last 30 days.' },
+  { key: 'followup', label: 'Help Desk follow-up', empty: 'No Help Desk cases are awaiting follow-up.' },
+  { key: 'updates', label: 'Updates', empty: 'No updates yet.' },
 ];
 
 const label = (app) => APP_NAME[app] || appName(app);
@@ -133,14 +135,20 @@ export default function Inbox({ openApp, openScreen }) {
     if (destination.app === 'admin') openScreen?.(destination.screen, destination.params || {});
     else openApp?.(destination.app, destination.screen, destination.params || {});
   }
+  function select(row) {
+    setSelection(row.key ?? row.id);
+    if (tab !== 'updates' || row.read) return;
+    markRead([row.id]).then(({ unread }) => setData((previous) => ({ ...previous, unread, updates: previous.updates.map((item) => item.id === row.id ? { ...item, read: true } : item) }))).catch(refresh);
+  }
 
   const current = VIEWS.find(({ key }) => key === tab);
   const inbox = data || EMPTY_INBOX;
   const decisions = inbox.rows.filter((row) => row.kind === 'decide');
   const tasks = inbox.rows.filter((row) => row.kind === 'task');
-  const unread = inbox.updates.filter((update) => !update.read).length;
-  const tabCounts = { decide: decisions.length, task: tasks.length, updates: unread };
-  const all = tab === 'updates' ? inbox.updates : tab === 'task' ? tasks : decisions;
+  const followup = inbox.rows.filter((row) => row.kind === 'followup');
+  const unread = inbox.unread ?? inbox.updates.filter((update) => !update.read).length;
+  const tabCounts = { decide: decisions.length, task: tasks.length, followup: followup.length, updates: unread };
+  const all = tab === 'updates' ? inbox.updates : tab === 'task' ? tasks : tab === 'followup' ? followup : decisions;
   const byApp = new Map();
   for (const row of all) byApp.set(row.app, (byApp.get(row.app) || 0) + 1);
   const apps = [...byApp].sort((a, b) => b[1] - a[1]);
@@ -156,7 +164,7 @@ export default function Inbox({ openApp, openScreen }) {
     decisionAges[age < DAY ? 0 : age < 7 * DAY ? 1 : 2] += 1;
   }
   const counts = [
-    { label: 'waiting on you', value: inbox.rows.length },
+    { label: 'waiting on you', value: decisions.length + tasks.length },
     { label: 'overdue', value: overdue, tone: 'neg' },
     { label: unread === 1 ? 'unread update' : 'unread updates', value: unread },
   ];
@@ -198,7 +206,7 @@ export default function Inbox({ openApp, openScreen }) {
           <div className={`ws-activity-layout${showSummary || selected ? '' : ' ws-inbox-list-only'}`}>
             <div className="ws-activity-main" aria-busy={loading}>
               {rows.length ? (
-                <InboxTable selected={selected} onSelect={row => setSelection(row.key ?? row.id)} rows={rows} view={tab} title={current.label} onOpen={open} />
+                <InboxTable selected={selected} onSelect={select} rows={rows} view={tab} title={current.label} onOpen={open} />
               ) : (
                 <div className="ws-inbox-empty">
                   {app ? (

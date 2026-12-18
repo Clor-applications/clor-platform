@@ -1,4 +1,4 @@
-import { hostForApp } from '@platform/appHosts';
+import { appState, todayLines, renewalNotice, areaOf, dateWords } from './adminHomeData';
 import { CountLine } from '@ui/components/ui/CountLine';
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, UserPlus } from '@ui/components/ui/lineIcons';
@@ -21,7 +21,8 @@ import './ws-glance.css';
 import { AccessReports, HomeShortcuts, MembersByCompany, RecentActivity, SignIns } from './HomeReports';
 import HomeKpis from './HomeKpis';
 import HomeSetupGauge from './HomeSetupGauge';
-import welcomeArt from '../assets/welcome-checkmark.svg';
+import { DashboardArt } from '@ui/components/brand/DashboardArt';
+import welcomeScene from '../assets/admin-scene.webp';
 
 /**
  * Workspace → Overview (redesign W-R4; Workspace plan 11 Nov 2026, P0).
@@ -44,25 +45,10 @@ import welcomeArt from '../assets/welcome-checkmark.svg';
 
 /* The account-level role, said as such: an account owner is not a company admin or an app role. */
 const ROLE_LABEL = { OWNER: 'Owner', ADMIN: 'Administrator', BILLING_ADMIN: 'Billing admin', MEMBER: 'Member' };
-/** What an app is to this company and this person right now (spec §18): never one universal "switched on". */
-export function appState(app, tenant, myApps = null) {
-  if (!app.available) return { key: 'soon', label: 'Coming soon', pill: 'ws-pill' };
-  if ((tenant?.subscriptions || []).includes(app.id)) {
-    /* Switched on for the company is not the same as open to this person: that takes a role. */
-    if (Array.isArray(myApps) && !myApps.includes(app.id)) return { key: 'noaccess', label: 'Access not assigned', pill: 'ws-pill' };
-    return { key: 'open', label: 'Active', pill: 'ws-pill ws-pill--ok' };
-  }
-  /* Unrestricted billing (no plan assigned) owns everything sellable; a plan names what it includes. */
-  const onPlan = !tenant?.billing?.restricted || (tenant.billing.ownedApps || []).includes(app.id);
-  return onPlan ? { key: 'off', label: 'Not switched on', pill: 'ws-pill ws-pill--off' } : { key: 'plan', label: 'Not in plan', pill: 'ws-pill' };
-}
-
 /** A count in the figure face (DESIGN.md: numbers are tabular); words beside it stay in the text face. */
 const N = ({ children }) => <span className="ui-num">{children}</span>;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const APP_NAME = { accounting: 'Books', payroll: 'Payroll', people: 'People', attendance: 'Attendance', projects: 'Projects' };
-
-export const hostLabel = (id) => hostForApp(id, 'app.clor.in') || `${id}.clor.in`;
 
 const firstName = (user) => String(user?.firstName || user?.fullName || '').trim().split(/\s+/)[0] || '';
 
@@ -72,50 +58,6 @@ const TODAY_SOURCES = [
   { app: 'people', path: 'people/overview' },
   { app: 'payroll', path: 'payroll/overview' },
 ];
-/* Whole rupees in the Indian grouping; payroll totals arrive in rupees. */
-const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
-
-/** Today's lines, one per app that answered: a figure, what it counts, and one line of detail. Pure, for the tests. */
-export function todayLines(today = {}) {
-  const lines = [];
-  const att = today.attendance;
-  if (att && att.headcount != null) {
-    const out = [att.onLeave ? `${att.onLeave} on leave` : null, att.absent ? `${att.absent} absent` : null, att.notMarked ? `${att.notMarked} not marked` : null].filter(Boolean);
-    lines.push({
-      app: 'attendance',
-      screen: 'overview',
-      value: att.holiday ? 'Holiday' : `${(att.present || 0) + (att.halfDay || 0)}`,
-      note: att.holiday ? null : `of ${att.headcount}`,
-      label: att.holiday ? att.holiday : 'In today',
-      sub: att.holiday ? null : out.length ? out.join(' · ') : att.headcount ? 'Everyone is accounted for' : 'No one is tracked yet',
-    });
-  }
-  const ppl = today.people;
-  if (ppl && ppl.headcount != null) {
-    const joined = (ppl.joinedThisMonth || []).length;
-    const bday = (ppl.upcomingBirthdays || [])[0];
-    lines.push({
-      app: 'people',
-      screen: 'home',
-      value: `${ppl.headcount}`,
-      label: ppl.headcount === 1 ? 'Person' : 'People',
-      sub: [joined ? `${joined} joined this month` : null, bday ? `${bday.name}’s birthday ${bday.days === 0 ? 'today' : bday.days === 1 ? 'tomorrow' : `in ${bday.days} days`}` : null].filter(Boolean).join(' · ') || 'No one joined this month',
-    });
-  }
-  const pay = today.payroll?.overview;
-  if (pay) {
-    const run = pay.currentRun;
-    lines.push({
-      app: 'payroll',
-      screen: 'overview',
-      value: run ? inr(run.net) : '—',
-      label: pay.currentPeriod ? `${pay.currentPeriod.name} payroll` : 'Payroll',
-      sub: run ? `${run.stage} · ${run.employeeCount} ${run.employeeCount === 1 ? 'person' : 'people'}` : pay.currentPeriod ? 'Pay run not started' : 'No open pay period',
-    });
-  }
-  return lines;
-}
-
 /**
  * What waits on this reader in every app of this company (Workspace plan P1):
  * People and Attendance, Books approvals, Payroll approvals. Counts and the
@@ -123,20 +65,8 @@ export function todayLines(today = {}) {
  */
 const getWaiting = () => apiFetch(`/orgs/${encodeURIComponent(orgId())}/workspace/waiting`, { skipWarehouseHeader: true });
 
-const dateWords = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const DAY = 86400000;
 const WEEK = 7 * DAY;
-const inDays = (n) => (n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`);
-
-/** What the subscription itself needs said (server: subscriptionWatch). Lapsed is the plan line's, said once. */
-export function renewalNotice(renewal, planBad = false) {
-  if (!renewal) return null;
-  if (renewal.warn === 'trial-ending') return { tone: 'warn', title: `Your trial ends ${inDays(renewal.daysLeft)}`, sub: `On ${dateWords(renewal.endsAt)}. Choose a plan to keep your apps open.` };
-  if (renewal.warn === 'ending') return { tone: 'warn', title: `Your plan stops ${inDays(renewal.daysLeft)}`, sub: `It is set to end on ${dateWords(renewal.endsAt)} and not renew.` };
-  if (renewal.warn === 'lapsed' && !planBad) return { tone: 'danger', title: 'Your plan has lapsed', sub: 'Your data is safe; renew to keep working in your apps.' };
-  return null;
-}
-
 export default function AdminHome({ user, tenant, catalog = [], navItems = [], openScreen, openApp, accountName = '', pageHelp }) {
   const [me, setMe] = useState(undefined);
   const [overview, setOverview] = useState(null);
@@ -396,6 +326,10 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const hasSummary = !loading && !meFailed && ((isAdmin && memberCount != null) || built.length > 0 || plan || security);
   const workCount = actions.length + (nextStep ? 1 : 0);
   const invite = isAdmin ? go('invitations') : null;
+  const showSignIns = isAdmin && may.has('security');
+  const showMembers = isAdmin && checks['member access'] === 'ready' && checks['plan and companies'] === 'ready' &&
+    overview?.companies?.some(company => !company.archived);
+  const showReports = showSignIns || steps?.length > 0 || showMembers || companySnapshot.length > 0;
 
   return (
     <div className="ws wsh">
@@ -406,7 +340,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
             {settled && !meFailed && !failedChecks.length ? (
               <CountLine label="Home summary" className="wsh-count" items={[
                 { key: 'actions', label: workCount === 1 ? 'thing to do' : 'things to do', value: workCount },
-                { key: 'urgent', label: 'urgent', value: urgent },
+                { key: 'urgent', label: 'urgent', value: urgent, tone: 'neg' },
               ]} />
             ) : null}
           </div>
@@ -423,37 +357,31 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
         <div className="wsh-highlights">
           <section className="wsh-welcome" aria-labelledby="wsh-welcome-title">
             <div className="wsh-welcome-copy">
-              {facts.length > 0 && <span className="wsh-welcome-company">{facts.join(' · ')}</span>}
+              <div className="wsh-identity">
+                {facts.length > 0 && <span className="wsh-welcome-company">{facts.join(' · ')}</span>}
+                {role && <span className="ws-pill" data-role={role}>{ROLE_LABEL[role] || role}</span>}
+              </div>
               <h2 id="wsh-welcome-title">{name ? `Welcome back, ${name}.` : 'Welcome back.'}</h2>
-              {role && <span className="ws-pill" data-role={role}>{ROLE_LABEL[role] || role}</span>}
               {nextStep && <p>Next step: {nextStep.title}.</p>}
-              {(steps || (isAdmin && checks.invitations === 'ready')) && (
-                <div className="wsh-welcome-metrics">
-                  {steps && <button type="button" className="wsh-welcome-metric" aria-haspopup="dialog" onClick={() => setChecklistOpen(true)}>
-                    <span>Company setup</span><strong>{stepsDone} of {steps.length} steps <ChevronRight size={14} aria-hidden="true" /></strong>
-                  </button>}
-                  {isAdmin && checks.invitations === 'ready' && (invite ? (
-                    <button type="button" className="wsh-welcome-metric" onClick={go('invitations', { status: 'PENDING' })}>
-                      <span>Open invitations</span><strong>{pending} pending <ChevronRight size={14} aria-hidden="true" /></strong>
-                    </button>
-                  ) : <div className="wsh-welcome-metric"><span>Open invitations</span><strong>{pending} pending</strong></div>)}
-                </div>
-              )}
             </div>
-            <img src={welcomeArt} alt="" width="240" height="170" />
+            {(steps || (isAdmin && checks.invitations === 'ready')) && (
+              <div className="wsh-welcome-metrics">
+                {steps && <button type="button" className="wsh-welcome-metric" aria-haspopup="dialog" onClick={() => setChecklistOpen(true)}>
+                  <span>Company setup</span><strong>{stepsDone} of {steps.length} steps <ChevronRight size={14} aria-hidden="true" /></strong>
+                </button>}
+                {isAdmin && checks.invitations === 'ready' && (invite ? (
+                  <button type="button" className="wsh-welcome-metric" onClick={go('invitations', { status: 'PENDING' })}>
+                    <span>Open invitations</span><strong>{pending} pending <ChevronRight size={14} aria-hidden="true" /></strong>
+                  </button>
+                ) : <div className="wsh-welcome-metric"><span>Open invitations</span><strong>{pending} pending</strong></div>)}
+              </div>
+            )}
+            <DashboardArt src={welcomeScene} />
           </section>
-          {isAdmin && go('security') && <SignIns key={tenant?.id} />}
-          {steps?.length > 0 && <HomeSetupGauge done={stepsDone} total={steps.length} onContinue={nextStep && go(nextStep.screen, nextStep.params)} />}
         </div>
 
         {steps && checklistOpen && <SetupChecklist steps={steps} open onClose={() => setChecklistOpen(false)}
           goTo={openScreen} canOpen={key => may.has(key)} />}
-
-        {isAdmin || seesPlan ? <HomeKpis
-          directory={isAdmin && checks['member access'] === 'ready' ? directory : null}
-          bills={checks['plan and companies'] === 'ready' ? bills : null}
-          pending={pending} seesPlan={seesPlan} go={go}
-        /> : null}
 
         <div className="wsh-workboard">
           <div className="wsh-dashboard-main">
@@ -528,9 +456,10 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
 
             {isAdmin && go('accountActivity') && <RecentActivity key={`activity-${tenant?.id}`} open={go('accountActivity')} />}
           </div>
-          {companySnapshot.length > 0 || (isAdmin && overview?.companies?.some(company => !company.archived) && checks['member access'] === 'ready') ? <div className="wsh-dashboard-aside">
-            {isAdmin && checks['member access'] === 'ready' && checks['plan and companies'] === 'ready' &&
-              <MembersByCompany companies={overview?.companies || []} directory={directory || []} />}
+          {showReports ? <div className="wsh-dashboard-aside">
+            {showSignIns && <SignIns key={tenant?.id} />}
+            {steps?.length > 0 && <HomeSetupGauge done={stepsDone} total={steps.length} onContinue={nextStep && go(nextStep.screen, nextStep.params)} />}
+            {showMembers && <MembersByCompany companies={overview?.companies || []} directory={directory || []} />}
             {companySnapshot.length ? (
               <section aria-labelledby="ws-company-snapshot" className="wsh-snapshot wsh-panel">
                 <h2 id="ws-company-snapshot" className="wsg-band-title">Company snapshot</h2>
@@ -561,6 +490,15 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
               </section>
             ) : null}
           </div> : null}
+        </div>
+
+        {isAdmin || seesPlan ? <HomeKpis
+          directory={isAdmin && checks['member access'] === 'ready' ? directory : null}
+          bills={checks['plan and companies'] === 'ready' ? bills : null}
+          pending={pending} seesPlan={seesPlan} go={go}
+        /> : null}
+
+        <div className="wsh-workboard">
           {isAdmin && <HomeShortcuts go={go}>{nextStep && <CallMe />}</HomeShortcuts>}
             {showAccess ? (
             <section className="wsh-panel wsh-access" aria-labelledby="wsh-access-title">
@@ -652,20 +590,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   );
 }
 
-/* The categories used to filter the queue. */
-const AREA = { plan: 'Billing', overdue: 'Billing', renewal: 'Billing', unpaid: 'Billing', seats: 'Billing', outside: 'Members', inv: 'Members', na: 'Members', '2fa': 'Security', gstin: 'Companies', waiting: 'Apps', sync: 'Apps', tickets: 'Support', setup: 'Setup' };
-export const areaOf = (key) => AREA[key] || AREA[String(key).split('-')[0]] || 'Other';
-
 /* The words of a title written as JSX (a count in the figure face beside words), for a button's name. */
-/** A seat row's second line: what is left, or that it is full. */
-export function seatWords({ used, bought }) {
-  if (bought == null) return 'No seat limit';
-  if (used > bought) return `${used - bought} over the seats bought`;
-  if (used === bought) return 'Every seat in use';
-  const left = bought - used;
-  return `${left} ${left === 1 ? 'seat' : 'seats'} free`;
-}
-
 function textOf(node) {
   if (node == null || typeof node === 'boolean') return '';
   if (typeof node === 'string' || typeof node === 'number') return String(node);

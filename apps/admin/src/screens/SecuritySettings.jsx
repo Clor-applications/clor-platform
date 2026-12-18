@@ -445,16 +445,16 @@ export const SecuritySettings = ({ openScreen }) => {
                 <tbody>
                   {events.map((e) => (
                     <tr key={e.id}>
-                      <td className="ws-sec-when">{stamp(e.createdAt)}</td>
+                      <td data-caption="When" className="ws-sec-when">{stamp(e.createdAt)}</td>
                       {/* The event is the row's content, so its word always shows; only a failure wears a tag (DESIGN.md "Status tags"). */}
-                      <td>{eventTone(e.eventType) === 'danger' ? <StatusPill tone="danger">{eventWords(e.eventType)}</StatusPill> : eventWords(e.eventType)}</td>
-                      <td>
+                      <td data-caption="Event">{eventTone(e.eventType) === 'danger' ? <StatusPill tone="danger">{eventWords(e.eventType)}</StatusPill> : eventWords(e.eventType)}</td>
+                      <td data-caption="Who">
                         {e.userName || e.userEmail ? (
                           <span className="ws-who-cell"><Avatar name={e.userName || e.userEmail} />{e.userName || e.userEmail}</span>
                         ) : '—'}
                       </td>
-                      <td className="ws-sec-addr">{ipText(e.ip) || '—'}</td>
-                      <td className="ws-sec-wrap ws-head-meta">{e.detail || ''}</td>
+                      <td data-caption="Address" className="ws-sec-addr">{ipText(e.ip) || '—'}</td>
+                      <td data-caption="Detail" className="ws-sec-wrap ws-head-meta">{e.detail || ''}</td>
                     </tr>
                   ))}
                 </tbody>

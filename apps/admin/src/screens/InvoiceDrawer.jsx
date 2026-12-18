@@ -16,10 +16,12 @@ import { Button } from '@ui/components/ui/Primitives';
  * paid before the invoice is shown again. The link in CLOR's invoice emails
  * (?invoice=<invoice>) opens that invoice the same way, once.
  */
+export const BILLING_ROLE_MESSAGE = 'Account owners, administrators and billing admins can view these billing documents.';
+
 export function useInvoices() {
   const [invoices, setInvoices] = useState(null);
   /* A list that could not be read stays unread (null): an empty list would say "No invoices yet". */
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState(null);
   const [payOnline, setPayOnline] = useState(false);
   const [open, setOpen] = useState(null);
   const [paying, setPaying] = useState(false);
@@ -28,7 +30,7 @@ export function useInvoices() {
     setOpen({ loading: true });
     apiFetch(`/billing/invoices/${encodeURIComponent(id)}`)
       .then((inv) => setOpen({ inv }))
-      .catch((e) => setOpen({ error: errorWords(e, 'open this invoice') }));
+      .catch((e) => setOpen({ error: e?.status === 403 ? BILLING_ROLE_MESSAGE : errorWords(e, 'open this invoice') }));
   }, []);
 
   /* A ref, not the effect's own flag: Try again reads the list from outside the effect. */
@@ -41,11 +43,11 @@ export function useInvoices() {
           setInvoices(r?.invoices || []);
           setPayOnline(Boolean(r?.payOnline));
         })
-        .catch(() => live.current && setFailed(true)),
+        .catch((error) => live.current && setFailure(error?.status === 403 ? 'restricted' : 'unavailable')),
     [],
   );
   const reload = () => {
-    setFailed(false);
+    setFailure(null);
     listInvoices();
   };
 
@@ -102,7 +104,7 @@ export function useInvoices() {
     }
   };
 
-  return { invoices, failed, reload, payOnline, open, openInvoice, close: () => setOpen(null), payNow, paying };
+  return { invoices, failed: Boolean(failure), restricted: failure === 'restricted', reload, payOnline, open, openInvoice, close: () => setOpen(null), payNow, paying };
 }
 
 /** One invoice as the document, with Print or save as PDF and, when CLOR takes payments online, Pay. */

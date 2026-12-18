@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { PermissionContext } from '@ui/permissions/context';
 
 /*
  * GAP-006: Workspace → Outside access lists the people from other
@@ -27,6 +28,12 @@ const row = (over) => ({
   endedBy: null, endedAt: null, reason: null, ...over,
 });
 const APPS = ['accounting', 'payroll', 'people', 'attendance'];
+const renderOutsideAccess = (granted = ['VIEW', 'CREATE', 'EDIT']) =>
+  render(
+    <PermissionContext.Provider value={{ can: (key) => granted.some((action) => key === `SETTINGS::Users::${action}`) }}>
+      <OutsideAccess />
+    </PermissionContext.Provider>
+  );
 
 beforeEach(() => Object.values(api).forEach((f) => f.mockReset()));
 
@@ -40,7 +47,7 @@ describe('the list', () => {
         row({ id: 'o3', person: { id: 'u3', name: 'Old CA', email: 'old@ca.example' }, effective: 'EXPIRED' }),
       ],
     });
-    render(<OutsideAccess />);
+    renderOutsideAccess();
     await waitFor(() => expect(screen.getByText('Ravi Menon')).toBeTruthy());
     expect(screen.getAllByText(/from Menon & Co/).length).toBe(3);
     expect(screen.getAllByText('Books').length).toBeGreaterThan(0);
@@ -55,16 +62,24 @@ describe('the list', () => {
 
   it('says how somebody gets here when nobody has', async () => {
     api.listOutsideAccess.mockResolvedValue({ apps: APPS, outsideAccess: [] });
-    render(<OutsideAccess />);
+    renderOutsideAccess();
     await waitFor(() => expect(screen.getByText('No accountant or auditor has access yet.')).toBeTruthy());
   });
+});
+
+it('keeps grant history visible and hides write actions for a viewer', async () => {
+  api.listOutsideAccess.mockResolvedValue({ apps: APPS, outsideAccess: [row()] });
+  renderOutsideAccess(['VIEW']);
+  expect(await screen.findByText('Ravi Menon')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Add accountant' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Change access for Ravi Menon' })).not.toBeInTheDocument();
 });
 
 describe('changing it', () => {
   it('changes the apps and the end date, sending only what was chosen', async () => {
     api.listOutsideAccess.mockResolvedValue({ apps: APPS, outsideAccess: [row()] });
     api.changeOutsideAccess.mockResolvedValue({ ok: true });
-    render(<OutsideAccess />);
+    renderOutsideAccess();
     fireEvent.click(await screen.findByLabelText('Change access for Ravi Menon'));
     fireEvent.click(screen.getByLabelText('Payroll'));
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
@@ -78,7 +93,7 @@ describe('changing it', () => {
   it('ending asks first and records why', async () => {
     api.listOutsideAccess.mockResolvedValue({ apps: APPS, outsideAccess: [row()] });
     api.endOutsideAccess.mockResolvedValue({ ok: true });
-    render(<OutsideAccess />);
+    renderOutsideAccess();
     fireEvent.click(await screen.findByLabelText('End access for Ravi Menon'));
     fireEvent.change(screen.getByPlaceholderText('Kept in the history'), { target: { value: 'Engagement over' } });
     fireEvent.click(screen.getByRole('button', { name: 'End' }));

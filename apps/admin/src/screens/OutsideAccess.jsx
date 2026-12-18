@@ -18,6 +18,7 @@ import './ws-security.css';
 import './ws-access.css';
 import { errorWords } from '@ui/utils/errorWords';
 import { Button } from '@ui/components/ui/Primitives';
+import { usePermissions } from '@ui/permissions/usePermissions';
 
 /**
  * Workspace → Outside access (GAP-006).
@@ -112,7 +113,11 @@ const HOW = [
 ];
 const SOON = 30 * DAY;
 
-export default function OutsideAccess() {
+export default function OutsideAccess({ accountRole, tenant }) {
+  const { can } = usePermissions();
+  const canInvite = !tenant?.supportGrant && (['OWNER', 'ADMIN'].includes(accountRole) || can('SETTINGS::Users::CREATE'));
+  const canManage = !tenant?.supportGrant && can('SETTINGS::Users::EDIT');
+  const addAccountant = () => requestOpenScreen('members', { add: 'people' });
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState('');
   const [change, setChange] = useState(null);
@@ -148,11 +153,11 @@ export default function OutsideAccess() {
           crumbs={['Users & access', 'Accountants']}
           title="Accountants"
           description="Let your CA firm or auditor work in this company with limited, time-bound access, separate from your staff."
-          actions={
-            <button type="button" className="ws-btn ws-btn--primary" onClick={() => requestOpenScreen('members', { add: 'people' })}>
+          actions={canInvite ? (
+            <button type="button" className="ws-btn ws-btn--primary" onClick={addAccountant}>
               <Plus size={16} aria-hidden="true" /> Add accountant
             </button>
-          }
+          ) : null}
         />
 
         {data ? (
@@ -190,14 +195,14 @@ export default function OutsideAccess() {
                   <div><dt>Ends</dt><dd>{r.expiresAt ? dateOf(r.expiresAt) : 'No end'}</dd></div>
                 </dl>
                 {r.endedAt && r.status !== 'ACTIVE' && <p className="ws-cell-sub">{r.endedBy || 'Someone'}, {dateOf(r.endedAt)}{r.reason ? ' — ' + r.reason : ''}</p>}
-                <div className="ws-grant-actions">{actionsFor(r).map(a => (
+                {canManage ? <div className="ws-grant-actions">{actionsFor(r).map(a => (
                   <button key={a} type="button" className={`ws-row-link${a === 'end' ? ' ws-row-link--danger' : ''}`} aria-label={`${ACTION_LABEL[a]} access for ${name}`} onClick={() => act(r, a)}>{ACTION_LABEL[a]}</button>
-                ))}</div>
+                ))}</div> : null}
               </li>;
             })}
           </ul>
         ) : (
-          <Empty compact action={{ label: 'Add accountant', onClick: () => requestOpenScreen('members', { add: 'people' }) }}>No accountant or auditor has access yet.</Empty>
+          <Empty compact action={canInvite ? { label: 'Add accountant', onClick: addAccountant } : null}>No accountant or auditor has access yet.</Empty>
         )}
           </section>
           <aside className="ws-flat ws-side" aria-labelledby="ws-how-title">

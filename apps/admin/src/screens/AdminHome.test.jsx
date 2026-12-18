@@ -26,7 +26,8 @@ vi.mock('@platform/operator', () => ({ operator: { contactEmail: 'info@clor.in' 
 const http = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock('@platform/http', () => ({ apiFetch: (...a) => http.apiFetch(...a) }));
 
-import AdminHome, { appState, renewalNotice, seatWords, todayLines } from './AdminHome';
+import AdminHome from './AdminHome';
+import { appState, renewalNotice, seatWords, todayLines } from './adminHomeData';
 import { rupees, seatsByApp, securityOf } from './overviewFigures';
 
 const CATALOG = [
@@ -83,6 +84,9 @@ describe('Home', () => {
     render(<AdminHome user={{ firstName: 'Kavya' }} tenant={tenant} catalog={CATALOG} navItems={NAV} openScreen={openScreen} openApp={() => {}} accountName="Neev Group" />);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Home$/);
     expect(screen.getByRole('heading', { name: 'Welcome back, Kavya.' })).toBeInTheDocument();
+    const scene = screen.getByRole('region', { name: 'Welcome back, Kavya.' }).querySelector('img');
+    expect(scene).toHaveAttribute('src', expect.stringContaining('admin-scene'));
+    expect(scene).toHaveAttribute('alt', '');
     expect(await screen.findByText('Owner')).toBeInTheDocument();
     expect(await screen.findByText('Neev Group')).toBeInTheDocument();
     /* One primary action, top right. */
@@ -144,7 +148,7 @@ describe('Home', () => {
 
   });
 
-  it('leads with four account metrics and counts each seat holder once across apps', async () => {
+  it('puts the action queue before account metrics and counts each seat holder once across apps', async () => {
     api.memberDirectory.mockResolvedValue({ members: [
       { status: 'ACTIVE', canSignIn: true, authenticator: true, lastSignInAt: new Date().toISOString(), companies: [{ apps: ['accounting', 'payroll'] }] },
       { status: 'ACTIVE', canSignIn: true, authenticator: false, companies: [] },
@@ -159,7 +163,7 @@ describe('Home', () => {
     expect(security.getByRole('img', { name: '50% of active members have an authenticator' })).toBeVisible();
     const balance = await screen.findByRole('region', { name: 'Invoice balance' });
     expect(within(balance).getByText('₹0.00')).toBeVisible();
-    expect(balance.compareDocumentPosition(screen.getByRole('region', { name: 'Needs attention' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Needs attention' }).compareDocumentPosition(seats) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('shows current company figures for available apps and opens the related app', async () => {

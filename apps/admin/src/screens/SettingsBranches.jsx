@@ -21,6 +21,7 @@ import { SelectField } from '@ui/components/ui/SelectField';
 
 /* This page's colour icon, the one its menu item wears. */
 const PAGE_ICON = emoji('convenience-store');
+const EDIT_BRANCH = 'MASTERS::Company/Branch setup::EDIT';
 
 /**
  * Workspace → Company → Branches (redesign W-R5).
@@ -285,9 +286,9 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
           {headFill ? (
             <p className="ws-notice">
               The head office is missing details the company profile has.{' '}
-              <button type="button" className="ws-row-link" disabled={filling} aria-busy={filling || undefined} onClick={fillHeadOffice}>
+              <PermissionButton permission={EDIT_BRANCH} className="ws-row-link" disabled={filling} aria-busy={filling || undefined} onClick={fillHeadOffice}>
                 {filling ? 'Filling in…' : 'Fill in from the company profile'}
-              </button>
+              </PermissionButton>
             </p>
           ) : null}
 
@@ -372,12 +373,12 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
                         </button>
                         {menuFor === b.id ? (
                           <Popover anchorRef={menuAnchorRef} onClose={() => setMenuFor(null)} minWidth={176} maxWidth={240}>
-                            <button type="button" className="report-menu-item flex items-center gap-2" onClick={() => { setMenuFor(null); setDrawer({ mode: 'edit', id: String(b.id) }); }}>
+                            <PermissionButton permission={EDIT_BRANCH} className="report-menu-item flex items-center gap-2" onClick={() => { setMenuFor(null); setDrawer({ mode: 'edit', id: String(b.id) }); }}>
                               <Pencil size={14} aria-hidden="true" /> Edit
-                            </button>
-                            <button type="button" className="report-menu-item flex items-center gap-2" onClick={() => toggleStatus(b)}>
+                            </PermissionButton>
+                            <PermissionButton permission={EDIT_BRANCH} className="report-menu-item flex items-center gap-2" onClick={() => toggleStatus(b)}>
                               <Power size={14} aria-hidden="true" /> Mark {b.isActive !== false ? 'inactive' : 'active'}
-                            </button>
+                            </PermissionButton>
                             <PermissionButton permission="MASTERS::Company/Branch setup::DELETE" className="report-menu-item flex items-center gap-2" style={{ color: 'rgb(var(--neg))' }} onClick={() => remove(b)}>
                               <Trash2 size={14} aria-hidden="true" /> Delete
                             </PermissionButton>
@@ -415,7 +416,7 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
                 <ul className="ws-activity-list">
                   {missingGstin.map((b) => (
                     <li key={b.id}>
-                      <button type="button" className="ws-row-link" onClick={() => setDrawer({ mode: 'edit', id: String(b.id) })}>Add GSTIN for {b.branchName || b.branchCode}</button>
+                      <PermissionButton permission={EDIT_BRANCH} className="ws-row-link" onClick={() => setDrawer({ mode: 'edit', id: String(b.id) })}>Add GSTIN for {b.branchName || b.branchCode}</PermissionButton>
                     </li>
                   ))}
                 </ul>
@@ -439,9 +440,9 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
         description={drawer?.mode === 'create' ? '' : selected?.branchCode || ''}
         actions={
           drawer?.mode === 'view' && selected ? (
-            <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setDrawer({ mode: 'edit', id: String(selected.id) })}>
+            <PermissionButton permission={EDIT_BRANCH} className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setDrawer({ mode: 'edit', id: String(selected.id) })}>
               <Pencil size={14} aria-hidden="true" /> Edit
-            </button>
+            </PermissionButton>
           ) : null
         }
       >

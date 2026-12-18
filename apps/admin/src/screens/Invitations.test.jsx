@@ -15,7 +15,8 @@ vi.mock('@platform/admin/admin', () => ({ listRoles: (...a) => roles.listRoles(.
 const ask = vi.hoisted(() => ({ confirmDialog: vi.fn(async () => true) }));
 vi.mock('@ui/components/ui/notify', () => ({ confirmDialog: (...a) => ask.confirmDialog(...a), notify: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
-import Invitations, { accessPreview } from './Invitations';
+import Invitations from './Invitations';
+import { accessPreview } from './useInvitationForm';
 
 const tenant = { id: 'c1', name: 'Anand Traders', accountId: 'A' };
 const companies = [tenant, { id: 'c2', name: 'Anand Exports', accountId: 'A' }];
@@ -67,12 +68,13 @@ describe('Workspace → Invitations', () => {
   it('offers resend and withdraw only while an invitation is open', async () => {
     api.listInvitations.mockResolvedValue({
       invitations: [
-        { id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2026-11-01', lastSentAt: '2026-10-25' },
+        { id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2026-11-01', lastSentAt: '2026-10-25', companies: [{ orgId: 'c2', name: 'Anand Exports' }] },
         { id: 'b', email: 'done@x.in', accountRole: 'MEMBER', status: 'ACCEPTED', acceptedAt: '2026-10-25', lastSentAt: '2026-10-24' },
       ],
     });
     render(<Invitations tenant={tenant} companies={companies} />);
     await screen.findByText('open@x.in');
+    expect(screen.getByRole('row', { name: /open@x.in.*Anand Exports/ })).toBeInTheDocument();
     expect(screen.getByText('Invited')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Resend/ })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: /Withdraw/ }));

@@ -1993,7 +1993,7 @@ button.ws-item:hover {
  * hidden on narrow desks (hidden sm:table-cell…) come back as lines here, so
  * nothing is lost and nothing scrolls sideways.
  */
-@media (max-width: 639px) {
+@media (max-width: 849px) {
   .ops-stack {
     border-collapse: separate;
   }
@@ -3208,16 +3208,6 @@ button.ws-stat:hover {
   display: grid;
   gap: 10px;
 }
-.ws-loading--rows {
-  padding: 12px 16px;
-  border: 1px solid rgb(var(--border, 229 229 229));
-  border-radius: 12px;
-  background: rgb(255 255 255);
-}
-.ws-loading--rows .ws-loading-bar {
-  height: 28px;
-  border-radius: 8px;
-}
 .ws-loading--card .ws-loading-bar,
 .ws-loading--line .ws-loading-bar {
   height: 12px;
@@ -3576,3 +3566,35 @@ button.ws-stat:hover {
    icons: CSS cannot tell icon-then-word from word-then-icon, so it would trim the wrong side. */
 :root:not(#ux1):not(#ux2):not(#ux3) .ws .ws-btn.ws-btn--trail:has(> svg:last-child) { padding-inline-end: 12px; }
 :root:not(#ux1):not(#ux2):not(#ux3) .ws .ws-btn--small.ws-btn--trail:has(> svg:last-child) { padding-inline-end: 10px; }
+
+.ws-companies .ws-co-tools .ws-co-filter { width: auto; max-width: 100%; min-height: 36px; }
+@media (max-width: 639px) {
+  .ws-companies .ws-co-tools .ws-co-filter { width: 100%; }
+}
+.ws-companies .ws-co-table :is(.ui-copy-word, .ws-name-link, th button) { min-height: 30px; }
+@media (max-width: 849px), (pointer: coarse) {
+  .ws-companies .ws-co-table .ui-copy-word { min-height: 44px; }
+}
+
+/* An invitation and its actions stay together even in a narrow content pane. */
+.ws-table-wrap:has(.ws-invitations) { container-type: inline-size; }
+@container (max-width: 45rem) {
+  .ws .ws-invitations, .ws .ws-invitations tbody { display: block; }
+  .ws .ws-invitations thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .ws .ws-invitations tbody tr {
+    display: grid; grid-template-columns: minmax(0,1fr) auto;
+    align-items: center; gap: 4px 12px; padding: 12px 16px;
+    border-bottom: 1px solid rgb(var(--border));
+  }
+  .ws .ws-invitations tbody tr:last-child { border-bottom: 0; }
+  /* Override the fixed desktop row height and cell dividers from the table theme. */
+  .ws .ws-invitations tbody tr td {
+    width: auto; min-width: 0; height: auto !important; padding: 0 !important; border: 0 !important;
+    white-space: normal; overflow-wrap: anywhere;
+  }
+  .ws .ws-invitations td:is(:first-child, :nth-child(4), :last-child) { grid-column: 1 / -1; }
+  .ws .ws-invitations td:empty { display: none; }
+  .ws .ws-invitations td .ws-row-link { min-height: 44px; white-space: nowrap; }
+}

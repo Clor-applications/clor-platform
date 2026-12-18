@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Check, RotateCcw, Save } from '@ui/components/ui/lineIcons';
 import { emoji } from '@ui/components/ui/emoji';
 
@@ -7,6 +7,7 @@ import { expandPreset, getPermissionCatalog, getRolePermissions, setRolePermissi
 import { Spinner } from '@ui/components/ui/Primitives';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
+import { can } from '@ui/permissions/can';
 import { usePermissions } from '@ui/permissions/usePermissions';
 import { hasApp, orgId as platformOrgId, requestOpenScreen } from '@platform/context';
 import PermissionMatrix from './PermissionMatrix';
@@ -22,7 +23,8 @@ const EMPTY_ICON = emoji('passport-control');
 export const RolePermissionManager = ({ params } = {}) => {
   /* Roles opens this editor on one role ("Edit permissions"); an app's own link opens it on the first. */
   const askedRole = typeof params?.role === 'string' || typeof params?.role === 'number' ? String(params.role) : '';
-  const { reload: reloadMyPermissions } = usePermissions();
+  const permissions = usePermissions();
+  const mayEdit = can(permissions, 'SETTINGS::Roles::EDIT');
 
   const [catalog, setCatalog] = useState({ modules: [], presets: [] });
   /*
@@ -117,16 +119,18 @@ export const RolePermissionManager = ({ params } = {}) => {
   /* Leaving the page with unsaved ticks asks first, as the role switch below does. */
   useUnsavedChanges(dirty);
 
-  const toggle = useCallback((k) => {
+  const toggle = (k) => {
+    if (!mayEdit) return;
     setGranted((prev) => {
       const next = new Set(prev);
       if (next.has(k)) next.delete(k);
       else next.add(k);
       return next;
     });
-  }, []);
+  };
 
-  const setMany = useCallback((keys, on) => {
+  const setMany = (keys, on) => {
+    if (!mayEdit) return;
     setGranted((prev) => {
       const next = new Set(prev);
       for (const k of keys) {
@@ -135,9 +139,10 @@ export const RolePermissionManager = ({ params } = {}) => {
       }
       return next;
     });
-  }, []);
+  };
 
   const save = async () => {
+    if (!mayEdit || !dirty || saving) return;
     setSaving(true);
     setError('');
     try {
@@ -158,7 +163,7 @@ export const RolePermissionManager = ({ params } = {}) => {
       /* How the role now stands against its template is the server's to say. */
       listRoles(platformOrgId()).then((r) => Array.isArray(r?.roles) && setRoles(r.roles)).catch(() => {});
       // The editor may have just changed their own role.
-      reloadMyPermissions();
+      permissions?.reload?.();
     } catch (e) {
       setError(errorWords(e, 'save the permissions'));
     } finally {
@@ -167,7 +172,7 @@ export const RolePermissionManager = ({ params } = {}) => {
   };
 
   const applyPreset = async (preset) => {
-    if (!preset) return;
+    if (!mayEdit || !preset) return;
     setError('');
     try {
       const res = await expandPreset(roleId, preset);
@@ -201,7 +206,7 @@ export const RolePermissionManager = ({ params } = {}) => {
                 <button type="button" className="ws-btn ws-btn--quiet" onClick={revert} disabled={!dirty || saving}>
                   <RotateCcw size={16} aria-hidden="true" /> Revert
                 </button>
-                <button type="button" className="ws-btn ws-btn--primary" onClick={save} disabled={!dirty || saving}>
+                <button type="button" className="ws-btn ws-btn--primary" onClick={save} disabled={!mayEdit || !dirty || saving}>
                   {saving ? <Spinner /> : <Save size={16} aria-hidden="true" />} {saving ? 'Saving…' : 'Save changes'}
                 </button>
               </>
@@ -244,6 +249,7 @@ export const RolePermissionManager = ({ params } = {}) => {
                 /* Time & Leave shows under People or Attendance, whichever the company has (TIME-LEAVE-DECISIONS M1). */
                 modules={visibleModules(catalog.modules, offeredApps.map((a) => a.id), forApp)}
                 granted={granted}
+                readOnly={!mayEdit}
                 onToggle={toggle}
                 onSetMany={setMany}
               />
@@ -272,17 +278,17 @@ export const RolePermissionManager = ({ params } = {}) => {
                   </select>
                   {selectedRole?.description ? <p className="ui-caption">{selectedRole.description}</p> : null}
                 </div>
-                {!dirty ? <TemplateDrift template={selectedRole?.template} modules={catalog.modules} onMatch={() => applyPreset(selectedRole.template.key)} /> : null}
+                {mayEdit && !dirty ? <TemplateDrift template={selectedRole?.template} modules={catalog.modules} onMatch={() => applyPreset(selectedRole.template.key)} /> : null}
                 <Meter coverage label="Granted" used={granted.size} limit={total || null} />
                 <label className="flex items-start gap-2 text-sm" htmlFor="rpm-own-docs">
-                  <input id="rpm-own-docs" type="checkbox" className="mt-0.5" checked={ownDocs} onChange={(e) => setOwnDocs(e.target.checked)} />
+                  <input id="rpm-own-docs" type="checkbox" className="mt-0.5" checked={ownDocs} disabled={!mayEdit} onChange={(e) => { if (mayEdit) setOwnDocs(e.target.checked); }} />
                   <span>
                     Own documents only
                     <span className="block ui-caption">Only documents they created.</span>
                   </span>
                 </label>
               </Panel>
-              {catalog.presets.length ? (
+              {mayEdit && catalog.presets.length ? (
                 <Panel title="Start from a template">
                   <select
                     id="rpm-preset"
