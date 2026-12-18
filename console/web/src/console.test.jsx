@@ -39,6 +39,49 @@ const releases = (over = {}) => ({
 });
 const show = (ui) => render(<GuardProvider>{ui}</GuardProvider>);
 
+it('retries a failed audit load, pages through it and reverses the full timeline', async () => {
+  const user = userEvent.setup();
+  const events = Array.from({ length: 21 }, (_, id) => ({
+    id, who: 'Engineer', action: 'RELEASE_STAGED', target: 'build-' + id, at: new Date(Date.now() - id * 60000).toISOString(),
+  }));
+  api.audit.mockRejectedValueOnce(new Error('Service unavailable')).mockResolvedValueOnce({ events });
+  render(<Audit />);
+  await user.click(await screen.findByRole('button', { name: 'Try again' }));
+  await user.click(await screen.findByRole('button', { name: 'Next' }));
+  expect(screen.getByText('build-20')).toBeTruthy();
+  expect(screen.getByRole('table', { name: 'Audit entries' })).toHaveFocus();
+  expect(screen.queryByText('build-0')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'When' }));
+  expect(screen.getAllByRole('row')[1]).toHaveTextContent('build-20');
+  expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+});
+
+it('previews the visible audit entries in their sorted order and closes back to the selected row', async () => {
+  const user = userEvent.setup();
+  const at = new Date().toISOString();
+  api.audit.mockResolvedValue({ events: [
+    { id: 0, who: 'Operator', action: 'PR_MERGED', target: '#21', at },
+    { id: 1, who: 'Reviewer', action: 'PR_MERGED_FAILED', target: '#20', at, detail: { error: 'Open checks' } },
+  ] });
+  render(<Audit />);
+  await user.click(await screen.findByRole('button', { name: 'When' }));
+  const opener = screen.getByRole('button', { name: /#20/ });
+  await user.click(opener);
+  const panel = within(await screen.findByRole('dialog', { name: 'Audit entry' }));
+  expect(panel.getByText('Open checks')).toBeTruthy();
+  expect(panel.getByRole('button', { name: 'Previous record' })).toBeDisabled();
+  await user.click(panel.getByRole('button', { name: 'Next record' }));
+  expect(panel.getByText('#21')).toBeTruthy();
+  expect(panel.getByRole('button', { name: 'Next record' })).toBeDisabled();
+  expect(panel.getByRole('button', { name: 'Previous record' })).toHaveFocus();
+  await user.keyboard('{ArrowLeft}');
+  expect(panel.getByText('#20')).toBeTruthy();
+  expect(panel.getByRole('button', { name: 'Next record' })).toHaveFocus();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(opener).toHaveFocus());
+  expect(api.audit).toHaveBeenCalledTimes(1);
+});
+
 it('searches the audit log and filters to failed actions', async () => {
   const user = userEvent.setup();
   const at = new Date().toISOString();
@@ -53,6 +96,9 @@ it('searches the audit log and filters to failed actions', async () => {
   expect(screen.getByText('#182')).toBeTruthy();
   await user.type(screen.getByRole('searchbox', { name: /Search the latest/ }), 'no matches');
   expect(screen.getByText('No matching audit entries.')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(screen.getByRole('searchbox')).toHaveFocus();
+  expect(screen.getByText('Scheduled release')).toBeTruthy();
 });
 
 describe('Releases', () => {
@@ -178,6 +224,10 @@ describe('signing in', () => {
     await user.click(menu);
     expect(menu).toHaveAttribute('aria-expanded', 'true');
     expect(navigation).toHaveAttribute('data-mobile-open', 'true');
+    await user.keyboard('{Escape}');
+    expect(menu).toHaveFocus();
+    expect(menu).toHaveAttribute('aria-expanded', 'false');
+    await user.click(menu);
     await user.click(within(navigation).getByRole('link', { name: 'Developer Home' }));
     expect(menu).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('heading', { name: 'Developer Home' })).toBeTruthy();

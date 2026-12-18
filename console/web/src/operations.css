@@ -30,19 +30,71 @@
 .con-notification-list h2 { margin: 5px 0 0; font-size: 1rem; }
 .con-notification-list p { margin: 3px 0 0; }
 
-.con-audit-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 10px; }
-.con-audit-filter label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.con-audit-filter input[type='search'] {
-  width: min(16rem, 100%);
-  border: 1px solid rgb(var(--border));
-  border-radius: 8px;
-  min-height: 34px;
-  padding: 5px 8px;
-  background: rgb(var(--surface-sunken));
-  color: rgb(var(--fg));
-  font: inherit;
-}
 
 @media (max-width: 900px) {
   .con-operations-workspace { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+}
+
+.con-audit {
+  border: 1px solid rgb(var(--border));
+  border-radius: 12px;
+  background: rgb(var(--surface));
+  font-size: 14px;
+  overflow: clip;
+}
+.con-audit-tools, .con-audit-pages {
+  display: flex; gap: 12px 20px; align-items: center; flex-wrap: wrap; padding: 16px;
+}
+.con-audit-tools label, .con-audit th button { display: inline-flex; align-items: center; gap: 8px; }
+.con-audit th button { min-height: 32px; font-weight: 600; }
+.con-audit-search { position: relative; width: min(100%, 22rem); }
+.con-audit-search svg { position: absolute; left: 11px; color: rgb(var(--fg-muted)); }
+.con-audit-search input {
+  width: 100%; min-width: 0; background: rgb(var(--surface));
+  border: 1px solid rgb(var(--border)); border-radius: 8px;
+  padding: 8px 10px 8px 36px; min-height: 38px;
+}
+.con-audit-tools > span, .con-audit-pages > span { color: rgb(var(--fg-muted)); font-variant-numeric: tabular-nums; }
+.con-audit-tools > span { margin-left: auto; }
+.con-audit-pages > span { margin-right: auto; }
+.con-audit .con-audit-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; line-height: 1.5; table-layout: fixed; }
+.con-audit .con-audit-table th { text-align: left; background: rgb(var(--surface-sunken)); color: rgb(var(--fg-muted)); padding: 5px 16px; }
+.con-audit .con-audit-table td { border-bottom: 1px solid rgb(var(--border)); padding: 14px 16px; overflow-wrap: anywhere; vertical-align: middle; }
+.con-audit .con-audit-table th:first-child { width: 31%; }
+.con-audit .con-audit-table th:nth-child(2) { width: 19%; }
+.con-audit .con-audit-table th:last-child { width: 22%; }
+.con-audit .con-audit-table tr[data-failed] strong { color: rgb(var(--neg)); }
+.con-audit .con-audit-table strong { font-weight: 600; }
+.con-audit .con-key { display: block; width: fit-content; max-width: 100%; margin-top: 3px; color: rgb(var(--fg-muted)); font-size: 13px; white-space: normal; }
+.con-audit time { color: rgb(var(--fg-muted)); font-variant-numeric: tabular-nums; }
+.con-audit .con-table-wrap { overflow: visible; }
+.con-audit .con-audit-table tr:last-child td { border-bottom: 0; }
+.con-audit .con-audit-pages { border-top: 1px solid rgb(var(--border)); }
+@media (max-width: 800px) {
+  .con-audit-tools { gap: 10px; }
+  .con-audit-search { width: 100%; }
+  .con-audit .con-audit-table :is(thead, tbody, tr, td) { display: block; }
+  .con-audit .con-audit-table thead tr { display: flex; align-items: center; justify-content: space-between; background: rgb(var(--surface-sunken)); }
+  .con-audit .con-audit-table thead th:is(:first-child, :last-child) { display: block; width: auto; border-bottom: 0; }
+  .con-audit .con-audit-table th:is(:nth-child(2),:nth-child(3)) { position: absolute; clip-path: inset(50%); padding: 0; width: 1px; height: 1px; overflow: hidden; }
+  .con-audit .con-audit-table tbody tr { padding: 12px 16px; }
+  .con-audit .con-audit-table tbody tr + tr { border-top: 1px solid rgb(var(--border)); }
+  .con-audit .con-audit-table tbody td { padding: 2px 0; border: 0; }
+  .con-audit .con-audit-table .con-key { display: block; }
+  .con-audit .con-audit-table time { font-size: 13px; }
+}
+
+.con-audit-open { display: block; width: 100%; min-height: 44px; text-align: start; overflow-wrap: anywhere; }
+.con-audit .con-audit-open strong { color: rgb(var(--link, var(--fg))); }
+.con-audit-open:hover strong, .con-audit-open:focus-visible strong { text-decoration: underline; text-underline-offset: 3px; }
+.con-audit-open:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 4px; }
+
+.con-audit .con-audit-table th button { gap: 5px; min-height: 36px; }
+.con-audit .con-audit-table th button:is(:hover, :focus-visible) { color: rgb(var(--fg)); }
+@media (max-width: 800px) {
+  .con-audit .con-audit-table thead tr th:nth-child(2) {
+    position: static; clip-path: none; display: block; width: auto; height: auto; overflow: visible; border: 0;
+  }
+  .con-audit .con-audit-table thead tr th { padding-inline: 8px; }
+  .con-audit .con-audit-table th button { min-height: 44px; }
 }

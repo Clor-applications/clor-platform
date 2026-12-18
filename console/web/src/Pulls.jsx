@@ -1,9 +1,10 @@
+import { ListSkeleton, ListMessage } from '@ui/components/ui/ListFeedback';
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 
 import { api } from './api';
-import { ConfirmDialog, Loading, Notice, PageHead, Pill, ReasonDialog, When, useAction, useLoad } from './kit';
-import { MARK } from './Releases';
+import { ConfirmDialog, Notice, PageHead, Pill, ReasonDialog, When, useAction, useLoad } from './kit';
+import { MARK } from './releaseMarks';
 import useTargetFocus from './useTargetFocus';
 
 const WRITER = { AGENT: 'Agent', DEPENDABOT: 'Dependabot', PERSON: 'Person' };
@@ -36,16 +37,17 @@ export default function Pulls({ me }) {
           <span>{loading && data ? 'Checking…' : 'Check again'}</span>
         </button>
       </PageHead>
-      {error ? <Notice tone="bad">{error.message}</Notice> : null}
+      {error && data ? <Notice tone="bad">{error.message}</Notice> : null}
+      {error && !data && !loading ? <ListMessage error title="Couldn’t load pull requests" onAction={reload}>{error.message}</ListMessage> : null}
       {act.error ? <Notice tone="bad">{act.error}</Notice> : null}
       {act.done ? <Notice tone="ok">{act.done}</Notice> : null}
       {data && data.github === false ? <Notice>GitHub is not connected to the Console yet, so there are no pull requests to show.</Notice> : null}
       {data && data.github !== false && !data.reachable ? <Notice>GitHub could not be reached. {data.checkedAt ? 'This is the list as it was when last checked.' : 'There is no list to show yet.'}</Notice> : null}
-      {!data && loading ? <Loading /> : null}
-      {data && data.pulls.length === 0 && data.reachable && data.github !== false ? <p className="con-quiet">No pull requests are open.</p> : null}
+      {!data && loading ? <ListSkeleton label="Loading pull requests…" /> : null}
+      {data && data.pulls.length === 0 && data.reachable && data.github !== false ? <ListMessage empty title="No pull requests are open." /> : null}
       {data && data.pulls.length ? (
         <div className="con-table-wrap">
-          <table className="con-table">
+          <table className="con-table con-pulls">
             <thead>
               <tr><th scope="col">Pull request</th><th scope="col">Written by</th><th scope="col">Checks</th><th scope="col" className="con-num-col">Size</th><th scope="col">Touches</th><th scope="col">Last push</th></tr>
             </thead>
@@ -64,11 +66,11 @@ export default function Pulls({ me }) {
                           {p.draft ? <Pill>Draft</Pill> : null}
                         </button>
                       </td>
-                      <td>{WRITER[p.writtenBy]}<span className="con-quiet"> {p.author}</span></td>
-                      <td><Pill tone={tone}>{word}</Pill>{p.checks !== 'NONE' && !p.fullTests ? <span className="con-quiet"> related tests only</span> : null}</td>
-                      <td className="con-num-col">{p.changedFiles} {p.changedFiles === 1 ? 'file' : 'files'}<span className="con-quiet"> +{p.additions} −{p.deletions}</span></td>
-                      <td>{p.marks.length ? <span className="con-marks">{p.marks.map((m) => <Pill key={m} tone="warn">{MARK[m]}</Pill>)}</span> : <span className="con-quiet">Nothing marked</span>}</td>
-                      <td><When at={p.pushedAt} /></td>
+                      <td data-caption="Written by"><span>{WRITER[p.writtenBy]}<span className="con-quiet"> {p.author}</span></span></td>
+                      <td data-caption="Checks"><span><Pill tone={tone}>{word}</Pill>{p.checks !== 'NONE' && !p.fullTests ? <span className="con-quiet"> related tests only</span> : null}</span></td>
+                      <td data-caption="Size" className="con-num-col"><span>{p.changedFiles} {p.changedFiles === 1 ? 'file' : 'files'}<span className="con-quiet"> +{p.additions} −{p.deletions}</span></span></td>
+                      <td data-caption="Touches"><span>{p.marks.length ? <span className="con-marks">{p.marks.map((m) => <Pill key={m} tone="warn">{MARK[m]}</Pill>)}</span> : <span className="con-quiet">Nothing marked</span>}</span></td>
+                      <td data-caption="Last push"><span><When at={p.pushedAt} /></span></td>
                     </tr>
                     {isOpen ? (
                       <tr id={`pull-${p.number}`} className="con-detail-row">
