@@ -49,7 +49,10 @@ async function accountTitles(ids: string[]) {
 }
 
 /* ----------------------------------------------------------- organisations */
-const orgQuery = z.object({ q: text, account: id, status: z.enum(['all', 'active', 'archived', 'suspended']).optional(), page });
+const orgQuery = z.object({
+  q: text, account: id, status: z.enum(['all', 'active', 'archived', 'suspended']).optional(),
+  sort: z.enum(['newest', 'nameAsc', 'nameDesc']).default('newest'), page,
+});
 const APP_KEYS = ['people', 'attendance', 'payroll'] as const;
 
 /** Every company across every account: its account, GSTIN, apps on, members and state. */
@@ -57,7 +60,7 @@ opsListsRouter.get('/ops/organisations', (req, res) =>
   outsideTenant('ops: organisations', async () => {
     const parsed = orgQuery.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: 'Those filters are not right. Clear them and try again.' });
-    const { q = '', account, status = 'all', page: p = 0 } = parsed.data;
+    const { q = '', account, status = 'all', sort, page: p = 0 } = parsed.data;
     const where: any = {};
     if (account) where.accountId = account;
     if (q) {
@@ -78,7 +81,9 @@ opsListsRouter.get('/ops/organisations', (req, res) =>
       platformPrisma.org.count({ where }),
       platformPrisma.org.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        // Break ties before paging, including when multiple companies share a name.
+        orderBy: sort === 'newest' ? [{ createdAt: 'desc' }, { id: 'asc' }]
+          : [{ name: sort === 'nameAsc' ? 'asc' : 'desc' }, { id: 'asc' }],
         skip: p * PAGE,
         take: PAGE,
         select: {
@@ -137,6 +142,7 @@ const userQuery = z.object({
   q: text,
   account: id,
   status: z.enum(['all', 'active', 'locked', 'deactivated', 'never']).optional(),
+  sort: z.enum(['recent', 'oldest', 'nameAsc', 'nameDesc']).default('recent'),
   signIn: z.enum(['all', 'twofactor', 'password', 'sso']).optional(),
   page,
 });
@@ -147,7 +153,7 @@ opsListsRouter.get('/ops/users', (req, res) =>
   outsideTenant('ops: users', async () => {
     const parsed = userQuery.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: 'Those filters are not right. Clear them and try again.' });
-    const { q = '', account, status = 'all', signIn = 'all', page: p = 0 } = parsed.data;
+    const { q = '', account, status = 'all', signIn = 'all', sort, page: p = 0 } = parsed.data;
     const now = new Date();
     const and: any[] = [];
     if (q) and.push({ OR: [{ email: { contains: q, mode: 'insensitive' } }, { fullName: { contains: q, mode: 'insensitive' } }, { code: { contains: q, mode: 'insensitive' } }, { id: q }] });
@@ -171,7 +177,9 @@ opsListsRouter.get('/ops/users', (req, res) =>
       /* Named fields only: never the password hash, the authenticator secret or recovery codes. */
       platformPrisma.user.findMany({
         where,
-        orderBy: [{ lastLoginAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
+        orderBy: sort === 'nameAsc' || sort === 'nameDesc'
+          ? [{ fullName: sort === 'nameAsc' ? 'asc' : 'desc' }, { id: 'asc' }]
+          : [{ lastLoginAt: { sort: sort === 'oldest' ? 'asc' : 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
         skip: p * PAGE,
         take: PAGE,
         select: { id: true, fullName: true, email: true, code: true, accountId: true, isActive: true, leftAt: true, lockedUntil: true, lastLoginAt: true, totpEnabledAt: true, smsTwoFactorEnabledAt: true, emailVerifiedAt: true, createdAt: true, platformOperator: { select: { role: true } } },
