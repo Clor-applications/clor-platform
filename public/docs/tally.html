@@ -3,10 +3,10 @@
 <body><div class="wrap"><header><picture><source media="(prefers-color-scheme: dark)" srcset="/clor-logo-light.svg?v=b2"><img src="/clor-logo.png?v=b2" alt=""></picture><a href="/docs/index.html">CLOR help</a></header><nav><a href="/docs/index.html">Help</a> <a href="/docs/readers.html">Readers</a> <a href="/docs/connector.html">On-site connector</a> <a href="/docs/hr-tools.html">HR tools</a> <a href="/docs/tally.html">Tally</a> <a href="/docs/sso.html">Single sign-on</a> <a href="/docs/scim.html">Directory sync (SCIM 2.0)</a></nav>
 <h1>Tally</h1><p class="lead">A payroll run’s accounting entry, the way Tally imports it.</p>
 <h2>As a file</h2>
-<p>Payroll → Pay runs → open a run → Books → “Tally XML”. The file holds one Journal voucher dated the period end, with CLOR's ledger names. In Tally: Gateway of Tally → Import Data → Vouchers, choose the file. Ledger names must exist in the Tally company by the same name; Tally says which one is missing.</p>
+<p>Payroll → Pay runs → open an approved run → Accounting → Download Tally XML. The file holds one Journal voucher dated at the end of the pay period, with CLOR's ledger names. In Tally: Gateway of Tally → Import Data → Vouchers, choose the file. Ledger names must exist in the Tally company by the same name; Tally says which one is missing.</p>
 <h2>Straight into Tally</h2>
-<p>With an <a href="/docs/connector.html">on-site connector</a> set up with Tally's address, the same screen offers “Send to Tally via …”. The connector posts the voucher to Tally's HTTP port and reports Tally's answer (created, or the ledger it refused) under the connector's Jobs.</p>
+<p>When the run is approved, its accounting entry is balanced, and an active company connector has a Tally address, the Accounting stage offers “Send to Tally via …”. See the <a href="/docs/connector.html">on-site connector guide</a> for setup. A user with permission to send can queue the voucher. The connector posts it to Tally's HTTP port when it next checks in and reports Tally's answer (created, or the ledger it refused) under the connector's Jobs.</p>
 <h2>Before it balances</h2>
-<p>Every salary component needs an expense ledger (and deductions a liability ledger) under Payroll → Ledger mapping; the Books stage lists what is unmapped. Nothing is exported until the entry balances.</p>
+<p>Every salary component needs an expense ledger (and deductions a liability ledger) under Payroll → Ledger mapping; the Accounting stage lists what is unmapped. Nothing is exported until the entry balances.</p>
 
 <footer>CLOR · <a href="https://app.clor.in">app.clor.in</a> · Questions: support@clor.in</footer></div></body></html>
