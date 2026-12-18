@@ -216,7 +216,8 @@ export async function loadSchedule(orgId: string, employeeIds?: string[], range?
   const [shifts, settings, temporary, assignments, rotations, rotationAssignments, people, departmentSchedules, rosterDays] = await Promise.all([
     peoplePrisma.shift.findMany({ where: { orgId } }),
     peoplePrisma.attendanceSettings.findUnique({ where: { orgId } }),
-    peoplePrisma.temporarySchedule.findMany({ where: { orgId, ...byEmp } }),
+    /* A newer assignment replaces older ones only on the dates it covers. Explicit assignments beat reader picks. */
+    peoplePrisma.temporarySchedule.findMany({ where: { orgId, ...byEmp }, orderBy: [{ pickedByPunch: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }] }),
     peoplePrisma.shiftAssignment.findMany({ where: { orgId, ...byEmp } }),
     peoplePrisma.shiftRotation.findMany({ where: { orgId } }),
     peoplePrisma.rotationAssignment.findMany({ where: { orgId, ...byEmp } }),

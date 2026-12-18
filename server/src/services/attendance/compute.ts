@@ -288,6 +288,7 @@ export function monthSummary(input: {
   shift: (date: string) => ShiftRule;
   holidays: Set<string>;
   today: string;
+  now?: Date;
   unpaidLeaveDays?: number;
   /**
    * The common Indian rule "every 3 late arrivals is half a day's loss of pay":
@@ -315,12 +316,21 @@ export function monthSummary(input: {
   let incomplete = 0;
   for (const date of input.days) {
     const r = input.records.get(date);
+    if (date > input.today && r?.status === 'ABSENT') {
+      notYet += 1;
+      continue;
+    }
     if (r) {
       if (r.lateMinutes > 0) late += 1;
       if (r.overtimeApproved) overtimeMinutes += r.overtimeMinutes;
     }
     const restDay: DayStatus | null = input.holidays.has(date) ? 'HOLIDAY' : isWeeklyOff(input.shift(date), date) ? 'WEEKLY_OFF' : null;
-    if (r?.status === 'PRESENT' && r.checkIn && !r.checkOut && date < input.today && !restDay) {
+    const waitingForShift = input.now && date === input.today && shiftStillOpen(date, input.shift(date), input.now);
+    if (!restDay && waitingForShift && (!r || (r.status === 'PRESENT' && r.checkIn && !r.checkOut))) {
+      notYet += 1;
+      continue;
+    }
+    if (r?.status === 'PRESENT' && r.checkIn && !r.checkOut && !restDay && (date < input.today || (input.now && date === input.today))) {
       incomplete += 1;
       continue;
     }
@@ -357,4 +367,8 @@ export function monthSummary(input: {
     lossOfPayDays,
     payableDays: input.days.length - notYet - lossOfPayDays,
   };
+}
+
+export function shiftStillOpen(date: string, shift: Pick<ShiftRule, 'startTime' | 'endTime'>, now: Date) {
+  return now < istInstant(date, shift.endTime, isOvernight(shift) ? 1 : 0);
 }

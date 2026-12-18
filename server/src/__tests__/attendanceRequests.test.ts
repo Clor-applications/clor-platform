@@ -172,6 +172,18 @@ describe('kinds, quotas and what approval does to the days', () => {
     expect((await days(c, ravi.id, pastTuesday, pastTuesday))[0]).toMatchObject({ status: 'PRESENT', source: 'REQUEST', dayKind: null });
     await att(c, 'post', `/requests/${r.id}/approve`).expect(409);
   });
+
+  it('rejects reversed daytime punches and a matching pending request with a different note', async () => {
+    const data = { employeeId: ravi.id, date: pastTuesday, checkIn: '09:00', reason: 'Reader did not record the time' };
+    expect((await att(c, 'post', '/requests', { ...data, checkOut: '08:00' }).expect(400)).body.code).toBe('PUNCH_ORDER');
+    const first = (await att(c, 'post', '/requests', { ...data, checkOut: '17:30' }).expect(201)).body.request;
+    const duplicate = (await att(c, 'post', '/requests', { ...data, checkOut: '17:30', reason: 'A different note' }).expect(409)).body;
+    expect(duplicate).toMatchObject({ code: 'DUPLICATE_PUNCH_REQUEST', error: expect.stringMatching(/Change it in My requests/) });
+    await runInTenant(c.orgId, () => peoplePrisma.attendanceRequest.update({ where: { id: first.id }, data: { checkOut: new Date(`${pastTuesday}T02:30:00.000Z`) } }));
+    expect((await att(c, 'post', `/requests/${first.id}/approve`).expect(400)).body.code).toBe('PUNCH_ORDER');
+    const row = await runInTenant(c.orgId, () => peoplePrisma.attendanceRequest.findUniqueOrThrow({ where: { id: first.id } }));
+    expect(row.status).toBe('PENDING');
+  });
 });
 
 describe('manager, then HR', () => {

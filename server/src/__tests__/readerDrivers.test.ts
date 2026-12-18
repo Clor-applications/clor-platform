@@ -154,6 +154,14 @@ describe('a file from any reader software', () => {
     const made = await api(c).post('/devices', { vendor: 'FILE', name: 'Monthly export' }).expect(201);
     expect(made.body.pushToken).toBeNull();
     const id = made.body.device.id;
+    const freshHealth = (await api(c).get('/reader-health').expect(200)).body;
+    expect(freshHealth.readers).toEqual([]);
+    expect(freshHealth.fileSources).toEqual([{ id, name: 'Monthly export', status: 'Nothing imported yet', lastImportedAt: null }]);
+    const freshReport = (await api(c).get('/reports/readers').expect(200)).body;
+    expect(freshReport.rows[0]).toMatchObject({ name: 'Monthly export', status: 'Nothing imported yet', lastSeen: '—' });
+    const workspace = () => request(app).get(`/api/orgs/${c.orgId}/workspace/integrations`).set(at(c));
+    const freshConnectors = (await workspace().expect(200)).body.integrations.find((entry: any) => entry.key === 'readers');
+    expect(freshConnectors).toMatchObject({ status: 'import', parts: [{ name: 'Monthly export', status: 'import', note: 'Nothing imported yet' }] });
     const csv = 'EmpCode,PunchDate,PunchTime,InOut\n104,17/10/2026,09:05,IN\n104,17/10/2026,18:10,OUT\n999,17/10/2026,09:00,IN\nbad,,,\n';
     const mapping = { employeeCode: 'EmpCode', date: 'PunchDate', time: 'PunchTime', timeFormat: 'DMY', direction: 'InOut' };
 
@@ -165,6 +173,9 @@ describe('a file from any reader software', () => {
 
     const saved = await api(c).post(`/devices/${id}/preview`, { mapping, sample: csv, save: true }).expect(200);
     expect(saved.body).toMatchObject({ added: 3, duplicates: 0 });
+    expect((await api(c).get('/reader-health').expect(200)).body.fileSources[0]).toMatchObject({ status: 'File imported', lastImportedAt: expect.any(String) });
+    expect((await api(c).get('/reports/readers').expect(200)).body.rows[0]).toMatchObject({ status: 'File imported', lastSeen: expect.stringContaining(':') });
+    expect((await workspace().expect(200)).body.integrations.find((entry: any) => entry.key === 'readers').parts[0]).toMatchObject({ status: 'import', note: 'File imported' });
     /* 999 is nobody we know: kept as an unmatched punch, not dropped. */
     expect(await peoplePrisma.devicePunch.count({ where: { orgId: c.orgId, employeeId: null } })).toBe(1);
     expect((await api(c).post(`/devices/${id}/preview`, { mapping, sample: csv, save: true }).expect(200)).body).toMatchObject({ added: 0, duplicates: 3 });
