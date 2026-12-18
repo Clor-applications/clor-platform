@@ -25,6 +25,8 @@ const apiTarget = process.env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:4002'
 export default defineConfig({
   plugins: [react()],
   server: {
+    // The logos and sign-in artwork live outside the standalone app.
+    fs: { allow: ['.', '../../docs/brand', '../../public/auth'] },
     // Quick tunnels get a fresh random hostname each time they start, so the
     // host cannot be listed literally. Vite rejects unknown Host headers by
     // default (CVE-2025-31486), which shows up as a bare 403 from the tunnel.
