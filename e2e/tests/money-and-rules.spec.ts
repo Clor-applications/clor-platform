@@ -47,6 +47,9 @@ test.describe('Expense claims', () => {
     await bill.getByLabel('What it was for').selectOption({ label: 'Local conveyance' });
     await bill.getByLabel('Where').fill(merchant);
     await bill.getByRole('button', { name: 'Add bill' }).click();
+    await expect(bill.getByText('Explain why there is no receipt for this bill.')).toBeVisible();
+    await bill.getByLabel('Note (required without a receipt)').fill('The driver did not provide a receipt.');
+    await bill.getByRole('button', { name: 'Add bill' }).click();
     await expect(bill).toBeHidden();
     await expect(spent).toContainText(merchant);
     await expect(spent).toContainText('no bill');
