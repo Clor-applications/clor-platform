@@ -36,7 +36,7 @@ export const GUIDES = [
         heading: 'How the lists work',
         points: [
           'A step shows Done only when CLOR finds the records behind it. You cannot tick a step yourself.',
-          'Set up opens the screen that does the step. Review opens it again after it is done.',
+          'In Admin center, Go opens an incomplete step and Done confirms a completed step. In People and Attendance, use Review to reopen a completed step.',
           'A list goes away when every step is done. In People and Attendance you can also choose Hide this list, which hides it for the whole company.',
           'Only people who can do the steps see the list. The Admin center ring is shown to owners and admins.',
         ],
@@ -185,7 +185,7 @@ export const GUIDES = [
       {
         heading: 'Turn it on',
         steps: [
-          'Open My profile from the top bar. The same card is on Admin center › Security › Sign-in and sessions.',
+          'Open My profile from the top bar. The same card is on Admin center › Security › Sign-in rules.',
           'Under Authenticator app, type your password and choose Set up an authenticator app.',
           'Scan the QR code with the app on your phone. If you cannot scan it, type the key shown under it.',
           'Type the six-digit code the app shows, and choose Turn on.',
@@ -195,7 +195,7 @@ export const GUIDES = [
       {
         heading: 'Make it required',
         points: [
-          'In Admin center › Security › Sign-in and sessions, tick Owners and admins need two-step sign-in, then Save rules.',
+          'In Admin center › Security › Sign-in rules, tick Owners and administrators must use an authenticator app, then Save rules.',
           'An owner or admin without one is asked to set it up the next time they sign in.',
         ],
       },
@@ -204,7 +204,7 @@ export const GUIDES = [
         points: ['At the code step, type one of your recovery codes instead.'],
       },
     ],
-    open: { app: 'admin', screen: 'security', label: 'Open Sign-in and sessions' },
+    open: { app: 'admin', screen: 'security', label: 'Open Sign-in rules' },
   },
   {
     key: 'support',
@@ -252,8 +252,8 @@ export const GUIDES = [
       {
         heading: 'Pay an invoice',
         steps: [
-          'Go to Admin center › Plan & billing › Billing.',
-          'Open the invoice under Invoices.',
+          'Go to Admin center › Invoices, or choose View all invoices in Plan & seats.',
+          'Open the invoice in Invoice history. An account owner, administrator or billing admin can view it.',
           'Pay by UPI using the QR code, or by bank transfer to the account shown.',
           'Put the invoice number in the transfer’s remarks.',
           'Choose Print or save as PDF to keep a copy.',
@@ -270,24 +270,25 @@ export const GUIDES = [
       {
         heading: 'Stop renewing',
         points: [
-          'Only the account owner can do this. Choose Stop renewing on Billing (Stop after the trial during a trial).',
+          'Only the account owner can do this. Choose Stop renewing in Plan & seats (Stop after the trial during a trial).',
           'Everything works until the end date. After that your data stays to read and export.',
         ],
       },
     ],
-    open: { app: 'admin', screen: 'billing', label: 'Open Billing' },
+    open: { app: 'admin', screen: 'invoices', label: 'Open Invoices' },
+    alt: { app: 'admin', screen: 'billing', label: 'Open Plan & seats' },
   },
   {
     key: 'export-close',
     group: 'guide-workspace',
     title: 'Export your data or close a company',
     summary: 'Download a copy of a company’s data, and close the company when you no longer need it.',
-    keywords: ['export', 'backup', 'download data', 'delete company', 'close account', 'leave clor'],
+    keywords: ['export', 'backup', 'download data', 'delete company', 'close account', 'leave clor', 'payroll archive', 'payroll export'],
     sections: [
       {
         heading: 'Export',
         steps: [
-          'Go to Admin center › Data › Data export.',
+          'Go to Admin center › Settings › Data & closing.',
           'Download data takes the books and their documents. Download configuration takes the settings: branches, roles, numbering and approval rules.',
           'Keep the file somewhere safe. Passwords and API secrets are left out of the configuration.',
         ],
@@ -297,9 +298,16 @@ export const GUIDES = [
         points: ['People and Attendance have Settings › Export data too. Pick what to export, the period, and CSV or JSON.'],
       },
       {
+        heading: 'Payroll archive',
+        points: [
+          'In Settings › Data & closing, choose Download data. The company export includes the Payroll records your role can view.',
+          'You need Company data export access and permission to view Employee Payroll Profile and Payroll Runs. If the company requires an authenticator check for Payroll exports, verify before downloading. Review the omitted sections shown with the file.',
+        ],
+      },
+      {
         heading: 'Close a company',
         steps: [
-          'Go to Admin center › Data › Close company. Only an administrator of the company can do this.',
+          'Go to Admin center › Settings › Data & closing › Close company. Only an administrator of the company can do this.',
           'Choose Download full export. The closure needs an export from the last 24 hours.',
           'Give a reason if you like, and type the company’s name to confirm.',
           'Choose Close company after … days. CLOR may ask for your authenticator code.',
@@ -308,7 +316,7 @@ export const GUIDES = [
         ],
       },
     ],
-    open: { app: 'admin', screen: 'export', label: 'Open Data export' },
+    open: { app: 'admin', screen: 'export', label: 'Open Data & closing' },
     alt: { app: 'admin', screen: 'close', label: 'Open Close company' },
   },
 

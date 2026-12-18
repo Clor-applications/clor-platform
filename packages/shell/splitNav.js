@@ -29,7 +29,7 @@ export function resolveModules(app, nav) {
 export function searchPages(app, nav, modules) {
   const pages = new Map();
   for (const item of nav) {
-    if (item.section || !app?.screens?.[item.key]) continue;
+    if (item.section || item.searchHidden || !app?.screens?.[item.key]) continue;
     const aliases = (app.searchActions || []).filter((action) => !action.appId && action.screen === item.key);
     pages.set(item.key, { key: `screen:${item.key}`, screen: item.key, label: item.label, group: app.name,
       icon: item.icon, keywords: [...(item.keywords || []), ...aliases.flatMap((action) => [action.label, ...(action.keywords || [])])] });

@@ -38,30 +38,7 @@ const Operator = () => (
   </>
 );
 
-export const DOCUMENTS = {
-  privacy: {
-    title: 'Privacy notice',
-    summary: 'What this service collects, why, who else sees it, how long it is kept, and your rights.',
-    Body: PrivacyNotice,
-  },
-  terms: {
-    title: 'Terms of service',
-    summary: 'The agreement for using CLOR.',
-    Body: TermsOfService,
-  },
-  cookies: {
-    title: 'Cookies and browser storage',
-    summary: 'Everything this site keeps in your browser, and why none of it needs a consent banner.',
-    Body: StorageNotice,
-  },
-  accessibility: {
-    title: 'Accessibility',
-    summary: 'The standard we work to, what we know falls short, and how to tell us.',
-    Body: AccessibilityStatement,
-  },
-};
-
-function PrivacyNotice() {
+export function PrivacyNotice() {
   return (
     <>
       <Section id="p-who" title="Who we are">
@@ -202,7 +179,7 @@ function PrivacyNotice() {
         <ul>
           <li>
             <strong>See your data:</strong> download everything held about your account from <em>Profile → Your data
-            and privacy</em>. A business can export its own records from <em>Settings → Backup</em> in Accounting, or ask us for an export.
+            and privacy</em>. A business can export its own records from <em>Admin center → Settings → Data &amp; closing</em>, or ask us for an export.
           </li>
           <li>
             <strong>Correct it:</strong> edit your name, username, phone and picture in your profile; ask us, or your
@@ -237,7 +214,7 @@ function PrivacyNotice() {
   );
 }
 
-function TermsOfService({ privacyHref = '#/legal/privacy' }) {
+export function TermsOfService({ privacyHref = '#/legal/privacy' }) {
   return (
     <>
       <Section id="t-agreement" title="The agreement">
@@ -339,6 +316,7 @@ function TermsOfService({ privacyHref = '#/legal/privacy' }) {
   );
 }
 
+const STORAGE_HEADERS = ['Type', 'Name', 'Purpose', 'Kept for'];
 const STORAGE = [
   ['Cookie', 'neev_rt', 'Keeps you signed in. Readable only by the server (HttpOnly), sent only to the sign-in service, deleted when you sign out.', '30 days'],
   ['Browser storage', 'token', 'Your short-lived sign-in token, sent with each request.', 'Until you sign out'],
@@ -349,7 +327,7 @@ const STORAGE = [
   ['Browser storage', 'theme-preset, theme-dark-mode, onboarded:org:*', 'Display choices and a "welcome shown" marker written by earlier versions of CLOR. No longer written; harmless if present.', 'Until you clear it'],
 ];
 
-function StorageNotice() {
+export function StorageNotice() {
   return (
     <>
       <Section id="c-summary" title="In short">
@@ -363,23 +341,21 @@ function StorageNotice() {
 
       <Section id="c-list" title="Everything this site stores">
         <div className="ui-table-scroll">
-          <table className="legal-table">
+          <table className="legal-table" role="table">
             <caption className="sr-only">Cookies and browser storage used by CLOR</caption>
-            <thead>
-              <tr>
-                <th scope="col">Type</th>
-                <th scope="col">Name</th>
-                <th scope="col">Purpose</th>
-                <th scope="col">Kept for</th>
+            <thead role="rowgroup">
+              <tr role="row">
+                {STORAGE_HEADERS.map(header => <th key={header} scope="col" role="columnheader">{header}</th>)}
               </tr>
             </thead>
-            <tbody>
-              {STORAGE.map(([type, name, purpose, life]) => (
-                <tr key={name}>
-                  <td>{type}</td>
-                  <td><code>{name}</code></td>
-                  <td>{purpose}</td>
-                  <td>{life}</td>
+            <tbody role="rowgroup">
+              {STORAGE.map(row => (
+                <tr key={row[1]} role="row">
+                  {row.map((value, index) => (
+                    <td key={STORAGE_HEADERS[index]} role="cell" data-label={STORAGE_HEADERS[index]}>
+                      {index === 1 ? <code>{value}</code> : value}
+                    </td>
+                  ))}
                 </tr>
               ))}
             </tbody>
@@ -404,7 +380,7 @@ function StorageNotice() {
   );
 }
 
-function AccessibilityStatement() {
+export function AccessibilityStatement() {
   return (
     <>
       <Section id="a-aim" title="Our aim">
