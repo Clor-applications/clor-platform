@@ -48,8 +48,10 @@ export function FeatureTour({ features, slug }) {
       {features.map(([feature, detail], index) => (
         <div key={feature} data-on={index === at} onPointerEnter={() => setAt(index)}>
           <dt>{feature}</dt>
-          <dd>{detail}</dd>
-          <div className="nx-tile-piece">{pieces[index] ? <ScreenPiece spec={pieces[index]} small /> : null}</div>
+          <dd>
+            {detail}
+            {pieces[index] && <div className="nx-tile-piece"><ScreenPiece spec={pieces[index]} small /></div>}
+          </dd>
         </div>
       ))}
     </dl>

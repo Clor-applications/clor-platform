@@ -43,6 +43,20 @@
 .guide-reader {background:#fbfaf7;color:var(--fg)}.guide-back,.guide-reader aside a {display:inline-flex;align-items:center;gap:8px;min-height:44px;color:inherit}
 .guide-reader-grid {display:grid;align-items:start;grid-template-columns:minmax(0,74ch) minmax(180px,260px);justify-content:space-between;gap:clamp(24px,5vw,76px);margin-top:20px}
 .guide-reader h1 {margin:0 0 12px}.guide-reader article {min-width:0;overflow-wrap:anywhere}.guide-reader article h2 {font-size:clamp(22px,2vw,30px);margin:30px 0 10px;line-height:1.16}.guide-reader article :is(p,li) {font-size:16px;line-height:1.6}.guide-reader article .lead {font-size:19px;color:var(--mute)}
-.guide-reader :is(code,pre) {background:#eceae4}.guide-reader pre {overflow:auto;padding:14px}.guide-reader table {display:block;overflow:auto;border-collapse:collapse}.guide-reader :is(th,td){text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+.guide-reader :is(code,pre) {background:#eceae4}.guide-reader pre {white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;font-variant-numeric:slashed-zero}.guide-reader table {display:block;overflow:auto;border-collapse:collapse}.guide-reader :is(th,td){text-align:left;padding:8px;border-bottom:1px solid var(--line)}
 .guide-reader aside {border-top:1px solid var(--line);display:grid;padding-top:12px}.guide-reader aside h2 {font-size:18px;margin:0}.guide-reader aside a[aria-current] {font-weight:700}
 @media(max-width:760px){.practice-head,.guide-layout,.guide-reader-grid {grid-template-columns:minmax(0,1fr)}.access-note{max-width:none}.guide-topics {display:flex;flex-wrap:wrap;gap:4px}.guide-results li a{grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}.guide-results li span{text-align:left}.guide-reader aside{margin-top:8px}}
+
+@media (max-width: 560px) {
+  .guide-reader[data-guide="readers"] table,
+  .guide-reader[data-guide="readers"] tbody { display: block; overflow: visible; }
+  .guide-reader[data-guide="readers"] tr:first-child {
+    position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden;
+  }
+  .guide-reader[data-guide="readers"] tr:not(:first-child) {
+    display: grid; gap: 10px; padding-block: 18px; border-bottom: 1px solid var(--line);
+  }
+  .guide-reader[data-guide="readers"] td { display: block; border: 0; padding: 0; }
+  .guide-reader[data-guide="readers"] td:first-child { font-weight: 650; }
+  .guide-reader[data-guide="readers"] td:nth-child(2)::before { content: "Choose "; font-weight: 650; }
+}

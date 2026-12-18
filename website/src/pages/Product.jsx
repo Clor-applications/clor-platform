@@ -5,7 +5,8 @@ import { CONNECTIONS, productBySlug } from '../site.js';
 import { useProducts } from '../catalogue.js';
 import { PRODUCT_CONTENT } from '../content.js';
 import { Mark, ProductName, Status } from '../components/Brand.jsx';
-import WorkStage from '../components/WorkStage.jsx';
+import ProductExample from '../components/ProductExample.jsx';
+import { hasExample } from '../components/productExamples.js';
 import { BrandMotion, workStories } from '../components/MotionGraphics.jsx';
 import { AccessRules, FeatureTour, FixStory, FlowLine } from '../components/ProductStory.jsx';
 import WorkCards, { CARD_ACCENT } from '../components/WorkCards.jsx';
@@ -35,9 +36,7 @@ function BooksHero() {
         <Link className="books-existing" href="/solutions/accounting-firms">Review books for a client →</Link>
         <a className="books-existing" href="/art/books-tax-invoice.webp" target="_blank" rel="noopener noreferrer">View the sample GST invoice <ArrowUpRight size={15} aria-hidden="true" /></a>
       </div>
-      <div className="nx-p-cards books-product-cards">
-        <WorkCards product={productBySlug('books')} name="Books" steps={workStories.books.steps} accent={CARD_ACCENT.books} loop />
-      </div>
+      <ProductExample slug="books" />
     </section>
   );
 }
@@ -52,7 +51,6 @@ function Hero({ p, c, soon }) {
           <h1 id="p-title" className="h-hero">
             {c.title || p.name}
           </h1>
-          {soon ? <Status product={p} /> : null}
           <p className="lede">
             {c.intro}
           </p>
@@ -63,7 +61,7 @@ function Hero({ p, c, soon }) {
             </div>
           ) : <AccountActions product={p.slug} />}
         </div>
-        {story ? (
+        {story && !soon && hasExample(p.slug) ? <ProductExample key={p.slug} slug={p.slug} /> : story ? (
           <div key={p.slug} className="nx-p-cards">
             <WorkCards product={p} name={p.name} steps={story.steps} accent={CARD_ACCENT[p.slug]} loop />
           </div>
@@ -191,7 +189,7 @@ export function Products() {
         <button type="button" key={name} aria-pressed={category === name} onClick={() => setCategory(name)}>{name}</button>)}
     </div>
     <div className="directory-grid">{visible.map(p => <Link key={p.slug} href={'/products/'+p.slug}>
-      {p.status === 'available' ? <div className="directory-picture"><WorkStage slug={p.slug} steps={workStories[p.slug].steps} /></div> : <div className="directory-planned"><Mark product={p} size={52}/></div>}
+      {p.status === 'available' && hasExample(p.slug) ? <div className="directory-picture" data-product={p.slug}><img src={`/art/scenes/${p.slug}-scene.webp`} width="560" height="400" alt="" /></div> : <div className="directory-planned"><Mark product={p} size={52}/></div>}
       <div className="directory-body"><Status product={p}/><h2><ProductName name={p.name}/><ArrowUpRight size={20}/></h2><p>{p.line}</p></div>
     </Link>)}</div>
   </section>;

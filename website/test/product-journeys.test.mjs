@@ -22,7 +22,7 @@ test('overview and available products preserve the visitor’s product at every 
     const query = slug ? `?app=${slug}` : '';
     const expected = {
       'Sign up': `${app}/start${query}`,
-      'Sign in': `${slug ? app.replace('//app.', `//${slug}.`) : app}/signin`,
+      'Sign in': slug === 'books' ? `${app}/signin?app=accounting` : `${slug ? app.replace('//app.', `//${slug}.`) : app}/signin`,
       'Request a demo': `/demo${query}`,
     };
     const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)[1];
@@ -68,4 +68,55 @@ test('catalogue restrictions apply without opening enrollment for unfinished pro
   assert.deepEqual(listed.map(p => [p.slug, p.status]), [
     ['books', 'soon'], ['people', 'available'], ['projects', 'soon'],
   ]);
+});
+
+test('the homepage presents a sample sale and matching ledger before scripts load', async () => {
+  const html = await page('index');
+  const example = html.match(/<section class="sale-example"[^>]*>([\s\S]*?)<\/section>/)?.[1];
+  assert.ok(example);
+  assert.match(example, /Sample sale/);
+  assert.match(example, /INV-0412/);
+  assert.match(example, /Mehta Interiors/);
+  const rows = [...example.matchAll(/<button[^>]*aria-pressed="(true|false)"[^>]*>[\s\S]*?<strong>₹([\d,]+)<\/strong>/g)];
+  assert.deepEqual(rows.map(row => row[1]), ['false', 'false', 'true']);
+  const [invoice, receipt, balance] = rows.map(row => Number(row[2].replaceAll(',', '')));
+  assert.equal(invoice - receipt, balance);
+  assert.equal(balance, 6800);
+  assert.deepEqual(links(example, 'View customer ledger'), ['/films/books-walkthrough/customer-balance.webp']);
+});
+
+test('the homepage prioritises its text and waits to download the walkthrough poster', async () => {
+  const html = await page('index');
+  assert.match(html, /<link rel="preload" href="[^"]*geist-latin-wght-normal[^"]*" as="font"/);
+  assert.doesNotMatch(html, /walkthrough-poster\.webp/);
+  assert.match(html, /<video[^>]+preload="none"/);
+  assert.match(html, /<track[^>]+kind="captions"/);
+});
+
+test('a missing address offers working routes before any scripts load', async () => {
+  const html = await page('404');
+  const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)[1];
+  assert.match(main, /Error 404/);
+  for (const path of ['/', '/products', '/pricing', '/resources', '/contact']) {
+    assert.ok(main.includes(`href="${path}"`));
+    await page(path === '/' ? 'index' : path.slice(1));
+  }
+});
+
+test('available products have illustrated walkthroughs, planned products stay separate', async () => {
+  const home = await page('index');
+  const directory = await page('products');
+  for (const slug of cards) {
+    const hero = await page(`products/${slug}`);
+    const scene = `src="/art/scenes/${slug}-scene.webp"`;
+    for (const html of [home, directory, hero]) assert.ok(html.includes(scene), slug);
+    for (let i = 0; i < 3; i++) {
+      const id = `${slug}-step-${i}`;
+      assert.ok(hero.includes(`aria-controls="${id}" aria-expanded="${i === 0}"`), id);
+      assert.ok(hero.includes(`<p id="${id}"`), id);
+    }
+  }
+  for (const slug of planned) {
+    assert.ok(!(await page(`products/${slug}`)).includes('aria-label="Example workflow"'));
+  }
 });

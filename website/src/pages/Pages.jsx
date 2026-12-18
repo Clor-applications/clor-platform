@@ -1,3 +1,4 @@
+import { GUIDE_GROUPS } from '../guides.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { FIRM_PLANNED, FIRM_STEPS, INTEGRATIONS, SECURITY } from '../facts.js';
 import { Link, useLeaveGuard, usePath, useSearch } from '../router.jsx';
@@ -6,12 +7,13 @@ import { Mark } from '../components/Brand.jsx';
 import { accountantSteps, BrandMotion, MastheadMotion } from '../components/MotionGraphics.jsx';
 import { Closing, SectionHead } from '../components/Blocks.jsx';
 import '../styles/practice-guides.css';
+import '../styles/missing-page.css';
 import { ArrowRight, ArrowUpRight } from 'lucide-react';
 import { TEAM } from '../team.js';
 import QuoteBand from '../components/Quotes.jsx';
 import { ScreenBand } from '../components/ScreenPieces.jsx';
 import WorkCards, { CARD_ACCENT } from '../components/WorkCards.jsx';
-import { DOCUMENTS } from '../../../packages/shell/legal/documents.jsx';
+import { DOCUMENTS } from '../../../packages/shell/legal/legalDocuments.js';
 
 export function PageHead({ title, intro, eyebrow, children }) {
   const theme = usePath().slice(1);
@@ -83,33 +85,6 @@ export function Integrations() {
 
 /* --------------------------------------------------------------- resources */
 /* Guides in the three jobs they belong to. `for` names the products a guide is about; none means every product. */
-export const GUIDE_GROUPS = [
-  {
-    title: 'Attendance devices',
-    text: 'Get punches from the reader at the gate into CLOR.',
-    guides: [
-      { slug: 'readers', title: 'Connecting readers', text: 'Set up biometric and face readers, and enrol employees on them.', for: ['attendance'] },
-      { slug: 'connector', title: 'The on-site connector', text: 'Install the connector for readers on your network and for Tally.', for: ['attendance', 'books'] },
-    ],
-  },
-  {
-    title: 'Bringing your data',
-    text: 'Move from what you use today, or keep it in step while you do.',
-    guides: [
-      { slug: 'tally', title: 'Payroll entries in Tally', text: 'Export a journal as XML or send it through the on-site connector.', for: ['payroll', 'books'] },
-      { slug: 'hr-tools', title: 'HR tools', text: 'Connect greytHR, Keka or Zoho People.', for: ['attendance'] },
-    ],
-  },
-  {
-    title: 'Sign-in and users',
-    text: 'Let your identity provider decide who gets in.',
-    guides: [
-      { slug: 'sso', title: 'Single sign-on', text: 'Sign in through Google Workspace, Microsoft Entra ID or another identity provider.', for: [] },
-      { slug: 'scim', title: 'Directory sync (SCIM)', text: 'Keep users in step with your identity provider.', for: [] },
-    ],
-  },
-];
-
 export function Resources() {
   const [topic, setTopic] = useState('All guides');
   const [query,setQuery] = useState('');
@@ -773,16 +748,29 @@ export function Legal({ doc }) {
 
 export function NotFound() {
   return (
-    <PageHead title="This page isn’t here." intro="It may have moved, or the address may be mistyped.">
-      <div className="actions">
-        <Link className="btn btn--primary" href="/">
-          Go to the home page
-        </Link>
-        <Link className="btn btn--quiet" href="/products">
-          See all products
-        </Link>
+    <section className="missing-page">
+      <div className="missing-inner">
+        <div>
+          <p className="missing-label">Error 404</p>
+          <h1>This page isn’t here.</h1>
+          <p>Check the address for a typo, or choose where to go next.</p>
+          <Link className="btn btn--primary" href="/">Go to the home page <ArrowRight size={18} aria-hidden="true" /></Link>
+        </div>
+        <nav aria-label="Helpful links">
+          {[
+            ['/products', 'See all products', 'Books, People, Attendance and Payroll'],
+            ['/pricing', 'Compare plans', 'Prices and features for your team'],
+            ['/resources', 'Read the guides', 'Setup instructions and common questions'],
+            ['/contact', 'Contact CLOR', 'Get help finding what you need'],
+          ].map(([href, title, detail]) => (
+            <Link key={href} href={href}>
+              <span><strong>{title}</strong><small>{detail}</small></span>
+              <ArrowRight size={19} aria-hidden="true" />
+            </Link>
+          ))}
+        </nav>
       </div>
-    </PageHead>
+    </section>
   );
 }
 

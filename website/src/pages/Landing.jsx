@@ -14,12 +14,11 @@ import { Link } from "../router.jsx";
 import { SITE } from "../site.js";
 import { useProducts } from "../catalogue.js";
 import { AccountActions } from "../components/Blocks.jsx";
-import TowerMotion from "../components/TowerMotion.jsx";
-import HeroWork from "../components/HeroWork.jsx";
-import { Mark } from "../components/Brand.jsx";
+import LedgerMotion from "../components/LedgerMotion.jsx";
 import WorkStories from "../components/WorkStories.jsx";
 import PlatformHandoffs from "../components/PlatformHandoffs.jsx";
 import "../styles/books-home.css";
+import "../styles/sale.css";
 
 const filmPath = "/films/books-walkthrough";
 const productLinks = [
@@ -44,12 +43,9 @@ const transactionSteps = [
     title: "Tax invoice",
     icon: FileText,
     image: "/art/books-tax-invoice.webp",
-    width: 1480,
-    height: 875,
     amount: salesRecord.total,
     description: "Invoice total",
-    note: salesRecord.customer + " · " + salesRecord.invoice,
-    alt: "Deccan Hardware tax invoice INV-0412 for Mehta Interiors. Taxable value ₹10,000, CGST ₹900, SGST ₹900, total ₹11,800.",
+    note: "₹10,000 taxable value + ₹1,800 GST",
   },
   {
     id: "payment",
@@ -57,12 +53,9 @@ const transactionSteps = [
     title: "Receipt summary",
     icon: ReceiptText,
     image: filmPath + "/receipt.webp",
-    width: 1575,
-    height: 272,
     amount: salesRecord.payment,
     description: "Payment received",
     note: "Allocated to " + salesRecord.invoice,
-    alt: "CLOR Books receipt summary. Total allocation and net into the account are both ₹5,000.",
   },
   {
     id: "balance",
@@ -70,16 +63,12 @@ const transactionSteps = [
     title: "Customer ledger",
     icon: Landmark,
     image: filmPath + "/customer-balance.webp",
-    width: 1225,
-    height: 225,
     amount: balance,
     description: "Balance outstanding",
-    note: "After applying the part-payment",
-    alt: "The Mehta Interiors customer ledger shows ₹6,800 outstanding on invoice INV-0412.",
+    note: "After a payment of " + money(salesRecord.payment),
   },
 ];
 
-/* The four products as the hero's 3D scene shows them: name, one word for what it produces, one line. */
 /* How CLOR is built: the same three statements the About page makes, and where the data is kept. */
 const storyFacts = [
   { icon: Users, title: "One employee record", text: "Add a person in People and the same employee record can be used for attendance and payroll." },
@@ -87,52 +76,65 @@ const storyFacts = [
   { icon: ShieldCheck, title: "Company control", text: `Each company’s records are kept separately, in ${SITE.hosting}. You choose who has access and can export your data.` },
 ];
 
-const heroProducts = [
-  { slug: "books", figure: "GST invoices", line: "Invoicing, accounting and inventory for Indian businesses.", accent: "#6d95ff" },
-  { slug: "people", figure: "Onboarding", line: "Employee records, documents and an app for every employee.", accent: "#e58bf5" },
-  { slug: "attendance", figure: "Paid days", line: "Biometric readers, phone punches, shifts, leave and month close.", accent: "#ffa64d" },
-  { slug: "payroll", figure: "Payslips", line: "Salaries with PF, ESI, PT and TDS, posted into your books.", accent: "#4cc3f0" },
-];
-
-/* The product tiles lean a little toward the pointer; they settle when it leaves. */
-function leanToPointer(event) {
-  const tile = event.target.closest("a");
-  for (const other of event.currentTarget.querySelectorAll("a")) {
-    if (other !== tile) { other.style.removeProperty("--nx-tx"); other.style.removeProperty("--nx-ty"); }
-  }
-  if (!tile || event.pointerType === "touch") return;
-  const box = tile.getBoundingClientRect();
-  tile.style.setProperty("--nx-tx", (((event.clientX - box.left) / box.width) * 2 - 1).toFixed(3));
-  tile.style.setProperty("--nx-ty", (((event.clientY - box.top) / box.height) * 2 - 1).toFixed(3));
-}
-function settle(event) {
-  for (const tile of event.currentTarget.querySelectorAll("a")) { tile.style.removeProperty("--nx-tx"); tile.style.removeProperty("--nx-ty"); }
-}
-
-function FutureHero({ products }) {
-  const items = heroProducts
-    .map((item) => ({ ...item, product: products.find((p) => p.slug === item.slug && p.status === "available") }))
-    .filter((item) => item.product)
-    .map((item) => ({ ...item, name: item.product.name }));
-  const [index, setIndex] = useState(0);
+function SaleExample({ openFilm, watch }) {
+  const [selected, select] = useState("balance");
+  const preview = useRef(null);
+  const source = useRef(null);
+  const step = transactionSteps.find(({ id }) => id === selected);
   return (
-    <section className="nx-hero" aria-labelledby="product-home-heading">
-      <div className="nx-hero-photo" aria-hidden="true" />
-      <div className="nx-hero-sweep" aria-hidden="true" />
-      <TowerMotion />
-      <div className="home-wrap nx-hero-inner">
-        <div className="nx-hero-copy">
-          <h1 id="product-home-heading">Your whole business, moving as one.</h1>
-          <p className="nx-hero-summary">
-            Raise GST invoices in Books. Run your team in People, Attendance and Payroll.
-            Switch on the product you need today and add the others as you grow.
-          </p>
-          <AccountActions />
+    <section className="sale-example" aria-label="Sample sale in CLOR Books">
+      <header>
+        <span><img src="/brand/favicon.svg" width="25" height="25" alt="" /> CLOR Books</span>
+        <span>Sample sale</span>
+      </header>
+      <div className="sale-paper">
+        <div className="sale-customer">
+          <h2>{salesRecord.customer}</h2>
+          <span>{salesRecord.invoice}</span>
         </div>
-        <div className="nx-hero-stage">
-          <HeroWork items={items} selected={Math.min(index, items.length - 1)} onSelect={setIndex} />
+        <div className="sale-readout" aria-live="polite" aria-atomic="true">
+          <span>{step.description}</span>
+          <strong>{money(step.amount)}</strong>
+          <span>{step.note}</span>
+          <svg className="sale-split" viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#e0e9f8" strokeWidth="10" />
+            <circle cx="50" cy="50" r="40" fill="none" stroke={selected === "payment" ? "#087b66" : "#295cc4"}
+              strokeWidth="10" pathLength="100" strokeDasharray={100 * step.amount / salesRecord.total + " 100"}
+              strokeLinecap="round" transform="rotate(-90 50 50)" />
+            <step.icon x={33} y={33} width="34" height="34" strokeWidth="1.8" />
+          </svg>
         </div>
+        <div className="sale-steps" role="group" aria-label="Follow the sale">
+          {transactionSteps.map(({ id, name, icon: Icon, amount }) => (
+            <button key={id} type="button" aria-pressed={selected === id} onClick={() => select(id)}>
+              <Icon size={18} aria-hidden="true" />
+              <span>{name}</span>{' '}<strong>{money(amount)}</strong>
+            </button>
+          ))}
+        </div>
+        <a className="sale-document" href={step.image} ref={source} aria-haspopup="dialog"
+          onClick={event => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !preview.current?.showModal) return;
+            event.preventDefault();
+            preview.current.showModal();
+          }}>
+          View {step.title.toLowerCase()} <ArrowRight size={16} aria-hidden="true" />
+        </a>
       </div>
+      <dialog ref={preview} className="sale-document-dialog" aria-labelledby="sale-document-title"
+        onClose={() => source.current?.focus()} onClick={event => { if (event.target === event.currentTarget) preview.current.close(); }}>
+        <div className="dialog-header">
+          <h2 id="sale-document-title">{step.title}</h2>
+          <button type="button" aria-label="Close document" onClick={() => preview.current.close()}><X size={18} aria-hidden="true" /></button>
+        </div>
+        <div className="sale-document-body">
+          <img loading="lazy" src={step.image} alt={`${step.title} for ${salesRecord.customer}, ${salesRecord.invoice}. ${step.description} ${money(step.amount)}.`} />
+          <a href={step.image} target="_blank" rel="noopener noreferrer">Open full size <ArrowRight size={16} aria-hidden="true" /></a>
+        </div>
+      </dialog>
+      <button type="button" className="sale-watch" aria-haspopup="dialog" onClick={openFilm} ref={watch}>
+        <Play size={16} aria-hidden="true" /> Watch Books in action
+      </button>
     </section>
   );
 }
@@ -144,6 +146,8 @@ export default function Landing() {
   const watch = useRef(null);
 
   function openFilm() {
+    // Browsers fetch a poster even inside a closed dialog with preload="none".
+    if (!player.current.poster) player.current.poster = filmPath + "/walkthrough-poster.webp";
     dialog.current.showModal();
     player.current.play().catch(() => {});
   }
@@ -168,27 +172,30 @@ export default function Landing() {
 
   return (
     <div className="product-home">
-      <FutureHero products={products} />
+      <section className="sale-hero" aria-labelledby="product-home-heading">
+        <LedgerMotion />
+        <div className="home-wrap sale-layout">
+          <div className="sale-copy">
+            <h1 id="product-home-heading">Know what’s paid <span>and what’s due.</span></h1>
+            <p>Send GST invoices, record payments and see each customer’s balance in CLOR Books. Add People, Attendance and Payroll when you need them.</p>
+            <AccountActions />
+          </div>
+          <SaleExample openFilm={openFilm} watch={watch} />
+        </div>
+      </section>
 
       <nav
-        className="overview-product-rail home-wrap motion-scene"
+        className="product-directory home-wrap"
         aria-label="CLOR products"
-        onPointerMove={leanToPointer}
-        onPointerLeave={settle}
       >
-        {productLinks.map(([slug, description], index) => {
+        {productLinks.map(([slug, description]) => {
           const product = products.find(
             (item) => item.slug === slug && item.status === "available",
           );
           if (!product) return null;
           return (
-            <Link href={"/products/" + slug} key={slug}>
-              <span
-                className="overview-rail-mark"
-                style={{ "--rail-step": index }}
-              >
-                <Mark product={product} size={42} />
-              </span>
+            <Link href={"/products/" + slug} key={slug} data-product={slug}>
+              <img src={`/art/scenes/${slug}-scene.webp`} width="560" height="400" alt="" decoding="async" />
               <span>
                 <strong>{product.name}</strong>
                 <small>{description}</small>
@@ -207,83 +214,17 @@ export default function Landing() {
         <div className="section-heading">
           <div>
             <p className="eyebrow">The CLOR platform</p>
-            <h2 id="clor-platform-heading">Watch work move through CLOR.</h2>
+            <h2 id="clor-platform-heading">How the apps work.</h2>
           </div>
           <p>
-            Four jobs, start to finish: an invoice raised, an employee onboarded,
-            a month of attendance reviewed, a pay run completed.
+            Choose an app to follow a sale, onboard an employee,
+            review attendance or run payroll.
           </p>
         </div>
         <WorkStories products={products} />
       </section>
 
       <PlatformHandoffs />
-
-      <section className="overview-books" aria-labelledby="workflow-heading">
-        <div className="home-wrap">
-          <div className="overview-books-example">
-            <div className="workflow-copy">
-              <p className="eyebrow">Inside CLOR Books</p>
-              <h2 id="workflow-heading">One sale, traced to the ledger.</h2>
-              <p>
-                A GST invoice, the receipt applied to it, and the balance left on
-                the customer’s account, each linked to the one before.
-              </p>
-              <button
-                type="button"
-                className="cta cta-outline books-film-trigger"
-                onClick={openFilm}
-                ref={watch}
-              >
-                <Play size={15} aria-hidden="true" /> Watch Books in action
-              </button>
-              <dl
-                className="overview-invoice-totals"
-                aria-label="Sample invoice INV-0412"
-              >
-                {transactionSteps.map((step) => (
-                  <div key={step.id}>
-                    <dt>{step.name}</dt>
-                    <dd>{money(step.amount)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-            <div className="overview-invoice-stage motion-scene">
-              <figure className="overview-invoice">
-                <a
-                  href="/art/books-tax-invoice.webp"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="View the full-size demo GST invoice"
-                >
-                  <img
-                    src="/art/books-tax-invoice.webp"
-                    width="1480"
-                    height="875"
-                    loading="lazy"
-                    alt={transactionSteps[0].alt}
-                  />
-                </a>
-                <figcaption>
-                  Sample GST invoice · {salesRecord.invoice}
-                </figcaption>
-              </figure>
-              <div className="overview-invoice-entries" aria-hidden="true">
-                {transactionSteps
-                  .slice(1)
-                  .map(({ id, name, amount, icon: Icon }) => (
-                    <div className="overview-invoice-entry" key={id}>
-                      <Icon size={20} />
-                      <span>{name}</span>
-                      <strong>{money(amount)}</strong>
-                    </div>
-                  ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
 
       <section id="accountants" className="home-wrap nx-duo" aria-label="For accountants and for Tally users">
         <article className="nx-duo-part" aria-labelledby="accountants-heading">
@@ -350,7 +291,7 @@ export default function Landing() {
       <section className="closing" aria-labelledby="books-close-heading">
         <div className="home-wrap closing-inner">
           <div>
-            <h2 id="books-close-heading">Bring your team. See it run.</h2>
+            <h2 id="books-close-heading">See CLOR with your team.</h2>
             <p>
               Tell us how you handle accounting, attendance or payroll today,
               and we’ll walk through those same workflows in CLOR.
@@ -381,7 +322,6 @@ export default function Landing() {
           controls
           playsInline
           preload="none"
-          poster={filmPath + "/walkthrough-poster.webp"}
         >
           <source
             src={filmPath + "/clor-books-walkthrough.mp4"}

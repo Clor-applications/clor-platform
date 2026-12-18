@@ -1,0 +1,42 @@
+[data-product="books"] { --scene-paper: #e9eeff; --scene-ink: #264aa8; }
+[data-product="people"] { --scene-paper: #f4eafb; --scene-ink: #813995; }
+[data-product="attendance"] { --scene-paper: #e0f5f2; --scene-ink: #096660; }
+[data-product="payroll"] { --scene-paper: #fff1d9; --scene-ink: #8b460b; }
+.product-example, #main .directory-picture[data-product] {
+  display: grid; justify-items: center; align-items: center; min-width: 0;
+  background: linear-gradient(148deg, var(--scene-paper), white 95%);
+}
+.product-example {
+  align-self: center; border: 1px solid #dfe6f0; border-radius: 20px;
+  padding: clamp(12px, 2vw, 28px); gap: 14px;
+}
+.product-example > img { width: min(66%, 270px); height: auto; }
+#main .directory-picture[data-product] > img { width: 76%; height: auto; object-fit: contain; }
+.product-example-steps {
+  width: 100%; min-width: 0; border: 1px solid #dce3ed; border-radius: 12px;
+  background: white; box-shadow: 0 10px 24px #152e620a;
+}
+.product-example-steps > div + div { border-top: 1px solid #e5eaf1; }
+.product-example-steps button {
+  width: 100%; min-height: 50px; display: flex; align-items: center; gap: 10px;
+  padding: 12px 16px; border: 0; background: none; cursor: pointer;
+  color: #18283f; font: 610 1rem/1.4 var(--nx-text); text-align: left;
+}
+.product-example-steps svg { flex: none; }
+.product-example-steps span { margin-right: auto; }
+.product-example-steps strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.product-example-steps button[aria-expanded=true], .product-example-steps button:hover { color: var(--scene-ink); }
+.product-example-steps button[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.product-example-steps button:focus-visible { outline: 3px solid var(--scene-ink); outline-offset: -3px; border-radius: 9px; }
+#main .product-example-steps p { margin: 0; padding: 0 18px 16px 45px; font: 460 .95rem/1.5 var(--nx-text); color: #43536b; }
+#main .product-example-steps [hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .product-example-steps svg:last-child { transition: transform 150ms cubic-bezier(.23,1,.32,1); }
+}
+@media (max-width: 480px) {
+  .product-example-steps button { gap: 6px; padding: 12px 10px; font-size: .9375rem; }
+  #main .product-example-steps p { padding-inline: 12px; }
+}
+@media (max-width: 600px) {
+  #main .books-existing + .books-existing { margin-left: 0; display: flex; width: fit-content; }
+}
