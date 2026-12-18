@@ -1,5 +1,5 @@
 import { payrollScreenHref } from '@platform/appHosts';
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, Mail, Phone } from '@ui/components/ui/lineIcons';
 import CopyWord from '@ui/components/ui/CopyWord';
 import Drawer from '@ui/components/ui/Drawer';
@@ -58,7 +58,7 @@ export function OnLeaveToday({ employeeId, canRead }) {
 /* nextprevrecord A: ‹ › through the list the person was opened from, with where they sit in it. */
 export function RecordStepper({ id, openScreen }) {
   /* Read again for each person: the list may have changed in another visit to Employees. */
-  const ids = useMemo(() => readRecordList(), [id]);
+  const ids = readRecordList();
   const at = neighbours(id, ids);
   if (!at) return null;
   const go = (to) => openScreen?.('employee', { id: to });
