@@ -1,8 +1,8 @@
 import { apiFetch } from '@platform/http';
+import { requireOrgId } from '@platform/context';
 
 const path = (kind) => {
-  const orgId = String(localStorage.getItem('activeOrgId') || '').trim();
-  if (!orgId) throw new Error('Select a company first');
+  const orgId = requireOrgId();
   if (!['COST_CENTRE', 'PROFIT_CENTRE'].includes(kind)) throw new Error('Unknown centre type');
   return `/orgs/${encodeURIComponent(orgId)}/dimensions/${kind}`;
 };

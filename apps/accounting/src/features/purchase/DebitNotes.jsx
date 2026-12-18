@@ -1,5 +1,6 @@
+import { PermissionButton } from '@ui/permissions/ActionGuard';
 import { useFeatures } from '@ui/permissions/useFeatures';
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import KnockOffForm from '@ui/components/KnockOffForm';
 import { hasApiSession, saveSettlementApi } from '@ui/api/purchaseDocs';
 import { notify } from '@ui/components/ui/notify';
@@ -138,29 +139,17 @@ export const DebitNotesList = ({ db, setDb, openModal, currentCompany, onNewDebi
   ];
   const dnShown = dnStatus ? debitNotes.filter((dn) => dnStatusOf(dn) === dnStatus) : debitNotes;
 
-  const dnStatusCounts = useMemo(() => {
-    const counts = { '': debitNotes.length };
-    for (const dn of debitNotes) {
-      const st = dnStatusOf(dn);
-      counts[st] = (counts[st] || 0) + 1;
-    }
-    return counts;
-  }, [debitNotes]);
-
-  const dnHeadline = useMemo(() => {
-    let value = 0;
-    let onAccount = 0;
-    let drafted = 0;
-    let againstBill = 0;
-    for (const dn of debitNotes) {
-      const amt = Number(dn.total || 0);
-      value += amt;
-      if (dnStatusOf(dn) === 'Draft') drafted += amt;
-      else if (isOnAccount(dn)) onAccount += noteBalance(dn).unsettled;
-      else againstBill += amt;
-    }
-    return { count: debitNotes.length, value, onAccount, drafted, againstBill };
-  }, [debitNotes]);
+  const dnStatusCounts = { '': debitNotes.length };
+  const dnHeadline = { count: debitNotes.length, value: 0, onAccount: 0, drafted: 0, againstBill: 0 };
+  for (const dn of debitNotes) {
+    const status = dnStatusOf(dn);
+    const amount = Number(dn.total || 0);
+    dnStatusCounts[status] = (dnStatusCounts[status] || 0) + 1;
+    dnHeadline.value += amount;
+    if (status === 'Draft') dnHeadline.drafted += amount;
+    else if (isOnAccount(dn)) dnHeadline.onAccount += noteBalance(dn).unsettled;
+    else dnHeadline.againstBill += amount;
+  }
 
   const dnExportColumns = [
     { key: 'number', label: 'Debit note #' },
@@ -171,13 +160,14 @@ export const DebitNotesList = ({ db, setDb, openModal, currentCompany, onNewDebi
     { key: 'status', label: 'Status', value: (r) => dnStatusOf(r) },
   ];
 
-  const openNewDebitNote = () => {
+  const openNewDebitNote = (initialData = null) => {
     if (typeof onNewDebitNote === 'function') {
-      onNewDebitNote();
+      onNewDebitNote(initialData);
       return;
     }
     openModal(
       <DebitNoteForm
+        initialData={initialData}
         db={db}
         setDb={setDb}
         currentCompany={currentCompany}
@@ -223,9 +213,9 @@ export const DebitNotesList = ({ db, setDb, openModal, currentCompany, onNewDebi
         });
       }}
       primary={
-        <button type="button" onClick={openNewDebitNote} className="ui-btn ui-btn-primary">
+        <PermissionButton permission="PURCHASE::Debit Notes::CREATE" onClick={() => openNewDebitNote()} className="ui-btn ui-btn-primary">
           <Plus size={16} aria-hidden="true" /> New Debit Note
-        </button>
+        </PermissionButton>
       }
       cards={[
         { label: 'Debit notes', value: dnHeadline.count, count: true, tone: 'draft', Icon: NotebookPen },
@@ -234,6 +224,7 @@ export const DebitNotesList = ({ db, setDb, openModal, currentCompany, onNewDebi
         { label: 'On account, unused', value: dnHeadline.onAccount, tone: 'outstanding', Icon: ClipboardList },
         { label: 'Still in draft', value: dnHeadline.drafted, tone: 'cancelled', Icon: Ban },
       ]}
+      savedView={{ filters: dnFilters }}
       tabs={DN_STATUS_TABS}
       tabsLabel="Debit note status"
       statusValue={dnStatus}
@@ -272,13 +263,15 @@ export const DebitNotesList = ({ db, setDb, openModal, currentCompany, onNewDebi
                       routes={[
                         {
                           label: 'Return against a bill',
+                          permission: 'PURCHASE::Debit Notes::CREATE',
                           description: 'Pick the bill, choose the lines going back.',
                           onSelect: () => openNewDebitNote(),
                         },
                         {
                           label: 'Debit on account',
+                          permission: 'PURCHASE::Debit Notes::CREATE',
                           description: 'Record what they owe now, knock it off later.',
-                          onSelect: () => openNewDebitNote(),
+                          onSelect: () => openNewDebitNote({ settlementMode: 'ON_ACCOUNT' }),
                         },
                       ]}
                     />

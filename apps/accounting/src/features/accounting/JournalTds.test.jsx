@@ -4,7 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@ui/permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: () => false }) }));
+const saveJournal = vi.hoisted(() => vi.fn());
 vi.mock('@ui/utils/journalSync', () => ({
+  saveManualJournal: saveJournal,
   postJournalToLedger: vi.fn(async () => ({})),
   reverseJournalOnLedger: vi.fn(async () => ({ reversed: true })),
 }));
@@ -46,7 +48,7 @@ const db0 = {
   fyLocks: [],
 };
 
-const Host = ({ onSaved = () => {} }) => {
+const Host = ({ onSaved = () => {}, onClose = () => {} }) => {
   const [db, setDb] = useState(db0);
   return (
     <JournalEntryForm
@@ -59,7 +61,7 @@ const Host = ({ onSaved = () => {} }) => {
       currentCompany={COMPANY}
       branches={[{ id: 'branch-1', companyId: COMPANY.id, name: 'Head Office' }]}
       openModal={() => {}}
-      onClose={() => {}}
+      onClose={onClose}
     />
   );
 };
@@ -84,7 +86,31 @@ const fillLines = async (user, { tdsCredit = '500', tdsDebit = '' } = {}) => {
 };
 
 describe('a journal that touches a TDS ledger', () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    saveJournal.mockReset().mockResolvedValue({ backendEntryId: 'journal-1', number: 'JV-000001', status: 'POSTED' });
+  });
+
+  it('keeps entered lines after a failed save and retries with the same request ID', async () => {
+    saveJournal.mockResolvedValueOnce({ error: 'The server could not complete the request.' });
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    const onClose = vi.fn();
+    render(<Host onSaved={onSaved} onClose={onClose} />);
+    await fillLines(user);
+    const button = screen.getByRole('button', { name: 'Create Entry' });
+    await user.click(button);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Journal not saved.');
+    expect(screen.getByLabelText('Amount, line 1')).toHaveValue(500);
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.click(button);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(saveJournal.mock.calls[0][0].entry.requestId).toBe(saveJournal.mock.calls[1][0].entry.requestId);
+    expect(onSaved.mock.calls[0][0].journalEntries).toEqual([expect.objectContaining({ backendEntryId: 'journal-1', number: 'JV-000001', totalDebit: 500, totalCredit: 500 })]);
+  });
 
   it('asks who the adjustment belongs to, and only then', async () => {
     const user = userEvent.setup();

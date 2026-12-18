@@ -1,3 +1,4 @@
+import { orgId as selectedOrganization } from '@platform/context';
 import React, { useEffect, useState } from 'react';
 import { PageHeader } from '@ui/components/ui/Primitives';
 import { createDimensionRule, listDimensionRules, listDimensions, updateDimensionRule } from '../../api/dimensions';
@@ -17,7 +18,7 @@ export default function DimensionRules({ canCreate = false, canEdit = false }) {
   const [form, setForm] = useState(blank);
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
-  const orgId = String(localStorage.getItem('activeOrgId') || '');
+  const orgId = selectedOrganization();
   const load = async () => {
     const [master, list] = await Promise.all([listDimensions(kind), listDimensionRules(kind)]);
     setCentres(master.centres || []); setRules(list.rules || []);

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { notify } from '@ui/components/ui/notify';
 
@@ -178,11 +178,12 @@ export const TransactionView = ({ title, payload, actionsRef, setDb }) => {
     setCustomizing(false);
     notify.success('Receipt template saved.');
   };
-  useEffect(() => {
-    if (!actionsRef || !payload?.receiptView) return undefined;
-    actionsRef.current = { print: doPrint, exportPdf: exportReceiptPdf, setTemplate: setTemplateId, customize: () => { setDraftTemplate(selectedReceiptTemplate); setCustomizing(true); } };
-    return () => { actionsRef.current = null; };
-  });
+  useImperativeHandle(actionsRef, () => payload?.receiptView ? {
+    print: doPrint,
+    exportPdf: exportReceiptPdf,
+    setTemplate: setTemplateId,
+    customize: () => { setDraftTemplate(selectedReceiptTemplate); setCustomizing(true); },
+  } : null);
 
   const doShare = async () => {
     try {
@@ -463,7 +464,7 @@ const TransactionsTable = ({ title, rows, currentCompany, rightActions, onView, 
       thisMonth: sum(shown.filter((r) => String(r.date || '').slice(0, 7) === month)),
       onAccount: isCashList ? round2(shown.reduce((sum, payment) => sum + unallocatedReceiptAmount(payment), 0)) : 0,
     };
-  }, [shown, isReceiptList]);
+  }, [shown, isCashList]);
 
   return (
     <DocumentListShell
@@ -493,6 +494,7 @@ const TransactionsTable = ({ title, rows, currentCompany, rightActions, onView, 
         { label: 'This month', value: headline.thisMonth, tone: 'paid', Icon: CreditCard },
         ...(isCashList ? [{ label: 'On account', value: headline.onAccount, tone: 'outstanding', Icon: CreditCard }] : []),
       ]}
+      savedView={{ filters: colFilters, scope: isReceiptList ? 'receipts' : 'payments' }}
       tabs={TX_STATUS_TABS}
       tabsLabel={`${title} filter`}
       statusInHeader

@@ -1,3 +1,4 @@
+import { orgId as selectedOrganization } from '@platform/context';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ChevronDown, Download, Printer, Search } from 'lucide-react';
 import { getDimensionReport } from '../../api/dimensions';
@@ -35,7 +36,7 @@ function CostCentreReportBody({ mode, currentCompany, db, canExport = false }) {
   const [availableWidth, setAvailableWidth] = useState(0);
   const tableContainerRef = useRef(null);
   const columnFilters = useColumnFilters();
-  const orgId = String(localStorage.getItem('activeOrgId') || '');
+  const orgId = selectedOrganization();
   const isPnl = mode === 'pnl';
   const title = 'Cost Centre Summary';
   const validRange = Boolean(range.start && range.end && range.start <= range.end);
@@ -110,13 +111,19 @@ function CostCentreReportBody({ mode, currentCompany, db, canExport = false }) {
     if (value !== 'custom') setPeriodOpen(false);
   };
 
+  const scope = <>
+    <p className="px-3 text-sm ui-muted">Includes posted income and expense lines in your accessible branches. All centres in the P&amp;L includes assigned amounts. Choose Unallocated to see amounts without a centre.</p>
+    {orgId && !loading && !error && !data.centres.length && <p className="ui-card mx-3 p-3 text-sm" role="status">No cost or profit centres are set up for this company. Ask an administrator to set up centres in Master Data.</p>}
+  </>;
   if (isPnl) return <div>
+    {scope}
     {error && <p className="ui-card m-2 p-3 text-sm text-[rgb(var(--neg))]" role="alert">{error}</p>}
     <ProfitLossReport db={db} currentCompany={currentCompany} centre={selected || (centreKey === 'UNALLOCATED' ? { id: 'UNALLOCATED', name: 'Unallocated' } : { id: 'ALL', name: 'All centres' })} centreEntries={data.entries} centreOptions={data.centres} selectedCentreId={centreKey} onCentreChange={setCentreKey} canExport={canExport} onBack={() => setCentreKey('')} />
     {loading && <p className="px-3 text-xs ui-muted">Loading centre postings…</p>}
   </div>;
 
   return <div className="catalog-report space-y-2 p-3 lg:p-4">
+    {scope}
     <header className="catalog-report-toolbar ui-page-heading flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-0 items-center gap-2">
         {detailKey && <button type="button" className="ui-icon-btn" aria-label="Back to Cost Centre Summary" onClick={() => { setDetailKey(''); setQuery(''); setColumnWidths({}); columnFilters.clearAll(); }}><ArrowLeft size={16} /></button>}
@@ -154,4 +161,4 @@ function CostCentreReportBody({ mode, currentCompany, db, canExport = false }) {
   </div>;
 }
 
-export default function CostCentreReports(props) { return <CostCentreReportBody key={String(props.currentCompany?.id) + ':' + localStorage.getItem('activeOrgId')} {...props}/>; }
+export default function CostCentreReports(props) { return <CostCentreReportBody key={String(props.currentCompany?.id) + ':' + selectedOrganization()} {...props}/>; }

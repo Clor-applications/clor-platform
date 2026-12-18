@@ -80,7 +80,7 @@ describe('the purchase return asks what the bill asks', () => {
     const user = userEvent.setup();
     render(<Host />);
     await user.click(field('Branch'));
-    await user.click(screen.getByRole('option', { name: 'Bengaluru' }));
+    await user.click(screen.getByRole('option', { name: /BLR.*Bengaluru/ }));
     await user.click(field('Warehouse *'));
     /* The bill list on this form is a plain <select>, so scope the check to the
        panel that just opened rather than every option on the screen. */

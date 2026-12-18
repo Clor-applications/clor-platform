@@ -1,3 +1,5 @@
+import { createOrgMaster, listOrgMasters, updateOrgMaster } from '@ui/api/masters';
+import { hasApiSession as hasDocsApiSession } from '@ui/api/purchaseDocs';
 import SyncProblemsNotice from '@ui/components/SyncProblemsNotice';
 import { formatMoney, round2 } from '@ui/utils/money';
 import { computeGstForLine, isCompanyGstEnabled } from '@ui/utils/gst';
@@ -761,47 +763,85 @@ export const MsmeComplianceWorkspace = ({ db, setDb, currentCompany }) => {
   const [search, setSearch] = useState('');
   const [showRateHistory, setShowRateHistory] = useState(false);
   const [showAddRate, setShowAddRate] = useState(false);
+  const [rateSaving, setRateSaving] = useState(false);
+  const [rateError, setRateError] = useState('');
+  const [editingRate, setEditingRate] = useState(null);
   const [rateForm, setRateForm] = useState({ effectiveFrom: todayIso(), bankRate: '' });
   const companyId = currentCompany.id;
   const today = todayIso();
 
-  const rateHistory = useMemo(() => (db.msmeBankRates || [])
-    .filter((row) => Number(row.companyId) === Number(companyId))
-    .slice()
-    .sort((a, b) => String(a.effectiveFrom).localeCompare(String(b.effectiveFrom))), [db.msmeBankRates, companyId]);
+  const connected = hasDocsApiSession();
+  const [serverHistory, setServerHistory] = useState(null);
+  useEffect(() => {
+    if (!connected) return;
+    let active = true;
+    listOrgMasters(['MSME_BANK_RATE']).then(({ masters }) => {
+      if (!active) return;
+      setServerHistory({ companyId, rows: (masters || []).map((row) => ({
+        id: row.id, effectiveFrom: row.name, bankRate: Number(row.data?.bankRate),
+      })) });
+      setRateError('');
+    }).catch((error) => {
+      if (active) setRateError(error.message || 'Could not load bank rates.');
+    });
+    return () => { active = false; };
+  }, [companyId, connected]);
+
+  const rateHistory = useMemo(() => {
+    const rates = connected
+      ? (serverHistory?.companyId === companyId ? serverHistory.rows : [])
+      : (db.msmeBankRates || []).filter((row) => Number(row.companyId) === Number(companyId));
+    return [...rates].sort((a, b) => String(a.effectiveFrom).localeCompare(String(b.effectiveFrom)));
+  }, [connected, serverHistory, db.msmeBankRates, companyId]);
 
   const currentBankRate = rateHistory.reduce(
     (rate, row) => String(row.effectiveFrom || '') <= today ? Number(row.bankRate) : rate,
     MSME_BANK_RATE
   );
 
-  const addBankRate = () => {
-    const effectiveFrom = String(rateForm.effectiveFrom || '').slice(0, 10);
+  const validRate = rateForm.bankRate.trim() !== '' && Number.isFinite(Number(rateForm.bankRate))
+    && Number(rateForm.bankRate) >= 0 && Number(rateForm.bankRate) <= 100;
+  const openRateEditor = (row = null) => {
+    setEditingRate(row);
+    setRateForm({ effectiveFrom: row?.effectiveFrom || todayIso(), bankRate: row ? String(row.bankRate) : '' });
+    setShowRateHistory(false);
+    setShowAddRate(true);
+  };
+  const addBankRate = async () => {
+    const effectiveFrom = rateForm.effectiveFrom;
+    if (rateSaving || !validRate || !effectiveFrom) return;
+    if (!editingRate && rateHistory.some((row) => row.effectiveFrom === effectiveFrom)) {
+      notify.error('A Bank Rate already exists on this date. Use Correct rate in the history.');
+      return;
+    }
     const bankRate = Number(rateForm.bankRate);
-    if (!effectiveFrom) {
-      notify.error('Applicable date is required.');
-      return;
+    setRateSaving(true);
+    try {
+      if (connected) {
+        const response = editingRate
+          ? await updateOrgMaster(editingRate.id, { data: { bankRate } })
+          : await createOrgMaster('MSME_BANK_RATE', effectiveFrom, { bankRate });
+        if (!response.master?.id) throw new Error('Books could not confirm the rate.');
+        const assigned = { id: response.master.id, effectiveFrom: response.master.name, bankRate: Number(response.master.data.bankRate) };
+        setServerHistory({
+          companyId,
+          rows: [...rateHistory.filter((row) => row.id !== assigned.id), assigned],
+        });
+      } else {
+        const entry = { id: editingRate?.id || `msme-rate-${companyId}-${effectiveFrom}`, companyId, effectiveFrom, bankRate };
+        setDb((previous) => ({
+          ...previous,
+          msmeBankRates: [...(previous.msmeBankRates || []).filter((row) => row.id !== entry.id), entry],
+        }));
+      }
+      setShowAddRate(false);
+      setShowRateHistory(true);
+      notify.success(`Bank Rate ${bankRate.toFixed(2)}% saved from ${formatDateIn(effectiveFrom)}.`);
+    } catch (error) {
+      notify.error(error.message || 'Could not save the bank rate.');
+    } finally {
+      setRateSaving(false);
     }
-    if (!Number.isFinite(bankRate) || bankRate < 0 || bankRate > 100) {
-      notify.error('Enter a valid RBI Bank Rate.');
-      return;
-    }
-    if (rateHistory.some((row) => String(row.effectiveFrom).slice(0, 10) === effectiveFrom)) {
-      notify.error('A Bank Rate already exists for this applicable date. Earlier rate records are not overwritten.');
-      return;
-    }
-    const entry = {
-      id: `msme-rate-${companyId}-${effectiveFrom}`,
-      companyId,
-      effectiveFrom,
-      bankRate,
-      createdAt: new Date().toISOString(),
-    };
-    setDb((previous) => ({ ...previous, msmeBankRates: [...(previous.msmeBankRates || []), entry] }));
-    setRateForm({ effectiveFrom: todayIso(), bankRate: '' });
-    notify.success(`Bank Rate ${bankRate.toFixed(2)}% added from ${formatDateIn(effectiveFrom)}.`);
-    setShowAddRate(false);
-    setShowRateHistory(true);
   };
 
   const registeredVendors = useMemo(
@@ -813,16 +853,16 @@ export const MsmeComplianceWorkspace = ({ db, setDb, currentCompany }) => {
   );
 
   const vendorById = useMemo(
-    () => new Map(registeredVendors.map((vendor) => [String(vendor.id), vendor])),
+    () => new Map(registeredVendors.flatMap((vendor) => [vendor.id, vendor.backendPartyId].filter(Boolean).map((id) => [String(id), vendor]))),
     [registeredVendors]
   );
 
   const rows = useMemo(() => (db.bills || [])
     .filter((bill) => Number(bill.companyId) === Number(companyId))
-    .filter((bill) => vendorById.has(String(bill.vendorId)))
+    .filter((bill) => vendorById.has(String(bill.vendorId || bill.partyId)) || vendorById.has(String(bill.partyId)))
     .filter((bill) => !/draft|cancel/i.test(String(bill.status || '')))
     .map((bill) => {
-      const vendor = vendorById.get(String(bill.vendorId));
+      const vendor = vendorById.get(String(bill.vendorId || bill.partyId)) || vendorById.get(String(bill.partyId));
       const due = msmeDueDate(bill);
       const outstanding = payableOutstanding(bill, db.debitNotes || []).outstanding;
       const paymentDate = outstanding <= 0.005 ? allocatedPaymentDate(db.payments, bill) : '';
@@ -971,14 +1011,15 @@ export const MsmeComplianceWorkspace = ({ db, setDb, currentCompany }) => {
         title="MSME Bank Rate History"
         description="Effective-dated RBI Bank Rates used for delayed-payment interest"
         widthClass="w-[38rem] max-w-[calc(100vw-1rem)]"
-        actions={<button type="button" className="ui-btn ui-btn-primary" onClick={() => { setShowRateHistory(false); setShowAddRate(true); }}><Plus size={15} /> Add</button>}
+        actions={<button type="button" className="ui-btn ui-btn-primary" disabled={connected && !serverHistory} onClick={() => openRateEditor()}><Plus size={15} /> Add</button>}
       >
+        {rateError ? <p role="alert" className="ui-caption">{rateError}</p> : null}
         <div className="ui-card overflow-hidden">
           <table className="ui-table w-full">
-            <thead><tr><th>Applicable from</th><th className="ui-num">Bank Rate</th><th className="ui-num">Statutory rate (3×)</th></tr></thead>
+            <thead><tr><th>Applicable from</th><th className="ui-num">Bank Rate</th><th className="ui-num">Statutory rate (3×)</th><th>Action</th></tr></thead>
             <tbody>{rateHistory.length ? rateHistory.slice().reverse().map((row) => (
-              <tr key={row.id || row.effectiveFrom}><td>{formatDateIn(row.effectiveFrom)}</td><td className="ui-col-amount">{Number(row.bankRate).toFixed(2)}%</td><td className="ui-col-amount">{(Number(row.bankRate) * 3).toFixed(2)}%</td></tr>
-            )) : <tr><td colSpan="3" className="px-4 py-10 text-center ui-muted">No saved rate history. Add the first applicable rate.</td></tr>}</tbody>
+              <tr key={row.id || row.effectiveFrom}><td>{formatDateIn(row.effectiveFrom)}</td><td className="ui-col-amount">{Number(row.bankRate).toFixed(2)}%</td><td className="ui-col-amount">{(Number(row.bankRate) * 3).toFixed(2)}%</td><td><button type="button" className="ui-link" onClick={() => openRateEditor(row)}>Correct rate</button></td></tr>
+            )) : <tr><td colSpan="4" className="px-4 py-10 text-center ui-muted">No saved rate history. Add the first applicable rate.</td></tr>}</tbody>
           </table>
         </div>
       </Drawer>
@@ -986,13 +1027,13 @@ export const MsmeComplianceWorkspace = ({ db, setDb, currentCompany }) => {
       <Drawer
         open={showAddRate}
         onClose={() => setShowAddRate(false)}
-        title="Add MSME Bank Rate"
+        title={editingRate ? 'Correct MSME Bank Rate' : 'Add MSME Bank Rate'}
         description="The rate will apply from the selected date without changing earlier periods"
         widthClass="w-[32rem] max-w-[calc(100vw-1rem)]"
-        actions={<><button type="button" className="ui-btn ui-btn-secondary" onClick={() => setShowAddRate(false)}>Cancel</button><button type="button" className="ui-btn ui-btn-primary" onClick={addBankRate}>Save</button></>}
+        actions={<><button type="button" className="ui-btn ui-btn-secondary" onClick={() => setShowAddRate(false)}>Cancel</button><button type="button" className="ui-btn ui-btn-primary" disabled={!validRate || !rateForm.effectiveFrom || rateSaving} onClick={addBankRate}>Save</button></>}
       >
         <div className="space-y-4">
-          <div><label className="ui-label" htmlFor="msme-rate-date">Applicable from</label><input id="msme-rate-date" type="date" className="ui-input w-full" value={rateForm.effectiveFrom} onChange={(event) => setRateForm((previous) => ({ ...previous, effectiveFrom: event.target.value }))} required /></div>
+          <div><label className="ui-label" htmlFor="msme-rate-date">Applicable from</label><input id="msme-rate-date" type="date" className="ui-input w-full" value={rateForm.effectiveFrom} readOnly={Boolean(editingRate)} onChange={(event) => setRateForm((previous) => ({ ...previous, effectiveFrom: event.target.value }))} required /></div>
           <div><label className="ui-label" htmlFor="msme-bank-rate">RBI Bank Rate (%)</label><input id="msme-bank-rate" type="number" min="0" max="100" step="0.01" className="ui-input w-full" value={rateForm.bankRate} onChange={(event) => setRateForm((previous) => ({ ...previous, bankRate: event.target.value }))} placeholder="e.g. 5.50" required /></div>
           <div className="ui-card p-3"><div className="ui-t-label">Statutory interest rate</div><div className="ui-money-lg">{Number.isFinite(Number(rateForm.bankRate)) && rateForm.bankRate !== '' ? `${(Number(rateForm.bankRate) * 3).toFixed(2)}% p.a.` : '—'}</div><div className="ui-caption">Three times the entered RBI Bank Rate</div></div>
         </div>

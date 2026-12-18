@@ -111,7 +111,7 @@ describe.each(PAGES)('$name, laid out like every other list', (page) => {
 
   it('offers its filters in the page header with counts', () => {
     render(page.render());
-    const filter = screen.queryByRole('combobox');
+    const filter = screen.queryByRole('combobox', { name: /filter$|^Reminder stage$/i });
     if (filter) {
       expect(filter.options.length).toBeGreaterThanOrEqual(3);
       expect(filter.value).toBe(filter.options[0].value);
@@ -129,8 +129,8 @@ describe.each(PAGES)('$name, laid out like every other list', (page) => {
   });
 
   it('puts the rows in one card, not a card inside a card', () => {
-    const { container } = render(page.render());
-    const card = container.querySelector('table.ui-table').closest('.ui-card');
+    render(page.render());
+    const card = screen.getByRole('table').closest('.ui-card');
     expect(card).toBeTruthy();
     expect(card.parentElement.closest('.ui-card')).toBeNull();
   });

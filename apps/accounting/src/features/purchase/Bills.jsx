@@ -1,3 +1,4 @@
+import { useBranchOptions, useWarehouseOptions } from './usePurchaseLocations';
 import DocumentActivityAction from '../../components/DocumentActivityAction';
 import CentrePicker from '../../components/pickers/CentrePicker';
 import DimensionLineAllocation from '../../components/DimensionLineAllocation';
@@ -42,7 +43,7 @@ import DocumentCustomFields, { hasCustomFieldsAt } from '@ui/components/Document
 import { usePeriodFilter } from '@ui/components/ListControls';
 import { useListSearch } from '@ui/components/ListToolbar';
 import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
-import { documentOutstanding } from '@ui/utils/onAccount';
+import { payableOutstanding, documentOutstanding } from '@ui/utils/onAccount';
 import { Pagination, usePaged } from '@ui/components/list/ListPageParts';
 import RecordDisbursementForm from '../payments/RecordDisbursementForm';
 import DocumentListShell from '@ui/components/list/DocumentListShell';
@@ -50,6 +51,113 @@ import { exportFormatFromKey, exportMenuItem, runListExport } from '@ui/componen
 import { PermissionButton } from '@ui/permissions/ActionGuard';
 import { DocDate, DocumentNumber, MoneyValue } from '@ui/components/docs';
 import { DebitNoteForm } from './purchaseShared';
+
+function useBillTds(db, currentCompany, vendor, formData, subtotal, billId) {
+  /*
+   * TDS on the purchase side.
+   *
+   * Here the deduction is the company's own: the vendor is paid short and the
+   * difference is owed to the government until it is deposited. So which
+   * ledger it lands in is a real question with a real answer — the ledgers the
+   * company keeps under TDS Payable, one per section it deducts under — and
+   * the rate follows from the ledger rather than being typed again.
+   *
+   * The bill total does not move. Reducing it would understate the input GST
+   * and lose part of what is owed to the vendor; what changes is the cash that
+   * leaves. The base is the taxable value, not the total: CBDT Circular
+   * 23/2017 — where GST is shown separately, tax is deducted on the amount
+   * excluding it.
+   */
+  /*
+   * Every TDS ledger the company keeps, for the engine to narrow.
+   *
+   * The side is read off the chart where the ledger itself does not carry one
+   * — a row created before the mapping existed is still filed under TDS
+   * Payable or TDS Receivable, and that is the answer.
+   */
+  const groupsForCompany = db?.accountGroups;
+  const accounts = db?.chartOfAccounts;
+  const bills = db?.bills;
+  const tdsLedgerMaster = React.useMemo(() => {
+    const groups = (groupsForCompany || []).filter((g) => Number(g?.companyId) === Number(currentCompany.id));
+    return (accounts || [])
+      .filter((a) => Number(a?.companyId) === Number(currentCompany.id))
+      .map((a) => ({ ...a, tdsSide: String(a?.tdsSide || '').toUpperCase() || tdsGroupSide(groups, a.groupId) }))
+      .filter((a) => a.tdsSide);
+  }, [accounts, groupsForCompany, currentCompany.id]);
+
+  /*
+   * What the vendor and the nature imply, before any of it is shown.
+   *
+   * The nature comes from the ledger this bill points at, if it points at one,
+   * else from the vendor's own default — and everything after that is the
+   * engine's answer, not this form's arithmetic.
+   */
+  const tdsLedgerPicked = React.useMemo(
+    () => tdsLedgerMaster.find((l) => String(l.id) === String(formData.tdsLedgerId || '')) || null,
+    [tdsLedgerMaster, formData.tdsLedgerId]
+  );
+  const tdsNatureCode =
+    String(formData.tdsNatureCode || '').trim() ||
+    String(tdsLedgerPicked?.tdsNatureCode || '').trim() ||
+    natureForSection(tdsLedgerPicked?.tdsSection)?.code ||
+    String(vendor?.tdsNatureCode || '').trim() ||
+    natureForSection(vendor?.tdsSection)?.code ||
+    '';
+
+  /* Whether this company deducts at all — §2: with TDS off the controls are
+     not offered and nothing is calculated. */
+  const tdsEnabledHere = Boolean(currentCompany?.profile?.taxCompliances?.tds?.enabled);
+
+  const tdsPriorValue = React.useMemo(
+    () =>
+      priorBaseFor(
+        (bills || []).filter((b) => b.companyId === currentCompany.id),
+        {
+          partyId: formData.vendorId,
+          natureCode: tdsNatureCode,
+          onDate: formData.date,
+          excludeId: billId ?? null,
+        }
+      ),
+    [bills, currentCompany.id, formData.vendorId, formData.date, tdsNatureCode, billId]
+  );
+
+  /* Of that, what has already had tax deducted: the limit makes the year liable once, not on every bill after. */
+  const tdsPriorTaxed = React.useMemo(
+    () =>
+      priorTaxedBaseFor(
+        (bills || []).filter((b) => b.companyId === currentCompany.id),
+        { partyId: formData.vendorId, natureCode: tdsNatureCode, onDate: formData.date, excludeId: billId ?? null }
+      ),
+    [bills, currentCompany.id, formData.vendorId, formData.date, tdsNatureCode, billId]
+  );
+
+  const tds = React.useMemo(
+    () =>
+      resolveTds({
+        company: currentCompany,
+        party: vendor,
+        transactionDate: formData.date,
+        taxableBase: Number(subtotal || 0),
+        explicitNatureCode: tdsNatureCode,
+        explicitLedgerId: formData.tdsLedgerId,
+        explicitRate: formData.tdsRateTouched && String(formData.tdsRate ?? '').trim() !== '' ? formData.tdsRate : null,
+        side: 'PAYABLE',
+        priorBase: tdsPriorValue,
+        priorTaxedBase: tdsPriorTaxed,
+        ledgers: tdsLedgerMaster,
+      }),
+    [currentCompany, vendor, formData.date, formData.tdsLedgerId, formData.tdsRate, formData.tdsRateTouched, subtotal, tdsNatureCode, tdsPriorValue, tdsPriorTaxed, tdsLedgerMaster]
+  );
+
+  const tdsPayableLedgers = React.useMemo(
+    () => tdsLedgerMaster.filter((ledger) => ledger.tdsSide === 'PAYABLE' && ledger.active !== false),
+    [tdsLedgerMaster]
+  );
+
+  return { tds, tdsEnabledHere, tdsPayableLedgers, tdsPriorValue };
+}
 
 export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, warehouses = [], defaultWarehouseId = '', branches = [], onOpenBillSettings = null, screenTitle = '', onBack = null }) => {
   const [dimensionData, setDimensionData] = useState({});
@@ -99,7 +207,18 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
   const generatedBillNumberInit = nextFreeVoucherNumber({db, company: currentCompany, voucherKey: 'bill', branchId: initBranchId || null, takenNumbers: (db.bills || []).filter((x) => x.companyId === currentCompany.id).map((x) => String(x.number || '').trim()) });
 
   const formRef = useRef(null);
-  const [submitAsDraft, setSubmitAsDraft] = useState(false);
+  const submitAsDraftRef = useRef(false);
+  const savingRef = useRef(false);
+  const isDraftBill = String(initialData?.status || '').trim().toLowerCase() === 'draft';
+  const canSaveDraft = !initialData?.id || isDraftBill;
+  const submitAsDraftNow = () => {
+    submitAsDraftRef.current = true;
+    try {
+      formRef.current?.requestSubmit();
+    } finally {
+      submitAsDraftRef.current = false;
+    }
+  };
   const numberingBtnRef = useRef(null);
   const [numberingOpen, setNumberingOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -225,10 +344,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       ? branchId
       : '';
 
-  const branchOptions = React.useMemo(() => {
-    const list = Array.isArray(branches) ? branches : [];
-    return list.slice().sort((a, b) => branchLabel(a).localeCompare(branchLabel(b)));
-  }, [branches]);
+  const branchOptions = useBranchOptions(branches);
 
   const branchIdForNumbering = String(branchIdInList || '').trim() || resolveBranchIdFromWarehouseId(formData.warehouseId) || null;
   const billDocSettings = getDocSettings(db, currentCompany, { branchId: branchIdForNumbering });
@@ -256,12 +372,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
    * belongs to another branch is the mis-post this ordering exists to stop.
    * With no branch chosen the list is everything, as before.
    */
-  const warehouseOptions = React.useMemo(() => {
-    const list = Array.isArray(warehouses) ? warehouses : [];
-    const scope = String(branchIdInList || '').trim();
-    const inScope = scope ? list.filter((w) => String(w?.branchId || '').trim() === scope) : list;
-    return inScope.slice().sort((a, b) => String(a?.name || '').localeCompare(String(b?.name || '')));
-  }, [warehouses, branchIdInList]);
+  const warehouseOptions = useWarehouseOptions(warehouses, branchIdInList);
   const lockedBranchName = branchLabel(companyBranches.find((row) => String(row?.id) === String(branchIdForNumbering || effectiveDefaultBranchId)) || {}) || 'Default branch';
   const lockedWarehouseName = companyWarehouses.find((row) => String(row?.id) === String(formData.warehouseId || effectiveDefaultWarehouseId))?.name || 'Default warehouse';
 
@@ -385,106 +496,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
    * record would only ever open on a document somebody had already committed,
    * which is the one moment they do not need to check it.
    */
-  /*
-   * TDS on the purchase side.
-   *
-   * Here the deduction is the company's own: the vendor is paid short and the
-   * difference is owed to the government until it is deposited. So which
-   * ledger it lands in is a real question with a real answer — the ledgers the
-   * company keeps under TDS Payable, one per section it deducts under — and
-   * the rate follows from the ledger rather than being typed again.
-   *
-   * The bill total does not move. Reducing it would understate the input GST
-   * and lose part of what is owed to the vendor; what changes is the cash that
-   * leaves. The base is the taxable value, not the total: CBDT Circular
-   * 23/2017 — where GST is shown separately, tax is deducted on the amount
-   * excluding it.
-   */
-  /*
-   * Every TDS ledger the company keeps, for the engine to narrow.
-   *
-   * The side is read off the chart where the ledger itself does not carry one
-   * — a row created before the mapping existed is still filed under TDS
-   * Payable or TDS Receivable, and that is the answer.
-   */
-  const tdsLedgerMaster = React.useMemo(() => {
-    const groups = (db?.accountGroups || []).filter((g) => Number(g?.companyId) === Number(currentCompany.id));
-    return (db?.chartOfAccounts || [])
-      .filter((a) => Number(a?.companyId) === Number(currentCompany.id))
-      .map((a) => ({ ...a, tdsSide: String(a?.tdsSide || '').toUpperCase() || tdsGroupSide(groups, a.groupId) }))
-      .filter((a) => a.tdsSide);
-  }, [db?.chartOfAccounts, db?.accountGroups, currentCompany.id]);
-
-  /*
-   * What the vendor and the nature imply, before any of it is shown.
-   *
-   * The nature comes from the ledger this bill points at, if it points at one,
-   * else from the vendor's own default — and everything after that is the
-   * engine's answer, not this form's arithmetic.
-   */
-  const tdsLedgerPicked = React.useMemo(
-    () => tdsLedgerMaster.find((l) => String(l.id) === String(formData.tdsLedgerId || '')) || null,
-    [tdsLedgerMaster, formData.tdsLedgerId]
-  );
-  const tdsNatureCode =
-    String(formData.tdsNatureCode || '').trim() ||
-    String(tdsLedgerPicked?.tdsNatureCode || '').trim() ||
-    natureForSection(tdsLedgerPicked?.tdsSection)?.code ||
-    String(vendor?.tdsNatureCode || '').trim() ||
-    natureForSection(vendor?.tdsSection)?.code ||
-    '';
-
-  /* Whether this company deducts at all — §2: with TDS off the controls are
-     not offered and nothing is calculated. */
-  const tdsEnabledHere = Boolean(currentCompany?.profile?.taxCompliances?.tds?.enabled);
-
-  const tdsPriorValue = React.useMemo(
-    () =>
-      priorBaseFor(
-        (db?.bills || []).filter((b) => b.companyId === currentCompany.id),
-        {
-          partyId: formData.vendorId,
-          natureCode: tdsNatureCode,
-          onDate: formData.date,
-          excludeId: initialData?.id ?? null,
-        }
-      ),
-    [db?.bills, currentCompany.id, formData.vendorId, formData.date, tdsNatureCode, initialData?.id]
-  );
-
-  /* Of that, what has already had tax deducted: the limit makes the year liable once, not on every bill after. */
-  const tdsPriorTaxed = React.useMemo(
-    () =>
-      priorTaxedBaseFor(
-        (db?.bills || []).filter((b) => b.companyId === currentCompany.id),
-        { partyId: formData.vendorId, natureCode: tdsNatureCode, onDate: formData.date, excludeId: initialData?.id ?? null }
-      ),
-    [db?.bills, currentCompany.id, formData.vendorId, formData.date, tdsNatureCode, initialData?.id]
-  );
-
-  const tds = React.useMemo(
-    () =>
-      resolveTds({
-        company: currentCompany,
-        party: vendor,
-        transactionDate: formData.date,
-        taxableBase: Number(computed.subtotal || 0),
-        explicitNatureCode: tdsNatureCode,
-        explicitLedgerId: formData.tdsLedgerId,
-        explicitRate: formData.tdsRateTouched && String(formData.tdsRate ?? '').trim() !== '' ? formData.tdsRate : null,
-        side: 'PAYABLE',
-        priorBase: tdsPriorValue,
-        priorTaxedBase: tdsPriorTaxed,
-        ledgers: tdsLedgerMaster,
-      }),
-    [currentCompany, vendor, formData.date, formData.tdsLedgerId, formData.tdsRate, formData.tdsRateTouched, computed.subtotal, tdsNatureCode, tdsPriorValue, tdsPriorTaxed, tdsLedgerMaster]
-  );
-
-  const tdsPayableLedgers = React.useMemo(
-    () => tdsLedgerMaster.filter((ledger) => ledger.tdsSide === 'PAYABLE' && ledger.active !== false),
-    [tdsLedgerMaster]
-  );
-
+  const { tds, tdsEnabledHere, tdsPayableLedgers, tdsPriorValue } = useBillTds(db, currentCompany, vendor, formData, computed.subtotal, initialData?.id);
   const tdsSectionCode = tds.sectionCode || '';
   const tdsRateValue = tds.rate;
   const tdsAmount = tds.tdsAmount;
@@ -511,11 +523,19 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
     total: computed.total,
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (savingRef.current) return;
+    savingRef.current = true;
+    try {
+      await saveBill(canSaveDraft && submitAsDraftRef.current);
+    } finally {
+      savingRef.current = false;
+    }
+  };
 
-    const wantsDraft = submitAsDraft;
-    if (wantsDraft) setSubmitAsDraft(false);
+  const saveBill = async (wantsDraft) => {
+    const nextStatus = wantsDraft ? 'Draft' : isDraftBill ? 'Unpaid' : initialData?.status || 'Unpaid';
 
     /* What the field is showing — which for an untouched automatic number is
        the series as it stands now, not as it stood when the form opened. */
@@ -529,14 +549,9 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
     }
     if (editing && !billNumber) billNumber = String(initialData.number || '').trim();
 
-    if (editing && wantsDraft && initialData.backendDocId) {
-      notify.error('A posted bill cannot go back to draft. Delete it instead, if nothing is paid against it.');
-      return;
-    }
-
     /* Another device may have used the next number since this form opened, so
        the series is checked against the server once more before saving. */
-    if (!wantsDraft && !initialData?.id && isBillAuto && hasApiSession()) {
+    if (!initialData?.id && isBillAuto && hasApiSession()) {
       try {
         const latestNumbers = await listDocNumbersApi('bill');
         knownServerNumbers = latestNumbers;
@@ -607,11 +622,18 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       }
     }
 
-    // Server first: a non-draft bill is a liability and must reach the books.
-    // The local copy mirrors it for the UI; drafts stay local until real.
+    /* §25 — BLOCK prevents posting. A deduction the engine cannot stand
+       behind (no rule for the date, no mapped ledger) does not enter the
+       books half-described; WARNINGs post and surface as exceptions. */
+    if (!wantsDraft && tdsAmount > 0 && tds.blocked) {
+      notify.error(tds.warnings?.find((w) => w.severity === 'BLOCK')?.message || 'The TDS on this bill cannot be posted.');
+      return;
+    }
+
     let backendDocId = editing ? initialData.backendDocId || null : null;
     let serverNumber = '';
-    if (!wantsDraft && hasApiSession()) {
+    let savedStatus = nextStatus;
+    if (hasApiSession()) {
       try {
         const payload = {
           branchId: String(branchIdInList || branchIdForNumbering || effectiveDefaultBranchId || '').trim() || undefined,
@@ -632,7 +654,10 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
           igstTotal: computed.igstTotal,
           gstTotal: computed.gstTotal,
           total: computed.total,
-          status: initialData?.status && !/draft/i.test(initialData.status) ? initialData.status : 'Unpaid',
+          status: nextStatus,
+          ...(backendDocId && isDraftBill && !wantsDraft ? { issueDraft: true } : {}),
+          customFields: formData.customFields,
+          sourcePurchaseOrderId: formData.sourcePurchaseOrderId ?? undefined,
           items: computed.lines,
           dimensions: formData.dimensions,
           /*
@@ -656,6 +681,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
         const saved = backendDocId ? await updateDocApi('bill', backendDocId, payload) : await createDocApi('bill', payload);
         backendDocId = saved?.id || backendDocId;
         serverNumber = String(saved?.number || '');
+        savedStatus = saved?.status || nextStatus;
       } catch (err) {
         notify.error(String(err?.message || 'Bill not saved to the server.'));
         return;
@@ -698,17 +724,18 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       gstTotal: computed.gstTotal,
       total: computed.total,
       paidAmount: Number(initialData?.paidAmount || 0),
-      status: wantsDraft ? 'Draft' : (initialData?.status && !/draft/i.test(initialData.status) ? initialData.status : 'Unpaid'),
+      status: savedStatus,
       sourcePurchaseOrderId: formData.sourcePurchaseOrderId ?? null,
       createdAt: initialData?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
 
+    const isIssued = !['Draft', 'Pending Approval', 'Cancelled', 'Rejected'].includes(savedStatus);
     // Batch-tracked lines create their batch records on receipt. An edit
     // updates this bill's batches in place rather than receiving them again:
     // a batch that is no longer on the bill drops to nothing received, and
     // keeps its record because sales may already name it.
-    const priorBatches = editing
+    const priorBatches = isIssued && editing
       ? (db.batches || []).filter(
           (b) => b.companyId === currentCompany.id && String(b.sourceBillNumber || '') === String(initialData.number || '')
         )
@@ -718,7 +745,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
     for (const b of priorBatches) updatedBatches.set(b.id, { ...b, qtyIn: 0, sourceBillNumber: newBill.number });
     const newBatches = [];
     let nextBatchId = (db.batches || []).reduce((m, b) => Math.max(m, Number(b.id) || 0), 0);
-    for (const l of computed.lines) {
+    for (const l of isIssued ? computed.lines : []) {
       const master = itemsByIdForBatch.get(String(l.itemId));
       if (!isTracked(master)) continue;
       const prior = priorByKey.get(`${l.itemId}::${String(l.batchNo || '').trim()}`);
@@ -747,14 +774,6 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       }
     }
 
-    /* §25 — BLOCK prevents posting. A deduction the engine cannot stand
-       behind (no rule for the date, no mapped ledger) does not enter the
-       books half-described; WARNINGs post and surface as exceptions. */
-    if (tdsAmount > 0 && tds.blocked) {
-      notify.error(tds.warnings?.find((w) => w.severity === 'BLOCK')?.message || 'The TDS on this bill cannot be posted.');
-      return;
-    }
-
     /*
      * The normalized TDS event, written beside the bill.
      *
@@ -770,7 +789,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
        a posted document — a draft bill writes nothing to the register, the
        challan queue or the return. */
     const tdsEvent =
-      tdsAmount > 0 && !wantsDraft
+      tdsAmount > 0 && isIssued
         ? {
             id: existingTdsEvent?.id ?? (tdsEvents.reduce((m, t) => Math.max(m, Number(t?.id) || 0), 0) + 1),
             ...tdsEventFrom(tds, {
@@ -800,12 +819,13 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
       companies: initialData?.id ? prev.companies : bumpCompanyNextNumber({ db: prev, companyId: currentCompany.id, voucherKey: 'bill', usedNumber: billNumber, branchId: branchIdForNumbering }),
     }));
     onClose?.();
-    notify.success(`${initialData?.id ? 'Bill updated' : 'Bill created'} successfully!${newBatches.length ? ` ${newBatches.length} batch(es) received.` : ''}`);
+    notify.success(`${wantsDraft ? 'Bill draft saved' : initialData?.id ? 'Bill updated' : 'Bill created'} successfully!${newBatches.length ? ` ${newBatches.length} batch(es) received.` : ''}`);
   };
 
   // The shared document contract: same keys on a bill as on an invoice.
   const onFormKeyDown = useDocumentFormKeys({
     formRef,
+    onSave: canSaveDraft ? submitAsDraftNow : null,
     lineCount: formData.items.length,
     addLine: addItem,
     removeLine: removeItem,
@@ -821,12 +841,9 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
         titleAddon={!initialData?.id ? <VoucherSeriesSelect db={db} setDb={setDb} currentCompany={currentCompany} voucherKey="bill" branchId={branchIdForNumbering} onNumberChange={(number) => { setNumberTouched(false); setFormData((old) => ({ ...old, number })); setNumberingOpen(false); }} /> : null}
         onBack={onBack}
         sticky={Boolean(screenTitle)}
-        secondaryLabel="Save Draft"
-        onSecondary={() => {
-          setSubmitAsDraft(true);
-          formRef.current?.requestSubmit();
-        }}
-        primaryLabel={initialData?.id ? 'Update Bill' : 'Create Bill'}
+        secondaryLabel={canSaveDraft ? 'Save Draft' : ''}
+        onSecondary={submitAsDraftNow}
+        primaryLabel={isDraftBill ? 'Finalize Bill' : initialData?.id ? 'Update Bill' : 'Create Bill'}
         /* Reading this bill and configuring every bill are different acts, so
            they are different groups — the invoice's rule, and the reason a
            template is not edited by somebody reaching for Preview. */
@@ -1436,6 +1453,12 @@ export const BillsList = ({
     'bills'
   );
   const bills = billSearch.filtered;
+  const BILL_STATUS_TABS = [
+    { value: 'All', label: 'All' }, { value: 'Draft', label: 'Draft' },
+    { value: 'Unpaid', label: 'Received' }, { value: 'Partial', label: 'Partially paid' },
+    { value: 'Paid', label: 'Paid' }, { value: 'Over due', label: 'Overdue' },
+    { value: 'Cancelled', label: 'Cancelled' },
+  ];
   const [statusFilter, setStatusFilter] = useState('All');
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
@@ -1673,7 +1696,11 @@ export const BillsList = ({
         currentCompany={currentCompany}
         initialData={{
           vendorId: bill?.vendorId,
-          amount: Math.max(0, Number(bill?.total ?? 0) - Number(bill?.tdsAmount ?? 0) - Number(bill?.paidAmount ?? 0)),
+          vendorName: bill?.vendorName,
+          partyId: bill?.partyId,
+          allocateBillId: bill?.id,
+          branchId: bill?.branchId,
+          amount: payableOutstanding(bill, db.debitNotes || []).outstanding,
         }}
         onClose={() => openModal(null)}
       />,
@@ -1826,100 +1853,16 @@ export const BillsList = ({
     );
   };
 
-  /*
-   * A draft becomes a real bill: the server posting it never had, the TDS
-   * event its snapshot already describes, and the Unpaid status that lets
-   * the payment queue see it. Nothing is recomputed — the draft carries the
-   * figures it was saved with, and finalising is the moment they post.
-   */
-  const finaliseBill = async (bill) => {
-    if (String(bill?.status || '') !== 'Draft') return;
-    let backendDocId = bill.backendDocId || null;
-    if (!backendDocId && hasApiSession()) {
-      try {
-        const saved = await createDocApi('bill', {
-          number: bill.number || undefined,
-          warehouseId: String(bill.warehouseId || '').trim() || undefined,
-          date: bill.date,
-          dueDate: bill.dueDate || null,
-          refNo: bill.refNo || null,
-          refDate: bill.refDate || null,
-          partyName: bill.vendorName || 'Vendor',
-          partyGstin: bill.vendorGstin || null,
-          placeOfSupplyState: bill.placeOfSupplyState || null,
-          taxType: bill.taxType || null,
-          subtotal: Number(bill.subtotal || 0),
-          cgstTotal: Number(bill.cgstTotal || 0),
-          sgstTotal: Number(bill.sgstTotal || 0),
-          igstTotal: Number(bill.igstTotal || 0),
-          gstTotal: Number(bill.gstTotal || 0),
-          total: Number(bill.total || 0),
-          status: 'Unpaid',
-          items: Array.isArray(bill.items) ? bill.items : [],
-          dimensions: Array.isArray(bill.dimensions) ? bill.dimensions : [],
-          tdsAmount: Number(bill.tdsAmount || 0) > 0 ? Number(bill.tdsAmount) : undefined,
-          tdsLedgerId: Number(bill.tdsAmount || 0) > 0 ? String(bill.tdsLedgerId || '') || undefined : undefined,
-          tdsNatureCode: Number(bill.tdsAmount || 0) > 0 ? bill.tdsNatureCode : undefined,
-          tdsRate: Number(bill.tdsAmount || 0) > 0 ? bill.tdsRate : undefined,
-          tdsRuleVersionId: Number(bill.tdsAmount || 0) > 0 ? bill.tdsRuleVersionId : undefined,
-        });
-        backendDocId = saved?.id || null;
-      } catch (err) {
-        notify.error(String(err?.message || 'The bill could not be posted to the server.'));
-        return;
-      }
+  const openBillEditor = (bill) => {
+    if (typeof onEditBill === 'function') {
+      onEditBill(bill);
+      return;
     }
-
-    setDb((prev) => {
-      const events = Array.isArray(prev.tdsTransactions) ? prev.tdsTransactions : [];
-      const vendorObj = (prev.vendors || []).find((v) => Number(v.id) === Number(bill.vendorId)) || null;
-      const wantsEvent =
-        Number(bill.tdsAmount || 0) > 0 &&
-        String(bill.tdsNatureCode || '').trim() &&
-        !events.some(
-          (e) =>
-            Number(e?.companyId) === Number(currentCompany.id) &&
-            String(e?.sourceType) === 'bill' &&
-            String(e?.sourceId) === String(bill.id) &&
-            String(e?.status).toLowerCase() === 'posted'
-        );
-      const tdsEvent = wantsEvent
-        ? {
-            id: events.reduce((m, t) => Math.max(m, Number(t?.id) || 0), 0) + 1,
-            ...tdsEventFrom(
-              {
-                natureCode: String(bill.tdsNatureCode || '').trim().toUpperCase(),
-                ruleVersionId: String(bill.tdsRuleVersionId || ''),
-                statutoryReference: String(bill.tdsSectionReference || bill.tdsSectionCode || ''),
-                sectionCode: String(bill.tdsSectionCode || ''),
-                baseAmount: Number(bill.taxableValue ?? bill.subtotal ?? 0),
-                rate: Number(bill.tdsRate || 0),
-                tdsAmount: Number(bill.tdsAmount || 0),
-                ledgerId: String(bill.tdsLedgerId || ''),
-                side: 'PAYABLE',
-              },
-              {
-                company: currentCompany,
-                party: vendorObj,
-                source: { type: 'bill', id: bill.id, number: bill.number },
-                branchId: bill.branchId || '',
-                date: bill.date,
-              }
-            ),
-          }
-        : null;
-
-      return {
-        ...prev,
-        tdsTransactions: tdsEvent ? [...events, tdsEvent] : prev.tdsTransactions,
-        bills: (prev.bills || []).map((b) =>
-          b.companyId === currentCompany.id && String(b.id) === String(bill.id)
-            ? { ...b, status: 'Unpaid', backendDocId, updatedAt: new Date().toISOString() }
-            : b
-        ),
-      };
-    });
-    notify.success(`${bill.number || 'Bill'} finalised.`);
+    openModal(
+      <BillForm db={db} setDb={setDb} currentCompany={currentCompany} initialData={bill}
+        warehouses={warehouses} branches={branches} defaultWarehouseId={defaultWarehouseId}
+        onClose={() => openModal(null)} />
+    );
   };
 
   const openBillMenu = (billId, anchorEl) => {
@@ -1950,30 +1893,13 @@ export const BillsList = ({
       entity="bill"
       title="Purchase Invoices"
       company={currentCompany}
+      savedView={{ filters: colFilters }}
+      tabs={BILL_STATUS_TABS}
+      tabsLabel="Bill status"
+      statusValue={statusFilter}
+      statusInHeader
+      onStatusChange={value => { setStatusFilter(value); setPage(1); }}
       search={{
-        before: (
-          <select
-            value={statusFilter}
-            onChange={(event) => {
-              setStatusFilter(event.target.value);
-              setPage(1);
-            }}
-            className="ui-select w-40"
-            aria-label="Bill status"
-          >
-            {[
-              ['All', 'All'],
-              ['Draft', 'Draft'],
-              ['Unpaid', 'Received'],
-              ['Partial', 'Partially paid'],
-              ['Paid', 'Paid'],
-              ['Over due', 'Overdue'],
-              ['Cancelled', 'Cancelled'],
-            ].map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
-        ),
         value: billSearch.query,
         onChange: (v) => {
           billSearch.setQuery(v);
@@ -2002,7 +1928,8 @@ export const BillsList = ({
           });
           return;
         }
-        if (typeof onNavigate === 'function') onNavigate(k);
+        if (k === 'dataImport') onNavigate?.(k, 'BILL');
+        else if (typeof onNavigate === 'function') onNavigate(k);
       }}
       primary={
         <PermissionButton
@@ -2038,13 +1965,13 @@ export const BillsList = ({
       ]}
       denseCards
     >
-        <div className="ui-table-scroll" style={{ '--table-scroll-h': 'calc(100dvh - 12rem)' }}>
-        <table className="ui-table ui-table-wide ui-table-sticky purchase-auto-table">
+        <div className="ui-table-scroll books-document-scroll" style={{ '--table-scroll-h': 'calc(100dvh - 12rem)' }}>
+        <table role="table" className="books-entries ui-table ui-table-wide ui-table-sticky purchase-auto-table">
           <colgroup>
             <col /><col /><col /><col /><col /><col /><col /><col />
             <col style={{ width: '2.75rem' }} />
           </colgroup>
-          <thead>
+          <thead role="rowgroup">
             <tr>
               <ColumnHeader label="Bill #" col="number" state={colFilters} />
               <ColumnHeader label="Vendor" col="vendor" state={colFilters} />
@@ -2057,7 +1984,7 @@ export const BillsList = ({
               <th scope="col" className="w-11 p-0"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
-          <tbody className="ui-rows">
+          <tbody role="rowgroup" className="ui-rows">
             {filteredBills.length === 0 ? (
               <tr>
                 <td colSpan="9">
@@ -2097,14 +2024,14 @@ export const BillsList = ({
                     onClick={() => openBillDocument(b)}
       title="Open this bill as a document"
                   >
-                    <td className="ui-col-id"><DocumentNumber value={b.number} label="bill" /></td>
-                    <td className="ui-col-entity">{b.vendorName}</td>
-                    <td className="ui-col-date"><DocDate value={b.date} /></td>
-                    <td className="ui-col-meta">{b.refNo || '-'}</td>
-                    <td className="ui-col-date"><DocDate value={b.refDate || '-'} /></td>
-                    <td className="ui-col-amount"><MoneyValue value={b.total || 0} company={currentCompany} /></td>
-                    <td className="whitespace-nowrap"><StatusPill status={derived} /></td>
-                    <td className="ui-col-meta">{whLabel}</td>
+                    <td role="cell" className="ui-col-id"><DocumentNumber value={b.number} label="bill" /></td>
+                    <td role="cell" className="ui-col-entity">{b.vendorName}</td>
+                    <td role="cell" data-caption="Date" className="ui-col-date"><DocDate value={b.date} /></td>
+                    <td role="cell" data-caption="Ref No" className="ui-col-meta">{b.refNo || '-'}</td>
+                    <td role="cell" data-caption="Ref Date" className="ui-col-date"><DocDate value={b.refDate || '-'} /></td>
+                    <td role="cell" data-caption="Amount" className="ui-col-amount"><MoneyValue value={b.total || 0} company={currentCompany} /></td>
+                    <td role="cell" data-caption="Status" className="whitespace-nowrap"><StatusPill status={derived} /></td>
+                    <td role="cell" data-caption="Warehouse" className="ui-col-meta">{whLabel}</td>
                     <td
                       className="relative w-11 min-w-11 max-w-11 p-1 text-center"
                       onMouseDown={(e) => e.stopPropagation()}
@@ -2172,7 +2099,7 @@ export const BillsList = ({
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
-                      finaliseBill(bill);
+                      openBillEditor(bill);
                     }}
                     className="w-full px-4 py-2 text-left ui-hover-sunken flex items-center gap-2"
                   >
@@ -2207,7 +2134,7 @@ export const BillsList = ({
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
-                    if (derived !== 'Cancelled') onEditBill?.(bill);
+                    if (derived !== 'Cancelled') openBillEditor(bill);
                   }}
                   disabled={derived === 'Cancelled'}
                   className={`w-full px-4 py-2 text-left flex items-center gap-2 ${

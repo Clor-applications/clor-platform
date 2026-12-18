@@ -239,21 +239,32 @@ export default function PriceLists({ db, setDb, currentCompany }) {
    * describing different sets of data on one screen. Counted before the status
    * tab is applied, so picking one does not zero the others.
    */
+  const pricedItems = useMemo(() => {
+    const itemIds = new Set(items.map((item) => String(item.id)));
+    return new Map(searched.map((list) => [
+      list, Object.entries(list.rates || {}).filter(([id, rate]) =>
+        itemIds.has(id) && Number.isFinite(Number(rate)) && Number(rate) > 0
+      ).length,
+    ]));
+  }, [items, searched]);
+
   const counts = useMemo(() => {
-    const c = { All: searched.length, Active: 0, Inactive: 0, Expired: 0 };
+    const c = { All: searched.length, Active: 0, Inactive: 0, Expired: 0, Unpriced: 0 };
     for (const p of searched) {
+      if (!pricedItems.get(p)) c.Unpriced += 1;
       const st = statusOf(p, today);
       if (st === 'active') c.Active += 1;
       else if (st === 'inactive') c.Inactive += 1;
       else c.Expired += 1;
     }
     return c;
-  }, [searched, today]);
+  }, [searched, today, pricedItems]);
 
   const filtered = useMemo(() => {
     if (statusFilter === 'All') return searched;
+    if (statusFilter === 'Unpriced') return searched.filter((p) => !pricedItems.get(p));
     return searched.filter((p) => statusOf(p, today) === statusFilter.toLowerCase());
-  }, [searched, statusFilter, today]);
+  }, [searched, statusFilter, today, pricedItems]);
 
   const { pageCount, safePage, pageRows } = usePaged(filtered, perPage, page);
 
@@ -264,7 +275,7 @@ export default function PriceLists({ db, setDb, currentCompany }) {
     { key: 'validTo', label: 'To' },
     { key: 'createdAt', label: 'Created on', value: (r) => String(r.createdAt || '').slice(0, 10) },
     { key: 'status', label: 'Status', value: (r) => STATUS_PILL[statusOf(r, today)].label },
-    { key: 'priced', label: 'Items priced', value: (r) => Object.keys(r.rates || {}).length },
+    { key: 'priced', label: 'Items priced', value: (r) => pricedItems.get(r) },
     { key: 'description', label: 'Description' },
   ];
 
@@ -310,6 +321,7 @@ export default function PriceLists({ db, setDb, currentCompany }) {
           { value: 'Active', label: 'Active', tone: 'paid' },
           { value: 'Inactive', label: 'Inactive', tone: 'draft' },
           { value: 'Expired', label: 'Expired', tone: 'overdue' },
+          { value: 'Unpriced', label: 'No prices', tone: 'draft' },
         ]}
         tabsLabel="Price list status"
         statusInHeader
@@ -377,7 +389,7 @@ export default function PriceLists({ db, setDb, currentCompany }) {
                               {p.name}
                             </button>
                             <div className="ui-subtle text-xs">
-                              {Object.keys(p.rates || {}).length} item{Object.keys(p.rates || {}).length === 1 ? '' : 's'} priced
+                              {pricedItems.get(p)} item{pricedItems.get(p) === 1 ? '' : 's'} priced
                             </div>
                           </td>
                           <td className="ui-td">{p.applyTo === 'selected' ? 'Selected items' : 'All items'}</td>

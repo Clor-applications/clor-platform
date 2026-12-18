@@ -11,6 +11,7 @@ import {
   isSettingsKey,
   settingsBackTarget,
   groupedForCategory,
+  searchSettingDestinations,
   searchSettings,
   visibleCategories,
   visibleSettings,
@@ -309,11 +310,14 @@ describe('a whole screen is not framed as a settings panel', () => {
     expect(isSettingsKey('settingsTax')).toBe(true);
   });
 
-  /* Where these are listed is pending the owner (DESIGN.md decisions log,
-     2026-10-30): the platform category is out of the catalogue today
-     (HIDDEN_FROM_SETTINGS), and search could still find them with an "opens
-     in Sales" pointer. Not asserted either way until that is decided. */
-  it.todo('search finds a screen that left the catalogue and says where it opens');
+  it('points directly to Sales for recurring invoices only when the user has access', () => {
+    const find = (access) => searchSettingDestinations(' Recurring ', access).find((item) => item.key === 'recurringInvoices');
+    expect(find(all)).toMatchObject({ key: 'recurringInvoices', destination: 'Opens in Sales' });
+    expect(find({ ...all, can: () => false })).toBeUndefined();
+    expect(find({ ...all, isEnabled: () => false })).toBeUndefined();
+    expect(searchSettingDestinations('', all)).toEqual([]);
+    expect(visibleCategories(all).flatMap((category) => category.items.map((item) => item.key))).not.toContain('recurringInvoices');
+  });
 
   it('keeps them reachable: routed, and in the rail', () => {
     /* A key stays routable so old links still land, and the rail is the way in. */

@@ -82,7 +82,7 @@ describe('the purchase order line grid', () => {
 describe('the purchase order wears the bill\'s header', () => {
   const BRANCHES = [
     { id: 'b-blr', companyId: 1, name: 'Bengaluru', code: 'BLR' },
-    { id: 'b-hyd', companyId: 1, name: 'Hyderabad', code: 'HYD' },
+    { id: 'b-hyd', companyId: 1, name: 'Bengaluru', code: 'HYD' },
   ];
   const WAREHOUSES = [
     { id: 'w-blr', companyId: 1, name: 'Bengaluru Store', branchId: 'b-blr' },
@@ -112,7 +112,8 @@ describe('the purchase order wears the bill\'s header', () => {
     const user = userEvent.setup();
     renderWithBranches();
     await user.click(screen.getByRole('combobox', { name: 'Branch' }));
-    await user.click(screen.getByRole('option', { name: 'Bengaluru' }));
+    expect(screen.getByRole('option', { name: 'HYD · Bengaluru' })).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'BLR · Bengaluru' }));
     await user.click(screen.getByRole('combobox', { name: /^Warehouse/ }));
     const panel = screen.getByRole('listbox');
     expect(within(panel).getAllByRole('option').map((o) => o.textContent.trim())).toEqual(['Bengaluru Store', 'Bengaluru Yard']);
@@ -165,4 +166,30 @@ describe('printing a purchase order', () => {
     const paper = openPaper();
     expect(within(paper).getByText(/quote this order number/i)).toBeInTheDocument();
   });
+});
+
+
+it('shows a reorder purchase order as Draft and gates conversion until explicit submission', () => {
+  const draft = {
+    id: 90, companyId: 1, number: 'PO-REORDER', date: new Date().toISOString().slice(0, 10),
+    vendorName: 'To be decided', status: 'Draft', sourceReorderAlert: true, total: 62.5,
+    items: [{ itemId: '11', description: 'MS Angle 50mm', quantity: 5, rate: 12.5, taxableAmount: 62.5 }],
+  };
+  const onEditPo = vi.fn();
+  const list = render(<PurchaseOrdersList db={dbWith({ purchaseOrders: [draft] })} currentCompany={COMPANY}
+    setDb={vi.fn()} openModal={vi.fn()} onEditPo={onEditPo} onConvertToBill={vi.fn()} />);
+  const row = screen.getByRole('row', { name: /PO-REORDER/ });
+  expect(within(row).getByText('Draft')).toBeVisible();
+  fireEvent.click(within(row).getByRole('button', { name: 'Actions for PO-REORDER' }));
+  expect(screen.getByRole('button', { name: /Convert to Bill/i })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  expect(onEditPo).toHaveBeenCalledWith(draft);
+  list.unmount();
+
+  const updateBook = vi.fn();
+  render(<PurchaseOrderForm db={dbWith({ purchaseOrders: [draft] })} currentCompany={COMPANY}
+    setDb={updateBook} initialData={draft} onClose={vi.fn()} />);
+  const submit = screen.getByRole('button', { name: 'Submit purchase order' });
+  fireEvent.submit(submit.closest('form'));
+  expect(updateBook).not.toHaveBeenCalled();
 });

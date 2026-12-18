@@ -6,6 +6,7 @@ import Modal from '@ui/components/ui/Modal';
 import { postJournalToLedger } from '@ui/utils/journalSync';
 import { useDismissable } from '@ui/components/ui/useDismissable';
 import AllocationDialog from './AllocationDialog';
+import { cashBankIndex } from './transactions';
 import { allocationSummary, allocationsForTxn } from './allocations';
 import RecordReceiptForm from '../payments/RecordReceiptForm';
 import RecordDisbursementForm from '../payments/RecordDisbursementForm';
@@ -19,6 +20,9 @@ import { ArrowDownLeft, ArrowUpRight, Landmark, ListTodo } from 'lucide-react';
 import { DocumentNumber, DocDate, MoneyValue } from '@ui/components/docs';
 import { csvSafeValue } from '@ui/utils/csv';
 import { patchBankEntry, removeBankEntry, saveBankEntry } from '@ui/utils/bankBookSync';
+import { persistStatementRows } from '@ui/utils/bankStatementEvidence';
+import { createBankBookEntry } from '@ui/api/bankBook';
+import { hasApiSession } from '@ui/api/purchaseDocs';
 import { blockIfClosed } from '@ui/utils/bookClose';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '@ui/components/list/exportMenu';
 import {
@@ -39,7 +43,7 @@ const safeArray = (v) => (Array.isArray(v) ? v : []);
 
 
 
-const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate, openTxnLedgerCreate }) => {
+const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate, openTxnLedgerCreate, initialAccountId = '' }) => {
   const companyId = Number(currentCompany?.id || 0);
 
   const nextNumericId = (list, field = 'id') => {
@@ -74,45 +78,13 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
     return getDocBalance(doc) > 0.0001;
   };
 
-  const groupById = useMemo(() => {
-    const m = new Map();
-    for (const g of safeArray(db.accountGroups).filter((x) => x.companyId === companyId)) {
-      m.set(String(g.id), g);
-    }
-    return m;
-  }, [db.accountGroups, companyId]);
-
-  const isUnderNamedRoot = (groupId, rootName) => {
-    const rootLowerName = String(rootName || '').trim().toLowerCase();
-    if (!rootLowerName) return false;
-    if (groupId === null || groupId === undefined || String(groupId) === '') return false;
-
-    let cur = groupById.get(String(groupId || '')) || null;
-    const seen = new Set();
-    while (cur && !seen.has(String(cur.id))) {
-      seen.add(String(cur.id));
-      const nm = String(cur.name || '').trim().toLowerCase();
-      if (nm === rootLowerName) return true;
-      const pid = cur.parentGroupId;
-      if (pid === null || pid === undefined || pid === '') return false;
-      cur = groupById.get(String(pid)) || null;
-    }
-    return false;
-  };
-
-  const cashBankAccounts = useMemo(() => {
-    return safeArray(db.chartOfAccounts)
-      .filter((a) => a.companyId === companyId)
-      .filter((a) => {
-        const gid = a?.groupId;
-        return ['bank', 'banks', 'bank account', 'bank accounts', 'cash', 'cash-in-hand', 'cash in hand', 'cash & bank', 'cash and bank', 'cash / bank', 'cash/bank']
-          .some((root) => isUnderNamedRoot(gid, root));
-      })
-      .slice()
-      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
-  }, [db.chartOfAccounts, companyId, groupById]);
+  const cashBankAccounts = useMemo(
+    () => cashBankIndex(db, companyId).accounts.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))),
+    [db, companyId],
+  );
 
   const [selectedAccountId, setSelectedAccountId] = useState(() => {
+    if (initialAccountId) return String(initialAccountId);
     const first = cashBankAccounts[0];
     return first?.id ? String(first.id) : '';
   });
@@ -120,14 +92,16 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
   useEffect(() => {
     if (!cashBankAccounts.length) return;
     const exists = cashBankAccounts.some((a) => String(a.id) === String(selectedAccountId));
-    if (selectedAccountId && exists) return;
+    if (initialAccountId || (selectedAccountId && exists)) return;
     const first = cashBankAccounts[0];
     if (first?.id) setSelectedAccountId(String(first.id));
-  }, [cashBankAccounts, selectedAccountId]);
+  }, [cashBankAccounts, initialAccountId, selectedAccountId]);
 
   const selectedAccount = useMemo(() => {
     return cashBankAccounts.find((a) => String(a.id) === String(selectedAccountId)) || null;
   }, [cashBankAccounts, selectedAccountId]);
+
+  const statementAccountReady = Boolean(selectedAccount && selectedAccount.active !== false && selectedAccount.isActive !== false);
 
   const allTxns = useMemo(() => {
     const imported = safeArray(db.bankTransactions)
@@ -428,6 +402,9 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
         amount: String(initial?.amount || ''),
         narration: String(initial?.narration || '').trim(),
       }));
+
+      const original = isEdit ? (db.bankTransactions || []).find((row) => String(row.id) === String(initial.editTxnId) && Number(row.companyId) === companyId) : null;
+      const statementEvidence = original?.imported === true;
 
       const [knockoffAllocations, setKnockoffAllocations] = useState(() => ({}));
 
@@ -988,6 +965,7 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
               <input id="cashbankmodule-date"
                 type="date"
                 value={form.date}
+                readOnly={statementEvidence}
                 onChange={(e) => setForm((p) => ({ ...p, date: e.target.value }))}
                 className="ui-input w-full"
                 required
@@ -998,6 +976,7 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
                 <label className="ui-label" htmlFor="cashbankmodule-type">Type</label>
                 <select id="cashbankmodule-type"
                   value={form.direction}
+                  disabled={statementEvidence}
                   onChange={(e) => setForm((p) => ({ ...p, direction: e.target.value }))}
                   className="ui-select w-full"
                 >
@@ -1040,13 +1019,19 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
               <input id="cashbankmodule-amount"
                 type="number"
                 value={form.amount}
+                readOnly={statementEvidence}
                 onChange={(e) => setForm((p) => ({ ...p, amount: e.target.value }))}
                 className="ui-input w-full"
                 step="0.01"
                 required
               />
             </div>
-            <div />
+            {statementEvidence ? (
+              <div>
+                <label className="ui-label" htmlFor="cashbankmodule-reference">Reference / UTR</label>
+                <input id="cashbankmodule-reference" className="ui-input w-full" value={original.reference || ''} readOnly />
+              </div>
+            ) : null}
           </div>
 
           {knockoffMode === 'customer' ? (
@@ -1277,8 +1262,8 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
    * parsers that drift.
    */
   const importStatementText = async (text, sourceName = '') => {
-    if (!cashBankAccounts.length) {
-      notify.error('No cash/bank accounts found. Please create one first.');
+    if (!statementAccountReady) {
+      notify.error('Select an active cash or bank account for this statement before importing.');
       return;
     }
 
@@ -1356,7 +1341,8 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
       const existingLoose = new Map();
       for (const t of safeArray(db.bankTransactions).filter((t) => t.companyId === companyId)) {
         const shaped = {
-          cashBankAccountId: Number(t.cashBankAccountId),
+          cashBankAccountId: Number(t.cashBankAccountId || cashBankAccounts.find((account) =>
+            String(account.serverLedgerAccountId || account.backendLedgerId || '') === String(t.serverLedgerAccountId || ''))?.id),
           date: toIsoDate(t.date) || String(t.date || '').trim(),
           direction: t.direction,
           amount: t.amount,
@@ -1382,8 +1368,11 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
       let firstImportedAccountId = null;
 
       const newTxns = [];
-    for (const r of rows) {
-      const date = normalizeDate(r[dateIdx]);
+      const invalidDates = [];
+      for (const [index, r] of rows.entries()) {
+        const sourceRow = index + 1;
+        const originalDate = String(r[dateIdx] || '').trim();
+        const date = normalizeDate(originalDate);
       const typeText = typeIdx >= 0 ? r[typeIdx] : '';
       const narration = narrationIdx >= 0 ? String(r[narrationIdx] || '').trim() : '';
       const reference = refIdx >= 0 ? String(r[refIdx] || '').trim() : '';
@@ -1414,12 +1403,18 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
 
         if (!amount || amount <= 0) continue;
 
-        const finalDate = date || new Date().toISOString().slice(0, 10);
+        if (!date) {
+          invalidDates.push(`row ${sourceRow}: "${originalDate}"`);
+          continue;
+        }
         let cashBankAccountId = fallbackAccountId;
         if (accountText) {
           const resolved = accountNameToId.get(accountText.toLowerCase()) || 0;
           if (resolved) cashBankAccountId = resolved;
-          else unknownAccounts.add(accountText);
+          else {
+            unknownAccounts.add(accountText);
+            continue;
+          }
         }
 
         if (!cashBankAccountId) {
@@ -1437,7 +1432,7 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
             ? 'Contra'
             : direction === 'IN' ? 'Receipt' : 'Payment';
 
-        const shaped = { cashBankAccountId, date: finalDate, direction, amount, narration, reference };
+        const shaped = { cashBankAccountId, date, direction, amount, narration, reference };
         const sk = strictKey(shaped);
         const lk = looseKey(shaped);
 
@@ -1460,7 +1455,7 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
         }
 
         const txn = {
-          date: finalDate,
+          date,
           direction,
           amount,
           narration,
@@ -1471,7 +1466,8 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
           transactionType,
           /* Which line of the pasted or uploaded statement this came from —
              the trail back to the source when a figure is questioned. */
-          sourceRow: rows.indexOf(r) + 1,
+          sourceRow,
+          originalDate,
           classification,
           matchInfo,
         };
@@ -1480,8 +1476,12 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
         newTxns.push(txn);
     }
 
+      if (invalidDates.length) {
+        const examples = invalidDates.slice(0, 10).join(', ');
+        notify.error(`Invalid date in ${examples}${invalidDates.length > 10 ? ' and other rows' : ''}. Correct those dates and import the affected rows again.`);
+      }
       if (newTxns.length === 0) {
-        notify.error('No valid transactions found to import.');
+        if (!invalidDates.length) notify.error('No valid transactions found to import.');
         return;
       }
 
@@ -1516,35 +1516,16 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
   const commitImport = async (txnsToImport, { unknownAccounts = new Set(), firstImportedAccountId = null, sourceName = '' } = {}) => {
     const locked = txnsToImport.map((txn) => blockIfClosed(db, companyId, txn.date, 'This cash or bank entry')).find(Boolean);
     if (locked) { notify.error(locked); return; }
-    const newTxns = txnsToImport;
-    /*
-     * One batch per import, stamped on every row it brought in.
-     *
-     * The batch is how "undo that upload" and "where did this row come from"
-     * are ever answerable. And the rows are marked imported: what the bank
-     * said — date, amount, direction, narration, reference — is evidence, not
-     * data entry, and the edit path refuses to rewrite it. Allocation lives
-     * in its own fields beside it.
-     */
-    const importBatchId = `imp-${companyId}-${Date.now()}`;
+    const importBatchId = globalThis.crypto.randomUUID();
+    const importFileName = sourceName || 'pasted rows';
+    const result = hasApiSession()
+      ? await persistStatementRows({ txns: txnsToImport, cashBankAccounts, importBatchId, importFileName, createEntry: createBankBookEntry })
+      : { rows: txnsToImport, failures: [], duplicateCount: 0, importedCount: txnsToImport.length };
+    const { rows: newTxns, failures, duplicateCount, importedCount } = result;
+    if (failures.length) notify.error(`Could not import ${failures.join('; ')}`);
+    if (duplicateCount) notify.info(`${duplicateCount} duplicate statement row(s) already in Books.`);
+    if (!newTxns.length) return;
 
-    /*
-     * The ledger first, then the browser's copy.
-     *
-     * An imported row that names a ledger account is a posting: cash moved
-     * between two accounts and the trial balance has to know. This built the
-     * journal entries inside the setDb updater, which is synchronous, so they
-     * were written to this device and never sent — the books balanced here and
-     * were missing the entries on the server and on every other machine.
-     *
-     * Posting is asynchronous, so it happens out here, before the write, which
-     * is the same shape AllocationDialog uses for the same reason. Each entry
-     * that reaches the server comes back with its id, and that id is attached
-     * to the local row inside the updater below; one that cannot be posted —
-     * no session, an account with no server twin — is still recorded locally
-     * and simply carries no backend id, exactly as postJournalToLedger's own
-     * contract describes.
-     */
     const accounts = safeArray(db.chartOfAccounts).filter((a) => Number(a.companyId) === Number(companyId));
     const postedByTxnId = new Map();
     for (const txn of newTxns) {
@@ -1572,9 +1553,19 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
     setDb((prev) => {
       const list = safeArray(prev.bankTransactions);
       let nextId = list.reduce((m, x) => Math.max(m, Number(x?.id || 0)), 0) + 1;
-      const appended = newTxns.map((t) => ({
+      const known = new Set(list.map((txn) => txn.backendBankEntryId).filter(Boolean));
+      const fresh = newTxns.filter((txn) => {
+        if (!txn.backendBankEntryId) return true;
+        if (known.has(txn.backendBankEntryId)) return false;
+        known.add(txn.backendBankEntryId);
+        return true;
+      });
+      const appended = fresh.map((t) => ({
         id: nextId++,
         companyId,
+        backendBankEntryId: t.backendBankEntryId,
+        serverLedgerAccountId: t.serverLedgerAccountId,
+        branchId: t.branchId,
         cashBankAccountId: Number(t.cashBankAccountId),
         date: t.date,
         direction: t.direction,
@@ -1586,10 +1577,10 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
         reference: t.reference || '',
         linkedPaymentId: null,
         imported: true,
-        importBatchId,
-        /* Where this batch came from — the file's own name, or the paste. */
-        importFileName: String(sourceName || '') || 'pasted rows',
-        sourceRow: t.sourceRow,
+        importBatchId: t.savedStatement?.batchId || importBatchId,
+        importFileName: t.savedStatement?.fileName || importFileName,
+        sourceRow: t.savedStatement?.row || t.sourceRow,
+        originalDate: t.savedStatement?.originalDate || t.originalDate,
         createdAt: new Date().toISOString(),
       }));
       let nextJournalId = safeArray(prev.journalEntries).reduce((m, x) => Math.max(m, Number(x?.id || 0)), 0) + 1;
@@ -1632,7 +1623,8 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
     });
 
     setView('all');
-    if (firstImportedAccountId) setSelectedAccountId(String(firstImportedAccountId));
+    const nextAccountId = newTxns[0]?.cashBankAccountId || firstImportedAccountId;
+    if (nextAccountId) setSelectedAccountId(String(nextAccountId));
 
     const unknownSet = unknownAccounts instanceof Set ? unknownAccounts : new Set(unknownAccounts);
     const unknownMsg =
@@ -1641,12 +1633,12 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
             unknownSet.size > 10 ? ' …' : ''
           }`
         : '';
-    notify.error(`Imported ${newTxns.length} transaction(s).${unknownMsg}`);
+    if (importedCount > 0) notify.success(`Imported ${importedCount} transaction(s).${unknownMsg}`);
   };
 
   const openUpload = () => {
-    if (!cashBankAccounts.length) {
-      notify.error('No cash/bank accounts found. Please create one first.');
+    if (!statementAccountReady) {
+      notify.error('Select an active cash or bank account for this statement before importing.');
       return;
     }
     uploadInputRef.current?.click?.();
@@ -1916,7 +1908,7 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
           </label>
           <select
             id="cashbank-account"
-            value={selectedAccountId}
+            value={selectedAccount ? selectedAccountId : ''}
             onChange={(e) => setSelectedAccountId(e.target.value)}
             className="ui-select w-44 text-sm"
           >
@@ -2269,8 +2261,8 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
                         <td className="ui-col-meta px-4 py-3">{String(t.description || '').trim() || '-'}</td>
                         <td className="ui-col-meta px-4 py-3">{ledgerName}</td>
                         <td className="ui-col-meta ui-narration px-4 py-3">{String(t.narration || '').trim() || '-'}</td>
-                        <td className="ui-col-amount px-4 py-3 text-right text-[rgb(var(--neg))]"><MoneyValue value={isOut ? formatMoney(Number(t.amount ?? 0), currentCompany) : '-'} company={currentCompany} /></td>
-                        <td className="ui-col-amount px-4 py-3 text-right text-[rgb(var(--pos))]"><MoneyValue value={isOut ? '-' : formatMoney(Number(t.amount ?? 0), currentCompany)} company={currentCompany} /></td>
+                        <td className="ui-col-amount px-4 py-3 text-right text-[rgb(var(--neg))]">{isOut ? <MoneyValue value={Number(t.amount ?? 0)} company={currentCompany} /> : '—'}</td>
+                        <td className="ui-col-amount px-4 py-3 text-right text-[rgb(var(--pos))]">{isOut ? '—' : <MoneyValue value={Number(t.amount ?? 0)} company={currentCompany} />}</td>
                         <td className="px-4 py-3">
                           {t.readOnly ? (
                             <StatusPill status="Recorded" />
@@ -2321,7 +2313,7 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
                                 type="button"
                                 onClick={() => {
                                   setOpenActionId(null);
-                                  openAddTxn({
+                                  setPendingAddTxnInitial({
                                     editTxnId: t.id,
                                     cashBankAccountId: t.cashBankAccountId,
                                     date: t.date,

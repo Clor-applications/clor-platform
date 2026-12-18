@@ -1,3 +1,5 @@
+import { PermissionContext } from '@ui/permissions/context';
+import { WriteGuard } from '@ui/permissions/WriteGuard';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -98,7 +100,10 @@ describe('the account filter', () => {
 describe('the custom period', () => {
   it('opens a popup and filters transactions only after applying both dates', async () => {
     const user = userEvent.setup();
-    view();
+    const permission = 'CASHBANK::Transactions::VIEW';
+    render(<PermissionContext.Provider value={{ permissions: new Set([permission]) }}>
+      <WriteGuard permission={permission}><CashBankTransactions db={db} currentCompany={COMPANY} /></WriteGuard>
+    </PermissionContext.Provider>);
     fireEvent.change(screen.getByRole('combobox', { name: 'Period' }), { target: { value: 'custom' } });
     const picker = screen.getByRole('dialog', { name: 'Custom range' });
     expect(screen.getByText('ABC Traders')).toBeInTheDocument();

@@ -186,7 +186,7 @@ export default function CashBankTransactions({
                 </label>
                 <div className="flex justify-end gap-2">
                   <button type="button" className="ui-btn ui-btn-secondary" onClick={() => setCustomRangeOpen(false)}>Cancel</button>
-                  <button type="button" className="ui-btn ui-btn-primary" disabled={!rangeFrom || !rangeTo || rangeFrom > rangeTo} onClick={applyCustomRange}>Apply</button>
+                  <button type="button" className="ui-btn ui-btn-primary" data-write-allowed="" disabled={!rangeFrom || !rangeTo || rangeFrom > rangeTo} onClick={applyCustomRange}>Apply</button>
                 </div>
               </div>
             </Popover>

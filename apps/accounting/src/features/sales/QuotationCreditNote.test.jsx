@@ -44,6 +44,39 @@ describe('the quotation', () => {
   });
 });
 
+it('labels each editable line in a quotation', () => {
+  render(<EstimateForm db={dbWith()} setDb={() => {}} currentCompany={COMPANY} onClose={() => {}} />);
+  expect(screen.getByRole('textbox', { name: 'Description for line 1' })).toBeInTheDocument();
+  for (const field of ['Quantity', 'Rate']) {
+    expect(screen.getByRole('spinbutton', { name: `${field} for line 1` })).toBeInTheDocument();
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Add Item' }));
+  expect(screen.getByRole('textbox', { name: 'Description for line 2' })).toBeInTheDocument();
+  for (const field of ['Quantity', 'Rate']) {
+    expect(screen.getByRole('spinbutton', { name: `${field} for line 2` })).toBeInTheDocument();
+  }
+});
+
+it('copies an issued invoice into a new quotation without changing its source', () => {
+  const line = { itemId: 11, description: 'Steel angle', quantity: 2, rate: 120, gstRate: 18, discountPct: 5 };
+  const invoice = { id: 71, companyId: COMPANY.id, number: 'INV-1', customerId: 5, customerName: 'Acme Traders', status: 'Unpaid', items: [line] };
+  const onNewEstimate = vi.fn();
+  render(<EstimatesList db={dbWith({ invoices: [
+    invoice,
+    { ...invoice, id: 72, companyId: 2, number: 'OTHER-COMPANY' },
+    { ...invoice, id: 73, number: 'DRAFT-1', status: 'Draft' },
+  ] })} setDb={() => {}} currentCompany={COMPANY} onNewEstimate={onNewEstimate} />);
+  fireEvent.click(screen.getByRole('button', { name: /Start from an invoice/ }));
+  const select = screen.getByRole('combobox', { name: 'Invoice to copy' });
+  expect(within(select).queryByRole('option', { name: /OTHER-COMPANY|DRAFT-1/ })).toBeNull();
+  fireEvent.change(select, { target: { value: '71' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue to quotation' }));
+  expect(onNewEstimate).toHaveBeenCalledWith({ customerId: 5, items: [line] });
+  const seed = onNewEstimate.mock.calls[0][0];
+  expect(seed).not.toHaveProperty('id');
+  expect(seed.items[0]).not.toBe(invoice.items[0]);
+});
+
 describe('printing a quotation', () => {
   const EST = {
     id: 1,
@@ -104,6 +137,27 @@ describe('printing a credit note', () => {
     total: 236,
     status: 'Open',
   };
+
+  it('uses the displayed Sales Returns status to filter every row', () => {
+    const cases = [
+      ['Open', { status: 'Issued' }],
+      ['Draft', { status: 'Draft' }],
+      ['Cancelled', { status: 'Cancelled' }],
+      ['On account', { settlementMode: 'ON_ACCOUNT', allocations: [] }],
+      ['Settled', { settlementMode: 'ON_ACCOUNT', allocations: [{ amount: NOTE.total }] }],
+    ];
+    const notes = cases.map(([, fields], index) => ({ ...NOTE, ...fields, id: index + 1, number: `CN-STATUS-${index}` }));
+    render(<CreditNotesList db={dbWith({ creditNotes: notes })} setDb={() => {}} currentCompany={COMPANY} />);
+    const filter = screen.getByRole('combobox', { name: 'Credit note status' });
+    expect(within(filter).queryByRole('option', { name: 'Issued' })).not.toBeInTheDocument();
+    cases.forEach(([status], index) => {
+      fireEvent.change(filter, { target: { value: status } });
+      const rows = screen.getAllByRole('row', { name: /CN-STATUS-/ });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toHaveTextContent(`CN-STATUS-${index}`);
+      expect(within(rows[0]).getByText(status, { exact: true })).toBeVisible();
+    });
+  });
 
   const openPaper = () => {
     render(
