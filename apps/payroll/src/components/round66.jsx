@@ -1,17 +1,21 @@
 import React, { useState } from 'react';
 import { notify } from '@ui/components/ui/notify';
 import { rupees as money } from '@ui/utils/money';
-import { holdable, latePayNote } from '@ui/picks/round66';
+import { holdable, payByDate } from '@ui/picks/round66';
 import { holdSlipPay, releaseSlipPay } from '../api/payrollPayments';
 import { errorWords } from '@ui/utils/errorWords';
+import { dateWords } from '@ui/utils/dates';
 
 const PAYING = ['APPROVED', 'LOCKED', 'PAID', 'POSTED'];
 
 /** Round 66 "payontime": a payroll paid after the 7th of the next month says so. */
 export function LatePayNote({ run }) {
-  const words = latePayNote(run);
-  if (!words || run?.status === 'CANCELLED') return null;
-  return <p role="note" className="ui-caption ui-text-warn">{words}</p>;
+  const due = payByDate(run?.period?.endDate);
+  const actual = run?.payment?.lastPaymentDate;
+  const date = actual || run?.payrollDate;
+  if (!due || !date || date <= due || run?.status === 'CANCELLED') return null;
+  const timing = actual ? 'The last recorded payment was after' : 'This payroll is scheduled after';
+  return <p role="note" className="ui-caption ui-text-warn">{timing} {dateWords(due)}. The law asks for salary by the 7th of the next month.</p>;
 }
 
 /**

@@ -1,8 +1,32 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
-import { expect, it } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it, vi } from 'vitest';
 
-import { DeductionNote } from './SalarySlips';
+import SalarySlips, { DeductionNote } from './SalarySlips';
+import { listSalarySlips } from '../api/payrollSlips';
+
+vi.mock('../api/payrollSlips', () => ({ listSalarySlips: vi.fn(), getSalarySlip: vi.fn(), getSlipYearToDate: vi.fn() }));
+
+it('keeps calculated pay, payable balances and confirmed payments in their own totals and tabs', async () => {
+  vi.mocked(listSalarySlips).mockResolvedValue([
+    { id: 'draft', number: 'DRAFT-001', employee: { name: 'New joiner' }, netPay: 15322, payment: { state: 'CALCULATED' } },
+    { id: 'owed', number: 'OWED-001', employee: { name: 'Full month' }, netPay: 25000, payment: { state: 'OWED' } },
+    { id: 'paid', number: 'PAID-001', employee: { name: 'Paid employee' }, netPay: 1200, payment: { state: 'PAID' } },
+    { id: 'pending', number: 'BANK-001', employee: { name: 'Awaiting bank' }, netPay: 3000, payment: { state: 'IN_PAYMENT' } },
+  ]);
+  const user = userEvent.setup();
+  render(<SalarySlips />);
+  const table = await screen.findByRole('table');
+  expect(within(table).getByText('In payment')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: '₹25,000.00 net ready to pay' }));
+  expect(within(table).getByText('OWED-001')).toBeVisible();
+  expect(within(table).queryByText('DRAFT-001')).toBeNull();
+  expect(within(table).queryByText('BANK-001')).toBeNull();
+  await user.click(screen.getByRole('button', { name: '₹15,322.00 calculated net pay' }));
+  expect(within(table).getByText('DRAFT-001')).toBeVisible();
+  expect(within(table).queryByText('OWED-001')).toBeNull();
+});
 
 it('says what moved to next month and why', () => {
   render(<DeductionNote note={{ percent: 50, wages: 20000, limit: 10000, reason: 'LIMIT', total: 4000, carried: [{ label: 'Loan Recovery', amount: 4000 }] }} />);

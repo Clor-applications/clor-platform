@@ -65,6 +65,9 @@ export const payrollApp = {
   available: true,
   database: 'payroll.db',
   home: 'overview',
+  screenAliases: {
+    permissions: () => ({ open: 'payrollAccess', params: null }),
+  },
   /* No palette: one accent for every app (§6.3). Identity is the glyph hue, --app-payroll. */
 
   /** The phone tab bar: what a payroll admin opens most. */
@@ -155,6 +158,7 @@ export const payrollApp = {
     setup: PayrollSetup,
     moveToClor: MoveToClor,
     rolesAccess: RolesAccess,
+    payrollAccess: RolesAccess,
     emailNotifications: EmailNotifications,
   },
 };

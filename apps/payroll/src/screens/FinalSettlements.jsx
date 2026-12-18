@@ -245,7 +245,10 @@ export default function FinalSettlements() {
                 rows.map((x) => (
                   <tr key={x.id} className="ui-row-click" onClick={() => setOpen(x)}>
                     <td className="ui-col-entity" data-phone="name">
-                      {x.employeeName || '—'}
+                      <button type="button" className="ui-link text-start" aria-label={`Open settlement for ${x.employeeName || x.employeeCode || 'employee'}`} onClick={(event) => {
+                        event.stopPropagation();
+                        setOpen(x);
+                      }}>{x.employeeName || 'Settlement'}</button>
                       {x.employeeCode ? <span className="ui-caption"> · {x.employeeCode}</span> : null}
                     </td>
                     <td className="ui-col-date whitespace-nowrap" data-phone="sub">{dateWords(x.leavingDate)}</td>

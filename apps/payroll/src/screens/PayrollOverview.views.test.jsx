@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { costViews } from './PayrollOverview';
+import { costViews } from './payrollFigures';
 
 /* Payroll → Overview: what payroll has cost as one figure, four views (owner, 22 Nov 2026, style H). */
 describe('costViews', () => {
