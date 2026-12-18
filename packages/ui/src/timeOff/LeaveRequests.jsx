@@ -656,7 +656,15 @@ export function EnterLeave({ onClose, onDone, request = null, parts = [], openSc
     if (k === 'leaveTypeId' && (types.data || []).find((t) => t.id === v)?.allowHalfDay === false) Object.assign(next, { halfDay: '', startHalf: false, endHalf: false });
     return next;
   });
-  const body = { ...form, ...halfDayBody(form, halfAllowed), ...hoursBody(form, type), ...(hourly ? {} : { fromTime: null, toTime: null }) };
+  // The day count needs only the schedule. Send the reason and attachment on save.
+  const { employeeId, leaveTypeId, fromDate, toDate, halfDay, startHalf, endHalf, fromTime, toTime } = form;
+  const body = useMemo(() => {
+    const schedule = { employeeId, leaveTypeId, fromDate, toDate, halfDay, startHalf, endHalf, fromTime, toTime };
+    return {
+      ...schedule, ...halfDayBody(schedule, halfAllowed), ...hoursBody(schedule, type),
+      ...(hourly ? {} : { fromTime: null, toTime: null }),
+    };
+  }, [employeeId, leaveTypeId, fromDate, toDate, halfDay, startHalf, endHalf, fromTime, toTime, halfAllowed, type, hourly]);
   const ready = form.employeeId && form.leaveTypeId && form.fromDate && form.toDate && hoursReady(form, type);
   const dirty = editing ? JSON.stringify(form) !== JSON.stringify(start) : Boolean(form.employeeId || form.leaveTypeId || form.fromDate || form.reason);
 
@@ -668,10 +676,10 @@ export function EnterLeave({ onClose, onDone, request = null, parts = [], openSc
     const n = ++seq.current;
     setPreviewing(true);
     const t = setTimeout(() => {
-      previewLeave(editing ? { ...body, editing: request.id } : body).then((r) => { if (n === seq.current) setPreview(editing ? ownPreview(r, request, form.leaveTypeId) : r); }).catch((e) => { if (n === seq.current) setPreview({ problems: [{ code: 'ERR', message: errorWords(e, 'work out the days') }], parts: [] }); }).finally(() => { if (n === seq.current) setPreviewing(false); });
+      previewLeave(editing ? { ...body, editing: request.id } : body).then((r) => { if (n === seq.current) setPreview(editing ? ownPreview(r, request, body.leaveTypeId) : r); }).catch((e) => { if (n === seq.current) setPreview({ problems: [{ code: 'ERR', message: errorWords(e, 'work out the days') }], parts: [] }); }).finally(() => { if (n === seq.current) setPreviewing(false); });
     }, 300);
-    return () => clearTimeout(t);
-  }, [form.employeeId, form.leaveTypeId, form.fromDate, form.toDate, form.halfDay, form.startHalf, form.endHalf, form.fromTime, form.toTime]);
+    return () => { clearTimeout(t); seq.current += 1; };
+  }, [ready, editing, request, body]);
 
   const reasonNeeded = type ? !type.isPrivate : true;
   const reasonOk = !reasonNeeded || form.reason.trim().length >= 3;
