@@ -22,7 +22,7 @@ const EMPTY_ICON = emoji('passport-control');
 
 export const RolePermissionManager = ({ params } = {}) => {
   /* Roles opens this editor on one role ("Edit permissions"); an app's own link opens it on the first. */
-  const askedRole = typeof params?.role === 'string' || typeof params?.role === 'number' ? String(params.role) : '';
+  const [askedRole] = useState(() => typeof params?.role === 'string' || typeof params?.role === 'number' ? String(params.role) : '');
   const permissions = usePermissions();
   const mayEdit = can(permissions, 'SETTINGS::Roles::EDIT');
 
@@ -79,7 +79,7 @@ export const RolePermissionManager = ({ params } = {}) => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [askedRole]);
 
   // Load the selected role's grants.
   useEffect(() => {
