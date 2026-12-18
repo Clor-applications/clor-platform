@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 
 import AttendanceRules from './AttendanceRules';
@@ -38,6 +38,25 @@ it('under a minute cut the rule is shown in words, with no numbers to change', a
   await waitFor(() => expect(late.getByRole('status').textContent).toMatch(/After 2 free a month, each late arrival cuts the time missed, rounded down to 30 minutes\. Set in People, under Attendance rules\./));
   expect(late.queryByLabelText('Free late arrivals a month')).toBeNull();
   expect(late.queryByText(/half a day/)).toBeNull();
+});
+
+it('clears a nonzero shift preview when dates become invalid and refuses the invalid request', async () => {
+  api.getRules.mockResolvedValue(BASE);
+  api.listShifts.mockResolvedValueOnce([{ id: 'qa', name: 'QA Overnight Roster', startTime: '21:00', endTime: '06:00', isActive: true }]);
+  api.simulateRules.mockClear().mockResolvedValueOnce({ changedDays: 2, compared: 3, tally: { status: 1, late: 2, overtime: 0 }, days: [] });
+  mount();
+  const panel = within((await screen.findByRole('heading', { name: 'Preview a shift change' })).closest('section'));
+  await panel.findByRole('option', { name: /QA Overnight Roster/ });
+  fireEvent.change(panel.getByLabelText('Shift'), { target: { value: 'qa' } });
+  fireEvent.change(panel.getByLabelText('Grace (min)'), { target: { value: '15' } });
+  fireEvent.click(panel.getByRole('button', { name: 'Preview' }));
+  expect(await panel.findByText(/of 3 days would change/)).toBeInTheDocument();
+  fireEvent.change(panel.getByLabelText('Days from'), { target: { value: '2026-11-01' } });
+  expect(panel.getByRole('alert')).toHaveTextContent('The end date must be on or after the start date.');
+  expect(panel.getByRole('button', { name: 'Preview' })).toBeDisabled();
+  expect(panel.queryByText(/would change \(status/)).toBeNull();
+  expect(panel.queryByText(/To apply it/)).toBeNull();
+  expect(api.simulateRules).toHaveBeenCalledTimes(1);
 });
 
 it('changes to the rules read in words: a People save shows each field that moved and when it counts, never [object Object]', async () => {

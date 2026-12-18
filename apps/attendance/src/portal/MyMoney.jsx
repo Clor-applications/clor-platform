@@ -15,7 +15,7 @@ import { SKIP_ASK_HINT } from '@ui/picks/payLines';
 import { RUPEE_HINT, billTooOld, oldestBillDay, tooOldText } from './round51';
 import { errorWords } from '@ui/utils/errorWords';
 import { RowState, kindOfPill } from './portalUi';
-import { Button } from '@ui/components/ui/Primitives';
+import { Button, FieldError } from '@ui/components/ui/Primitives';
 
 /**
  * Money in the employee app's Me tab (WORKFLOW-GAP-RESEARCH 4.1, 4.2):
@@ -75,10 +75,11 @@ function SpentForWork({ data, guard, reload }) {
   const [advanceId, setAdvanceId] = useState('');
   const [busy, setBusy] = useState(false);
   const draft = data.draft;
+  const unexplained = draft?.lines.some((line) => !line.billId && !line.note?.trim());
   const openAdvances = data.advances.filter((a) => a.status === 'PAID' && a.open > 0);
 
   const send = async () => {
-    if (!draft || busy) return;
+    if (!draft || busy || unexplained) return;
     setBusy(true);
     try {
       await guard(sendClaim(draft.id, { title: title.trim() || undefined, advanceId: advanceId || undefined }));
@@ -140,7 +141,8 @@ function SpentForWork({ data, guard, reload }) {
               </select>
             </label>
           ) : null}
-          <Button variant="primary" className="w-full" loading={busy} onClick={send}>{`Send ${draft.lines.length} bill${draft.lines.length === 1 ? '' : 's'} for approval`}</Button>
+          {unexplained ? <p className="ui-field-error">Remove any unexplained bill, then add it again with a note explaining why there is no receipt.</p> : null}
+          <Button variant="primary" className="w-full" loading={busy} disabled={unexplained} onClick={send}>{`Send ${draft.lines.length} bill${draft.lines.length === 1 ? '' : 's'} for approval`}</Button>
         </div>
       ) : !adding ? <p className="ui-caption">Take a photo of each bill as you spend. Send them together when you are ready.</p> : null}
 
@@ -190,10 +192,12 @@ function BillForm({ data, guard, onDone, onCancel }) {
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState('');
   const [busy, setBusy] = useState(false);
+  const [noteError, setNoteError] = useState(false);
   const camera = useRef(null);
   const picker = useRef(null);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const category = data.categories.find((c) => c.id === form.categoryId);
+  const invalidAmount = form.amount.startsWith('-');
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
   const choose = (e) => {
@@ -203,11 +207,13 @@ function BillForm({ data, guard, onDone, onCancel }) {
     if (!/^(image\/|application\/pdf$)/.test(f.type)) { notify.error('A bill is a photo or a PDF.'); return; }
     if (f.type === 'application/pdf' && f.size > 5 * 1024 * 1024) { notify.error('PDFs up to 5 MB.'); return; }
     setFile(f);
+    setNoteError(false);
     setPreview(f.type.startsWith('image/') ? URL.createObjectURL(f) : '');
   };
   const save = async (e) => {
     e?.preventDefault?.();
-    if (busy) return;
+    if (busy || invalidAmount) return;
+    if (!file && !form.note.trim()) { setNoteError(true); return; }
     if (billTooOld(form.spentOn, todayIst())) { notify.error(tooOldText()); return; }
     setBusy(true);
     try {
@@ -240,7 +246,10 @@ function BillForm({ data, guard, onDone, onCancel }) {
       ) : <p className="ui-caption">A photo, or a PDF up to 5 MB. No bill? Add it anyway and say why in the note.</p>}
       <div className="grid grid-cols-2 gap-3">
         <label className="block"><span className="ui-label">Amount</span>
-          <MoneyInput className="ui-input w-full tabular-nums" inputMode="decimal" required value={form.amount} onChange={(e) => set({ amount: e.target.value.replace(/[^\d.]/g, '') })} placeholder="0" />
+          <MoneyInput className="ui-input w-full tabular-nums" inputMode="decimal" required value={form.amount} placeholder="0"
+            aria-invalid={invalidAmount || undefined} aria-describedby={invalidAmount ? 'employee-bill-amount-error' : undefined}
+            onChange={(e) => set({ amount: e.target.value })} />
+          {invalidAmount ? <FieldError id="employee-bill-amount-error" error="Enter an amount greater than zero." /> : null}
         </label>
         <label className="block"><span className="ui-label">Day</span>
           <input type="date" className="ui-input w-full" required min={oldestBillDay(todayIst())} max={todayIst()} value={form.spentOn} onChange={(e) => set({ spentOn: e.target.value })} />
@@ -277,9 +286,12 @@ function BillForm({ data, guard, onDone, onCancel }) {
         </label>
       ) : null}
       {form.companyGstin && category?.creditBlocked ? <p className="ui-caption">GST credit is usually not available on {category.name.toLowerCase()}. Keep the bill anyway.</p> : null}
-      <label className="block"><span className="ui-label">Note</span>
-        <SuggestInput value={form.note} onChange={(v) => set({ note: v })} maxLength={300} placeholder="Anything your approver should know" suggestions={[]} />
-      </label>
+      <div>
+        <label className="block"><span className="ui-label">{file ? 'Note' : 'Note (required without a receipt)'}</span>
+          <SuggestInput value={form.note} onChange={(v) => { set({ note: v }); setNoteError(false); }} maxLength={300} placeholder={file ? 'Anything your approver should know' : 'Why you don’t have a receipt'} suggestions={[]} aria-invalid={noteError || undefined} aria-describedby={noteError ? 'employee-bill-note-error' : undefined} />
+        </label>
+        {noteError ? <FieldError id="employee-bill-note-error" error="Explain why there is no receipt for this bill." /> : null}
+      </div>
       <div className="flex gap-2">
         <Button variant="primary" className="flex-1" loading={busy} type="submit">Add bill</Button>
         <button type="button" className="ui-btn" onClick={onCancel}>Cancel</button>
@@ -450,28 +462,49 @@ function Advances({ data, guard, reload }) {
 // Salary advance
 // ---------------------------------------------------------------------------
 
+const EMPTY_SALARY_ADVANCE = { amount: '', months: 3, reason: '' };
+
 function SalaryAdvance({ info, guard, reload }) {
   const [asking, setAsking] = useState(false);
-  const [form, setForm] = useState({ amount: '', months: 3, reason: '' });
-  const [check, setCheck] = useState(null);
+  const [form, setForm] = useState(EMPTY_SALARY_ADVANCE);
+  const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const amount = Number(form.amount);
+  const validAmount = Number.isFinite(amount) && amount > 0;
+  const amountError = form.amount && !validAmount ? 'Enter a salary advance amount greater than zero.' : '';
+  const months = Number(form.months);
+  const check = preview?.amount === amount && preview.months === months ? preview.result : null;
+  const estimatedEmi = validAmount ? Math.ceil(Math.round(amount * 100) / months) / 100 : null;
+  const room = info.cap?.known ? info.cap.monthlyRoom : null;
+  const repayment = check || (validAmount ? {
+    emi: estimatedEmi, months, fits: room == null || estimatedEmi <= room,
+    mostYouCanAsk: room == null ? null : Math.round(room * 100) * months / 100,
+  } : null);
+  const overLimit = repayment?.fits === false;
+  const cancel = () => {
+    setAsking(false);
+    setForm(EMPTY_SALARY_ADVANCE);
+    setPreview(null);
+  };
   useEffect(() => {
-    if (!asking || !(amount > 0)) { setCheck(null); return undefined; }
+    if (!asking || !validAmount) { setPreview(null); return undefined; }
+    let cancelled = false;
     const t = setTimeout(() => {
-      guard(previewSalaryAdvance({ amount, months: Number(form.months) })).then(setCheck).catch(() => setCheck(null));
+      guard(previewSalaryAdvance({ amount, months })).then((result) => {
+        if (!cancelled) setPreview({ amount, months, result });
+      }).catch(() => { if (!cancelled) setPreview(null); });
     }, 300);
-    return () => clearTimeout(t);
-  }, [asking, amount, form.months, guard]);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [asking, amount, months, guard, validAmount]);
   const ask = async (e) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || !validAmount || overLimit) return;
     setBusy(true);
     try {
       await guard(askSalaryAdvance({ amount, months: Number(form.months), reason: form.reason.trim() }));
       notify.success('Asked. HR decides; you will see it here.');
       setAsking(false);
-      setForm({ amount: '', months: 3, reason: '' });
+      setForm(EMPTY_SALARY_ADVANCE);
       reload();
     } catch (err) {
       const m = errText(err, 'send it');
@@ -491,6 +524,8 @@ function SalaryAdvance({ info, guard, reload }) {
     }
   };
   const waiting = info.asks.some((a) => a.status === 'WAITING');
+  const activeLoans = info.loans.filter((l) => l.status === 'ACTIVE');
+  const approvedLoans = info.loans.filter((l) => l.status === 'APPROVED');
   return (
     <section className="portal-sec space-y-3 ui-touch-44" aria-labelledby="saladv-h">
       <div className="flex items-center justify-between gap-2">
@@ -507,28 +542,29 @@ function SalaryAdvance({ info, guard, reload }) {
       {asking ? (
         <form onSubmit={ask} className="space-y-3" aria-label="Ask for a salary advance">
           <div className="grid grid-cols-2 gap-3">
-            <label className="block"><span className="ui-label">Amount</span>
-              <MoneyInput className="ui-input w-full tabular-nums" inputMode="decimal" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value.replace(/[^\d.]/g, '') })} placeholder="0" />
-            </label>
+            <div className="block"><label className="ui-label" htmlFor="salary-advance-amount">Amount</label>
+              <MoneyInput id="salary-advance-amount" className="ui-input w-full tabular-nums" inputMode="decimal" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="0" aria-invalid={Boolean(amountError)} aria-describedby={amountError ? 'advance-amount-error' : undefined} />
+              {amountError ? <span id="advance-amount-error" className="ui-text-neg text-sm" role="alert">{amountError}</span> : null}
+            </div>
             <label className="block"><span className="ui-label">Repay over</span>
               <select className="ui-select w-full" value={form.months} onChange={(e) => setForm({ ...form, months: Number(e.target.value) })}>
                 {Array.from({ length: info.maxMonths || 24 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} month{n === 1 ? '' : 's'}</option>)}
               </select>
             </label>
           </div>
-          {check ? (
+          {repayment ? (
             <div className="text-sm" role="status">
-              <p className="tabular-nums"><strong>{money(check.emi)}</strong> a month for {check.months} month{check.months === 1 ? '' : 's'}, from your next salary. No interest.</p>
-              {!check.fits ? <p className="ui-text-warn">That is more than can come off your pay. Up to {money(check.mostYouCanAsk)} over {check.months} month{check.months === 1 ? '' : 's'}.</p> : null}
-              {check.perquisite ? <p className="ui-caption">Interest-free loans above ₹2,00,000 in total can be taxed as a benefit. HR will tell you if it applies.</p> : null}
+              <p className="tabular-nums"><strong>{money(repayment.emi)}</strong> a month for {repayment.months} month{repayment.months === 1 ? '' : 's'}, from your next salary. No interest.</p>
+              {overLimit ? <p className="ui-text-warn">That is more than can come off your pay. Up to {money(repayment.mostYouCanAsk)} over {repayment.months} month{repayment.months === 1 ? '' : 's'}.</p> : null}
+              {check?.perquisite ? <p className="ui-caption">Interest-free loans above ₹2,00,000 in total can be taxed as a benefit. HR will tell you if it applies.</p> : null}
             </div>
           ) : null}
           <label className="block"><span className="ui-label">What for</span>
             <SuggestInput value={form.reason} onChange={(v) => setForm({ ...form, reason: v })} maxLength={300} required placeholder="Only HR and your approver read this" suggestions={[]} />
           </label>
           <div className="flex gap-2">
-            <Button variant="primary" className="flex-1" loading={busy} disabled={(check && !check.fits)} type="submit">Ask</Button>
-            <button type="button" className="ui-btn" onClick={() => setAsking(false)}>Cancel</button>
+            <Button variant="primary" className="flex-1" loading={busy} disabled={!validAmount || overLimit} type="submit">Ask</Button>
+            <button type="button" className="ui-btn" disabled={busy} onClick={cancel}>Cancel</button>
           </div>
         </form>
       ) : null}
@@ -538,7 +574,7 @@ function SalaryAdvance({ info, guard, reload }) {
             <li key={a.id} className="flex items-start gap-3 py-2.5 text-sm">
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{money(a.amount)} over {a.months} month{a.months === 1 ? '' : 's'}</span>
-                <span className="ui-caption block tabular-nums">{money(a.emi)} a month{a.loan ? ` · ${money(a.loan.outstanding)} left to repay` : ''}</span>
+                <span className="ui-caption block tabular-nums">{money(a.emi)} a month{a.loan?.status === 'ACTIVE' ? ` · ${money(a.loan.outstanding)} left to repay` : ''}</span>
                 {a.comment ? <span className="ui-muted block">“{a.comment}”</span> : null}
                 {a.canWithdraw ? <button type="button" className="ui-link text-xs" onClick={() => withdraw(a)}>Withdraw</button> : null}
               </span>
@@ -547,10 +583,13 @@ function SalaryAdvance({ info, guard, reload }) {
           ))}
         </ul>
       ) : null}
-      {info.loans.length ? (
-        <p className="ui-caption tabular-nums">Still to repay: {info.loans.map((l) => `${money(l.outstanding)} (${l.kind.toLowerCase()} ${l.number})`).join(', ')}.</p>
+      {activeLoans.length ? (
+        <p className="ui-caption tabular-nums">Still to repay: {activeLoans.map((l) => `${money(l.outstanding)} (${l.kind.toLowerCase()} ${l.number})`).join(', ')}.</p>
       ) : null}
-      {info.loans.filter((l) => l.next).map((l) => <SkipNext key={l.id} loan={l} guard={guard} reload={reload} />)}
+      {approvedLoans.length ? (
+        <p className="ui-caption tabular-nums">Approved, repayment pending: {approvedLoans.map((l) => `${money(l.principal)} (${l.kind.toLowerCase()} ${l.number})`).join(', ')}.</p>
+      ) : null}
+      {activeLoans.filter((l) => l.next).map((l) => <SkipNext key={l.id} loan={l} guard={guard} reload={reload} />)}
     </section>
   );
 }

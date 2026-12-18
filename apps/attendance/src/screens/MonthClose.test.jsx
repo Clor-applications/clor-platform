@@ -4,7 +4,8 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 import MonthClose from './MonthClose';
 
-vi.mock('@ui/permissions/usePermissions', () => ({ usePermissions: () => ({ isAdmin: true, permissions: new Set() }) }));
+vi.mock('@ui/permissions/usePermissions', () => ({ usePermissions: vi.fn() }));
+import { usePermissions } from '@ui/permissions/usePermissions';
 import { closeMonth, downloadPayrollExport, getMonthReadiness, listPayrollExportLayouts, setAttendanceStartDate } from '../api/attendance';
 
 /*
@@ -32,6 +33,7 @@ const readiness = (people) => ({
 });
 
 beforeEach(() => {
+  usePermissions.mockReturnValue({ isAdmin: true, permissions: new Set() });
   getMonthReadiness.mockReset();
   closeMonth.mockReset();
   setAttendanceStartDate.mockReset();
@@ -243,4 +245,24 @@ it('removes the prior close action immediately and ignores a late month response
   await act(async () => resolveOctober({ ...initial, month: '2026-10' }));
   expect(screen.queryByRole('button', { name: 'Close the month' })).toBeNull();
   expect(closeMonth).not.toHaveBeenCalled();
+});
+
+
+it('keeps close acknowledgments read-only and shows every missing date to a Viewer', async () => {
+  usePermissions.mockReturnValue({ isAdmin: false, permissions: new Set(['ATTENDANCE::Attendance Records::VIEW']) });
+  const list = ['2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04', '2026-09-05', '2026-09-07', '2026-09-08', '2026-09-09'];
+  const data = lopMonth();
+  getMonthReadiness.mockResolvedValue({
+    ...data, noRecordDays: list.length,
+    people: [{ ...data.people[0], noRecord: list.length, noRecordDates: list }],
+  });
+  render(<MonthClose params={{ month: '2026-09' }} />);
+  expect((await screen.findByLabelText(/Count these 8 working days/)).disabled).toBe(true);
+  expect(screen.getByLabelText(/I have seen the 1 open item/).disabled).toBe(true);
+  expect(screen.getByRole('button', { name: 'Close the month' }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Open', exact: true }));
+  expect(screen.getByRole('tab', { name: /No attendance/ }).getAttribute('aria-selected')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'Missing days' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Missing days · Asha Rao' });
+  expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent)).toEqual(list);
 });

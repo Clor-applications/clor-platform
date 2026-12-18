@@ -10,6 +10,7 @@ import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { listStructure } from '@ui/personnel/api';
 import { createGeofence, deleteGeofence, listGeofences, placeAt, searchPlaces, updateGeofence } from '../api/attendance';
 import LoadFailed from '@ui/components/ui/LoadFailed';
+import { can } from '@ui/permissions/can';
 import { usePermissions } from '@ui/permissions/usePermissions';
 import WebClockSettings from '../components/WebClockSettings';
 import { errorWords } from '@ui/utils/errorWords';
@@ -48,7 +49,8 @@ export default function Geofences() {
   /* Where a browser clock-in may come from sits beside where a phone punch may (audit #6). */
   const [webClock, setWebClock] = useState(false);
   const perms = usePermissions();
-  const canEditPortal = Boolean(perms?.isAdmin) || Boolean(perms?.permissions?.has?.('ATTENDANCE::Employee Portal::EDIT'));
+  const mayCreate = can(perms, 'ATTENDANCE::Employee Portal::CREATE');
+  const canEditPortal = can(perms, 'ATTENDANCE::Employee Portal::EDIT');
   const load = useCallback(() => {
     listGeofences().then((v) => { setAll(v); setLoadError(''); }).catch((e) => setLoadError(errorWords(e, 'load the punch areas')));
   }, []);
@@ -87,11 +89,11 @@ export default function Geofences() {
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search punch areas…', label: 'Search punch areas' }}
       moreItems={[{ key: 'webClock', label: 'Punch from a browser', Icon: Globe }]}
       onMoreSelect={(k) => { if (k === 'webClock') setWebClock(true); }}
-      primary={
+      primary={mayCreate ? (
         <button type="button" className="ui-btn ui-btn-primary" onClick={add}>
           <Plus size={16} aria-hidden="true" /> New punch area
         </button>
-      }
+      ) : null}
       countLine={countItems([
         { label: 'Active punch areas', value: figures.active, count: true, tone: 'paid', Icon: MapPin },
         { label: 'For everyone', value: figures.everyone, count: true, tone: 'sent', Icon: LocateFixed },
@@ -131,7 +133,7 @@ export default function Geofences() {
                         icon={MapPin}
                         title={status === 'INACTIVE' ? 'No inactive punch areas' : 'No punch areas'}
                         description={status === 'INACTIVE' ? 'Pick Active to see the ones in use.' : 'Add the office, the factory gate or a client site: search for its address and check the pin on the map.'}
-                        routes={status === 'INACTIVE' ? undefined : [{ label: 'New punch area', description: 'Search for its address and check the pin on the map.', onSelect: add }]}
+                        routes={!mayCreate || status === 'INACTIVE' ? undefined : [{ label: 'New punch area', description: 'Search for its address and check the pin on the map.', onSelect: add }]}
                       />
                     )}
                   </td>

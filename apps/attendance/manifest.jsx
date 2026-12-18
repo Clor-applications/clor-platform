@@ -94,7 +94,7 @@ const LeaveRequests = screen('LeaveRequests');
 const LeaveBalances = screen('LeaveBalances');
 const LeaveTypes = screen('LeaveTypes');
 const TimeOverview = screen('TimeOverview');
-const LeaveCalendar = screen('LeaveCalendar');
+const LeaveCalendar = lazy(() => import('@ui/timeOff/LeaveCalendar'));
 const LeaveRegister = screen('LeaveRegister');
 const StandIns = screen('StandIns');
 const WorkingWeek = screen('WorkingWeek');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { halfDaySentence } from './Shifts';
+import { halfDaySentence } from './shiftRules';
 
 describe('halfDaySentence', () => {
   it('says the half-day rule in words', () => {

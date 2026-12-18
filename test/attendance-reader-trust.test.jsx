@@ -72,7 +72,9 @@ describe('Attendance records with reader trust', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Attendance evidence' });
     const csv = within(drawer).getByRole('button', { name: /Download CSV/ });
     expect(csv).toBeDisabled();
-    await pickOption(within(drawer).getByLabelText('Person'), /Rekha Nair/);
+    const person = within(drawer).getByRole('button', { name: 'Person: Choose…' });
+    await pickOption(person, /Rekha Nair/);
+    expect(person).toHaveAccessibleName(/Person: Rekha Nair/);
     URL.createObjectURL = vi.fn(() => 'blob:x');
     URL.revokeObjectURL = vi.fn();
     await user.click(csv);

@@ -64,7 +64,7 @@ export default function IdMapping({ openScreen, menuLabel }) {
         introduction="Reader IDs against employees: what matches nobody, who has left but is still on a reader, who has no ID."
         /* The four counts as a count line, not tiles (DESIGN.md "Page header"; design audit step 2). */
         counts={data ? [
-          { key: 'unmatched', label: 'unknown IDs with punches', value: data.counts.unmatched, tone: 'neg' },
+          { key: 'unmatched', label: data.counts.unmatched === 1 ? 'unknown ID with punches' : 'unknown IDs with punches', value: data.counts.unmatched, tone: 'neg' },
           { key: 'stale', label: 'left, still on a reader', value: data.counts.stale, tone: 'warn' },
           { key: 'orphan', label: 'on a reader with no employee', value: data.counts.orphan },
           { key: 'nopin', label: data.counts.noPin === 1 ? 'employee with no reader ID' : 'employees with no reader ID', value: data.counts.noPin },

@@ -41,7 +41,7 @@ function useLoad(fn, key, guard) {
   return { data, error, load };
 }
 
-export function MonthReview({ guard }) {
+export function MonthReview({ guard, onFix }) {
   const [month, setMonth] = useState(lastMonth);
   const { data: review, error, load } = useLoad(getMonthReview, month, guard);
   const data = review?.month === month ? review : null;
@@ -92,14 +92,17 @@ export function MonthReview({ guard }) {
               <h3 className="ui-t-label mb-1">Still to sort out</h3>
               <ul className="divide-y text-sm" style={{ borderColor: 'rgb(var(--border))' }}>
                 {(allShown ? data.unresolved : data.unresolved.slice(0, 5)).map((u) => (
-                  <li key={`${u.date}-${u.kind}`} className="flex items-baseline justify-between gap-2 py-1.5">
+                  <li key={`${u.date}-${u.kind}`} className="flex flex-wrap items-baseline justify-between gap-2 py-1.5">
                     <span className="whitespace-nowrap tabular-nums">{dayWords(u.date)}</span>
                     <span className="ui-caption text-right">{u.text}</span>
+                    {u.action === 'FIX' && onFix ? (
+                      <button type="button" className="ui-link" aria-label={`Ask for a correction for ${dayWords(u.date)}`} onClick={() => onFix({ date: u.date, what: u.kind, checkIn: u.checkIn })}>Ask for a correction</button>
+                    ) : null}
                   </li>
                 ))}
               </ul>
               {data.unresolved.length > 5 && !allShown ? <button type="button" className="ui-link text-sm mt-1" onClick={() => setAllShown(true)}>Show all {data.unresolved.length}</button> : null}
-              <p className="ui-caption mt-1">Fix a day from My days above with a correction; HR sees the rest.</p>
+              {onFix && data.unresolved.some((item) => item.action === 'FIX') ? <p className="ui-caption mt-1">Choose a day to open the correction form with that date.</p> : null}
             </div>
           ) : null}
           {data.pendingOvertime ? <p className="ui-caption">{data.pendingOvertime} overtime request{data.pendingOvertime === 1 ? '' : 's'} still waiting for a decision.</p> : null}

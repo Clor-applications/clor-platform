@@ -85,7 +85,7 @@ export default function ReaderHealth({ peopleTimePage } = {}) {
   const problems = data.readers.filter((r) => r.status !== 'ok' && r.status !== 'off').length;
 
   const figures = <CountLine label="Reader figures" items={countItems([
-          { label: 'Readers', value: data.readers.length, count: true, tone: 'sent', Icon: Cpu },
+          { label: 'Live readers', value: data.readers.length, count: true, tone: 'sent', Icon: Cpu },
           { label: 'Online now', value: data.readers.filter((r) => r.online).length, count: true, tone: 'paid', Icon: Wifi },
           { label: 'Need a look', value: problems, count: true, tone: 'overdue', Icon: AlertTriangle },
           { label: 'Punches today', value: data.punchesToday, count: true, tone: 'partial', Icon: Fingerprint },
@@ -115,7 +115,7 @@ export default function ReaderHealth({ peopleTimePage } = {}) {
           <p className="text-sm">{i.details}</p>
         </div>
       ))}
-      {!data.settings.alertEmails ? (
+      {data.readers.length > 0 && !data.settings.alertEmails ? (
         <div className="ui-card flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
           <span>Nobody is emailed when a reader goes offline. Name who should be.</span>
           <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={() => setSettingsOpen(true)}>Set up alerts</button>
@@ -123,7 +123,7 @@ export default function ReaderHealth({ peopleTimePage } = {}) {
       ) : null}
 
       {!data.readers.length ? (
-        <EmptyState icon={Router} title="No readers yet" description="Add a reader under Readers. Its health shows here once it connects." />
+        <EmptyState icon={Router} title="No live readers yet" description="Health checks are available for readers that report their connection and device status." describe />
       ) : (
         data.readers.length === 1 ? (
           <ReaderCard r={data.readers[0]} onTimeline={setTimelineOf} />
@@ -131,6 +131,21 @@ export default function ReaderHealth({ peopleTimePage } = {}) {
           <ReaderList readers={data.readers} onTimeline={setTimelineOf} />
         )
       )}
+
+      {data.fileSources?.length ? (
+        <section className="ui-card p-4" aria-labelledby="reader-file-h">
+          <h2 id="reader-file-h" className="ui-t-sec mb-2">File sources</h2>
+          <p className="ui-caption">These sources are updated by uploading files under Readers.</p>
+          <ul className="divide-y text-sm">
+            {data.fileSources.map((source) => (
+              <li key={source.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span>{source.name}</span>
+                <span className="ui-caption">{source.status}{source.lastImportedAt ? ` · ${when(source.lastImportedAt)}` : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {open.length || recent.length ? (
         <section className="ui-card p-4" aria-labelledby="alerts-h">
@@ -261,7 +276,7 @@ function ReaderList({ readers, onTimeline }) {
   return (
     <div className="ui-list-surface overflow-hidden">
       <div className="ui-table-scroll">
-        <table className="ui-table w-full">
+        <table className="ui-table w-full ui-fact-rows reader-health-rows">
           <thead>
             <tr>
               <th scope="col">Reader</th>
@@ -296,8 +311,8 @@ function ReaderList({ readers, onTimeline }) {
                         </span>
                       </span>
                     </td>
-                    <td className="ui-col-h-center"><ExceptionTag label={st === STATUS.ok ? '' : st.label} normal={st.label} pill={st.pill} /></td>
-                    <td style={!r.online && r.isActive && r.lastSeenAt ? { color: 'rgb(var(--neg))' } : undefined}>{r.online ? 'Online' : ago(r.lastSeenAt)}</td>
+                    <td data-caption="Status" className="ui-col-h-center"><ExceptionTag label={st === STATUS.ok ? '' : st.label} normal={st.label} pill={st.pill} /></td>
+                    <td data-caption="Last heard" style={!r.online && r.isActive && r.lastSeenAt ? { color: 'rgb(var(--neg))' } : undefined}>{r.online ? 'Online' : ago(r.lastSeenAt)}</td>
                     <td className="hidden lg:table-cell">{ago(r.lastPunchAt)}</td>
                     <td className="hidden sm:table-cell" style={drift ? { color: 'rgb(var(--neg))' } : undefined}>{r.clockOffsetSec === null || r.clockOffsetSec === undefined ? <span className="ui-caption">Not checked</span> : clock(r.clockOffsetSec)}</td>
                     <td className="hidden lg:table-cell">
@@ -315,7 +330,7 @@ function ReaderList({ readers, onTimeline }) {
                         <span className="text-sm">{r.issues[0].title}{r.issues.length > 1 ? <span className="ui-caption"> +{r.issues.length - 1} more</span> : null}</span>
                       ) : <span className="ui-caption">Nothing</span>}
                     </td>
-                    <td className="ui-col-meta">
+                    <td className="ui-col-meta reader-detail-toggle">
                       <button
                         type="button"
                         className="ui-icon-btn"

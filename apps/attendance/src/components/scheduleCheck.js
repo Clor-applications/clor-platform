@@ -24,7 +24,9 @@ export async function confirmScheduleChange(body) {
   for (const p of people.slice(0, 8)) {
     for (const f of p.findings.slice(0, 3)) {
       const who = p.name || 'This department';
-      if (f.level === 'CONFLICT') lines.push(`${who}: clashes with ${f.shift} ${range(f.from, f.to)}; only one can apply.`);
+      if (f.level === 'CONFLICT') lines.push(body.kind === 'TEMPORARY'
+        ? `${who}: the new shift will replace ${f.shift} ${range(f.from, f.to)}.`
+        : `${who}: clashes with ${f.shift} ${range(f.from, f.to)}.`);
       else if (f.level === 'REPLACES') lines.push(`${who}: replaces ${f.shift} ${range(f.from, f.to)}.`);
       else lines.push(`${who}: a temporary ${f.shift} still applies ${range(f.from, f.to)}.`);
     }
@@ -34,7 +36,7 @@ export async function confirmScheduleChange(body) {
   return confirmDialog({
     title: r.conflicts ? `${r.conflicts} clash${r.conflicts === 1 ? '' : 'es'} with existing schedules` : 'This changes existing schedules',
     message: `${lines.join(' ')}${night}`,
-    confirmLabel: r.conflicts ? 'Save anyway' : 'Save',
+    confirmLabel: r.conflicts ? (body.kind === 'TEMPORARY' ? 'Apply new shift' : 'Save anyway') : 'Save',
     tone: r.conflicts ? 'danger' : 'default',
   });
 }

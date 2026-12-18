@@ -8,6 +8,8 @@ import OvertimeRuleFields from '../components/OvertimeRuleFields';
 import OvertimeRatesCaps from '../components/OvertimeRatesCaps';
 import { shiftBody } from '../components/shiftBody';
 import { errorWords } from '@ui/utils/errorWords';
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 
 const hours = (m) => `${Math.floor(m / 60)}h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}m` : ''}`;
 
@@ -23,6 +25,9 @@ const hours = (m) => `${Math.floor(m / 60)}h${m % 60 ? ` ${String(m % 60).padSta
  * OvertimeRatesCaps). This screen reads and writes those, and nothing of its own.
  */
 export default function OvertimePolicy({ openScreen }) {
+  const permissions = usePermissions();
+  const mayEditRules = can(permissions, 'ATTENDANCE::Attendance Records::EDIT');
+  const mayEditShifts = can(permissions, 'ATTENDANCE::Shifts::EDIT');
   const [rules, setRules] = useState(null);
   const [types, setTypes] = useState([]);
   const [suggestedCaps, setSuggestedCaps] = useState(null);
@@ -45,6 +50,7 @@ export default function OvertimePolicy({ openScreen }) {
   useEffect(() => { loadRules(); loadShifts(); }, [loadRules, loadShifts]);
 
   const saveRules = async (next) => {
+    if (!mayEditRules) return;
     try {
       const r = await saveOvertimeRules(next);
       setRules(r.rules);
@@ -57,6 +63,7 @@ export default function OvertimePolicy({ openScreen }) {
   const shown = (s) => (s.id in drafts ? drafts[s.id] : s.overtimeAfterMinutes ?? '');
   const dirty = (s) => s.id in drafts && String(drafts[s.id]) !== String(s.overtimeAfterMinutes ?? '');
   const saveShift = async (s) => {
+    if (!mayEditShifts) return;
     setSaving(s.id);
     try {
       await updateShift(s.id, shiftBody(s, { overtimeAfterMinutes: drafts[s.id] }));
@@ -80,7 +87,7 @@ export default function OvertimePolicy({ openScreen }) {
         <section className="ui-card p-4 space-y-3" aria-labelledby="ot-rules-h">
           <h2 id="ot-rules-h" className="ui-t-sec">Requests and approval</h2>
           <LoadFailed message={rulesError} onRetry={loadRules} />
-          {rules ? <OvertimeRuleFields rules={rules} types={types} save={saveRules} /> : rulesError ? null : <SkeletonCard lines={4} />}
+          {rules ? <fieldset disabled={!mayEditRules} aria-label="Overtime rules"><OvertimeRuleFields rules={rules} types={types} save={saveRules} /></fieldset> : rulesError ? null : <SkeletonCard lines={4} />}
           {openScreen ? (
             <p className="ui-caption">
               The requests themselves are on{' '}
@@ -92,7 +99,7 @@ export default function OvertimePolicy({ openScreen }) {
         {rules?.rates ? (
           <section className="ui-card p-4 space-y-3" aria-labelledby="ot-rates-h">
             <h2 id="ot-rates-h" className="ui-t-sec">Rates and caps</h2>
-            <OvertimeRatesCaps rules={rules} suggestedCaps={suggestedCaps} save={saveRules} />
+            <fieldset disabled={!mayEditRules} aria-label="Rates and caps"><OvertimeRatesCaps rules={rules} suggestedCaps={suggestedCaps} save={saveRules} /></fieldset>
           </section>
         ) : null}
 
@@ -134,12 +141,13 @@ export default function OvertimePolicy({ openScreen }) {
                           className="ui-input ui-ctl-compact !w-28 text-end"
                           value={shown(s)}
                           placeholder="Full day"
+                          readOnly={!mayEditShifts}
                           onChange={(e) => setDrafts((d) => ({ ...d, [s.id]: e.target.value }))}
                           aria-label={`${s.name}: overtime after (minutes)`}
                         />
                       </td>
                       <td className="text-end">
-                        {dirty(s) ? (
+                        {mayEditShifts && dirty(s) ? (
                           <Button variant="secondary" size="sm" loading={saving === s.id} data-write onClick={() => saveShift(s)}>
                             Save
                           </Button>

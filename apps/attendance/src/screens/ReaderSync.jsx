@@ -146,7 +146,7 @@ export default function ReaderSync({ menuLabel } = {}) {
         <EmptyState icon={Router} title="No readers" description="Who is on which reader shows here. Add a reader under Readers first." />
       ) : (
         <div className="ui-table-scroll">
-          <table className="ui-table ui-table-sticky w-full text-sm">
+          <table className="ui-table ui-table-sticky w-full text-sm ui-fact-rows">
             <thead>
               <tr>
                 <ColumnHeader label="Employee" col="employee" state={filters} />
@@ -177,13 +177,13 @@ export default function ReaderSync({ menuLabel } = {}) {
                       {row.name}
                       <span className="ui-caption block">ID {row.pin}{row.left ? ' · left' : ''}{row.department ? ` · ${row.department}` : ''}</span>
                     </td>
-                    <td className="whitespace-nowrap">{[row.enrolled.fingers ? `${row.enrolled.fingers} finger${row.enrolled.fingers === 1 ? '' : 's'}` : null, row.enrolled.face ? 'face' : null].filter(Boolean).join(' + ') || '—'}</td>
-                    {row.cells.map((c) => {
+                    <td data-caption="Enrolled" className="whitespace-nowrap">{[row.enrolled.fingers ? `${row.enrolled.fingers} finger${row.enrolled.fingers === 1 ? '' : 's'}` : null, row.enrolled.face ? 'face' : null].filter(Boolean).join(' + ') || '—'}</td>
+                    {row.cells.map((c, index) => {
                       const v = CELL[c.state];
                       const title = c.state === 'PARTIAL' ? `${v.label}: ${[c.lackFingers && `${c.lackFingers} finger${c.lackFingers === 1 ? '' : 's'}`, c.lackFace && 'face'].filter(Boolean).join(' and ')} missing` : v.label;
                       return (
-                        <td key={c.deviceId} className="ui-col-h-center font-semibold" style={{ color: v.color }} title={title}>
-                          <span aria-label={title}>{v.mark}</span>
+                        <td key={c.deviceId} data-caption={data.readers[index]?.name} className="ui-col-h-center font-semibold" style={{ color: v.color }} title={title}>
+                          <span aria-label={title}>{v.mark}<span className="reader-state-word" aria-hidden="true"> {v.label}</span></span>
                         </td>
                       );
                     })}

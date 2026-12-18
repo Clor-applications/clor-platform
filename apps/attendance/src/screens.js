@@ -24,7 +24,6 @@ export { default as Holidays } from './screens/Holidays';
 export { default as MyLeave } from './screens/MyLeave';
 export { default as TimeOverview } from '@ui/timeOff/TimeOverview';
 export { default as LeaveRequests } from '@ui/timeOff/LeaveRequests';
-export { default as LeaveCalendar } from '@ui/timeOff/LeaveCalendar';
 export { default as LeaveBalances } from '@ui/timeOff/LeaveBalances';
 export { default as LeaveRegister } from '@ui/timeOff/LeaveRegister';
 export { default as StandIns } from '@ui/timeOff/StandIns';

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 
 import LoadFailed from '@ui/components/ui/LoadFailed';
 import { confirmDialog } from '@ui/components/ui/notify';
-import { SignedOut, askLetter, getMyLetters, withdrawMyRequest } from './portalApi';
+import { SignedOut, answerMyRequest, askLetter, getMyLetters, withdrawMyRequest } from './portalApi';
 import { errorWords } from '@ui/utils/errorWords';
 import { RowState, kindOfPill } from './portalUi';
 
@@ -35,6 +35,9 @@ export default function AskLetter({ guard, onIssued }) {
   const [what, setWhat] = useState('');
   const [why, setWhy] = useState('');
   const [busy, setBusy] = useState(false);
+  const [replyTo, setReplyTo] = useState('');
+  const [replyNote, setReplyNote] = useState('');
+  const [replyBusy, setReplyBusy] = useState(false);
   const [note, setNote] = useState(null);
   const load = useCallback(() => {
     guard(getMyLetters())
@@ -72,6 +75,24 @@ export default function AskLetter({ guard, onIssued }) {
       if (text) setNote({ ok: false, text });
     }
   };
+  const reply = async (event, request) => {
+    event.preventDefault();
+    if (!replyNote.trim() || replyBusy) return;
+    setReplyBusy(true);
+    setNote(null);
+    try {
+      await guard(answerMyRequest(request.id, replyNote.trim()));
+      setReplyTo('');
+      setReplyNote('');
+      setNote({ ok: true, text: 'Reply sent to HR.' });
+      load();
+    } catch (err) {
+      const text = errText(err, 'send your reply');
+      if (text) setNote({ ok: false, text });
+    } finally {
+      setReplyBusy(false);
+    }
+  };
 
   if (failed) return <LoadFailed message={failed} onRetry={load} />;
   if (!data) return null;
@@ -100,15 +121,24 @@ export default function AskLetter({ guard, onIssued }) {
             const [label, pill] = STATUS[r.status] || [r.status, 'ui-pill-neutral'];
             const open = r.status === 'WAITING' || r.status === 'MORE_INFO';
             return (
-              <li key={r.id} className="flex items-center justify-between gap-2 py-2 text-sm">
+              <li key={r.id} className="grid gap-2 py-2 text-sm">
+                <div className="flex items-center justify-between gap-2">
                 <span className="min-w-0">
                   <span className="block truncate">{r.title.replace(/^[^:]*:\s*/, '').replace(/^./, (c) => c.toUpperCase())}</span>
                   <span className="ui-caption">Asked {when(r.createdAt)}{r.issued ? ' · in My documents' : r.status === 'APPROVED' ? ' · HR is preparing it' : ''}</span>
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
                   <RowState label={label} pill={pill} kind={kindOfPill(pill)} />
+                  {r.status === 'MORE_INFO' && r.id !== replyTo ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => { setReplyTo(r.id); setReplyNote(''); }}>Reply</button> : null}
                   {open ? <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => withdraw(r)}>Withdraw</button> : null}
                 </span>
+                </div>
+                {r.moreInfo ? <p className="whitespace-pre-wrap"><span className="ui-muted">HR asked </span>{r.moreInfo}</p> : null}
+                {r.id === replyTo && r.status === 'MORE_INFO' ? <form className="space-y-2" onSubmit={(event) => reply(event, r)}>
+                  <label className="block"><span className="ui-label">Your reply</span><textarea className="ui-input w-full" required maxLength={500} value={replyNote} onChange={(event) => setReplyNote(event.target.value)} /></label>
+                  <button type="submit" className="ui-btn ui-btn-primary ui-btn-sm" disabled={replyBusy || !replyNote.trim()}>Send reply</button>
+                  <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" disabled={replyBusy} onClick={() => setReplyTo('')}>Cancel</button>
+                </form> : null}
               </li>
             );
           })}

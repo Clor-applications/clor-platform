@@ -41,3 +41,19 @@ it('is a complete tab pattern: arrows switch, focus follows, the form is the lab
   /* The submit button stays the one button named "Sign in". */
   expect(screen.getAllByRole('button', { name: 'Sign in' })).toHaveLength(1);
 });
+
+it('labels the sign-in and activation password fields separately from their visibility controls', async () => {
+  const user = userEvent.setup();
+  render(<PortalSignIn onDone={vi.fn()} />);
+  const password = screen.getByLabelText('Password', { exact: true });
+  expect(password.type).toBe('password');
+  await user.click(screen.getByRole('button', { name: 'Show password', exact: true }));
+  expect(password.type).toBe('text');
+  expect(screen.getByRole('button', { name: 'Hide password', exact: true }).getAttribute('aria-pressed')).toBe('true');
+
+  await user.click(screen.getByRole('tab', { name: 'First time? Activate' }));
+  const confirmation = screen.getByLabelText('Same password again');
+  expect(screen.getByLabelText('Choose a password')).not.toBe(confirmation);
+  await user.click(screen.getByRole('button', { name: 'Show password confirmation' }));
+  expect(confirmation.type).toBe('text');
+});

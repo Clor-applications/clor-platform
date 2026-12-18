@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { PageHeader, SkeletonCard, Button } from '@ui/components/ui/Primitives';
 import { SectionJump } from '@ui/picks/round61';
@@ -301,17 +301,32 @@ function RulePreview({ shifts }) {
   const [changes, setChanges] = useState({});
   const [range, setRange] = useState({ from: monthStart(), to: todayIst() });
   const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const latest = useRef(0);
   const shift = shifts.find((s) => s.id === shiftId);
+  const dateError = !range.from || !range.to ? 'Enter both dates.'
+    : range.to < range.from ? 'The end date must be on or after the start date.'
+      : range.to > todayIst() ? 'Choose an end date on or before today.' : '';
+  const clearResult = () => {
+    latest.current += 1;
+    setResult(null);
+    setError('');
+    setBusy(false);
+  };
   const run = async () => {
+    if (dateError) return;
+    clearResult();
+    const request = latest.current;
     setBusy(true);
     try {
       const body = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== '' && v !== undefined).map(([k, v]) => [k, k.endsWith('Time') ? v : Number(v)]));
-      setResult(await simulateRules({ shiftId, changes: body, ...range }));
+      const preview = await simulateRules({ shiftId, changes: body, ...range });
+      if (request === latest.current) setResult(preview);
     } catch (err) {
-      notify.error(errorWords(err, 'show the preview'));
+      if (request === latest.current) setError(errorWords(err, 'show the preview'));
     } finally {
-      setBusy(false);
+      if (request === latest.current) setBusy(false);
     }
   };
   return (
@@ -322,25 +337,27 @@ function RulePreview({ shifts }) {
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="block">
           <span className="ui-label">Shift</span>
-          <select className="ui-select w-full" value={shiftId} onChange={(e) => { setShiftId(e.target.value); setChanges({}); setResult(null); }}>
+          <select className="ui-select w-full" value={shiftId} onChange={(e) => { setShiftId(e.target.value); setChanges({}); clearResult(); }}>
             <option value="">Choose…</option>
             {shifts.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.startTime}–{s.endTime})</option>)}
           </select>
         </label>
-        <label className="block"><span className="ui-label">Days from</span><input type="date" className="ui-input w-full" value={range.from} max={range.to} onChange={(e) => setRange({ ...range, from: e.target.value })} /></label>
-        <label className="block"><span className="ui-label">To</span><input type="date" className="ui-input w-full" value={range.to} max={todayIst()} onChange={(e) => setRange({ ...range, to: e.target.value })} /></label>
+        <label className="block"><span className="ui-label">Days from</span><input type="date" className="ui-input w-full" value={range.from} max={range.to} aria-invalid={Boolean(dateError)} aria-describedby={dateError ? 'preview-date-error' : undefined} onChange={(e) => { setRange({ ...range, from: e.target.value }); clearResult(); }} /></label>
+        <label className="block"><span className="ui-label">To</span><input type="date" className="ui-input w-full" value={range.to} max={todayIst()} aria-invalid={Boolean(dateError)} aria-describedby={dateError ? 'preview-date-error' : undefined} onChange={(e) => { setRange({ ...range, to: e.target.value }); clearResult(); }} /></label>
       </div>
+      {dateError ? <p id="preview-date-error" className="ui-field-error" role="alert">{dateError}</p> : null}
       {shift ? (
         <div className="grid gap-3 sm:grid-cols-4">
           {RULE_FIELDS.map(([k, label, type]) => (
             <label key={k} className="block">
               <span className="ui-label">{label}</span>
-              <input type={type || 'number'} min={0} className="ui-input w-full" placeholder={shift[k] == null ? 'Full day' : String(shift[k])} value={changes[k] ?? ''} onChange={(e) => setChanges({ ...changes, [k]: e.target.value })} />
+              <input type={type || 'number'} min={0} className="ui-input w-full" placeholder={shift[k] == null ? 'Full day' : String(shift[k])} value={changes[k] ?? ''} onChange={(e) => { setChanges({ ...changes, [k]: e.target.value }); clearResult(); }} />
             </label>
           ))}
         </div>
       ) : null}
-      <Button variant="secondary" loading={busy} disabled={!shift || !Object.values(changes).some((v) => v !== '')} onClick={run}>Preview</Button>
+      <Button variant="secondary" loading={busy} disabled={Boolean(dateError) || !shift || !Object.values(changes).some((v) => v !== '')} onClick={run}>Preview</Button>
+      {error ? <p className="ui-field-error" role="alert">{error}</p> : null}
       {result ? (
         <div className="space-y-2">
           <p className="text-sm">

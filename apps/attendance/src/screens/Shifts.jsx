@@ -1,16 +1,19 @@
+import { halfDaySentence } from './shiftRules';
+import RegisterReview from '@ui/components/list/RegisterReview';
 import TimeRegisterTable from '@ui/components/list/TimeRegisterTable';
-import { useReviewSelection, SelectionBar, MobilePageCheckbox, PageCheckbox, RowCheckbox } from '@ui/components/ui/ReviewTable';
+import { useReviewSelection, PageCheckbox, RowCheckbox } from '@ui/components/ui/ReviewTable';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Clock3, Moon, Plus, Users } from '@ui/components/ui/lineIcons';
 
 import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
 import { useListSearch } from '@ui/components/ListToolbar';
 import DocumentListShell from '@ui/components/list/DocumentListShell';
-import { SkeletonCard, EmptyState, StatusPill, Button } from '@ui/components/ui/Primitives';
+import { EmptyState, StatusPill, Button } from '@ui/components/ui/Primitives';
 import Drawer from '@ui/components/ui/Drawer';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { createShift, deleteShift, hm, listShifts, updateShift } from '../api/attendance';
 import LoadFailed from '@ui/components/ui/LoadFailed';
+import { ListMessage, ListSkeleton } from '@ui/components/ui/ListFeedback';
 import ShiftBreaks from '../components/ShiftBreaks';
 import { breaksBody, breaksProblem, unpaidTotal } from '../components/shiftBreaksMath';
 import ColorDots from '@ui/components/ui/ColorDots';
@@ -65,19 +68,6 @@ const netMinutes = (f) => {
   const half = Number(f.halfDayMinutes) || 0;
   return span > half ? Math.max(half, span - (Number(f.breakMinutes) || 0)) : span;
 };
-/**
- * The half-day rule as one sentence (round 23 pick "halfdayrule" A), the way
- * attendance is worked out on the server (services/attendance/compute.ts):
- * under the half day is absent, from it up to the full day is a half day.
- */
-export function halfDaySentence(halfMin, fullMin) {
-  const half = Number(halfMin);
-  const full = Number(fullMin);
-  if (!Number.isFinite(half) || half <= 0) return null;
-  const w = (m) => `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
-  if (!Number.isFinite(full) || full <= half) return `Less than ${w(half)} worked is absent.`;
-  return `Less than ${w(half)} worked is absent; ${w(half)} up to ${w(full)} is a half day.`;
-}
 const hoursWords = (m) => `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 const offs = (s, sats) => {
   const days = s ? sortMondayFirst(s.split(',')).map((d) => DAYS[Number(d)]) : [];
@@ -92,6 +82,8 @@ const TABS = [
 ];
 const COLUMNS = {
   name: (s) => s.name,
+  start: s => s.startTime,
+  people: s => s.assignments,
   off: (s) => offs(s.weeklyOffDays, s.offSaturdays),
   active: (s) => (s.isActive ? 'Active' : 'Inactive'),
 };
@@ -113,6 +105,7 @@ export default function Shifts({ peopleTimePage = false, openScreen }) {
     load();
   }, [load]);
 
+  const retry = () => { setLoadError(''); load(); };
   const counts = useMemo(() => {
     const list = all || [];
     const active = list.filter((s) => s.isActive).length;
@@ -122,8 +115,8 @@ export default function Shifts({ peopleTimePage = false, openScreen }) {
   const search = useListSearch(inTab, ['name', 'code', 'startTime', 'endTime']);
   const filters = useColumnFilters();
   const rows = filters.applyFilters(search.filtered, COLUMNS);
-  const selection = useReviewSelection(rows);
-  const visibleRows = peopleTimePage && selection.focused ? selection.selectedRows : rows;
+  const selection = useReviewSelection(rows, undefined, status);
+  const visibleRows = selection.focused ? selection.selectedRows : rows;
   const hues = useMemo(() => shiftHues((all || []).filter((s) => s.isActive)), [all]);
   const figures = useMemo(() => {
     const list = all || [];
@@ -160,72 +153,69 @@ export default function Shifts({ peopleTimePage = false, openScreen }) {
         { label: 'Night shifts', value: figures.night, count: true, tone: 'sent', Icon: Moon },
         { label: 'People assigned', value: figures.people, count: true, tone: 'outstanding', Icon: Users },
       ])}
+      savedView={{ namespace: 'attendance', scope: 'Shifts', filters: filters, labels: { name: 'Shift', off: 'Weekly off' } }}
       tabs={TABS}
       statusValue={status}
       statusCounts={counts}
       onStatusChange={setStatus}
       tabsLabel="Shift status"
     >
-      <LoadFailed message={loadError} onRetry={load} />
+      {all && loadError ? <LoadFailed message={loadError} onRetry={retry} /> : null}
       {!all ? (
-        loadError ? null : <SkeletonCard lines={4} />
+        loadError ? <ListMessage error title="Couldn’t load shifts" onAction={retry}>{loadError}</ListMessage>
+          : <ListSkeleton label="Loading shifts…" rows={4} />
+      ) : !rows.length ? (
+        all.length ? (
+          <EmptyState kind="filtered" title="No shifts match" description="Try another shift status, search or column filter."
+            onClearFilters={() => { setStatus(''); search.setQuery(''); filters.clearAll(); }} />
+        ) : (
+          <EmptyState title="No shifts yet" routes={[{ label: 'New shift', onSelect: create }]} />
+        )
       ) : (
-        <div className="ui-table-scroll">
-            {peopleTimePage ? <SelectionBar selection={selection} /> : null}
-            {peopleTimePage ? <MobilePageCheckbox rows={visibleRows} selection={selection} /> : null}
-          <TimeRegisterTable enabled={peopleTimePage} register="Shifts" required={['Shift']} className="ui-table ui-table-sticky ui-table-phone w-full">
+        <div className="ui-table-scroll lv-scroll review-register">
+            <RegisterReview selection={selection} rows={visibleRows} title="Shift details" describe={s => ({
+              name: s.name, fields: [
+                ['Timing', splitShiftLabel(s) || `${s.startTime}–${s.endTime}`], ['Break', `${s.breakMinutes} min`],
+                ['Grace', `${s.graceMinutes} min`], ['Full day', hm(s.fullDayMinutes)], ['Weekly off', COLUMNS.off(s)],
+                ['People', s.assignments], ['Status', COLUMNS.active(s)],
+              ],
+            })} />
+          <TimeRegisterTable data-no-column-resize enabled={peopleTimePage} register="Shifts" required={['Shift']} className="ui-table ui-table-sticky ui-table-phone w-full">
             <thead>
               <tr>
-                  {peopleTimePage ? <th scope="col" className="record-checkbox"><PageCheckbox rows={visibleRows} selection={selection} /></th> : null}
-                <ColumnHeader label="Shift" col="name" state={filters}  className="ui-col-grow" />
+                  <th scope="col" className="record-checkbox"><PageCheckbox rows={visibleRows} selection={selection} /></th>
+                <ColumnHeader label="Shift" col="name" state={filters} resizable className="ui-col-grow" />
                 <th scope="col" className="ui-col-h-center">Timing</th>
                 <th scope="col" className="ui-num">Break</th>
                 <th scope="col" className="ui-num">Grace</th>
-                <th scope="col" className="ui-num">Full day</th>
-                <ColumnHeader label="Weekly off" col="off" state={filters} />
+                <th scope="col" className="ui-num review-secondary">Full day</th>
+                <ColumnHeader label="Weekly off" col="off" state={filters} resizable />
                 <th scope="col" className="ui-num">People</th>
                 <ColumnHeader label="Active" col="active" state={filters} align="center" />
               </tr>
             </thead>
             <tbody className="ui-rows">
-              {!rows.length ? (
-                <tr>
-                  <td colSpan={(8) + (peopleTimePage ? 1 : 0)}>
-                    {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="No shifts match" description="Nothing in this tab matches the search or the column filters." />
-                    ) : (
-                      <EmptyState
-                        icon={Clock3}
-                        title={status ? `No ${status.toLowerCase()} shifts` : 'No shifts yet'}
-                        description={peopleTimePage ? "Create a shift, then assign employees to it." : "Timings, grace and days off. Anyone without a shift works 09:00–18:00 with the days off set in Working week. Create one, then assign people to it."}
-                        routes={status ? undefined : [{ label: 'New shift', description: 'Timings, grace and weekly offs; then assign people to it.', onSelect: create }]}
-                      />
-                    )}
+              {visibleRows.map((s) => (
+                <tr key={s.id} className="ui-row-click" onClick={() => openShift(s)}>
+                  <RowCheckbox row={s} label={s.name} selection={selection} phoneSlot="select" />
+                  <td className="ui-col-entity" data-phone="name">
+                    <button type="button" className="ui-row-open" onClick={(e) => { e.stopPropagation(); openShift(s); }}>
+                      {s.code ? <span className="mr-1.5 inline-block rounded-full px-1.5 text-xs font-semibold" style={shiftChip(hues.get(s.id) || s.color || 'rgb(var(--fg-subtle))')}>{s.code}</span> : null}
+                      {s.name}
+                    </button>
                   </td>
+                  <td className="ui-col-h-center whitespace-nowrap" data-phone="key">
+                    {splitShiftLabel(s) || `${s.startTime}–${s.endTime}`}
+                    {s.endTime <= s.startTime ? <span className="ui-caption"> (night)</span> : null}
+                  </td>
+                  <td className="ui-num">{s.breakMinutes} min{s.breakMode === 'PUNCHED' ? <span className="ui-caption block">or as punched</span> : null}</td>
+                  <td className="ui-num">{s.graceMinutes} min</td>
+                  <td className="ui-num review-secondary">{hm(s.fullDayMinutes)}</td>
+                  <td data-phone="sub">{offs(s.weeklyOffDays, s.offSaturdays)}</td>
+                  <td className="ui-num">{s.assignments}</td>
+                  <td className="ui-col-h-center" data-phone="tag">{s.isActive ? <StatusPill status="active" /> : <span className="ui-caption">Inactive</span>}</td>
                 </tr>
-              ) : (
-                visibleRows.map((s) => (
-                  <tr key={s.id} className="ui-row-click" onClick={() => openShift(s)}>
-                    {peopleTimePage ? <RowCheckbox row={s} label={s.name} selection={selection} phoneSlot="select" /> : null}
-                    <td className="ui-col-entity" data-phone="name">
-                      <button type="button" className="ui-row-open" onClick={(e) => { e.stopPropagation(); openShift(s); }}>
-                        {s.code ? <span className="mr-1.5 inline-block rounded-full px-1.5 text-xs font-semibold" style={shiftChip(hues.get(s.id) || s.color || 'rgb(var(--fg-subtle))')}>{s.code}</span> : null}
-                        {s.name}
-                      </button>
-                    </td>
-                    <td className="ui-col-h-center whitespace-nowrap" data-phone="key">
-                      {splitShiftLabel(s) || `${s.startTime}–${s.endTime}`}
-                      {s.endTime <= s.startTime ? <span className="ui-caption"> (night)</span> : null}
-                    </td>
-                    <td className="ui-num">{s.breakMinutes} min{s.breakMode === 'PUNCHED' ? <span className="ui-caption block">or as punched</span> : null}</td>
-                    <td className="ui-num">{s.graceMinutes} min</td>
-                    <td className="ui-num">{hm(s.fullDayMinutes)}</td>
-                    <td data-phone="sub">{offs(s.weeklyOffDays, s.offSaturdays)}</td>
-                    <td className="ui-num">{s.assignments}</td>
-                    <td className="ui-col-h-center" data-phone="tag">{s.isActive ? <StatusPill status="active" /> : <span className="ui-caption">Inactive</span>}</td>
-                  </tr>
-                ))
-              )}
+              ))}
             </tbody>
           </TimeRegisterTable>
         </div>
