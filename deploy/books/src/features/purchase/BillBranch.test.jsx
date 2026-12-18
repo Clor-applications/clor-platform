@@ -89,7 +89,7 @@ describe('the branch on a bill', () => {
     const user = userEvent.setup();
     renderForm();
     await user.click(fieldNamed('Location'));
-    expect(optionLabels()).toEqual(expect.arrayContaining(['Bengaluru', 'Hyderabad']));
+    expect(optionLabels()).toEqual(expect.arrayContaining(['BLR · Bengaluru', 'HYD · Hyderabad']));
   });
 
   /*
@@ -107,7 +107,7 @@ describe('the branch on a bill', () => {
     const user = userEvent.setup();
     renderForm({ defaultWarehouseId: 'w-blr' });
     await user.click(fieldNamed('Location'));
-    await user.click(screen.getByRole('option', { name: 'Hyderabad' }));
+    await user.click(screen.getByRole('option', { name: 'HYD · Hyderabad' }));
     expect(screen.getByRole('textbox', { name: 'Warehouse' })).toHaveValue('Hyderabad Store');
   });
 
@@ -138,7 +138,7 @@ describe('the branch on a bill', () => {
 
     expect(screen.queryByRole('combobox', { name: 'Location' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Warehouse *' })).toBeNull();
-    expect(screen.getByRole('textbox', { name: 'Location' })).toHaveValue('Bengaluru');
+    expect(screen.getByRole('textbox', { name: 'Location' })).toHaveValue('BLR · Bengaluru');
     expect(screen.getByRole('textbox', { name: 'Warehouse' })).toHaveValue('Bengaluru Store');
   });
 
@@ -147,7 +147,7 @@ describe('the branch on a bill', () => {
     featureState.warehouses = true;
     renderForm({ defaultWarehouseId: 'w-blr' });
     expect(screen.queryByRole('combobox', { name: 'Location' })).toBeNull();
-    expect(screen.getByRole('textbox', { name: 'Location' })).toHaveValue('Bengaluru');
+    expect(screen.getByRole('textbox', { name: 'Location' })).toHaveValue('BLR · Bengaluru');
     expect(fieldNamed('Warehouse *')).toHaveValue('Bengaluru Store');
   });
 });

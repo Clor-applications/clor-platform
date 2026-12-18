@@ -255,6 +255,17 @@ export const searchSettings = (query, { can, isEnabled } = {}) => {
     .map((s) => s.item);
 };
 
+// Show a direct Sales shortcut only on an explicit search. It stays out of the catalogue.
+export const searchSettingDestinations = (query, access = {}) => {
+  const results = searchSettings(query, access);
+  const q = String(query || '').trim().toLowerCase();
+  const item = settingFor('recurringInvoices');
+  if (q.length >= 3 && item && item.title.toLowerCase().startsWith(q) && allowsSetting(item, access)) {
+    return [...results, { ...item, destination: 'Opens in Sales' }];
+  }
+  return results;
+};
+
 /** `Settings / User & Roles / Roles`, as clickable parts. */
 export const breadcrumbFor = (key) => {
   const item = settingFor(key);

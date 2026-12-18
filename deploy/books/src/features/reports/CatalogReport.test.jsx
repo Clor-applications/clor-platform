@@ -1,6 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import CatalogReport from './CatalogReport';
+
+const workbook = vi.hoisted(() => vi.fn(() => ({ toFile: async () => {} })));
+vi.mock('write-excel-file/browser', () => ({ default: workbook }));
 
 describe('Ledger Summary report', () => {
   it('keeps inventory search, warehouse, period and export in the compact header', () => {
@@ -120,4 +123,24 @@ describe('Ledger Summary report', () => {
     fireEvent.click(screen.getByRole('button', { name: `Back to ${category} reports` }));
     expect(onBack).toHaveBeenCalledOnce();
   });
+});
+
+
+it.each([
+  ['Outstanding Receivables', 'invoices'],
+  ['Outstanding Payables', 'bills'],
+])('exports %s with the single active cutoff date', async (title, collection) => {
+  workbook.mockClear();
+  const currentCompany = { id: 1, name: 'QA Company' };
+  const document = { id: 1, companyId: 1, number: 'QA-BEFORE', date: '2026-12-01', status: 'Unpaid', total: 500 };
+  const db = { [collection]: [document, { ...document, id: 2, number: 'QA-AFTER', date: '2026-12-05' }] };
+  render(<CatalogReport title={title} currentCompany={currentCompany} db={db} />);
+  fireEvent.change(screen.getByLabelText('As of'), { target: { value: '2026-12-04' } });
+  expect(screen.getByText('QA-BEFORE')).toBeVisible();
+  expect(screen.queryByText('QA-AFTER')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
+  await waitFor(() => expect(workbook.mock.calls[0]?.[0][2][0].value).toMatch(/^As of /));
+  expect(workbook.mock.calls[0][0][2][0].value).not.toMatch(/–/);
+  expect(workbook.mock.calls[0][0][4][0].value).toBe('QA-BEFORE');
 });

@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react';
+import { mapJournalEntry, mapLedgerAccount, mergeJournalData } from '../../../../packages/ui/src/hooks/journalHydration';
+import { listAllPages } from '../../../../packages/ui/src/api/paging';
 
 import { hasApiSession, listDocsApi } from '../api/purchaseDocs';
 import { listInvoicesApi } from '../api/invoices';
@@ -12,11 +14,11 @@ import {
   listSalesmen,
   listVendors,
 } from '../api/masters';
-import { listPayments } from '../api/payments';
+import { listPaymentModes, listPayments } from '../api/payments';
 import { listBankBook } from '../api/bankBook';
 import { listPosDayCloses } from '../api/posDayClose';
 import { listSchedules } from '../api/recurring';
-import { getFiscalYears, getJournalEntries } from '../api/ledger';
+import { getFiscalYears, getJournalEntries, getLedgerAccounts } from '../api/ledger';
 
 /**
  * Pull-hydration: documents saved to the server come BACK on a fresh browser.
@@ -59,6 +61,9 @@ const mapCommon = (d, companyId, idKey) => ({
   paidAmount: num(d.paidAmount ?? d.settledAmount),
   items: Array.isArray(d.items) ? d.items : [],
   partyId: d.partyId || '',
+  warehouseId: d.warehouseId,
+  branchId: d.branchId,
+  againstDocId: d.againstDocId || '',
   description: d.description || '',
   tdsAmount: num(d.tdsAmount),
   tdsLedgerId: d.tdsLedgerId || '',
@@ -87,6 +92,8 @@ const mapParty = (p, companyId) => ({
   email: p.email || '',
   phone: p.phone || '',
   contactPerson: p.contactPerson || '',
+  msmeNumber: String(p.msmeNumber || '').trim(),
+  msmeRegistered: Boolean(String(p.msmeNumber || '').trim()),
   billingAddress: {
     line1: p.billingLine1 || '',
     line2: p.billingLine2 || '',
@@ -114,6 +121,11 @@ const mapItem = (it, companyId) => ({
   salePrice: num(it.salePrice),
   purchasePrice: num(it.purchasePrice),
   openingQty: num(it.openingQty),
+  ...(it.category != null && { category: it.category }),
+  ...(it.openingWarehouseId != null && { openingWarehouseId: it.openingWarehouseId }),
+  ...(it.openingBranchId != null && { openingBranchId: it.openingBranchId }),
+  ...(it.openingRate != null && { openingRate: num(it.openingRate), openingValue: num(it.openingQty) * num(it.openingRate) }),
+  ...(it.openingDate != null && { openingDate: it.openingDate }),
   stock: num(it.openingQty),
   reorderLevel: num(it.reorderLevel),
   trackingType: String(it.trackBy || 'NONE').toUpperCase(),
@@ -176,8 +188,11 @@ const mapChallan = (d, companyId) => ({
   value: num(d.total ?? d.subtotal),
   status: d.status || 'Open',
   warehouseId: d.warehouseId || '',
+  branchId: d.branchId || '',
+  againstDocId: d.againstDocId || '',
   createdAt: d.createdAt,
   hydratedFromServer: true,
+  sourceSalesOrderBackendId: d.sourceSalesOrderBackendId || '',
 });
 
 const mapSalesman = (r, companyId) => ({
@@ -206,35 +221,6 @@ const mapFixedAsset = (r, companyId) => ({
   accumulatedDepreciation: num(r.accumulatedDepreciation),
   status: r.status || 'Active',
   createdAt: r.createdAt,
-  hydratedFromServer: true,
-});
-
-/**
- * A manual journal entry as the Journal screen stores one.
- *
- * Only the ones somebody keyed by hand. Every other entry in the ledger was
- * posted by the document that caused it — an invoice, a receipt — and those
- * documents are hydrated in their own right; bringing their postings across as
- * well would show the same transaction twice on the Journal screen.
- */
-const mapJournalEntry = (e, companyId) => ({
-  companyId,
-  backendEntryId: e.id,
-  number: e.entryNo || '',
-  date: String(e.date || '').slice(0, 10),
-  narration: e.narration || '',
-  lines: (Array.isArray(e.lines) ? e.lines : []).map((l) => ({
-    accountName: l.ledgerAccount?.name || '',
-    accountCode: l.ledgerAccount?.code || '',
-    serverLedgerAccountId: l.ledgerAccountId || null,
-    debit: num(l.debit),
-    credit: num(l.credit),
-    narration: l.description || '',
-  })),
-  totalDebit: num((e.lines || []).reduce((t, l) => t + num(l.debit), 0)),
-  totalCredit: num((e.lines || []).reduce((t, l) => t + num(l.credit), 0)),
-  status: e.status || 'POSTED',
-  createdAt: e.createdAt,
   hydratedFromServer: true,
 });
 
@@ -295,6 +281,12 @@ const mapBankEntry = (r, companyId) => ({
   description: r.narration || '',
   reference: r.reference || '',
   source: r.source || 'MANUAL',
+  branchId: r.branchId || null,
+  imported: r.source === 'STATEMENT',
+  importBatchId: r.statementImport?.batchId,
+  importFileName: r.statementImport?.fileName,
+  sourceRow: r.statementImport?.row,
+  originalDate: r.statementImport?.originalDate,
   reconciled: r.reconciled === true,
   bankDate: r.bankDate || null,
   statementRef: r.statementRef || '',
@@ -309,25 +301,43 @@ const mapBankEntry = (r, companyId) => ({
  * payment already tied off against a statement must not be offered again on
  * the next machine that opens the book.
  */
-const mapPayment = (p, companyId) => ({
-  companyId,
-  backendPaymentId: p.id,
-  id: p.id,
-  number: p.number || '',
-  date: String(p.date || '').slice(0, 10),
-  voucherType: String(p.direction || '').toUpperCase() === 'RECEIPT' ? 'receipt' : 'payment',
-  amount: num(p.amount),
-  partyName: p.partyName || '',
-  customerName: String(p.partyType || '') === 'CUSTOMER' ? p.partyName || '' : '',
-  vendorName: String(p.partyType || '') === 'VENDOR' ? p.partyName || '' : '',
-  ledgerAccountId: p.ledgerAccountId || '',
-  notes: p.notes || '',
-  reconciled: p.reconciled === true,
-  bankDate: p.bankDate || null,
-  statementRef: p.statementRef || '',
-  createdAt: p.createdAt,
-  hydratedFromServer: true,
-});
+const mapPayment = (p, companyId) => {
+  const receipt = String(p.direction || '').toUpperCase() === 'RECEIPT';
+  const allocations = Array.isArray(p.allocations) ? p.allocations : null;
+  const allocatedAmount = allocations?.reduce((sum, allocation) => sum + num(allocation.amount), 0);
+  return {
+    companyId,
+    backendPaymentId: p.id,
+    id: p.id,
+    number: p.number || '',
+    receiptNo: receipt ? p.number || '' : '',
+    date: String(p.date || '').slice(0, 10),
+    branchId: p.branchId || '',
+    voucherType: receipt ? 'receipt' : 'payment',
+    direction: receipt ? 'IN' : 'OUT',
+    status: p.status || 'POSTED',
+    amount: num(p.amount),
+    netCashAmount: num(p.amount),
+    ...(allocations ? { allocations, allocatedAmount, advanceAmount: Math.max(0, num(p.amount) - allocatedAmount) } : {}),
+    partyId: p.partyId || '',
+    partyName: p.partyName || '',
+    customerName: String(p.partyType || '') === 'CUSTOMER' ? p.partyName || '' : '',
+    vendorName: String(p.partyType || '') === 'VENDOR' ? p.partyName || '' : '',
+    ledgerAccountId: p.ledgerAccountId || '',
+    ledgerAccountName: p.ledgerAccountName || '',
+    ledgerControlKind: p.ledgerControlKind || '',
+    mode: p.mode || '',
+    reference: p.instrumentRef || '',
+    referenceDate: p.instrumentDate || '',
+    currency: p.currency || '',
+    notes: p.notes || '',
+    reconciled: p.reconciled === true,
+    bankDate: p.bankDate || null,
+    statementRef: p.statementRef || '',
+    createdAt: p.createdAt,
+    hydratedFromServer: true,
+  };
+};
 
 /**
  * [db collection, backend id field, fetcher, pick, mapper]
@@ -342,6 +352,7 @@ const WRITE_THROUGH_BY_NUMBER = [
 ];
 
 const WRITE_THROUGH_BY_NAME = [
+  ['chartOfAccounts', 'backendLedgerId', () => getLedgerAccounts(true), (r) => r?.accounts || r?.ledgers, mapLedgerAccount],
   ['recurringTemplates', 'backendScheduleId', listSchedules, (r) => r?.schedules, mapSchedule],
   ['salesmen', 'backendSalesmanId', listSalesmen, (r) => r?.salesmen, mapSalesman],
   ['fixedAssets', 'backendAssetId', listFixedAssets, (r) => r?.assets, mapFixedAsset],
@@ -351,13 +362,27 @@ const WRITE_THROUGH_KINDS = [...WRITE_THROUGH_BY_NUMBER, ...WRITE_THROUGH_BY_NAM
 
 /** kind → [db collection, backend id field, party field, extra mapper] */
 const KINDS = [
-  ['bill', 'bills', 'backendDocId', 'vendorName', null],
+  ['bill', 'bills', 'backendDocId', 'vendorName', (d) => ({
+    vendorGstin: d.partyGstin || '',
+    sourcePurchaseOrderId: d.sourcePurchaseOrderId ?? null,
+    customFields: d.customFields || {},
+    dimensions: d.dimensions || [],
+    tdsNatureCode: d.tdsNatureCode || '',
+    tdsSection: d.tdsSectionCode || '',
+    tdsRate: num(d.tdsRate),
+  })],
   ['expense', 'expenses', 'backendDocId', 'vendorName', (d) => ({ category: d.category || '', description: d.description || '', taxableTotal: num(d.subtotal) })],
-  ['estimate', 'estimates', 'backendDocId', 'customerName', (d) => ({ validUntil: d.validUntil || '' })],
-  ['purchaseOrder', 'purchaseOrders', 'backendDocId', 'vendorName', (d) => ({ expectedDate: d.expectedDate || '', warehouseId: d.warehouseId || '' })],
-  ['salesOrder', 'salesOrders', 'backendDocId', 'customerName', (d) => ({ expectedDate: d.expectedDate || '', warehouseId: d.warehouseId || '' })],
-  ['creditNote', 'creditNotes', 'backendDocId', 'customerName', (d) => ({ originalInvoiceNumber: d.refNo || '', customerGstin: d.partyGstin || '' })],
-  ['debitNote', 'debitNotes', 'backendDocId', 'vendorName', (d) => ({ originalBillNumber: d.refNo || '', vendorGstin: d.partyGstin || '' })],
+  ['estimate', 'estimates', 'backendDocId', 'customerName', (d) => ({ validUntil: d.validUntil || '', dueDate: d.validUntil || d.dueDate || '' })],
+  ['purchaseOrder', 'purchaseOrders', 'backendDocId', 'vendorName', (d) => ({ expectedDate: d.expectedDate || '', warehouseId: d.warehouseId || '', notes: d.notes || '', sourceReorderAlert: Boolean(d.sourceReorderAlert) })],
+  ['salesOrder', 'salesOrders', 'backendDocId', 'customerName', (d) => ({ expectedDate: d.expectedDate || '', warehouseId: d.warehouseId || '', sourceEstimateBackendId: d.sourceEstimateBackendId || '' })],
+  ['creditNote', 'creditNotes', 'backendDocId', 'customerName', (d) => ({ originalInvoiceNumber: d.refNo || '', originalInvoiceDate: d.refDate || '', customerGstin: d.partyGstin || '' })],
+  ['debitNote', 'debitNotes', 'backendDocId', 'vendorName', (d) => ({
+    originalBillNumber: d.originalBillNumber || d.refNo || '',
+    vendorGstin: d.partyGstin || '',
+    settlementMode: d.settlementMode,
+    billIds: d.billIds,
+    allocations: d.allocations,
+  })],
 ];
 
 export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
@@ -388,6 +413,21 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
 
     (async () => {
       const collected = {};
+      const problems = [];
+      const readJournals = async (type, label) => {
+        try {
+          const result = await listAllPages(({ limit, offset }) =>
+            getJournalEntries(limit, type, offset, true).then((page) => page?.entries || []));
+          if (!result.complete) problems.push({ what: label, kind: 'short' });
+          return result.rows;
+        } catch (error) {
+          if (![400, 401, 403, 404].includes(Number(error?.status))) problems.push({ what: label, kind: 'failed' });
+          return [];
+        }
+      };
+      const journalPending = readJournals('MANUAL', 'journal entries');
+      const payrollPending = readJournals('PAYROLL_RUN', 'Payroll journals');
+      const modesPending = listPaymentModes({ includeBranch: true }).catch(() => []);
 
       for (const [kind, collection, idKey, partyField, extra] of KINDS) {
         try {
@@ -411,6 +451,20 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
         } catch {
           // Same rule as the documents: what does not arrive hydrates nothing.
         }
+      }
+
+      try {
+        // Cash & Bank can read configured payment modes independently of the
+        // chart permission. Give any missing row its server identity so the
+        // account list, reconciliation and ledger link address the same cash.
+        const modes = await modesPending;
+        const accounts = collected.chartOfAccounts || [];
+        const known = new Set(accounts.map((account) => account.backendLedgerId));
+        collected.chartOfAccounts = [...accounts, ...modes
+          .filter((mode) => mode.id && !known.has(String(mode.id)))
+          .map((mode) => mapLedgerAccount({ ...mode, accountType: 'ASSET', isActive: true }, currentCompanyId))];
+      } catch {
+        /* The chart or existing local data remains usable. */
       }
 
       try {
@@ -458,23 +512,22 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
         /* same rule: what does not arrive hydrates nothing */
       }
 
-      try {
-        /*
-         * Manual journals only. Everything else in the ledger was posted by a
-         * document that is hydrated in its own right, so pulling those across
-         * would list the same transaction twice.
-         */
-        const journal = (await getJournalEntries(500))?.entries || [];
-        collected.journalEntries = journal
-          .filter((e) => String(e.sourceDocType || '') === 'MANUAL')
-          .map((e) => mapJournalEntry(e, currentCompanyId));
-      } catch {
-        /* same rule: what does not arrive hydrates nothing */
+      for (const [collection, type, pending] of [
+        ['journalEntries', 'MANUAL', journalPending],
+        ['payrollJournalEntries', 'PAYROLL_RUN', payrollPending],
+      ]) {
+        try {
+          collected[collection] = ((await pending) || []).filter((entry) => entry.sourceDocType === type)
+            .map((entry) => mapJournalEntry(entry, currentCompanyId));
+        } catch {
+          // The page loader records errors alongside the rest of the report.
+        }
       }
 
       try {
-        const entries = (await listBankBook())?.entries || [];
-        collected.bankTransactions = entries.map((r) => mapBankEntry(r, currentCompanyId));
+        const result = await listAllPages(({ limit, offset }) => listBankBook('', { limit, offset }).then((page) => page?.entries || []));
+        collected.bankTransactions = result.rows.map((r) => mapBankEntry(r, currentCompanyId));
+        if (!result.complete) problems.push({ what: 'bank statements', kind: 'short' });
       } catch {
         /* same rule: what does not arrive hydrates nothing */
       }
@@ -520,7 +573,10 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
         collected.invoices = invoices.map((d) => ({
           ...mapCommon(d, currentCompanyId, 'backendInvoiceId'),
           customerName: d.partyName || d.customerName || '',
-          customerId: d.partyId || '',
+          customerId: d.customerId || d.partyId || '',
+          sourceSalesOrderId: /^\d+$/.test(String(d.sourceSalesOrderId ?? '')) ? d.sourceSalesOrderId : null,
+          sourceSalesOrderBackendId: d.sourceSalesOrderId && !/^\d+$/.test(String(d.sourceSalesOrderId))
+            ? String(d.sourceSalesOrderId) : null,
         }));
       } catch {
         /* same: partial hydration beats none */
@@ -529,7 +585,7 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
       if (cancelled) return;
 
       setDb((prev) => {
-        const next = { ...prev };
+        const next = { ...prev, syncProblems: problems };
 
         /*
          * Settlement converges into documents the browser already holds.
@@ -579,7 +635,9 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
               SETTLEMENT_STATUSES.has(localStatus.toLowerCase()) &&
               SETTLEMENT_STATUSES.has(serverStatus.toLowerCase());
 
-            const nextStatus = statusIsSettlement && serverStatus !== localStatus ? serverStatus : localStatus;
+            const draftLeftServer = (collection === 'invoices' || collection === 'bills') &&
+              localStatus.toLowerCase() === 'draft' && serverStatus.toLowerCase() !== 'draft';
+            const nextStatus = (statusIsSettlement || draftLeftServer) && serverStatus ? serverStatus : localStatus;
             /* Decreases matter as much as increases: a reversed receipt has to
                reopen the document, so this is a straight assignment and never
                a max(). */
@@ -596,10 +654,30 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
         reconcileSettlement('invoices', 'backendInvoiceId');
         for (const [, collection, idKey] of KINDS) reconcileSettlement(collection, idKey);
 
+        if (collected.vendors) {
+          const savedVendors = new Map(collected.vendors.map((vendor) => [vendor.backendPartyId, vendor]));
+          next.vendors = (prev.vendors || []).map((vendor) => {
+            const saved = vendor.companyId === currentCompanyId && savedVendors.get(vendor.backendPartyId);
+            return saved ? { ...vendor, msmeNumber: saved.msmeNumber, msmeRegistered: saved.msmeRegistered } : vendor;
+          });
+        }
         for (const [collection, idKey] of [...MASTER_KINDS, ...REFERENCE_COLLECTIONS, ...WRITE_THROUGH_BY_NAME]) {
+          if (collection === 'chartOfAccounts') continue;
           const incoming = collected[collection];
           if (!incoming || !incoming.length) continue;
-          const existing = Array.isArray(prev[collection]) ? prev[collection] : [];
+          let existing = Array.isArray(next[collection]) ? next[collection] : [];
+          if (collection === 'items') {
+            const byId = new Map(incoming.map((item) => [String(item.backendItemId), item]));
+            existing = existing.map((item) => {
+              const saved = item.companyId === currentCompanyId && byId.get(String(item.backendItemId));
+              if (!saved) return item;
+              const fields = ['category', 'openingQty', 'openingWarehouseId', 'openingBranchId', 'openingRate', 'openingValue', 'openingDate', 'reorderLevel'];
+              const itemFields = Object.fromEntries(fields.filter((field) => field in saved).map((field) => [field, saved[field]]));
+              if (saved.openingQty === 0) Object.assign(itemFields, { openingWarehouseId: '', openingBranchId: '' });
+              return { ...item, ...itemFields };
+            });
+            next[collection] = existing;
+          }
           const knownIds = new Set(existing.map((x) => String(x?.[idKey] || '')).filter(Boolean));
           // Masters have no document number, so the second test is the name —
           // a customer the browser already knows must not arrive twice under
@@ -649,6 +727,14 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
           next.fyLocks = [...others, ...collected.fyLocks];
         }
 
+        const accountByServerId = mergeJournalData(next, prev, collected, currentCompanyId);
+        if (collected.bankTransactions) {
+          collected.bankTransactions = collected.bankTransactions.map((row) => ({
+            ...row,
+            cashBankAccountId: accountByServerId.get(row.serverLedgerAccountId),
+            ledgerId: accountByServerId.get(row.serverContraLedgerAccountId),
+          }));
+        }
         for (const [, collection, idKey] of [
           ...KINDS,
           ['invoice', 'invoices', 'backendInvoiceId'],
@@ -660,13 +746,109 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb }) {
           // only test — which is right: two identical charges on one day are
           // two charges, not one recorded twice.
           ['bankBookEntry', 'bankTransactions', 'backendBankEntryId'],
-          // A journal carries its own number, so that is the second test after
-          // the server id.
-          ['journalEntry', 'journalEntries', 'backendEntryId'],
         ]) {
-          const incoming = collected[collection];
+          let incoming = collected[collection];
+          if (collection === 'invoices' && incoming?.length) {
+            const customers = (next.customers || []).filter((row) => String(row.companyId) === String(currentCompanyId));
+            const identity = (value) => String(value || '').trim().toLowerCase();
+            incoming = incoming.map((invoice) => {
+              const sourceId = String(invoice.customerId || '');
+              // Older invoices could carry a browser-local numeric ID. The
+              // stored name can recover those without taking a stale ID from
+              // a different browser as proof of identity.
+              const serverId = invoice.partyId || (sourceId && !/^\d+$/.test(sourceId) ? sourceId : '');
+              const snapshotName = identity(invoice.customerName);
+              const namedCustomers = snapshotName ? customers.filter((row) =>
+                [row.name, row.displayName, row.legalName].some((name) => identity(name) === snapshotName)) : [];
+              const localCustomer = customers.find((row) => String(row.id) === sourceId);
+              const customer = serverId
+                ? customers.find((row) => String(row.backendPartyId) === serverId)
+                : (namedCustomers.length === 1 ? namedCustomers[0] : null)
+                  || (namedCustomers.includes(localCustomer) || !snapshotName ? localCustomer : null);
+              return { ...invoice, partyId: serverId || customer?.backendPartyId || '', customerId: customer?.id ?? (serverId || '') };
+            });
+            const byServerId = new Map(incoming.map((invoice) => [String(invoice.backendInvoiceId), invoice]));
+            next.invoices = (next.invoices || []).map((row) => {
+              if (String(row.companyId) !== String(currentCompanyId)) return row;
+              const remote = byServerId.get(String(row.backendInvoiceId || ''));
+              if (!remote) return row;
+              return {
+                ...row,
+                partyId: remote.partyId,
+                customerId: remote.customerId,
+                branchId: remote.branchId ?? row.branchId,
+                warehouseId: remote.warehouseId ?? row.warehouseId,
+                sourceSalesOrderId: remote.sourceSalesOrderId ?? row.sourceSalesOrderId,
+                sourceSalesOrderBackendId: remote.sourceSalesOrderBackendId ?? row.sourceSalesOrderBackendId,
+              };
+            });
+          }
+          if (collection === 'estimates' && incoming?.length) {
+            const validUntilById = new Map(incoming.filter((row) => row.dueDate)
+              .map((row) => [String(row.backendDocId), row.dueDate]));
+            next.estimates = (next.estimates || []).map((row) => {
+              const dueDate = validUntilById.get(String(row.backendDocId));
+              return String(row.companyId) === String(currentCompanyId) && dueDate
+                ? { ...row, dueDate, validUntil: dueDate }
+                : row;
+            });
+          }
+          if (collection === 'bills' && incoming?.length) {
+            const vendors = (next.vendors || []).filter((vendor) => vendor.companyId === currentCompanyId);
+            incoming = incoming.map((bill) => {
+              const vendor = vendors.find((row) => bill.partyId && String(row.backendPartyId) === String(bill.partyId))
+                || vendors.find((row) => bill.vendorName && [row.name, row.displayName].includes(bill.vendorName));
+              return { ...bill, vendorId: vendor?.id ?? '' };
+            });
+          }
+
+          if (collection === 'payments' && incoming?.length) {
+            const accounts = (next.chartOfAccounts || []).filter((account) => account.companyId === currentCompanyId);
+            const current = (next.payments || []).filter((payment) => payment.companyId === currentCompanyId);
+            const byServerId = new Map(current.filter((payment) => payment.backendPaymentId)
+              .map((payment) => [String(payment.backendPaymentId), payment]));
+            incoming = incoming.map((payment) => {
+              const account = accounts.find((row) => payment.ledgerAccountId &&
+                [row.id, row.serverLedgerAccountId, row.backendLedgerId].some((id) => String(id) === String(payment.ledgerAccountId)));
+              const local = byServerId.get(String(payment.backendPaymentId)) || {};
+              const partyKey = payment.direction === 'IN' ? 'customerId' : 'vendorId';
+              const parties = (payment.direction === 'IN' ? next.customers : next.vendors) || [];
+              const party = parties.find((row) => row.companyId === currentCompanyId && payment.partyId &&
+                [row.id, row.backendPartyId].some((id) => String(id) === String(payment.partyId)));
+              const controlKind = account?.controlKind || payment.ledgerControlKind;
+              const mode = payment.mode || local.mode || (controlKind === 'CASH' ? 'Cash' : controlKind === 'BANK' ? 'Bank' : '');
+              const allocations = payment.allocations?.map((allocation) => {
+                const bill = allocation.docType === 'BILL';
+                const rows = bill ? next.bills : next.invoices;
+                const doc = (rows || []).find((row) => row.companyId === currentCompanyId &&
+                  String(bill ? row.backendDocId : row.backendInvoiceId) === String(allocation.docId));
+                return {
+                  ...allocation,
+                  voucherType: bill ? 'bill' : 'invoice',
+                  voucherId: doc?.id ?? allocation.docId,
+                  documentNumber: doc?.number || '',
+                  amount: num(allocation.amount),
+                };
+              });
+              return {
+                ...payment,
+                mode,
+                [partyKey]: party?.id ?? local[partyKey],
+                ledgerAccountName: account?.name || payment.ledgerAccountName || local.ledgerAccountName || '',
+                cashBankAccountId: account?.id ?? local.cashBankAccountId,
+                ...(allocations ? { allocations } : {}),
+              };
+            });
+
+            const refreshed = new Map(incoming.map((payment) => [String(payment.backendPaymentId), payment]));
+            next.payments = (next.payments || []).map((local) => {
+              const remote = refreshed.get(String(local.backendPaymentId || ''));
+              if (local.companyId !== currentCompanyId || !remote) return local;
+              return { ...local, ...remote, id: local.id };
+            });
+          }
           if (!incoming || !incoming.length) continue;
-          const existing = Array.isArray(prev[collection]) ? prev[collection] : [];
+          const existing = Array.isArray(next[collection]) ? next[collection] : [];
           const knownIds = new Set(existing.map((x) => String(x?.[idKey] || '')).filter(Boolean));
           const knownNumbers = new Set(
             existing

@@ -6,7 +6,7 @@ vi.mock('./InvoicePreview', () => ({ default: () => <div>Invoice document</div> 
 vi.mock('./InvoiceJournal', () => ({ default: () => <div>Invoice journal</div> }));
 vi.mock('../../components/DocumentActivityDrawer', () => ({ default: ({ documentId, embedded }) => <aside aria-label="Activity log">{embedded ? documentId : 'drawer'}</aside> }));
 vi.mock('../../components/EntryAttachments', () => ({ default: ({ entityId }) => <div>Attachments for {entityId}</div> }));
-vi.mock('../../permissions/ActionGuard', () => ({ PermissionButton: ({ perm: _perm, ...props }) => <button {...props}/> }));
+import { PermissionContext } from '../../permissions/context';
 describe('Invoice detail page', () => {
  it('opens as a page with linked payments, document tabs and the correct activity target', () => {
   const back = vi.fn();
@@ -25,4 +25,41 @@ describe('Invoice detail page', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Back to invoices' }));
   expect(back).toHaveBeenCalledOnce();
  });
+});
+
+it('honors Viewer permissions for edit and receipt actions while keeping preview actions available', () => {
+  const onEdit = vi.fn();
+  const onReceipt = vi.fn();
+  render(<PermissionContext.Provider value={{
+    loading: false,
+    permissions: new Set(['SALES::Invoices::VIEW']),
+    can: (permission) => permission === 'SALES::Invoices::VIEW',
+  }}>
+    <InvoiceDetailPage invoice={{ id: 10, number: 'INV-10' }} db={{}} currentCompany={{ id: 2 }}
+      status="Unpaid" onEdit={onEdit} onReceipt={onReceipt} actions={<button type="button">Print</button>} />
+  </PermissionContext.Provider>);
+  for (const name of ['Edit', 'Record receipt']) {
+    const button = screen.getByRole('button', { name });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(button);
+  }
+  expect(onEdit).not.toHaveBeenCalled();
+  expect(onReceipt).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: 'Print' })).toBeEnabled();
+});
+
+it('opens an in-scope source order and explains a reference whose order is unavailable', () => {
+  const invoice = { id: 10, companyId: 2, number: 'INV-10', refNo: 'SO-1', sourceSalesOrderBackendId: 'server-so-1' };
+  const order = { id: 1, companyId: 2, backendDocId: 'server-so-1', number: 'SO-1', items: [] };
+  const permissions = { loading: false, permissions: new Set(['SALES::Sales Orders::VIEW']),
+    can: (key) => key === 'SALES::Sales Orders::VIEW' };
+  const view = (salesOrders) => <PermissionContext.Provider value={permissions}>
+    <InvoiceDetailPage invoice={invoice} db={{ salesOrders }} currentCompany={{ id: 2 }} status="Unpaid" />
+  </PermissionContext.Provider>;
+  const { rerender } = render(view([order]));
+  fireEvent.click(screen.getByRole('button', { name: 'Open sales order SO-1' }));
+  expect(screen.getByRole('dialog', { name: 'Sales order SO-1' })).toBeInTheDocument();
+  rerender(view([{ ...order, companyId: 3 }]));
+  expect(screen.getByText('Sales order SO-1 is unavailable in this scope.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Open sales order SO-1' })).toBeNull();
 });

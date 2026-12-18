@@ -36,7 +36,7 @@ export default function ProfitLossReport({ db, currentCompany, onBack, onLoadSam
   useEffect(() => { setSelectedBranchIds([]); setBranchMenuOpen(false); }, [currentCompany.id]);
   const branchOptions = (branches.length ? branches : db.branches || []).filter((branch) => branch?.id != null).map((branch) => ({ ...branch, name: branch.name || branch.branchName, code: branch.code || branch.branchCode }));
   const selectedBranchSet = new Set(selectedBranchIds);
-  const selectedBranchNames = branchOptions.filter((branch) => selectedBranchSet.has(String(branch.id))).map((branch) => branch.name);
+  const selectedBranchNames = branchOptions.filter((branch) => selectedBranchSet.has(String(branch.id))).map((branch) => [branch.code, branch.name].filter(Boolean).join(' - '));
   const branchSelectionLabel = selectedBranchNames.length ? selectedBranchNames.length === 1 ? selectedBranchNames[0] : `${selectedBranchNames.length} branches` : 'All locations';
   const toggleBranch = (id) => { setSelectedBranchIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]); setSelectedLedger(null); };
   const [periodMode, setPeriodMode] = useState('month');

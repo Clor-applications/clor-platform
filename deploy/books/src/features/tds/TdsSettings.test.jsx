@@ -6,11 +6,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import TdsSettings from './TdsSettings';
 import { subscribeToasts } from '../../components/ui/notify';
 
-/**
- * Configuration → Taxation → TDS: everything an administrator decides, in
- * one place — and the Rule Master's figures shown read-only, because a
- * settings page that let somebody retype a rate would be a second answer.
- */
+// Exercise the default profile, the e-filing view, and the separate Rates screen.
 
 const COMPANY = {
   id: 1,
@@ -137,4 +133,25 @@ describe('the configuration page', () => {
       unsubscribe();
     }
   });
+});
+
+describe('the rates list under Masters', () => {
+  it('opens the section table from Masters', () => {
+    render(<TdsSettings db={db0} setDb={() => {}} currentCompany={COMPANY} sectionsOnly />);
+    expect(screen.getByRole('heading', { name: 'TDS Sections' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add Section/ })).toBeInTheDocument();
+  });
+});
+
+
+it('labels TDS defaults and filing fields and keeps them read-only for a Viewer', async () => {
+  const user = userEvent.setup();
+  render(<TdsSettings db={db0} setDb={() => {}} currentCompany={COMPANY} canEdit={false} />);
+  expect(screen.getByLabelText('Threshold Handling')).toBeDisabled();
+  expect(screen.getByLabelText('Round-off')).toBeDisabled();
+  expect(screen.getByRole('button', { name: /^Save$/ })).toBeDisabled();
+  await user.selectOptions(screen.getByLabelText('TDS view'), 'filing');
+  for (const label of ['Responsible Person', 'Designation', 'PAN', 'Email', 'Phone']) {
+    expect(screen.getByLabelText(label)).toBeDisabled();
+  }
 });

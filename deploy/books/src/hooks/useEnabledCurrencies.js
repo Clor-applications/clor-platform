@@ -21,7 +21,7 @@ export default function useEnabledCurrencies(company = null) {
       return;
     }
     const isCurrent = () => id === requestId.current && orgId === String(localStorage.getItem('activeOrgId') || '').trim();
-    listCurrencies().then((data) => {
+    Promise.resolve().then(listCurrencies).then((data) => {
       if (!isCurrent()) return;
       setConfiguration({
         orgId,

@@ -13,7 +13,13 @@ import { API_BASE } from '../api/http';
 import { useTilt } from './ui/useTilt';
 import { GST_STATE_BY_CODE, getGstStateFromGstin } from '../utils/gst';
 
-const booksSignupUrl = new URL('/start?app=books', import.meta.env.VITE_PLATFORM_APP_URL || 'https://app.clor.in').href;
+const platformUrl = import.meta.env.VITE_PLATFORM_APP_URL || 'https://app.clor.in';
+const booksSignupUrl = new URL('/start?app=books', platformUrl).href;
+const sharedBooksSignInUrl = new URL('/signin?app=accounting', platformUrl).href;
+const hostedBooks = /^(books|accounting)(\.[a-z0-9-]+)*\.clor\.in$/i.test(window.location.hostname);
+const hostingText = hostedBooks
+  ? 'CLOR hosts this Books service in AWS Mumbai, India.'
+  : 'This Books installation is hosted by your organisation or service provider.';
 
 const booksProductUrl = 'https://clor.in/products/books';
 const booksDemoUrl = 'https://clor.in/demo?app=books';
@@ -47,6 +53,7 @@ const AuthGate = ({ onAuth }) => {
   // State
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [errorField, setErrorField] = useState('');
   const [success, setSuccess] = useState('');
   const [signupToken, setSignupToken] = useState('');
   const [companyHandle, setCompanyHandle] = useState('');
@@ -104,8 +111,19 @@ const AuthGate = ({ onAuth }) => {
 
   const clearMessages = () => {
     setError('');
+    setErrorField('');
     setSuccess('');
   };
+
+  const failField = (id, message) => {
+    setError(message);
+    setErrorField(id);
+    document.getElementById(id)?.focus();
+  };
+
+  const errorProps = (id) => error && errorField === id
+    ? { 'aria-invalid': true, 'aria-describedby': 'books-auth-error' }
+    : {};
 
   const validateEmail = (email) => {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -115,15 +133,16 @@ const AuthGate = ({ onAuth }) => {
     clearMessages();
     
     if (!email.trim()) {
-      setError('Please enter your email address');
+      failField('books-login-email', 'Please enter your email address');
       return;
     }
     if (!validateEmail(email)) {
-      setError('Please enter a valid email address');
+      failField('books-login-email', 'Please enter a valid email address');
       return;
     }
     if (secondStep ? !verificationCode.trim() : !password) {
-      setError(secondStep ? 'Enter your verification code' : 'Please enter your password');
+      if (secondStep) failField('books-login-code', 'Enter your verification code');
+      else failField('books-login-password', 'Please enter your password');
       return;
     }
 
@@ -206,27 +225,27 @@ const AuthGate = ({ onAuth }) => {
     clearMessages();
 
     if (!name.trim()) {
-      setError('Please enter your full name');
+      failField('books-signup-name', 'Please enter your full name');
       return;
     }
     if (!email.trim()) {
-      setError('Please enter your email address');
+      failField('books-signup-email', 'Please enter your email address');
       return;
     }
     if (!validateEmail(email)) {
-      setError('Please enter a valid email address');
+      failField('books-signup-email', 'Please enter a valid email address');
       return;
     }
     if (!password) {
-      setError('Please enter a password');
+      failField('books-signup-password', 'Please enter a password');
       return;
     }
     if (password.length < 8) {
-      setError('Password must be at least 8 characters');
+      failField('books-signup-password', 'Password must be at least 8 characters');
       return;
     }
     if (password !== confirmPassword) {
-      setError('Passwords do not match');
+      failField('books-signup-confirm-password', 'Passwords do not match');
       return;
     }
 
@@ -491,6 +510,8 @@ const AuthGate = ({ onAuth }) => {
             setShowLanding(false);
           }}
           signupUrl={booksSignupUrl}
+          sharedSignInUrl={hostedBooks ? sharedBooksSignInUrl : null}
+          hostingText={hostingText}
           productUrl={booksProductUrl}
           demoUrl={booksDemoUrl}
         />
@@ -576,7 +597,7 @@ const AuthGate = ({ onAuth }) => {
             </div>
 
             <p className="mt-8 text-white/40 text-xs">
-              © 2026 CLOR · Books stay on your server
+              © 2026 CLOR
             </p>
           </div>
         </div>
@@ -644,13 +665,14 @@ const AuthGate = ({ onAuth }) => {
                 ) : null}
               </div>
 
-              <form onSubmit={handleSubmit} className="space-y-6">
+              <form onSubmit={handleSubmit} noValidate={mode === 'forgot' || mode === 'login' || (mode === 'signup' && signupStep === 1)} className="space-y-6">
                 {/* Login Form */}
                 {mode === 'login' && secondStep && (
                   <div className="space-y-3">
                     <label className="ui-label" htmlFor="books-login-code">Verification code</label>
                     <input
                       id="books-login-code"
+                      {...errorProps('books-login-code')}
                       className="ui-input h-11"
                       autoComplete="one-time-code"
                       value={verificationCode}
@@ -672,8 +694,10 @@ const AuthGate = ({ onAuth }) => {
                 {mode === 'login' && !secondStep && (
                   <>
                     <div>
-                      <label className="ui-label">Email Address</label>
+                      <label className="ui-label" htmlFor="books-login-email">Email Address</label>
                       <input
+                        id="books-login-email"
+                        {...errorProps('books-login-email')}
                         type="email"
                         value={email}
                         onChange={(e) => {
@@ -687,9 +711,11 @@ const AuthGate = ({ onAuth }) => {
                       />
                     </div>
                     <div>
-                      <label className="ui-label">Password</label>
+                      <label className="ui-label" htmlFor="books-login-password">Password</label>
                       <div className="relative">
                         <input
+                          id="books-login-password"
+                          {...errorProps('books-login-password')}
                           type={showPassword ? 'text' : 'password'}
                           value={password}
                           onChange={(e) => {
@@ -702,7 +728,9 @@ const AuthGate = ({ onAuth }) => {
                         />
                         <button
                           type="button"
-                          onClick={() => setShowPassword(!showPassword)}
+                          aria-label="Show password"
+                          aria-pressed={showPassword}
+                          onClick={() => setShowPassword((visible) => !visible)}
                           className="absolute right-2 top-1/2 -translate-y-1/2 ui-icon-btn"
                         >
                           {showPassword ? (
@@ -725,8 +753,10 @@ const AuthGate = ({ onAuth }) => {
                 {mode === 'signup' && signupStep === 1 && (
                   <>
                     <div>
-                      <label className="ui-label">Full Name</label>
+                      <label className="ui-label" htmlFor="books-signup-name">Full Name</label>
                       <input
+                        id="books-signup-name"
+                        {...errorProps('books-signup-name')}
                         type="text"
                         value={name}
                         onChange={(e) => {
@@ -739,8 +769,10 @@ const AuthGate = ({ onAuth }) => {
                       />
                     </div>
                     <div>
-                      <label className="ui-label">Email Address</label>
+                      <label className="ui-label" htmlFor="books-signup-email">Email Address</label>
                       <input
+                        id="books-signup-email"
+                        {...errorProps('books-signup-email')}
                         type="email"
                         value={email}
                         onChange={(e) => {
@@ -753,8 +785,9 @@ const AuthGate = ({ onAuth }) => {
                       />
                     </div>
                     <div>
-                      <label className="ui-label">Mobile (Optional)</label>
+                      <label className="ui-label" htmlFor="books-signup-mobile">Mobile (Optional)</label>
                       <input
+                        id="books-signup-mobile"
                         type="tel"
                         value={mobile}
                         onChange={(e) => {
@@ -766,8 +799,10 @@ const AuthGate = ({ onAuth }) => {
                       />
                     </div>
                     <div>
-                      <label className="ui-label">Password</label>
+                      <label className="ui-label" htmlFor="books-signup-password">Password</label>
                       <input
+                        id="books-signup-password"
+                        {...errorProps('books-signup-password')}
                         type="password"
                         value={password}
                         onChange={(e) => {
@@ -780,8 +815,10 @@ const AuthGate = ({ onAuth }) => {
                       />
                     </div>
                     <div>
-                      <label className="ui-label">Confirm Password</label>
+                      <label className="ui-label" htmlFor="books-signup-confirm-password">Confirm Password</label>
                       <input
+                        id="books-signup-confirm-password"
+                        {...errorProps('books-signup-confirm-password')}
                         type="password"
                         value={confirmPassword}
                         onChange={(e) => {
@@ -833,9 +870,45 @@ const AuthGate = ({ onAuth }) => {
                   </div>
                 )}
 
+                {mode === 'forgot' && (
+                  <div>
+                    <label className="ui-label" htmlFor="books-recovery-email">Email address</label>
+                    <input
+                      id="books-recovery-email"
+                      type="email"
+                      value={email}
+                      autoComplete="email"
+                      autoFocus
+                      aria-required="true"
+                      aria-invalid={/^Please enter (your|a valid) email address$/.test(error) || undefined}
+                      aria-describedby={error ? 'books-auth-error' : undefined}
+                      className="ui-input h-11"
+                      onChange={(event) => {
+                        setEmail(event.target.value);
+                        if (error) setError('');
+                      }}
+                    />
+                  </div>
+                )}
+
+                {mode === 'reset' && (
+                  <>
+                    <div>
+                      <label className="ui-label" htmlFor="books-new-password">New password</label>
+                      <input id="books-new-password" type="password" autoComplete="new-password" autoFocus
+                        className="ui-input h-11" value={password} onChange={(event) => setPassword(event.target.value)} />
+                    </div>
+                    <div>
+                      <label className="ui-label" htmlFor="books-confirm-password">Confirm new password</label>
+                      <input id="books-confirm-password" type="password" autoComplete="new-password"
+                        className="ui-input h-11" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+                    </div>
+                  </>
+                )}
+
                 {/* Error Message */}
                 {error && (
-                  <div className="bg-[rgb(var(--neg-soft))] border border-[rgb(var(--neg))]/30 rounded-xl p-4 flex items-start gap-3 max-h-28 overflow-auto">
+                  <div id="books-auth-error" role="alert" className="bg-[rgb(var(--neg-soft))] border border-[rgb(var(--neg))]/30 rounded-xl p-4 flex items-start gap-3 max-h-28 overflow-auto">
                     <svg className="w-5 h-5 text-[rgb(var(--neg))] flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
@@ -884,6 +957,7 @@ const AuthGate = ({ onAuth }) => {
                 <div className="space-y-3 pt-2">
                   {mode === 'login' && (
                     <>
+                      {hostedBooks && <p className="text-center text-sm"><a className="ui-link" href={sharedBooksSignInUrl}>Continue with your shared CLOR session</a></p>}
                       <button
                         type="button"
                         onClick={() => switchMode('forgot')}
@@ -943,8 +1017,12 @@ const AuthGate = ({ onAuth }) => {
               </form>
             </div>
 
-            <p className="ui-subtle text-center text-xs mt-6">
-              By continuing, you agree to our Terms of Service and Privacy Policy
+            {(mode === 'login' || mode === 'signup') && <p className="ui-subtle text-center text-xs mt-6">{hostingText}</p>}
+            <p className="ui-subtle text-center text-xs mt-3">
+              By continuing, you agree to our{' '}
+              <a className="ui-link" href="https://clor.in/legal/terms" target="_blank" rel="noopener">Terms of Service</a>
+              {' '}and{' '}
+              <a className="ui-link" href="https://clor.in/legal/privacy" target="_blank" rel="noopener">Privacy Policy</a>.
             </p>
           </div>
         </div>

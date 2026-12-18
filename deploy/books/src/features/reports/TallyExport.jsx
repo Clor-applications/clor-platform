@@ -13,7 +13,7 @@ import { buildTallyMastersXml, buildTallyVouchersXml } from '../../utils/tallyXm
  */
 const VOUCHER_TYPES = ['Sales', 'Purchase', 'Credit Note', 'Debit Note', 'Receipt', 'Payment', 'Journal'];
 
-export default function TallyExport({ db, currentCompany }) {
+export default function TallyExport({ db, currentCompany, onBack }) {
   const today = new Date().toISOString().slice(0, 10);
   const fyStart = useMemo(() => {
     const d = new Date();
@@ -24,9 +24,10 @@ export default function TallyExport({ db, currentCompany }) {
   const [to, setTo] = useState(today);
   const [types, setTypes] = useState(() => new Set(VOUCHER_TYPES));
 
+  const rangeError = !from || !to ? 'Enter both dates.' : from > to ? 'To must be on or after From.' : '';
   const preview = useMemo(
-    () => buildTallyVouchersXml(db, currentCompany, { from, to, types: [...types] }).counts,
-    [db, currentCompany, from, to, types]
+    () => rangeError ? {} : buildTallyVouchersXml(db, currentCompany, { from, to, types: [...types] }).counts,
+    [db, currentCompany, from, to, types, rangeError]
   );
   const totalVouchers = Object.values(preview).reduce((s, n) => s + n, 0);
 
@@ -52,6 +53,7 @@ export default function TallyExport({ db, currentCompany }) {
     <div className="space-y-6">
       <PageHeader
         entity="report"
+        actions={onBack ? <button type="button" className="ui-btn ui-btn-secondary" onClick={onBack}>Back to reports</button> : undefined}
         title="Tally Export"
         description="Masters + vouchers as Tally XML. In Tally: Gateway of Tally → Import Data → select the file. Import Masters first, then Vouchers."
       />
@@ -59,15 +61,16 @@ export default function TallyExport({ db, currentCompany }) {
       <div className="ui-card space-y-4 p-5">
         <div className="flex flex-wrap items-end gap-3">
           <div>
-            <label className="ui-label">From</label>
-            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="ui-input" />
+            <label className="ui-label" htmlFor="tallyexport-from">From</label>
+            <input id="tallyexport-from" type="date" max={to || undefined} aria-invalid={Boolean(rangeError) || undefined} aria-describedby={rangeError ? "tally-range-error" : undefined} value={from} onChange={(e) => setFrom(e.target.value)} className="ui-input" />
           </div>
           <div>
-            <label className="ui-label">To</label>
-            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="ui-input" />
+            <label className="ui-label" htmlFor="tallyexport-to">To</label>
+            <input id="tallyexport-to" type="date" min={from || undefined} aria-invalid={Boolean(rangeError) || undefined} aria-describedby={rangeError ? "tally-range-error" : undefined} value={to} onChange={(e) => setTo(e.target.value)} className="ui-input" />
           </div>
           <div className="ui-caption pb-2">Defaults to the current financial year.</div>
         </div>
+        {rangeError ? <p className="ui-text-neg text-sm" role="alert" id="tally-range-error">{rangeError}</p> : null}
 
         <div>
           <label className="ui-label mb-1 block">Voucher types</label>
@@ -103,6 +106,7 @@ export default function TallyExport({ db, currentCompany }) {
             </button>
             <button
               type="button"
+              disabled={Boolean(rangeError)}
               onClick={() => {
                 const { xml } = buildTallyVouchersXml(db, currentCompany, { from, to, types: [...types] });
                 download(`Tally-Vouchers-${from}-to-${to}.xml`, xml);

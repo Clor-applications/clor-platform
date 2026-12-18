@@ -744,6 +744,7 @@ const StockAdjustments = ({
         { label: 'Value written up', value: totals.up, tone: 'sent', Icon: Package },
         { label: 'Value written off', value: Math.abs(totals.down), tone: 'outstanding', Icon: Package },
       ]}
+      savedView={{ filters: colFilters }}
       tabs={ADJ_TABS}
       tabsLabel="Adjustment filter"
       statusInHeader

@@ -92,6 +92,28 @@ export const voucherSeriesFormatKey = (series) => formatVoucherNumberPreview({
   ...series, mode: 'auto', enabled: true, nextNumber: 1, digits: 0,
 });
 
+export const mergeVoucherFormat = (base, { voucherKey, series, updatedAt }, { preserveCounter = false } = {}) => {
+  const current = getVoucherSeries({ docSettings: base }, voucherKey).find((entry) => entry.id === series.id);
+  if (updatedAt && current?.settingsUpdatedAt && updatedAt < current.settingsUpdatedAt) return base;
+  const nextNumber = preserveCounter && current && voucherSeriesFormatKey(current) === voucherSeriesFormatKey(series)
+    ? Math.max(Number(current.nextNumber || 1), series.nextNumber)
+    : series.nextNumber;
+  const saved = { ...series, nextNumber, settingsUpdatedAt: updatedAt };
+  if (series.id === 'default') {
+    const formatKeys = ['mode', 'enabled', 'prefix', 'suffix', 'digits', 'dateFormat', 'separator', 'resetFrequency', 'includeBranchCode', 'allowManualOverride'];
+    const format = Object.fromEntries(formatKeys.filter((key) => key in saved).map((key) => [key, saved[key]]));
+    const numberingByBranch = Object.fromEntries(Object.entries(base.numberingByBranch || {}).map(([branchId, config]) => [
+      branchId, config?.[voucherKey] ? { ...config, [voucherKey]: { ...config[voucherKey], ...format } } : config,
+    ]));
+    return { ...base, numbering: { ...(base.numbering || {}), [voucherKey]: saved }, numberingByBranch };
+  }
+  const additional = base.numberingSeries?.[voucherKey] || [];
+  const next = additional.some((entry) => entry.id === saved.id)
+    ? additional.map((entry) => entry.id === saved.id ? saved : entry)
+    : [...additional, saved];
+  return { ...base, numberingSeries: { ...base.numberingSeries, [voucherKey]: next } };
+};
+
 export const getActiveVoucherSeries = (company, voucherKey) => {
   const series = getVoucherSeries(company, voucherKey).filter((item) => item.isActive);
   const activeId = company?.docSettings?.activeNumberingSeries?.[voucherKey];

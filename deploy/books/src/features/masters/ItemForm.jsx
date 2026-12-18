@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { FileText, Info, Package } from 'lucide-react';
 
 import FormSection from '../../components/ui/FormSection';
@@ -91,7 +91,8 @@ const ItemForm = ({
         trackInventory: initialData.trackInventory !== false,
         openingRate: Number.isFinite(Number(initialData.openingRate)) ? Number(initialData.openingRate) : 0,
         openingDate: String(initialData.openingDate || '').slice(0, 10),
-        openingBranchId: String(initialData.openingBranchId || '').trim(),
+        openingBranchId: String(initialData.openingBranchId || warehouses.find((warehouse) =>
+          String(warehouse.id) === String(initialData.openingWarehouseId))?.branchId || '').trim(),
       };
     }
 
@@ -123,6 +124,8 @@ const ItemForm = ({
       openingWarehouseId: String(localStorage.getItem('activeWarehouseId') || '').trim(),
     };
   });
+
+  const initialForm = useRef(formData);
 
   // Categories come from the master; an item that still carries a hand-typed
   // one keeps it, and a new one can be added without leaving this form.
@@ -298,7 +301,11 @@ const ItemForm = ({
       formData.trackInventory !== false &&
       Number(formData.openingQty) > 0;
 
-    if (wantsOpening) {
+    const openingChanged = !isEdit || [
+      'openingQty', 'openingRate', 'openingDate', 'openingBranchId', 'openingWarehouseId',
+    ].some((field) => String(formData[field] ?? '') !== String(initialForm.current[field] ?? ''));
+
+    if (wantsOpening && openingChanged) {
       itemErrors.require('openingBranchId', String(formData.openingBranchId || '').trim(), 'Choose the location this stock is in');
       itemErrors.require(
         'openingWarehouseId',
@@ -352,7 +359,7 @@ const ItemForm = ({
         stock: Number.isFinite(openingQty) ? Math.max(0, openingQty) : Number(existing?.stock ?? 0) || 0,
       };
 
-      await updateItemOnServer(updated);
+      await updateItemOnServer(updated, { preserveOpening: !openingChanged });
 
       setDb({
         ...db,
@@ -800,11 +807,13 @@ const ItemForm = ({
                     <select
                       id="item-open-branch"
                       value={openingBranchId}
-                      onChange={(e) =>
-                        /* The warehouse goes with it: one belonging to the
-                           branch you just left is not a place this stock is. */
-                        setFormData({ ...formData, openingBranchId: e.target.value, openingWarehouseId: '' })
-                      }
+                      onChange={(e) => {
+                        const branchId = e.target.value;
+                        const warehouseId = String(formData.openingWarehouseId || '');
+                        const keepWarehouse = warehouses.some((warehouse) =>
+                          String(warehouse.id) === warehouseId && String(warehouse.branchId) === branchId);
+                        setFormData({ ...formData, openingBranchId: branchId, openingWarehouseId: keepWarehouse ? warehouseId : '' });
+                      }}
                       className="ui-select w-full"
                     >
                       <option value="">Select location</option>

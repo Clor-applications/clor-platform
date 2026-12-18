@@ -8,6 +8,8 @@ const reconcilePayment = vi.fn(async () => ({}));
 vi.mock('../../api/payments', () => ({ reconcilePayment: (...a) => reconcilePayment(...a) }));
 
 import BankReconciliation from './BankReconciliation';
+import { buildLedgerStatement } from '../../data/db';
+import { buildTrialBalance } from '../reports/trialBalanceModel';
 
 /**
  * Reconciliation records the bank's date and a person's confirmation.
@@ -38,7 +40,7 @@ const db0 = {
 };
 
 const latest = { db: db0 };
-const Host = () => {
+const Host = ({ onImportStatement = () => {} } = {}) => {
   const [db, setDb] = useState(db0);
   useEffect(() => {
     latest.db = db;
@@ -48,7 +50,7 @@ const Host = () => {
       db={db}
       setDb={(next) => setDb((prev) => (typeof next === 'function' ? next(prev) : next))}
       currentCompany={COMPANY}
-      onImportStatement={() => {}}
+      onImportStatement={onImportStatement}
     />
   );
 };
@@ -99,6 +101,47 @@ describe('the shape of the screen', () => {
     expect(heads).toEqual(['', 'Date', 'Description', 'Voucher No.', 'Type', 'Amount (₹)', 'Transaction Date', 'Bank Date', 'Status']);
   });
 
+  it('imports for the selected account and requires a selection before opening the importer', async () => {
+    const user = userEvent.setup();
+    const onImportStatement = vi.fn();
+    render(<Host onImportStatement={onImportStatement} />);
+    const button = screen.getByRole('button', { name: 'Import Statement' });
+    expect(button).toBeDisabled();
+    await pickAccount(user);
+    await user.click(button);
+    expect(onImportStatement).toHaveBeenCalledWith('502');
+  });
+
+  it('applies only a valid custom range and leaves the period alone when cancelled', async () => {
+    const user = userEvent.setup();
+    render(<Host />);
+    await pickAccount(user);
+    await user.click(screen.getByRole('combobox', { name: 'Period' }));
+    await user.click(await screen.findByRole('option', { name: 'Custom range' }));
+    const from = screen.getByLabelText('From');
+    const to = screen.getByLabelText('To');
+    const apply = screen.getByRole('button', { name: 'Apply' });
+    expect(apply).toBeDisabled();
+
+    fireEvent.change(from, { target: { value: '2026-09-05' } });
+    fireEvent.change(to, { target: { value: '2026-09-02' } });
+    expect(apply).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('PAY-0012')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('combobox', { name: 'Period' }));
+    await user.click(await screen.findByRole('option', { name: 'Custom range' }));
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-09-02' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-09-02' } });
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(screen.getByText('RCPT-0045')).toBeInTheDocument();
+    expect(screen.queryByText('PAY-0012')).toBeNull();
+    expect(screen.queryByText('RCPT-0046')).toBeNull();
+    expect(screen.getByText('1 of 1')).toBeInTheDocument();
+    expect(within(screen.getByText('Difference').parentElement).getByText(/₹\s?50,000\.00/)).toBeInTheDocument();
+  });
+
   it('shows both dates, and only the bank date is editable', async () => {
     const user = userEvent.setup();
     render(<Host />);
@@ -110,6 +153,22 @@ describe('the shape of the screen', () => {
     expect(screen.queryByLabelText('Bank date for RCPT-0046')).toBeNull();
     /* No control edits the transaction date anywhere. */
     expect(screen.queryByLabelText(/Transaction date for/)).toBeNull();
+  });
+
+  it('keeps pending statement evidence out of the cash ledger and trial balance until allocated', () => {
+    const pending = [
+      { id: 91, imported: true, companyId: 1, date: '2026-09-04', cashBankAccountId: 502, direction: 'OUT', amount: 13.47 },
+      { id: 92, source: 'STATEMENT', companyId: 1, date: '2026-09-04', cashBankAccountId: 502, direction: 'IN', amount: 22.34 },
+    ];
+    const base = { ...db0, payments: [], chartOfAccounts: [...db0.chartOfAccounts,
+      { id: 611, companyId: 1, name: 'Office costs', groupId: 21 }] };
+    const data = { ...base, bankTransactions: pending };
+    const range = { from: '2026-09-01', to: '2026-09-30' };
+    expect(buildLedgerStatement(data, 1, 502).rows).toEqual([]);
+    expect(buildTrialBalance(data, 1, range)).toEqual(buildTrialBalance(base, 1, range));
+    const allocated = { ...data, bankTransactions: [{ ...pending[0], ledgerId: 611 }, pending[1]] };
+    expect(buildLedgerStatement(allocated, 1, 502).rows).toHaveLength(1);
+    expect(buildTrialBalance(allocated, 1, range).totals).toMatchObject({ debit: 13.47, credit: 13.47 });
   });
 
   it('does not offer an uncategorised statement row for reconciliation', async () => {
@@ -137,6 +196,7 @@ describe('the shape of the screen', () => {
     );
     await pickAccount(user);
     expect(screen.queryByText('Unknown bank debit')).toBeNull();
+    expect(screen.getByText(/1 statement row needs allocation/)).toBeInTheDocument();
     expect(screen.getByText('2 of 3')).toBeInTheDocument();
   });
 });

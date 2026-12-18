@@ -4,6 +4,21 @@ import { describe, expect, it, vi } from 'vitest';
 import MasterDataWorkspace from './MasterDataWorkspace';
 
 describe('MasterDataWorkspace', () => {
+  it('navigates between allowed masters using the mobile selector', () => {
+    const onNavigate = vi.fn();
+    render(
+      <MasterDataWorkspace activeKey="itemCategories" onNavigate={onNavigate}
+        isEnabled={(key) => key !== 'priceLists'}>
+        <div />
+      </MasterDataWorkspace>,
+    );
+    const navigation = screen.getByRole('combobox', { name: 'Master Data navigation' });
+    expect(navigation).toHaveValue('itemCategories');
+    expect(screen.queryByRole('option', { name: 'Price Lists' })).toBeNull();
+    fireEvent.change(navigation, { target: { value: 'items' } });
+    expect(onNavigate).toHaveBeenCalledWith('items');
+  });
+
   it('uses a dedicated master-data sidebar and supports navigation and exit', () => {
     const onNavigate = vi.fn();
     const onExit = vi.fn();

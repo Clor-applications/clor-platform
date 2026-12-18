@@ -71,11 +71,18 @@ export const isGstRegistrationActive = (company, { state = '', gstin = '' } = {}
 };
 
 export const getCompanyGstProfile = (company) => {
-  return {
-    gstin: String(company?.gstin || '').trim(),
-    state: String(company?.state || '').trim(),
-    gstRegistration: company?.gstRegistration || 'Registered',
-  };
+  const settings = company?.profile?.companySettings;
+  const gstin = String(company?.gstin || settings?.gstin || '').trim();
+  const state = [company?.state, settings?.regStateName, GST_STATE_BY_CODE[settings?.regStateCode], getGstStateFromGstin(gstin)]
+    .map((value) => String(value || '').trim()).find(Boolean) || '';
+  return { gstin, state, gstRegistration: company?.gstRegistration || 'Registered' };
+};
+
+export const getCompanyStateCode = (company) => {
+  const savedCode = String(company?.profile?.companySettings?.regStateCode || '').trim();
+  if (GST_STATE_BY_CODE[savedCode]) return savedCode;
+  const state = getCompanyGstProfile(company).state.toLowerCase();
+  return Object.keys(GST_STATE_BY_CODE).find((code) => GST_STATE_BY_CODE[code].toLowerCase() === state) || '';
 };
 
 export const getPartyGstProfile = (party) => {

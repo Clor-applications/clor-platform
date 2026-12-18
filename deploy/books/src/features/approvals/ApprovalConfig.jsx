@@ -434,7 +434,7 @@ function ApprovalRuleDrawer({ open, editingRule, roles, branches, users, onClose
    LIST PAGE
 ══════════════════════════════════════════════════════════════════════════════ */
 
-function ApprovalRulesList({ rules, loading, roles, onCreateNew, onEdit, onDelete }) {
+function ApprovalRulesList({ rules, loading, roles, canEdit, onCreateNew, onEdit, onDelete }) {
   const roleName = (id) => roles.find((r) => r.id === id)?.name || id || '—';
 
   return (
@@ -443,7 +443,7 @@ function ApprovalRulesList({ rules, loading, roles, onCreateNew, onEdit, onDelet
         entity="settings"
         title="Approval Rules"
         actions={
-          <button type="button" className="ui-btn ui-btn-primary" onClick={onCreateNew}>
+          <button type="button" className="ui-btn ui-btn-primary" disabled={!canEdit} onClick={onCreateNew}>
             <Plus size={16} /> Create Rule
           </button>
         }
@@ -458,7 +458,7 @@ function ApprovalRulesList({ rules, loading, roles, onCreateNew, onEdit, onDelet
               title="No approval rules"
               description="Create a rule to require a second sign-off before a transaction is posted."
               action={
-                <button type="button" className="ui-btn ui-btn-primary" onClick={onCreateNew}>
+                <button type="button" className="ui-btn ui-btn-primary" disabled={!canEdit} onClick={onCreateNew}>
                   <Plus size={16} /> Create Rule
                 </button>
               }
@@ -495,6 +495,7 @@ function ApprovalRulesList({ rules, loading, roles, onCreateNew, onEdit, onDelet
                           type="button"
                           className="ui-icon-btn"
                           aria-label={`Edit ${rule.name}`}
+                          disabled={!canEdit}
                           onClick={() => onEdit(rule)}
                         >
                           <Pencil size={14} />
@@ -503,6 +504,7 @@ function ApprovalRulesList({ rules, loading, roles, onCreateNew, onEdit, onDelet
                           type="button"
                           className="ui-icon-btn"
                           aria-label={`Delete ${rule.name}`}
+                          disabled={!canEdit}
                           onClick={() => onDelete(rule)}
                         >
                           <Trash2 size={14} />
@@ -524,7 +526,7 @@ function ApprovalRulesList({ rules, loading, roles, onCreateNew, onEdit, onDelet
    ROOT
 ══════════════════════════════════════════════════════════════════════════════ */
 
-export default function ApprovalConfig() {
+export default function ApprovalConfig({ canEdit = true }) {
   const [drawerOpen,  setDrawerOpen]  = useState(false);
   const [editingRule, setEditingRule] = useState(null);
 
@@ -560,10 +562,14 @@ export default function ApprovalConfig() {
     return () => { live = false; };
   }, [orgId]);
 
-  const openCreate = () => { setEditingRule(null); setDrawerOpen(true); };
-  const openEdit   = (rule) => { setEditingRule(rule); setDrawerOpen(true); };
+  const openEdit = (rule = null) => {
+    if (!canEdit) return;
+    setEditingRule(rule);
+    setDrawerOpen(true);
+  };
 
   const handleDelete = async (rule) => {
+    if (!canEdit) return;
     const ok = await confirmDialog({
       title:        'Delete approval rule?',
       message:      `"${rule.name}" will be removed. This cannot be undone.`,
@@ -587,6 +593,7 @@ export default function ApprovalConfig() {
   };
 
   const handleSavePolicy = async () => {
+    if (!canEdit) return;
     setSavingPolicy(true);
     try {
       await saveApprovalSettings(policy);
@@ -605,7 +612,8 @@ export default function ApprovalConfig() {
           rules={rules}
           loading={loading}
           roles={roles}
-          onCreateNew={openCreate}
+          canEdit={canEdit}
+          onCreateNew={() => openEdit()}
           onEdit={openEdit}
           onDelete={handleDelete}
         />
@@ -618,6 +626,7 @@ export default function ApprovalConfig() {
             <input
               type="checkbox"
               className="mt-0.5 shrink-0"
+              disabled={!canEdit}
               checked={policy.allowSelfApproval}
               onChange={(e) =>
                 setPolicy((p) => ({ ...p, allowSelfApproval: e.target.checked }))
@@ -635,6 +644,7 @@ export default function ApprovalConfig() {
             <input
               type="checkbox"
               className="mt-0.5 shrink-0"
+              disabled={!canEdit}
               checked={policy.requireApprovalRemarks}
               onChange={(e) =>
                 setPolicy((p) => ({ ...p, requireApprovalRemarks: e.target.checked }))
@@ -652,7 +662,7 @@ export default function ApprovalConfig() {
             <button
               type="button"
               className="ui-btn ui-btn-primary"
-              disabled={savingPolicy}
+              disabled={!canEdit || savingPolicy}
               onClick={handleSavePolicy}
             >
               {savingPolicy && <Spinner />}
@@ -663,7 +673,7 @@ export default function ApprovalConfig() {
       </div>
 
       <ApprovalRuleDrawer
-        open={drawerOpen}
+        open={canEdit && drawerOpen}
         editingRule={editingRule}
         roles={roles}
         branches={branches}

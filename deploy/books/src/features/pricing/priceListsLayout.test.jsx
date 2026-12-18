@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../utils/masterSync', () => ({
@@ -29,6 +29,20 @@ describe('Price Lists, laid out like every other list', () => {
     view();
     expect(screen.getByRole('heading', { name: /Price Lists/i })).toBeTruthy();
     expect(screen.getByLabelText(/Search price lists/i)).toBeTruthy();
+  });
+
+  it('finds lists with no usable prices and updates the count after search', async () => {
+    const stale = { ...db.priceLists[1], id: 3, name: 'Legacy', rates: { 11: 0, 99: 150 } };
+    render(<PriceLists db={{ ...db, priceLists: [...db.priceLists, stale] }} setDb={noop} currentCompany={COMPANY} />);
+    const status = screen.getByRole('combobox', { name: 'Price list status' });
+    expect(screen.getByRole('option', { name: 'No prices (2)' })).toBeTruthy();
+    fireEvent.change(status, { target: { value: 'Unpriced' } });
+    expect(screen.queryByRole('button', { name: 'Retail' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Wholesale' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Legacy' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Search price lists/i), { target: { value: 'Legacy' } });
+    expect(await screen.findByRole('option', { name: 'No prices (1)' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Wholesale' })).toBeNull();
   });
 
   it('shows the count of explicitly priced items on each price list', () => {

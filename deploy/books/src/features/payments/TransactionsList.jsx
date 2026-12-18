@@ -489,6 +489,7 @@ const TransactionsTable = ({ title, rows, currentCompany, rightActions, onView, 
         { label: 'This month', value: headline.thisMonth, tone: 'paid', Icon: CreditCard },
         ...(isCashList ? [{ label: 'On account', value: headline.onAccount, tone: 'outstanding', Icon: CreditCard }] : []),
       ]}
+      savedView={{ filters: colFilters, scope: isReceiptList ? 'receipts' : 'payments' }}
       tabs={TX_STATUS_TABS}
       tabsLabel={`${title} filter`}
       statusInHeader
