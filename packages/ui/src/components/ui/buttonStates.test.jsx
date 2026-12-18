@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { Button, useDoneFlash } from './Primitives';
+import { Button } from './Primitives';
+import { useDoneFlash } from './primitiveHelpers';
 
 /**
  * The shared button states (DESIGN.md, Buttons): loading keeps the label and

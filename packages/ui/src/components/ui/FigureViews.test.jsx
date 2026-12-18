@@ -2,7 +2,8 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { FigureLedger, PartsRing, topParts, ViewSwitch } from './FigureViews';
+import { FigureLedger, PartsRing, ViewSwitch } from './FigureViews';
+import { topParts } from './topParts';
 
 /* Two ways to show a few figures without four tiles (owner, 22 Nov 2026, styles E and H). */
 describe('PartsRing', () => {

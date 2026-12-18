@@ -1,0 +1,26 @@
+.lv-grip { display: none; }
+@media (min-width: 850px) {
+  .lv-scroll.lv-scroll:is(.ws-table-wrap, .con-table-wrap) {
+    max-height: max(360px, 65svh);
+    overflow: auto;
+    scroll-padding-top: 52px;
+  }
+  .lv-scroll table thead tr > th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    box-shadow: 0 1px rgb(var(--border));
+  }
+}
+@media (min-width: 1024px) {
+  .lv-scroll table[data-sized] { table-layout: fixed; }
+  .lv-scroll table[data-sized] thead th { width: var(--list-column) !important; }
+  .lv-grip {
+    position: absolute; display: grid; place-items: center; inset: 0 0 0 auto; width: 16px;
+    touch-action: none; cursor: col-resize; user-select: none; z-index: 2;
+  }
+  .lv-grip::after { content: ""; height: 42%; width: 2px; background: rgb(var(--fg) / .2); border-radius: 2px; }
+  .lv-grip:is(:hover, :focus-visible, :active)::after { background: currentColor; height: 75%; }
+  .lv-grip:focus-visible { outline: 2px solid currentColor; outline-offset: -3px; }
+  .lv-scroll th:has(.lv-grip:is(:hover, :focus-visible, :active)) { z-index: 2; }
+}

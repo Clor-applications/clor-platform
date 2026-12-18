@@ -34,6 +34,17 @@ describe('what a party owes', () => {
     expect(standingOf(byId, 5).outstanding).toBe(13000);
   });
 
+  it('counts only issued documents and resolves a reloaded vendor by server ID', () => {
+    const vendor = { id: 8, companyId: 1, name: 'Supply House', backendPartyId: 'server-vendor' };
+    const bill = { id: 30, companyId: 1, partyId: 'server-vendor', backendDocId: 'server-bill', total: 304, paidAmount: 5, status: 'Unpaid' };
+    const draft = { ...bill, id: 31, backendDocId: 'draft', total: 500, paidAmount: 0, status: 'Draft' };
+    const credit = { companyId: 1, againstDocId: 'server-bill', total: 20, status: 'Open' };
+    const getStanding = () => standingOf(outstandingByParty({ docs: [bill, draft], notes: [credit], parties: [vendor], companyId: 1, idKey: 'vendorId' }), vendor.id);
+    expect(getStanding().outstanding).toBe(279);
+    draft.status = 'Unpaid';
+    expect(getStanding().outstanding).toBe(779);
+  });
+
   it('answers zero for a party with nothing against them', () => {
     expect(standingOf(byId, 999)).toEqual({ outstanding: 0, overdue: 0, documents: 0 });
   });

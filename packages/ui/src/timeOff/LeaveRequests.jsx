@@ -312,6 +312,10 @@ export function RequestDrawer({ id, allowed, onClose, onDone }) {
   const noteRef = useRef(null);
   const d = req.data;
   const r = d?.request;
+  const parts = d?.parts?.length > 1 ? d.parts : null;
+  const total = parts ? Math.round(parts.reduce((sum, part) => sum + Number(part.days || 0), 0) * 100) / 100 : r?.days;
+  const spans = parts ? range(parts[0].fromDate, parts.at(-1).toDate) : r && range(r.fromDate, r.toDate);
+  const balances = d?.periodBalances?.length ? d.periodBalances : d?.balance ? [{ ...d.balance, open: OPEN_STATUSES.includes(r.status) }] : [];
   /* Under the approval rule only whoever the waiting step names decides; they may do so without the general right. On the approval engine the leave right still decides as before (HR stepping in, or rejecting while the manager decides), and so does whoever the step names. */
   /* On the approval engine the server says, worked out live: theirs to decide (approve and reject), or only to reject while the manager decides (HR, under "the manager, then HR"). Nothing else shows a button that would be refused. */
   const canDecide = d?.step?.engine ? Boolean(d.step.yours || d.step.mayReject) : d?.step ? Boolean(d.step.yours) : allowed('ATTENDANCE::Leave Requests::APPROVE');
@@ -429,11 +433,11 @@ export function RequestDrawer({ id, allowed, onClose, onDone }) {
 
   return (
     <Drawer open onClose={onClose} widthClass="w-[min(36rem,96vw)]" title={r ? `${r.employeeName}: ${r.leaveTypeName}` : 'Leave request'} actions={actions} dirty={Boolean(note.trim()) || Boolean(shortTo)}>
-      {req.error ? <ErrorState error={req.error} onRetry={req.reload} compact /> : !d ? <div className="ui-skel ui-skel-text" aria-busy="true" /> : (
+      {req.error ? <ErrorState error={req.error} title={req.error.status === 404 ? 'This leave request is unavailable' : undefined} onRetry={req.error.status === 404 ? undefined : req.reload} compact /> : !d ? <div className="ui-skel ui-skel-text" aria-busy="true" /> : (
         <div className="space-y-6">
           <dl className="grid grid-cols-2 gap-4 text-sm">
-            <Fact label="Dates"><span className="tabular-nums">{range(r.fromDate, r.toDate)}</span>{hoursText(r) ? <span className="tabular-nums">, {hoursText(r)}</span> : r.halfDay ? `, ${half(r.halfDay).toLowerCase()}` : ''}</Fact>
-            <Fact label="Charged"><span className="tabular-nums">{daysText(r.days)}</span></Fact>
+            <Fact label="Dates"><span className="tabular-nums">{spans}</span>{!parts && (hoursText(r) ? <span className="tabular-nums">, {hoursText(r)}</span> : r.halfDay ? `, ${half(r.halfDay).toLowerCase()}` : '')}</Fact>
+            <Fact label={parts ? 'Total requested' : 'Charged'}><span className="tabular-nums">{daysText(total)}</span></Fact>
             <Fact label="Status"><StatusPill row={r} />{d.decidedByHr ? <span className="ui-caption block">Decided by HR</span> : null}</Fact>
             {d.parts?.length > 1 ? <div className="col-span-2"><Fact label="Saved in parts">{d.parts.map((x, i) => <span key={x.id} className="block tabular-nums">Part {i + 1}: {range(x.fromDate, x.toDate)}{x.halfDay ? `, ${half(x.halfDay).toLowerCase()}` : ''}, {daysText(x.days)}{x.overflowOfId ? `, ${x.leaveTypeName} (over the balance)` : ''}{x.status !== r.status ? ` · ${STATUS_LABEL[x.status]}` : ''}</span>)}</Fact></div> : null}
             <div className="col-span-2"><Fact label="Reason">{r.reasonHidden ? <span className="ui-muted">Private: HR reads the reason.</span> : r.reason ? r.reason : <span className="ui-muted">None given</span>}</Fact></div>
@@ -483,15 +487,14 @@ export function RequestDrawer({ id, allowed, onClose, onDone }) {
             </form>
           ) : null}
 
-          {d.balance ? (
+          {balances.length ? (
             <section aria-labelledby="lr-balance" className="space-y-1">
               <h3 id="lr-balance" className="ui-t-sec">Balance</h3>
-              <p className="text-sm tabular-nums">
-                {OPEN_STATUSES.includes(r.status)
-                  ? <BalanceAfter withIt={d.balance.with} without={d.balance.without} />
-                  : <>{d.balance.available} {d.balance.available === 1 ? 'day' : 'days'} left</>}
-                <span className="ui-muted"> · {d.balance.label}</span>
-              </p>
+              {balances.map((balance) => <p key={`${balance.year}:${balance.typeId || ''}`} className="text-sm tabular-nums">
+                {balance.open ? <BalanceAfter withIt={balance.with} without={balance.without} />
+                  : balance.available == null ? 'Balance unavailable' : <>{balance.available} {balance.available === 1 ? 'day' : 'days'} left</>}
+                <span className="ui-muted"> · {balance.label}{balances.length > 1 && balance.typeName ? ` · ${balance.typeName}` : ''}</span>
+              </p>)}
             </section>
           ) : !r.isPaid ? <p className="text-sm">Unpaid: {daysText(r.days)} of loss of pay.</p> : null}
 

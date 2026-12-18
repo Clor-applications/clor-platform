@@ -9,11 +9,12 @@ import { Search, X } from '@ui/components/ui/lineIcons';
  * to whatever popup holds the field). No Enter while an IME is composing.
  * `onSearch` gets the trimmed text after `delay` ms of quiet, or on Enter.
  */
-export default function SearchField({ value = '', onSearch, delay = 300, placeholder = 'Search', label = 'Search', icon: Icon = typeof document !== 'undefined' && document.documentElement.dataset.app === 'people' ? ScanSearch : Search, className = '', autoFocus = false }) {
+export default function SearchField({ inputRef: suppliedRef, value = '', onSearch, delay = 300, placeholder = 'Search', label = 'Search', icon: Icon = typeof document !== 'undefined' && document.documentElement.dataset.app === 'people' ? ScanSearch : Search, className = '', autoFocus = false }) {
   const [text, setText] = useState(value);
   const [seen, setSeen] = useState(value);
   const timer = useRef(null);
-  const inputRef = useRef(null);
+  const localRef = useRef(null);
+  const inputRef = suppliedRef || localRef;
   const pageSearches = useContext(PageSearchContext);
   useEffect(() => {
     if (!pageSearches) return;
@@ -24,7 +25,7 @@ export default function SearchField({ value = '', onSearch, delay = 300, placeho
       onSearch?.(query);
     });
     return () => { pageSearches.delete(input); };
-  }, [pageSearches, onSearch]);
+  }, [pageSearches, onSearch, inputRef]);
   /* A value changed from outside (a saved view, Clear filters) shows here. */
   if (value !== seen) {
     setSeen(value);
@@ -70,7 +71,7 @@ export default function SearchField({ value = '', onSearch, delay = 300, placeho
         }}
       />
       {text ? (
-        <button type="button" className="ui-icon-btn absolute right-1" aria-label="Clear search" onClick={() => { setText(''); send(''); }}>
+        <button type="button" className="ui-icon-btn absolute right-1" aria-label="Clear search" onClick={() => { setText(''); send(''); inputRef.current?.focus(); }}>
           <X size={14} aria-hidden="true" />
         </button>
       ) : null}

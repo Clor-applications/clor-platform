@@ -1,0 +1,69 @@
+.ui-feedback-art {
+  display: block;
+  width: min(148px, 60%);
+  height: auto;
+  margin: 0 auto 4px;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 5px 4px rgb(var(--fg) / .08));
+}
+.ui-empty-state .ui-feedback-art { margin-bottom: 12px; }
+@media (max-width: 600px) { .ui-feedback-art { width: min(116px, 60%); } }
+.ui-list-skeleton[data-avatar] span:not(.sr-only) {
+  position: relative;
+  padding-inline-start: 46px;
+}
+.ui-list-skeleton[data-avatar] span:not(.sr-only)::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  top: 50%;
+  translate: 0 -50%;
+  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  background: rgb(var(--fg-muted) / .16);
+}
+.ui-list-skeleton { container-type: inline-size; padding: 0 16px; }
+.ui-list-skeleton [aria-hidden] > div {
+  display: grid;
+  grid-template-columns: 2fr 1.4fr 1fr minmax(64px, .65fr);
+  align-items: center;
+  gap: 5%;
+  min-height: 62px;
+  border-bottom: 1px solid rgb(var(--border) / .65);
+}
+.ui-list-skeleton i, .ui-table-placeholder i, .ui-card-placeholder i {
+  display: block;
+  height: 10px;
+  width: var(--line-length, 72%);
+  border-radius: 4px;
+  background: rgb(var(--fg-muted) / .19);
+}
+.ui-table-placeholder { height: 2.75rem; }
+.ui-card-placeholder { display: block; width: 100%; padding-block: 6px; }
+.ui-card-placeholder i + i, .ui-list-skeleton span i + i { margin-top: 7px; width: 44%; height: 8px; opacity: .64; }
+.ui-list-skeleton div > i:last-child { height: 22px; border-radius: 14px; width: min(100%, 64px); justify-self: end; }
+@container (max-width: 530px) {
+  .ui-list-skeleton [aria-hidden] > div { grid-template-columns: minmax(0, 1fr) minmax(0, 64px); }
+  .ui-list-skeleton div > i:not(:last-child) { display: none; }
+}
+.ui-list-message {
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  padding: clamp(20px, 4vw, 46px) 16px;
+  text-align: center;
+  color: rgb(var(--fg));
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ui-list-message p { margin: 0; max-width: 50ch; font-size: 14px; color: rgb(var(--fg-muted)); }
+.ui-list-message button { margin-top: 7px; }
+@media (prefers-reduced-motion: no-preference) {
+  .ui-rows[data-loading], .ui-datatable-cards[data-loading], .ui-list-skeleton [aria-hidden] { animation: list-breathe 1.45s ease-in-out infinite alternate; }
+  .ui-list-message { animation: list-arrive 180ms ease-out; }
+}
+@keyframes list-breathe { from { opacity: .52; } to { opacity: 1; } }
+@keyframes list-arrive { from { opacity: 0; transform: translateY(4px); } }

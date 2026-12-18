@@ -77,11 +77,18 @@ export const isGstRegistrationActive = (company, { state = '', gstin = '' } = {}
 };
 
 export const getCompanyGstProfile = (company) => {
-  return {
-    gstin: String(company?.gstin || '').trim(),
-    state: String(company?.state || '').trim(),
-    gstRegistration: company?.gstRegistration || 'Registered',
-  };
+  const settings = company?.profile?.companySettings;
+  const gstin = String(company?.gstin || settings?.gstin || '').trim();
+  const state = [company?.state, settings?.regStateName, GST_STATE_BY_CODE[settings?.regStateCode], getGstStateFromGstin(gstin)]
+    .map((value) => String(value || '').trim()).find(Boolean) || '';
+  return { gstin, state, gstRegistration: company?.gstRegistration || 'Registered' };
+};
+
+export const getCompanyStateCode = (company) => {
+  const savedCode = String(company?.profile?.companySettings?.regStateCode || '').trim();
+  if (GST_STATE_BY_CODE[savedCode]) return savedCode;
+  const state = getCompanyGstProfile(company).state.toLowerCase();
+  return Object.keys(GST_STATE_BY_CODE).find((code) => GST_STATE_BY_CODE[code].toLowerCase() === state) || '';
 };
 
 /**
@@ -93,7 +100,7 @@ export const getCompanyGstProfile = (company) => {
  * Tamil Nadu customer from that branch, charges CGST + SGST; reading the
  * company's state alone charged IGST (audit, 17 Nov 2026).
  */
-export const issuingState = (company, branch) => String(branch?.state || company?.state || '').trim();
+export const issuingState = (company, branch) => String(branch?.state || getCompanyGstProfile(company).state || '').trim();
 
 /** A document in a currency other than the books', with a rate to translate it by. */
 export const isForeignDocument = (doc, baseCurrency) => {

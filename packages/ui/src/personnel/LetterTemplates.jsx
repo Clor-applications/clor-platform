@@ -1,3 +1,5 @@
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import React, { useRef, useState } from 'react';
 
 import { PageHeader, SkeletonCard, Button } from '@ui/components/ui/Primitives';
@@ -34,14 +36,16 @@ export default function LetterTemplates() {
 }
 
 function Editor({ data, current, kind, setKind, onSaved }) {
+  const mayEdit = can(usePermissions(), 'PEOPLE::Documents::EDIT');
   const versions = useRequest(() => getLetterTemplateVersions(kind).catch(() => []), [kind, current.version]);
   const [form, setForm] = useState({ name: current.name, body: current.body });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const bodyRef = useRef(null);
   const dirty = form.name !== current.name || form.body !== current.body;
-  useUnsavedChanges(dirty);
+  useUnsavedChanges(mayEdit && dirty);
   const save = async () => {
+    if (!mayEdit || saving) return;
     if (!form.name.trim() || !form.body.trim()) { setError({ message: !form.name.trim() ? 'Give the letter a name.' : 'Write the letter.' }); return; }
     setSaving(true);
     setError(null);
@@ -53,6 +57,7 @@ function Editor({ data, current, kind, setKind, onSaved }) {
   };
   /* A field goes in where the cursor is. */
   const insert = (token) => {
+    if (!mayEdit) return;
     const el = bodyRef.current;
     const at = el ? el.selectionStart : form.body.length;
     const end = el ? el.selectionEnd : at;
@@ -62,36 +67,36 @@ function Editor({ data, current, kind, setKind, onSaved }) {
   };
   const switchTo = async (k) => {
     if (k === kind) return;
-    if (dirty && !(await confirmDialog({ title: 'Leave this letter?', message: 'Your changes are not saved.', confirmLabel: 'Leave', cancelLabel: 'Stay', stayFirst: true }))) return;
+    if (mayEdit && dirty && !(await confirmDialog({ title: 'Leave this letter?', message: 'Your changes are not saved.', confirmLabel: 'Leave', cancelLabel: 'Stay', stayFirst: true }))) return;
     setKind(k);
   };
   return (
     <div className="space-y-6">
       <PageHeader title="Letters"
         actions={<>
-          {dirty ? <button type="button" className="ui-btn ui-btn-secondary" onClick={() => setForm({ name: current.name, body: current.body })}>Discard</button> : null}
-          <Button variant="primary" loading={saving} disabled={!dirty} onClick={save}>Save as new version</Button>
+          {mayEdit && dirty ? <button type="button" className="ui-btn ui-btn-secondary" onClick={() => setForm({ name: current.name, body: current.body })}>Discard</button> : null}
+          <Button variant="primary" loading={saving} disabled={!mayEdit || !dirty} onClick={save}>Save as new version</Button>
         </>} />
       <div className="ui-form-grid">
         <div><PopupSelect showValueSubtext={false} label="Letter" value={kind} onChange={(v) => v && switchTo(v)} options={data.kinds.map((k) => ({ value: k.kind, label: k.label }))} /></div>
-        <label className="block"><span className="ui-label">Name</span><input className="ui-input w-full" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} maxLength={120} /></label>
+        <label className="block"><span className="ui-label">Name</span><input className="ui-input w-full" readOnly={!mayEdit} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} maxLength={120} /></label>
       </div>
       <p className="ui-caption">{captionOf(current, data.kinds.find((k) => k.kind === kind)?.issuedWhen)}</p>
-      <Signatory key={data.signatory || ''} saved={data.signatory || ''} onSaved={onSaved} />
+      <Signatory key={data.signatory || ''} saved={data.signatory || ''} onSaved={onSaved} mayEdit={mayEdit} />
       {error ? <ErrorState error={error?.status ? error : null} compact title={error?.status ? undefined : error.message} body={error?.status && error.status < 500 ? error.message : undefined} /> : null}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
         <div className="min-w-0 space-y-4">
-          <label className="block"><span className="ui-label">Letter</span><textarea ref={bodyRef} className="ui-input w-full text-sm leading-relaxed" rows={22} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} /></label>
+          <label className="block"><span className="ui-label">Letter</span><textarea ref={bodyRef} className="ui-input w-full text-sm leading-relaxed" rows={22} readOnly={!mayEdit} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} /></label>
           <LetterFieldsPreview body={form.body} />
         </div>
         <aside className="space-y-4" aria-label="Fields">
           <section className="space-y-2">
             <h3 className="ui-label">From the record</h3>
-            <div className="flex flex-wrap gap-1.5">{data.mergeFields.map((f) => <button key={f} type="button" className="ui-choice-chip" onClick={() => insert(`{{${f}}}`)}>{f}</button>)}</div>
+            <div className="flex flex-wrap gap-1.5">{data.mergeFields.map((f) => <button key={f} type="button" className="ui-choice-chip" disabled={!mayEdit} onClick={() => insert(`{{${f}}}`)}>{f}</button>)}</div>
           </section>
           <section className="space-y-2">
             <h3 className="ui-label">Typed in when issued</h3>
-            {current.extra.length ? <div className="flex flex-wrap gap-1.5">{current.extra.map((x) => <button key={x} type="button" className="ui-choice-chip" onClick={() => insert(`{{extra.${x}}}`)}>{x}</button>)}</div> : <p className="text-sm ui-muted">None. Write {'{{extra.name}}'} to ask for one.</p>}
+            {current.extra.length ? <div className="flex flex-wrap gap-1.5">{current.extra.map((x) => <button key={x} type="button" className="ui-choice-chip" disabled={!mayEdit} onClick={() => insert(`{{extra.${x}}}`)}>{x}</button>)}</div> : <p className="text-sm ui-muted">None. Write {'{{extra.name}}'} to ask for one.</p>}
           </section>
           {versions.data?.length ? (
             <section className="space-y-2">
@@ -119,12 +124,13 @@ function captionOf(current, issuedWhen) {
 }
 
 /** Who signs the letters CLOR issues by itself and the ones people ask for in the app: one name for every letter. */
-function Signatory({ saved, onSaved }) {
+function Signatory({ saved, onSaved, mayEdit }) {
   const [value, setValue] = useState(saved);
   const [busy, setBusy] = useState(false);
   const changed = value.trim() !== saved;
   const save = async (e) => {
     e.preventDefault();
+    if (!mayEdit || busy || !changed) return;
     setBusy(true);
     try {
       const r = await saveLetterSettings({ signatory: value });
@@ -140,9 +146,9 @@ function Signatory({ saved, onSaved }) {
     <form onSubmit={save} className="flex flex-wrap items-end gap-3">
       <label className="block min-w-0 flex-1" style={{ maxWidth: '28rem' }}>
         <span className="ui-label">Signed by</span>
-        <input className="ui-input w-full" value={value} onChange={(e) => setValue(e.target.value)} maxLength={200} placeholder="Meera Shah, HR Manager" />
+        <input className="ui-input w-full" readOnly={!mayEdit} value={value} onChange={(e) => setValue(e.target.value)} maxLength={200} placeholder="Meera Shah, HR Manager" />
       </label>
-      <button type="submit" className="ui-btn ui-btn-secondary" disabled={!changed || busy} aria-busy={busy || undefined}>Save</button>
+      <button type="submit" className="ui-btn ui-btn-secondary" disabled={!mayEdit || !changed || busy} aria-busy={busy || undefined}>Save</button>
       <p className="ui-caption w-full">{saved ? 'Goes under every letter CLOR issues by itself, and under letters people ask for in the employee app.' : 'Name who signs. Until then, CLOR leaves letters that need a signature for HR to issue by hand.'}</p>
     </form>
   );

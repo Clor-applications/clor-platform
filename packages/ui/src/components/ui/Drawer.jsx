@@ -34,7 +34,7 @@ if (typeof document !== 'undefined') document.addEventListener('touchstart', () 
  * Save); `dirty` means unsaved edits — the scrim then does not close it, and
  * Escape or × asks before discarding. Focus goes back to whatever opened it.
  */
-export default function Drawer({ open, onClose, title, description = '', actions = null, footer = null, dirty = false, busy = false, children, widthClass = 'ui-form-drawer' }) {
+export default function Drawer({ open, onClose, onKeyDown, title, description = '', actions = null, footer = null, dirty = false, busy = false, children, widthClass = 'ui-form-drawer' }) {
   /* Slid in over 200ms and vanished in one frame; it leaves the way it came,
      toward the edge it lives on. Same machinery as Modal. */
   const [closing, setClosing] = useState(false);
@@ -115,6 +115,7 @@ export default function Drawer({ open, onClose, title, description = '', actions
       }}
     >
       <Dialog.Content
+        onKeyDown={onKeyDown}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
           // The portal has mounted, so keyboard focus can move directly into the drawer.

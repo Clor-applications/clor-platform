@@ -278,3 +278,12 @@
     min-height: 2.75rem !important;
   }
 }
+
+
+/* Let the sales team form, recovery action and results share the page scroll on small screens. */
+.sales-team-page:has(> .ui-empty-state) { height: auto; }
+@media (max-width: 767px), (max-height: 640px) {
+  .sales-list-page.sales-team-page { height: auto; }
+  .sales-list-page.sales-team-page > .ui-list-surface { flex: none; }
+  .sales-team-page [id^="salesmen-"] { max-width: 100%; }
+}

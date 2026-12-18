@@ -1,0 +1,32 @@
+.ui-scene-header {
+  --scene-title-size: 1.5rem;
+  --scene-tint: 94 87 210;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(112px, 16%, 174px);
+  align-items: center;
+  gap: 10px 18px;
+  padding: 12px clamp(14px, 2vw, 24px);
+  border: 1px solid rgb(var(--border));
+  border-radius: 12px;
+  background: linear-gradient(105deg, transparent 16%, rgb(var(--scene-tint) / .035) 55%, rgb(var(--scene-tint) / .12)) rgb(var(--surface));
+}
+.ui-scene-header[data-scene="attendance"] { --scene-tint: 10 153 148; }
+.ui-scene-header > .ui-page-heading { align-items: center; margin: 0; min-width: 0; background: transparent !important; border: 0; }
+.ui-scene-header .ui-heading-actions { justify-content: flex-start; }
+.ui-scene-header .ui-input { min-width: 0; max-width: 100%; }
+.ui-scene-header > .dashboard-art {
+  justify-self: end; width: 100%; height: auto; max-height: 120px; object-fit: contain;
+  filter: drop-shadow(0 5px 5px rgb(var(--scene-tint) / .13));
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .ui-scene-header > .dashboard-art { transition: transform 200ms cubic-bezier(.23,1,.32,1); }
+  .ui-scene-header:hover > .dashboard-art { transform: translateY(-3px) rotate(-1deg); }
+}
+@media (max-width: 760px) {
+  .ui-scene-header { grid-template-columns: minmax(0, 1fr) min(30%, 104px); column-gap: 8px; }
+  .ui-scene-header > .ui-page-heading { display: contents; }
+  .ui-scene-header > .dashboard-art { grid-area: 1 / 2; align-self: start; }
+  .ui-scene-header .ui-heading-actions { grid-column: 1 / -1; }
+  .ui-scene-header .ui-heading-actions > :is(button,input) { min-height: 42px; flex: 1 1 auto; }
+}
+.ui-scene-header .ui-heading-actions input[type=date] { width: auto; }

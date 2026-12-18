@@ -136,6 +136,14 @@ describe('round 61: sections on the right (sectionjump A)', () => {
 });
 
 describe('copyvalue: the word "Copy" (owner settled r3 / r61, 19 Nov)', () => {
+  it('selects the exact identifier when clipboard access is denied asynchronously', async () => {
+    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('Permission denied')) } });
+    render(<p><span>EMP104</span><CopyWord value="EMP104" what="employee ID" /></p>);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy employee ID' })); });
+    expect(String(window.getSelection())).toBe('EMP104');
+    expect(screen.queryByText('Copied')).toBeNull();
+  });
+
   it('the word Copy, "Copied" after', async () => {
     Object.assign(navigator, { clipboard: { writeText: vi.fn(() => Promise.resolve()) } });
     render(<p><span>EMP104</span><CopyWord value="EMP104" what="employee ID" /></p>);

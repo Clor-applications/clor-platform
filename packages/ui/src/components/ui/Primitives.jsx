@@ -1,3 +1,6 @@
+import { loadsWithSpinner } from './primitiveHelpers';
+import { FeedbackArt } from './FeedbackArt';
+import { PermissionButton } from '../../permissions/ActionGuard';
 import { usePeoplePageSlot } from '../list/PeoplePageLayout';
 import React from 'react';
 import { cva } from 'class-variance-authority';
@@ -273,24 +276,9 @@ export const EmptyState = ({
 
   return (
     <div className="ui-in ui-empty-state flex flex-col items-center justify-center text-center py-8 px-6">
-      {/*
-        An illustration rather than an icon in a grey circle.
-
-        Blank screens are the whole first hour of a new company, and until now
-        they were a 20px glyph and two lines of text — the least considered
-        surface in the product, on the day a user decides what they think of it.
-
-        The art is keyed off `kind`, which every call site already passes, so
-        all fifty-two of them gained this without being edited.
-
-        The `icon` prop is deliberately ignored here now. My first pass let an
-        icon win when one was given, and then measurement showed every single
-        one of the fifty-two call sites passes an icon — so the illustration
-        would have rendered nowhere and shipped dead. The icons were module
-        glyphs standing in for art that did not exist; the art exists now.
-        The prop stays in the signature so no caller breaks.
-      */}
-      <Illustration kind={kind} size={64} className="ui-empty-art mb-3 opacity-90" />
+      {isDisabled ? <Illustration kind="disabled" size={64} className="ui-empty-art mb-3" /> : (
+        <FeedbackArt kind={isFiltered ? 'filtered' : 'empty'} />
+      )}
 
       <div className="ui-t-sec ui-empty-head">{headline}</div>
       {/*
@@ -357,17 +345,17 @@ export const EmptyState = ({
           <div className="mt-4 flex flex-col items-center gap-2">
             {/* Secondary, not primary: the screen's one primary is top right (DESIGN.md, Component Contract rule 1;
                 People plan 8 Nov 2026, step 3). The empty state repeats the way in, it does not compete with it. */}
-            <button type="button" onClick={routes[0].onSelect} className="ui-btn ui-btn-secondary">
+            <PermissionButton permission={routes[0].permission} type="button" onClick={routes[0].onSelect} className="ui-btn ui-btn-secondary">
               {routes[0].label}
-            </button>
+            </PermissionButton>
             {routes[0].description ? (
-              <span className="ui-muted text-xs max-w-xs leading-4">{routes[0].description}</span>
+              <span className="ui-muted text-sm max-w-xs leading-5">{routes[0].description}</span>
             ) : null}
           </div>
         ) : (
           <div className="mt-4 flex w-full max-w-2xl flex-col flex-wrap justify-center gap-2 text-left sm:flex-row">
             {routes.map((r) => (
-              <button
+              <PermissionButton permission={r.permission}
                 key={r.label}
                 type="button"
                 onClick={r.onSelect}
@@ -375,7 +363,7 @@ export const EmptyState = ({
               >
                 <span className="block text-sm font-semibold">{r.label}</span>
                 {r.description ? <span className="block ui-muted text-xs mt-0.5 leading-4">{r.description}</span> : null}
-              </button>
+              </PermissionButton>
             ))}
           </div>
         )
@@ -393,32 +381,24 @@ export const EmptyState = ({
    reader hearing twenty shimmering boxes learns nothing.
 --------------------------------------------------------------------------- */
 
-/**
- * Owner's pick (17 Nov 2026, round 5): while something loads, a spinner with "Loading…", not grey
- * shapes. Books keeps its grey shapes.
- */
-export const loadsWithSpinner = () => typeof document === 'undefined' || document.documentElement.dataset.palette !== 'indigo';
 export const LoadingSpinner = ({ label = 'Loading…' }) => (
   <span className="ui-loading"><span className="ui-spinner" aria-hidden="true" />{label}</span>
 );
 
-/** Skeleton row for tables — reserves height so loading does not shift layout. */
-export const SkeletonRows = ({ rows = 5, cols = 4 }) => (loadsWithSpinner() ? (
-  /* The spinner sits in the height the rows will take (44px each), so the page does not jump when they land. */
-  <tr aria-hidden="true"><td colSpan={cols} className="ui-loading-cell" style={{ height: `${rows * 2.75}rem` }}><LoadingSpinner /></td></tr>
-) : (
+/** Match the table's columns without putting controls or live regions inside placeholder rows. */
+export const SkeletonRows = ({ rows = 5, cols = 4, selection = false, actions = false }) => (
   <>
-    {Array.from({ length: rows }).map((_, r) => (
-      <tr key={r} aria-hidden="true">
-        {Array.from({ length: cols }).map((__, c) => (
-          <td key={c} className="ui-col-meta px-3 py-2">
-            <div className="ui-skel ui-skel-text" style={{ width: c === 0 ? '60%' : '80%' }} />
-          </td>
+    {Array.from({ length: rows }, (_, row) => (
+      <tr key={`placeholder-${row}`} aria-hidden="true" className="ui-table-placeholder">
+        {selection && <td />}
+        {Array.from({ length: cols }, (_, col) => (
+          <td key={col}><i style={{ width: ['68%', '52%', '81%', '60%'][(row + col) % 4] }} /></td>
         ))}
+        {actions && <td />}
       </tr>
     ))}
   </>
-));
+);
 
 /**
  * Drop-in replacement for a centred "Loading…" line above a table: rows the
@@ -428,7 +408,7 @@ export const SkeletonRows = ({ rows = 5, cols = 4 }) => (loadsWithSpinner() ? (
 export const TableSkeleton = ({ rows = 6, cols = 4 }) => (
   <LoadingRegion>
     <table className="ui-table w-full" aria-hidden="true">
-      <tbody>
+      <tbody className="ui-rows" data-loading="true">
         <SkeletonRows rows={rows} cols={cols} />
       </tbody>
     </table>
@@ -532,19 +512,6 @@ export const Button = ({
   );
 };
 
-/** The done state's clock: `flash()` after a save shows it for `ms`, then it goes. */
-export const useDoneFlash = (ms = 1500) => {
-  const [done, setDone] = React.useState(false);
-  const timer = React.useRef(0);
-  React.useEffect(() => () => clearTimeout(timer.current), []);
-  const flash = React.useCallback(() => {
-    clearTimeout(timer.current);
-    setDone(true);
-    timer.current = setTimeout(() => setDone(false), ms);
-  }, [ms]);
-  return [done, flash];
-};
-
 /** Small inline confirmation used after save actions. */
 export const SavedHint = ({ show, label = 'Saved' }) =>
   show ? (
@@ -567,27 +534,6 @@ export const SavedHint = ({ show, label = 'Saved' }) =>
  * Figures must be computed over the filtered set — not over the rendered rows —
  * or the day this list gets a page window the number quietly becomes a lie.
  */
-/**
- * "1 invoices" is the kind of thing that makes a product look unfinished.
- *
- * Covers the twenty-two nouns the lists actually use: plain +s ("invoices"),
- * -ies ("entries", "categories", "parties"), the -es that follows a sibilant
- * ("batches"), and the one irregular in the set — "salesmen", which has no
- * trailing s at all and would otherwise come through untouched.
- *
- * Anything this would get wrong takes `nounOne` instead of a longer rule.
- */
-const IRREGULAR_SINGULARS = { salesmen: 'salesman', men: 'man', people: 'person', children: 'child' };
-
-export const singularise = (noun) => {
-  const s = String(noun || '');
-  const hit = IRREGULAR_SINGULARS[s.toLowerCase()];
-  if (hit) return hit;
-  if (/ies$/i.test(s)) return `${s.slice(0, -3)}y`;
-  if (/(ch|sh|s|x|z)es$/i.test(s)) return s.slice(0, -2);
-  return s.replace(/s$/i, '');
-};
-
 /* Totals belong in the summary cards and amount columns. A second strip below
    the grid keeps the horizontal scrollbar away from the bottom of the page. */
 export const TableTotals = () => null;

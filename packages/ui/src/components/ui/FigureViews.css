@@ -114,3 +114,23 @@ button.ui-figledger-row:hover { background: rgb(var(--hover)); }
 .ui-parts-bar [data-tone='warn'] { background: rgb(var(--warn)); }
 .ui-parts-bar [data-tone='neg'] { background: rgb(var(--neg)); }
 .ui-parts-bar [data-tone='info'] { background: rgb(var(--info)); }
+
+.ui-views-cols li:has(.ui-views-point), .ui-week li:has(.day-column) { position: relative; }
+.ui-views-point, .ui-week .day-column {
+  position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1;
+  background: transparent; cursor: pointer; border-radius: 5px;
+}
+.ui-views-point:focus-visible, .ui-week .day-column:focus-visible { outline: 2px solid rgb(var(--brand)); outline-offset: 2px; }
+.ui-week .day-column[aria-pressed=true] ~ .ui-week-day b { text-decoration: underline; text-underline-offset: 3px; }
+.ui-views-cols:has(.ui-views-point) { gap: clamp(2px, .5vw, 6px); }
+/* Keep each month selectable when all twelve share a phone-width chart.
+   Move the gaps inside the bars so there are no dead strips between targets. */
+@media (max-width: 380px) {
+  .ui-views-cols:has(.ui-views-point) { margin-inline: -1rem; gap: 0; }
+  .ui-views-cols:has(.ui-views-point) .ui-views-col { padding-inline: 2px; }
+  /* The surface clips a ring drawn outside the first or last month. */
+  .ui-views-point:focus-visible { outline-offset: -2px !important; }
+}
+@media (max-width: 480px) {
+  .ui-views-cols:has(.ui-views-point) li:nth-child(even):not(:last-child) .ui-views-month { visibility: hidden; }
+}

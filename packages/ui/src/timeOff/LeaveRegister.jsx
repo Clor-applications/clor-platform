@@ -49,8 +49,8 @@ export default function LeaveRegister({ peopleTimePage } = {}) {
   const [typeId, setTypeId] = useState('');
   /* Every type for the picker: the register itself answers with the chosen one only. */
   const allTypes = useRequest(() => listLeaveTypes().catch(() => []), []);
-  const req = useRequest(() => (year ? getLeaveRegister({ year, leaveTypeId: typeId }) : Promise.resolve(undefined)), [year, typeId]);
-  const data = req.data;
+  const req = useRequest(async () => ({ year, typeId, result: await getLeaveRegister({ year, leaveTypeId: typeId }) }), [year, typeId], { enabled: Boolean(year) });
+  const data = req.data?.year === year && req.data?.typeId === typeId ? req.data.result : null;
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(50);
   const [printing, setPrinting] = useState(false);
@@ -71,7 +71,7 @@ export default function LeaveRegister({ peopleTimePage } = {}) {
   ];
   const onMore = (k) => {
     const format = exportFormatFromKey(k);
-    if (format) runListExport({ format, title: `Leave register, ${label}`, fileName: `leave-register-${year}`, label: 'Rows', rows: search.filtered.map((r) => Object.fromEntries(exportColumns.map((c) => [c.key, r[c.key] ?? '']))), columns: exportColumns });
+    if (format && data?.rows?.length) runListExport({ format, title: `Leave register, ${label}`, fileName: `leave-register-${year}`, label: 'Rows', rows: search.filtered.map((r) => Object.fromEntries(exportColumns.map((c) => [c.key, r[c.key] ?? '']))), columns: exportColumns });
   };
 
   const searchField = <SearchField value={search.query} onSearch={search.setQuery} placeholder={peopleTimePage ? 'Search register' : 'Search name, department or type'} label="Search the register" className="w-full sm:w-64" />;
@@ -94,8 +94,8 @@ export default function LeaveRegister({ peopleTimePage } = {}) {
       {!peopleTimePage && (
         <p className="ui-list-desc ui-muted -mt-4">Leave with wages for each person and type in the leave period{label ? ` (${label})` : ''}, ready for an inspection.</p>
       )}
-      {error && !data ? <ErrorState error={error} onRetry={() => { settings.reload(); req.reload(); }} /> : !data ? <SkeletonCard lines={6} /> : (
-        <div className="ui-datatable" aria-busy={req.refreshing || undefined}>
+      {error && !data ? <ErrorState error={error} onRetry={() => { settings.reload(); req.reload(); }} /> : !req.data ? <SkeletonCard lines={6} /> : (
+        <div className="ui-datatable" aria-busy={!data || req.refreshing || undefined}>
           {(!peopleTimePage || periodOptions.length > 1 || typeOptions.length > 2 || typeId) && <div className="ui-datatable-toolbar">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
               {!peopleTimePage && searchField}
@@ -104,7 +104,7 @@ export default function LeaveRegister({ peopleTimePage } = {}) {
             </div>
           </div>}
           {!peopleTimePage && <div className="mb-4"><Notice tone="info" icon={Info}>To correct an entry, update its approved leave request.</Notice></div>}
-          {!search.filtered.length ? (
+          {!data ? <SkeletonCard lines={6} /> : !search.filtered.length ? (
             search.query ? <EmptyState kind="filtered" title="Nothing matches" onClearFilters={() => search.setQuery('')} /> : <EmptyState title="Nothing in this period" />
           ) : (
             <>

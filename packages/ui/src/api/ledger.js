@@ -49,7 +49,7 @@ export const getAccountLedgerLines = (ledgerAccountId, { from = '', to = '', all
   return apiFetch(`${base()}/accounts/${encodeURIComponent(ledgerAccountId)}/lines${qs ? `?${qs}` : ''}`, opts);
 };
 
-export const getLedgerAccounts = () => apiFetch(`${base()}/accounts`, opts);
+export const getLedgerAccounts = (includeInactive = false) => apiFetch(`${base()}/accounts${includeInactive ? '?includeInactive=true' : ''}`, opts);
 
 /**
  * Creates (or re-syncs, keyed by sourceKey) one server ledger account.
@@ -63,10 +63,11 @@ export const createLedgerAccount = ({ code, name, accountType, controlKind, sour
     body: { code, name, accountType, controlKind, sourceKey },
   });
 
-export const getJournalEntries = (limit = 50, docType = '', offset = 0) => {
+export const getJournalEntries = (limit = 50, docType = '', offset = 0, allBranches = false) => {
   const query = new URLSearchParams({ limit: String(limit) });
   if (docType) query.set('docType', docType);
   if (offset) query.set('offset', String(offset));
+  if (allBranches) query.set('allBranches', 'true');
   return apiFetch(`${base()}/entries?${query}`, opts);
 };
 
@@ -103,12 +104,15 @@ export const getDocumentPostings = async (docType, docId) => {
  * trial balance, the P&L and the balance sheet differed by machine, and the
  * server's own books were missing entries somebody had made on purpose.
  */
-export const postJournalEntry = ({ date, journalCode = 'JV', narration, lines, branchId }) =>
+export const postJournalEntry = ({ date, journalCode = 'JV', narration, lines, branchId, replacesEntryId, requestId, entryNo }) =>
   apiFetch(`${base()}/entries`, {
     method: 'POST',
-    body: { date, journalCode, narration: narration || null, lines },
+    body: { date, journalCode, narration: narration || null, lines, replacesEntryId, requestId, entryNo },
     ...opts,
-    ...(branchId ? { headers: { 'x-branch-id': String(branchId) } } : {}),
+    headers: {
+      ...(branchId ? { 'x-branch-id': String(branchId) } : {}),
+      ...(requestId ? { 'Idempotency-Key': requestId } : {}),
+    },
   });
 
 /**

@@ -1,0 +1,26 @@
+.ui-record-panel { width: min(32rem, 100vw); }
+.ui-record-facts { min-width: 0; overflow-wrap: anywhere; text-align: start; }
+.ui-record-facts h2 { font-size: 1.25rem; line-height: 1.35; margin: 0 0 18px; letter-spacing: -.025em; }
+.ui-record-facts dl { margin: 0; container-type: inline-size; }
+.ui-record-facts dl > div {
+  display: grid;
+  grid-template-columns: minmax(6rem, 31%) minmax(0, 1fr);
+  gap: 4px 14px;
+  padding-block: 14px;
+  border-top: 1px solid rgb(var(--border));
+  font-size: .9375rem;
+  line-height: 1.5;
+}
+.ui-record-facts dt, .ui-record-pager [role=status] { font-size: .875rem; font-weight: 500; color: rgb(var(--fg-muted)); }
+.ui-record-facts dd { margin: 0; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+.ui-record-facts code { font-variant-numeric: slashed-zero; white-space: pre-wrap; }
+.ui-record-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.ui-record-pager [role=status] { margin-inline-end: auto; font-variant-numeric: tabular-nums; }
+.ui-record-pager button { gap: 4px; min-height: 40px; }
+@container (max-width: 22rem) {
+  .ui-record-facts dl > div { grid-template-columns: minmax(0, 1fr); padding-block: 11px; }
+}
+@media (max-width: 440px) {
+  .ui-record-pager button { min-height: 44px; padding-inline: 9px; }
+  .ui-record-pager button svg { display: none; }
+}

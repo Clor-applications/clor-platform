@@ -361,12 +361,12 @@ export function ExportButton({ title, fileName, sheetName, columns, rows, subtit
  * render sixty buttons.
  */
 export function Pagination({ total, page, perPage, pageCount, onPage, onPerPage, noun = 'rows', className = '', pageSizes = [10, 25, 50, 100] }) {
-  if (total <= perPage && perPage === 10) return null;
+  if (total === 0 || (total <= perPage && perPage === 10)) return null;
   const first = Math.max(1, Math.min(page - 2, pageCount - 4));
   return (
     <div data-single-page={pageCount <= 1} className={`flex items-center justify-between gap-3 flex-wrap px-4 py-3 ${className}`} style={{ borderTop: '1px solid rgb(var(--border))' }}>
       <span className="ui-subtle text-xs">
-        Showing {(total === 0 ? 0 : (page - 1) * perPage + 1).toLocaleString('en-IN')} to {Math.min(page * perPage, total).toLocaleString('en-IN')} of {total.toLocaleString('en-IN')} {noun}
+        Showing {((page - 1) * perPage + 1).toLocaleString('en-IN')} to {Math.min(page * perPage, total).toLocaleString('en-IN')} of {total.toLocaleString('en-IN')} {noun}
       </span>
       <div className="flex items-center gap-1.5 flex-wrap">
         <button type="button" className="ui-btn ui-btn-sm" disabled={page === 1} onClick={() => onPage(1)} aria-label="First page">«</button>
@@ -400,27 +400,5 @@ export function Pagination({ total, page, perPage, pageCount, onPage, onPerPage,
       </div>
     </div>
   );
-}
-
-/** Page slice plus a clamped page number, the arithmetic every list repeats. */
-export function usePaged(rows, perPage, page) {
-  const pageCount = Math.max(1, Math.ceil(rows.length / perPage));
-  const safePage = Math.min(page, pageCount);
-  return { pageCount, safePage, pageRows: rows.slice((safePage - 1) * perPage, safePage * perPage) };
-}
-
-/**
- * Back to page 1 when what the list shows changes (a tab, the search, a date
- * window). Done while rendering, the way React asks, rather than in an effect
- * that first paints the old page and then renders again. `deps` are compared
- * by value, so a new but equal filter object does not reset the page.
- */
-export function useResetPage(setPage, deps) {
-  const key = JSON.stringify(deps);
-  const [seen, setSeen] = useState(key);
-  if (seen !== key) {
-    setSeen(key);
-    setPage(1);
-  }
 }
 

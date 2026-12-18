@@ -158,7 +158,10 @@ export default function LeaveCalendar({ peopleTimePage } = {}) {
           {query && !people.length ? <p className="ui-muted py-3" role="status">No matching employees.</p> : view === 'month' ? (
             <MonthGrid month={month} today={today} people={people} isOffDay={isOffDay} holidayOn={holidayOn} clashOn={clashOn} />
           ) : (
-            <PersonRows month={month} today={today} days={days} people={people} shaded={shaded} holidayOn={holidayOn} clashOn={clashOn} awayOn={awayOn} dept={dept} />
+            <>
+              {!people.length && <p className="pt-rows-empty" role="status">Nobody is away or working elsewhere in {title(month)}{dept ? ` in ${dept}` : ''}.</p>}
+              <PersonRows month={month} today={today} days={days} people={people} shaded={shaded} holidayOn={holidayOn} clashOn={clashOn} awayOn={awayOn} />
+            </>
           )}
           <ul className="pt-legend" aria-label="Key">
             {legend.map((t) => (isPrivate(t.row)
@@ -232,7 +235,7 @@ const leaveWords = (r) => `${isPrivate(r) ? PRIVATE_LABEL : r.leaveTypeName}, ${
  * across its days (a run of cells with the ends rounded), lighter while it waits; a half day fills half its cell, left
  * for the first half, right for the second. Weekly offs and holidays are tinted, today is marked in the head.
  */
-function PersonRows({ month, today, days, people, shaded, holidayOn, clashOn, awayOn, dept }) {
+function PersonRows({ month, today, days, people, shaded, holidayOn, clashOn, awayOn }) {
   const leaveOn = (p, d) => p.leave.find((x) => x.fromDate <= d && d <= x.toDate);
   return (
     /* Reachable by keyboard, so the days past the edge can be read (axe scrollable-region-focusable). */
@@ -256,11 +259,6 @@ function PersonRows({ month, today, days, people, shaded, holidayOn, clashOn, aw
           </tr>
         </thead>
         <tbody>
-          {!people.length ? (
-            <tr>
-              <td className="pt-rows-empty" colSpan={days.length + 1} role="status">Nobody is away or working elsewhere in {title(month)}{dept ? ` in ${dept}` : ''}. Leave approved for these days shows here, one line a person.</td>
-            </tr>
-          ) : null}
           {people.map((p) => (
             <tr key={p.id}>
               <th scope="row" className="ui-register-sticky pt-rows-who">

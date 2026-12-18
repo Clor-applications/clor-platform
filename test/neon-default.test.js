@@ -47,10 +47,12 @@ describe('the neon default', () => {
     expect(auth).not.toMatch(/--red|165 13 38/);
   });
 
-  it('Workspace Overview uses the licensed welcome illustration', () => {
-    const home = readFileSync('apps/admin/src/screens/AdminHome.jsx', 'utf8');
-    expect(home).toContain("import welcomeArt from '../assets/welcome-checkmark.svg'");
-    expect(existsSync('apps/admin/src/assets/welcome-checkmark.svg')).toBe(true);
+  it('ships compact dashboard artwork for each app and retains the original illustration license', () => {
+    for (const [app, path] of [['admin', 'apps/admin/src'], ['ops', 'packages/ops'], ['people', 'apps/people/src']]) {
+      const image = readFileSync(`${path}/assets/${app}-scene.webp`);
+      expect(image.toString('ascii', 8, 12)).toBe('WEBP');
+      expect(image.length).toBeLessThan(24 * 1024);
+    }
     expect(existsSync('apps/admin/src/assets/Tabler-LICENSE.txt')).toBe(true);
     expect(existsSync('apps/admin/src/assets/clor-office.webp')).toBe(false);
   });
