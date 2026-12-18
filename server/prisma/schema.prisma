@@ -1408,6 +1408,7 @@ model ItemMaster {
   code        String?
   name        String
   description String?
+  category    String?
 
   /// STOCK items move inventory; SERVICE items never do.
   itemType String  @default("STOCK")
@@ -1423,6 +1424,9 @@ model ItemMaster {
   /// existed: their opening counts against whichever warehouse is asked,
   /// as the browser has always treated it.
   openingWarehouseId String?
+  openingBranchId    String?
+  openingRate        Decimal?
+  openingDate        String?
   reorderLevel       Decimal @default(0)
 
   /// Batch and serial tracking, gated by the batchSerial feature.
@@ -1914,6 +1918,10 @@ model BankBookEntry {
   /// MANUAL when somebody keyed it, STATEMENT when it came off an import.
   source String @default("MANUAL")
 
+  statementImport Json? // Batch, source file, row and original date.
+  statementKey    String? // Immutable bank evidence identity for repeat imports.
+
+
   /// Set when categorising the line raised a receipt or payment from it, so the
   /// two are not counted twice.
   linkedPaymentId String?
@@ -1928,6 +1936,7 @@ model BankBookEntry {
   updatedAt       DateTime @updatedAt
 
 
+  @@unique([orgId, ledgerAccountId, statementKey])
   @@index([accountId, orgId, ledgerAccountId])
   @@index([accountId, orgId, reconciled])
 }
