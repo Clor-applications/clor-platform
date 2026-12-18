@@ -117,7 +117,7 @@ async function sendInvitationEmail(accountId: string, inviterId: string, email: 
   const [account, inviter, orgs] = await Promise.all([
     platformPrisma.account.findUnique({ where: { id: accountId }, select: { name: true } }),
     platformPrisma.user.findUnique({ where: { id: inviterId }, select: { fullName: true, email: true } }),
-    platformPrisma.org.findMany({ where: { accountId, id: { in: grants.map((g) => g.orgId) } }, select: { name: true } }),
+    platformPrisma.org.findMany({ where: { accountId, id: { in: grants.map((g) => g.orgId) } }, select: { id: true, name: true } }),
   ]);
   await sendTemplate({
     templateKey: 'account.invited',
@@ -133,6 +133,7 @@ async function sendInvitationEmail(accountId: string, inviterId: string, email: 
       expiresOn: expiresAt.toISOString().slice(0, 10),
     },
   });
+  return orgs;
 }
 
 /** POST /account/invitations — the caller is an owner or administrator (checked here, not only by the route). */
@@ -172,16 +173,21 @@ export async function createInvitation(req: Request, input: { email?: unknown; a
       await tx.accountInvitation.updateMany({ where: { accountId, email, status: 'PENDING' }, data: { status: 'REVOKED', revokedAt: new Date(), revokedByUserId: inviterId } });
       return tx.accountInvitation.create({ data: { accountId, email, accountRole, grants: JSON.stringify(grants), tokenHash: sha256(token), expiresAt, invitedByUserId: inviterId } });
     });
-    await sendInvitationEmail(accountId, inviterId, email, token, expiresAt, grants);
-    await recordAccountEvent({ accountId, actorUserId: inviterId, action: 'INVITATION_SENT', targetType: 'AccountInvitation', targetId: row.id, message: `Invited ${email} as ${accountRole}`, metadata: { accountRole, companies: grants.map((g) => g.orgId) }, requestId });
+    const companies = await sendInvitationEmail(accountId, inviterId, email, token, expiresAt, grants);
+    const scope = companies.map((o) => o.name);
+    await recordAccountEvent({ accountId, actorUserId: inviterId, action: 'INVITATION_SENT', targetType: 'AccountInvitation', targetId: row.id, message: `Invited ${email} as ${accountRole}${scope.length ? ` in ${scope.join(', ')}` : ''}`, metadata: { accountRole, companies: grants.map((g) => g.orgId), companyNames: scope }, requestId });
     return { invitation: shapeInvitation(row), seatWarning };
   });
 }
 
 export async function listInvitations(accountId: string) {
-  return outsideTenant('account invitation: list', async () =>
-    (await platformPrisma.accountInvitation.findMany({ where: { accountId }, orderBy: { createdAt: 'desc' }, take: 200 })).map(shapeInvitation)
-  );
+  return outsideTenant('account invitation: list', async () => {
+    const rows = (await platformPrisma.accountInvitation.findMany({ where: { accountId }, orderBy: { createdAt: 'desc' }, take: 200 })).map(shapeInvitation);
+    const ids = [...new Set(rows.flatMap((r) => r.grants.map((g) => g.orgId)))];
+    const orgs = ids.length ? await platformPrisma.org.findMany({ where: { accountId, id: { in: ids } }, select: { id: true, name: true } }) : [];
+    const names = new Map(orgs.map((org) => [org.id, org.name]));
+    return rows.map((row) => ({ ...row, companies: row.grants.map(({ orgId }) => ({ orgId, name: names.get(orgId) || null })) }));
+  });
 }
 
 /**
@@ -206,9 +212,11 @@ export async function resendInvitation(req: Request, id: string, asOperator?: { 
     });
     if (!done.count) throw new InvitationError(409, 'This invitation was accepted or withdrawn a moment ago; send a new one instead.', 'NOT_PENDING');
     const updated = await platformPrisma.accountInvitation.findUniqueOrThrow({ where: { id } });
-    await sendInvitationEmail(accountId, asOperator ? row.invitedByUserId : actor, row.email, token, expiresAt, parseGrants(row.grants));
+    const grants = parseGrants(row.grants);
+    const companies = await sendInvitationEmail(accountId, asOperator ? row.invitedByUserId : actor, row.email, token, expiresAt, grants);
     if (asOperator) return shapeInvitation(updated);
-    await recordAccountEvent({ accountId, actorUserId: actor, action: 'INVITATION_RESENT', targetType: 'AccountInvitation', targetId: id, message: `Sent the invitation to ${row.email} again` });
+    const scope = companies.map((o) => o.name);
+    await recordAccountEvent({ accountId, actorUserId: actor, action: 'INVITATION_RESENT', targetType: 'AccountInvitation', targetId: id, message: `Sent the invitation to ${row.email} again${scope.length ? ` for ${scope.join(', ')}` : ''}`, metadata: { companies: grants.map((g) => g.orgId), companyNames: scope } });
     return shapeInvitation(updated);
   });
 }

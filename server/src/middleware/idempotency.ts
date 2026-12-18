@@ -99,21 +99,28 @@ export function webIdempotency(req: Request, res: Response, next: NextFunction) 
     if (!row) return next();
     const id = row.id;
     const json = res.json.bind(res);
+    const receipt = /^\/api\/orgs\/[^/]+\/payments\/?$/.test(path) && req.body?.direction === 'RECEIPT';
     let captured: string | null = null;
-    (res as any).json = (body: unknown) => {
-      try { captured = JSON.stringify(body ?? null); } catch { captured = null; }
-      return json(body);
-    };
-    res.on('finish', () => {
-      /* Only a success is kept. A refusal (401 before a token refresh, a step-up, a validation error) or a
-         server error is forgotten, so the retry or the corrected request runs for real. */
+    let recorded = false;
+    const recordResult = () => {
+      if (recorded) return;
+      recorded = true;
+      /* Failed requests release their key so a correction can be submitted. */
       const write = res.statusCode >= 400
         ? platformPrisma.idempotentRequest.deleteMany({ where: { id } })
         : platformPrisma.idempotentRequest.update({ where: { id }, data: { status: res.statusCode, body: captured ? captured.slice(0, 1_000_000) : null } });
       void write.catch(() => undefined);
-    });
+    };
+    (res as any).json = (body: unknown) => {
+      try { captured = JSON.stringify(body ?? null); } catch { captured = null; }
+      // The receipt route answers after saving the receipt and ledger. A
+      // disconnected browser must not release its key before that result.
+      if (receipt) recordResult();
+      return json(body);
+    };
+    res.on('finish', recordResult);
     res.on('close', () => {
-      if (!res.writableFinished) void platformPrisma.idempotentRequest.deleteMany({ where: { id, status: 0 } }).catch(() => undefined);
+      if (!receipt && !res.writableFinished) void platformPrisma.idempotentRequest.deleteMany({ where: { id, status: 0 } }).catch(() => undefined);
     });
     next();
   })().catch(next);

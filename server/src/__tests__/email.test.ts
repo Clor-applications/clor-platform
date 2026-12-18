@@ -280,7 +280,7 @@ describe('notification preferences', () => {
     await request(app)
       .put(`/api/orgs/${org.orgId}/roles/${raiserRes.body.role.id}/permissions`)
       .set(auth(org))
-      .send({ permissions: ['SALES::Invoices::VIEW', 'SALES::Invoices::CREATE'] })
+      .send({ permissions: ['SALES::Invoices::VIEW', 'SALES::Invoices::CREATE'], levels: { 'SALES::Invoices::CREATE': 1 } })
       .expect(200);
 
     const raiserEmail = `rais.${Date.now()}.${rnd()}@example.com`;
@@ -312,11 +312,12 @@ describe('notification preferences', () => {
       .send({ emailOrUsername: raiserEmail, password: 'Passw0rd!23' })
       .expect(200);
 
-    await request(app)
+    const invoice = await request(app)
       .post(`/api/orgs/${org.orgId}/invoices`)
       .set({ Authorization: `Bearer ${login.body.token}`, 'x-org-id': org.orgId, 'x-branch-id': org.branchId })
-      .send({ number: `N-${rnd()}`, date: '2026-08-17', customerName: 'X', subtotal: 5000, total: 5000, items: [] })
+      .send({ number: `N-${rnd()}`, date: '2026-08-17', customerName: 'X', status: 'Unpaid', subtotal: 5000, total: 5000, items: [] })
       .expect(201);
+    expect(invoice.body.approval).toMatchObject({ required: true });
 
     const suppressed = await platformPrisma.emailOutbox.findFirst({
       where: { orgId: org.orgId, templateKey: 'approval.requested', toEmail: approverEmail },

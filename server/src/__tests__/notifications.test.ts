@@ -89,7 +89,10 @@ describe('the inbox', () => {
     const list = (await inbox(a).expect(200)).body;
     expect(list.unread).toBe(2);
     expect(list.notifications.map((n: any) => n.title)).toEqual(['Due soon: PF return', '3 joining and leaving tasks due or late']);
-    expect((await request(app).post(`/api/orgs/${a.orgId}/notifications/inbox/read`).set(at(a)).send({ ids: [list.notifications[1].id] }).expect(200)).body.unread).toBe(2);
+    const admin = (await request(app).get(`/api/orgs/${a.orgId}/workspace/inbox`).set(at(a)).expect(200)).body;
+    expect(admin.unread).toBe(list.unread);
+    expect(admin.updates.map((n: any) => n.id)).toEqual(list.notifications.map((n: any) => n.id));
+    expect((await request(app).post(`/api/orgs/${a.orgId}/notifications/inbox/read`).set(at(a)).send({ ids: [list.notifications[1].id] }).expect(200)).body.unread).toBe(1);
     expect((await request(app).post(`/api/orgs/${a.orgId}/notifications/inbox/read`).set(at(a)).send({ all: true }).expect(200)).body.unread).toBe(0);
   });
 });

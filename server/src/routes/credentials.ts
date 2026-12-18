@@ -141,12 +141,13 @@ credentialsRouter.get(base, can(PermissionAction.VIEW), async (req, res) => {
       }
     : null;
   const attendance = await appLive(accountId, orgId, 'attendance');
+  const mayCreateApiKey = !attendance && await allowed(req, MODULE, PermissionAction.CREATE, RESOURCE);
   res.json({
     credentials: list,
     links,
     scopes: SCOPES,
-    mayCreateApiKey: !attendance,
-    createBlockedReason: attendance ? 'API keys work only while Attendance is on for this company.' : null,
+    mayCreateApiKey,
+    createBlockedReason: attendance ? 'API keys work only while Attendance is on for this company.' : mayCreateApiKey ? null : 'You have view-only access to credentials.',
     closing: list.some((c) => c.effective === 'COMPANY_CLOSING'),
   });
 });
