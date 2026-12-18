@@ -236,6 +236,8 @@ function VersionForm({ policyId, privacy = false, languages = [], version, onClo
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const lists = useRequest(async () => Object.fromEntries(await Promise.all(SCOPE_KEYS.map(async ([k, , kind]) => [k, (await structureList(kind).catch(() => [])).filter((x) => x.isActive !== false)]))), []);
+  const [fromValid, setFromValid] = useState(true);
+  const [toValid, setToValid] = useState(true);
   const [scope, setScope] = useState(null);
   useEffect(() => {
     let live = true;
@@ -249,6 +251,7 @@ function VersionForm({ policyId, privacy = false, languages = [], version, onClo
   });
   const states = form.appliesTo.states || [];
   const save = async () => {
+    if (saving || !fromValid || !toValid) return;
     if (!form.body.trim()) { setError({ message: 'Write the policy.' }); return; }
     if (!form.effectiveFrom) { setError({ message: 'Choose when it applies from.' }); return; }
     if (form.effectiveTo && form.effectiveTo < form.effectiveFrom) { setError({ message: 'The end date is before the start.' }); return; }
@@ -263,12 +266,12 @@ function VersionForm({ policyId, privacy = false, languages = [], version, onClo
   };
   return (
     <Drawer open onClose={onClose} title={version ? `Edit draft version ${version.version}` : 'New version'} widthClass="w-[min(40rem,96vw)] ui-drawer-sheet" dirty={dirty}
-      footer={<><button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button><Button variant="primary" loading={saving} disabled={!dirty} onClick={save}>Save draft</Button></>}>
+      footer={<><button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button><Button variant="primary" loading={saving} disabled={!dirty || !fromValid || !toValid} onClick={save}>Save draft</Button></>}>
       <form className="ui-form-grid" onSubmit={(e) => { e.preventDefault(); save(); }}>
         {error ? <div className="sm:col-span-2"><ErrorState error={error?.status ? error : null} compact title={error?.status ? undefined : error.message} body={error?.status && error.status < 500 ? error.message : undefined} /></div> : null}
         <label className="block sm:col-span-2"><span className="ui-label">The policy *</span><textarea className="ui-input w-full" rows={10} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} /></label>
-        <div><label className="ui-label" htmlFor="pv-from">Applies from *</label><DatePicker id="pv-from" value={form.effectiveFrom} onChange={(v) => setForm({ ...form, effectiveFrom: v || '' })} /></div>
-        <div><label className="ui-label" htmlFor="pv-to">Until</label><DatePicker id="pv-to" value={form.effectiveTo} min={form.effectiveFrom} onChange={(v) => setForm({ ...form, effectiveTo: v || '' })} /></div>
+        <div><label className="ui-label" htmlFor="pv-from">Applies from *</label><DatePicker id="pv-from" onValidityChange={setFromValid} required value={form.effectiveFrom} onChange={(v) => setForm({ ...form, effectiveFrom: v || '' })} /></div>
+        <div><label className="ui-label" htmlFor="pv-to">Until</label><DatePicker id="pv-to" onValidityChange={setToValid} value={form.effectiveTo} min={form.effectiveFrom} onChange={(v) => setForm({ ...form, effectiveTo: v || '' })} /></div>
         {privacy ? languages.map((l) => (
           <label key={l.key} className="block sm:col-span-2"><span className="ui-label">In {l.label}</span><textarea className="ui-input w-full" rows={6} lang={l.key} value={form.translations[l.key] || ''} onChange={(e) => setForm({ ...form, translations: { ...form.translations, [l.key]: e.target.value } })} /></label>
         )) : <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" className="ui-checkbox" checked={form.needsAcceptance} onChange={(e) => setForm({ ...form, needsAcceptance: e.target.checked })} />Everyone it applies to must read and accept it</label>}

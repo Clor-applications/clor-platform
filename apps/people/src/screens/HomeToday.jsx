@@ -6,6 +6,7 @@ import { FigureLedger } from '@ui/components/ui/FigureViews';
 import { errorWords } from '@ui/utils/errorWords';
 import { approveLeave, rejectLeave } from '@ui/timeOff/api';
 
+import { clockOfMin, dayCurve, minutesOf, plural, stepWords } from './homeTodayTime';
 /*
  * People → Home, read and act on (owner, 22 Nov 2026, after a UI reel on
  * calm dashboards): tiles that carry a small chart, a chart you can point at,
@@ -14,23 +15,12 @@ import { approveLeave, rejectLeave } from '@ui/timeOff/api';
  * designed as screens of their own.
  */
 
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const minutesOf = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 const dayWords = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const spanWords = (r) => (r.fromDate === r.toDate ? dayWords(r.fromDate) : `${dayWords(r.fromDate)} to ${dayWords(r.toDate)}`);
-
-/** Who came in during one 15-minute step, in words. */
-export function arrivalWords(b) {
-  if (!b.count) return `${b.at}: nobody came in`;
-  const named = b.names.join(', ');
-  const more = b.count - b.names.length;
-  return `${b.at}: ${plural(b.count, 'person', 'people')} came in${named ? ` (${named}${more > 0 ? ` and ${more} more` : ''})` : ''}${b.late ? `, ${b.late} late` : ''}`;
-}
 
 /** The ledger moved to the shared figure kit; People keeps the name. */
 export { FigureLedger };
 
-const clockOfMin = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 /** The date and clock in India now, "YYYY-MM-DDTHH:MM". */
 const istStamp = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 16);
 
@@ -42,20 +32,6 @@ function useIstClock() {
     return () => clearInterval(id);
   }, []);
   return { date: stamp.slice(0, 10), time: stamp.slice(11, 16) };
-}
-
-/** How many had come in by the end of each 15-minute step, and who came in during it. */
-export function dayCurve(arrivals) {
-  let total = 0;
-  return arrivals.map((b) => {
-    total += b.count;
-    return { ...b, from: minutesOf(b.at), to: minutesOf(b.at) + 15, total };
-  });
-}
-
-/** One step of the day in words, for the slider and the screen reader. */
-export function stepWords(s, expected) {
-  return `By ${clockOfMin(s.to)}, ${s.total} of ${expected} in. ${arrivalWords(s)}`;
 }
 
 /**
@@ -197,11 +173,11 @@ export function TeamsToday({ teams }) {
   }, { name, onTime: 0, late: 0, notYet: 0, onLeave: 0, total: 0 });
   const rows = rest.length ? [...head, sum(rest, rest.length === 1 ? rest[0].name : `${rest.length} other teams`)] : head;
   const all = sum(teams, 'Everyone');
-  const cell = (r, k, tone) => {
+  const cell = (r, [k, label, tone]) => {
     const v = r[k];
     const share = r.total ? v / r.total : 0;
     return (
-      <td key={k} className="people-heat-cell tabular-nums" data-tone={tone} data-zero={v === 0 || undefined} style={{ '--a': (0.08 + share * 0.52).toFixed(3) }}>
+      <td role="cell" data-label={label} key={k} className="people-heat-cell tabular-nums" data-tone={tone} data-zero={v === 0 || undefined} style={{ '--a': (0.08 + share * 0.52).toFixed(3) }}>
         {v || '–'}
       </td>
     );
@@ -214,30 +190,30 @@ export function TeamsToday({ teams }) {
           <p className="ui-caption">Darker means more of that team.</p>
         </div>
       </header>
-      <div className="ui-table-scroll">
-        <table className="people-heat">
-          <thead>
-            <tr>
-              <th scope="col">Team</th>
-              {TEAM_COLS.map(([k, label]) => <th key={k} scope="col">{label}</th>)}
-              <th scope="col">People</th>
+      <div className="ui-table-scroll people-teams-wrap">
+        <table className="people-heat" aria-labelledby="teams-h" role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col">Team</th>
+              {TEAM_COLS.map(([k, label]) => <th key={k} role="columnheader" scope="col">{label}</th>)}
+              <th role="columnheader" scope="col">People</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {rows.map((r) => (
-              <tr key={r.name}>
-                <th scope="row">{r.name}</th>
-                {TEAM_COLS.map(([k, , tone]) => cell(r, k, tone))}
-                <td className="tabular-nums">{r.total}</td>
+              <tr role="row" key={r.name}>
+                <th role="rowheader" scope="row">{r.name}</th>
+                {TEAM_COLS.map(col => cell(r, col))}
+                <td role="cell" data-label="People" className="tabular-nums">{r.total}</td>
               </tr>
             ))}
           </tbody>
           {teams.length > 1 ? (
-            <tfoot>
-              <tr>
-                <th scope="row">{all.name}</th>
-                {TEAM_COLS.map(([k, , tone]) => cell(all, k, tone))}
-                <td className="tabular-nums">{all.total}</td>
+            <tfoot role="rowgroup">
+              <tr role="row">
+                <th role="rowheader" scope="row">{all.name}</th>
+                {TEAM_COLS.map(col => cell(all, col))}
+                <td role="cell" data-label="People" className="tabular-nums">{all.total}</td>
               </tr>
             </tfoot>
           ) : null}
@@ -435,33 +411,6 @@ export function DecideInPlace({ requests, onDecided, max = 3 }) {
     </>
   );
 }
-
-/** Online and offline as the browser tells it, with the time the screen last had fresh figures. */
-export function useConnection(onBack) {
-  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
-  const [since, setSince] = useState(() => new Date());
-  const [back, setBack] = useState(false);
-  const backRef = useRef(onBack);
-  useEffect(() => { backRef.current = onBack; });
-  useEffect(() => {
-    let hide;
-    const off = () => setOnline(false);
-    const on = () => {
-      setOnline(true);
-      setSince(new Date());
-      setBack(true);
-      backRef.current?.();
-      clearTimeout(hide);
-      hide = setTimeout(() => setBack(false), 3000);
-    };
-    window.addEventListener('offline', off);
-    window.addEventListener('online', on);
-    return () => { window.removeEventListener('offline', off); window.removeEventListener('online', on); clearTimeout(hide); };
-  }, []);
-  return { online, since, back, markFresh: () => setSince(new Date()) };
-}
-
-export const clockWords = (d) => d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
 
 /** Connection lost: what still works, and Try now. Then a short "Back online". */
 export function ConnectionBar({ online, back, onRetry }) {

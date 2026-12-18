@@ -47,8 +47,8 @@ export default function Openings({ params = {}, openScreen }) {
   const [editing, setEditing] = useState(null);
   const [closing, setClosing] = useState(null);
   const [holding, setHolding] = useState(null);
-  const req = useRequest(() => listOpenings({ status, q }), [status, q]);
-  const rows = req.data || [];
+  const req = useRequest(async () => ({ status, q, rows: await listOpenings({ status, q }) }), [status, q]);
+  const rows = req.data?.status === status && req.data?.q === q ? req.data.rows : [];
   /* The figures and the pipeline (R&D PEOPLE-18): every opening, and the candidates' stage counts, whatever the tab. */
   const every = useRequest(() => listOpenings({ status: 'all' }).catch(() => null), []);
   const pipeline = useRequest(() => listCandidates({ stage: 'open', limit: 1 }).catch(() => null), []);
@@ -88,7 +88,7 @@ export default function Openings({ params = {}, openScreen }) {
 
   const columns = [
     { key: 'title', label: 'Job', always: true, render: (r) => <span className="min-w-0"><span className="block truncate">{r.title}</span><span className="block truncate ui-caption">{[r.departmentName, r.designationName, r.branchName || r.location].filter(Boolean).join(' · ')}</span></span> },
-    { key: 'active', label: 'Candidates', align: 'right', render: (r) => (r.active ? <button type="button" className="ui-link tabular-nums" onClick={(e) => { e.stopPropagation(); openScreen?.('candidates', { opening: r.id }); }}>{r.active}</button> : <span className="ui-muted tabular-nums">0</span>) },
+    { key: 'active', label: 'Active candidates', align: 'right', render: (r) => (r.active ? <button type="button" className="ui-link tabular-nums" onClick={(e) => { e.stopPropagation(); openScreen?.('candidates', { opening: r.id }); }}>{r.active}</button> : <span className="ui-muted tabular-nums">0</span>) },
     /* Hired of places: a declined offer frees a place, a hire takes one (People plan 8 Nov 2026, step 4). */
     { key: 'hired', label: 'Filled', align: 'right', render: (r) => <span className={`tabular-nums whitespace-nowrap ${r.hired ? '' : 'ui-muted'}`}>{r.hired} of {r.places}</span> },
     { key: 'manager', label: 'Hiring manager', render: (r) => r.hiringManagerName || <span className="ui-muted">—</span> },
@@ -101,7 +101,6 @@ export default function Openings({ params = {}, openScreen }) {
     ...(canEdit ? moves(r).map(([to, label]) => ({ key: to, label, onSelect: () => move(r, to) })) : []),
     canDelete ? { key: 'delete', label: 'Delete', onSelect: () => remove(r) } : null,
   ];
-  const oneStatus = !['active', 'all'].includes(status);
   const blank = { title: '', places: 1, status: 'OPEN' };
 
   return (
@@ -125,7 +124,7 @@ export default function Openings({ params = {}, openScreen }) {
       {req.error && !req.data ? <ErrorState error={req.error} onRetry={req.reload} /> : (
         <DataTable
           label="Job openings"
-          columns={oneStatus ? columns.map((c) => (c.key === 'status' ? { ...c, label: 'Apply link', render: (r) => (r.applyOpen ? 'On' : <span className="ui-muted">Off</span>) } : c)) : columns}
+          columns={columns}
           rows={exceptionsFirst(rows, isException)} loading={req.loading} refreshing={req.refreshing} total={rows.length} pageSize={Math.max(25, rows.length)} noun="openings"
           onRowClick={(r) => setOpen(r.id)} rowActions={rowActions}
           card={(r) => (

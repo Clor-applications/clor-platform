@@ -17,6 +17,7 @@ import * as api from '../api/compliance';
 import { CountLine, TILE_ICON } from '@ui/timeOff/Figures';
 import { todayIst } from '@ui/utils/dates';
 import { Button } from '@ui/components/ui/Primitives';
+import { payrollScreenHref } from '@platform/appHosts';
 
 /**
  * Compliance, the one place for it (People audit 30 Oct 2026, gaps 10 and
@@ -287,7 +288,7 @@ function ObligationDrawer({ o, known = [], canAct, owners, onClose, onSaved }) {
           <div><dt className="ui-label">Status</dt><dd className="flex flex-wrap items-center gap-2"><span className={`ui-pill ${STATUS[o.status]?.[1] || ''}`}>{STATUS[o.status]?.[0]}</span>
             <span>{[o.doneOn && o.status !== 'NOT_APPLICABLE' ? `Done by ${o.doneBy || 'someone'} on ${day(o.doneOn)}` : null, o.status === 'NOT_APPLICABLE' && o.doneOn ? `${o.doneBy} said it does not apply, ${day(o.doneOn)}` : null, o.checkedOn ? `checked by ${o.checkedBy || 'someone'} on ${day(o.checkedOn)}` : null].filter(Boolean).join('; ') || 'Not done yet'}</span></dd></div>
           <div><dt className="ui-label">Comes from</dt><dd>{o.legalSource || SOURCE[o.source]}{o.source === 'RULE' ? <span className="ui-caption block">Rule {o.ruleId}, version {o.ruleVersion}{o.ruleChecked ? '' : ': not yet checked with your adviser'}</span> : null}
-            {o.link ? <a className="ui-link block" href={`?app=${o.link.app}&open=${o.link.screen}`}>Open Payroll</a> : null}</dd></div>
+            {o.link?.app === 'payroll' ? <a className="ui-link block" href={payrollScreenHref(o.link.screen, o.link.screen === 'reports' ? { report: 'statutory', ...(/^\d{4}-\d{2}$/.test(o.period) ? { month: o.period } : {}) } : {})}>Open Payroll</a> : null}</dd></div>
           <div><dt className="ui-label">Proof it needs</dt><dd>{o.requiredProof?.length ? o.requiredProof.map(words).join(', ').replace(/^./, (c) => c.toUpperCase()) : 'None named'}</dd></div>
         </dl>
 

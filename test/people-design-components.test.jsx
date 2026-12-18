@@ -6,7 +6,8 @@ import userEvent from '@testing-library/user-event';
 import SearchField from '../packages/ui/src/components/ui/SearchField';
 import RecordTabs from '../packages/ui/src/components/ui/RecordTabs';
 import Alert from '../packages/ui/src/components/ui/Alert';
-import ErrorState, { errorKind } from '../packages/ui/src/components/ui/ErrorState';
+import ErrorState from '../packages/ui/src/components/ui/ErrorState';
+import { errorKind } from '../packages/ui/src/components/ui/errorKind';
 import ActivityTimeline from '../packages/ui/src/components/ui/ActivityTimeline';
 import DatePicker, { formatDate, parseDate } from '../packages/ui/src/components/ui/DatePicker';
 import { PageHeader } from '../packages/ui/src/components/ui/Primitives';
@@ -328,7 +329,8 @@ describe('DataTable (spec v1 §4.2, §5)', () => {
   });
 
   it('the header box chooses the page; columns can be hidden, but not the one marked always', async () => {
-    const { default: DataTable, visibleColumns } = await import('../packages/ui/src/components/ui/DataTable');
+    const { default: DataTable } = await import('../packages/ui/src/components/ui/DataTable');
+    const { visibleColumns } = await import('../packages/ui/src/components/ui/tableColumns');
     const user = userEvent.setup();
     const onSelect = vi.fn(); const onPrefs = vi.fn();
     render(<DataTable columns={columns} rows={rows} selectable selected={new Set(['a'])} onSelect={onSelect} prefs={{}} onPrefs={onPrefs} />);

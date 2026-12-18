@@ -76,7 +76,7 @@ const INBOX = {
     item({ key: 'APPROVAL:p1', kind: 'APPROVAL', id: 'p1', what: 'Grade for Meera', subKind: 'JOB_CHANGE', employeeName: 'Meera Shah', since: '2026-10-22T05:00:00Z', overdue: true }),
     item({ key: 'HELPDESK:h1', kind: 'HELPDESK', id: 'h1', what: 'Salary not credited', subKind: 'PAYROLL', employeeName: 'Asha Rao', since: '2026-10-23T05:00:00Z', bulk: false }),
   ],
-  counts: { LEAVE: 1, ATTENDANCE: 1, APPROVAL: 1, HELPDESK: 1, all: 4 },
+  counts: { LEAVE: 1, ATTENDANCE: 1, APPROVAL: 1, HELPDESK: 1, all: 3 },
   rights: { LEAVE: { see: true, decide: true }, ATTENDANCE: { see: true, decide: true }, APPROVAL: { see: true, decide: true }, HELPDESK: { see: true, decide: false } },
 };
 
@@ -85,9 +85,9 @@ describe('one Approvals inbox', () => {
     approvalsApi.getInbox.mockResolvedValue(INBOX);
     const { rerender } = render(<Approvals params={{}} updateParams={() => {}} />);
     await screen.findAllByText('Ravi Kumar');
-    expect(screen.getByRole('tab', { name: /To approve/ })).toHaveTextContent('4');
+    expect(screen.getByRole('tab', { name: /To approve/ })).toHaveTextContent('3');
     const table = screen.getByRole('table');
-    const [leave, attendance, approval, helpDesk] = within(table).getAllByRole('row').slice(1);
+    const [leave, attendance, approval] = within(table).getAllByRole('row').slice(1);
     const request = (row) => within(row.querySelector('[data-column="what"]'));
     expect(within(leave).getByText('Asha Rao')).toBeTruthy();
     expect(request(leave).getByText('Casual')).toBeTruthy();
@@ -98,8 +98,7 @@ describe('one Approvals inbox', () => {
     expect(within(approval).getByText('Meera Shah')).toBeTruthy();
     expect(request(approval).getByText('Job change')).toBeTruthy();
     expect(within(approval).getByText('Overdue')).toBeTruthy();
-    expect(request(helpDesk).getByText('Help desk')).toBeTruthy();
-    expect(request(helpDesk).getByText('Salary not credited')).toBeTruthy();
+    expect(within(table).queryByText('Salary not credited')).toBeNull();
     rerender(<Approvals params={{ kind: 'ATTENDANCE' }} updateParams={() => {}} />);
     await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2));
     expect(within(screen.getByRole('table')).getByText('Ravi Kumar')).toBeInTheDocument();
@@ -110,8 +109,7 @@ describe('one Approvals inbox', () => {
     render(<Approvals params={{}} updateParams={() => {}} />);
     await screen.findAllByText('Ravi Kumar');
     /* A help desk case needs a written reply: it cannot be chosen. */
-    const helpRow = within(screen.getByRole('table')).getByText('Salary not credited').closest('tr');
-    expect(within(helpRow).queryByRole('checkbox')).toBeNull();
+    expect(within(screen.getByRole('table')).queryByText('Salary not credited')).toBeNull();
     for (const name of ['Choose Asha Rao', 'Choose Ravi Kumar', 'Choose Meera Shah']) fireEvent.click(screen.getAllByRole('checkbox', { name })[0]);
     const bar = screen.getByRole('region', { name: 'Decide the chosen requests' });
     expect(bar).toHaveTextContent('3 chosen');
@@ -159,8 +157,8 @@ describe('one Approvals inbox', () => {
     approvalsApi.getInbox.mockResolvedValue(INBOX);
     const openScreen = vi.fn();
     render(<Approvals params={{}} updateParams={() => {}} openScreen={openScreen} />);
-    await screen.findAllByText('Salary not credited');
-    fireEvent.click(within(screen.getByRole('table')).getByText('Salary not credited'));
+    fireEvent.click(await screen.findByText('1 case needs Help Desk follow-up'));
+    fireEvent.click(screen.getByRole('button', { name: 'Salary not credited' }));
     expect(openScreen).toHaveBeenCalledWith('helpdesk', { id: 'h1' });
     fireEvent.click(within(screen.getByRole('table')).getByText('Casual'));
     await waitFor(() => expect(timeApi.getLeaveRequest).toHaveBeenCalledWith('l1'));
@@ -173,7 +171,7 @@ describe('registers', () => {
     render(<Registers params={{ register: 'muster' }} updateParams={() => {}} />);
     expect(await screen.findByRole('table', { name: 'Muster roll' })).toBeInTheDocument();
     expect(registersApi.musterRoll).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}$/), '');
-    expect(screen.getByText(/left blank, not marked absent/)).toBeInTheDocument();
+    expect(screen.getAllByText(/left blank, not marked absent/).some((note) => !note.closest('[aria-hidden="true"]'))).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: /Print/ }));
     expect(print).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Export CSV/ }));
@@ -195,13 +193,13 @@ describe('registers', () => {
 describe('Time & Leave', () => {
   it('the month view shows unpaid leave, loss of pay and payable days from Payroll’s calculation, and exports them', async () => {
     timeApi.listPeople.mockResolvedValue([{ id: 'e1', name: 'Ravi Kumar', code: 'A2' }]);
-    timeApi.getPayableDays.mockResolvedValue({ month: '2026-10', source: 'LEAVE', rows: [{ employeeId: 'e1', name: 'Ravi Kumar', unpaidLeaveDays: 2, lossOfPayDays: 2, payableDays: 29, totalDays: 31, why: 'Unpaid' }], payrollTaken: { period: 'October 2026', state: 'LOCKED', on: '2026-10-31' } });
+    timeApi.getPayableDays.mockImplementation(async (month) => ({ month, source: 'LEAVE', rows: [{ employeeId: 'e1', name: 'Ravi Kumar', unpaidLeaveDays: 2, lossOfPayDays: 2, payableDays: 29, totalDays: 31, why: 'Unpaid' }], payrollTaken: { period: 'October 2026', state: 'LOCKED', on: '2026-10-31' } }));
     render(<TeamAttendance />);
     fireEvent.click(await screen.findByRole('radio', { name: 'Month' }));
     const table = await screen.findByRole('table', { name: /Attendance in/ });
     await waitFor(() => expect(within(table).getByRole('row', { name: /Ravi Kumar/ })).toHaveTextContent(/2\s*2\s*29/));
     expect(within(table).getByRole('columnheader', { name: 'Unpaid days (LOP)' })).toBeInTheDocument();
-    expect(screen.getByText(/Payroll took these on/)).toBeInTheDocument();
+    expect(screen.getByText(/A payroll run for October 2026 was recorded on/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Export/ }));
     expect(exporter.runListExport).toHaveBeenCalledWith(expect.objectContaining({ rows: [expect.objectContaining({ name: 'Ravi Kumar', lop: 2, payable: 29 })] }));
   });

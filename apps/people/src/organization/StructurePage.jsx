@@ -422,7 +422,7 @@ function EditDrawer({ kind, cfg, value, items, refs, staff, onClose, onDone, onR
       footer={<>
         {!isNew && value.isActive !== false ? <button type="button" className="ui-btn ui-btn-ghost mr-auto" onClick={() => onRetire(value)}>Retire</button> : null}
         <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button>
-        <Button variant="primary" loading={busy} disabled={!dirty} onClick={save}>Save</Button>
+        <Button variant="primary" loading={busy} disabled={!dirty || !typed} onClick={save}>Save</Button>
       </>}>
       <form className="ui-form-grid" onSubmit={(e) => { e.preventDefault(); save(); }}>
         {error ? <div className="sm:col-span-2"><ErrorState error={error?.status ? error : null} compact title={error?.status ? undefined : error.message} body={error?.status === 400 || error?.status === 409 ? error.message : undefined} /></div> : null}

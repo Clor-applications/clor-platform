@@ -71,13 +71,14 @@ export default function Expenses({ params = {}, updateParams }) {
         primary={mayPay ? { label: 'Record a claim', icon: Plus, onClick: () => setRecording({ step: 'person' }) } : null}
         secondary={<>
           {mayPay ? <button type="button" className="ui-btn ui-btn-secondary" onClick={() => setCategoriesOpen(true)}>Categories and limits</button> : null}
-          {mayExport ? <button type="button" className="ui-btn ui-btn-secondary" onClick={exportBooks}>Download for Books</button> : null}
+          {mayExport ? <button type="button" className="ui-btn ui-btn-secondary" aria-describedby="expense-export-scope" onClick={exportBooks}>Download for Books</button> : null}
         </>}
         toolbar={tab !== 'report' && <SearchField key={tab} value={p.q || ''} onSearch={(q) => set({ q: q || null, page: null })} placeholder={tab === 'advances' ? 'Search name or purpose' : tab === 'salary' ? 'Search name' : 'Search employee or claim'} label={tab === 'advances' ? 'Search advances' : tab === 'salary' ? 'Search salary advances' : 'Search claims'} />}
         tabs={TABS.map(([k, l]) => ({ key: k, label: l, count: k === 'pay' ? toPay.data?.length || 0 : 0, tone: 'warn' }))}
         tab={tab}
         onTab={(k) => set({ tab: k === 'pay' ? null : k, page: null, q: null }, true)}
       />
+      {mayExport ? <p id="expense-export-scope" className="ui-caption">CSV downloads include eligible claims across this company’s branches.</p> : null}
       {tab === 'pay' || tab === 'all' || tab === 'books' ? <ClaimList key={tab} tab={tab} params={p} set={set} mayPay={mayPay} onPaid={toPay.reload} preloaded={tab === 'pay' ? toPay : null} /> : null}
       {tab === 'advances' ? <AdvanceList params={p} mayPay={mayPay} /> : null}
       {tab === 'salary' ? <SalaryAdvanceList params={p} mayPay={mayPay} /> : null}
@@ -389,7 +390,7 @@ function Report({ mayExport }) {
         <div className="w-full"><RangePresets from={range.from} to={range.to} maxTo={today()} onPick={(f, t) => setRange({ ...range, from: f, to: t })} /></div>
         <label className="block"><span className="ui-label">From</span><input type="date" className="ui-input" value={range.from} max={range.to} onChange={(e) => setRange({ ...range, from: e.target.value })} /></label>
         <label className="block"><span className="ui-label">To</span><input type="date" className="ui-input" value={range.to} min={range.from} max={today()} onChange={(e) => setRange({ ...range, to: e.target.value })} /></label>
-        {mayExport ? <button type="button" className="ui-btn ui-btn-secondary" onClick={() => downloadCsv('claims', range.from, range.to).catch((e) => notify.error(errorWords(e, 'download the file')))}>Download bills (CSV)</button> : null}
+        {mayExport ? <button type="button" className="ui-btn ui-btn-secondary" aria-describedby="expense-export-scope" onClick={() => downloadCsv('claims', range.from, range.to).catch((e) => notify.error(errorWords(e, 'download the file')))}>Download bills (CSV)</button> : null}
       </div>
       {req.error ? <ErrorState error={req.error} onRetry={req.reload} /> : !r ? <div className="ui-skel ui-skel-text" aria-busy="true" /> : (
         <>

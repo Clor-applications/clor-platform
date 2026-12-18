@@ -14,8 +14,8 @@ import PopupSelect from '@ui/components/pickers/PopupSelect';
 import useRequest from '@ui/components/ui/useRequest';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { structure } from '../workforce/api';
-import { calibration, createCycle, getCycle, listCycles, moveCycle, setFinal, writeManager, writeSelf } from '../api/talent';
-import { oneDueDate, showSideBySide, withOneDueDate } from './round37';
+import { calibration, createCycle, getCycle, listCycles, moveCycle, updateCycle, setFinal, writeManager, writeSelf } from '../api/talent';
+import { oneDueDate, showSideBySide } from './round37';
 import { GoalScore } from './round53Goals';
 import { CYCLE_STATUS, FormError, Footer, Pill, RATINGS, SHEET, Stars, Tabs, WIDE_SHEET, day, ratingWord, useParamState, usedValues } from './shared';
 
@@ -93,6 +93,7 @@ export default function Reviews({ params = {} }) {
 function Cycle({ id, hr, onBack }) {
   const req = useRequest(() => getCycle(id), [id]);
   const [tab, setTab] = useState('reviews');
+  const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState(null);
   const [busy, setBusy] = useState(false);
   const c = req.data?.cycle;
@@ -122,7 +123,10 @@ function Cycle({ id, hr, onBack }) {
       {req.error && !req.data ? <ErrorState error={req.error} onRetry={req.reload} onBack={onBack} /> : !c ? <SkeletonCard lines={6} /> : (
         <>
           <PageHeader breadcrumb={[{ label: 'Performance' }, { label: 'Reviews' }, { label: c.name }]} title={c.name}
-            actions={next ? <button type="button" className="ui-btn ui-btn-primary" disabled={busy} onClick={move}>{next[1]}</button> : null} />
+            actions={next ? <>
+              {c.status === 'DRAFT' ? <button type="button" className="ui-btn ui-btn-secondary" disabled={busy} onClick={() => setEditing(true)}>Edit draft</button> : null}
+              <button type="button" className="ui-btn ui-btn-primary" disabled={busy} onClick={move}>{next[1]}</button>
+            </> : null} />
           <dl className="ui-field-grid">
             <div><dt className="ui-label">Status</dt><dd><Pill map={CYCLE_STATUS} value={c.status} /></dd></div>
             <div><dt className="ui-label">Period</dt><dd className="text-sm tabular-nums">{day(c.periodFrom)} – {day(c.periodTo)}</dd></div>
@@ -156,6 +160,7 @@ function Cycle({ id, hr, onBack }) {
           )}
         </>
       )}
+      {editing && c?.status === 'DRAFT' ? <CycleForm cycle={c} cycles={[]} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); req.reload(); }} /> : null}
       {open && c ? <ReviewDrawer review={reviews.find((r) => r.id === open)} cycle={c} hr={hr} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); req.reload(); }} /> : null}
     </div>
   );
@@ -257,34 +262,49 @@ function ReviewDrawer({ review: r, cycle, hr, onClose, onSaved }) {
   );
 }
 
-function CycleForm({ cycles, onClose, onSaved }) {
+function CycleForm({ cycle, cycles, onClose, onSaved }) {
   const depts = useRequest(() => structure('departments').catch(() => []), []);
   const year = new Date().getMonth() >= 3 ? new Date().getFullYear() : new Date().getFullYear() - 1;
   const initial = useMemo(() => ({ name: `${year}–${String(year + 1).slice(2)} annual review`, periodFrom: `${year}-04-01`, periodTo: `${year + 1}-03-31`, dueBy: '', departmentIds: [] }), [year]);
-  const [form, setForm] = useState(initial);
+  const values = cycle ? { ...initial, name: cycle.name, periodFrom: cycle.periodFrom, periodTo: cycle.periodTo, dueBy: oneDueDate(cycle) || '', selfDue: cycle.selfDue || '', managerDue: cycle.managerDue || '', departmentIds: cycle.departmentIds || [] } : initial;
+  const splitDeadlines = cycle && oneDueDate(cycle) === null;
+  const [form, setForm] = useState(values);
+  const [fromValid, setFromValid] = useState(true);
+  const [toValid, setToValid] = useState(true);
+  const [dueValid, setDueValid] = useState(true);
+  const [managerValid, setManagerValid] = useState(true);
+  const datesValid = fromValid && toValid && dueValid && managerValid;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const save = async () => {
+    if (busy || !datesValid) return;
     if (!form.name.trim()) { setError({ message: 'Name the cycle.' }); return; }
     setBusy(true);
     setError(null);
-    try { const c = await createCycle(withOneDueDate({ ...form, name: form.name.trim() })); notify.success('Cycle saved as a draft. Open it when ready.'); onSaved(c); } catch (e) { setError(e); setBusy(false); }
+    const { dueBy, selfDue, managerDue, ...fields } = form;
+    const body = { ...fields, name: fields.name.trim(), ...(splitDeadlines ? { selfDue: selfDue || null, managerDue: managerDue || null } : { selfDue: dueBy || null, managerDue: dueBy || null }) };
+    try { const c = await (cycle ? updateCycle(cycle.id, body) : createCycle(body)); notify.success('Cycle saved as a draft. Open it when ready.'); onSaved(c); } catch (e) { setError(e); setBusy(false); }
   };
   const list = (depts.data || []).filter((d) => d.isActive !== false);
   const toggle = (did) => set({ departmentIds: form.departmentIds.includes(did) ? form.departmentIds.filter((x) => x !== did) : [...form.departmentIds, did] });
   return (
-    <Drawer open onClose={onClose} widthClass={SHEET} dirty={JSON.stringify(form) !== JSON.stringify(initial)} title="New review cycle"
-      footer={<Footer onCancel={onClose} onSave={save} busy={busy} label="Save" />}>
+    <Drawer open onClose={onClose} widthClass={SHEET} dirty={!datesValid || JSON.stringify(form) !== JSON.stringify(values)} title={cycle ? 'Edit review cycle' : 'New review cycle'}
+      footer={<Footer onCancel={onClose} onSave={save} busy={busy} disabled={!datesValid} label="Save" />}>
       <form className="ui-form-grid" onSubmit={(e) => { e.preventDefault(); if (busy) return; save(); }}>
         <FormError error={error} />
         <label className="block sm:col-span-2"><span className="ui-label">Name *</span><SuggestInput autoFocus maxLength={120} value={form.name} onChange={(v) => set({ name: v })} suggestions={usedValues(cycles, (c) => c.name)} /></label>
-        <div><label className="ui-label" htmlFor="cycle-from">Period from *</label><DatePicker id="cycle-from" value={form.periodFrom} onChange={(d) => set({ periodFrom: d || '' })} /></div>
-        <div><label className="ui-label" htmlFor="cycle-to">Period to *</label><DatePicker id="cycle-to" value={form.periodTo} onChange={(d) => set({ periodTo: d || '' })} /></div>
-        <div className="sm:col-span-2"><label className="ui-label" htmlFor="cycle-due">Reviews due by</label><DatePicker id="cycle-due" value={form.dueBy} onChange={(d) => set({ dueBy: d || '' })} /><p className="ui-caption">One date for self-reviews and manager reviews.</p></div>
+        <div><label className="ui-label" htmlFor="cycle-from">Period from *</label><DatePicker id="cycle-from" required onValidityChange={setFromValid} value={form.periodFrom} onChange={(d) => set({ periodFrom: d || '' })} /></div>
+        <div><label className="ui-label" htmlFor="cycle-to">Period to *</label><DatePicker id="cycle-to" required min={form.periodFrom} onValidityChange={setToValid} value={form.periodTo} onChange={(d) => set({ periodTo: d || '' })} /></div>
+        {splitDeadlines ? <>
+          <div><label className="ui-label" htmlFor="self-due">Self-reviews by</label><DatePicker id="self-due" min={form.periodFrom} onValidityChange={setDueValid} value={form.selfDue} onChange={(d) => set({ selfDue: d || '' })} /></div>
+          <div><label className="ui-label" htmlFor="manager-due">Manager reviews by</label><DatePicker id="manager-due" min={form.selfDue || form.periodFrom} onValidityChange={setManagerValid} value={form.managerDue} onChange={(d) => set({ managerDue: d || '' })} /></div>
+        </> : <div className="sm:col-span-2"><label className="ui-label" htmlFor="cycle-due">Reviews due by</label><DatePicker id="cycle-due" min={form.periodFrom} onValidityChange={setDueValid} value={form.dueBy} onChange={(d) => set({ dueBy: d || '' })} /><p className="ui-caption">One date for self-reviews and manager reviews.</p></div>}
         <fieldset className="sm:col-span-2 space-y-1.5">
           <legend className="ui-label">Who is in it</legend>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="ui-checkbox" checked={!form.departmentIds.length} onChange={() => set({ departmentIds: [] })} />Everyone working in the period</label>
+          {form.departmentIds.length ? (
+            <button type="button" className="ui-link" onClick={() => set({ departmentIds: [] })}>Include everyone working in the period</button>
+          ) : <p className="text-sm">Everyone working in the period{list.length ? ' unless you select specific departments below.' : '.'}</p>}
           {list.length ? <div className="grid gap-1.5 sm:grid-cols-2">{list.map((d) => <label key={d.id} className="flex items-center gap-2 text-sm"><input type="checkbox" className="ui-checkbox" checked={form.departmentIds.includes(d.id)} onChange={() => toggle(d.id)} />{d.name}</label>)}</div> : null}
         </fieldset>
       </form>

@@ -59,15 +59,19 @@ const toBody = (f) => ({
   night: { on: f.nightOn, from: f.nightFrom, to: f.nightTo, mode: f.nightMode },
 });
 
-function Num({ label, value, onChange, min = 0, max = 31, placeholder, suffix }) {
+function Num({ label, value, onChange, min = 0, max = 31, placeholder, suffix, error }) {
+  const errorId = React.useId();
   return (
-    <label className="block">
-      <span className="ui-label">{label}</span>
-      <span className="flex items-center gap-2">
-        <input type="number" min={min} max={max} step={1} className="ui-input w-full tabular-nums" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
-        {suffix ? <span className="ui-caption whitespace-nowrap">{suffix}</span> : null}
-      </span>
-    </label>
+    <div>
+      <label className="block">
+        <span className="ui-label">{label}</span>
+        <span className="flex items-center gap-2">
+          <input type="number" min={min} max={max} step={1} className="ui-input w-full tabular-nums" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} aria-invalid={Boolean(error) || undefined} aria-describedby={error ? errorId : undefined} />
+          {suffix ? <span className="ui-caption whitespace-nowrap">{suffix}</span> : null}
+        </span>
+      </label>
+      {error ? <p className="ui-text-neg text-sm" role="alert" id={errorId}>{error}</p> : null}
+    </div>
   );
 }
 
@@ -91,6 +95,7 @@ export default function AttendanceRules({ openScreen }) {
   const [draft, setDraft] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [replyDaysError, setReplyDaysError] = useState(null);
   const [preview, setPreview] = useState(null);
   const [previewing, setPreviewing] = useState(false);
   /* A late-mark change counts from next month unless HR says this month (a month is worked out under the rule of its last day). */
@@ -107,17 +112,22 @@ export default function AttendanceRules({ openScreen }) {
   if (req.error && !req.data) return <div className="space-y-6 max-w-2xl"><PageHeader title="Attendance rules" /><ErrorState error={req.error} onRetry={req.reload} /></div>;
   if (!form) return <div className="space-y-6 max-w-2xl"><PageHeader title="Attendance rules" /><SkeletonCard lines={8} /></div>;
 
-  const set = (patch) => { setError(null); setPreview(null); setDraft({ ...form, ...patch }); };
+  const set = (patch) => { setError(null); setReplyDaysError(null); setPreview(null); setDraft({ ...form, ...patch }); };
   const toggleType = (typeId, on) => set({ takeFrom: on ? [...form.takeFrom, typeId] : form.takeFrom.filter((t) => t !== typeId) });
   const missedLimit = reqRules.data?.rules?.MISSED_PUNCH?.quotaPerMonth;
 
   const save = async (e) => {
     e.preventDefault();
     if (!dirty || saving) return;
+    const replyDays = Number(form.replyDays);
+    if (form.absenceOn && (!Number.isInteger(replyDays) || replyDays < 1 || replyDays > 30)) {
+      setReplyDaysError('Enter a whole number from 1 to 30.');
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      const out = await saveAttendanceRules({ ...toBody(form), ...(marksChanged ? { marksFrom } : {}) });
+      const out = await saveAttendanceRules({ ...toBody(form.absenceOn ? form : { ...form, replyDays: saved.replyDays }), ...(marksChanged ? { marksFrom } : {}) });
       req.setData((d) => ({ ...d, rules: out.rules, version: out.version }));
       setDraft(null);
       setMarksFrom('NEXT_MONTH');
@@ -258,7 +268,7 @@ export default function AttendanceRules({ openScreen }) {
               <div className="grid gap-4 sm:grid-cols-3">
                 <Num label="Tell HR after" value={form.absenceDays} onChange={(v) => set({ absenceDays: v })} min={2} max={30} suffix="working days" />
                 <Num label="Second notice after" value={form.noticeGapDays} onChange={(v) => set({ noticeGapDays: v })} min={1} max={30} suffix="days" />
-                <Num label="Days to answer a notice" value={form.replyDays} onChange={(v) => set({ replyDays: v })} min={1} max={30} />
+                <Num label="Days to answer a notice" value={form.replyDays} onChange={(v) => set({ replyDays: v })} min={1} max={30} error={replyDaysError} />
               </div>
               <p className="ui-caption">Check the number of days against your standing orders; states differ.</p>
             </Block>

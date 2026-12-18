@@ -37,6 +37,42 @@ describe('A register shows only what the grant allows', () => {
     expect(screen.queryByRole('button', { name: /Actions for/ })).not.toBeInTheDocument();
   });
 
+  it('sorts the full asset register and opens a read-only preview for viewers', async () => {
+    ws.listRecords.mockResolvedValueOnce([...rows, { ...rows[0], id: 'a2', title: 'Dock', details: { assetTag: 'DK-15' } }]);
+    render(withPerms(['PEOPLE::Assets::VIEW'], <WorkspaceList kind="assets" />));
+    expect(screen.getByText('Loading assets…')).toBeInTheDocument();
+    const table = await screen.findByRole('table');
+    await userEvent.click(within(table).getByRole('button', { name: 'Tag' }));
+    expect(within(table).getAllByRole('row')[1]).toHaveTextContent('DK-15');
+    const sort = screen.getByRole('combobox', { name: 'Sort by' });
+    expect(sort).toHaveValue('tag');
+    await userEvent.selectOptions(sort, 'title');
+    await userEvent.click(screen.getByRole('button', { name: 'Ascending, switch to descending' }));
+    expect(within(table).getAllByRole('row')[1]).toHaveTextContent('LT-12');
+    expect(within(table).getByRole('columnheader', { name: 'Asset' })).toHaveAttribute('aria-sort', 'descending');
+    await userEvent.selectOptions(sort, '');
+    expect(within(table).getByRole('columnheader', { name: 'Asset' })).toHaveAttribute('aria-sort', 'none');
+    await userEvent.click(within(table).getByText('Dock'));
+    const preview = await screen.findByRole('dialog');
+    expect(preview).toHaveTextContent('View only');
+    expect(preview).toHaveTextContent('DK-15');
+    expect(within(preview).queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  it('lets an editor inspect a record before editing, without writing anything', async () => {
+    const user = userEvent.setup();
+    render(withPerms(['PEOPLE::Assets::VIEW', 'PEOPLE::Assets::EDIT'], <WorkspaceList kind="assets" />));
+    const table = await screen.findByRole('table');
+    await user.click(within(table).getByRole('button', { name: /Actions for/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Preview' }));
+    const preview = within(await screen.findByRole('dialog'));
+    expect(preview.getByText('LT-12')).toBeTruthy();
+    expect(preview.queryByRole('textbox')).toBeNull();
+    await user.click(preview.getByRole('button', { name: 'Edit' }));
+    expect(await screen.findByDisplayValue('Laptop 12')).toBeTruthy();
+    expect(ws.saveRecord).not.toHaveBeenCalled();
+  });
+
   it('with the grants, New and each row action are there', async () => {
     render(withPerms(['PEOPLE::Assets::VIEW', 'PEOPLE::Assets::CREATE', 'PEOPLE::Assets::EDIT', 'PEOPLE::Assets::DELETE'], <WorkspaceList kind="assets" />));
     expect(await screen.findByRole('button', { name: /Add asset/ })).toBeInTheDocument();

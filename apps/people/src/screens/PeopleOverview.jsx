@@ -1,5 +1,4 @@
 import { BooksGlyph } from '@ui/components/ui/product-icons/ProductIcons';
-import welcomeArt from '../assets/hr-management.webp';
 import '@ui/components/ui/DashboardBoard.css';
 import { errorWords } from '@ui/utils/errorWords';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,9 +20,13 @@ import { can } from '../workforce/shared';
 import { HomeCheckIn } from '@ui/timeOff/MyDays';
 import { FinalPayBanner, FinalPayList } from '@ui/lifecycle/LeavingExtras';
 import { finalPayList } from '../api/engagement';
+import { DashboardArt } from '@ui/components/brand/DashboardArt';
+import teamScene from '../assets/people-scene.webp';
 import HomeSetup from './HomeSetup';
 import HomeMyLeave from './HomeMyLeave';
-import { ConnectionBar, DayTimeline, DecideInPlace, HomeSkeleton, TeamsToday, TodayFeed, clockWords, useConnection } from './HomeToday';
+import { ConnectionBar, DayTimeline, DecideInPlace, HomeSkeleton, TeamsToday, TodayFeed } from './HomeToday';
+import { clockWords } from './homeTodayTime';
+import { useConnection } from './useConnection';
 
 const TEAM_FIGURE_ICONS = { headcount: Users, in: Clock, out: CalendarDays, probation: Hourglass, notice: LogOut };
 const TONE = { urgent: { label: 'Now', pill: 'neg' }, soon: { label: 'This week', pill: 'neutral' }, info: { label: 'When you can', pill: 'neutral' } };
@@ -485,7 +488,7 @@ export default function PeopleOverview({ openScreen }) {
 
   return (
     <div className="people-home people-home--daily people-home--overview">
-      <DashboardHeader title={<time dateTime={today}>{dayDate(today)}</time>}
+      <DashboardHeader title={<>People <time dateTime={today}>{dayDate(today)}</time></>}
         action={may('PEOPLE::Employees::CREATE') ? <button type="button" className="ui-btn ui-btn-primary" onClick={go('employeeNew')}><Plus size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" /> Add employee</button> : null} />
       {activity && conn.online && !failed.todos ? (
         <p className="people-home-change" role="status"><time dateTime={activity.at.toISOString()}>{clockWords(activity.at)}</time> {activity.text}</p>
@@ -502,35 +505,33 @@ export default function PeopleOverview({ openScreen }) {
         </section>
       ) : null}
 
-      <div className="people-home-highlights">
-        {destinations.length > 0 && (
-          <section className="people-welcome" aria-labelledby="people-welcome-heading">
-            <div>
-              <h2 id="people-welcome-heading">Welcome back</h2>
-              <nav className="people-brief-links" aria-label="People destinations">
-                {destinations.map(({ key, label, icon, accessibleName }) => (
-                  <a key={key} className="people-arrow-link" href={`?app=people&open=${key}`} aria-label={accessibleName} onClick={(event) => {
-                    if (!openScreen || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-                    event.preventDefault();
-                    go(key)();
-                  }}>
-                    <BooksGlyph name={icon} size={18} />{label}<ArrowUpRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" />
-                  </a>
-                ))}
-              </nav>
-            </div>
-            <figure className="people-brief-figure">
-              <img className="people-brief-art" src={welcomeArt} width="488" height="548" alt="" />
-              <figcaption><a href="https://www.vecteezy.com/" target="_blank" rel="noreferrer">Vecteezy.com</a></figcaption>
-            </figure>
-          </section>
-        )}
-        <DashboardFigures id="team-overview-heading" title="Team overview" figures={figures} icons={TEAM_FIGURE_ICONS} />
-      </div>
+      {destinations.length > 0 && (
+        <nav className="people-brief-links" aria-label="People destinations">
+          {destinations.map(({ key, label, icon, accessibleName }) => (
+            <a key={key} className="people-arrow-link" href={`?app=people&open=${key}`} aria-label={accessibleName} onClick={(event) => {
+              if (!openScreen || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+              event.preventDefault();
+              go(key)();
+            }}>
+              <BooksGlyph name={icon} size={18} />{label}<ArrowUpRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" />
+            </a>
+          ))}
+        </nav>
+      )}
 
-      <section className="people-home-work" aria-label="Your work">
-        <div className="people-home-queue">{waitingForYou}</div>
-        <div className="people-home-work-side">
+      <DashboardFigures
+        id="team-overview-heading"
+        title="Team overview"
+        figures={figures}
+        icons={TEAM_FIGURE_ICONS}
+        artwork={<DashboardArt src={teamScene} />}
+      />
+
+      <div className="people-home-layout">
+        <div className="people-home-primary">
+          <section className="people-home-work" aria-label="Your work">
+            <div className="people-home-queue">{waitingForYou}</div>
+          </section>
           <section className="people-home-personal" aria-labelledby="people-home-personal-title">
             <h2 className="people-home-section-title" id="people-home-personal-title">My time today</h2>
             <div className="people-home-self">
@@ -538,58 +539,6 @@ export default function PeopleOverview({ openScreen }) {
               <HomeMyLeave openScreen={openScreen} />
             </div>
           </section>
-          <Block id="events-h" className="people-home-events" title="Upcoming events" action={may('PEOPLE::Events::VIEW') ? <button type="button" className="people-more" onClick={go('events')}>All events</button> : null}>
-            {upcoming.length ? (
-              <ul className="people-list">
-                {upcoming.map((e) => {
-                  const d = eventDay(e.details.startDate);
-                  const symbol = symbolOf(e.details?.symbol);
-                  const Icon = eventIcon(e.title);
-                  return (
-                    <li key={e.id}>
-                      <button type="button" className="people-row people-row-action" onClick={go('events')}>
-                        <span className="people-date"><b>{d.day}</b><span>{d.month}</span></span>
-                        {symbol ? <span className="people-event-emoji" aria-hidden="true">{symbol.emoji}</span> : <Icon size={16} className="shrink-0" aria-hidden="true" />}
-                        <span className="min-w-0 flex-1">
-                          <span className="people-row-title">{e.title}</span>
-                          <span className="ui-caption block">{d.weekday}{e.details?.location ? `, ${e.details.location}` : ''}</span>
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : failed.events ? <CardFailed what="events" onRetry={loadEvents} /> : (
-              events ? <p className="people-empty people-list">No upcoming events.</p> : <CardLoading what="events" />
-            )}
-          </Block>
-          <Block id="out-h" className="people-home-away" title="Who’s out today" action={<button type="button" className="people-more" onClick={go('leaveCalendar')}>Calendar</button>}>
-            {outToday.length ? (
-              <ul className="people-list">
-                {outToday.map((r) => (
-                  <li key={r.id}>
-                    <button type="button" className="people-row people-row-action" onClick={openPerson(r.employeeId)}>
-                      <Face person={{ name: r.employeeName, photoUrl: r.photoUrl }} size={36} colour={colourOf(r.department)} />
-                      <span className="people-away-details min-w-0">
-                        <span className="people-row-title">{r.employeeName}</span>
-                        {r.department ? <span className="ui-caption block">{r.department}</span> : null}
-                        <span className="ui-caption block">Back {backOn(r.toDate)}</span>
-                      </span>
-                      <LeavePill request={r} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : failed.leave ? <CardFailed what="who is out today" onRetry={loadLeave} /> : (
-              leave ? <p className="people-empty people-list">No approved leave today.</p> : <CardLoading what="leave" />
-            )}
-          </Block>
-        </div>
-      </section>
-
-
-      <div className="people-home-layout">
-        <div className="people-home-primary">
           {/* HR's other to-dos: not answers anyone waits on, so not in the waiting number; each opens the screen that fixes it. */}
           {otherTodos.length ? (
             <Block id="attention-h" title="Needs attention">
@@ -662,36 +611,86 @@ export default function PeopleOverview({ openScreen }) {
           ) : null}
         </div>
 
-        <aside className="people-home-rail" aria-label="Team milestones">
-          {joined > 0 ? (
-            <Block id="joiners-h" title="New joiners" className="people-home-welcome" action={<span className="ui-caption">This month</span>}>
-              <button type="button" className="people-welcome-link" onClick={go('employees', { from: `${today.slice(0, 7)}-01`, to: today })}>
-                <UserRoundPlus size={16} aria-hidden="true" />
-                <span className="min-w-0"><strong>{plural(joined, 'new joiner')}</strong><span className="ui-caption block">{data.joinedThisMonth.slice(0, 3).map((person) => person.name).join(', ')}{joined > 3 ? ` +${joined - 3} more` : ''}</span></span>
-                <ArrowRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" />
-              </button>
+        <div className="people-home-rail">
+          <div className="people-home-work-side">
+            <Block id="events-h" className="people-home-events" title="Upcoming events" action={may('PEOPLE::Events::VIEW') ? <button type="button" className="people-more" onClick={go('events')}>All events</button> : null}>
+              {upcoming.length ? (
+                <ul className="people-list">
+                  {upcoming.map((e) => {
+                    const d = eventDay(e.details.startDate);
+                    const symbol = symbolOf(e.details?.symbol);
+                    const Icon = eventIcon(e.title);
+                    return (
+                      <li key={e.id}>
+                        <button type="button" className="people-row people-row-action" onClick={go('events')}>
+                          <span className="people-date"><b>{d.day}</b><span>{d.month}</span></span>
+                          {symbol ? <span className="people-event-emoji" aria-hidden="true">{symbol.emoji}</span> : <Icon size={16} className="shrink-0" aria-hidden="true" />}
+                          <span className="min-w-0 flex-1">
+                            <span className="people-row-title">{e.title}</span>
+                            <span className="ui-caption block">{d.weekday}{e.details?.location ? `, ${e.details.location}` : ''}</span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : failed.events ? <CardFailed what="events" onRetry={loadEvents} /> : (
+                events ? <p className="people-empty people-list">No upcoming events.</p> : <CardLoading what="events" />
+              )}
             </Block>
-          ) : null}
-          <Block id="celebrate-h" title="Celebrations" className="people-home-celebrations" action={<span className="ui-caption">Next 30 days</span>}>
-            {celebrations.length ? (
-              <ul className="people-list">
-                {celebrations.slice(0, 3).map((c) => (
-                  <li key={`${c.kind}-${c.id}`}>
-                    <button type="button" className="people-row people-row-action" onClick={openPerson(c.id)}>
-                      {c.kind === 'birthday' ? <Cake size={16} className="shrink-0" aria-hidden="true" /> : <Award size={16} className="shrink-0" aria-hidden="true" />}
-                      <span className="min-w-0 flex-1">
-                        <span className="people-row-title">{c.name}</span>
-                        <span className="ui-caption block">{c.kind === 'birthday' ? 'Birthday' : `${plural(c.years, 'year')} at the company`}</span>
-                      </span>
-                      <span className="people-when">{whenLabel(c.days, c.date)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : failed.people ? null : <p className="people-empty people-list">Nothing to celebrate in the next 30 days.</p>}
-            {failed.people ? <CardFailed what="work anniversaries" onRetry={loadPeople} /> : null}
-          </Block>
-        </aside>
+            <Block id="out-h" className="people-home-away" title="Who’s out today" action={<button type="button" className="people-more" onClick={go('leaveCalendar')}>Calendar</button>}>
+              {outToday.length ? (
+                <ul className="people-list">
+                  {outToday.map((r) => (
+                    <li key={r.id}>
+                      <button type="button" className="people-row people-row-action" onClick={openPerson(r.employeeId)}>
+                        <Face person={{ name: r.employeeName, photoUrl: r.photoUrl }} size={36} colour={colourOf(r.department)} />
+                        <span className="people-away-details min-w-0">
+                          <span className="people-row-title">{r.employeeName}</span>
+                          {r.department ? <span className="ui-caption block">{r.department}</span> : null}
+                          <span className="ui-caption block">Back {backOn(r.toDate)}</span>
+                        </span>
+                        <LeavePill request={r} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : failed.leave ? <CardFailed what="who is out today" onRetry={loadLeave} /> : (
+                leave ? <p className="people-empty people-list">No approved leave today.</p> : <CardLoading what="leave" />
+              )}
+            </Block>
+          </div>
+          <aside className="people-milestones" aria-label="Team milestones">
+            {joined > 0 ? (
+              <Block id="joiners-h" title="New joiners" className="people-home-welcome" action={<span className="ui-caption">This month</span>}>
+                <button type="button" className="people-welcome-link" onClick={go('employees', { status: 'ALL', from: `${today.slice(0, 7)}-01`, to: today })}>
+                  <UserRoundPlus size={16} aria-hidden="true" />
+                  <span className="min-w-0"><strong>{plural(joined, 'new joiner')}</strong><span className="ui-caption block">{data.joinedThisMonth.slice(0, 3).map((person) => person.name).join(', ')}{joined > 3 ? ` +${joined - 3} more` : ''}</span></span>
+                  <ArrowRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" />
+                </button>
+              </Block>
+            ) : null}
+            <Block id="celebrate-h" title="Celebrations" className="people-home-celebrations" action={<span className="ui-caption">Next 30 days</span>}>
+              {celebrations.length ? (
+                <ul className="people-list">
+                  {celebrations.slice(0, 3).map((c) => (
+                    <li key={`${c.kind}-${c.id}`}>
+                      <button type="button" className="people-row people-row-action" onClick={openPerson(c.id)}>
+                        {c.kind === 'birthday' ? <Cake size={16} className="shrink-0" aria-hidden="true" /> : <Award size={16} className="shrink-0" aria-hidden="true" />}
+                        <span className="min-w-0 flex-1">
+                          <span className="people-row-title">{c.name}</span>
+                          <span className="ui-caption block">{c.kind === 'birthday' ? 'Birthday' : `${plural(c.years, 'year')} at the company`}</span>
+                        </span>
+                        <span className="people-when">{whenLabel(c.days, c.date)}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : failed.people ? null : <p className="people-empty people-list">Nothing to celebrate in the next 30 days.</p>}
+              {failed.people ? <CardFailed what="work anniversaries" onRetry={loadPeople} /> : null}
+            </Block>
+          </aside>
+        </div>
       </div>
     </div>
   );

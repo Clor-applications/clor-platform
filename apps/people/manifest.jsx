@@ -127,7 +127,7 @@ import {
 } from '@ui/components/ui/navEmoji';
 import { UserRound as AppUserRound } from 'lucide-react';
 import { lazyScreens } from '@ui/utils/lazyScreens';
-import { withSidePanel } from '@ui/components/list/SidePanel';
+import { withSidePanel } from '@ui/components/list/sidePanelLayout';
 import { SETTINGS_GROUPS } from './src/settingsGroups';
 
 /* Screens load as one file the first time the app opens (WX-03). */
@@ -219,7 +219,7 @@ const RequestRules = screen('RequestRules');
 const LeaveBalances = screen('LeaveBalances');
 const LeaveTypes = screen('LeaveTypes');
 const MyLeave = screen('MyLeave');
-const LeaveCalendar = screen('LeaveCalendar');
+const LeaveCalendar = React.lazy(() => import('@ui/timeOff/LeaveCalendar'));
 const LeaveRegister = screen('LeaveRegister');
 const TeamAttendance = screen('TeamAttendance');
 const MyDays = screen('MyDays');
@@ -276,13 +276,8 @@ const Contractors = screen('Contractors');
 const AttendanceReports = screen('AttendanceReports');
 const MonthSummary = screen('MonthSummary');
 const AttendanceRegister = screen('AttendanceRegister');
-const Transactions = screen('Transactions');
-/* The punch log under the name People's menu gives it. */
-const PunchLog = (props) => <Transactions {...props} title="Punches" />;
-PunchLog.displayName = 'PunchLog';
-/* Opened from the reports home on one report (`report` in the address); from the menu, on the catalogue. */
-const AttendanceReportsAt = (props) => <AttendanceReports {...props} initialReport={props.params?.report || ''} />;
-AttendanceReportsAt.displayName = 'AttendanceReportsAt';
+const PunchLog = screen('PunchLog');
+const AttendanceReportsAt = screen('AttendanceReportsAt');
 /* A named attendance report as its own entry: the Reports screen opened on that report. */
 const attendanceReport = (id) => {
   const NamedReport = (props) => <AttendanceReports {...props} initialReport={id} />;
@@ -479,7 +474,7 @@ export const peopleApp = {
   panelCounts: (ctx) => import('./src/api/railCounts.js').then((m) => m.peoplePanelCounts(ctx)).catch(() => ({})),
   /* Search (People plan, 8 Nov 2026): people by name, code or email; and jobs by the words people use for them. */
   searchLabel: 'Search people, pages and issues',
-  searchRecords: (q) => import('@ui/personnel/search').then((m) => m.findPeople(q)),
+  searchRecords: (q) => import('./src/organization/search').then((m) => m.findPeopleAndBranches(q)),
   searchActions: [
     { label: 'Probation ending', screen: 'employees', params: { prob: 'on' }, keywords: ['probation', 'confirm', 'confirmation'] },
     { label: 'Add an employee', screen: 'employeeNew', keywords: ['new joiner', 'onboard', 'hire', 'add'] },
@@ -690,17 +685,17 @@ export const peopleApp = {
     { key: 'dataHealth', label: 'Data check', keywords: ['data health', 'missing details'], icon: I.dataCheck, permission: 'PEOPLE::Employees::VIEW' },
     /* Statutory deadlines and the rules behind them: set up and watched from Settings › Company. */
     { key: 'compliance', label: 'Compliance calendar', keywords: ['compliance', 'deadline', 'statutory', 'due date'], icon: I.compliance, permission: 'PEOPLE::Employees::VIEW' },
+    { key: 'complianceCalendar', label: 'Compliance calendar', icon: I.compliance, permission: 'PEOPLE::Employees::VIEW', parent: 'compliance', searchHidden: true },
     /* The old compliance calendar, retired into Compliance (gap 10): a link or notice that still names it opens Compliance. */
-    { key: 'complianceCalendar', label: 'Compliance calendar', icon: I.compliance, permission: 'PEOPLE::Employees::VIEW', parent: 'compliance' },
     { key: 'privacy', label: 'Privacy controls', icon: I.privacy, permission: 'PEOPLE::Privacy::VIEW', parent: 'settings' },
     /* The external auditor's own list: what a live grant names (PRV-06). Settings › Data & privacy. */
     { key: 'auditEvidence', label: 'Audit evidence', icon: I.evidence, permission: ['PEOPLE::Audit grant::VIEW'], parent: 'settings' },
     /* The company's shape, set up once: Settings › Company; the detailed lists under More structure, in detailed mode only. */
     { key: 'departments', label: 'Departments', keywords: ['organisation', 'structure'], icon: I.department, permission: 'PEOPLE::Org Structure::VIEW', parent: 'settings' },
-    { key: 'teams', label: 'Teams', icon: I.team, permission: 'PEOPLE::Org Structure::VIEW', feature: 'peopleOrgDetail', parent: 'settings' },
-    { key: 'seats', label: 'Positions', icon: I.seat, permission: 'PEOPLE::Org Structure::VIEW', feature: 'peopleOrgDetail', parent: 'settings' },
+    { key: 'teams', label: 'Teams', icon: I.team, permission: 'PEOPLE::Org Structure::VIEW', parent: 'settings' },
+    { key: 'seats', label: 'Positions', icon: I.seat, permission: 'PEOPLE::Org Structure::VIEW', parent: 'settings' },
     { key: 'jobPositions', label: 'Designations', keywords: ['organisation', 'title', 'job title'], icon: I.designation, permission: 'PEOPLE::Org Structure::VIEW', parent: 'settings' },
-    { key: 'jobRoles', label: 'Job roles', icon: I.role, permission: 'PEOPLE::Org Structure::VIEW', feature: 'peopleOrgDetail', parent: 'settings' },
+    { key: 'jobRoles', label: 'Job roles', icon: I.role, permission: 'PEOPLE::Org Structure::VIEW', parent: 'settings' },
     { key: 'employeeTypes', label: 'Employment types', icon: I.type, permission: 'PEOPLE::Org Structure::VIEW', parent: 'settings' },
     { key: 'workTypes', label: 'Work modes', icon: I.workType, permission: 'PEOPLE::Org Structure::VIEW', parent: 'settings' },
     { key: 'tags', label: 'Tags', icon: I.tag, permission: 'PEOPLE::Org Structure::VIEW', parent: 'settings' },

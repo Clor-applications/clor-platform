@@ -47,7 +47,7 @@ export function benefitFigures(rows, activePeople, today) {
   const enrolments = rows.filter((r) => r.employeeId);
   const live = enrolments.filter((r) => r.status === 'ACTIVE' && (!r.details?.startDate || r.details.startDate <= today));
   const enrolled = new Set(live.map((r) => r.employeeId)).size;
-  const starting = rows.filter((r) => ['ACTIVE', 'DRAFT'].includes(r.status) && iso(r.details?.startDate) > today).sort((a, b) => a.details.startDate.localeCompare(b.details.startDate));
+  const starting = rows.filter((r) => r.status === 'ACTIVE' && iso(r.details?.startDate) > today).sort((a, b) => a.details.startDate.localeCompare(b.details.startDate));
   const soon = addDays(today, 60);
   const ending = rows.filter((r) => r.status === 'ACTIVE' && iso(r.details?.endDate) && r.details.endDate >= today && r.details.endDate <= soon);
   return {
@@ -97,7 +97,7 @@ export function announcementFigures(rows, working, today) {
     published: published.length,
     archived: rows.filter((r) => r.status === 'ARCHIVED').length,
     drafts: rows.filter((r) => r.status === 'DRAFT').length,
-    reach: working.length,
+    reach: working.filter((person) => published.some((row) => reaches(row.details, person))).length,
   };
 }
 

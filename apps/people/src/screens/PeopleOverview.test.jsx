@@ -49,7 +49,10 @@ it('shows Team overview and recovers a missing announcements payload while event
   ]);
   const openScreen = vi.fn();
   render(<PeopleOverview openScreen={openScreen} />);
-  const team = within(await screen.findByRole('region', { name: 'Team overview' }));
+  const overview = await screen.findByRole('region', { name: 'Team overview' });
+  const team = within(overview);
+  expect(overview.querySelector('img')).toHaveAttribute('src', expect.stringContaining('people-scene'));
+  expect(overview.querySelector('img')).toHaveAttribute('alt', '');
   expect(team.getByText('Headcount')).toBeTruthy();
   expect(team.getByText('On leave today')).toBeTruthy();
   const events = within(screen.getByRole('region', { name: 'Upcoming events' }));
@@ -89,7 +92,7 @@ it('opens the employee directory filtered to people who joined this month', asyn
   render(<PeopleOverview openScreen={openScreen} />);
   const joiners = within(await screen.findByRole('region', { name: 'New joiners' }));
   fireEvent.click(joiners.getByRole('button', { name: /Nila Shah/ }));
-  expect(openScreen).toHaveBeenCalledWith('employees', { from: `${today.slice(0, 7)}-01`, to: today });
+  expect(openScreen).toHaveBeenCalledWith('employees', { status: 'ALL', from: `${today.slice(0, 7)}-01`, to: today });
 });
 
 it('opens briefing links and hides destinations outside the user’s permissions', async () => {

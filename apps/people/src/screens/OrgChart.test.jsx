@@ -27,6 +27,20 @@ it('offers a retry when the Departments response is incomplete', async () => {
   expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
 });
 
+it('shares the selected as-of roster and date picker across all three views', async () => {
+  const asOf = '2026-09-12';
+  getOrgChart.mockClear().mockResolvedValue({ nodes: [{ id: 'p1', name: 'Nila Shah' }], openSeats: [] });
+  organization.mockResolvedValue({ departments: [] });
+  const { rerender } = render(<OrgChart params={{ view: 'chart', asOf }} />);
+  expect(await screen.findByRole('button', { name: 'Today' })).toBeInTheDocument();
+  rerender(<OrgChart params={{ view: 'reporting', asOf }} />);
+  expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument();
+  rerender(<OrgChart params={{ view: 'departments', asOf }} />);
+  expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument();
+  expect(getOrgChart).toHaveBeenCalledTimes(1);
+  expect(getOrgChart).toHaveBeenCalledWith({ asOf });
+});
+
 it('collapses a department together with its subdepartments and finds people inside it', async () => {
   getOrgChart.mockResolvedValueOnce({ nodes: [{ id: 'p1', name: 'Nila Shah', departmentId: 'ops' }], openSeats: [] });
   organization.mockResolvedValueOnce({ departments: [

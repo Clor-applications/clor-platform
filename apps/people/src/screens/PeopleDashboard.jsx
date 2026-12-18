@@ -23,10 +23,11 @@ export function DashboardBlock({ id, title, action = null, children, label, clas
   );
 }
 
-export function DashboardFigures({ id, title, figures, icons }) {
+export function DashboardFigures({ id, title, figures, icons, artwork }) {
   return (
     <section className="people-team-overview" aria-labelledby={id}>
       <h2 id={id} className="people-home-section-title">{title}</h2>
+      {artwork}
       <ul className="people-team-figures">
         {figures.map(({ key, label, value, detail, status, max, action, onClick }) => {
           const Icon = icons[key];
