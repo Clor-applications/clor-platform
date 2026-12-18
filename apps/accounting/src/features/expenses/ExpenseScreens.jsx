@@ -820,14 +820,15 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
     setFormData((p) => (p.dueDateTouched ? p : { ...p, dueDate: derivedDueDate }));
   }
   const { state: vendorState, gstin: vendorGstin, gstRegistration } = getPartyGstProfile(vendor);
-  const isIntra = isIntraStateSupply({ companyState, partyState: vendorState });
+  const isIntra = Boolean(isIntraStateSupply({ companyState, partyState: vendorState }));
 
   // GST rides on the vendor's registration: an unregistered or composition
   // vendor cannot charge it, so those lines are taxable value only.
   const vendorChargesGst = gstEnabled && String(gstRegistration || '').trim().toLowerCase() === 'registered';
 
+  const expenseLines = formData.lines;
   const computed = useMemo(() => {
-    const rows = (formData.lines || []).map((l) => {
+    const rows = (expenseLines || []).map((l) => {
       const amount = Number(l.amount) || 0;
       const rate = vendorChargesGst ? Number(l.gstRate) || 0 : 0;
       const gstAmount = round2((amount * rate) / 100);
@@ -855,7 +856,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
       igstTotal: round2(rows.reduce((s, r) => s + r.igstAmount, 0)),
       total: round2(subtotal + gstTotal),
     };
-  }, [formData.lines, vendorChargesGst, isIntra]);
+  }, [expenseLines, vendorChargesGst, isIntra]);
   const tdsRate = Math.max(0, Math.min(100, Number(formData.tdsRate) || 0));
   const tdsBaseAmount = expenseTdsBase(computed.rows, expenseLedgers);
   const tdsApplicableLineCount = computed.rows.filter((line) =>

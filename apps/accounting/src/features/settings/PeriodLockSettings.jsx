@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffectEvent, useEffect, useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { listUsers } from '../../api/admin';
 import { getPeriodLockPolicy, savePeriodLockPolicy } from '../../api/periodLock';
@@ -38,11 +38,12 @@ export default function PeriodLockSettings({ db, setDb, currentCompany, canEdit 
     return fyOptions(db, companyId).filter((year) => yearsWithData.has(fyNameFor(year.from))).sort((a, b) => b.year - a.year);
   }, [db, companyId]);
 
+  const localPolicy = useEffectEvent(() => editablePolicy(policyForCompany(db, companyId)));
   useEffect(() => {
     let live = true;
     const load = async () => {
       setLoading(true);
-      setPolicy(editablePolicy(policyForCompany(db, companyId)));
+      setPolicy(localPolicy());
       if (hasApiSession()) {
         const orgId = String(platformOrgId() || '');
         const [policyResult, usersResult] = await Promise.allSettled([getPeriodLockPolicy(), listUsers(orgId)]);
@@ -56,7 +57,7 @@ export default function PeriodLockSettings({ db, setDb, currentCompany, canEdit 
     };
     load();
     return () => { live = false; };
-  }, [companyId]);
+  }, [companyId, setPolicy]);
 
   useEffect(() => {
     if (!hasApiSession() || !companyId) return;
@@ -68,7 +69,7 @@ export default function PeriodLockSettings({ db, setDb, currentCompany, canEdit 
       setFyLoadError('');
     }).catch((error) => { if (live) setFyLoadError(error?.message || 'Financial year locks could not be loaded.'); });
     return () => { live = false; };
-  }, [companyId]);
+  }, [companyId, setDb]);
 
   const saveFinancialYear = async (year, lock) => {
     if (!canLock || !periodLockEnabled) return;

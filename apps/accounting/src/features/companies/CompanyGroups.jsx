@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Building2, ChevronRight, CornerDownRight, Download, FileText, Landmark, Pencil, Plus, Receipt } from 'lucide-react';
 
 import { formatMoney, formatMoneyCompact } from '@ui/utils/money';
@@ -157,12 +157,12 @@ export default function CompanyGroups({ db, setDb, currentCompany, onSwitched, c
    * called with an id. So the app had no way to add a company at all — the
    * only one you could ever have was the one signup made.
    */
-  const openCreate = () => {
+  const openCreate = useCallback(() => {
     if (!canCreateCompany) return;
     setViewingId(null);
     setEditing({});
     setForm({ name: '', gstin: '', state: '', parentCompanyId: '' });
-  };
+  }, [canCreateCompany]);
 
   useEffect(() => {
     if (initialActionRef.current !== 'create') return;
@@ -171,8 +171,7 @@ export default function CompanyGroups({ db, setDb, currentCompany, onSwitched, c
     // Spent. Coming back to this screen later should show the list, not the
     // form again.
     onActionConsumed?.();
-    // Runs once, for the arriving intent.
-  }, []);
+  }, [openCreate, onActionConsumed]);
 
   const openEdit = (c) => {
     setEditing({ id: c.id });

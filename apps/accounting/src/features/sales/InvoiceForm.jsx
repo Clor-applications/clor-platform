@@ -896,27 +896,24 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
      want the same controls shut. */
   const financialLocked = postedLocked || isCancelled;
 
-  const previewInvoice = useMemo(
-    () => ({
-      ...formData,
-      number: formData.number || generatedInvoiceNumber || '',
-      customerName: getCustomerDisplayName(customer),
-      customerGstin,
-      placeOfSupplyState: customerState,
-      taxType: isIntra ? 'CGST_SGST' : 'IGST',
-      items: computed.lines,
-      subtotal: computed.subtotal,
-      invoiceDiscountApplied: computed.invoiceDiscount,
-      otherCharges: computed.otherCharges,
-      otherChargesTotal: computed.otherChargesTotal,
-      cgstTotal: computed.cgstTotal,
-      sgstTotal: computed.sgstTotal,
-      igstTotal: computed.igstTotal,
-      gstTotal: computed.gstTotal,
-      total: computed.total,
-    }),
-    [formData, generatedInvoiceNumber, customer, customerGstin, customerState, isIntra, computed]
-  );
+  const previewInvoice = {
+    ...formData,
+    number: formData.number || generatedInvoiceNumber || '',
+    customerName: getCustomerDisplayName(customer),
+    customerGstin,
+    placeOfSupplyState: customerState,
+    taxType: isIntra ? 'CGST_SGST' : 'IGST',
+    items: computed.lines,
+    subtotal: computed.subtotal,
+    invoiceDiscountApplied: computed.invoiceDiscount,
+    otherCharges: computed.otherCharges,
+    otherChargesTotal: computed.otherChargesTotal,
+    cgstTotal: computed.cgstTotal,
+    sgstTotal: computed.sgstTotal,
+    igstTotal: computed.igstTotal,
+    gstTotal: computed.gstTotal,
+    total: computed.total,
+  };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -1393,12 +1390,6 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
         primaryLabel={isDraftInvoice ? (isEdit ? 'Finalize Invoice' : 'Create Invoice') : 'Update Invoice'}
         secondaryLabel={isDraftInvoice ? 'Save Draft' : ''}
         onSecondary={submitAsDraftNow}
-        /*
-         * react-hooks/refs cannot tell a callback prop from a render-time
-         * read, so a menu entry whose handler touches a ref reads to it as a
-         * ref access during render. Every onSelect below runs on click.
-         */
-        // eslint-disable-next-line react-hooks/refs
         menu={[
           { key: 'preview', group: 'This invoice', label: 'Preview Invoice', icon: Eye, onSelect: () => setPreviewOpen(true) },
           !isEdit

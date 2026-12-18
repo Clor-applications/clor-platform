@@ -411,7 +411,7 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
       const selectedLedger = useMemo(() => {
         if (!form.ledgerId) return null;
         return ledgerOptions.find((o) => String(o.value) === String(form.ledgerId)) || null;
-      }, [form.ledgerId, ledgerOptions]);
+      }, [form.ledgerId]);
 
       const knockoffParty = useMemo(() => resolvePartyByLedgerId(form.ledgerId), [form.ledgerId]);
 
@@ -437,7 +437,7 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
             if (da !== dbb) return da < dbb ? 1 : -1;
             return Number(b.id) - Number(a.id);
           });
-      }, [db.invoices, companyId, knockoffMode, knockoffParty]);
+      }, [knockoffMode, knockoffParty]);
 
       const outstandingDocs = useMemo(() => {
         if (knockoffMode !== 'vendor') return [];
@@ -476,7 +476,7 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
           if (da !== dbb) return da < dbb ? 1 : -1;
           return Number(b.id) - Number(a.id);
         });
-      }, [db.bills, db.expenses, companyId, knockoffMode, knockoffParty]);
+      }, [knockoffMode, knockoffParty]);
 
       const knockoffComputed = useMemo(() => {
         const raw = Number(form.amount ?? 0);
@@ -560,7 +560,7 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
       const selectedCashBankAccount = useMemo(() => {
         if (!form.cashBankAccountId) return null;
         return cashBankAccounts.find((a) => String(a.id) === String(form.cashBankAccountId)) || null;
-      }, [form.cashBankAccountId, cashBankAccounts]);
+      }, [form.cashBankAccountId]);
 
       const canCreateLedger = typeof openTxnLedgerCreate === 'function';
       const canCreateCashBank = typeof openLedgerCreate === 'function';
@@ -590,7 +590,7 @@ const CashBankModule = ({ db, setDb, currentCompany, openModal, openLedgerCreate
               const hay = `${o.code || ''} ${o.label || ''} ${o.meta || ''}`.toLowerCase();
               return hay.includes(normalized);
             });
-          }, [normalized, ledgerOptions]);
+          }, [normalized]);
 
           const showCreate = canCreateLedger && Boolean(String(query || '').trim()) && filtered.length === 0;
           const canAttemptCreate = canCreateLedger && Boolean(String(query || '').trim());

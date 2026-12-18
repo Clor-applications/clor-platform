@@ -1,5 +1,5 @@
 import SyncProblemsNotice from '@ui/components/SyncProblemsNotice';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffectEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -1306,9 +1306,8 @@ const ReportsWorkspace = ({ db, currentCompany, isEnabled = () => true, canView 
 
   /* A host that drives the reports from its own menu hands a new `navigation`
      each time; the workspace follows it. */
-  useEffect(() => {
+  const followNavigation = useEffectEvent(() => {
     if (!navigation) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- following a prop the host changes
     setSelectedKey(navigation.bucketKey || firstKey);
     const item = navigation.report && canView(reportViewPermission(navigation.report)) ? navigation.report : null;
     setSelectedReport(item);
@@ -1318,7 +1317,8 @@ const ReportsWorkspace = ({ db, currentCompany, isEnabled = () => true, canView 
       writeReportLocation(locationCompany, location);
       if (item) writeReportLocation(locationCompany, { ...location, item }, true);
     }
-  }, [navigation?.seq]);
+  });
+  useEffect(() => { followNavigation(); }, [navigation?.seq, locationCompany]);
 
   const bucket = BUCKETS[selectedKey] || BUCKETS[firstKey];
   const compactListKeys = ['sales', 'purchases', 'inventory', 'expenses', 'receipts', 'payments', 'ledgers', 'outstanding', 'gst', 'tds', 'tcs'];

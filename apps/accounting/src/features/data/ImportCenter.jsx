@@ -266,7 +266,7 @@ export default function ImportCenter({ onBack = null, initialDocType = '', curre
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialDocType]);
 
   useEffect(() => {
     if (!isJournal) return;

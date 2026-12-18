@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useMemo, useState } from 'react';
+import React, { useCallback, Suspense, lazy, useMemo, useState } from 'react';
 import { useDismissable } from '@ui/components/ui/useDismissable';
 import {
   AlertTriangle,
@@ -138,9 +138,9 @@ export default function PurchaseOverview({ db, currentCompany, onNavigate, onNew
 
   const period = periods.find((p) => p.key === periodKey) || periods[0];
   const money = (v) => formatMoney(v, currentCompany);
-  const go = (screen) => {
+  const go = useCallback((screen) => {
     if (typeof onNavigate === 'function') onNavigate(screen);
-  };
+  }, [onNavigate]);
 
   const allBills = useMemo(
     () => (Array.isArray(db?.bills) ? db.bills : []).filter((b) => b.companyId === currentCompany?.id),
@@ -345,7 +345,7 @@ export default function PurchaseOverview({ db, currentCompany, onNavigate, onNew
       detail: newest ? `The most recent bill is dated ${prettyDate(newest)}.` : '',
       action: { label: 'See all bills', onClick: () => go('bills') },
     };
-  }, [allBills, onNewBill]);
+  }, [allBills, onNewBill, go]);
 
   const payables = useMemo(() => {
     const today = parseIso(iso(new Date(nowTs)));

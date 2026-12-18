@@ -46,7 +46,7 @@ function DimensionReportBody({ currentCompany, canExport = false }) {
       .catch((cause) => { if (live) { setData(empty); setError(String(cause?.message || cause)); } })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [orgId, filters.from, filters.to]);
+  }, [orgId, filters]);
 
   const summary = useMemo(() => data.summary.filter((row) => !centreKey || row.centreKey === centreKey), [data.summary, centreKey]);
   const entries = useMemo(() => data.entries.filter((row) => !centreKey || row.centreKey === centreKey), [data.entries, centreKey]);

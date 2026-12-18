@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import PeriodLockSettings from './PeriodLockSettings';
 
@@ -27,4 +27,20 @@ it.each([
       else expect(action).toBeDisabled();
     }
   });
+});
+
+it('keeps unsaved lock edits during a refresh and resets them on a company switch', () => {
+  isEnabled.mockReturnValue(true);
+  const setDb = vi.fn();
+  const view = (company, data) => <PeriodLockSettings db={data} setDb={setDb} currentCompany={company} />;
+  const { rerender } = render(view(currentCompany, db));
+  const mode = () => screen.getByLabelText('Sales lock mode');
+  fireEvent.change(mode(), { target: { value: 'AUTO' } });
+  expect(mode()).toHaveValue('AUTO');
+
+  rerender(view({ ...currentCompany }, { ...db, expenses: [] }));
+  expect(mode()).toHaveValue('AUTO');
+
+  rerender(view({ id: 2, name: 'Second Company' }, db));
+  expect(mode()).toHaveValue('MANUAL');
 });

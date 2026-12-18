@@ -102,9 +102,8 @@ const InvoicePreview = ({ db, currentCompany, invoice, docSettingsOverride = nul
   const customFields = useMemo(() => getCustomFields(currentCompany), [currentCompany]);
   const payment = useMemo(() => getInvoicePaymentDetails(currentCompany), [currentCompany]);
   const bankAccount = useMemo(() => {
-    if (!prefOn('bankQr') || !payment.bankAccountId) return null;
+    if (!isInvoicePrefOn(prefs, 'bankQr') || !payment.bankAccountId) return null;
     return listBankAccounts(db, currentCompany?.id).find((a) => a.id === String(payment.bankAccountId)) || null;
-    // prefOn is derived from prefs; listing is cheap and only runs on a change.
   }, [db, currentCompany?.id, payment.bankAccountId, prefs]);
 
   /**
@@ -113,7 +112,7 @@ const InvoicePreview = ({ db, currentCompany, invoice, docSettingsOverride = nul
    * worse than no code at all.
    */
   const upiUri = useMemo(() => {
-    if (!prefOn('bankQr') || !payment.showQr) return '';
+    if (!isInvoicePrefOn(prefs, 'bankQr') || !payment.showQr) return '';
     if (String(invoice?.status || '').trim() === 'Draft') return '';
     return buildUpiPaymentUri({
       upiId: payment.upiId,
@@ -231,6 +230,7 @@ const InvoicePreview = ({ db, currentCompany, invoice, docSettingsOverride = nul
   const accent = ACCENT_OPTIONS.find((a) => a.id === accentId) || ACCENT_OPTIONS[0];
 
   const company = currentCompany || {};
+  const companyId = currentCompany?.id;
   const date = value => formatDateIn(value, company);
   const companyLogo = (className = 'h-14 w-14') => company?.logo ? (
     <img
@@ -242,8 +242,8 @@ const InvoicePreview = ({ db, currentCompany, invoice, docSettingsOverride = nul
   const customer = useMemo(() => {
     const id = invoice?.customerId ? parseInt(invoice.customerId) : null;
     if (!id) return null;
-    return (db.customers || []).find((c) => c.companyId === company.id && c.id === id) || null;
-  }, [db, company.id, invoice?.customerId]);
+    return (db.customers || []).find((c) => c.companyId === companyId && c.id === id) || null;
+  }, [db.customers, companyId, invoice?.customerId]);
 
   /*
    * The item masters, indexed the way the pickers index them.
@@ -257,10 +257,10 @@ const InvoicePreview = ({ db, currentCompany, invoice, docSettingsOverride = nul
   const itemsById = useMemo(() => {
     const map = new Map();
     (db.items || [])
-      .filter((i) => Number(i.companyId) === Number(company.id))
+      .filter((i) => Number(i.companyId) === Number(companyId))
       .forEach((i) => map.set(String(i.id), i));
     return map;
-  }, [db, company.id]);
+  }, [db.items, companyId]);
 
   const lines = Array.isArray(invoice?.items) ? invoice.items : [];
   const itemLabel = (item, line) => {
@@ -288,12 +288,12 @@ const InvoicePreview = ({ db, currentCompany, invoice, docSettingsOverride = nul
     return '';
   };
 
-  const companyAddress = useMemo(() => {
+  const companyAddress = (() => {
     const parts = [company?.address, company?.city, company?.state, company?.country]
       .map((p) => String(p || '').trim())
       .filter(Boolean);
     return parts.join(', ');
-  }, [company?.address, company?.city, company?.state, company?.country]);
+  })();
 
   /**
    * The paper is painted here, not by whoever renders this.

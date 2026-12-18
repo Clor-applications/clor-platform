@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { GST_STATE_BY_CODE, getCompanyGstProfile, getCompanyStateCode, getGstStateFromGstin, isCompanyGstEnabled } from '@ui/utils/gst';
-import { orgId as platformOrgId, selectedBranchId, selectWarehouse } from '@platform/context';
+import { orgId as platformOrgId, selectedBranchId, selectedWarehouseId as readWarehouseSelection, selectWarehouse } from '@platform/context';
 import { apiFetch } from '@platform/http';
 import { rememberCompanyDisplaySettings } from '@ui/utils/money';
 import { CURRENCY_CATALOG } from '@ui/utils/currencyCatalog';
@@ -551,7 +551,8 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
     logo: companySettings.logo || currentCompany?.logo || '',
   }));
 
-  useEffect(() => {
+  // Reset only when switching companies so a background refresh cannot discard edits.
+  const resetCompanyForm = useEffectEvent(() => {
     const nextSaved = (currentCompany && typeof currentCompany === 'object' ? currentCompany.profile : null) || {};
     const nextCompanySettings = (nextSaved.companySettings && typeof nextSaved.companySettings === 'object') ? nextSaved.companySettings : {};
     setForm({
@@ -583,7 +584,8 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
       dateFormat: nextCompanySettings.dateFormat || 'DD-MM-YYYY',
       logo: nextCompanySettings.logo || currentCompany?.logo || '',
     });
-  }, [currentCompany?.id]);
+  });
+  useEffect(() => { resetCompanyForm(); }, [currentCompany?.id]);
 
   const updateForm = async (patch) => setForm((p) => ({ ...p, ...patch }));
 
@@ -739,7 +741,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
     const [roles, setRoles] = useState([]);
     const [branches, setBranches] = useState([]);
     const [warehouses, setWarehouses] = useState([]);
-    const [activeWarehouseId, setActiveWarehouseId] = useState(() => String(selectedWarehouseId() || ''));
+    const [activeWarehouseId, setActiveWarehouseId] = useState(() => String(readWarehouseSelection() || ''));
     const [permCatalog, setPermCatalog] = useState([]);
 
     const [selectedUserId, setSelectedUserId] = useState(null);
@@ -820,7 +822,10 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
       };
     }, [token, backendCompanyId, orgId]);
 
-    const loadAll = async () => {
+    const pendingLoad = useRef(null);
+    const loadAll = useCallback(async () => {
+      const request = {};
+      pendingLoad.current = request;
       setLoading(true);
       setError('');
       try {
@@ -851,22 +856,24 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
         if (!wRes.ok) throw new Error((wData && wData.error) || `Warehouses HTTP ${wRes.status}`);
         if (!pRes.ok) throw new Error((pData && pData.error) || `Permissions HTTP ${pRes.status}`);
 
+        if (pendingLoad.current !== request) return;
         setUsers(Array.isArray(uData?.users) ? uData.users : []);
         setRoles(Array.isArray(rData?.roles) ? rData.roles : []);
         setBranches(Array.isArray(bData?.branches) ? bData.branches : []);
         setWarehouses(Array.isArray(wData?.warehouses) ? wData.warehouses : []);
         setPermCatalog(Array.isArray(pData?.permissions) ? pData.permissions : []);
       } catch (e) {
-        setError(String(e?.message || e));
+        if (pendingLoad.current === request) setError(String(e?.message || e));
       } finally {
-        setLoading(false);
+        if (pendingLoad.current === request) setLoading(false);
       }
-    };
+    }, [authHeaders]);
 
     useEffect(() => {
-      if (!currentCompany?.id) return;
+      if (!backendCompanyId) return;
       loadAll();
-    }, [currentCompany?.id]);
+      return () => { pendingLoad.current = null; };
+    }, [backendCompanyId, loadAll]);
 
     const selectedUser = useMemo(() => {
       if (!selectedUserId) return null;
@@ -891,7 +898,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
         branchIds: Array.isArray(selectedUser?.branchIds) ? selectedUser.branchIds : [],
         warehouseIds: Array.isArray(selectedUser?.warehouseIds) ? selectedUser.warehouseIds : [],
       });
-    }, [selectedUserId]);
+    }, [selectedUser]);
 
     useEffect(() => {
       if (!selectedRole) {
@@ -903,7 +910,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
         description: selectedRole?.description || '',
         permissions: Array.isArray(selectedRole?.permissions) ? selectedRole.permissions : [],
       });
-    }, [selectedRoleId]);
+    }, [selectedRole]);
 
     const selectedBranch = useMemo(() => {
       if (!selectedBranchId) return null;
@@ -931,7 +938,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
         address: selectedBranch?.address || '',
         isActive: selectedBranch?.isActive !== false,
       });
-    }, [selectedBranchId]);
+    }, [selectedBranch]);
 
     useEffect(() => {
       if (!selectedWarehouse) {
@@ -946,7 +953,7 @@ export const SettingsView = ({ db, setDb, currentCompany, initialTab = 'company'
         branchId: selectedWarehouse?.branchId ? String(selectedWarehouse.branchId) : '',
         isActive: selectedWarehouse?.isActive !== false,
       });
-    }, [selectedWarehouseId]);
+    }, [selectedWarehouse]);
 
     const filteredPerms = useMemo(() => {
       const q = String(permSearch || '').trim().toLowerCase();

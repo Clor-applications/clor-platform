@@ -228,7 +228,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
       if (key) out.set(key, vendor);
     }
     return out;
-  }, [db?.vendors, db?.chartOfAccounts, companyId]);
+  }, [db, companyId]);
 
   const partyRowIndex = useMemo(
     () => ledgerRows.findIndex((r) => vendorByAccountId.has(String(r?.ledgerId ?? '').trim())),
