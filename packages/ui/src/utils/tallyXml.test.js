@@ -57,3 +57,37 @@ it('respects selected and permitted branches, including a warehouse without an a
   expect(payrollForLocation(rows, { ...scope, activeBr: 'south' })).toEqual([]);
   expect(payrollForLocation(rows, { ...scope, activeBr: 'south', hasBranchRestriction: false })).toEqual([rows[1]]);
 });
+
+for (const [name, api] of Object.entries({ shared: { buildTallyMastersXml, buildTallyVouchersXml }, standalone })) {
+  it(name + ' keeps posted voucher numbers and bank postings through a fresh sync', () => {
+    const payment = { id: 'remote-id', companyId: 8, date: '2026-09-10', amount: 15000, ledgerAccountId: 'server-bank',
+      ledgerAccountName: 'Old name', cashBankAccountId: 17, voucherType: 'payment', vendorName: 'Office Supplies', number: '22' };
+    const db = {
+      chartOfAccounts: [
+        { id: 17, companyId: 9, serverLedgerAccountId: 'server-bank', name: 'Other company bank' },
+        { id: 17, companyId: 8, serverLedgerAccountId: 'server-bank', name: 'Cashback & Co', controlKind: 'BANK' },
+      ],
+      payments: [payment, { ...payment, id: 'rc', customerName: 'Customer', voucherType: 'receipt', number: '15' }],
+      journalEntries: [{ ...posting, lines: [{ accountName: 'Cashback & Co', debit: 1 }, { accountName: 'Float', credit: 1 }] }],
+    };
+    const { xml } = api.buildTallyVouchersXml(db, company, { types: ['Payment', 'Receipt'] });
+    expect(xml).toContain('<VOUCHERNUMBER>22</VOUCHERNUMBER>');
+    expect(xml).toContain('<VOUCHERNUMBER>15</VOUCHERNUMBER>');
+    expect(xml.match(/<LEDGERNAME>Cashback &amp; Co<\/LEDGERNAME>/g)).toHaveLength(2);
+    expect(xml).not.toMatch(/Other company|Old name|PAY-remote-id/);
+    const masters = api.buildTallyMastersXml(db, company);
+    expect(masters.match(/<LEDGER NAME="Cashback &amp; Co"/g)).toHaveLength(1);
+    expect(masters).toContain('<PARENT>Bank Accounts</PARENT>');
+  });
+
+  it(name + ' preserves legacy voucher IDs and payment ledger names when chart data is missing', () => {
+    const db = { cashBankAccounts: [{ companyId: 8, id: 7, name: 'Old bank' }],
+      payments: [
+        { companyId: 8, voucherType: 'receipt', receiptNo: 'R-7', cashBankAccountId: 7, amount: 42, customerName: 'Customer' },
+        { companyId: 8, voucherType: 'payment', paymentNo: 'P-8', ledgerAccountName: 'Online bank', amount: 40, vendorName: 'Vendor' },
+      ] };
+    const { xml } = api.buildTallyVouchersXml(db, company);
+    for (const value of ['R-7', 'P-8', 'Online bank', 'Old bank']) expect(xml).toContain('>' + value + '<');
+    expect(api.buildTallyMastersXml(db, company)).toContain('NAME="Online bank"');
+  });
+}
