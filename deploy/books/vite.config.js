@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import os from 'node:os'
+import process from 'node:process'
 
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -31,6 +32,8 @@ export default defineConfig({
     dedupe: ['react', 'react-dom', 'lucide-react'],
   },
   server: {
+    // The logos and sign-in artwork live outside the standalone app.
+    fs: { allow: ['.', '../../docs/brand', '../../public/auth'] },
     // Quick tunnels get a fresh random hostname each time they start, so the
     // host cannot be listed literally. Vite rejects unknown Host headers by
     // default (CVE-2025-31486), which shows up as a bare 403 from the tunnel.

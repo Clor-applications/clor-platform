@@ -12,6 +12,8 @@ import react from '@vitejs/plugin-react';
  * instead of argued about.
  */
 export default defineConfig({
+  // Match the shared image directories used by the Books development server.
+  server: { fs: { allow: ['.', '../../docs/brand', '../../public/auth'] } },
   plugins: [react()],
   resolve: {
     alias: { '@ui': fileURLToPath(new URL('../../packages/ui/src', import.meta.url)) },
@@ -37,9 +39,7 @@ export default defineConfig({
      * keep the slow DOM files inside their timeout.
      */
     pool: 'threads',
-    poolOptions: {
-      threads: { minThreads: 1, maxThreads: 4 },
-    },
+    maxWorkers: 4,
     /*
      * Twenty seconds, not five.
      *
