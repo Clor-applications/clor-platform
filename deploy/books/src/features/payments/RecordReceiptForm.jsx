@@ -632,6 +632,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
       try {
         const payload = {
           direction: 'RECEIPT',
+          sourceBankEntryId: initialData?.sourceBankEntryId,
           /* The company's own series. The server allocates one only when it is
              given none, so the two can no longer disagree. */
           number: String(receiptNumberValue || '').trim() || undefined,
@@ -907,7 +908,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
           bottom of a long list of outstanding invoices. */}
       <DocFormActions
         title={screenTitle || 'Record Receipt'}
-        attachmentTarget={{ entityType: 'receipt', entityId: initialData?.id, branchId: initialData?.branchId || receiptBranchId }}
+        attachmentTarget={{ entityType: 'receipt', entityId: initialData?.backendPaymentId || initialData?.id, branchId: initialData?.branchId || receiptBranchId }}
         subtitle={screenTitle ? 'Record money received into your business' : ''}
         onBack={onBack}
         sticky={Boolean(screenTitle)}

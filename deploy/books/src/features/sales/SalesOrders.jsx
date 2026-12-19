@@ -538,7 +538,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
               from the last line. */}
           <DocFormActions
       title={editingOrder ? `Edit Sales Order ${editingOrder.number}` : 'New Sales Order'}
-            attachmentTarget={{ entityType: 'salesOrder', entityId: editingOrder?.id, branchId: editingOrder?.branchId || branchIdForNumbering }}
+            attachmentTarget={{ entityType: 'salesOrder', entityId: editingOrder?.backendDocId || editingOrder?.id, branchId: editingOrder?.branchId || branchIdForNumbering }}
             onBack={() => { setOpen(false); setEditingOrder(null); }}
             sticky
             primaryLabel={editingOrder ? 'Update Sales Order' : 'Create Sales Order'}
@@ -935,7 +935,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
           <PrintDownloadFrame
       title={`Sales Order ${previewOrder.number || ''}`.trim()}
             fileBase={previewOrder.number || 'sales-order'}
-            attachmentTarget={{ entityType: 'salesOrder', entityId: previewOrder.id, branchId: previewOrder.branchId || localStorage.getItem('activeBranchId') }}
+            attachmentTarget={{ entityType: 'salesOrder', entityId: previewOrder?.backendDocId || previewOrder.id, branchId: previewOrder.branchId || localStorage.getItem('activeBranchId') }}
           >
             <DocumentPrintView
               db={db}

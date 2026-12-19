@@ -212,7 +212,7 @@ export const TransactionView = ({ title, payload, actionsRef, setDb }) => {
 
   return (
     <div className="space-y-6">
-      {payload?.id ? <AttachmentControl target={{ entityType: payload?.receiptView ? 'receipt' : 'payment', entityId: payload.id, branchId: payload?.branchId || localStorage.getItem('activeBranchId') }} /> : null}
+      {payload?.id ? <AttachmentControl target={{ entityType: payload?.receiptView ? 'receipt' : 'payment', entityId: payload.backendPaymentId || payload.id, branchId: payload?.branchId || localStorage.getItem('activeBranchId') }} /> : null}
       {!payload?.receiptView ? <div className="flex items-center justify-between gap-3">
         <div>
           <div className="text-sm ui-muted">{title}</div>

@@ -1,9 +1,14 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../api/invoices', () => ({ createInvoiceApi: vi.fn() }));
 vi.mock('../../api/posDayClose', () => ({ createPosDayClose: vi.fn() }));
-vi.mock('../../api/purchaseDocs', () => ({ hasApiSession: () => false }));
+vi.mock('../../api/purchaseDocs', () => ({ hasApiSession: vi.fn(() => false) }));
+vi.mock('../../api/posCheckout', () => ({ newCheckoutId: () => 'discount-test', checkoutErrorCode: () => '', posCheckoutApi: vi.fn() }));
+vi.mock('../../api/dimensions', () => ({ listDimensions: async () => ({}) }));
+
+import { hasApiSession } from '../../api/purchaseDocs';
+import { posCheckoutApi } from '../../api/posCheckout';
 
 import PosScreen from './PosScreen';
 import { formatDateIn } from '../../utils/dates';
@@ -91,4 +96,33 @@ describe('cart discounts', () => {
     discount(0);
     expect(charge('2,500')).toBeInTheDocument();
   });
+});
+
+it('charges a recalled taxable item against the saved stock ID in this company', async () => {
+  const db = dbWith([]);
+  db.items = [
+    { ...db.items[0], companyId: 2, backendItemId: 'other-stock' },
+    { ...db.items[0], backendItemId: 'saved-stock', salePrice: 100, gstRate: 18 },
+  ];
+  const oldBranch = localStorage.getItem('activeBranchId');
+  localStorage.setItem('activeBranchId', 'local-branch');
+  vi.mocked(hasApiSession).mockReturnValue(true);
+  vi.mocked(posCheckoutApi).mockRejectedValueOnce(new Error('Test only'));
+  try {
+    render(<PosScreen db={db} setDb={() => {}} currentCompany={COMPANY} />);
+    fireEvent.click(screen.getByRole('button', { name: /Sugar 1kg/ }));
+    fireEvent.change(screen.getByLabelText('Sugar 1kg discount'), { target: { value: '25' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Hold' }));
+    fireEvent.click(screen.getByRole('button', { name: /Recall/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Charge ₹88.50/ }));
+    await waitFor(() => expect(posCheckoutApi).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(posCheckoutApi).mock.calls[0][0]).toMatchObject({
+      subtotal: 75, gstTotal: 13.5, total: 88.5,
+      items: [{ itemId: 'saved-stock', quantity: 1, discountPct: 25, gstRate: 18 }],
+    });
+  } finally {
+    vi.mocked(hasApiSession).mockReturnValue(false);
+    if (oldBranch === null) localStorage.removeItem('activeBranchId');
+    else localStorage.setItem('activeBranchId', oldBranch);
+  }
 });

@@ -222,7 +222,7 @@ export default function ExpenseVoucher({ expense, currentCompany, db = null, doc
       <div className="flex items-center justify-between gap-3">
         <div className="ui-muted text-sm">{no ? `Expense ${no}` : 'Expense voucher'}</div>
         <div className="flex items-center gap-2">
-          <AttachmentControl target={{ entityType: 'expense', entityId: expense?.id, branchId: expense?.branchId || localStorage.getItem('activeBranchId') }} />
+          <AttachmentControl target={{ entityType: 'expense', entityId: expense?.backendDocId || expense?.id, branchId: expense?.branchId || localStorage.getItem('activeBranchId') }} />
           <button type="button" onClick={doPrint} className="ui-btn ui-btn-secondary">
             <Printer size={16} /> Print
           </button>

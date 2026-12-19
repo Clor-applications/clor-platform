@@ -1,3 +1,4 @@
+import { serverLines } from '../../utils/documentItems';
 import ColumnViews from '@ui/components/list/ColumnViews';
 import SourceDocumentPicker from '../../components/SourceDocumentPicker';
 import { isPostedPartyDocument, matchesPartyDocument, openPartyDocument } from '../../utils/partyStanding';
@@ -755,7 +756,7 @@ export const InvoicesList = ({
     const no = String(invoice?.number || '').trim();
     const page = getInvoicePrintSettings(getDocSettings(db, currentCompany));
     return (
-      <PrintDownloadFrame title={no ? `Invoice ${no}` : 'Invoice'} fileBase={no || 'invoice'} page={page} attachmentTarget={{ entityType: 'invoice', entityId: invoice.id, branchId: invoice.branchId || localStorage.getItem('activeBranchId') }}>
+      <PrintDownloadFrame title={no ? `Invoice ${no}` : 'Invoice'} fileBase={no || 'invoice'} page={page} attachmentTarget={{ entityType: 'invoice', entityId: invoice?.backendInvoiceId || invoice.id, branchId: invoice.branchId || localStorage.getItem('activeBranchId') }}>
         <InvoicePreview db={db} currentCompany={currentCompany} invoice={invoice} />
       </PrintDownloadFrame>
     );
@@ -2207,7 +2208,7 @@ export const EstimatesList = ({
           <PrintDownloadFrame
       title={`Quotation ${previewEstimate.number || ''}`.trim()}
             fileBase={previewEstimate.number || 'quotation'}
-            attachmentTarget={{ entityType: 'estimate', entityId: previewEstimate.id, branchId: previewEstimate.branchId || localStorage.getItem('activeBranchId') }}
+            attachmentTarget={{ entityType: 'estimate', entityId: previewEstimate?.backendDocId || previewEstimate.id, branchId: previewEstimate.branchId || localStorage.getItem('activeBranchId') }}
           >
             <DocumentPrintView
               db={db}
@@ -3777,7 +3778,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
       shipToAddressId: invoice.shipToAddressId ?? undefined,
       sourceChallanId: invoice.sourceChallanId ?? undefined,
       sourceSalesOrderId: invoice.sourceSalesOrderBackendId ?? invoice.sourceSalesOrderId ?? undefined,
-      items: Array.isArray(invoice.items) ? invoice.items : [],
+      items: serverLines(invoice.items, items),
     });
 
     const backendInvoiceId = String(existingInvoice?.backendInvoiceId || '').trim();
@@ -3949,7 +3950,7 @@ export const InvoiceForm = ({ db, setDb, currentCompany, initialData = null, onC
       <DocFormActions
         title={screenTitle}
         subtitle={screenSubtitle}
-        attachmentTarget={{ entityType: 'invoice', entityId: initialData?.id, branchId: initialData?.branchId || branchIdForNumbering }}
+        attachmentTarget={{ entityType: 'invoice', entityId: initialData?.backendInvoiceId || initialData?.id, branchId: initialData?.branchId || branchIdForNumbering }}
         titleAddon={!isEdit ? <label className="flex min-w-0 items-center gap-2 text-xs font-medium"><span className="shrink-0">Series</span><select className="ui-select ui-ctl-compact w-40 max-w-[32vw]" aria-label="Invoice number series" value={selectedInvoiceSeriesId} onChange={(event) => selectInvoiceSeries(event.target.value)}>{availableInvoiceSeries.map((series) => <option key={series.id} value={series.id}>{series.name}</option>)}</select></label> : null}
         onBack={onBack ? requestBack : null}
         sticky={Boolean(screenTitle)}
@@ -5555,7 +5556,7 @@ export const EstimateForm = ({ db, setDb, currentCompany, initialData = null, on
       <DocFormActions
         title={screenTitle}
         subtitle={screenSubtitle}
-        attachmentTarget={{ entityType: 'estimate', entityId: initialData?.id, branchId: initialData?.branchId || localStorage.getItem('activeBranchId') }}
+        attachmentTarget={{ entityType: 'estimate', entityId: initialData?.backendDocId || initialData?.id, branchId: initialData?.branchId || localStorage.getItem('activeBranchId') }}
         onBack={onBack}
         sticky={Boolean(screenTitle)}
         primaryLabel={isEdit ? 'Update Quotation' : 'Create Quotation'}

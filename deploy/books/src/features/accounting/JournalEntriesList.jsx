@@ -1,3 +1,4 @@
+import PayrollJournal from '@ui/components/PayrollJournal';
 import { rowActionProps } from '../../components/table/rowActionProps';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, ClipboardList, Plus, Receipt, Upload } from 'lucide-react';
@@ -17,7 +18,7 @@ import { reverseJournalOnLedger } from '../../utils/journalSync';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '../../components/list/exportMenu';
 import { useFeatures } from '../../permissions/useFeatures';
 import { tdsReversalEventFrom } from '../tds/engine';
-import { getJournalEntries } from '../../api/ledger';
+import { getDocumentPostings, getJournalEntries } from '../../api/ledger';
 
 const journalValue = (entry) => Number(entry.totalDebit ?? (entry.lines || []).reduce((sum, line) => sum + Number(line.debit || 0), 0));
 
@@ -76,6 +77,11 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
   );
   const jvFilters = useColumnFilters();
   const [actionRow, setActionRow] = useState(null);
+  const [linkedJournal, setLinkedJournal] = useState(() => {
+    const query = new URLSearchParams(window.location.search);
+    return query.get('open') === 'journalEntries' && query.get('drawer') && query.get('payrollRun')
+      ? { id: query.get('drawer'), runId: query.get('payrollRun') } : null;
+  });
   const [selectedJournalId, setSelectedJournalId] = useState(null);
   const actionAnchorRef = useRef(null);
   const journalEntries = jvFilters.applyFilters(jvSearch.filtered.filter((r) => jvPeriod.inRange(r?.date)), {
@@ -172,6 +178,13 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
   };
 
   const selectedJournal = allJournals.find((entry) => String(entry.id) === String(selectedJournalId));
+  if (linkedJournal) return <PayrollJournal Detail={JournalEntryDetail} getDocumentPostings={getDocumentPostings} key={currentCompany.id} {...linkedJournal} company={currentCompany} db={db} onBack={() => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('drawer');
+    url.searchParams.delete('payrollRun');
+    window.history.replaceState(window.history.state, '', url);
+    setLinkedJournal(null);
+  }} />;
   if (selectedJournal) return <JournalEntryDetail entry={selectedJournal} db={db} company={currentCompany} onBack={() => setSelectedJournalId(null)} />;
 
   return (

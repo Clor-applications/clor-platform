@@ -604,6 +604,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
         const billById = new Map(safeArray(db.bills).map((b) => [String(b.id), b]));
         posted = await createPayment({
           direction: 'PAYMENT',
+          sourceBankEntryId: initialData?.sourceBankEntryId,
           number: String(formData.number || '').trim() || undefined,
           date: formData.date,
           partyType: 'VENDOR',
@@ -886,7 +887,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
           bottom of a long list of open bills. */}
       <DocFormActions
         title={screenTitle || 'Record Payment'}
-        attachmentTarget={{ entityType: 'payment', entityId: initialData?.id, branchId: paymentBranchId }}
+        attachmentTarget={{ entityType: 'payment', entityId: initialData?.backendPaymentId || initialData?.id, branchId: paymentBranchId }}
         onBack={onBack}
         sticky={Boolean(screenTitle)}
         primaryLabel={saving ? 'Recording…' : 'Record Payment'}

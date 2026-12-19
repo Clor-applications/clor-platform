@@ -160,3 +160,16 @@ describe('the figures above the list', () => {
     expect(cashBankTotals([])).toEqual({ payments: 0, receipts: 0, contra: 0, count: 0 });
   });
 });
+
+it('shows a server-linked payment once with its voucher number after reload', () => {
+  const payment = { ...db.payments[0], id: 9, amount: 13.47, number: 'PAY-1' };
+  const rows = cashBankTransactions({
+    ...db, journalEntries: [],
+    payments: [{ ...payment, companyId: 2, number: 'OTHER' }, payment],
+    bankTransactions: [{ id: 1, companyId: 1, date: payment.date, direction: 'OUT',
+      cashBankAccountId: 11, amount: 13.47, linkedPaymentId: 9, source: 'STATEMENT' }],
+  }, 1);
+  expect(rows).toEqual([expect.objectContaining({
+    kind: 'statement', number: 'PAY-1', amount: 13.47, status: 'Categorised',
+  })]);
+});

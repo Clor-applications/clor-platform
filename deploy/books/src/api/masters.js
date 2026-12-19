@@ -9,11 +9,11 @@ const base = () => `/orgs/${encodeURIComponent(orgId())}`;
 const opts = { skipWarehouseHeader: true };
 
 export const listVoucherFormats = (org) =>
-  apiFetch(`/orgs/${encodeURIComponent(org)}/voucher-formats`, { skipBranchHeader: true, ...opts });
+  apiFetch(`/orgs/${encodeURIComponent(org)}/voucher-formats`, opts);
 
 export const saveVoucherFormat = (org, voucherKey, series) =>
   apiFetch(`/orgs/${encodeURIComponent(org)}/voucher-formats/${encodeURIComponent(voucherKey)}`, {
-    method: 'PUT', body: series, skipBranchHeader: true, ...opts,
+    method: 'PUT', body: series, ...opts,
   });
 
 

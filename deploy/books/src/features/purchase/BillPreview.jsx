@@ -205,7 +205,7 @@ const BillPreview = ({ db, currentCompany, bill, documentOnly = false }) => {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2 justify-end">
-        {bill?.id ? <AttachmentControl target={{ entityType: 'bill', entityId: bill.id, branchId: bill.branchId || localStorage.getItem('activeBranchId') }} /> : null}
+        {bill?.id ? <AttachmentControl target={{ entityType: 'bill', entityId: bill?.backendDocId || bill.id, branchId: bill.branchId || localStorage.getItem('activeBranchId') }} /> : null}
         <button type="button" onClick={print} className="ui-btn ui-btn-secondary">
           <Printer size={16} aria-hidden="true" /> Print
         </button>

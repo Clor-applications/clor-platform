@@ -1,3 +1,4 @@
+import { payrollForLocation } from '@ui/utils/bookJournals';
 import { ListSkeleton } from '@ui/components/ui/ListFeedback';
 import { isDocumentInBooksLocation } from './utils/documentLocation';
 import { booksIdentityCodes } from './api/booksIdentityCodes';
@@ -1503,7 +1504,7 @@ export const ExpenseForm = ({ db, setDb, currentCompany, openModal, onClose, ini
     <form ref={formRef} onSubmit={handleSubmit} onKeyDown={onFormKeyDown} noValidate className="ui-creation-form space-y-3">
       <DocFormActions
         title={screenTitle}
-        attachmentTarget={{ entityType: 'expense', entityId: initialData?.id, branchId: initialData?.branchId || selectedBranchId }}
+        attachmentTarget={{ entityType: 'expense', entityId: initialData?.backendDocId || initialData?.id, branchId: initialData?.branchId || selectedBranchId }}
         onBack={onBack}
         sticky={Boolean(screenTitle)}
         primaryLabel={initialData ? 'Update Expense' : 'Submit Expense'}
@@ -4249,7 +4250,7 @@ export const ChartAccountForm = ({
         ownCard
         sticky
         title={isEdit ? 'Edit Ledger' : 'New Ledger'}
-        attachmentTarget={{ entityType: 'ledger', entityId: initialData?.id, branchId: '*' }}
+        attachmentTarget={{ entityType: 'ledger', entityId: initialData?.backendLedgerId || initialData?.id, branchId: '*' }}
         onBack={onClose}
         backLabel="Back"
         secondaryLabel="Cancel"
@@ -4865,7 +4866,7 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
     <form ref={formRef} onSubmit={handleSubmit} onKeyDown={onFormKeyDown} className="journal-entry-form space-y-3">
       <DocFormActions
         title={isEdit ? 'Edit Journal Entry' : 'New Journal Entry'}
-        attachmentTarget={{ entityType: 'journal', entityId: initialData?.id, branchId: initialData?.branchId || selectedBranchId }}
+        attachmentTarget={{ entityType: 'journal', entityId: initialData?.backendEntryId || initialData?.id, branchId: initialData?.branchId || selectedBranchId }}
         onBack={onClose}
         ownCard
         sticky
@@ -5673,25 +5674,16 @@ const LedgerView = ({
 
   // Opening balance to show for the filtered view should be the running balance just before the first filtered row
   const openingForFiltered = useMemo(() => {
-    if (!filterFrom && !filterTo) return opening;
-    if (!filteredRows.length) {
-      // If no rows in period, opening should be running balance before the period start
-      if (!filterFrom) return opening;
-      const f = new Date(filterFrom);
-      if (Number.isNaN(f.getTime())) return opening;
-      // find last row strictly before from
-      const idx = rows.findIndex((r) => {
-        const d = r?.date ? new Date(r.date) : null;
-        return d && !Number.isNaN(d.getTime()) && d.getTime() >= f.getTime();
-      });
-      if (idx <= 0) return opening;
-      return Number(rows[idx - 1]?.runningBalance ?? opening);
+    if (!filterFrom) return opening;
+    const from = new Date(filterFrom).getTime();
+    // A period without movements still carries the previous closing balance.
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      if (rows[i].date && new Date(rows[i].date).getTime() < from) {
+        return Number(rows[i].runningBalance ?? opening);
+      }
     }
-    const first = filteredRows[0];
-    const idx = rows.findIndex((r) => r._idx === first._idx || (r.date === first.date && r.particulars === first.particulars && r.debit === first.debit && r.credit === first.credit));
-    if (idx <= 0) return opening;
-    return Number(rows[idx - 1]?.runningBalance ?? opening);
-  }, [filterFrom, filterTo, filteredRows, rows, opening]);
+    return opening;
+  }, [filterFrom, rows, opening]);
 
   // Must sit above the `!account` early return below: a hook skipped on the
   // "ledger not found" render changes the hook order, and React then throws
@@ -6109,7 +6101,7 @@ const LedgerView = ({
                 if (c.key === 'runningBalance') {
                   return (
                     <td key={c.key} className="ui-col-amount px-4 py-3 text-right">
-                      {formatMoney(Number(account?.balance ?? 0), currentCompany)}
+                      {formatMoney(closingForFiltered, currentCompany)}
                     </td>
                   );
                 }
@@ -11996,7 +11988,7 @@ const AppShell = () => {
   const [activeBranchId, setActiveBranchId] = useState(() => String(localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || ''));
   const financialYearCollections = useMemo(() => [
     'invoices', 'creditNotes', 'bills', 'debitNotes', 'expenses', 'receipts', 'payments',
-    'journalEntries', 'bankTransactions', 'estimates', 'purchaseOrders', 'salesOrders',
+    'journalEntries', 'payrollJournalEntries', 'bankTransactions', 'estimates', 'purchaseOrders', 'salesOrders',
     'deliveryChallans', 'stockTransfers', 'stockAdjustments', 'tdsTransactions', 'tdsChallans',
   ], []);
   const fiscalYearStartMonth = useMemo(() => {
@@ -12319,6 +12311,9 @@ const AppShell = () => {
       salesOrders: filterByWarehouse(db?.salesOrders),
       deliveryChallans: filterByWarehouse(db?.deliveryChallans),
       expenses: filterByWarehouse(db?.expenses),
+      payrollJournalEntries: payrollForLocation(db.payrollJournalEntries, {
+        activeWh, activeBr, warehouseBranch, hasBranchRestriction, allowedBranchIdSet,
+      }),
       stockTransfers: filterTransfers(db?.stockTransfers),
     };
   }, [
@@ -12382,6 +12377,15 @@ const AppShell = () => {
   }), [dbForUser, db.stockTransfers, currentCompany?.id, hasBranchRestriction, allowedBranchIdSet, allowedWarehouseIdSet]);
 
   const [active, setActive] = useState(() => isBooksReportLocation() ? 'reports' : 'dashboard');
+  const payrollLinkHandled = useRef(false);
+  useEffect(() => {
+    if (payrollLinkHandled.current || permsLoading) return;
+    const query = new URLSearchParams(window.location.search);
+    if (query.get('open') !== 'journalEntries' || !query.get('drawer') || !query.get('payrollRun')) return;
+    if (!can('ACCOUNTING::Journal Entries::VIEW')) return;
+    payrollLinkHandled.current = true;
+    setActive('journalEntries');
+  }, [can, permsLoading]);
   const [partyDrilldown, setPartyDrilldown] = useState(null);
   useEffect(() => {
     if (active !== 'customers' && active !== 'vendors') setPartyDrilldown(null);
@@ -14032,7 +14036,9 @@ const AppShell = () => {
               ...prev,
               bankTransactions: (Array.isArray(prev.bankTransactions) ? prev.bankTransactions : []).map((item) =>
                 String(item?.id) === String(txn.id) && Number(item?.companyId) === Number(currentCompany.id)
-                  ? { ...item, [field]: voucher.id, allocationStatus: 'Allocated', updatedAt: new Date().toISOString() }
+                  ? { ...item, [field]: voucher.id,
+                      ...(voucher.backendPaymentId ? { serverLinkedPaymentId: voucher.backendPaymentId } : {}),
+                      allocationStatus: 'Allocated', updatedAt: new Date().toISOString() }
                   : item
               ),
             }));
@@ -14043,6 +14049,7 @@ const AppShell = () => {
             ledgerAccountId: String(selectedCashBankAccount?.serverLedgerAccountId || selectedCashBankAccount?.backendLedgerId || txn.cashBankAccountId || ''),
             cashBankAccountId: txn.cashBankAccountId,
             sourceBankTransactionId: txn.id,
+            sourceBankEntryId: txn.source === 'STATEMENT' || txn.imported ? txn.backendBankEntryId : undefined,
             reference: txn.reference || '',
             notes: txn.narration || txn.description || '',
           };
@@ -14132,6 +14139,12 @@ const AppShell = () => {
             onOpenAccounts={() => setActive('bankCashAccounts')}
             onAllocateStatement={openStatementVoucher}
             onUncategorise={(row) => {
+              const entry = db.bankTransactions?.find((item) =>
+                item.companyId === currentCompany.id && String(item.id) === String(row.sourceId));
+              if (entry?.backendBankEntryId && entry.linkedPaymentId) {
+                notify.info('Reverse the linked payment or receipt before removing this allocation.');
+                return;
+              }
               setDb((prev) => ({
                 ...prev,
                 bankTransactions: (prev.bankTransactions || []).map((item) =>

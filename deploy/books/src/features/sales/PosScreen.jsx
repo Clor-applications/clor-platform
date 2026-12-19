@@ -1,3 +1,4 @@
+import { serverLines } from '../../utils/documentItems';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { listDimensions } from '../../api/dimensions';
 import CentrePicker from '../../components/pickers/CentrePicker';
@@ -305,7 +306,7 @@ function PosBillingScreen({ db, setDb, currentCompany }) {
           igstTotal: 0,
           gstTotal: computed.gstTotal,
           total: computed.total,
-          items: computed.lines,
+          items: serverLines(computed.lines, items),
           dimensions: Object.entries(selectedCentres).filter(([, id]) => id).map(([kind, id]) => ({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' })),
         });
       } catch (err) {

@@ -727,7 +727,7 @@ export default function DeliveryChallans({ db, setDb, currentCompany, onConvert 
           <PrintDownloadFrame
       title={`Delivery Challan ${previewChallan.number || ''}`.trim()}
             fileBase={previewChallan.number || 'delivery-challan'}
-            attachmentTarget={{ entityType: 'deliveryChallan', entityId: previewChallan.id, branchId: previewChallan.branchId || localStorage.getItem('activeBranchId') }}
+            attachmentTarget={{ entityType: 'deliveryChallan', entityId: previewChallan?.backendDocId || previewChallan.id, branchId: previewChallan.branchId || localStorage.getItem('activeBranchId') }}
           >
             <DocumentPrintView
               db={db}

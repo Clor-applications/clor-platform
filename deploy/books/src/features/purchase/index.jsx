@@ -1,3 +1,4 @@
+import { serverLines } from '../../utils/documentItems';
 import { isPostedPartyDocument } from '../../utils/partyStanding';
 import TransactionDetailPage from '../../components/TransactionDetailPage';
 import InvoiceJournal, { JournalTabs, documentJournalRows } from '../sales/InvoiceJournal';
@@ -675,7 +676,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
           ...(initialData?.backendDocId && isDraftBill && !wantsDraft ? { issueDraft: true } : {}),
           customFields: formData.customFields,
           sourcePurchaseOrderId: formData.sourcePurchaseOrderId ?? undefined,
-          items: computed.lines,
+          items: serverLines(computed.lines, itemsMaster),
           dimensions: formData.dimensions,
           /*
            * The deduction rides with the document. The server credits TDS
@@ -825,7 +826,7 @@ export const BillForm = ({ db, setDb, currentCompany, initialData, onClose, ware
           primary, which read as two separate decisions. */}
       <DocFormActions
         title={screenTitle}
-        attachmentTarget={{ entityType: 'bill', entityId: initialData?.id, branchId: initialData?.branchId || branchIdForNumbering }}
+        attachmentTarget={{ entityType: 'bill', entityId: initialData?.backendDocId || initialData?.id, branchId: initialData?.branchId || branchIdForNumbering }}
         titleAddon={!initialData?.id ? <VoucherSeriesSelect db={db} setDb={setDb} currentCompany={currentCompany} voucherKey="bill" branchId={branchIdForNumbering} onNumberChange={(number) => { setNumberTouched(false); setFormData((old) => ({ ...old, number })); setNumberingOpen(false); }} /> : null}
         onBack={onBack}
         sticky={Boolean(screenTitle)}
@@ -1871,7 +1872,7 @@ export const PurchaseOrdersList = ({
           <PrintDownloadFrame
       title={`Purchase Order ${previewPo.number || ''}`.trim()}
             fileBase={previewPo.number || 'purchase-order'}
-            attachmentTarget={{ entityType: 'purchaseOrder', entityId: previewPo.id, branchId: previewPo.branchId || localStorage.getItem('activeBranchId') }}
+            attachmentTarget={{ entityType: 'purchaseOrder', entityId: previewPo?.backendDocId || previewPo.id, branchId: previewPo.branchId || localStorage.getItem('activeBranchId') }}
           >
             <DocumentPrintView
               db={db}
@@ -2254,7 +2255,7 @@ export const PurchaseOrderForm = ({
 
   return (
     <form ref={formRef} onSubmit={handleSubmit} onKeyDown={onFormKeyDown} className="ui-creation-form space-y-3">
-      <DocFormActions primaryLabel={isDraftPo ? 'Submit purchase order' : isEditPo ? 'Update PO' : 'Create PO'} attachmentTarget={{ entityType: 'purchaseOrder', entityId: initialData?.id, branchId: initialData?.branchId || branchIdForNumbering }} />
+      <DocFormActions primaryLabel={isDraftPo ? 'Submit purchase order' : isEditPo ? 'Update PO' : 'Create PO'} attachmentTarget={{ entityType: 'purchaseOrder', entityId: initialData?.backendDocId || initialData?.id, branchId: initialData?.branchId || branchIdForNumbering }} />
 
       {/*
         The head of the document, in the bill's two columns: where the goods
@@ -3879,7 +3880,7 @@ export const DebitNoteForm = ({
     <form ref={formRef} onSubmit={handleSubmit} onKeyDown={onFormKeyDown} className="ui-creation-form space-y-3">
       <DocFormActions
         title={screenTitle}
-        attachmentTarget={{ entityType: 'debitNote', entityId: initialData?.id, branchId: initialData?.branchId || branchIdForNumbering }}
+        attachmentTarget={{ entityType: 'debitNote', entityId: initialData?.backendDocId || initialData?.id, branchId: initialData?.branchId || branchIdForNumbering }}
         titleAddon={!initialData?.id ? <VoucherSeriesSelect db={db} setDb={setDb} currentCompany={currentCompany} voucherKey="debitNote" branchId={branchIdForNumbering} onNumberChange={(number) => { setNumberTouched(true); setFormData((old) => ({ ...old, number })); setNumberingOpen(false); }} /> : null}
         onBack={onBack}
         sticky={Boolean(screenTitle)}
