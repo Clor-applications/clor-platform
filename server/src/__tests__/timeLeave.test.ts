@@ -171,6 +171,12 @@ describe('preview, split, privacy, scope, story, overview', () => {
     /* A private type is not shown to the lead at all: not in balances, the ledger or the register. */
     const bal = (await att(lead, 'get', '/leave/balances').expect(200)).body;
     expect(bal.types.map((t: any) => t.name)).not.toContain('Sick');
+    const teamBalances = bal.rows.find((r: any) => r.employeeId === report.id).balances;
+    expect(teamBalances).not.toHaveProperty(sick.id);
+    expect(teamBalances).toHaveProperty(casual.id);
+    const editorSettings = (await att(lead, 'get', '/leave/settings?editing=1').expect(200)).body;
+    expect(editorSettings.canEditPeriod).toBe(false);
+    expect(editorSettings).not.toHaveProperty('locked');
     expect((await att(lead, 'get', `/leave/ledger?employeeId=${report.id}`).expect(200)).body.types.map((t: any) => t.type.name)).not.toContain('Sick');
     expect((await att(lead, 'get', '/leave/register').expect(200)).body.types.map((t: any) => t.name)).not.toContain('Sick');
     expect((await att(hr, 'get', '/leave/balances').expect(200)).body.types.map((t: any) => t.name)).toContain('Sick');

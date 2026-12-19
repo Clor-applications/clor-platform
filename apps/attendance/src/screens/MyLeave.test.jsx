@@ -1,8 +1,9 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 
 import MyLeave from './MyLeave';
+import { getMyLeave } from '../api/attendance';
 import { PermissionContext } from '@ui/permissions/context';
 
 /*
@@ -49,4 +50,24 @@ it('opened with ask=1: the form is open for someone who may ask, and stays shut 
   render(<PermissionContext.Provider value={perms(['ATTENDANCE::My Attendance::VIEW'])}><MyLeave params={{ ask: '1' }} /></PermissionContext.Provider>);
   await waitFor(() => expect(screen.getByText('Christmas Eve')).toBeTruthy());
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('keeps the selected company period when an earlier request completes late', async () => {
+  const response = (year) => ({
+    employee: { name: 'Priya' }, year, period: { label: `Apr ${year} – Mar ${year + 1}` },
+    today: '2026-10-30', types: [], requests: [],
+  });
+  let finish;
+  getMyLeave.mockResolvedValueOnce(response(2026))
+    .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+    .mockResolvedValueOnce(response(2028));
+  mount(perms(['ATTENDANCE::My Attendance::VIEW']));
+  expect(await screen.findByText(/Apr 2026 – Mar 2027/)).toBeTruthy();
+  const next = () => fireEvent.click(screen.getByRole('button', { name: 'Next leave period' }));
+  next();
+  expect(screen.queryByText(/Apr 2026 – Mar 2027/)).toBeNull();
+  next();
+  expect(await screen.findByText(/Apr 2028 – Mar 2029/)).toBeTruthy();
+  await act(async () => finish(response(2027)));
+  expect(screen.getByText(/Apr 2028 – Mar 2029/)).toBeTruthy();
 });

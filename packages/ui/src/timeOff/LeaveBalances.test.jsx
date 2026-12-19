@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 import LeaveBalances from './LeaveBalances';
 import { PermissionContext } from '@ui/permissions/context';
-import { addLeaveAdjustment, setAllocation } from './api';
+import { addLeaveAdjustment, getLeaveBalances, getLeaveSettings, setAllocation } from './api';
 import { notify } from '@ui/components/ui/notify';
 
 /*
@@ -80,4 +80,25 @@ it('with no paid leave types, Set up leave types is the primary and opens Leave 
   expect(screen.queryByRole('button', { name: 'Grant leave to many' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Settings › Leave policy' }));
   expect(openScreen).toHaveBeenCalledWith('leaveTypes');
+});
+
+it('opens the linked leave period and hides its balances when the next period is unavailable', async () => {
+  getLeaveSettings.mockResolvedValueOnce({
+    previous: { year: 2025, label: 'Apr 2025 – Mar 2026' },
+    current: { year: 2026, label: 'Apr 2026 – Mar 2027' },
+    next: { year: 2027, label: 'Apr 2027 – Mar 2028' },
+  });
+  const sheet = (year) => (
+    <PermissionContext.Provider value={{ loading: false, isAdmin: true, permissions: new Set() }}>
+      <LeaveBalances params={{ year }} />
+    </PermissionContext.Provider>
+  );
+  const view = render(sheet('2025'));
+  await screen.findAllByText('Asha');
+  expect(getLeaveBalances).toHaveBeenLastCalledWith(2025);
+  getLeaveBalances.mockRejectedValueOnce(new Error('Unavailable'));
+  view.rerender(sheet('2027'));
+  await waitFor(() => expect(getLeaveBalances).toHaveBeenLastCalledWith(2027));
+  expect(screen.queryAllByText('Asha')).toHaveLength(0);
+  expect(screen.queryByRole('button', { name: 'Grant leave to many' })).toBeNull();
 });

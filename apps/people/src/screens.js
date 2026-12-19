@@ -83,7 +83,7 @@ export { default as LeaveRequests } from '@ui/timeOff/LeaveRequests';
 export { default as TimeOverview } from '@ui/timeOff/TimeOverview';
 export { default as WorkingWeek } from '@ui/timeOff/WorkingWeek';
 export { default as LeaveBalances } from '@ui/timeOff/LeaveBalances';
-export { default as LeaveTypes } from '@ui/timeOff/LeavePolicy';
+export { default as LeaveTypes, LeavePeriod } from '@ui/timeOff/LeavePolicy';
 export { default as LeaveRegister } from '@ui/timeOff/LeaveRegister';
 export { default as TeamAttendance } from '@ui/timeOff/TeamAttendance';
 export { default as LeaveYearEnd } from '@ui/timeOff/YearEnd';

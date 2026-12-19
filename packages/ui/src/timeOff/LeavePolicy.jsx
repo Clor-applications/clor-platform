@@ -266,7 +266,7 @@ export default function LeavePolicy() {
   /* Who a type can be narrowed to: the company's departments, branches and grades. */
   const places = useRequest(() => Promise.all([listStructure('departments').catch(() => []), listBranches().catch(() => []), listStructure('grades').catch(() => [])])
     .then(([departments, branches, grades]) => ({ departments, branches: branches.map((b) => ({ id: b.id, name: b.branchName || b.name })), grades })), []);
-  const period = useRequest(() => getLeaveSettings().catch(() => null), []);
+  const period = useRequest(() => getLeaveSettings(true), []);
   const [tab, setTab] = useState('active');
   const [q, setQ] = useState('');
   /* `seq` remounts the form when one drawer hands over to another (a new type made from a type in use). */
@@ -280,7 +280,8 @@ export default function LeavePolicy() {
   const leaveNames = useMemo(() => new Map(all.map((t) => [t.id, t.name])), [all]);
   const counts = { active: all.filter((t) => t.isActive).length, inactive: all.filter((t) => !t.isActive).length };
   /* The server refuses a new leave period once leave is recorded (LEAVE_PERIOD_IN_USE); a request on any type is proof. */
-  const periodLocked = all.some((t) => Number(t.requests) > 0);
+  const periodLocked = period.data?.locked ?? all.some((t) => Number(t.requests) > 0);
+  const mayEditPeriod = canEdit && period.data?.canEditPeriod !== false;
   const shown = all
     .filter((t) => (tab === 'active' ? t.isActive : !t.isActive))
     .filter((t) => !q || `${t.name} ${t.code || ''} ${t.description || ''}`.toLowerCase().includes(q.toLowerCase()));
@@ -334,15 +335,15 @@ export default function LeavePolicy() {
         title="Leave policy"
         actions={canCreate ? <button type="button" className="ui-btn ui-btn-primary" onClick={() => start({ ...BLANK })}><Plus size={16} aria-hidden="true" /> New leave type</button> : null}
       />
-      {period.data?.current ? (
+      {period.error ? <ErrorState error={period.error} onRetry={period.reload} compact /> : period.data?.current ? (
         <p className="text-sm">
           Leave period <span className="tabular-nums">{period.data.current.label}</span>
           <span className="ui-muted">, from {period.data.startDay} {MONTH_NAMES[period.data.startMonth - 1]}</span>
-          {canEdit && !periodLocked ? <button type="button" className="ui-link ml-3" onClick={() => setEditingPeriod(true)}>Change</button> : null}
+          {mayEditPeriod && !periodLocked ? <button type="button" className="ui-link ml-3" onClick={() => setEditingPeriod(true)}>Change</button> : null}
         </p>
       ) : null}
       {/* Round 64 "settingslocked" A: a setting that can no longer change says so, why, and what to do instead. */}
-      {period.data?.current && canEdit && periodLocked ? <PeriodLocked /> : null}
+      {period.data?.current && mayEditPeriod && periodLocked ? <PeriodLocked /> : null}
       {canCreate && req.data && (missing.length || statutory.length) ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="ui-caption">Usual types</span>
@@ -794,10 +795,43 @@ export function PeriodLocked() {
       <Lock size={14} aria-hidden="true" />
       <span>
         <span>The leave period is locked</span>
-        <span className="ui-muted">: leave is already recorded in it, and balances are worked out from its start. To start it on another day, the balances move first: ask CLOR support from Help, and they move them with you.</span>
+        <span className="ui-muted"> because leave or balances are already recorded. Contact support to move existing balances before changing the start date.</span>
       </span>
     </p>
   );
+}
+
+export function LeavePeriod({ navItems = [], openScreen }) {
+  const permissions = usePermissions();
+  const period = useRequest(() => getLeaveSettings(true), []);
+  const [editing, setEditing] = useState(false);
+  const settings = period.data;
+  const canEdit = can(permissions, 'ATTENDANCE::Leave Types::EDIT') && settings?.canEditPeriod === true;
+  const destinations = ['leaveRequests', 'leaveBalances'].map((key) => navItems.find((item) => item.key === key)).filter(Boolean);
+  const setup = ['leaveTypes', 'leaveYearEnd'].map((key) => navItems.find((item) => item.key === key)).filter(Boolean);
+  return <div className="space-y-6">
+    <PageHeader title="Leave period" actions={canEdit && !settings.locked && !period.error
+      ? <button type="button" className="ui-btn ui-btn-primary" onClick={() => setEditing(true)}>Change period</button> : null} />
+    {period.error ? <ErrorState error={period.error} onRetry={period.reload} /> : !settings?.current
+      ? <p role="status" className="ui-caption">Loading leave dates…</p> : <>
+        <p className="text-sm">The leave year starts on {settings.startDay} {MONTH_NAMES[settings.startMonth - 1]}. Balances and carry-forward follow these dates.</p>
+        {canEdit && settings.locked && <PeriodLocked />}
+        <ul className="divide-y divide-[rgb(var(--line))]" aria-label="Leave periods">
+          {[['Current', settings.current], ['Next', settings.next], ['Previous', settings.previous]].map(([label, value]) => value &&
+            <li key={label} className="flex flex-wrap items-center justify-between gap-3 py-4">
+              <div><span className="ui-caption">{label} period</span>
+                <h2 className="font-semibold tabular-nums">{formatDate(value.from)} – {formatDate(value.to)}</h2>
+              </div>
+              <div className="flex flex-wrap gap-2">{destinations.map((item) =>
+                <button key={item.key} className="ui-btn ui-btn-secondary" type="button" aria-label={item.label + ', ' + value.label}
+                  onClick={() => openScreen(item.key, { year: String(value.year) })}>{item.label}</button>)}</div>
+            </li>)}
+        </ul>
+      </>}
+    {setup.length > 0 && <nav className="flex flex-wrap gap-5" aria-label="Related leave settings">{setup.map((item) =>
+      <button key={item.key} type="button" className="ui-link" onClick={() => openScreen(item.key)}>{item.label}</button>)}</nav>}
+    {editing && canEdit && !settings.locked && <PeriodForm initial={settings} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); period.reload(); }} />}
+  </div>;
 }
 
 function PeriodForm({ initial, onClose, onSaved }) {
@@ -812,7 +846,7 @@ function PeriodForm({ initial, onClose, onSaved }) {
     const ok = await confirmDialog({
       title: 'Change the leave period?',
       message: 'Balances, carry-forward and the register are worked out again for the new period. Balances set or changed by hand stay with the period they were given for.',
-      confirmLabel: 'Change it',
+      confirmLabel: 'Change period',
       tone: 'default',
     });
     if (!ok) return;
@@ -848,7 +882,7 @@ function PeriodForm({ initial, onClose, onSaved }) {
           <span className="ui-label">Starts on day</span>
           <input type="number" min={1} max={28} className="ui-input w-full tabular-nums" value={form.startDay} onChange={(e) => setForm({ ...form, startDay: Math.min(28, Math.max(1, Number(e.target.value) || 1)) })} />
         </label>
-        <div><PopupSelect showValueSubtext={false} label="Of" value={String(form.startMonth)} onChange={(v) => setForm({ ...form, startMonth: Number(v) || 1 })} options={MONTH_NAMES.map((m, i) => ({ value: String(i + 1), label: m }))} /></div>
+        <div><PopupSelect showValueSubtext={false} label="Start month" value={String(form.startMonth)} onChange={(v) => setForm({ ...form, startMonth: Number(v) || 1 })} options={MONTH_NAMES.map((m, i) => ({ value: String(i + 1), label: m }))} /></div>
       </form>
     </Drawer>
   );

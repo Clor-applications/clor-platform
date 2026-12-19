@@ -9,6 +9,7 @@ import { getMyDays, getTimeOverview, listRecords, todayIst } from '@ui/timeOff/a
 import { addDaysIso } from '@ui/utils/dates';
 import { getPayrollReadiness, listExceptions, listUnmatchedPunches } from '../../../attendance/src/api/attendance';
 import { getInbox } from '../api/approvals';
+import LeaveActions from './LeaveActions';
 import { usePeopleUpdates } from '../screens/usePeopleUpdates';
 
 const queues = { leaveRequests: 'LEAVE', attendanceRequests: 'ATTENDANCE', overtime: 'OVERTIME' };
@@ -79,9 +80,9 @@ export default function TimeWorkspace({ overviewModule, navItems = [], openScree
     payrollReadiness: { source: payroll, badge: amount(blocks.length, 'blocker'), detail: details(monthLabel, blocks[0]?.title || 'No blocking issues', problem?.name), warn: blocks.length > 0 },
   };
   const shift = mine.data?.records?.find((r) => r.date === today);
-  const quickLinks = ['leaveCalendar', 'attendance'].map((key) => page[key]).filter(Boolean);
+  const quickLinks = ['attendance', !personalOnly && 'myDays'].map((key) => page[key]).filter(Boolean);
   return <div className="people-home people-home--daily">
-    <DashboardHeader title="Time overview" action={inbox && waiting.length > 0 ?
+    <DashboardHeader title="Leave & attendance" action={inbox && waiting.length > 0 ?
       <button type="button" className="ui-btn ui-btn-primary" onClick={() => openScreen('approvals')}><Inbox size={16} aria-hidden="true" /> Open inbox</button> : null}>
       <nav className="people-brief-links" aria-label="Time destinations">
         {quickLinks.map((link) => <a key={link.key} className="people-arrow-link" href={`?app=people&open=${link.key}`} onClick={(event) => {
@@ -91,6 +92,7 @@ export default function TimeWorkspace({ overviewModule, navItems = [], openScree
         <button className="people-arrow-link" type="button" onClick={() => sources.forEach((source) => source.reload())}>Refresh <RefreshCw size={15} aria-hidden="true" /></button>
       </nav>
     </DashboardHeader>
+    <LeaveActions pages={pages} navItems={navItems} openScreen={openScreen} />
     <div className="people-home-work">
       {issues.length > 0 && <DashboardBlock id="time-issues" title="Resolve an issue" className="people-home-queue">
         <ul className="people-list">{issues.map((issue) => {
@@ -121,8 +123,8 @@ export default function TimeWorkspace({ overviewModule, navItems = [], openScree
             <span className="ui-caption block">{r.checkInTime ? details('In ' + r.checkInTime, r.checkOutTime && 'Out ' + r.checkOutTime) : String(r.status || '').toLowerCase().replaceAll('_', ' ')}</span></span>
         </div></li>)}</ul>
         <Message source={daily} empty={!daily.data?.length && 'No attendance recorded today.'} /></DashboardBlock>}
-      {personalOnly && <DashboardBlock id="time-personal" title={page.myDays ? 'My time' : 'Time pages'} className="people-home-queue">
-        <ul className="people-list">{pages.filter((p) => !p.overviewOf).map((p) =>
+      {personalOnly && pages.some((p) => !p.overviewOf && !['myLeave', 'leavePeriod'].includes(p.key)) && <DashboardBlock id="time-personal" title={page.myDays ? 'My time' : 'Time pages'} className="people-home-queue">
+        <ul className="people-list">{pages.filter((p) => !p.overviewOf && !['myLeave', 'leavePeriod'].includes(p.key)).map((p) =>
           <Destination key={p.key} page={p} detail={p.key === 'myDays' && mine.data ? shift?.checkInTime ? details('In ' + shift.checkInTime, shift.checkOutTime && 'Out ' + shift.checkOutTime) : 'No check-in recorded today' : undefined} openScreen={openScreen} />)}</ul>
         {mine.error && <Message source={mine} />}</DashboardBlock>}
     </div>

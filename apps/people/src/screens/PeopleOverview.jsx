@@ -299,7 +299,7 @@ function describeHomeChange(before, after) {
 }
 
 /* Daily People workspace: decisions and availability first, then team figures and updates. */
-export default function PeopleOverview({ openScreen }) {
+export default function PeopleOverview({ openScreen, navItems }) {
   const [data, setData] = useState(null);
   /* People → Home's own answer: to-dos, the waiting number, probation, this week, last month's close. */
   const [home, setHome] = useState(null);
@@ -494,6 +494,8 @@ export default function PeopleOverview({ openScreen }) {
   const inboxCount = canOpenInbox && waiting > 0 ? waiting : 0;
   const destinations = [
     canOpenInbox && { key: 'approvals', icon: 'Tray', label: 'Inbox', accessibleName: inboxCount ? `Inbox, ${plural(inboxCount, 'item')} ${inboxCount === 1 ? 'needs' : 'need'} your action` : undefined },
+    navItems?.some((item) => item.key === 'myLeave') && { key: 'myLeave', icon: 'budgets', label: 'My leave' },
+    may('ATTENDANCE::Leave Requests::VIEW') && { key: 'leaveRequests', icon: 'approvals', label: 'Leave requests' },
     may('ATTENDANCE::Leave Requests::VIEW') && { key: 'leaveCalendar', icon: 'budgets', label: 'Leave calendar' },
     may('PEOPLE::Employees::VIEW') && { key: 'employees', icon: 'customers', label: 'Employee directory' },
     may('ATTENDANCE::My Attendance::VIEW') && { key: 'myRequests', icon: 'approvals', label: 'My requests' },

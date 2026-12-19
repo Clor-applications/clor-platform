@@ -84,7 +84,7 @@ export const setAllocation = (body) => send('/leave/allocations', 'PUT', body);
 export const deleteLeaveAdjustment = (adjustmentId) => send(`/leave/adjustments/${id(adjustmentId)}`, 'DELETE');
 
 /** The company's leave period (e.g. April–March), with this, the last and the next period's bounds and names. */
-export const getLeaveSettings = () => get('/leave/settings');
+export const getLeaveSettings = (editing = false) => get(editing === true ? '/leave/settings?editing=1' : '/leave/settings');
 export const saveLeaveSettings = (body) => send('/leave/settings', 'PUT', body);
 /** The leave register of a period: opening, credited, changed, taken, paid out, waiting, lapsed, left. */
 export const getLeaveRegister = (params) => get(`/leave/register${query(params)}`);

@@ -91,7 +91,14 @@ export default function LeaveRequests({ params = {}, updateParams, openScreen, s
   const types = useRequest(() => listLeaveTypes(), []);
   const year = p.year ? Number(p.year) : settings.data?.current?.year;
   const query = { status: tab === 'all' ? undefined : tab, q: p.q, leaveTypeId: p.type, year, limit: size, offset: (page - 1) * size };
-  const list = useRequest(() => (year ? pageLeaveRequests(query) : Promise.resolve(null)), [JSON.stringify(query)]);
+  // Keep the last page during a refresh only if it belongs to the current filters.
+  const queryKey = JSON.stringify(query);
+  const pageRequest = useRequest(async () => year ? { key: queryKey, result: await pageLeaveRequests(query) } : null, [queryKey]);
+  const list = {
+    ...pageRequest,
+    data: pageRequest.data?.key === queryKey ? pageRequest.data.result : null,
+    loading: pageRequest.loading || (!!year && !pageRequest.error && pageRequest.data?.key !== queryKey),
+  };
   const allRows = list.data?.requests || [];
   /* Round 47 escalate B: a "Waiting too long" list of requests waiting more than three days. */
   const longWaiting = tab === 'PENDING' ? allRows.filter((r) => isWaitingTooLong(r.createdAt)) : [];
@@ -101,7 +108,8 @@ export default function LeaveRequests({ params = {}, updateParams, openScreen, s
   const [adding, setAdding] = useState(false);
   /* Today's figures for the tiles and the clash notice: the same overview Who's away reads; a refusal leaves them out. */
   const overview = useRequest(() => getTimeOverview().catch(() => null), []);
-  const [chosen, setChosen] = useState(() => new Set());
+  const [selected, setChosen] = useState(() => new Set());
+  const chosen = new Set(rows.filter((r) => selected.has(r.id)).map((r) => r.id));
   const [deciding, setDeciding] = useState(false);
   const mayApprove = allowed('ATTENDANCE::Leave Requests::APPROVE');
   /* While a request is open its drawer decides; the list's own buttons step aside so there is one place to decide. */
