@@ -5,7 +5,7 @@ import { Download, RefreshCw, Search } from '@ui/components/ui/lineIcons';
 
 import { exportRows } from '@ui/components/ListToolbar';
 import { listAudit, listAuditFacets } from '@platform/admin/audit';
-import { hasApp } from '@platform/context';
+import { companyStorageKey, currentUser, hasApp, orgId } from '@platform/context';
 import { AppTag, Avatar, Empty, FilterSelect, LoadError, Loading, PageHead } from './wsKit';
 import { DateFilter, shortWhen, spanFrom } from './AccountActivity';
 import './workspace.css';
@@ -260,16 +260,35 @@ export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
   const canOpenInvoice = Boolean(openApp && hasApp('accounting') && can('SALES::Invoices::VIEW'));
   const [entries, setEntries] = useState([]);
   const [facets, setFacets] = useState({ entities: [], actions: [] });
+  // Remember just the app selection, never a search term, person or record.
+  const userId = currentUser()?.id;
+  const appKey = userId && orgId() ? companyStorageKey(`audit.app.${userId}`) : null;
+  const rememberApp = (app) => {
+    if (!appKey) return;
+    try {
+      if (app) localStorage.setItem(appKey, app);
+      else localStorage.removeItem(appKey);
+    } catch {
+      // Filtering still works when storage is disabled.
+    }
+  };
   const [filters, setFilters] = useState(() => {
     let app = '';
     try {
       const asked = new URLSearchParams(window.location.search).get('for');
-      app = AUDIT_APPS.some((a) => a.id === asked) ? asked : asked === 'attendance' ? 'attendance-only' : '';
+      const saved = asked === null && appKey ? localStorage.getItem(appKey) : '';
+      const target = asked === 'attendance' ? 'attendance-only' : asked ?? saved;
+      // Subscriptions can arrive after this first render. Validate the filter against the audit API keys.
+      app = AUDIT_APPS.some((a) => a.id === target) ? target : '';
     } catch {
       /* no address */
     }
     return { app, entity: '', action: '', from: '', to: '', q: '', userId: '' };
   });
+  const selectApp = (app) => {
+    setFilters((previous) => ({ ...previous, app }));
+    rememberApp(app);
+  };
   const [span, setSpan] = useState('');
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -334,6 +353,7 @@ export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
   const clearFilters = () => {
     setQText('');
     setSpan('');
+    rememberApp('');
     setFilters({ app: '', entity: '', action: '', from: '', to: '', q: '', userId: '' });
   };
 
@@ -410,7 +430,7 @@ export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
             <input id="audit-q" type="search" value={qText} onChange={(e) => setQText(e.target.value)} className="ui-input" placeholder="Search by record or what happened" />
           </label>
           {/* The app's own menus, opening under each chip (owner, 19 Nov 2026), not the browser's select lists. */}
-          <FilterSelect label="App" value={filters.app} options={[['', 'All'], ...offered().map((a) => [a.id, a.label])]} onChange={(v) => setFilters((p) => ({ ...p, app: v }))} />
+          <FilterSelect label="App" value={filters.app} options={[['', 'All'], ...offered().map((a) => [a.id, a.label])]} onChange={selectApp} />
           <FilterSelect label="Person" value={filters.userId} options={[['', 'Anyone'], ...people]} onChange={(v) => setFilters((p) => ({ ...p, userId: v }))} />
           <FilterSelect label="Record" value={filters.entity} options={[['', 'All'], ...facets.entities.map((e) => [e, entityLabel(e)])]} onChange={(v) => setFilters((p) => ({ ...p, entity: v }))} />
           <FilterSelect label="Action" value={filters.action} options={[['', 'All'], ...facets.actions.map((a) => [a, ACTION_DONE[a] || actionWords(a)])]} onChange={(v) => setFilters((p) => ({ ...p, action: v }))} />

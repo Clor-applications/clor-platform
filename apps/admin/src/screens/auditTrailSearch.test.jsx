@@ -4,7 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ listAudit: vi.fn(), listAuditFacets: vi.fn() }));
 vi.mock('@platform/admin/audit', () => ({ listAudit: (f) => api.listAudit(f), listAuditFacets: () => api.listAuditFacets() }));
-vi.mock('@platform/context', () => ({ hasApp: () => true, requestOpenScreen: vi.fn() }));
+const scope = vi.hoisted(() => ({ company: 'A', user: 'owner' }));
+vi.mock('@platform/context', () => ({
+  hasApp: () => scope.loaded, requestOpenScreen: vi.fn(), currentUser: () => ({ id: scope.user }),
+  orgId: () => scope.company, companyStorageKey: (key) => `clor.${scope.company}.${key}`,
+}));
 vi.mock('@ui/components/ListToolbar', () => ({ exportRows: vi.fn() }));
 
 import AuditTrail from './AuditTrail';
@@ -13,6 +17,10 @@ import { exportRows } from '@ui/components/ListToolbar';
 const entry = (id, message) => ({ id, at: new Date().toISOString(), action: 'UPDATE', entity: 'INVOICE', message, by: { name: 'Asha' } });
 
 beforeEach(() => {
+  localStorage.clear();
+  scope.company = 'A';
+  scope.user = 'owner';
+  scope.loaded = true;
   api.listAuditFacets.mockReset().mockResolvedValue({ entities: [], actions: [] });
   api.listAudit.mockReset().mockResolvedValue({ entries: [entry('a1', 'Invoice INV-7 edited')] });
 });
@@ -103,4 +111,28 @@ it('corrects a historical draft description and opens the exact invoice only wit
   rerender(asUser(true));
   fireEvent.click(screen.getByRole('button', { name: 'Open invoice' }));
   expect(openApp).toHaveBeenCalledWith('accounting', 'invoices', { invoiceId: 'server-draft-id' });
+});
+
+it('remembers the chosen app only for the same company and user, until cleared', async () => {
+  const view = render(<AuditTrail />);
+  fireEvent.click(await screen.findByRole('button', { name: 'App: All' }));
+  fireEvent.click(await screen.findByRole('menuitemradio', { name: 'People' }));
+  await screen.findByRole('button', { name: 'App: People' });
+  view.unmount();
+  for (const [company, user, app] of [['B', 'owner', 'All'], ['A', 'viewer', 'All'], ['A', 'owner', 'People']]) {
+    Object.assign(scope, { company, user });
+    const next = render(<AuditTrail />);
+    await screen.findByRole('button', { name: `App: ${app}` });
+    if (app === 'People') fireEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    next.unmount();
+  }
+  render(<AuditTrail />);
+  await screen.findByRole('button', { name: 'App: All' });
+});
+
+it('restores a saved audit scope before the app list finishes loading', async () => {
+  scope.loaded = false;
+  localStorage.setItem('clor.A.audit.app.owner', 'people');
+  render(<AuditTrail />);
+  await waitFor(() => expect(api.listAudit).toHaveBeenCalledWith(expect.objectContaining({ app: 'people' })));
 });

@@ -15,7 +15,7 @@ vi.mock('@platform/admin/security', () => ({
 }));
 vi.mock('@ui/profile/AuthenticatorCard', () => ({ default: () => <section aria-label="Authenticator app" /> }));
 vi.mock('@platform/admin/audit', () => ({ listAudit: (f) => api.listAudit(f), listAuditFacets: () => api.listAuditFacets() }));
-vi.mock('@platform/context', () => ({ hasApp: () => true }));
+vi.mock('@platform/context', () => ({ hasApp: () => true, currentUser: () => null }));
 vi.mock('@ui/components/ListToolbar', () => ({ exportRows: (a) => api.exportRows(a) }));
 
 import SecuritySettings from './SecuritySettings';
