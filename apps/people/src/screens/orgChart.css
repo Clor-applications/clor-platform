@@ -328,7 +328,7 @@
 @media print { .oc-tree-outline { display: block; } .oc-stage .oc-flow { display: none; } }
 
 /* A nested outline keeps names and reporting relationships readable at phone width. */
-@media screen and (max-width: 767px) {
+@media screen and (max-width: 1023px) {
   #main-content .oc-workspace :is(.oc-flow,.oc-zoom) { display: none; }
   .oc-workspace .oc-tree-outline { display: block; width: 100%; overflow: auto; padding: 8px 0; }
   #main-content .oc-tree-outline :is(.oc-level,.oc-stack) { display: grid; justify-content: stretch; gap: 8px; margin: 0; padding: 0; }

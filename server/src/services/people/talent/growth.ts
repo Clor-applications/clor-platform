@@ -239,7 +239,14 @@ async function goalScores(orgId: string, employeeIds: string[], periodFrom: stri
 
 /* ------------------------------------------------------------------- reviews */
 
-export async function createCycle(v: Viewer, raw: any) {
+function checkReviewDeadlines(periodFrom: string, selfDue: string | null, managerDue: string | null) {
+  if ((selfDue && selfDue < periodFrom) || (managerDue && managerDue < periodFrom)) {
+    throw new TalentError('Review deadlines must be on or after the period begins.');
+  }
+  if (selfDue && managerDue && managerDue < selfDue) throw new TalentError('Managers review after the self-reviews are in.');
+}
+
+export async function saveCycle(v: Viewer, raw: any, id?: string) {
   const name = text(raw?.name, 120);
   if (!name) throw new TalentError('Name the cycle, for example 2026–27 annual review.');
   const periodFrom = date(raw?.periodFrom, 'start of the period', true)!;
@@ -247,10 +254,14 @@ export async function createCycle(v: Viewer, raw: any) {
   if (periodTo < periodFrom) throw new TalentError('The period ends before it starts.');
   const selfDue = date(raw?.selfDue, 'self-review date');
   const managerDue = date(raw?.managerDue, 'manager-review date');
-  if (selfDue && managerDue && managerDue < selfDue) throw new TalentError('Managers review after the self-reviews are in.');
+  checkReviewDeadlines(periodFrom, selfDue, managerDue);
   const departmentIds: string[] = Array.isArray(raw?.departmentIds) ? [...new Set<string>(raw.departmentIds.map(String))].slice(0, 100) : [];
   if (departmentIds.length && (await peoplePrisma.department.count({ where: { orgId: v.orgId, id: { in: departmentIds } } })) !== departmentIds.length) throw new TalentError('Pick departments from this company.');
-  return peoplePrisma.reviewCycle.create({ data: { accountId: v.accountId, orgId: v.orgId, name, periodFrom, periodTo, selfDue, managerDue, departmentIds, createdByUserId: v.userId } });
+  const data = { name, periodFrom, periodTo, selfDue, managerDue, departmentIds };
+  if (!id) return peoplePrisma.reviewCycle.create({ data: { ...data, accountId: v.accountId, orgId: v.orgId, createdByUserId: v.userId } });
+  const changed = await peoplePrisma.reviewCycle.updateMany({ where: { id, orgId: v.orgId, status: 'DRAFT' }, data });
+  if (!changed.count) throw new TalentError('Only a draft review cycle can be changed.', 409);
+  return peoplePrisma.reviewCycle.findFirstOrThrow({ where: { id, orgId: v.orgId } });
 }
 
 /**
@@ -265,12 +276,25 @@ export async function moveCycle(v: Viewer, id: string, to: string) {
   const next: Record<string, string> = { DRAFT: 'OPEN', OPEN: 'CALIBRATING', CALIBRATING: 'SHARED', SHARED: 'CLOSED' };
   if (next[c.status] !== to) throw new TalentError(`A review cycle that is ${statusWords(c.status)} cannot become ${statusWords(to)}.`, 409);
   if (to === 'OPEN') {
+    checkReviewDeadlines(c.periodFrom, c.selfDue, c.managerDue);
     const depts = (c.departmentIds as string[]) || [];
-    const staff = await peoplePrisma.employee.findMany({ where: { orgId: v.orgId, anonymisedAt: null, status: { in: ['ACTIVE', 'ON_NOTICE', 'SUSPENDED'] }, OR: [{ dateOfJoining: null }, { dateOfJoining: { lte: c.periodTo } }], ...(depts.length ? { departmentId: { in: depts } } : {}) }, select: { id: true, userId: true, reportingManagerId: true } });
+    const staff = await peoplePrisma.employee.findMany({
+      where: {
+        orgId: v.orgId, anonymisedAt: null,
+        AND: [
+          { OR: [{ dateOfJoining: null }, { dateOfJoining: { lte: c.periodTo } }] },
+          { OR: [{ status: { in: ['ACTIVE', 'ON_NOTICE', 'SUSPENDED'] } }, { status: 'LEFT', dateOfLeaving: { gte: c.periodFrom } }] },
+          { OR: [{ dateOfLeaving: null }, { dateOfLeaving: { gte: c.periodFrom } }] },
+        ],
+        ...(depts.length ? { departmentId: { in: depts } } : {}),
+      },
+      select: { id: true, userId: true, reportingManagerId: true },
+    });
     if (!staff.length) throw new TalentError('Nobody is in this cycle: no one works in those departments in the period.', 409);
     await peoplePrisma.$transaction(async (tx) => {
+      const opened = await tx.reviewCycle.updateMany({ where: { id, orgId: v.orgId, status: 'DRAFT', updatedAt: c.updatedAt }, data: { status: 'OPEN' } });
+      if (!opened.count) throw new TalentError('This review cycle changed. Reload it before opening.', 409);
       await tx.review.createMany({ data: staff.map((e) => ({ accountId: v.accountId, orgId: v.orgId, cycleId: id, employeeId: e.id, managerEmployeeId: e.reportingManagerId })), skipDuplicates: true });
-      await tx.reviewCycle.update({ where: { id }, data: { status: 'OPEN' } });
     });
     const managers = await peoplePrisma.employee.findMany({ where: { orgId: v.orgId, id: { in: [...new Set(staff.map((s) => s.reportingManagerId).filter(Boolean))] as string[] } }, select: { userId: true } });
     await notifyUsers(v.accountId, v.orgId, [...new Set(managers.map((m) => m.userId).filter(Boolean))] as string[], { kind: 'people.review', title: `Reviews to write: ${c.name}`, body: c.managerDue ? `By ${c.managerDue}` : null, link: { app: 'people', screen: 'reviews', params: { id } } as any }, { except: v.userId });

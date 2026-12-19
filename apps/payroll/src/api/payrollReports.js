@@ -10,6 +10,7 @@ import { requireOrgId as orgId } from '@platform/context';
 
 const base = () => `/orgs/${encodeURIComponent(orgId())}/payroll/reports`;
 const opts = { skipWarehouseHeader: true };
+export const listReportPeriods = () => apiFetch(`${base()}/periods`, opts);
 
 const get = (name, { periodId = '', from = '', to = '', threshold = '' } = {}) => {
   const query = new URLSearchParams();

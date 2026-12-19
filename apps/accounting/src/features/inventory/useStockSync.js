@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { hasApiSession } from '@ui/api/purchaseDocs';
 import { deleteStockDocument, listStockDocuments, putStockDocument } from '@ui/api/stockDocuments';
 import { notify } from '@ui/components/ui/notify';
-import { STOCK_COLLECTIONS, STOCK_KINDS, fingerprintOf, mergeServerDocs, newStockUid, toServerDoc } from './stockSync';
+import { STOCK_COLLECTIONS, STOCK_KINDS, fingerprintOf, fromServerDoc, mergeServerDocs, newStockUid, toServerDoc } from './stockSync';
 
 /**
  * Keeps stock adjustments and transfers on the server — see stockSync.js.
@@ -174,6 +174,19 @@ export const deleteStockDocOnServer = async (collection, row) => {
     notify.error(String(e?.message || 'The server would not delete it.'));
     return false;
   }
+};
+
+/** Update stock only after the receiving warehouse has a durable server receipt. */
+export const confirmStockTransferReceipt = async (row, patch, db, companyId) => {
+  const collection = 'stockTransfers';
+  if (!hasApiSession()) throw new Error('Sign in to confirm this transfer receipt.');
+  if (!row.uid) throw new Error('This transfer is still being saved. Wait a moment and try again.');
+  const next = { ...row, ...patch };
+  const doc = toServerDoc(collection, next, db, companyId);
+  const { document, replayed } = await putStockDocument(STOCK_KINDS[collection], row.uid, { ...doc, confirmReceipt: true });
+  const stored = fromServerDoc(collection, document, db, companyId, row.id);
+  if (!stored) throw new Error('Reload the transfer to see the saved receipt.');
+  return { stored, replayed };
 };
 
 export default useStockSync;

@@ -9,7 +9,8 @@ import { CalendarClock, Camera, ChevronDown, Hourglass, Pencil, Plus } from '@ui
 
 import { PageHeader, SkeletonCard, Button } from '@ui/components/ui/Primitives';
 import RecordTabs from '@ui/components/ui/RecordTabs';
-import ErrorState, { errorKind } from '@ui/components/ui/ErrorState';
+import ErrorState from '@ui/components/ui/ErrorState';
+import { errorKind } from '@ui/components/ui/errorKind';
 import Alert from '@ui/components/ui/Alert';
 import ActivityTimeline from '@ui/components/ui/ActivityTimeline';
 import Drawer from '@ui/components/ui/Drawer';

@@ -200,3 +200,16 @@ describe('one bank movement is one row', () => {
     expect(rows.find((r) => r.id === 'bank-502')?.ledgerName).toBe('ABC Traders');
   });
 });
+
+it('shows a server-linked payment once with its voucher number after reload', () => {
+  const payment = { ...db.payments[0], id: 9, amount: 13.47, number: 'PAY-1' };
+  const rows = cashBankTransactions({
+    ...db, journalEntries: [],
+    payments: [{ ...payment, companyId: 2, number: 'OTHER' }, payment],
+    bankTransactions: [{ id: 1, companyId: 1, date: payment.date, direction: 'OUT',
+      cashBankAccountId: 11, amount: 13.47, linkedPaymentId: 9, source: 'STATEMENT' }],
+  }, 1);
+  expect(rows).toEqual([expect.objectContaining({
+    kind: 'statement', number: 'PAY-1', amount: 13.47, status: 'Categorised',
+  })]);
+});

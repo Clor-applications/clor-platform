@@ -3,7 +3,9 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { approveLeave, rejectLeave } from '@ui/timeOff/api';
-import { ConnectionBar, DayTimeline, DecideInPlace, FigureLedger, TeamsToday, TodayFeed, arrivalWords, dayCurve, useConnection } from './HomeToday';
+import { ConnectionBar, DayTimeline, DecideInPlace, FigureLedger, TeamsToday, TodayFeed } from './HomeToday';
+import { arrivalWords, dayCurve } from './homeTodayTime';
+import { useConnection } from './useConnection';
 
 /*
  * People → Home, read and act on (owner, 22 Nov 2026): a chart you can point

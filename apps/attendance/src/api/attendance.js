@@ -12,6 +12,7 @@ const send = (path, method, body) => apiFetch(`${base()}${path}`, { method, body
 
 export const getOverview = (date) => get(`/overview${query({ date })}`);
 export const listEmployees = () => get('/employees').then((r) => r?.employees || []);
+export const exportEmployeeRoster = () => get('/employees?fields=export').then((r) => r?.employees || []);
 
 export const listRecords = (params) => get(`/records${query(params)}`);
 /* Bulk imports (the Import screen): rows in, a verdict per failed row out. */

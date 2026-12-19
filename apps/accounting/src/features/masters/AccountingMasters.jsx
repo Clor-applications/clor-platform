@@ -184,6 +184,7 @@ export const ItemsList = ({ db, setDb, currentCompany, warehouses = [], branches
           <Plus size={16} aria-hidden="true" /> New Item
         </button>
       }
+      savedView={{ filters: itemSearchFilters }}
       tabs={ITEM_TABS}
       tabsLabel="Item filter"
       statusInHeader
@@ -267,7 +268,31 @@ export const ItemsList = ({ db, setDb, currentCompany, warehouses = [], branches
   );
 };
 
-export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLedger = null }) => {
+function useAccountHierarchy(db, companyId) {
+  const accountTypes = useMemo(() => (Array.isArray(db.accountTypes) ? db.accountTypes : [])
+    .filter((t) => t.companyId === companyId)
+    .filter((t) => !t.isLegacy)
+    .slice()
+    .sort((a, b) => {
+      const am = String(a.main || '');
+      const bm = String(b.main || '');
+      if (am !== bm) return am.localeCompare(bm);
+      return String(a.name || '').localeCompare(String(b.name || ''));
+    }), [db.accountTypes, companyId]);
+
+  const accountGroups = useMemo(() => (Array.isArray(db.accountGroups) ? db.accountGroups : [])
+    .filter((g) => g.companyId === companyId)
+    .filter((g) => !g.isLegacy)
+    .slice()
+    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))), [db.accountGroups, companyId]);
+
+  const typeById = useMemo(() => new Map(accountTypes.map((t) => [String(t.id), t])), [accountTypes]);
+  const groupById = useMemo(() => new Map(accountGroups.map((g) => [String(g.id), g])), [accountGroups]);
+
+  return { accountGroups, typeById, groupById };
+}
+
+export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLedger = null, canCreate = true, canEdit = true, canDelete = true }) => {
   const companyAccountGroups = (Array.isArray(db.accountGroups) ? db.accountGroups : []).filter(
     (group) => group.companyId === currentCompany.id
   );
@@ -519,34 +544,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
     );
   };
 
-  const accountTypes = (Array.isArray(db.accountTypes) ? db.accountTypes : [])
-    .filter((t) => t.companyId === currentCompany.id)
-    .filter((t) => !t.isLegacy)
-    .slice()
-    .sort((a, b) => {
-      const am = String(a.main || '');
-      const bm = String(b.main || '');
-      if (am !== bm) return am.localeCompare(bm);
-      return String(a.name || '').localeCompare(String(b.name || ''));
-    });
-
-  const accountGroups = (Array.isArray(db.accountGroups) ? db.accountGroups : [])
-    .filter((g) => g.companyId === currentCompany.id)
-    .filter((g) => !g.isLegacy)
-    .slice()
-    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
-
-  const typeById = useMemo(() => {
-    const m = new Map();
-    for (const t of accountTypes) m.set(String(t.id), t);
-    return m;
-  }, [accountTypes]);
-
-  const groupById = useMemo(() => {
-    const m = new Map();
-    for (const g of accountGroups) m.set(String(g.id), g);
-    return m;
-  }, [accountGroups]);
+  const { accountGroups, typeById, groupById } = useAccountHierarchy(db, currentCompany.id);
 
   const typeRowToParent = (t) => {
     const main = String(t?.main || '').trim();
@@ -580,7 +578,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
       window.removeEventListener('scroll', onScrollOrResize, true);
       window.removeEventListener('resize', onScrollOrResize);
     };
-  }, [openMenu?.id]);
+  }, [openMenu?.id, openMenu?.buttonKey]);
 
   const openRowMenu = (kind, id, anchorEl) => {
     const buttonKey = `${String(kind)}:${String(id)}`;
@@ -684,14 +682,20 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
   }, [selectedGroupId, groupLedgerSearch, accountGroups, ledgerRows]);
 
   const openNewLedger = () => {
+    if (!canCreate) return;
     openModal(<LedgerCreateChooser onClose={() => openModal(null)} />, { title: 'Create', maxWidthClass: 'max-w-lg' });
   };
 
-  const openNewGroup = () => setLedgerForm({ mode: 'newGroup' });
+  const openNewGroup = () => { if (canCreate) setLedgerForm({ mode: 'newGroup' }); };
 
-  const openEditLedger = (ledger) => setLedgerForm({ mode: 'edit', ledger });
+  const openEditLedger = (ledger) => { if (canEdit) setLedgerForm({ mode: 'edit', ledger }); };
+  const openLedgerName = (ledger) => {
+    if (canEdit) openEditLedger(ledger);
+    else onOpenLedger?.(String(ledger.id));
+  };
 
   const openEditGroup = (group) => {
+    if (!canEdit) return;
     if (group?.isSystem) {
       notify.error('Default ledger groups cannot be edited.');
       return;
@@ -818,7 +822,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
    * The form takes the screen, the way the customer and vendor masters do. Back
    * and Cancel in its own bar return here; there is no dialog to dismiss.
    */
-  if (ledgerForm?.mode === 'editGroup') {
+  if (canEdit && ledgerForm?.mode === 'editGroup') {
     return (
       <AccountGroupForm
         fullPage
@@ -831,7 +835,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
     );
   }
 
-  if (ledgerForm?.mode === 'newGroup') {
+  if (canCreate && ledgerForm?.mode === 'newGroup') {
     return (
       <AccountGroupForm
         fullPage
@@ -843,7 +847,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
     );
   }
 
-  if (ledgerForm?.mode === 'newCustomer' || ledgerForm?.mode === 'newVendor') {
+  if (canCreate && (ledgerForm?.mode === 'newCustomer' || ledgerForm?.mode === 'newVendor')) {
     const PartyForm = ledgerForm.mode === 'newCustomer' ? CustomerForm : VendorForm;
     return (
       <div className="space-y-6">
@@ -852,7 +856,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
     );
   }
 
-  if (ledgerForm) {
+  if (ledgerForm && (ledgerForm.mode === 'edit' ? canEdit : canCreate)) {
     return (
       <div className="space-y-6">
         <ChartAccountForm
@@ -897,7 +901,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                       View transactions
                     </button>
                   )}
-                  <button
+                  {canEdit ? <button
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -906,9 +910,9 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                     className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                   >
                     <span className="ui-muted">Edit</span>
-                  </button>
+                  </button> : null}
 
-                  <button
+                  {canEdit ? <button
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -917,9 +921,9 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                     className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                   >
                     <span>{ledger.active === false ? 'Reactivate' : 'Make inactive'}</span>
-                  </button>
+                  </button> : null}
 
-                  <button
+                  {canDelete ? <button
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -928,7 +932,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                     className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2 text-[rgb(var(--neg))]"
                   >
                     <span>Delete</span>
-                  </button>
+                  </button> : null}
                 </>
               );
             }
@@ -936,7 +940,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
             const group = groupRows.find((x) => String(x.id) === String(openMenu.id));
             if (!group) return null;
 
-            if (group.isSystem) return null;
+            if (group.isSystem || (!canEdit && !canDelete)) return null;
 
             const editDisabled = false;
             const canDel = canDeleteGroup(group?.id);
@@ -944,7 +948,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
 
             return (
               <>
-                <button
+                {canEdit ? <button
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -955,9 +959,9 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                   }`}
                 >
                   <span>Edit</span>
-                </button>
+                </button> : null}
 
-                <button
+                {canDelete ? <button
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -969,7 +973,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
       title={deleteDisabled ? canDel.reason : ''}
                 >
                   <span>Delete</span>
-                </button>
+                </button> : null}
               </>
             );
           })()}
@@ -1010,7 +1014,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                 aria-label="Search ledgers in group"
               />
             </div>
-            <button type="button" className="ui-btn ui-btn-primary" onClick={openNewLedger}>
+            <button type="button" className="ui-btn ui-btn-primary" onClick={openNewLedger} disabled={!canCreate}>
               <Plus size={16} aria-hidden="true" /> New Ledger
             </button>
           </div>
@@ -1035,7 +1039,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                       <button
                         type="button"
                         className="font-semibold text-left text-[rgb(var(--brand))] hover:underline"
-                        onClick={() => openEditLedger(ledger)}
+                        onClick={() => openLedgerName(ledger)}
                       >
                         {ledger.name}
                       </button>
@@ -1092,12 +1096,13 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
           : { value: groupSearch, onChange: setGroupSearch, placeholder: 'Search groups…', label: 'Search groups' }
       }
       moreItems={[
-        { key: 'coa-import', label: 'Import Chart of Accounts', Icon: Upload },
+        ...(canCreate ? [{ key: 'coa-import', label: 'Import Chart of Accounts', Icon: Upload }] : []),
         { key: 'coa-template', label: 'Download import template', Icon: FileText },
         exportMenuItem('Export Chart of Accounts'),
       ]}
       onMoreSelect={(k) => {
         if (k === 'coa-import') {
+          if (!canCreate) return;
           coaImportInputRef.current?.click();
           return;
         }
@@ -1111,11 +1116,11 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
       }}
       primary={
         coaView === 'ledgers' ? (
-          <button type="button" onClick={openNewLedger} className="ui-btn ui-btn-primary">
+          <button type="button" onClick={openNewLedger} disabled={!canCreate} className="ui-btn ui-btn-primary">
             <Plus size={16} aria-hidden="true" /> New Ledger
           </button>
         ) : (
-          <button type="button" onClick={openNewGroup} className="ui-btn ui-btn-primary">
+          <button type="button" onClick={openNewGroup} disabled={!canCreate} className="ui-btn ui-btn-primary">
             <Plus size={16} aria-hidden="true" /> New Group
           </button>
         )
@@ -1183,7 +1188,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                             : 'A ledger is what a posting lands in. Setting up the company creates the usual ones; add the rest as you need them.'
                         }
                         routes={
-                          ledgerRows.length
+                          ledgerRows.length || !canCreate
                             ? undefined
                             : [
                                 {
@@ -1204,7 +1209,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                         <td className="ui-col-entity">
                           <button
                             type="button"
-                            onClick={() => openEditLedger(a)}
+                            onClick={() => openLedgerName(a)}
                             className="font-semibold text-left text-[rgb(var(--brand-ink))] hover:underline"
                           >
                             {a.name}
@@ -1274,7 +1279,7 @@ export const ChartOfAccounts = ({ db, setDb, openModal, currentCompany, onOpenLe
                             : 'A group decides which statement its ledgers land on — Sundry Debtors on the balance sheet, Indirect Expenses on the P&L.'
                         }
                         routes={
-                          groupRows.length
+                          groupRows.length || !canCreate
                             ? undefined
                             : [
                                 {
@@ -1360,7 +1365,6 @@ export const UomsList = ({ db, setDb, currentCompany }) => {
     .slice()
     .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
 
-  const seededCompanyRef = useRef(null);
   const [drawer, setDrawer] = useState(null);
   const [unitActionId, setUnitActionId] = useState(null);
   const unitActionAnchorRef = useRef(null);
@@ -1370,13 +1374,20 @@ export const UomsList = ({ db, setDb, currentCompany }) => {
   const visibleUoms = uomSearch.filtered;
 
   useEffect(() => {
-    if (!currentCompany?.id || seededCompanyRef.current === currentCompany.id || (hasDocsApiSession() && permissionsLoading)) return;
-    seededCompanyRef.current = currentCompany.id;
-    const existing = new Set(uoms.flatMap((u) => [u.name, u.code]).map((v) => String(v || '').trim().toLowerCase()).filter(Boolean));
-    const missing = COMMON_UOMS.filter((u) => !existing.has(u.name.toLowerCase()) && !existing.has(u.code.toLowerCase()));
-    let nextId = Math.max(0, ...(db.uoms || []).map((u) => Number(u.id) || 0));
-    const added = missing.map((u) => ({ ...u, id: ++nextId, companyId: currentCompany.id, description: '', preset: true }));
-    if (added.length) setDb((prev) => ({ ...prev, uoms: [...(prev.uoms || []), ...added] }));
+    const companyId = currentCompany?.id;
+    if (!companyId || (hasDocsApiSession() && permissionsLoading)) return;
+    // Seed from the latest working copy. Reconciliation can update these rows
+    // without cancelling its own network request or adding the presets twice.
+    setDb((prev) => {
+      const rows = prev.uoms || [];
+      const existing = new Set(rows.filter((u) => u.companyId === companyId)
+        .flatMap((u) => [u.name, u.code]).map((v) => String(v || '').trim().toLowerCase()).filter(Boolean));
+      const missing = COMMON_UOMS.filter((u) => !existing.has(u.name.toLowerCase()) && !existing.has(u.code.toLowerCase()));
+      if (!missing.length) return prev;
+      let nextId = Math.max(0, ...rows.map((u) => Number(u.id) || 0));
+      const added = missing.map((u) => ({ ...u, id: ++nextId, companyId, description: '', preset: true }));
+      return { ...prev, uoms: [...rows, ...added] };
+    });
     if (!hasDocsApiSession()) return;
     let cancelled = false;
     const reconcile = async () => {
@@ -1397,6 +1408,7 @@ export const UomsList = ({ db, setDb, currentCompany }) => {
       attachServerIds(serverUnits);
       if (!canCreateUnit) return;
       for (const unit of COMMON_UOMS) {
+        if (cancelled) return;
         if (serverMatch(unit, serverUnits)) continue;
         try {
           const created = (await createOrgMaster('UOM', unit.name, { code: unit.code, category: unit.category, description: '', preset: true }))?.master;
@@ -1408,12 +1420,13 @@ export const UomsList = ({ db, setDb, currentCompany }) => {
         }
       }
       if (!cancelled) {
-        try { attachServerIds((await listOrgMasters(['UOM']))?.masters || serverUnits); } catch { attachServerIds(serverUnits); }
+        try { serverUnits = (await listOrgMasters(['UOM']))?.masters || serverUnits; } catch { /* use the confirmed units */ }
+        if (!cancelled) attachServerIds(serverUnits);
       }
     };
     reconcile();
     return () => { cancelled = true; };
-  }, [currentCompany?.id, permissionsLoading, canCreateUnit]);
+  }, [currentCompany?.id, permissionsLoading, canCreateUnit, setDb]);
 
   const openCreate = () => {
     setDraft({ name: '', code: '', category: 'Count', description: '' });

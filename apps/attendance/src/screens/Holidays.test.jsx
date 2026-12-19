@@ -2,8 +2,9 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 
+import { PermissionContext } from '@ui/permissions/context';
 import Holidays from './Holidays';
-import { createHoliday } from '../api/attendance';
+import { createHoliday, getHolidayYear } from '../api/attendance';
 
 vi.mock('../api/attendance', () => ({
   dayLabel: (d) => d,
@@ -27,7 +28,7 @@ beforeEach(() => vi.clearAllMocks());
 it('sends a holiday once however often Add is pressed, and says it is saving', async () => {
   let finish;
   createHoliday.mockImplementation(() => new Promise((r) => { finish = r; }));
-  const { container } = render(<Holidays />);
+  const { container } = render(<PermissionContext.Provider value={{ isAdmin: true }}><Holidays /></PermissionContext.Provider>);
   const date = await waitFor(() => {
     const el = container.querySelector('input[type="date"]');
     if (!el) throw new Error('no form yet');
@@ -46,4 +47,20 @@ it('sends a holiday once however often Add is pressed, and says it is saving', a
   finish({ id: 'h1' });
   expect(await screen.findByRole('button', { name: /Add holiday/ })).toBeTruthy();
   expect(createHoliday).toHaveBeenCalledTimes(1);
+});
+
+
+it('shows company and branch holidays to Viewers with optional and delete controls disabled', async () => {
+  getHolidayYear.mockResolvedValueOnce({
+    stateMinimum: [],
+    holidays: [
+      { id: 'h1', name: 'Company holiday', date: '2026-12-25', isOptional: true },
+      { id: 'h2', name: 'Branch holiday', date: '2026-12-26', isOptional: false, branchId: 'branch', branchName: 'QA Branch' },
+    ],
+  });
+  render(<PermissionContext.Provider value={{ permissions: new Set(['ATTENDANCE::Holidays::VIEW']) }}><Holidays /></PermissionContext.Provider>);
+  expect((await screen.findByRole('checkbox', { name: 'Company holiday is optional' })).disabled).toBe(true);
+  expect(screen.getByRole('checkbox', { name: 'Branch holiday is optional' }).disabled).toBe(true);
+  expect(screen.getByRole('button', { name: 'Delete Branch holiday' }).disabled).toBe(true);
+  expect(screen.queryByRole('form', { name: 'Add a holiday' })).toBeNull();
 });

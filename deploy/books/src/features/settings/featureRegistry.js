@@ -75,7 +75,7 @@ export const DISPLAY_FEATURE_KEYS = new Set([
   'einvoice',
   'periodLock',
   'customerCodes', 'vendorCodes',
-  'centres',
+  'costCenters',
   'approvals',
 ]);
 
@@ -88,7 +88,7 @@ export const FEATURE_LABELS = {
   periodLock: 'Enable period lock',
   customerCodes: 'Enable customer codes',
   vendorCodes: 'Enable vendor codes',
-  centres: 'Enable cost & profit centres',
+  costCenters: 'Enable cost & profit centres',
   pos: 'Enable point-of-sale billing',
   estimates: 'Enable quotations and estimates',
   salesOrders: 'Enable sales orders',
@@ -132,7 +132,7 @@ const ASSIGNMENT = {
 
   /* General */
   paymentReminders:{ group: 'general', icon: BellRing },
-  centres:         { group: 'organisation', icon: Network, config: 'dimensionSettings' },
+  costCenters:         { group: 'organisation', icon: Network, config: 'dimensionSettings' },
   insights:        { group: 'general', icon: Table2 },
   gridTools:       { group: 'general', icon: Table2 },
   imports:         { group: 'general', icon: Upload },

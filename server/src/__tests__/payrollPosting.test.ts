@@ -20,6 +20,8 @@ const { buildApp } = await import('../app.js');
 const { prisma } = await import('../utils/prisma.js');
 const { platformPrisma } = await import('../utils/platformPrisma.js');
 const { payrollPrisma } = await import('../utils/payrollPrisma.js');
+const { peoplePrisma } = await import('../utils/peoplePrisma.js');
+const { runInTenant } = await import('../utils/tenantScope.js');
 const { PAYROLL_SOURCE_DOC_TYPE, postPayrollRun, PayrollPostingError } = await import('../services/payroll/posting.js');
 const { accountingFor } = await import('../services/payroll/accounting/client.js');
 
@@ -72,6 +74,11 @@ async function makeOwner(): Promise<Ctx> {
 
 const ledger = (c: Ctx, name: string, accountType: string) =>
   request(app).post(`/api/orgs/${c.orgId}/ledger/accounts`).set(at(c)).send({ name, accountType }).expect(201);
+
+const tallyConnector = (c: Ctx) => runInTenant(c.orgId, () => peoplePrisma.siteAgent.create({ data: {
+  accountId: c.accountId, orgId: c.orgId, name: 'Tally fixture', tokenHash: `tally-fixture-${rnd()}`, tokenPrefix: 'fixture',
+  configJson: JSON.stringify({ tally: { host: 'localhost', company: 'Tally fixture' } }), createdByUserId: 'test',
+} }));
 
 /**
  * A company that can actually post: salary expense, PF expense, and the two
@@ -192,6 +199,22 @@ describe('the entry payroll would write', () => {
     const p = (await api.get(c, `/runs/${runId}/posting-preview`).expect(200)).body.preview;
     expect(p.balanced).toBe(true);
     expect(p.totalDebit).toBe(p.totalCredit);
+  });
+
+  it('uses the same Tally voucher identity for downloads and connector retries', async () => {
+    const agent = await tallyConnector(c);
+    const file = (await api.get(c, `/runs/${runId}/tally`).expect(200)).body;
+    expect(file.xml).toContain('ACTION="Create"');
+    expect(file.xml).toContain(`REMOTEID="clor-payroll-${runId}"`);
+    expect((await api.get(c, `/runs/${runId}/tally`).expect(200)).body.xml).toBe(file.xml);
+
+    const send = () => api.post(c, `/runs/${runId}/tally/send`, { agentId: agent.id });
+    const replies = await Promise.all([send(), send()]);
+    expect(replies.map((reply) => reply.status).sort()).toEqual([200, 201]);
+    expect(replies[0].body.job.id).toBe(replies[1].body.job.id);
+    const jobs = await runInTenant(c.orgId, () => peoplePrisma.agentJob.findMany({ where: { agentId: agent.id } }));
+    expect(jobs).toHaveLength(1);
+    expect(JSON.parse(jobs[0].payloadJson).xml).toContain(`REMOTEID="clor-payroll-${runId}"`);
   });
 
   it('debits the cost and credits what is owed', async () => {
@@ -356,6 +379,12 @@ describe('what will not be posted', () => {
     expect(refused.status).toBe(409);
     expect(refused.body.code).toBe('RUN_NOT_APPROVED');
     expect(await prisma.journalEntry.count({ where: { orgId: c.orgId, sourceDocType: PAYROLL_SOURCE_DOC_TYPE } })).toBe(0);
+    const tally = await api.get(c, `/runs/${run.body.run.id}/tally`).expect(409);
+    expect(tally.body).toMatchObject({ code: 'RUN_NOT_APPROVED' });
+    expect(tally.body).not.toHaveProperty('xml');
+    const agent = await tallyConnector(c);
+    await api.post(c, `/runs/${run.body.run.id}/tally/send`, { agentId: agent.id }).expect(409);
+    expect(await runInTenant(c.orgId, () => peoplePrisma.agentJob.count({ where: { agentId: agent.id } }))).toBe(0);
   });
 
   it('refuses a component with nowhere to post, and names it', async () => {
@@ -494,5 +523,71 @@ describe('the boundary still holds', () => {
       where: { orgId: c3.orgId, sourceDocType: PAYROLL_SOURCE_DOC_TYPE, sourceDocId: id },
     });
     expect(entries).toBe(1);
+  });
+});
+
+describe('payroll-owned reversal', () => {
+  const correction = { date: '2026-10-01', reason: 'Incorrect cost allocation' };
+  async function posted() {
+    const c = await makeOwner();
+    const setup = await setUpCompany(c);
+    await addPerson(c, setup.structureId, 'Posted person', 1_200_000);
+    const id = await approvedRun(c, setup);
+    const post = await api.post(c, '/runs/' + id + '/post').expect(201);
+    return { c, id, path: '/runs/' + id + '/posting/reverse', original: post.body.posting.journalEntryId };
+  }
+
+  it('preserves the original, writes one contra on simultaneous retries and blocks duplicate exports and payments', async () => {
+    const { c, id, path, original } = await posted();
+    await api.post(c, path, { ...correction, reason: ' ' }).expect(400);
+    await api.post(c, path, { ...correction, date: '2026-09-31' }).expect(400);
+    await api.post(c, path, { ...correction, date: '2026-09-29' }).expect(409);
+    await api.post(await makeOwner(), path, correction).expect(404);
+    const results = await Promise.all([api.post(c, path, correction), api.post(c, path, correction)]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 201]);
+    const contra = results[0].body.reversedByEntryId;
+    expect(contra).toBeTruthy();
+    expect(results[1].body.reversedByEntryId).toBe(contra);
+    const read = await api.get(c, '/runs/' + id + '/posting').expect(200);
+    expect(read.body.posting).toMatchObject({ status: 'REVERSED', journalEntryId: original, reversedByEntryId: contra });
+    const entries = await prisma.journalEntry.findMany({ where: { orgId: c.orgId, sourceDocId: id }, include: { lines: true } });
+    expect(entries).toHaveLength(2);
+    const a = entries.find(e => e.id === original)!;
+    const b = entries.find(e => e.id === contra)!;
+    expect(a).toMatchObject({ status: 'REVERSED', reversedById: contra, date: '2026-09-30' });
+    expect(b).toMatchObject({ status: 'POSTED', reversesId: original, date: correction.date, branchId: c.branchId });
+    expect(b.narration).toContain(correction.reason);
+    for (const line of a.lines) {
+      expect(b.lines).toContainEqual(expect.objectContaining({ ledgerAccountId: line.ledgerAccountId, debit: line.credit, credit: line.debit }));
+    }
+    await api.post(c, '/runs/' + id + '/post').expect(409);
+    await api.get(c, '/runs/' + id + '/tally').expect(409);
+    const blocked = await api.post(c, '/payments', { runId: id, paymentDate: correction.date });
+    expect(blocked.body.code).toBe('POSTING_REVERSED');
+  });
+
+  it('releases a refused claim and recovers an interrupted receipt without a third journal', async () => {
+    const { c, id, path } = await posted();
+    await request(app).post('/api/orgs/' + c.orgId + '/ledger/fiscal-years/2026-27/lock')
+      .set(at(c)).send({ lockedThrough: '2026-09-30' }).expect(200);
+    const locked = await api.post(c, path, { ...correction, date: '2026-09-30' }).expect(409);
+    expect(locked.body.code).toBe('REVERSAL_REFUSED');
+    expect((await api.get(c, '/runs/' + id + '/posting')).body.posting.status).toBe('POSTED');
+    const first = await api.post(c, path, correction).expect(201);
+    // Simulate a crash after Books committed but before Payroll saved the receipt.
+    await runInTenant(c.orgId, () => payrollPrisma.payrollPosting.updateMany({
+      where: { orgId: c.orgId, runId: id }, data: { status: 'REVERSING', reversedByEntryId: null, reversedAt: null },
+    }));
+    const recovered = await api.post(c, path, correction).expect(201);
+    expect(recovered.body.reversedByEntryId).toBe(first.body.reversedByEntryId);
+    expect(await prisma.journalEntry.count({ where: { orgId: c.orgId, sourceDocId: id } })).toBe(2);
+  });
+
+  it('refuses reversal when a payment exists', async () => {
+    const { c, id, path } = await posted();
+    await api.post(c, '/payments', { runId: id, paymentDate: correction.date }).expect(201);
+    const result = await api.post(c, path, correction).expect(409);
+    expect(result.body.code).toBe('PAYMENT_EXISTS');
+    expect((await api.get(c, '/runs/' + id + '/posting')).body.posting.status).toBe('POSTED');
   });
 });

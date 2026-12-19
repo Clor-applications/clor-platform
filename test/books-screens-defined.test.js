@@ -15,8 +15,9 @@ const app = readFileSync('apps/accounting/src/App.jsx', 'utf8');
 describe('Books screens', () => {
   it('renders only components that are imported or declared', () => {
     const start = app.indexOf('const page = useMemo(() => {');
-    const end = app.indexOf('\n  }, [active,', start);
+    const end = app.indexOf('\n  }, [', start);
     expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
     const body = app.slice(start, end);
     const used = new Set([...body.matchAll(/<([A-Z][A-Za-z0-9]*)[\s/>]/g)].map((m) => m[1]));
     const declared = (name) =>

@@ -37,18 +37,18 @@ describe('the Workspace inbox', () => {
 
     const employee = (await request(app).post(`/api/orgs/${c.orgId}/people/employees`).set(at(c)).send({ name: 'Asha Rao', dateOfJoining: '2025-01-01' }).expect(201)).body.employee;
     const type = (await request(app).post(`/api/orgs/${c.orgId}/attendance/leave/types`).set(at(c)).send({ name: 'Casual leave', code: 'CL', annualDays: 12 }).expect(201)).body.type;
-    await request(app).post(`/api/orgs/${c.orgId}/attendance/leave/requests`).set(at(c)).send({ employeeId: employee.id, leaveTypeId: type.id, fromDate: '2026-11-20', toDate: '2026-11-21', reason: 'Family function' }).expect(201);
+    const leave = (await request(app).post(`/api/orgs/${c.orgId}/attendance/leave/requests`).set(at(c)).send({ employeeId: employee.id, leaveTypeId: type.id, fromDate: '2026-11-20', toDate: '2026-11-21', reason: 'Family function' }).expect(201)).body.request;
 
     const { body } = await inbox(c).expect(200);
     const decide = body.rows.filter((r: { kind: string }) => r.kind === 'decide');
     expect(decide).toHaveLength(1);
-    expect(decide[0]).toMatchObject({ app: 'people', title: 'Casual leave', who: 'Asha Rao', open: { app: 'people', screen: 'approvals' } });
+    expect(decide[0]).toMatchObject({ app: 'people', title: 'Casual leave', who: 'Asha Rao', open: { app: 'people', screen: 'leaveRequests', params: { id: leave.id } } });
     expect(decide[0].detail).toContain('20 Nov to 21 Nov');
 
     /* Joining tasks on the owner's name, opening the tasks tab. */
     const tasks = body.rows.filter((r: { kind: string }) => r.kind === 'task');
     expect(tasks.length).toBeGreaterThan(0);
-    expect(tasks[0].open).toEqual({ app: 'people', screen: 'approvals', params: { tab: 'tasks' } });
+    expect(tasks[0].open).toMatchObject({ app: 'people', screen: 'approvals', params: { tab: 'tasks', task: expect.any(String) } });
 
     /* An update of the reader's own, with its link. */
     await platformPrisma.notification.create({ data: { accountId: c.accountId, orgId: c.orgId, userId: c.userId, kind: 'payroll.bank_change', title: 'Bank details changed', linkJson: JSON.stringify({ app: 'payroll', screen: 'bankChanges' }) } });

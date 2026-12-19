@@ -1,0 +1,40 @@
+.review-register { container-type: inline-size; min-width: 0; max-width: 100%; }
+.review-register .record-checkbox { width: 42px; padding-inline: 4px; text-align: center; }
+.review-register .record-checkbox label { display: grid; place-items: center; min-height: 36px; cursor: pointer; }
+.review-register .record-checkbox input { opacity: 1; }
+.review-register tbody tr:has(.record-checkbox input:checked) > td { background: rgb(var(--brand) / .07); }
+.review-register th:has(.lv-grip) { padding-inline-end: 18px; }
+.review-register .report-column-heading-button { white-space: normal; }
+.review-register td.ui-col-entity .ui-row-open { overflow-wrap: anywhere; white-space: normal; text-align: start; }
+.review-register th, .review-register td { overflow-wrap: anywhere; }
+.review-register .ui-table { min-width: 0; }
+.ui-page-heading:has([data-view-scope^="payroll."], [data-view-scope^="attendance."]) { flex: none; height: auto; }
+@media (max-width: 639px) {
+  .review-register table.ui-table-phone thead :is(.record-checkbox, button) { display: none; }
+  :root:not(#pk) .review-register table.ui-table.ui-table-phone tbody > tr:has(td[data-phone="select"]) {
+    position: relative; padding-inline-start: 44px;
+  }
+  .review-register td[data-phone="select"] { position: absolute; inset-inline-start: 0; inset-block-start: 0; }
+  .review-register td[data-phone="select"] label { width: 44px; min-height: 44px; }
+  :root:not(#pk) .review-register table.ui-table-phone td:is([data-phone="key"],[data-phone="name"],[data-phone="sub"]) {
+    white-space: normal; overflow-wrap: anywhere;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 767px) {
+  .review-register.ui-table-scroll > table.ui-table.ui-table-phone { table-layout: auto; }
+}
+@media (min-width: 640px) {
+  @container (max-width: 940px) {
+    .review-register table.ui-table :is(th, td) {
+      padding-inline: 6px !important; white-space: normal; overflow-wrap: normal !important; word-break: normal;
+    }
+    .review-register table.ui-table th .report-column-heading-button { white-space: normal; text-align: start; }
+    .review-register table.ui-table .lv-grip { display: none; }
+    .review-register table.ui-table :is(.ui-col-amount, .ui-num, .ui-col-id) { white-space: nowrap !important; }
+    .review-register table.ui-table td.ui-col-entity { overflow-wrap: break-word !important; }
+  }
+  @container (max-width: 800px) {
+    .review-register table.ui-table .review-secondary { display: none !important; }
+  }
+}

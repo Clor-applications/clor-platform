@@ -1,3 +1,5 @@
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import { errorWords } from '@ui/utils/errorWords';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Lock, Users } from '@ui/components/ui/lineIcons';
@@ -36,6 +38,7 @@ const ICON = {
 const TONE = { peopleHiring: 2, peoplePerformance: 3, peopleEngage: 5, peopleBenefits: 2 };
 
 export default function PeopleModules() {
+  const mayEdit = can(usePermissions(), 'SETTINGS::Company Profile::EDIT');
   const [catalog, setCatalog] = useState(null);
   const [billing, setBilling] = useState(null);
   const [error, setError] = useState('');
@@ -55,6 +58,7 @@ export default function PeopleModules() {
   const owns = (app) => !billing?.restricted || (billing.ownedApps || []).includes(app);
 
   const flip = async (key, on) => {
+    if (!mayEdit || busy) return;
     setBusy(key);
     try {
       await setFeature(orgId(), branchId(), key, on);
@@ -90,7 +94,7 @@ export default function PeopleModules() {
                   <li key={f.key} className="people-module-tile" style={{ '--set-tone': `var(--cat-${TONE[f.key] || 1})` }}>
                     <span className="people-module-chip" aria-hidden="true">{Icon ? <Icon size={18} /> : null}</span>
                     <span className="people-module-switch">
-                      <Toggle label={f.label} checked={Boolean(f.enabled)} disabled={busy === f.key || (!f.entitled && !f.enabled)} onChange={(on) => flip(f.key, on)} />
+                      <Toggle label={f.label} checked={Boolean(f.enabled)} disabled={!mayEdit || busy === f.key || (!f.entitled && !f.enabled)} onChange={(on) => flip(f.key, on)} />
                     </span>
                     <p className="people-module-name">{f.label}</p>
                     {!f.entitled ? <p className="people-module-foot inline-flex items-center gap-1"><Lock size={12} aria-hidden="true" /> {f.upgradeHint || 'Not in your plan'}</p> : null}
@@ -110,7 +114,7 @@ export default function PeopleModules() {
                       <p className="people-setting-name">{f.label}</p>
                       <p className="people-setting-note">Hides advanced organisation settings for teams of up to 10 employees and 2 users.</p>
                     </div>
-                    <Toggle label={f.label} checked={Boolean(f.enabled)} disabled={busy === f.key || (!f.entitled && !f.enabled)} onChange={(on) => flip(f.key, on)} />
+                    <Toggle label={f.label} checked={Boolean(f.enabled)} disabled={!mayEdit || busy === f.key || (!f.entitled && !f.enabled)} onChange={(on) => flip(f.key, on)} />
                   </li>
                 ))}
               </ul>
@@ -137,7 +141,7 @@ export default function PeopleModules() {
                     </div>
                     <span className="inline-flex items-center gap-3">
                       <span className={`ui-pill ${!owned ? 'ui-pill-neutral' : on ? 'ui-pill-pos' : 'ui-pill-neutral'}`}>{!owned ? 'Not in plan' : on ? 'Connected' : 'Off'}</span>
-                      {switched ? <Toggle label={a.name} checked={on} disabled={busy === a.key || (!owned && !on)} onChange={(v) => flip(a.key, v)} /> : null}
+                      {switched ? <Toggle label={a.name} checked={on} disabled={!mayEdit || busy === a.key || (!owned && !on)} onChange={(v) => flip(a.key, v)} /> : null}
                     </span>
                   </li>
                 );

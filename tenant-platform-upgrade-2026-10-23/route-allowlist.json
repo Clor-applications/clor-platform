@@ -327,6 +327,11 @@
       "reason": "Employee self-service: reads their own company updates; portal token (authenticate) + anyAppLive (A-11); org and employee from the token."
     },
     {
+      "method": "PUT",
+      "path": "/api/portal/company-updates/events/:id/response",
+      "reason": "Employee self-service: records the signed-in employee's RSVP to an active People Engage event in their company and audience."
+    },
+    {
       "method": "POST",
       "path": "/api/portal/consent/withdraw",
       "reason": "Employee self-service: changes their own consent; portal token (authenticate) + anyAppLive (A-11); org and employee from the token."

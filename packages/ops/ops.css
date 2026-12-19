@@ -203,11 +203,7 @@ html[data-portal='ops'] .ops-search-icon {
   cursor: pointer;
 }
 .ops-avatar-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 8px);
-  z-index: 30;
-  min-width: 220px;
+  overflow-wrap: anywhere;
   padding: 6px;
   background: rgb(var(--surface));
   border: 1px solid rgb(var(--border-field));
@@ -241,8 +237,8 @@ html[data-portal='ops'] .ops-search-icon {
   color: rgb(var(--fg));
   cursor: pointer;
 }
-.ops-avatar-item:hover {
-  background: var(--ops-hover);
+.ops-avatar-item:is(:hover, [data-highlighted]) {
+  background: var(--ops-hover, rgb(var(--hover)));
 }
 
 html[data-portal='ops'] .ops-frame {
@@ -1172,3 +1168,67 @@ html[data-portal='ops'] .ws-stat-value {
 .ops-workflow-card svg { flex: 0 0 auto; color: rgb(var(--brand-ink)); }
 .ops-workflow-card span { display: grid; gap: 4px; }
 .ops-workflow-card small { color: rgb(var(--fg-subtle)); line-height: 1.45; }
+
+/* On a phone the primary queue action stays first. Secondary actions share a line when they fit. */
+@media (max-width: 640px) {
+  .ops-main:has(.ops-home-board) .ws-head .ws-head-side { width: 100%; }
+  .ops-main:has(.ops-home-board) .ws-head .ws-actions {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .ops-main:has(.ops-home-board) .ws-actions .ws-btn { white-space: normal; min-height: 44px; height: auto; padding: 8px; }
+  .ops-main:has(.ops-home-board) .ws-actions :is(.ws-btn--primary, :only-child, .ws-btn--primary + :last-child) { grid-column: 1 / -1; }
+}
+
+/* Keep the last status visible when the workspace narrows. */
+html[data-portal='ops'] #ops-main .ws-tabs {
+  flex-wrap: wrap;
+  height: auto;
+  row-gap: 4px;
+  overflow: visible;
+}
+@media (max-width: 760px) {
+  html[data-portal='ops'] #ops-main .ws-tabs { column-gap: 8px; }
+  html[data-portal='ops'] #ops-main .ws-tab { min-height: 44px; }
+}
+@media (max-width: 480px) {
+  html[data-portal='ops'] #ops-main .ws-tabs:has(> .ws-tab:nth-child(5)) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.25rem), 1fr));
+  }
+  html[data-portal='ops'] #ops-main .ws-tabs .ws-tab {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    height: auto;
+  }
+}
+
+/* Give each record its own height, including multiline names and action groups. */
+@media (max-width: 849px) {
+  html[data-portal='ops'] #ops-main table.ops-stack { display: block; }
+  html[data-portal='ops'] #ops-main table.ops-stack tbody tr {
+    height: auto;
+    min-height: 0;
+    padding: 14px;
+    gap: 6px;
+  }
+  html[data-portal='ops'] #ops-main table.ops-stack tbody tr td {
+    height: auto !important;
+    padding: 0 !important;
+    border: 0 !important;
+    width: auto;
+    line-height: 1.45;
+  }
+  html[data-portal='ops'] #ops-main .ops-stack td[data-label] {
+    display: grid;
+    grid-template-columns: minmax(82px, 34%) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 2px 10px;
+  }
+  html[data-portal='ops'] #ops-main .ops-stack td[data-label] > * { grid-column: 2; justify-self: start; min-width: 0; }
+  html[data-portal='ops'] #ops-main .ops-stack td[data-label]::before { grid-column: 1; grid-row: 1; }
+  html[data-portal='ops'] #ops-main .ops-stack td.ops-stack-actions > span { flex-wrap: wrap; }
+  html[data-portal='ops'] #ops-main .ops-stack td.ops-stack-actions button { min-height: 44px !important; height: auto !important; }
+}

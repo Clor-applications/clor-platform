@@ -37,3 +37,24 @@ describe('CommandPalette', () => {
     await waitFor(() => expect(screen.getAllByRole('option').length).toBeGreaterThan(0));
   });
 });
+
+it.each(['', 'invoices'])('closes on Escape and restores focus from the search input (%s)', async (query) => {
+  function Host() {
+    const [open, setOpen] = React.useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>Open global search</button>
+        {open ? <CommandPalette items={[{ key: 'invoices', label: 'Invoices' }]} onClose={() => setOpen(false)} /> : null}
+      </>
+    );
+  }
+  render(<Host />);
+  const trigger = screen.getByRole('button', { name: 'Open global search' });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const input = screen.getByRole('combobox', { name: 'Search CLOR' });
+  if (query) fireEvent.change(input, { target: { value: query } });
+  fireEvent.keyDown(input, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: 'Search CLOR' })).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+});

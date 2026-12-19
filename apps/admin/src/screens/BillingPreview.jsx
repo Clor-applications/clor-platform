@@ -7,7 +7,7 @@ import { requestOpenScreen } from '@platform/context';
 import { getEntitlement } from '@ui/api/features';
 import { Empty, LoadError, Loading, PageHead, SeatRow, appInfo } from './wsKit';
 import { inr } from './InvoiceDocument';
-import { InvoiceDrawer, InvoiceTable, invoiceDay, useInvoices } from './InvoiceDrawer';
+import { BILLING_ROLE_MESSAGE, InvoiceDrawer, InvoiceTable, invoiceDay, useInvoices } from './InvoiceDrawer';
 import { seatsByApp } from './overviewFigures';
 import PlanChange from './PlanChange';
 import './workspace.css';
@@ -50,7 +50,7 @@ export default function BillingPreview() {
   const [planState, setPlanState] = useState('loading');
   const [tries, setTries] = useState(0);
   const viewer = useInvoices();
-  const { invoices, failed: invoicesFailed, reload: reloadInvoices, payOnline, openInvoice } = viewer;
+  const { invoices, failed: invoicesFailed, restricted, reload: reloadInvoices, payOnline, openInvoice } = viewer;
 
   useEffect(() => {
     let cancelled = false;
@@ -168,7 +168,9 @@ export default function BillingPreview() {
               View all invoices
             </button>
           </div>
-          {invoicesFailed ? (
+          {restricted ? (
+            <p className="ws-foot-note">{BILLING_ROLE_MESSAGE}</p>
+          ) : invoicesFailed ? (
             <LoadError onRetry={reloadInvoices}>Invoices could not be loaded. Try again in a minute.</LoadError>
           ) : invoices === null ? (
             <Loading shape="rows" rows={3} label="Loading invoices…" />

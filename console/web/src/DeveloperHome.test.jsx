@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from './api';
 import DeveloperHome from './DeveloperHome';
 import Knowledge from './Knowledge';
+import Overview from './Overview';
 
 const at = Date.UTC(2026, 11, 7, 9, 30);
 const overview = {
@@ -37,6 +38,8 @@ describe('Developer Home', () => {
     const go = vi.fn();
     render(<DeveloperHome go={go} me={{ role: 'ENGINEER' }} />);
     const queue = within(await screen.findByRole('region', { name: 'Needs attention' }));
+    const checks = within(await screen.findByRole('list', { name: 'Recent health checks' }));
+    expect(checks.getByRole('link', { name: /API Working/ })).toHaveAttribute('href', '/overview');
     const incident = await queue.findByRole('link', { name: 'Open incident' });
     expect(incident.getAttribute('href')).toBe('/monitoring?incident=books-demo');
     expect(queue.getAllByRole('listitem')[0].textContent).toContain('Owner Engineer');
@@ -48,6 +51,17 @@ describe('Developer Home', () => {
     expect(screen.getByRole('link', { name: 'Find request' }).getAttribute('href')).toBe('/monitoring?focus=request');
   });
 
+  it('keeps urgent alerts within reach when filtering for failed checks', async () => {
+    render(<DeveloperHome go={vi.fn()} me={{ role: 'ENGINEER' }} />);
+    await screen.findByRole('link', { name: 'Open incident' });
+    fireEvent.click(screen.getByRole('button', { name: /^Checks/ }));
+    expect(screen.queryByRole('link', { name: 'Open incident' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Review change' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /1 urgent alert/ }));
+    expect(screen.getByRole('link', { name: 'Open incident' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Review change' })).toBeNull();
+  });
+
   it('retains the incident during an outage without showing a stale firing status or live release', async () => {
     vi.mocked(api.incidents).mockResolvedValue({ ...alarms, reachable: false });
     vi.mocked(api.overview).mockRejectedValue(new Error('Overview unavailable'));
@@ -57,6 +71,7 @@ describe('Developer Home', () => {
     expect(await screen.findByRole('link', { name: 'Open incident' })).toBeTruthy();
     expect(screen.queryByText('Action needed now')).toBeNull();
     expect(screen.queryByText('rel-012abcd')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Recent health checks' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Find request' })).toBeNull();
   });
 
@@ -72,5 +87,19 @@ describe('Developer Home', () => {
     render(<Knowledge go={vi.fn()} />);
     expect(screen.getByRole('link', { name: /Books invoice won’t save/ })).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Can’t sign in/ })).toBeNull();
+  });
+});
+
+describe('Platform status', () => {
+  it('clears previously healthy results after a failed refresh and retries', async () => {
+    vi.mocked(api.overview).mockResolvedValue({ rows: [overview.rows[0]] });
+    render(<Overview />);
+    await screen.findByRole('button', { name: 'API' });
+    vi.mocked(api.overview).mockRejectedValueOnce(new Error('Service offline'));
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByText('Service offline')).toBeTruthy();
+    expect(screen.queryByText('Working')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Working')).toBeTruthy();
   });
 });

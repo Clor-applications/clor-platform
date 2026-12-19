@@ -44,7 +44,7 @@ const defaultPlaceholder = () => (typeof document !== 'undefined' && document.do
   ? 'Search invoices, customers, reports, settings…'
   : 'Search screens and apps…');
 
-export default function CommandPalette({ onClose, items = [], onSelect, searchRecords, loadRecords, remember = false, placeholder = defaultPlaceholder() }) {
+export default function CommandPalette({ onClose, items = [], onSelect, searchRecords, loadRecords, remember = false, placeholder = defaultPlaceholder(), searchScope }) {
   const [query, setQuery] = useState('');
   /* Round 55 (recentsearch A): with `remember`, an empty box opens on the last five searches; choosing one types it back in. Read once per opening. */
   const [recent] = useState(() => (remember ? recentSearches() : []));
@@ -126,6 +126,12 @@ export default function CommandPalette({ onClose, items = [], onSelect, searchRe
       role="dialog"
       aria-modal="true"
       aria-label="Search CLOR"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onClose?.();
+      }}
     >
       {/* Scrim: dismisses on click, and dims enough to isolate the panel. */}
       <button
@@ -170,6 +176,7 @@ export default function CommandPalette({ onClose, items = [], onSelect, searchRe
           {results.length === 0 ? (
             <p className="px-4 py-8 text-center text-sm ui-muted">
               Nothing matches “{query}”.
+              {searchScope ? <span className="mt-1 block">{searchScope}</span> : null}
             </p>
           ) : (
             results.map((it) => {

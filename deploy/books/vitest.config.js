@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -12,6 +13,11 @@ import react from '@vitejs/plugin-react';
  */
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    alias: { '@ui': fileURLToPath(new URL('../../packages/ui/src', import.meta.url)) },
+    // The independent Books build supplies the runtime for shared UI.
+    dedupe: ['react', 'react-dom', 'lucide-react'],
+  },
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.{js,jsx}'],

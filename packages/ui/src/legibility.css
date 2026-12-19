@@ -159,8 +159,7 @@
   background-color: transparent !important;
 }
 
-/* S2. Empty state: one line and one button in a 12px hairline block; no illustration on a list (DESIGN.md "Empty states"). */
-:root:not(#lg1):not(#lg2):not(#lg3):not([data-palette='indigo']) .ui-empty-art { display: none !important; }
+/* S2. Reserve the illustration for the empty list, above its message and action. */
 :root:not(#lg1):not(#lg2):not(#lg3):not([data-palette='indigo']) .ui-empty-state {
   border: 1px solid rgb(var(--border));
   border-radius: 0.75rem;

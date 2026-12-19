@@ -5,7 +5,6 @@ import { ArrowLeft, ArrowRight, ExternalLink, Plus, Send } from '@ui/components/
 import { getTicket, listTickets, openTicket, replyTicket, ticketSolved } from '@platform/admin/account';
 import { lastErrorRef } from '@platform/http';
 import { hasApp, requestOpenHelp } from '@platform/context';
-import { INCLUDED_IN } from '@platform/includedApps';
 import { Avatar, LoadError, Loading, PageHead, WsDrawer, ago, askDiscard } from './wsKit';
 import './workspace.css';
 import './ws-security.css';
@@ -232,6 +231,8 @@ function NewTicket({ open, onClose, onOpened }) {
   const [form, setForm] = useState(emptyTicket);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const attendanceInsidePeople = hasApp('people');
+  const canChooseAttendance = attendanceInsidePeople || hasApp('attendance');
   const lastCode = open ? lastErrorRef() : null;
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
   const valid = form.subject.trim().length >= 4 && form.body.trim().length >= 10;
@@ -292,8 +293,7 @@ function NewTicket({ open, onClose, onOpened }) {
         <div className="grid">
           <label htmlFor="ws-ticket-app" className="text-sm">Which app</label>
           <select id="ws-ticket-app" className="ui-select" value={form.app} onChange={set('app')}>
-            {/* An app the company has inside another (Attendance, on People) is not a choice of its own. */}
-            {APP.filter(([k]) => !(INCLUDED_IN[k] && hasApp(INCLUDED_IN[k]))).map(([k, l]) => <option key={k || 'none'} value={k}>{l}</option>)}
+            {APP.filter(([k]) => k !== 'attendance' || canChooseAttendance).map(([k, l]) => <option key={k || 'none'} value={k}>{k === 'attendance' && attendanceInsidePeople ? 'Attendance in People' : l}</option>)}
           </select>
         </div>
         <label className="grid">

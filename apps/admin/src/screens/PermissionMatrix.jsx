@@ -30,7 +30,7 @@ const actionLabel = {
 
 const key = permissionKey;
 
-export default function PermissionMatrix({ modules: given, granted, onToggle, onSetMany, initiallyOpen = 2 }) {
+export default function PermissionMatrix({ modules: given, granted, onToggle, onSetMany, initiallyOpen = 2, readOnly = false }) {
   /* Every editor draws the same sections, Time & Leave included, whichever list it was handed (split already or not). */
   const modules = useMemo(() => displayModules(given), [given]);
   /* Two sections share the ATTENDANCE key, which every wire key carries; displayKey tells them apart on screen. */
@@ -79,6 +79,7 @@ export default function PermissionMatrix({ modules: given, granted, onToggle, on
                 <input
                   type="checkbox"
                   checked={all}
+                  disabled={readOnly}
                   ref={(el) => {
                     if (el) el.indeterminate = some;
                   }}
@@ -117,7 +118,7 @@ export default function PermissionMatrix({ modules: given, granted, onToggle, on
                           return (
                             <td key={a} style={{ textAlign: 'center' }}>
                               {supported ? (
-                                <input type="checkbox" checked={granted.has(k)} onChange={() => onToggle(k)} aria-label={`${actionLabel[a]} ${r.label}`} />
+                                <input type="checkbox" checked={granted.has(k)} disabled={readOnly} onChange={() => onToggle(k)} aria-label={`${actionLabel[a]} ${r.label}`} />
                               ) : (
                                 <span style={{ color: 'rgb(var(--ws-muted))' }} aria-label="Not applicable">–</span>
                               )}
@@ -128,6 +129,7 @@ export default function PermissionMatrix({ modules: given, granted, onToggle, on
                           <input
                             type="checkbox"
                             checked={rowAll}
+                            disabled={readOnly}
                             ref={(el) => {
                               if (el) el.indeterminate = !rowAll && rowKeys.some((k) => granted.has(k));
                             }}

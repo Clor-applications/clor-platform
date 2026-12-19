@@ -1,25 +1,7 @@
+import { errorKind } from './errorKind';
+import { FeedbackArt } from './FeedbackArt';
 import React from 'react';
 import { AlertCircle, Clock, Lock, SearchX, WifiOff, RefreshCw } from '@ui/components/ui/lineIcons';
-
-/**
- * ErrorState (People design spec v1 §8): one place that says what went wrong
- * and what to do, without losing work. `errorKind(err)` reads an apiFetch
- * error: a network failure (no answer) is "offline"; a server answer is told
- * apart by status. The browser's online flag is only a hint (§8): a request
- * that failed while "online" is still a failed request.
- */
-export function errorKind(err) {
-  if (!err) return null;
-  if (err.network) return 'offline';
-  const s = Number(err.status || 0);
-  if (s === 401) return 'signedOut';
-  if (s === 403) return 'forbidden';
-  if (s === 404) return 'notFound';
-  if (s === 409) return 'conflict';
-  if (s === 429) return 'tooMany';
-  if (s >= 500 || !s) return 'unavailable';
-  return 'failed';
-}
 
 /** Outside Books the owner picked "Try again" (round 12); Books keeps "Retry". */
 const defaultRetry = () => (typeof document !== 'undefined' && document.documentElement.dataset.palette === 'indigo' ? 'Retry' : 'Try again');
@@ -44,7 +26,11 @@ export default function ErrorState({ kind, error = null, title, body, onRetry = 
   const ref = error?.requestId;
   return (
     <div className={`ui-error-state ${compact ? 'is-compact' : ''}`} role={k === 'slow' ? 'status' : 'alert'}>
-      <span className="ui-error-state-pic" aria-hidden="true"><Icon size={compact ? 20 : 32} className="ui-error-state-icon" /></span>
+      {!compact && ['unavailable', 'failed', 'offline', 'notFound'].includes(k) ? (
+        <FeedbackArt kind={k === 'notFound' ? 'filtered' : 'error'} />
+      ) : (
+        <span className="ui-error-state-pic" aria-hidden="true"><Icon size={compact ? 20 : 32} className="ui-error-state-icon" /></span>
+      )}
       <p className="ui-error-state-title">{title || c.title}</p>
       {message ? <p className="ui-error-state-body">{message}</p> : null}
       {ref && (k === 'unavailable' || k === 'failed') ? <p className="ui-caption">Reference: <span className="tabular-nums">{ref}</span></p> : null}

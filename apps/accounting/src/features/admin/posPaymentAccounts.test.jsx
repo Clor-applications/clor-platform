@@ -115,4 +115,16 @@ describe('POS payment accounts', () => {
     // The selection does not stick, because the server did not accept it.
     await waitFor(() => expect(screen.getByLabelText('Cash account').value).toBe(''));
   });
+
+  it('shows assigned ledger names to a viewer without offering mapping controls', async () => {
+    getPosTenderAccounts.mockResolvedValue(payload({
+      tenders: { CASH: { status: 'DIRECT', ledgerAccountId: 'till-1', ledgerName: 'Counter Till', controlKind: 'CASH' } },
+    }));
+    render(<PosPaymentAccounts canEdit={false} branchLabel="Head Office" />);
+
+    expect(await screen.findByText('Counter Till')).toBeInTheDocument();
+    expect(screen.queryAllByRole('combobox')).toHaveLength(0);
+    expect(setPosTenderAccount).not.toHaveBeenCalled();
+    expect(clearPosTenderAccount).not.toHaveBeenCalled();
+  });
 });

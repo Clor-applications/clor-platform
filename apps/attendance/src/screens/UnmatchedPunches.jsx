@@ -105,6 +105,12 @@ export default function UnmatchedPunches({ peopleTimePage, menuLabel } = {}) {
       <LoadFailed message={loadError} onRetry={load} />
       {!rows ? (
         loadError ? null : <SkeletonCard lines={4} />
+      ) : !rows.length ? (
+        <EmptyState
+          icon={Fingerprint}
+          title="Every punch is matched"
+          description={peopleTimePage ? undefined : "Reader user IDs that match no employee list here. Choose who each one is; their past punches become days and their next ones match on their own."}
+        />
       ) : (
         <div className="ui-table-scroll">
           <TimeRegisterTable enabled={peopleTimePage} register="UnmatchedPunches" required={['Reader ID', 'Employee']} className="ui-table ui-table-sticky w-full">
@@ -123,15 +129,7 @@ export default function UnmatchedPunches({ peopleTimePage, menuLabel } = {}) {
               {!shown.length ? (
                 <tr>
                   <td colSpan={7}>
-                    {rows.length ? (
-                      <EmptyState kind="filtered" totalCount={rows.length} title="No reader IDs match" description="Nothing matches the search or the column filters." />
-                    ) : (
-                      <EmptyState
-                        icon={Fingerprint}
-                        title="Every punch is matched"
-                        description={peopleTimePage ? undefined : "Reader user IDs that match no employee list here. Choose who each one is; their past punches become days and their next ones match on their own."}
-                      />
-                    )}
+                    <EmptyState kind="filtered" totalCount={rows.length} title="No reader IDs match" description="Nothing matches the search or the column filters." />
                   </td>
                 </tr>
               ) : (

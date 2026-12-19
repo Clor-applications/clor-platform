@@ -46,6 +46,19 @@ beforeEach(() => {
 });
 
 describe('Payments', () => {
+  it('moves between providers and the log with the keyboard', async () => {
+    render(<Payments role="BILLING" />);
+    const providers = await screen.findByRole('tab', { name: 'Providers' });
+    const log = screen.getByRole('tab', { name: 'Payments log' });
+    providers.focus();
+    fireEvent.keyDown(providers, { key: 'End' });
+    expect(log).toHaveFocus();
+    expect(log).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(log, { key: 'Home' });
+    expect(providers).toHaveFocus();
+    expect(providers).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('lists the providers and says which one customers pay through', async () => {
     render(<Payments role="BILLING" />);
     expect(await screen.findByText('Customers pay through Manual: UPI and bank transfer')).toBeTruthy();

@@ -1,10 +1,13 @@
+import { dayParts } from './attendanceDay';
+import SceneHeader from '@ui/components/brand/SceneHeader';
+import { ListMessage, ListSkeleton } from '@ui/components/ui/ListFeedback';
+import scene from '@ui/assets/attendance-scene.webp';
 import '@ui/components/ui/DashboardBoard.css';
 import React, { useCallback, useEffect, useState } from 'react';
 import { CalendarDays, ChevronRight, ListChecks } from '@ui/components/ui/lineIcons';
 import { Fingerprint, Inbox } from 'lucide-react';
 
 
-import { PageHeader, SkeletonCard } from '@ui/components/ui/Primitives';
 import { PartsRing } from '@ui/components/ui/FigureViews';
 import '../attendance.css';
 
@@ -47,25 +50,6 @@ function daySentence(data, isToday) {
   if (data.onLeave) parts.push(`${data.onLeave} on leave`);
   if (data.absent) parts.push(`${data.absent} absent`);
   return `${parts.join(', ')}.`;
-}
-
-/** The day's parts for the ring: on time, late, on leave, absent, and the rest not in yet (or not marked, on a past day). */
-export function dayParts(data, isToday) {
-  const inn = data.present + data.halfDay;
-  const late = Math.min(inn, data.late.length);
-  const rest = Math.max(0, data.headcount - inn - data.onLeave - data.absent);
-  return {
-    total: Math.max(data.headcount, inn + data.onLeave + data.absent),
-    middle: `${Math.min(100, Math.round((inn / Math.max(1, data.headcount)) * 100))}%`,
-    middleWords: `${inn} of ${data.headcount} in`,
-    parts: [
-      { key: 'onTime', label: 'In on time', value: inn - late, tone: 'pos' },
-      { key: 'late', label: 'In late', value: late, tone: 'warn' },
-      { key: 'leave', label: 'On leave', value: data.onLeave, tone: 'info' },
-      { key: 'absent', label: 'Absent', value: data.absent, tone: 'neg' },
-      { key: 'rest', label: isToday ? 'Not in yet' : 'Not marked', value: rest, tone: 'none' },
-    ],
-  };
 }
 
 /** Who is in today, who is late, who has not come, and what is waiting for HR. */
@@ -148,6 +132,11 @@ export default function AttendanceToday({ openScreen }) {
 
   /* The gate screen asks again every minute while it is open. */
   const refresh = useCallback(() => setAttempt((n) => n + 1), []);
+  const chooseDay = value => {
+    if (!value || value > todayIst() || value === date) return;
+    setDate(value);
+    setOnScreen(false);
+  };
   const go = (key) => openScreen && openScreen(key);
   const waiting = data
     ? [
@@ -169,10 +158,10 @@ export default function AttendanceToday({ openScreen }) {
 
   return (
     <div className="space-y-3">
-      <PageHeader
+      <SceneHeader scene={scene}
         entity="attendance"
-        title="Today"
-        description={data?.holiday ? `Holiday: ${data.holiday}` : undefined} introduction={data?.holiday ? undefined : 'Attendance at a glance.'}
+        title={isToday ? 'Today' : 'Attendance'}
+        description={data?.holiday ? `Holiday: ${data.holiday}` : undefined}
         /* The day's figures as one count line, not six tiles (DESIGN.md "Page header"; design audit step 2).
            Zero clauses drop out; late, absent and not marked are the ones that need someone. */
         counts={data ? [
@@ -186,14 +175,15 @@ export default function AttendanceToday({ openScreen }) {
         actions={
           <>
             {data ? <button type="button" className="ui-btn ui-btn-secondary" onClick={() => setOnScreen(true)}>Show on a screen</button> : null}
-            <input type="date" className="ui-input" value={date} max={todayIst()} onChange={(e) => { if (e.target.value) { setDate(e.target.value); setOnScreen(false); } }} aria-label="Day" />
+            {!isToday && <button type="button" className="ui-btn ui-btn-secondary" onClick={() => chooseDay(todayIst())}>Back to today</button>}
+            <input type="date" className="ui-input" value={date} max={todayIst()} onChange={e => chooseDay(e.target.value)} aria-label="Day" />
           </>
         }
       />
       <div className="pb-8 space-y-6">
-      <LoadFailed message={error} onRetry={() => setAttempt((n) => n + 1)} />
+      {error && <ListMessage error title="Couldn’t load attendance" onAction={() => { setDayResult(null); refresh(); }}>{error}</ListMessage>}
       {!data ? (
-        error ? null : <SkeletonCard lines={6} />
+        error ? null : <ListSkeleton label="Loading attendance…" rows={5} />
       ) : (
         <>
           <div className="dashboard-board">
@@ -233,8 +223,8 @@ export default function AttendanceToday({ openScreen }) {
           <div className="grid items-stretch gap-4 xl:grid-cols-3">
             <section className={`att-chart ${readers ? 'xl:col-span-2' : 'xl:col-span-3'}`} aria-labelledby="week-h">
               <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
-                <span className="flex items-baseline gap-3">
-                  <h2 id="week-h" className="ui-t-sec">Last {week?.length || 7} days</h2>
+                <span className="flex flex-wrap items-baseline gap-2">
+                  <h2 id="week-h" className="ui-t-sec">{week?.length === 1 ? 'Last day' : `Last ${week?.length || 7} days`}</h2>
                   {weekRate != null ? <span className="ui-caption tabular-nums">{weekRate}% turned up on working days</span> : null}
                 </span>
                 <span className="ui-caption ui-legend">
@@ -259,7 +249,8 @@ export default function AttendanceToday({ openScreen }) {
                       const pct = (n) => (total ? (n / total) * 100 : 0);
                       const label = `${weekday(d.date)} ${Number(d.date.slice(8))}: ${inn} in, ${d.absent} absent, ${d.leave} on leave${d.holiday ? `, ${d.holiday}` : d.off ? ', weekly off' : ''}`;
                       return (
-                        <li key={d.date} aria-label={label} title={label} data-today={d.date === todayIst() ? '' : undefined} data-off={off ? '' : undefined}>
+                        <li key={d.date} title={label} data-today={d.date === todayIst() ? '' : undefined} data-off={off ? '' : undefined}>
+                          <button type="button" className="day-column" aria-label={`View ${label}`} aria-pressed={date === d.date} onClick={() => chooseDay(d.date)} />
                           <span className="ui-week-n tabular-nums" aria-hidden="true">
                             {off || !total ? '' : <>{inn}<small>/{total}</small></>}
                           </span>
@@ -339,7 +330,7 @@ export default function AttendanceToday({ openScreen }) {
                   ))}
                 </ul>
               ) : (
-                <p className="ui-muted text-sm">{isToday ? 'Everyone is in.' : 'No missing punches in this list.'}</p>
+                <p className="ui-muted text-sm">{isToday && data.headcount && data.present + data.halfDay === data.headcount ? 'Everyone is in.' : 'No missing punches in this list.'}</p>
               )}
             </section>
           </div>

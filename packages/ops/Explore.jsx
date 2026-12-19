@@ -287,7 +287,7 @@ export function ExploreLinks({ role, openRequest }) {
         </div>
       ) : (
         <div className="ws-table-wrap">
-          <table className="ws-table">
+          <table className="ws-table ops-stack">
             <caption className="sr-only">Explore links, newest first</caption>
             <thead>
               <tr>
@@ -305,7 +305,7 @@ export function ExploreLinks({ role, openRequest }) {
                 const [label, tone] = PASS_STATE[p.state] || [p.state, 'ws-pill'];
                 return (
                   <tr key={p.id}>
-                    <td>
+                    <td className="ops-primary">
                       <div>{p.email}</div>
                       {p.demoRequest ? (
                         <button type="button" className="ws-name-link ws-item-sub" onClick={() => openRequest(p.demoRequest.id)}>
@@ -313,16 +313,16 @@ export function ExploreLinks({ role, openRequest }) {
                         </button>
                       ) : null}
                     </td>
-                    <td>
+                    <td data-label="Sent">
                       {when(p.sentAt)}
                       {p.sendCount > 1 ? <div className="ws-item-sub">{p.sendCount} times</div> : null}
                     </td>
-                    <td>{p.lastUsedAt ? ago(p.lastUsedAt) : 'Not yet'}</td>
-                    <td className="num">{p.useCount}</td>
-                    <td>{day(p.revokedAt || p.expiresAt)}</td>
-                    <td><span className={tone}>{label}</span></td>
+                    <td data-label="Last used">{p.lastUsedAt ? ago(p.lastUsedAt) : 'Not yet'}</td>
+                    <td data-label="Times used" className="num">{p.useCount}</td>
+                    <td data-label="Works until">{day(p.revokedAt || p.expiresAt)}</td>
+                    <td data-label="State"><span className={tone}>{label}</span></td>
                     {mayAct ? (
-                      <td>
+                      <td className="ops-stack-actions">
                         <div className="flex gap-2 justify-end">
                           <Button plain className="ws-btn ws-btn--quiet ws-btn--small" loading={busy === `resend:${p.id}`} disabled={Boolean(busy)} onClick={() => act('resend', p)}>
                             Resend

@@ -1,3 +1,6 @@
+import { tallyPaymentLedgers } from './tallyPaymentLedgers';
+import { journalsForTally } from './bookJournals';
+
 /**
  * Tally XML export — the "give me Tally data" answer for the CA.
  *
@@ -71,14 +74,8 @@ export function buildTallyMastersXml(db, company) {
   ];
   for (const [name, parent] of staples) msgs.push(LEDGER(name, parent));
 
-  // Cash/bank ledgers actually used by receipts/payments.
-  for (const acc of (db.cashBankAccounts || []).filter((a) => a.companyId === companyId)) {
-    const parent = /cash/i.test(String(acc.name || '')) ? 'Cash-in-Hand' : 'Bank Accounts';
-    msgs.push(LEDGER(acc.name, parent));
-  }
-  if (!(db.cashBankAccounts || []).some((a) => a.companyId === companyId)) {
-    msgs.push(LEDGER('Cash', 'Cash-in-Hand'));
-  }
+  const { masters } = tallyPaymentLedgers(db, companyId);
+  for (const [name, parent] of masters) msgs.push(LEDGER(name, parent));
 
   for (const c of (db.customers || []).filter((x) => x.companyId === companyId)) {
     const name = c.displayName || c.name;
@@ -91,8 +88,8 @@ export function buildTallyMastersXml(db, company) {
 
   // Expense category + journal ledgers referenced by vouchers.
   const jeNames = new Set();
-  for (const je of (db.journalEntries || []).filter((x) => x.companyId === companyId)) {
-    for (const l of je.lines || []) if (l.accountName) jeNames.add(l.accountName);
+  for (const je of journalsForTally(db, companyId)) {
+    for (const l of je.lines || []) if (l.accountName && !masters.has(l.accountName)) jeNames.add(l.accountName);
   }
   for (const name of jeNames) msgs.push(LEDGER(name, 'Suspense A/c'));
 
@@ -147,8 +144,7 @@ export function buildTallyVouchersXml(db, company, { from = '', to = '', types =
     const st = String(d.status || '').toLowerCase();
     return st !== 'draft' && st !== 'cancelled';
   };
-  const cashName = (id) =>
-    (db.cashBankAccounts || []).find((a) => a.companyId === companyId && String(a.id) === String(id))?.name || 'Cash';
+  const { nameFor } = tallyPaymentLedgers(db, companyId);
 
   const msgs = [];
   let counts = { Sales: 0, Purchase: 0, 'Credit Note': 0, 'Debit Note': 0, Receipt: 0, Payment: 0, Journal: 0 };
@@ -242,11 +238,11 @@ export function buildTallyVouchersXml(db, company, { from = '', to = '', types =
         VOUCHER({
           type: 'Receipt',
           date: rc.date,
-          number: rc.receiptNo || `RCPT-${rc.id}`,
+          number: rc.number || rc.receiptNo || `RCPT-${rc.id}`,
           party: rc.customerName,
           narration: rc.notes || '',
           entries: [
-            { ledger: cashName(rc.cashBankAccountId), amount: num(rc.amount), isDebit: true },
+            { ledger: nameFor(rc), amount: num(rc.amount), isDebit: true },
             { ledger: rc.customerName || 'Suspense A/c', amount: num(rc.amount), isDebit: false },
           ],
         })
@@ -260,12 +256,12 @@ export function buildTallyVouchersXml(db, company, { from = '', to = '', types =
         VOUCHER({
           type: 'Payment',
           date: py.date,
-          number: py.paymentNo || `PAY-${py.id}`,
+          number: py.number || py.paymentNo || `PAY-${py.id}`,
           party: py.vendorName,
           narration: py.notes || '',
           entries: [
             { ledger: py.vendorName || 'Suspense A/c', amount: num(py.amount), isDebit: true },
-            { ledger: cashName(py.cashBankAccountId), amount: num(py.amount), isDebit: false },
+            { ledger: nameFor(py), amount: num(py.amount), isDebit: false },
           ],
         })
       );
@@ -273,7 +269,7 @@ export function buildTallyVouchersXml(db, company, { from = '', to = '', types =
   }
 
   if (on('Journal')) {
-    for (const je of (db.journalEntries || []).filter((d) => d.companyId === companyId && inRange(d.date, from, to))) {
+    for (const je of journalsForTally(db, companyId).filter((d) => inRange(d.date, from, to))) {
       counts.Journal += 1;
       msgs.push(
         VOUCHER({

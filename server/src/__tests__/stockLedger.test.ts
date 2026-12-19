@@ -94,6 +94,25 @@ describe('movements follow the documents', () => {
     expect(await onHand(id)).toBe(10);
   });
 
+  it('keeps a draft bill out of stock until issue, even when issue is repeated', async () => {
+    const id = await item('Draft delivery');
+    const lines = [line(id, 6)];
+    const created = await bill(lines, { status: 'Draft' }).expect(201);
+    const url = `/api/orgs/${owner.orgId}/bills/${created.body.document.id}`;
+    expect(await onHand(id)).toBe(0);
+
+    const issue = () => request(app).patch(url).set(auth(owner)).send({
+      date: '2026-09-05', warehouseId: wh, partyName: 'Supplier', items: lines,
+      subtotal: worth(lines), total: worth(lines), status: 'Unpaid', issueDraft: true,
+    });
+    const results = await Promise.all([issue(), issue()]);
+    expect(results.map(({ status }) => status)).toEqual([200, 200]);
+    expect(await onHand(id)).toBe(6);
+    expect(await prisma.journalEntry.count({ where: {
+      orgId: owner.orgId, sourceDocType: 'BILL', sourceDocId: created.body.document.id, status: 'POSTED',
+    } })).toBe(1);
+  });
+
   it('counts opening stock, follows an edit of it, and ignores services', async () => {
     const id = await item('Rice', { openingQty: 5, openingWarehouseId: wh });
     expect(await onHand(id)).toBe(5);

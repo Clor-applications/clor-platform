@@ -217,9 +217,8 @@ html:root[data-app='people'] #main-content .ui-table-scroll > table :is(th, td)[
 :root[data-app='people'] #main-content .ui-metric-label {
   grid-area: label;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-size: 0.75rem;
   line-height: 1rem;
   font-weight: 600;
@@ -934,6 +933,27 @@ html:root[data-app='people'] #main-content .ui-table-scroll > table :is(th, td)[
 .people-heat-cell[data-zero] { background: none; color: rgb(var(--fg-subtle)); }
 .people-heat tfoot th, .people-heat tfoot td { font-weight: 700; }
 .people-heat tfoot tr > * { border-top: 1px solid rgb(var(--border)); }
+/* A narrow dashboard panel needs the same totals and status labels as the full table. */
+.people-teams-wrap { container-type: inline-size; }
+@container (max-width: 36rem) {
+  .people-heat, .people-heat tbody, .people-heat tfoot { display: block; }
+  .people-heat thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .people-heat tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px;
+    padding-block: 10px; border-top: 1px solid rgb(var(--border));
+  }
+  .people-heat :is(tbody, tfoot) th {
+    grid-column: 1; max-width: none; align-self: center; white-space: normal; overflow-wrap: anywhere;
+  }
+  .people-heat td {
+    display: flex; align-items: center; justify-content: space-between; gap: 4px;
+    min-width: 0; min-height: 36px; height: auto; padding: 5px 8px; overflow-wrap: anywhere;
+  }
+  .people-heat td::before { content: attr(data-label); content: attr(data-label) / ""; font-weight: 500; text-align: left; }
+  .people-heat td:last-child { grid-row: 1; grid-column: 2; justify-content: end; gap: 8px; }
+  .people-heat tfoot tr > * { border-top: 0; }
+}
+
 
 
 /*

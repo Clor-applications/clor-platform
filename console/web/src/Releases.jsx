@@ -1,3 +1,4 @@
+import { MARK } from './releaseMarks';
 import React, { useEffect, useState } from 'react';
 import { Activity, ExternalLink, History } from 'lucide-react';
 
@@ -5,7 +6,6 @@ import { api } from './api';
 import { ConfirmDialog, Loading, Notice, PageHead, Pill, ReasonDialog, When, useAction, useLoad } from './kit';
 import useTargetFocus from './useTargetFocus';
 
-export const MARK = { MIGRATION: 'Database change', WORKFLOW: 'CI workflow', RELEASE: 'Release scripts', ACCESS: 'Sign-in or permissions', BOOKS: 'Books' };
 const can = (me, need) => ['VIEWER', 'ENGINEER', 'OWNER'].indexOf(me.role) >= ['VIEWER', 'ENGINEER', 'OWNER'].indexOf(need);
 const RUN_TONE = { success: 'ok', failure: 'bad', cancelled: 'none' };
 const RUN_WORD = { queued: 'Queued', in_progress: 'Running', waiting: 'Waiting for approval', success: 'Finished', failure: 'Failed', cancelled: 'Cancelled' };
@@ -116,7 +116,7 @@ export default function Releases({ me, go }) {
           <div className="con-row con-row--split">
             <span id={`release-run-${running.id}`} tabIndex={-1}><strong>{running.kind}</strong> started by {running.actor}, <When at={running.at} /> <Pill tone="warn">{runWord(running)}</Pill></span>
             <span className="con-row-actions">
-              <a className="con-link" href={running.url} target="_blank" rel="noreferrer">Open on GitHub</a>
+              {running.url ? <a className="con-link" href={running.url} target="_blank" rel="noreferrer">Open on GitHub</a> : null}
               {approvable && owner ? <button type="button" className="ui-btn con-btn-primary ui-btn-sm" disabled={Boolean(act.busy)} onClick={() => setAsk({ kind: 'approve', id: running.id, what: running.kind })}>Approve</button> : null}
             </span>
           </div>

@@ -78,7 +78,7 @@ export function EmailAddresses({ role }) {
         error ? null : <Loading />
       ) : (
         <div className="ws-table-wrap">
-          <table className="ws-table">
+          <table className="ws-table ops-stack">
             <caption className="sr-only">Sender addresses</caption>
             <thead>
               <tr>
@@ -91,11 +91,11 @@ export function EmailAddresses({ role }) {
             <tbody>
               {d.senders.map((s) => (
                 <tr key={s.purpose}>
-                  <td>
+                  <td className="ops-primary">
                     <strong style={{ fontWeight: 600 }}>{s.label}</strong>
                     <div className="ws-item-sub">{s.uses}</div>
                   </td>
-                  <td style={{ whiteSpace: 'normal' }}>
+                  <td data-label="Goes out as" style={{ whiteSpace: 'normal' }}>
                     {s.set ? (
                       <>
                         {s.name} <span className="ws-item-sub">&lt;{s.email}&gt;</span>
@@ -104,8 +104,8 @@ export function EmailAddresses({ role }) {
                       <span className="ws-item-sub">Not set. Uses the server’s address, {d.serverFrom}</span>
                     )}
                   </td>
-                  <td className="hidden md:table-cell">{s.replyTo || '—'}</td>
-                  <td className="num">
+                  <td data-label="Reply to" className="hidden md:table-cell">{s.replyTo || '—'}</td>
+                  <td className="ops-stack-actions num">
                     <div className="flex flex-wrap justify-end gap-1">
                       {owner ? <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => open(s)}>Edit</button> : null}
                       {canTest ? (

@@ -345,15 +345,13 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
   const branchOptions = useMemo(() => safeArray(db.branches)
     .filter((b) => !b.companyId || String(b.companyId) === String(companyId))
     .sort((a, b) => String(a.name || a.branchName || '').localeCompare(String(b.name || b.branchName || ''))), [db.branches, companyId]);
-  const selectedBranchIds = branchIds.filter((id) => branchOptions.some((b) => String(b.id) === id));
-  const availableWarehouses = warehouseOptions.filter((w) => !selectedBranchIds.length || selectedBranchIds.includes(String(w.branchId)));
-  const selectedWarehouseIds = warehouseIds.filter((id) => availableWarehouses.some((w) => String(w.id) === id));
-  const allWarehousesSelected = selectedWarehouseIds.length === 0;
-  const filteredWarehouseIds = allWarehousesSelected
-    ? availableWarehouses.map((w) => String(w.id))
-    : selectedWarehouseIds;
-  const warehouseFilterKey = filteredWarehouseIds?.join('|') || '';
-  const warehouseFilterIds = useMemo(() => filteredWarehouseIds, [warehouseFilterKey, filteredWarehouseIds === null]);
+  const { selectedBranchIds, availableWarehouses, selectedWarehouseIds, warehouseFilterIds } = useMemo(() => {
+    const selectedBranchIds = branchIds.filter((id) => branchOptions.some((b) => String(b.id) === id));
+    const availableWarehouses = warehouseOptions.filter((w) => !selectedBranchIds.length || selectedBranchIds.includes(String(w.branchId)));
+    const selectedWarehouseIds = warehouseIds.filter((id) => availableWarehouses.some((w) => String(w.id) === id));
+    const warehouseFilterIds = selectedWarehouseIds.length ? selectedWarehouseIds : availableWarehouses.map((w) => String(w.id));
+    return { selectedBranchIds, availableWarehouses, selectedWarehouseIds, warehouseFilterIds };
+  }, [branchIds, branchOptions, warehouseIds, warehouseOptions]);
   const toggleSelection = (value, selected, setter) => setter(selected.includes(value) ? selected.filter((id) => id !== value) : [...selected, value]);
 
   const allStockItems = useMemo(() => {
@@ -436,7 +434,7 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
    * no way to ask for anything else. Same rows, same columns, three formats.
    */
   const exportRowsForView = () =>
-    items
+    shownItems
       .map((it) => {
         const r = summaryByItemId.get(String(it.id));
         const safeRate = valuationRate(it);
@@ -514,18 +512,17 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, summaryByItemId]);
 
+  const stockValue = round2(shownItems.reduce((value, item) => value + round2(closingOf(item) * valuationRate(item)), 0));
   const stockKpis = (() => {
-    let stockValue = 0;
     let outOfStock = 0;
     let negative = 0;
     for (const it of items) {
       const row = summaryByItemId.get(String(it.id));
       const closing = Number(row?.closingQty ?? 0);
-      stockValue += closing * valuationRate(it);
       if (closing === 0) outOfStock += 1;
       if (closing < 0) negative += 1;
     }
-    return { stockValue: round2(stockValue), outOfStock, negative };
+    return { outOfStock, negative };
   })();
   const wholeMoney = (value) => `₹${Math.round(Number(value || 0)).toLocaleString('en-IN')}`;
 
@@ -600,11 +597,12 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
       }}
       cards={[
         { label: 'Items', value: items.length, count: true, tone: 'draft', Icon: Package },
-        { label: 'Stock value', value: wholeMoney(stockKpis.stockValue), tone: 'sent', Icon: Boxes },
+        { label: 'Stock value', value: stockValue, tone: 'sent', Icon: Boxes },
         { label: 'In stock', value: invCounts.IN ?? 0, count: true, tone: 'paid', Icon: PackageCheck },
         { label: 'Out of stock', value: stockKpis.outOfStock, count: true, tone: 'outstanding', Icon: PackageX },
         { label: 'Negative', value: stockKpis.negative, count: true, tone: 'overdue', Icon: AlertTriangle },
       ]}
+      savedView={{ filters: colFilters }}
       tabs={INV_TABS}
       tabsLabel="Stock filter"
       statusValue={invFilter}
@@ -746,7 +744,7 @@ const InventoryModule = ({ db, setDb, openModal, currentCompany, warehouses = []
         count={shownItems.length}
         totalCount={allStockItems.length}
         noun="items"
-        figures={[{ label: 'Stock value', value: wholeMoney(stockKpis.stockValue) }]}
+        figures={[{ label: 'Stock value', value: stockValue }]}
       />
       <Drawer open={configurationOpen} onClose={() => setConfigurationOpen(false)} title="Inventory configuration" actions={<button type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={saveConfiguration}>Save</button>}>
         <div className="space-y-6">

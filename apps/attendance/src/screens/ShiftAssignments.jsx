@@ -1,3 +1,5 @@
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import TimeRegisterTable from '@ui/components/list/TimeRegisterTable';
 import { useReviewSelection, SelectionBar, MobilePageCheckbox, PageCheckbox, RowCheckbox } from '@ui/components/ui/ReviewTable';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -38,6 +40,7 @@ const EXPORT_COLUMNS = [
 ];
 
 export default function ShiftAssignments({ peopleTimePage = false, openScreen, menuLabel } = {}) {
+  const mayAssign = can(usePermissions(), 'ATTENDANCE::Shifts::EDIT');
   const [rows, setRows] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [people, setPeople] = useState([]);
@@ -93,7 +96,7 @@ export default function ShiftAssignments({ peopleTimePage = false, openScreen, m
     });
 
   const assign = async () => {
-    if (saving) return;
+    if (!mayAssign || saving) return;
     if (!(await confirmScheduleChange({ kind: 'EMPLOYEE', employeeIds: [...picked], shiftId, from, to: until || null }))) return;
     setSaving(true);
     try {
@@ -110,7 +113,7 @@ export default function ShiftAssignments({ peopleTimePage = false, openScreen, m
   };
 
   const remove = async (r) => {
-    if (removing) return;
+    if (!mayAssign || removing) return;
     if (!(await confirmRemoveSchedule({ name: r.employeeName, shift: r.shiftName, from: r.effectiveFrom }))) return;
     setRemoving(r.id);
     try {
@@ -145,8 +148,8 @@ export default function ShiftAssignments({ peopleTimePage = false, openScreen, m
         { label: 'Shifts in use', value: figures.shifts, count: true, tone: 'paid', Icon: Clock3 },
         { label: 'With an end date', value: figures.ending, count: true, tone: 'outstanding', Icon: CalendarClock },
       ])}
-      primary={peopleTimePage && <button type="button" className="ui-btn ui-btn-primary" aria-controls="shift-entry" aria-expanded={formOpen} onClick={() => setFormOpen(!formOpen)}>{formOpen ? 'Close form' : 'Assign shift'}</button>}
-      above={(!peopleTimePage || formOpen) &&
+      primary={peopleTimePage && <button type="button" className="ui-btn ui-btn-primary" aria-controls="shift-entry" aria-expanded={mayAssign && formOpen} disabled={!mayAssign} title={mayAssign ? undefined : 'You need permission to edit shifts.'} onClick={() => setFormOpen(!formOpen)}>{formOpen ? 'Close form' : 'Assign shift'}</button>}
+      above={mayAssign && (!peopleTimePage || formOpen) &&
         <section id="shift-entry" className="space-y-3" aria-labelledby="assign-h">
           <h2 id="assign-h" className="ui-t-sec">Assign</h2>
           {!shifts.length ? (
@@ -232,7 +235,7 @@ export default function ShiftAssignments({ peopleTimePage = false, openScreen, m
                       <td className="ui-col-date whitespace-nowrap" data-phone="tag">{r.effectiveTo ? dateWords(r.effectiveTo) : 'until changed'}</td>
                       <td className="ui-col-meta" data-phone="act">
                         <span className="flex justify-end">
-                          <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" aria-label={`Remove ${r.employeeName} from ${r.shiftName}`} disabled={removing === r.id} aria-busy={removing === r.id || undefined} onClick={() => remove(r)}>
+                          <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" aria-label={`Remove ${r.employeeName} from ${r.shiftName}`} disabled={!mayAssign || removing === r.id} aria-busy={removing === r.id || undefined} onClick={() => remove(r)}>
                             <Trash2 size={14} aria-hidden="true" /> {removing === r.id ? 'Removing…' : 'Remove'}
                           </button>
                         </span>

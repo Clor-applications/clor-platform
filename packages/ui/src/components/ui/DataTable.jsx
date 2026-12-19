@@ -1,15 +1,16 @@
+import { visibleColumns } from './tableColumns';
 import { currentUser, orgId } from '@platform/context';
 import { usePeoplePageSlot } from '../list/PeoplePageLayout';
 import { createPortal } from 'react-dom';
 import autoAnimate from '@formkit/auto-animate';
 import { getCoreRowModel, getSortedRowModel, useReactTable } from '@tanstack/react-table';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { useWindowedList } from './useWindowedList';
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Pin, ChevronDown, ChevronLeft, ChevronRight, Columns3, MoreVertical, RefreshCw } from '@ui/components/ui/lineIcons';
 
 import Popover from './Popover';
-import { LoadingSpinner, loadsWithSpinner } from './Primitives';
+import { SkeletonRows } from './Primitives';
 import { freshFirst, isTodayDate, opensElsewhere, todayInIndia } from '../../picks/round57';
 
 /**
@@ -26,7 +27,7 @@ import { freshFirst, isTodayDate, opensElsewhere, todayInIndia } from '../../pic
  *   row without a box (a row that cannot be decided with the others).
  * - Row actions: an ellipsis menu (keyboard: arrows, Enter, Escape); row click
  *   opens the record. A click on a control inside a row never opens it.
- * - Below 640px rows become cards: `card(row)` draws one. With `tiles`, wider
+ * - Below 640px rows become cards: `card(row, visibleColumns)` draws one. With `tiles`, wider
  *   screens show the cards as a grid of tiles too (outside Books, picks.css).
  * - Loading: skeleton rows the shape of the table; refreshing keeps the rows
  *   and shows a quiet "Updating" mark (spec §8 background refresh).
@@ -34,14 +35,6 @@ import { freshFirst, isTodayDate, opensElsewhere, todayInIndia } from '../../pic
  * columns: [{ key, label, render?(row), sortable?, align?: 'right'|'center', always?: bool, width? }]
  */
 const SIZES = [25, 50, 100];
-
-export function visibleColumns(columns, prefs) {
-  const order = prefs?.order?.length ? prefs.order : columns.map((c) => c.key);
-  const hidden = new Set(prefs?.hidden || []);
-  const byKey = new Map(columns.map((c) => [c.key, c]));
-  const ordered = [...order.filter((k) => byKey.has(k)), ...columns.map((c) => c.key).filter((k) => !order.includes(k))];
-  return ordered.map((k) => byKey.get(k)).filter((c) => c.always || !hidden.has(c.key));
-}
 
 /*
  * Row actions as words in the row (owner's pick, 17 Nov 2026): up to three actions show as text buttons,
@@ -189,22 +182,6 @@ function cellOf(c, r) {
   return isBlank(v) ? <span className="ui-empty-cell"><span aria-hidden="true">—</span><span className="sr-only">Not added</span></span> : v;
 }
 
-function useWindowedList(items, ref, enabled, estimate, rowKey) {
-  const windowed = useVirtualizer({
-    count: items.length, enabled, getScrollElement: () => ref.current,
-    getItemKey: (i) => rowKey(items[i]), estimateSize: () => estimate, overscan: 8,
-  });
-  const visible = enabled ? windowed.getVirtualItems() : [];
-  return {
-    items: enabled ? visible.map((entry) => items[entry.index]) : items,
-    start: visible[0]?.start || 0,
-    end: visible.length ? windowed.getTotalSize() - visible[visible.length - 1].end : 0,
-    scrollTo: enabled ? (index) => windowed.scrollToIndex(index, { align: 'auto' }) : null,
-    measure: enabled ? windowed.measureElement : undefined,
-    offset: visible[0]?.index || 0,
-  };
-}
-
 function RowContext({ children, actions }) {
   if (!actions?.length) return children;
   return <ContextMenu.Root modal={false}>
@@ -225,7 +202,7 @@ export default function DataTable({
   rowActions = null, compactActions = false, onRowClick = null, card = null, cardActions = null,
   loading = false, refreshing = false, empty = null,
   total = 0, page = 1, pageSize = 25, onPage, onPageSize, noun = 'results', toolbar = null, tabs = null, defaultPrefs = {},
-  rowLabel = null, tiles = false, showSortHint = false, mobileSelectAll = false,
+  rowLabel = null, tiles = false, showSortHint = false, mobileSelectAll = false, cardSort = false,
   /* Round 57: the row just added (on top, softly lit), today's row in a dated list, and a record's own address. */
   freshKey = null, rowDate = null, rowHref = null, recordColumn = null, externalColumnSettings = false, columnSettingsTarget: explicitColumnsTarget = null,
 }) {
@@ -273,6 +250,9 @@ export default function DataTable({
   const leafColumns = table.getVisibleLeafColumns();
   const pinned = prefs.pinned === false ? null : leafColumns.find((col) => col.id === (prefs.pinned || recordColumn)) || leafColumns[0];
   const cols = [...(pinned ? [pinned] : []), ...leafColumns.filter((col) => col !== pinned)].map((col) => col.columnDef.meta);
+  const cardColumns = cardSort && card && !onSort ? columns.filter((c) => c.sortable) : [];
+  const primarySort = table.getState().sorting[0];
+  const cardSortKey = cardColumns.some((c) => c.key === primarySort?.id) ? primarySort.id : '';
   const compact = prefs?.density === 'compact';
   const choosable = (r) => !canSelect || canSelect(r) !== false;
   const ids = rows.filter(choosable).map(rowKey);
@@ -368,6 +348,7 @@ export default function DataTable({
 
   return (
     <div ref={tableSlot} className={`ui-datatable ${compact ? 'is-compact' : ''} ${card ? 'has-cards' : ''} ${card && tiles ? 'is-tiles' : ''}`} aria-busy={loading || refreshing || undefined}>
+      {loading && <span role="status" className="sr-only">Loading {label || 'records'}…</span>}
       {columnSettingsTarget ? createPortal(<ColumnSettings columns={columns} prefs={prefs} onPrefs={onPrefs} defaults={defaultPrefs} />, columnSettingsTarget) : null}
       {toolbar || (!externalColumnSettings && !columnSettingsTarget) || tabs ? (
         <div className="ui-datatable-toolbar" data-columns-only={!toolbar && !tabs && !refreshing || undefined}>
@@ -415,18 +396,11 @@ export default function DataTable({
               {rowActions ? <th scope="col" className="ui-row-actions-col"><span className="sr-only">Actions</span></th> : null}
             </tr>
           </thead>
-          <tbody ref={bodyRef} className="ui-rows">
+          <tbody ref={bodyRef} className="ui-rows" data-loading={loading || undefined}>
             {spacer(desktop.start)}
-            {loading && loadsWithSpinner() ? (
-              /* In the height of the rows it waits for (44px each, up to a page of six), so nothing jumps when they land. */
-              <tr aria-hidden="true"><td colSpan={cols.length + (selectable ? 1 : 0) + (rowActions ? 1 : 0)} className="ui-loading-cell" style={{ height: `${Math.min(Math.max(pageSize || 6, 1), 6) * 2.75}rem` }}><LoadingSpinner /></td></tr>
-            ) : loading ? Array.from({ length: 6 }, (_, i) => (
-              <tr key={`sk${i}`} aria-hidden="true">
-                {selectable ? <td /> : null}
-                {cols.map((c) => <td key={c.key}><span className="ui-skel ui-skel-text" /></td>)}
-                {rowActions ? <td /> : null}
-              </tr>
-            )) : desktop.items.map((r, index) => {
+            {loading ? (
+              <SkeletonRows rows={Math.min(Math.max(pageSize || 6, 1), 6)} cols={cols.length} selection={selectable} actions={Boolean(rowActions)} />
+            ) : desktop.items.map((r, index) => {
               const id = rowKey(r);
               return (
                 <RowContext key={id} actions={rowActions?.(r)?.filter(Boolean)}>
@@ -457,22 +431,44 @@ export default function DataTable({
         <span>Scroll columns</span>
         <button type="button" className="ui-icon-btn" disabled={!edges.after} aria-label="Next columns" onClick={() => scrollColumns(1)}><ChevronRight size={16} /></button>
       </div>}
+      {cardColumns.length > 0 && !loading && rows.length > 0 && (
+        <label className="ui-card-sort">
+          Sort by
+          <select className="ui-select" value={cardSortKey}
+            onChange={(e) => table.setSorting(e.target.value ? [{ id: e.target.value, desc: false }] : [])}>
+            <option value="">Default order</option>
+            {cardColumns.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+          </select>
+        </label>
+      )}
+      {cardSortKey && !loading && rows.length > 0 && (
+        <button type="button" className="ui-btn ui-btn-secondary ui-card-direction"
+          aria-label={primarySort.desc ? 'Descending, switch to ascending' : 'Ascending, switch to descending'}
+          onClick={() => table.setSorting([{ ...primarySort, desc: !primarySort.desc }])}>
+          {primarySort.desc ? <ArrowDown size={16} aria-hidden="true" /> : <ArrowUp size={16} aria-hidden="true" />}
+          {primarySort.desc ? 'Descending' : 'Ascending'}
+        </button>
+      )}
       {mobileSelectAll && selectable && card && ids.length > 0 && !loading ? (
         <label className="mobile-page-select">
           <input type="checkbox" className="ui-checkbox" checked={allOn} ref={(box) => { if (box) box.indeterminate = someOn; }} onChange={togglePage} /> Select page
         </label>
       ) : null}
       {card ? (
-        <ul ref={cardsRef} style={large && !tiles ? { maxHeight: '68vh', overflow: 'auto' } : undefined} className="ui-datatable-cards"  aria-label={label}>
+        <ul ref={cardsRef} style={large && !tiles ? { maxHeight: '68vh', overflow: 'auto' } : undefined} className="ui-datatable-cards" data-loading={loading || undefined} aria-label={label}>
           {cards.start > 0 && <li aria-hidden="true" style={{ height: cards.start }} />}
-          {loading && loadsWithSpinner() ? <li className="ui-datatable-card" aria-hidden="true"><LoadingSpinner /></li> : loading ? Array.from({ length: 4 }, (_, i) => <li key={`sk${i}`} className="ui-datatable-card" aria-hidden="true"><span className="ui-skel ui-skel-text" /></li>) : cards.items.map((r, index) => {
+          {loading ? Array.from({ length: Math.min(Math.max(pageSize || 4, 1), 4) }, (_, i) => (
+            <li key={`sk${i}`} className="ui-datatable-card" aria-hidden="true">
+              <span className="ui-card-placeholder"><i /><i /></span>
+            </li>
+          )) : cards.items.map((r, index) => {
             const id = rowKey(r);
             return (
               <li key={id} data-index={cards.offset + index} ref={cards.measure} className={`ui-datatable-card ${selected.has(id) ? 'is-selected' : ''} ${rowState(r, id)}`}>
                 {/* A 44px tap target around the tick box (#80 QA: 24px on a phone), its footprint unchanged. */}
                 {selectable && choosable(r) ? <label className="ui-card-check-hit"><input type="checkbox" className="ui-checkbox ui-card-check" aria-label={`Choose ${nameOf(r, id)}`} checked={selected.has(id)} onChange={() => toggle(id)} /></label> : null}
                 {/* A card opens the record only when there is one to open; otherwise it is plain content, not a stop for Tab. */}
-                {onRowClick && rowHref && rowHref(r) ? <a href={rowHref(r)} className="ui-card-open" onClick={(e) => followLink(e, r)}>{card(r)}{todayMark(r)}</a> : onRowClick ? <button type="button" className="ui-card-open" onClick={() => onRowClick(r)}>{card(r)}{todayMark(r)}</button> : <div className="w-full min-w-0">{card(r)}{todayMark(r)}</div>}
+                {onRowClick && rowHref && rowHref(r) ? <a href={rowHref(r)} className="ui-card-open" onClick={(e) => followLink(e, r)}>{card(r, cols)}{todayMark(r)}</a> : onRowClick ? <button type="button" className="ui-card-open" onClick={() => onRowClick(r)}>{card(r, cols)}{todayMark(r)}</button> : <div className="w-full min-w-0">{card(r, cols)}{todayMark(r)}</div>}
                 {cardActions?.(r)}
                 {rowActions ? (() => { const items = rowActions(r).filter(Boolean); return items.length ? <RowMenu compact label={`Actions for ${nameOf(r, id)}`} items={items} /> : null; })() : null}
               </li>

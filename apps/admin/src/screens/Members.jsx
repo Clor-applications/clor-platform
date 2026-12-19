@@ -1,12 +1,13 @@
+import { isPrivileged, filterMembers, companiesIn } from './memberFilters';
+import { ListSkeleton, ListMessage } from '@ui/components/ui/ListFeedback';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pagination, usePaged, useResetPage } from '@ui/components/list/ListPageParts';
 import { ArrowUpRight, ChevronRight, Plus, Search, ShieldAlert, UserX } from '@ui/components/ui/lineIcons';
-import { emoji } from '@ui/components/ui/emoji';
 
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { lastSignedInLine } from '@ui/picks/round60';
 import { accountPeople, memberAccess, reinstateMember, removeMemberFromCompany, setAccountRole, signOutMember, suspendMember } from '@platform/admin/account';
-import { AppMark, AppTag, Avatar, Empty, FilterSelect, LoadError, Loading, PageHead, StatusPill, WsDrawer } from './wsKit';
+import { AppMark, AppTag, Avatar, FilterSelect, LoadError, Loading, PageHead, StatusPill, WsDrawer } from './wsKit';
 import { CountLine } from '@ui/components/ui/CountLine';
 import { PermissionButton } from '@ui/permissions/ActionGuard';
 import { usePermissions } from '@ui/permissions/usePermissions';
@@ -21,7 +22,6 @@ import { errorWords } from '@ui/utils/errorWords';
 import { SelectField } from '@ui/components/ui/SelectField';
 
 /* The colour icon an empty list shows: the one its menu item wears. */
-const EMPTY_ICON = emoji('busts-in-silhouette');
 
 /**
  * Workspace → Members (W-4): everyone in the account, with what they can
@@ -43,8 +43,6 @@ const ROLE_LABEL = { OWNER: 'Owner', ADMIN: 'Administrator', BILLING_ADMIN: 'Bil
 const APP_LABEL = { accounting: 'Books', payroll: 'Payroll', people: 'People', attendance: 'Attendance' };
 const STATUS = { ACTIVE: { tone: 'ok', label: 'Active' }, SUSPENDED: { tone: 'danger', label: 'Suspended' }, LEFT: { tone: 'neutral', label: 'Left' } };
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Never');
-const companiesIn = (person, companyId) => companyId ? person.companies.filter((c) => c.orgId === companyId) : person.companies;
-
 function memberRoles(person, companyId) {
   const roles = new Map();
   for (const company of companiesIn(person, companyId)) {
@@ -84,29 +82,6 @@ function MemberPhoneRow({ person, roles, status, accountReach, companyId, select
 
 
 /** The directory rows that pass the filters. */
-/** W-7.1: who holds power here — an account owner or administrator, or an administrator of a company. */
-export const isPrivileged = (m) => m.accountRole === 'OWNER' || m.accountRole === 'ADMIN' || m.companies.some((c) => c.isAdmin);
-
-export function filterMembers(members, { q = '', status = '', companyId = '', app = '', role = '', risk = '', auth = '' }) {
-  const needle = q.trim().toLowerCase();
-  return members.filter((m) => {
-    if (risk === 'privileged' && !isPrivileged(m)) return false;
-    if (risk === 'no2fa' && !(isPrivileged(m) && m.authenticator === false && m.status === 'ACTIVE')) return false;
-    if (needle) {
-      const names = companiesIn(m, companyId).flatMap((c) => (c.roles || []).map((r) => r.name));
-      if (![m.name, m.email, m.username, m.code, ...names].join(' ').toLowerCase().includes(needle)) return false;
-    }
-    if (status && m.status !== status) return false;
-    /* Anybody without an authenticator, not only administrators: the company's rule asks it of admins, but an owner wants to see everyone. */
-    if (auth === 'none' && m.authenticator !== false) return false;
-    if (auth === 'on' && m.authenticator !== true) return false;
-    if (role && (role === 'outside' ? m.home !== 'outside' : m.accountRole !== role)) return false;
-    if (companyId && !m.companies.some((c) => c.orgId === companyId)) return false;
-    if (app && !m.companies.some((c) => (companyId ? c.orgId === companyId : true) && c.apps.includes(app))) return false;
-    return true;
-  });
-}
-
 /* What a link may ask this page to show: Home's "Review members" opens the admins without an authenticator, search opens one person. */
 const RISKS = ['privileged', 'no2fa'];
 const COMPANY_CREATE = 'SETTINGS::Users::CREATE';
@@ -275,14 +250,14 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
       ? (orgId, userId) => removeMemberFromCompany(userId, orgId)
       : deleteUser,
   });
-  const companyUser = companyOrgId ? {
+  const companyUser = useMemo(() => companyOrgId ? {
     id: selected.userId,
     fullName: selected.name,
     email: selected.email,
     username: selected.username,
     mobile: selected.mobile,
     roleId: currentCompany.roles.findLast((role) => !role.branchId)?.id,
-  } : null;
+  } : null, [companyOrgId, currentCompany, selected]);
   const companyForm = companyOrgId ? companyForms.panel?.kind : null;
   const handledAddLink = useRef(false);
   const canOpenAdd = accountReach || Boolean(tenant?.id && can(COMPANY_CREATE));
@@ -397,13 +372,12 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
           {!openId && notice ? <p role="status" className="text-sm">{notice}</p> : null}
           {!openId && error ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
 
-          {loadError ? <LoadError onRetry={() => { setLoadError(''); load(); }}>{loadError}</LoadError> : null}
+          {loadError ? <ListMessage error title="Couldn’t load members" onAction={() => { setLoadError(''); load(); }}>{loadError}</ListMessage> : null}
           {data === null && !loadError ? (
-            <Loading shape="rows" rows={3} label="Loading members…" />
+            <ListSkeleton avatar label="Loading members…" />
           ) : !data ? null : rows.length === 0 ? (
-            <Empty icon={EMPTY_ICON} compact>
-              {data.people.length ? 'Nobody matches these filters.' : accountReach ? 'Nobody is in the account yet.' : 'Nobody is in this company yet.'}
-            </Empty>
+            <ListMessage empty={!data.people.length}
+              title={data.people.length ? 'Nobody matches these filters.' : accountReach ? 'Nobody is in the account yet.' : 'Nobody is in this company yet.'} />
           ) : (
             <div>
               {phoneLayout ? (

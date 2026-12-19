@@ -14,14 +14,20 @@ export default function CopyWord({ value, label = 'Copy', what = '' }) {
   if (!value) return null;
   const copy = async (e) => {
     e.stopPropagation();
+    // React clears currentTarget after the synchronous part of the handler.
+    const node = e.currentTarget.previousElementSibling;
     try {
       await navigator.clipboard.writeText(String(value));
       setDone(true);
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setDone(false), 1500);
     } catch {
-      const node = e.currentTarget.previousElementSibling;
-      if (node) { const r = document.createRange(); r.selectNodeContents(node); const sel = window.getSelection(); sel?.removeAllRanges(); sel?.addRange(r); }
+      if (!node?.isConnected) return;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const selection = window.getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
     }
   };
   return (

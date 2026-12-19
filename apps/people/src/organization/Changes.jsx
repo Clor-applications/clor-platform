@@ -26,8 +26,8 @@ export default function Changes({ params = {}, updateParams }) {
   const kind = params.kind || '';
   const item = params.item || '';
   /* The first page follows the filter; earlier pages are added below it. A new filter starts over (keyed list). */
-  const first = useRequest(() => structureHistory({ kind, id: item, limit: 50 }), [kind, item]);
-  const entries = first.data?.entries || null;
+  const first = useRequest(async () => ({ ...(await structureHistory({ kind, id: item, limit: 50 })), kind, item }), [kind, item]);
+  const entries = first.data?.kind === kind && first.data?.item === item ? first.data.entries : null;
   const error = first.error;
   const itemName = item && entries?.[0]?.itemId === item ? entries[0].itemName : null;
   return (
@@ -37,6 +37,7 @@ export default function Changes({ params = {}, updateParams }) {
         <div className="w-full sm:w-64"><PopupSelect showValueSubtext={false} label="Show" value={kind || 'all'} onChange={(v) => updateParams?.({ kind: v && v !== 'all' ? v : null, item: null }, { push: true })} options={KIND_FILTER.map(([value, label]) => ({ value, label }))} /></div>
         {item ? <button type="button" className="ui-btn ui-btn-ghost" onClick={() => updateParams?.({ item: null }, { push: true })}>Show all {KIND_FILTER.find(([k]) => k === kind && k !== 'all')?.[1] || 'changes'}</button> : null}
       </div>
+      {entries ? <p className="ui-caption" role="status">{itemName || KIND_FILTER.find(([key]) => key === kind)?.[1] || 'All categories'} · {entries.length} {first.data.nextBefore ? 'shown on the first page' : entries.length === 1 ? 'change' : 'changes'}</p> : null}
       {error ? <ErrorState error={error} onRetry={first.reload} /> : !entries ? <SkeletonCard lines={6} /> : !entries.length ? (
         <EmptyState title="No changes yet" description="Adding, renaming, moving, retiring or merging anything in the structure is listed here." />
       ) : (

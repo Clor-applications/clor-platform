@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
+import express from 'express';
 import { buildApp } from '../app.js';
 import { prisma } from '../utils/prisma.js';
 
@@ -13,7 +14,19 @@ import { prisma } from '../utils/prisma.js';
  * socket churn, not application behaviour. Given an already-listening
  * server, supertest reuses it.
  */
-const app = buildApp().listen(0, '127.0.0.1');
+const app = express()
+  .use((req, res, next) => {
+    if (req.get('x-test-drop-receipt-response') === 'true') {
+      const send = res.json.bind(res);
+      res.json = (body) => {
+        if (res.statusCode === 201) res.destroy();
+        return send(body);
+      };
+    }
+    next();
+  })
+  .use(buildApp())
+  .listen(0, '127.0.0.1');
 afterAll(() => new Promise((done) => app.close(done)));
 const rnd = () => Math.random().toString(36).slice(2, 8);
 type Ctx = { token: string; orgId: string; branchId: string };
@@ -99,6 +112,38 @@ describe('payment modes', () => {
 });
 
 describe('receipts and payments', () => {
+  it.each(['IN', 'OUT'])('links one voucher to a %s statement row and releases it on reversal', async (direction) => {
+    const c = await makeOwner();
+    const base = `/api/orgs/${c.orgId}`;
+    const bank = await openLedger(c, 'Statement bank', 'BANK');
+    const movement = { ledgerAccountId: bank, date: '2026-08-17', amount: 13.47 };
+    const entry = await request(app).post(`${base}/bank-book`).set(auth(c))
+      .send({ ...movement, direction, source: 'STATEMENT', reference: 'BANK-1' }).expect(201);
+    const voucher = {
+      ...movement, sourceBankEntryId: entry.body.entry.id, partyName: 'Test party',
+      direction: direction === 'IN' ? 'RECEIPT' : 'PAYMENT', partyType: direction === 'IN' ? 'CUSTOMER' : 'VENDOR',
+    };
+    const save = (patch = {}) => request(app).post(`${base}/payments`).set(auth(c)).send({ ...voucher, ...patch });
+    const read = async () => (await request(app).get(`${base}/bank-book`).set(auth(c)).expect(200)).body.entries[0];
+    await save({ amount: 13.48 }).expect(409);
+    await save({ sourceBankEntryId: 'unknown' }).expect(409);
+    const saved = (await save().expect(201)).body.payment;
+    expect((await read()).linkedPaymentId).toBe(saved.id);
+    await save({ number: 'DUPLICATE-RETRY' }).expect(409);
+    const entryUrl = `${base}/bank-book/${voucher.sourceBankEntryId}`;
+    await request(app).patch(entryUrl).set(auth(c)).send({ linkedPaymentId: null }).expect(409);
+    await request(app).delete(entryUrl).set(auth(c)).expect(409);
+    await request(app).patch(entryUrl).set(auth(c)).send({ contraLedgerAccountId: 'conflict' }).expect(409);
+    await request(app).patch(`${entryUrl}/reconcile`).set(auth(c)).send({ reconciled: true }).expect(200);
+    await request(app).post(`${base}/payments/${saved.id}/reverse`).set(auth(c)).send({ reason: 'Too soon' }).expect(409);
+    expect((await read()).linkedPaymentId).toBe(saved.id);
+    await request(app).patch(`${entryUrl}/reconcile`).set(auth(c)).send({ reconciled: false }).expect(200);
+    const tb = await request(app).get(`${base}/ledger/trial-balance`).set(auth(c)).expect(200);
+    expect(tb.body.totals).toMatchObject({ debit: 13.47, credit: 13.47 });
+    await request(app).post(`${base}/payments/${saved.id}/reverse`).set(auth(c)).send({ reason: 'Test reversal' }).expect(200);
+    expect((await read()).linkedPaymentId).toBeNull();
+  }, 60_000);
+
   it('posts a receipt as bank debit and receivable credit', async () => {
     const org = await makeOwner();
     const modes = await modesFor(org);
@@ -251,7 +296,7 @@ describe('receipts and payments', () => {
     const invoice = await request(app)
       .post(`/api/orgs/${org.orgId}/invoices`)
       .set(auth(org))
-      .send({ date: '2026-08-17', customerName: 'Acme', subtotal: 1000, total: 1000, items: [] })
+      .send({ date: '2026-08-17', customerName: 'Acme', subtotal: 1000, total: 1000, status: 'Unpaid', items: [] })
       .expect(201);
 
     const res = await request(app)
@@ -270,6 +315,44 @@ describe('receipts and payments', () => {
     expect(res.body.payment.allocations[0].amount).toBe(600);
   });
 
+  it('replays a receipt after a lost response and posts a separate receipt once', async () => {
+    const cash = await openLedger(owner, 'Receipt retry cash', 'CASH');
+    const invoice = await request(app).post(`/api/orgs/${owner.orgId}/invoices`).set(auth(owner))
+      .send({ date: '2026-08-17', customerName: 'Receipt retry customer', subtotal: 100, total: 100, status: 'Unpaid', items: [] })
+      .expect(201);
+    const invoiceId = invoice.body.invoice.id as string;
+    const payload = {
+      direction: 'RECEIPT', date: '2026-08-18', partyType: 'CUSTOMER', partyName: 'Receipt retry customer',
+      ledgerAccountId: cash, amount: 5, allocations: [{ docType: 'INVOICE', docId: invoiceId, amount: 5 }],
+    };
+    const path = `/api/orgs/${owner.orgId}/payments`;
+    const key = `receipt-${rnd()}`;
+    const disconnected = await request(app).post(path).set(auth(owner)).set('Idempotency-Key', key)
+      .set('x-test-drop-receipt-response', 'true').send(payload)
+      .then(() => false, (error) => /socket hang up|aborted/i.test(String(error?.message)));
+    expect(disconnected).toBe(true);
+
+    const replay = await request(app).post(path).set(auth(owner)).set('Idempotency-Key', key).send(payload).expect(201);
+    expect(replay.headers['idempotency-replayed']).toBe('true');
+    const receiptId = replay.body.payment.id as string;
+    const posted = (id: string) => prisma.journalEntry.count({
+      where: { orgId: owner.orgId, sourceDocType: 'RECEIPT', sourceDocId: id, status: 'POSTED' },
+    });
+    const allocations = () => prisma.paymentAllocation.findMany({ where: { docType: 'INVOICE', docId: invoiceId } });
+    const paid = async () => Number((await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } })).paidAmount);
+    expect(await posted(receiptId)).toBe(1);
+    expect(await allocations()).toHaveLength(1);
+    expect(await paid()).toBe(5);
+
+    const another = await request(app).post(path).set(auth(owner)).set('Idempotency-Key', `receipt-${rnd()}`)
+      .send(payload).expect(201);
+    expect(another.headers['idempotency-replayed']).toBeUndefined();
+    expect(another.body.payment.id).not.toBe(receiptId);
+    expect(await posted(another.body.payment.id)).toBe(1);
+    expect(await allocations()).toHaveLength(2);
+    expect(await paid()).toBe(10);
+  });
+
   it('edits a posted receipt without duplicating its voucher or settlement', async () => {
     const org = await makeOwner();
     const modes = await modesFor(org);
@@ -277,7 +360,7 @@ describe('receipts and payments', () => {
     const invoice = await request(app)
       .post(`/api/orgs/${org.orgId}/invoices`)
       .set(auth(org))
-      .send({ date: '2026-08-17', customerName: 'Acme', subtotal: 1000, total: 1000, items: [] })
+      .send({ date: '2026-08-17', customerName: 'Acme', subtotal: 1000, total: 1000, status: 'Unpaid', items: [] })
       .expect(201);
     const invoiceId = invoice.body.invoice.id;
     const created = await request(app)

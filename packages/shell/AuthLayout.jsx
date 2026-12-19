@@ -127,12 +127,12 @@ function Scene({ file, band = false }) {
   );
 }
 
-export default function AuthLayout({ title, subtitle, wide = false, onHome, children, footer, brand, scene = 'signin' }) {
+export default function AuthLayout({ title, subtitle, wide = false, onHome, children, footer, brand, scene = 'signin', legalNewTab = false }) {
   /* The operator console brings its own brand side; the customer's doors get a picture. */
   const app = appFromHost();
   const file = brand ? null : sceneFile(scene, app);
   return (
-    <div className={`ui-auth min-h-dvh${file ? ' has-scene' : ''}`}>
+    <div className={`ui-auth min-h-dvh${file ? ' has-scene' : ''}`} data-scene={file}>
       <div className="ui-min-h-viewport flex">
         {file ? (
           <aside className="ui-auth-brand ui-auth-brand--scene hidden lg:flex" aria-label="About CLOR" style={{ '--scene-ratio': sceneRatio(file) }}>
@@ -184,7 +184,7 @@ export default function AuthLayout({ title, subtitle, wide = false, onHome, chil
             {footer ? <div className="mt-6 text-center text-sm">{footer}</div> : null}
           </div>
           <div className="ui-auth-foot">
-            <LegalLinks className="flex justify-center" />
+            <LegalLinks className="flex justify-center" newTab={legalNewTab} />
             <p className="ui-auth-foot-line">© 2026 CLOR Applications Private Limited</p>
           </div>
         </main>

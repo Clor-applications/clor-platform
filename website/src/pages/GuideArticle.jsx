@@ -19,7 +19,7 @@ export default function GuideArticle({ guide, group }) {
       sections.push({id,title});
       return '<h2 id="' + id + '">' + title + '</h2>';
     });
-  return <section className="guide-reader">
+  return <section className="guide-reader" data-guide={guide.slug}>
     <Link className="guide-back" href="/resources"><ArrowLeft size={16}/> All setup guides</Link>
     <div className="guide-reader-grid">
       <article dangerouslySetInnerHTML={{__html: article}}/>

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import LegalPage from './LegalPage';
 import LegalLinks from './LegalLinks';
-import { DOCUMENTS } from './documents';
+import { DOCUMENTS } from './legalDocuments';
 import { missingDetails } from '@platform/operator';
 
 /**

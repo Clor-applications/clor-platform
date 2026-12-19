@@ -145,6 +145,25 @@ describe('committing', () => {
     expect(total).toBe(20000);
   });
 
+  it.each([[125, false], [100, true], [75, true]])('validates ₹%s against the ₹100 receipt row', async (amount, valid) => {
+    const user = userEvent.setup();
+    const { onApply } = open({ available: 100 });
+    const row = rowFor('INV-2');
+    const field = within(row).getByRole('spinbutton');
+    await user.clear(field);
+    await user.type(field, String(amount));
+    const apply = screen.getByRole('button', { name: /Apply Allocation/i });
+    if (valid) {
+      expect(apply).toBeEnabled();
+      await user.click(apply);
+      expect(onApply.mock.lastCall[1]).toBe(amount);
+    } else {
+      expect(apply).toBeDisabled();
+      expect(screen.getByRole('alert')).toHaveTextContent(/INV-2.*receipt amount/i);
+      expect(onApply).not.toHaveBeenCalled();
+    }
+  });
+
   it('caps a hand-typed figure at what the bill is owed', async () => {
     const user = userEvent.setup();
     const { onApply } = open();

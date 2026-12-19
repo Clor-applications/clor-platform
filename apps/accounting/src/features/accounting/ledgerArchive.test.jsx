@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { JournalEntryForm } from '../../App';
+import { ChartOfAccounts } from '../masters/AccountingMasters';
 
 /**
  * A ledger that has been posted to cannot be deleted — the entries would point
@@ -49,4 +50,30 @@ describe('a retired ledger', () => {
     const labels = (await openAccountPicker(user)).map((o) => o.textContent);
     expect(labels.join(' ')).toContain('Old Suspense');
   });
+});
+
+
+it('keeps ledger statements available to a viewer while reserving mutations for an editor', async () => {
+  const user = userEvent.setup();
+  const onOpenLedger = vi.fn();
+  const props = { db, currentCompany: company, onOpenLedger, openModal: vi.fn(), setDb: vi.fn() };
+  const { rerender } = render(<ChartOfAccounts {...props} canCreate={false} canEdit={false} canDelete={false} />);
+
+  await user.click(screen.getByRole('button', { name: 'Actions for Bank Charges' }));
+  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Make inactive' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'View transactions' }));
+  await user.click(screen.getByRole('button', { name: 'Bank Charges' }));
+  expect(onOpenLedger.mock.calls).toEqual([['1'], ['1']]);
+
+  rerender(<ChartOfAccounts {...props} />);
+  await user.click(screen.getByRole('button', { name: 'Actions for Bank Charges' }));
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Make inactive' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+  await user.click(screen.getByRole('button', { name: 'Make inactive' }));
+  expect(props.setDb).toHaveBeenCalledWith(expect.objectContaining({
+    chartOfAccounts: expect.arrayContaining([expect.objectContaining({ id: 1, active: false })]),
+  }));
 });

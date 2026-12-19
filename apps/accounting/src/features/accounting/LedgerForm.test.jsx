@@ -8,7 +8,8 @@ vi.mock('@ui/api/masters', async (importOriginal) => ({
   lookupGstin: vi.fn(async () => ({ pan: 'AABCU9603R', source: 'derived' })),
 }));
 
-import { ChartAccountForm, expenseTdsBase } from '../../App';
+import { ChartAccountForm } from '../../App';
+import { expenseTdsBase } from '../expenses/ExpenseScreens';
 
 /**
  * The ledger master: one form whose shape follows the group.

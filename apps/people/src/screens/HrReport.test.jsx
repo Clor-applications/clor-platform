@@ -1,9 +1,11 @@
 import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 
 import HrReport from './HrReport';
 import ReportChart from '../components/ReportChart';
+import { todayIst } from '@ui/utils/dates';
 
 /*
  * One People report, full page: the filters the server offers, one chart in three colours at most, the table with
@@ -75,6 +77,40 @@ it('asks the server again with the filters in the address, and exports the same 
   expect(api.runHrReport).toHaveBeenCalledWith('headcount', filters);
   fireEvent.click(screen.getByRole('button', { name: /Export/ }));
   await vi.waitFor(() => expect(api.hrReportCsv).toHaveBeenCalledWith('headcount', filters));
+});
+
+it('uses today for the This month actuals preset', async () => {
+  const updateParams = vi.fn();
+  render(<HrReport params={{ report: 'headcount' }} updateParams={updateParams} />);
+  await screen.findByRole('table', { name: 'Headcount over time' });
+  fireEvent.click(screen.getByRole('button', { name: 'This month' }));
+  const today = todayIst();
+  expect(updateParams).toHaveBeenCalledWith({ from: `${today.slice(0, 7)}-01`, to: today }, { push: false });
+});
+
+it('downloads the shown dates using the keyboard, or explains a role refusal', async () => {
+  const downloads = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+    expect(this).toBeInTheDocument();
+    expect(this.download).toBe('headcount-2025-01-01-to-2025-03-31.csv');
+  });
+  try {
+    const user = userEvent.setup();
+    render(<HrReport params={{ report: 'headcount' }} />);
+    await screen.findByRole('table', { name: 'Headcount over time' });
+    const exportButton = screen.getByRole('button', { name: 'Export' });
+    exportButton.focus();
+    await user.keyboard('{Enter}');
+    await vi.waitFor(() => expect(downloads).toHaveBeenCalledTimes(1));
+    expect(api.hrReportCsv).toHaveBeenCalledWith('headcount', expect.objectContaining({ from: '2025-01-01', to: '2025-03-31' }));
+
+    api.hrReportCsv.mockRejectedValueOnce(Object.assign(new Error('Access refused'), { status: 403 }));
+    await user.click(exportButton);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your role cannot export this report.');
+    expect(exportButton).toBeDisabled();
+    expect(downloads).toHaveBeenCalledTimes(1);
+  } finally {
+    downloads.mockRestore();
+  }
 });
 
 it('shows “fewer than 5” as the server sent it, a single day to choose, and no chart where there is none', async () => {

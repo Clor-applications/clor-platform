@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { dayParts } from './AttendanceToday';
+import { dayParts } from './attendanceDay';
 
 /* Attendance → Today: the day as a ring of its parts (owner, 22 Nov 2026, style E). */
 describe('dayParts', () => {

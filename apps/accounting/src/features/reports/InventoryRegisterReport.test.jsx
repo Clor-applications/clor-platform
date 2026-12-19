@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import InventoryRegisterReport from './InventoryRegisterReport';
 
@@ -45,5 +45,21 @@ describe('Inventory Register report', () => {
     expect(screen.getByRole('columnheader', { name: 'Qty In' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Layout/i }));
     expect(screen.getByRole('button', { name: /^New layout/ })).toBeInTheDocument();
+  });
+
+  it('uses the source and destination branch on the two movements of a received transfer', () => {
+    const transferDb = {
+      ...db,
+      warehouses: [{ id: 4, name: 'Main Store' }, { id: 5, name: 'Branch Bin' }],
+      stockTransfers: [{ id: 22, companyId: 91, number: 'BT-3', status: 'Received', date, sourceBranchId: 3, targetBranchId: 18,
+        targetBranchName: 'Trading Branch', sourceWarehouseId: 4, targetWarehouseId: 5, lines: [{ itemId: 1, qty: 2, receivedQty: 2 }] }],
+    };
+    render(<InventoryRegisterReport db={transferDb} currentCompany={company} />);
+    const rows = screen.getAllByText('BT-3').map((cell) => within(cell.closest('tr')));
+    expect(rows).toHaveLength(2);
+    const dispatch = rows.find((row) => row.queryByText('Main Store'));
+    const receipt = rows.find((row) => row.queryByText('Branch Bin'));
+    expect(dispatch.getByText('Head Office')).toBeInTheDocument();
+    expect(receipt.getByText('Trading Branch')).toBeInTheDocument();
   });
 });

@@ -6,7 +6,7 @@ import { emoji } from '@ui/components/ui/emoji';
 import { getAccountMe, memberDirectory } from '@platform/admin/account';
 import { getAccountOverview } from '@platform/admin/admin';
 import { Empty, LoadError, Loading, PageHead } from './wsKit';
-import { appState, hostLabel } from './AdminHome';
+import { appState, hostLabel } from './adminHomeData';
 import { seatsByApp } from './overviewFigures';
 import './workspace.css';
 import './ws-home.css';

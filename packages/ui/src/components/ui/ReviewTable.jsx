@@ -1,33 +1,10 @@
+import { useReviewSelection, idOf } from './useReviewSelection';
 import { createPortal } from 'react-dom';
 import { motion as Motion, useReducedMotion } from 'motion/react';
-import React, { useState } from 'react';
+import React from 'react';
 import DataTable from './DataTable';
 
-const idOf = (row) => row.id;
-
-/** Selection belongs to the current result page. A refresh may remove a selected record. */
-export function useReviewSelection(rows, rowKey = idOf, scope = null) {
-  const [chosen, setChosen] = useState(() => new Set());
-  const [focused, setFocused] = useState(false);
-  const selectedRows = rows.filter((row) => chosen.has(rowKey(row)));
-  const selected = new Set(selectedRows.map(rowKey));
-  const [previousScope, setPreviousScope] = useState(scope);
-  if (previousScope !== scope) {
-    setPreviousScope(scope);
-    setChosen(new Set());
-    setFocused(false);
-  } else if (selected.size < chosen.size) {
-    setChosen(selected);
-    if (!selected.size) setFocused(false);
-  }
-  const setSelected = (next) => {
-    setChosen(next);
-    if (!next.size) setFocused(false);
-  };
-  return { selected, setSelected, selectedRows, focused: focused && selected.size > 0, setFocused };
-}
-
-export function SelectionBar({ selection, onExport }) {
+export function SelectionBar({ selection, onExport, onReview }) {
   const { selected, selectedRows, focused, setSelected, setFocused } = selection;
   const reduced = useReducedMotion();
   if (!selected.size) return null;
@@ -35,6 +12,7 @@ export function SelectionBar({ selection, onExport }) {
     transition={{ duration: 0.15 }} className="ui-bulkbar ui-selection-float" role="group" aria-label="Selected records">
     <strong className="tabular-nums" role="status">{selected.size} selected</strong>
     <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" aria-pressed={focused} onClick={() => setFocused(!focused)}>{focused ? 'Show all rows' : 'Show selected'}</button>
+    {onReview && <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" aria-haspopup="dialog" onClick={onReview}>Review selected</button>}
     {onExport ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => onExport(selectedRows)}>Export selected</button> : null}
     <button type="button" className="ui-link text-sm" onClick={() => setSelected(new Set())}>Clear selection</button>
   </Motion.div>, document.body);

@@ -280,6 +280,7 @@ export default async function setup() {
   /* The ledger's balance and append-only rules, and the lock history's policy. */
   await applyPolicies(asOwner(accounting), 'prisma/migrations/20261106100000_ledger_guards');
   await applyPolicies(asOwner(accounting), 'prisma/migrations/20261114100100_party_code_numbering_rls');
+  await applyPolicies(asOwner(accounting), 'prisma/migrations/20261219100301_entry_attachments_rls');
   /* A-35: fail closed — last, after every policy above exists. */
   await applyPolicies(asOwner(accounting), 'prisma/migrations/20261024100000_rls_fail_closed');
   await applyPolicies(asOwner(payroll), 'prisma/payroll/migrations/20260924120000_row_level_security');

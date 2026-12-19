@@ -27,7 +27,7 @@ function Scene({ band = false }) {
 
 export default function Gate({ title, subtitle, children }) {
   return (
-    <div className="ui-auth min-h-dvh has-scene">
+    <div className="ui-auth min-h-dvh has-scene" data-scene="signin-console">
       <div className="ui-min-h-viewport flex">
         <aside className="ui-auth-brand ui-auth-brand--scene hidden lg:flex" aria-label="About the Console" style={{ '--scene-ratio': 1 }}>
           <Scene />

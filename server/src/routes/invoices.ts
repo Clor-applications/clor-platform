@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { checkDocTotals, totalsRefusal } from '../services/docTotals.js';
 import { actorFrom } from '../services/credentials.js';
 import { invoiceStatusChanged, revokeInvoiceLink } from '../services/shareLinks.js';
@@ -113,6 +114,8 @@ const invoiceUpsertSchema = z.object({
   paidAmount: z.number().optional(),
   status: z.string().optional(),
   sourceEstimateId: z.string().optional().nullable(),
+  notesText: z.string().optional(),
+  customFields: z.record(z.string(), z.any()).optional(),
   // Everything the entry forms collect that has no column of its own. Kept
   // together so the server stops silently discarding them.
   salesmanId: z.union([z.string(), z.number()]).optional().nullable(),
@@ -136,6 +139,8 @@ const invoiceUpsertSchema = z.object({
 
 /** The extras, as stored: absent keys stay absent rather than becoming nulls. */
 const EXTRA_KEYS = [
+  'notesText',
+  'customFields',
   'salesmanId',
   'costCenterId',
   'dimensions',
@@ -202,8 +207,8 @@ const inBooks = (status: unknown) => !['draft', 'cancelled', 'pending approval']
  * route) never reached them at all, and an invoice put back from Cancelled
  * kept its reversal and stayed out for good.
  */
-export async function postInvoice(row: any, userId: string) {
-  await ensureLedgerSetup(row.accountId, row.orgId, userId);
+export async function postInvoice(row: any, userId: string, tx?: Prisma.TransactionClient) {
+  if (!tx) await ensureLedgerSetup(row.accountId, row.orgId, userId);
   const fxRate = Number(row.exchangeRate) > 0 ? Number(row.exchangeRate) : 1;
   const extras = JSON.parse(row.extrasJson || '{}');
   await postEntry({
@@ -236,7 +241,7 @@ export async function postInvoice(row: any, userId: string) {
         return { ...item, itemId: item.itemId == null ? null : String(item.itemId), taxableAmount: baseAmount, dimensions: toBaseDimensionGroups(item.dimensions, amount, baseAmount, fxRate) };
       }),
     }),
-  });
+  }, tx);
 }
 
 const statusSchema = z.object({
@@ -321,6 +326,8 @@ const AUDITED_FIELDS = [
  * create, so this records what the document was raised as.
  */
 async function auditInvoiceCreated(req: Request, row: any) {
+  const status = String(row?.status || '').toLowerCase();
+  const event = status === 'draft' ? 'saved as draft' : status === 'pending approval' ? 'submitted for approval' : 'issued';
   try {
     /* Written by name here; the general recorder (auditMutations) leaves it. */
     if (req.res) req.res.locals.audited = true;
@@ -332,7 +339,7 @@ async function auditInvoiceCreated(req: Request, row: any) {
         entity: 'INVOICE',
         entityId: String(row?.id || ''),
         action: 'CREATE',
-        message: `Invoice ${row?.number || ''} raised for ${row?.customerName || 'a customer'} (total ${toNumber(row?.total)})`,
+        message: `Invoice ${row?.number || ''} ${event} for ${row?.customerName || 'a customer'} (total ${toNumber(row?.total)})`,
         metadata: JSON.stringify({
           number: row?.number,
           date: row?.date,
@@ -358,6 +365,7 @@ async function auditInvoiceChange(
   after: any | null,
 ) {
   try {
+    const issued = action === 'STATUS' && ['draft', 'pending approval'].includes(String(before?.status || '').toLowerCase()) && inBooks(after?.status);
     const changes: Record<string, { from: unknown; to: unknown }> = {};
     if (after) {
       for (const f of AUDITED_FIELDS) {
@@ -386,7 +394,7 @@ async function auditInvoiceChange(
         message:
           action === 'DELETE'
             ? `Invoice ${before?.number || ''} deleted (total ${toNumber(before?.total)})`
-            : `Invoice ${before?.number || ''} ${action === 'STATUS' ? 'status changed' : 'edited'}`,
+            : `Invoice ${before?.number || ''} ${issued ? 'issued' : action === 'STATUS' ? 'status changed' : 'edited'}`,
         metadata: JSON.stringify(after ? { changes } : { number: before?.number, total: toNumber(before?.total) }),
         createdByUserId: req.auth!.userId,
       },
@@ -480,6 +488,7 @@ invoicesRouter.post('/orgs/:orgId/invoices', requirePermission(INVOICE_MODULE, P
   // the server. Two browsers cannot mint the same one. It is taken in the same
   // transaction as the invoice is kept (audit, 17 Nov 2026): a save refused for
   // stock or anything else rolls the series back too, so no number goes missing.
+  const status = String(body.status || 'Draft').trim() || 'Draft';
   let invoiceNumber = String(body.number || '').trim();
   const typedNumber = Boolean(invoiceNumber);
   if (!typedNumber) await ensureDefaultSeries({ accountId, orgId, branchId, docType: 'INVOICE', userId });
@@ -503,7 +512,7 @@ invoicesRouter.post('/orgs/:orgId/invoices', requirePermission(INVOICE_MODULE, P
           await allocateNumber(tx, { accountId, orgId, branchId, docType: 'INVOICE', userId, date: String(body.date).trim(), seriesId: body.seriesId || null })
         ).number;
       }
-      return withStockCheck(tx, { orgId, lines: body.items, warehouseId: body.warehouseId }, () =>
+      return withStockCheck(tx, { orgId, lines: inBooks(status) ? body.items : [], warehouseId: body.warehouseId }, () =>
         tx.invoice.create({
       data: {
         id,
@@ -529,7 +538,7 @@ invoicesRouter.post('/orgs/:orgId/invoices', requirePermission(INVOICE_MODULE, P
         gstTotal: body.gstTotal ?? 0,
         total: body.total ?? 0,
         paidAmount: body.paidAmount ?? 0,
-        status: String(body.status || 'Draft').trim() || 'Draft',
+        status: status.toLowerCase() === 'draft' ? 'Draft' : status,
         sourceEstimateId: String(body.sourceEstimateId || '').trim() || null,
         itemsJson: JSON.stringify(body.items || []),
         extrasJson: extrasFrom(body),
@@ -557,6 +566,12 @@ invoicesRouter.post('/orgs/:orgId/invoices', requirePermission(INVOICE_MODULE, P
   // The currency and rate were fixed on the document as it was kept, before any approval hold,
   // so an approver's release posts the same translated amounts.
 
+  /* A draft is not issued, so it is not in the books: it is posted when it is finalised (the status route). */
+  if (String(row.status).trim().toLowerCase() === 'draft') {
+    await auditInvoiceCreated(req, row);
+    return res.status(201).json({ invoice: normalizeInvoiceResponse(row), strippedFields: stripped });
+  }
+
   // Approval thresholds are evaluated before anything reaches the ledger: an
   // invoice awaiting sign-off must not appear in the books.
   let approval;
@@ -582,7 +597,6 @@ invoicesRouter.post('/orgs/:orgId/invoices', requirePermission(INVOICE_MODULE, P
     });
   }
 
-  /* A draft is not issued, so it is not in the books: it is posted when it is finalised (the status route). */
   if (!inBooks(row.status)) {
     await auditInvoiceCreated(req, row);
     return res.status(201).json({ invoice: normalizeInvoiceResponse(row), strippedFields: stripped });
@@ -719,9 +733,9 @@ invoicesRouter.patch('/orgs/:orgId/invoices/:invoiceId', requirePermission(INVOI
 
   try {
     await prisma.$transaction((tx) =>
-      withStockCheck(tx, { orgId, lines: nextItems, warehouseId: nextWarehouseId }, () =>
+      withStockCheck(tx, { orgId, lines: inBooks(existing.status) ? nextItems : [], warehouseId: nextWarehouseId }, () =>
         tx.invoice.update({
-      where: { id: existing.id },
+      where: { id: existing.id, status: existing.status },
       data: {
         warehouseId: nextWarehouseId,
         number: given('number') ? String((body as any).number).trim() : existing.number,
@@ -757,6 +771,7 @@ invoicesRouter.patch('/orgs/:orgId/invoices/:invoiceId', requirePermission(INVOI
     );
   } catch (e: any) {
     if (e instanceof InsufficientStock) return res.status(e.status).json({ error: e.message, code: e.code, shortages: e.shortages });
+    if (e?.code === 'P2025') return res.status(409).json({ error: 'This invoice changed. Reload it before trying again.' });
     const msg = String(e?.message || '');
     if (msg.includes('UNIQUE constraint failed')) {
       return res.status(409).json({ error: 'That invoice number is already used. Numbers are unique across every branch.' });
@@ -790,6 +805,66 @@ invoicesRouter.patch('/orgs/:orgId/invoices/:invoiceId/status', requirePermissio
   const nextStatus = String(body.status || existing.status).trim();
   const wasCancelled = String(existing.status || '').toLowerCase() === 'cancelled';
   const nowCancelled = nextStatus.toLowerCase() === 'cancelled';
+
+  const wasDraft = String(existing.status || '').trim().toLowerCase() === 'draft';
+  if (nextStatus.toLowerCase() === 'draft' && !wasDraft) {
+    return res.status(409).json({ error: 'An issued invoice cannot be returned to draft' });
+  }
+  if (wasDraft && inBooks(nextStatus)) {
+    try {
+      await ensureLedgerSetup(accountId, orgId, req.auth!.userId);
+      let notifyApproval: (() => Promise<void>) | undefined;
+      const result = await prisma.$transaction(async (tx) => {
+        // Claim this transition before approval or posting. A repeat request
+        // cannot post again, and a failed posting rolls the status back.
+        const claimed = await tx.invoice.updateMany({
+          where: { id: existing.id, status: existing.status },
+          data: { status: 'Pending Approval' },
+        });
+        if (!claimed.count) return null;
+
+        const userId = req.auth!.userId;
+        const draft = await tx.invoice.findUniqueOrThrow({ where: { id: existing.id } });
+        const approval = await evaluateApproval({
+          accountId, orgId, branchId: draft.branchId, userId, docType: 'INVOICE', docId: draft.id,
+          amount: toNumber(draft.total),
+        }, tx);
+        if (approval.required) {
+          notifyApproval = approval.notifyAfterCommit;
+          return draft;
+        }
+
+        return withStockCheck(tx, { orgId, lines: safeParseLines(draft.itemsJson), warehouseId: draft.warehouseId }, async () => {
+          const row = await tx.invoice.update({
+            where: { id: draft.id },
+            data: { status: nextStatus, paidAmount: body.paidAmount ?? draft.paidAmount },
+          });
+          const standing = await tx.journalEntry.findFirst({
+            where: { accountId, orgId, sourceDocType: 'INVOICE', sourceDocId: draft.id, status: 'POSTED', reversesId: null },
+            select: { id: true },
+          });
+          if (!standing) await postInvoice(row, userId, tx);
+          return row;
+        });
+      }, { timeout: 20_000 });
+      if (result) {
+        await notifyApproval?.();
+        await auditInvoiceChange(req, 'STATUS', existing, result);
+      }
+      const persisted = result ?? await prisma.invoice.findUnique({ where: { id: existing.id } });
+      if (!persisted) return res.status(404).json({ error: 'Invoice not found' });
+      return res.json({ invoice: normalizeInvoiceResponse(persisted), reversedEntries: 0 });
+    } catch (e: any) {
+      if (e instanceof InsufficientStock) return res.status(e.status).json({ error: e.message, code: e.code, shortages: e.shortages });
+      if (e?.status) return res.status(Number(e.status)).json({ error: `Not changed: ${String(e.message || e)}` });
+      reportError(e, req);
+      return res.status(500).json({ error: 'Not changed. Please try again; if it keeps failing, contact support.', requestId: res.getHeader('X-Request-Id') || undefined });
+    }
+  }
+  if (String(existing.status || '').trim().toLowerCase() === 'pending approval' && await isPending(accountId, orgId, 'INVOICE', existing.id)) {
+    return res.status(409).json({ error: 'This invoice is awaiting approval and cannot be edited' });
+  }
+
 
   /*
    * Cancelling an invoice has to take its ledger entry with it.
@@ -864,19 +939,19 @@ invoicesRouter.patch('/orgs/:orgId/invoices/:invoiceId/status', requirePermissio
     }
   }
 
-  /* Finalising a draft, or reinstating a cancelled invoice, takes the stock
-     it names — checked like any other sale. */
+  /* Reinstating a cancelled invoice takes stock again. */
   try {
     await prisma.$transaction((tx) =>
-      withStockCheck(tx, { orgId, lines: safeParseLines(existing.itemsJson), warehouseId: existing.warehouseId }, () =>
+      withStockCheck(tx, { orgId, lines: wasCancelled && inBooks(nextStatus) ? safeParseLines(existing.itemsJson) : [], warehouseId: existing.warehouseId }, () =>
         tx.invoice.update({
-          where: { id: existing.id },
+          where: { id: existing.id, status: existing.status },
           data: { status: nextStatus, paidAmount: body.paidAmount ?? toNumber(existing.paidAmount) },
         })
       )
     );
   } catch (e: any) {
     if (e instanceof InsufficientStock) return res.status(e.status).json({ error: e.message, code: e.code, shortages: e.shortages });
+    if (e?.code === 'P2025') return res.status(409).json({ error: 'This invoice changed. Reload it before trying again.' });
     throw e;
   }
   let row = await prisma.invoice.findUnique({ where: { id: existing.id } });
@@ -889,7 +964,7 @@ invoicesRouter.patch('/orgs/:orgId/invoices/:invoiceId/status', requirePermissio
    * period, say), the status goes back to what it was.
    */
   const was = String(existing.status || '').trim().toLowerCase();
-  if (inBooks(row.status) && (was === 'draft' || was === 'cancelled')) {
+  if (inBooks(row.status) && was === 'cancelled') {
     const standing = await prisma.journalEntry.findFirst({
       where: { accountId, orgId, sourceDocType: 'INVOICE', sourceDocId: existing.id, status: 'POSTED', reversesId: null },
       select: { id: true },

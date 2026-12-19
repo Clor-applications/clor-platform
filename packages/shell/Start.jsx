@@ -166,6 +166,7 @@ export default function Start({ onHome, onSignIn, signedIn = null, signOut = nul
       days={days}
       onHome={onHome}
       onSignIn={onSignIn}
+      signedInPayroll={firstApp === 'payroll' ? signedIn : null}
       onSent={(to) => {
         setSentTo(to);
         setStep('sent');
@@ -174,7 +175,7 @@ export default function Start({ onHome, onSignIn, signedIn = null, signOut = nul
   );
 }
 
-function EmailStep({ email, setEmail, firstApp, appName, plan, days, onHome, onSignIn, onSent }) {
+function EmailStep({ email, setEmail, firstApp, appName, plan, days, onHome, onSignIn, onSent, signedInPayroll }) {
   const [website, setWebsite] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -204,9 +205,9 @@ function EmailStep({ email, setEmail, firstApp, appName, plan, days, onHome, onS
       onHome={onHome}
       footer={
         <span className="ui-muted">
-          Already have an account?{' '}
+          {signedInPayroll ? `You’re signed in as ${signedInPayroll.name}. ` : 'Already have an account? '}
           <button type="button" className="ui-link font-medium" onClick={() => onSignIn(firstApp)}>
-            Sign in
+            {signedInPayroll ? 'Continue to Payroll' : 'Sign in'}
           </button>
         </span>
       }

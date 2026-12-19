@@ -9,11 +9,6 @@ import request from 'supertest';
  *
  * October 2026 can be confirmed until its cutoff (the 3rd of November by default): "today" is held at 2 November.
  */
-vi.mock('../utils/istDate.js', async (orig) => {
-  const real: any = await orig();
-  return { ...real, todayIst: () => '2026-11-02' };
-});
-
 const { buildApp } = await import('../app.js');
 const { peoplePrisma } = await import('../utils/peoplePrisma.js');
 const { platformPrisma } = await import('../utils/platformPrisma.js');
@@ -24,6 +19,7 @@ const { NOTICE_EVENT } = await import('../services/people/outbox.js');
 
 const app = buildApp().listen(0, '127.0.0.1');
 afterAll(async () => {
+  vi.useRealTimers();
   await new Promise((done) => app.close(done));
 });
 
@@ -59,6 +55,8 @@ async function userWithRole(permissions: string[], ownOnly: boolean): Promise<Ct
 }
 
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-02T12:00:00+05:30'));
   const email = `md.${Date.now()}.${rnd()}@example.com`;
   const signup = await request(app).post('/api/auth/signup').send({ email, password: 'Passw0rd!23', name: 'Asha Owner' }).expect(200);
   const setup = await request(app).post('/api/auth/setup-company').set('Authorization', `Bearer ${signup.body.token}`).send({ companyName: `Md Co ${rnd()}`, state: 'Karnataka' }).expect(200);

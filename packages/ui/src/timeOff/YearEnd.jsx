@@ -120,12 +120,16 @@ export default function YearEnd() {
         pageSize={Math.max(25, d.rows.length)}
         noun="lines"
         refreshing={req.refreshing}
-        card={(r) => (
-          <span className="min-w-0">
-            <span className="block truncate">{r.name} · {r.leaveType}</span>
-            <span className="block ui-caption tabular-nums">Closing {r.closing} · carries {r.carry} · paid out {r.payOut} · lapses {Math.round((r.lapse - r.payOut) * 100) / 100}</span>
-          </span>
-        )}
+        card={(r, visible) => {
+          const hasType = visible.some((column) => column.key === 'leaveType');
+          const details = visible.filter((column) => column.key !== 'name' && column.key !== 'leaveType');
+          return <span className="min-w-0">
+            <span className="block truncate">{r.name}{r.code ? ` · ${r.code}` : ''}{hasType ? ` · ${r.leaveType}` : ''}</span>
+            {details.length ? <span className="block ui-caption tabular-nums">{details.map((column, index) => (
+              <React.Fragment key={column.key}>{index ? ' · ' : ''}{column.label} {column.render(r)}</React.Fragment>
+            ))}</span> : null}
+          </span>;
+        }}
         empty={<EmptyState title={`Nobody has days left at the end of ${d.period.label}`} />}
       />
 

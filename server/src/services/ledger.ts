@@ -49,7 +49,14 @@ export type ControlKind =
   | 'TDS_PAYABLE'
   | 'BANK_CHARGES';
 
+type JournalChartAccount = {
+  name: string;
+  code?: string;
+  accountType: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
+};
+
 export type PostingLine = {
+  chartAccount?: JournalChartAccount;
   dimensions?: Array<{
     kind: 'COST_CENTRE' | 'PROFIT_CENTRE';
     mode: 'percentage' | 'amount';
@@ -321,12 +328,15 @@ async function ensureFiscalYear(
 
 async function nextEntryNo(tx: Prisma.TransactionClient, orgId: string, branchId: string, journalCode: string) {
   // Gap-free per (org, branch, journal). Runs inside the posting transaction.
-  const last = await tx.journalEntry.findFirst({
-    where: { orgId, branchId, entryNo: { startsWith: `${journalCode}-` } },
-    orderBy: { entryNo: 'desc' },
-    select: { entryNo: true },
-  });
-  const lastSeq = last ? Number(String(last.entryNo).split('-').pop()) : 0;
+  const [last] = await tx.$queryRaw<Array<{ entryNo: string }>>`
+    SELECT "entryNo" FROM "JournalEntry"
+    WHERE "orgId" = ${orgId} AND "branchId" = ${branchId}
+      AND left("entryNo", ${journalCode.length + 1}::integer) = ${`${journalCode}-`}
+      AND substring("entryNo" from ${journalCode.length + 2}::integer) ~ '^[0-9]{6,}$'
+    ORDER BY length("entryNo") DESC, "entryNo" DESC
+    LIMIT 1
+  `;
+  const lastSeq = last ? Number(last.entryNo.slice(journalCode.length + 1)) : 0;
   const next = (Number.isFinite(lastSeq) ? lastSeq : 0) + 1;
   return `${journalCode}-${String(next).padStart(6, '0')}`;
 }
@@ -351,6 +361,37 @@ function canonicalPayload(entry: {
  * Post a balanced journal entry. Throws PostingError unless debits === credits.
  * The whole entry (numbering, lines, hash chain) commits atomically.
  */
+async function resolveJournalChartAccount(
+  tx: Prisma.TransactionClient,
+  { accountId, orgId, userId }: Pick<PostingRequest, 'accountId' | 'orgId' | 'userId'>,
+  { name, code, accountType }: JournalChartAccount,
+) {
+  const matchingName = await tx.ledgerAccount.findMany({
+    where: { accountId, orgId, branchId: null, name: { equals: name, mode: 'insensitive' }, accountType, isActive: true },
+    select: { id: true, code: true },
+  });
+  const exact = matchingName.find((account) => account.code === code);
+  if (exact) return exact.id;
+  if (matchingName.length === 1) return matchingName[0].id;
+  if (matchingName.length > 1) throw new PostingError(`More than one ledger matches "${name}". Choose a ledger from the company chart.`, 409);
+
+  // Some older Books charts used the same code for different ledgers.
+  // Keep the selected ledger distinct and let the server assign a free code.
+  let ledgerCode = code;
+  if (!ledgerCode || await tx.ledgerAccount.findFirst({ where: { accountId, orgId, branchId: null, code: ledgerCode } })) {
+    const used = await tx.ledgerAccount.findMany({ where: { accountId, orgId, branchId: null, code: { startsWith: '19' } }, select: { code: true } });
+    const highest = used.reduce((max, account) => Math.max(max, /^19\d{2}$/.test(account.code) ? Number(account.code) : 1900), 1900);
+    // The reserved 19xx range can already be full in a large chart.
+    ledgerCode = highest < 1999 ? String(highest + 1) : `JOURNAL-${createHash('sha256').update(JSON.stringify([name.toLowerCase(), accountType])).digest('hex').slice(0, 16)}`;
+  }
+
+  const account = await tx.ledgerAccount.create({
+    data: { accountId, orgId, branchId: null, code: ledgerCode, name, accountType, createdByUserId: userId },
+    select: { id: true },
+  });
+  return account.id;
+}
+
 /**
  * Post a journal entry.
  *
@@ -441,15 +482,28 @@ export async function postEntry(req: PostingRequest, tx?: DbClient) {
     const dimensionRules = dimensionSettings.some((row) => row.automaticRules)
       ? await tx.dimensionRule.findMany({ where: { accountId, orgId, isActive: true } }) : [];
 
+    if (req.sourceDocType === 'MANUAL' && req.lines.some((line) => line.chartAccount)) {
+      // Resolve or create an organization-wide chart account once, even when
+      // two branches post to it at the same time.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`manual-chart:${orgId}`}, 0))`;
+    }
+
     const resolved: Array<PostingLine & { ledgerAccountId: string; resolvedAllocations: Array<{ kind: string; dimensionId: string; amount: number; source: string; sourceLineKey: string | null }> }> = [];
     for (const l of req.lines) {
       let ledgerAccountId = l.ledgerAccountId;
       if (!ledgerAccountId) {
-        if (!l.controlKind) throw new PostingError('Each line needs a ledgerAccountId or a controlKind');
-        ledgerAccountId = await resolveControlAccountId(tx, orgId, branchId, l.controlKind);
+        if (req.sourceDocType === 'MANUAL' && l.chartAccount) {
+          ledgerAccountId = await resolveJournalChartAccount(tx, req, l.chartAccount);
+        } else {
+          if (!l.controlKind) throw new PostingError('Choose a ledger for every line');
+          ledgerAccountId = await resolveControlAccountId(tx, orgId, branchId, l.controlKind);
+        }
       } else {
         const owned = await tx.ledgerAccount.findFirst({
-          where: { id: ledgerAccountId, orgId },
+          where: {
+            id: ledgerAccountId, accountId, orgId,
+            ...(req.sourceDocType === 'MANUAL' && !req.reversesId ? { isActive: true, OR: [{ branchId: null }, { branchId }] } : {}),
+          },
           select: { id: true },
         });
         if (!owned) throw new PostingError('Ledger account does not belong to this org', 403);
@@ -577,12 +631,25 @@ export async function postEntry(req: PostingRequest, tx?: DbClient) {
 
 /** A posted manual amendment reverses and replaces the original in one transaction. */
 export async function postManualEntry(req: PostingRequest & { replacesEntryId?: string }, client?: DbClient) {
-  if (!req.replacesEntryId) return postEntry(req, client);
+  if (!req.replacesEntryId && !req.sourceDocId && !req.entryNo) return postEntry(req, client);
   const write = async (tx: DbClient) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`ledger:${req.orgId}:${req.branchId}`}, 0))`;
-    const original = await tx.journalEntry.findFirst({ where: { id: req.replacesEntryId, accountId: req.accountId, orgId: req.orgId, branchId: req.branchId, sourceDocType: 'MANUAL', status: 'POSTED', reversesId: null } });
-    if (!original) throw new PostingError('The original journal is no longer available to amend', 409);
-    await reverseEntry({ accountId: req.accountId, orgId: req.orgId, branchId: req.branchId, userId: req.userId, entryId: original.id, date: req.date, narration: `Amendment of ${original.entryNo}` }, tx);
+    const scope = { accountId: req.accountId, orgId: req.orgId, branchId: req.branchId };
+    if (req.sourceDocId) {
+      const posted = await tx.journalEntry.findFirst({
+        where: { ...scope, sourceDocType: 'MANUAL', sourceDocId: req.sourceDocId, reversesId: null },
+        include: { lines: true },
+      });
+      if (posted) return posted;
+    }
+    if (req.entryNo && await tx.journalEntry.findFirst({ where: { ...scope, entryNo: req.entryNo }, select: { id: true } })) {
+      throw new PostingError(`Journal number ${req.entryNo} already exists`, 409);
+    }
+    if (req.replacesEntryId) {
+      const original = await tx.journalEntry.findFirst({ where: { ...scope, id: req.replacesEntryId, sourceDocType: 'MANUAL', status: 'POSTED', reversesId: null } });
+      if (!original) throw new PostingError('The original journal is no longer available to amend', 409);
+      await reverseEntry({ ...scope, userId: req.userId, entryId: original.id, date: req.date, narration: `Amendment of ${original.entryNo}` }, tx);
+    }
     return postEntry(req, tx);
   };
   return client ? write(client) : prisma.$transaction(write);
@@ -985,13 +1052,14 @@ export async function trialBalance(opts: {
   accountId: string;
   orgId: string;
   branchId?: string;
+  branchIds?: string[];
   fromDate?: string;
   toDate?: string;
 }) {
   const where: Prisma.JournalLineWhereInput = {
     accountId: opts.accountId,
     orgId: opts.orgId,
-    ...(opts.branchId ? { branchId: opts.branchId } : {}),
+    ...(opts.branchIds ? { branchId: { in: opts.branchIds } } : opts.branchId ? { branchId: opts.branchId } : {}),
     entry: {
       // POSTED *and* REVERSED, both of which are real postings.
       //
@@ -1134,6 +1202,7 @@ export async function profitAndLoss(opts: {
   accountId: string;
   orgId: string;
   branchId?: string;
+  branchIds?: string[];
   fromDate?: string;
   toDate?: string;
 }) {

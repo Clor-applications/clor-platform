@@ -309,6 +309,11 @@ describe('exit interviews (4.9)', () => {
     const won = out.find((r) => r.status === 200)!.body.interview.outcome;
     const e = await inTenant(c, () => peoplePrisma.employee.findUnique({ where: { id: leaver.id } }));
     expect(e!.status).toBe(won === 'RETAINED' ? 'ACTIVE' : 'ON_NOTICE');
+    const interviews = await inTenant(c, () => peoplePrisma.exitInterview.findMany({
+      where: { orgId: c.orgId, employeeId: leaver.id },
+      select: { outcome: true, round: true, reason: true },
+    }));
+    expect(interviews).toEqual([{ outcome: won, round: won === 'RETAINED' ? 1 : 0, reason: 'GROWTH' }]);
   });
 
   it('the People report counts leavers by month and reason', async () => {

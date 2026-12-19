@@ -543,6 +543,7 @@
 .leave-balance-layout .ui-bal-bar { max-width: 7rem; margin-inline: auto; }
 .leave-away-groups { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); align-items: start; }
 .leave-away-groups > .grid { display: contents; }
+.leave-away-groups section { min-inline-size: 0; overflow-wrap: anywhere; }
 #main-content .leave-away-page .ui-metric { min-height: 0; padding: .75rem 1rem; }
 
 /* Time lists keep page controls in the title row and leave status tabs next to the records. */
@@ -802,4 +803,32 @@
 :root[data-app='people'] #main-content .people-register .ui-table [data-column='ctc'] {
   text-align: end !important;
   font-variant-numeric: tabular-nums;
+}
+
+[data-workspace-list] { container: register / inline-size; }
+.workspace-record-name, .workspace-record-meta { overflow-wrap: anywhere; white-space: normal; text-align: start; }
+@container register (max-width: 970px) {
+  [data-workspace-list] .ui-datatable.has-cards :is(.ui-datatable-desktop, .people-scroll-columns, .ui-datatable-toolbar[data-columns-only]) { display: none; }
+  [data-workspace-list] .ui-datatable.has-cards .ui-datatable-cards { display: grid; gap: 8px; }
+  [data-workspace-list] .mobile-page-select { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+  [data-workspace-list] .ui-datatable-card .ui-card-open { min-width: 0; flex: 1; text-align: left; }
+  [data-workspace-list] .ui-card-open > span > span:first-child { flex-wrap: wrap; }
+}
+
+
+
+/* Cards have no header cells. Keep their order in sync with the table view. */
+[data-workspace-list] .ui-card-sort, [data-workspace-list] .ui-btn.ui-card-direction { display: none; }
+@container register (max-width: 970px) {
+  [data-workspace-list] .ui-card-sort, [data-workspace-list] .ui-btn.ui-card-direction {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    margin-block: 6px;
+    font-size: 14px;
+  }
+  [data-workspace-list] .ui-card-sort { margin-inline-end: 8px; }
+  [data-workspace-list] :is(.ui-card-sort .ui-select, .ui-btn.ui-card-direction) { min-height: 44px !important; }
+  [data-workspace-list] .ui-card-sort .ui-select { width: auto; max-width: 11rem; }
 }

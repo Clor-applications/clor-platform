@@ -46,43 +46,34 @@ export const toIsoDate = (value) => {
   return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : '';
 };
 
+const validDate = (year, month, day) => {
+  if (year < 1000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) return '';
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date.toISOString().slice(0, 10) : '';
+};
+
 export const normalizeDate = (value) => {
-  const s = String(value ?? '').trim();
-  if (!s) return '';
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const text = String(value ?? '').trim();
+  if (!text) return '';
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T ])/);
+  if (iso) return validDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));
 
-  // dd-mm-yyyy / dd/mm/yyyy (also accepts mm-dd-yyyy when unambiguous)
-  // `/` and `-` need no escaping inside a character class.
-  const m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
-  if (m) {
-    const a = Number(m[1]);
-    const b = Number(m[2]);
-    let y = Number(m[3]);
-    if (!Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(y)) return '';
-    if (y < 100) y += 2000;
-
-    let day = a;
-    let month = b;
-
-    // If second part can't be month, treat as mm/dd/yyyy.
-    if (a <= 12 && b > 12) {
-      day = b;
-      month = a;
-    }
-
-    const dt = new Date(Date.UTC(y, month - 1, day));
-    if (
-      Number.isFinite(dt.getTime()) &&
-      dt.getUTCFullYear() === y &&
-      dt.getUTCMonth() === month - 1 &&
-      dt.getUTCDate() === day
-    ) {
-      return dt.toISOString().slice(0, 10);
-    }
+  const numeric = text.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+  if (numeric) {
+    const first = Number(numeric[1]);
+    const second = Number(numeric[2]);
+    const year = Number(numeric[3]) + (numeric[3].length === 2 ? 2000 : 0);
+    // Bank statements use day first, except for unambiguous month-first dates.
+    const monthFirst = first <= 12 && second > 12;
+    return validDate(year, monthFirst ? first : second, monthFirst ? second : first);
   }
 
-  const d = new Date(s);
-  return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : '';
+  const date = new Date(text);
+  if (!Number.isFinite(date.getTime())) return '';
+  const dayFirst = text.match(/^(\d{1,2})[\s-]+[a-z]+[\s,-]+\d{2,4}$/i);
+  const monthFirst = text.match(/^[a-z]+[\s-]+(\d{1,2})[\s,-]+\d{2,4}$/i);
+  const originalDay = Number((dayFirst || monthFirst)?.[1]);
+  return originalDay === date.getDate() ? validDate(date.getFullYear(), date.getMonth() + 1, originalDay) : '';
 };
 
 export const normalizeHeader = (h) =>

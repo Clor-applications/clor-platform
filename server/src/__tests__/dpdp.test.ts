@@ -176,7 +176,7 @@ describe('the employee privacy notice and rights', () => {
     expect((await dp(c).get().expect(200)).body.status).toMatchObject({ noticeRead: 1, noticeReadCurrent: 0 });
   });
 
-  it('gives a person everything held about them, without secrets or fingerprint data, and takes nominees and grievances', async () => {
+  it('gives a person their attendance and privacy archive and accepts access, nominee and grievance requests', async () => {
     const c = await makeOwner();
     const a = serial();
     await addReader(c, a);
@@ -188,10 +188,12 @@ describe('the employee privacy notice and rights', () => {
     expect(data.punches).toHaveLength(1);
     expect(data.profile.portalPasswordHash).toBeUndefined();
     expect(data.profile.name).toBe('Lata');
+    expect(Object.keys(data)).toEqual(['summary', 'profile', 'readerIds', 'punches', 'attendanceDays', 'corrections', 'leave', 'dataRequests', 'biometricCopies']);
+    await me.post('/data-requests', { type: 'ACCESS', details: 'Please send copies of my issued letters.' }).expect(201);
     const n = (await me.post('/data-requests', { type: 'NOMINATE', details: 'My brother, Ravi, +91 90000 00000' }).expect(201)).body.request;
     expect(new Date(n.dueAt).getTime()).toBeGreaterThan(Date.now() + 29 * 86_400_000);
     await me.post('/data-requests', { type: 'GRIEVANCE', details: 'My punch on 1 Sept was moved without telling me.' }).expect(201);
-    expect((await dp(c).get().expect(200)).body.status.requestsWaiting).toBe(2);
+    expect((await dp(c).get().expect(200)).body.status.requestsWaiting).toBe(3);
   });
 });
 

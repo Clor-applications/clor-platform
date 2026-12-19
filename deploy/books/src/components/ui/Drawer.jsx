@@ -20,7 +20,7 @@ import { OverlayLayerContext } from './overlayLayer';
  * with its own stacking context, and a fixed panel inside one of those is
  * clipped by it.
  */
-export default function Drawer({ open, onClose, title, description = '', actions = null, hideHeader = false, children, widthClass = 'ui-form-drawer' }) {
+export default function Drawer({ open, onClose, onKeyDown, footer = null, title, description = '', actions = null, hideHeader = false, children, widthClass = 'ui-form-drawer' }) {
   /* Slid in over 200ms and vanished in one frame; it leaves the way it came,
      toward the edge it lives on. Same machinery as Modal. */
   const [closing, setClosing] = useState(false);
@@ -77,8 +77,12 @@ export default function Drawer({ open, onClose, title, description = '', actions
        after the first character. Opening is the only event that should move
        focus into the drawer. */
     window.addEventListener('keydown', onKey, true);
+    const opener = document.activeElement;
     panelRef.current?.focus();
-    return () => window.removeEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
   }, [open]);
 
   if (!open) return null;
@@ -96,6 +100,7 @@ export default function Drawer({ open, onClose, title, description = '', actions
       <div
         ref={panelRef}
         role="dialog"
+        onKeyDown={onKeyDown}
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
@@ -122,6 +127,7 @@ export default function Drawer({ open, onClose, title, description = '', actions
         </div>}
 
         <div className="flex-1 overflow-y-auto p-5">{children}</div>
+        {footer && <div className="shrink-0 border-t p-4">{footer}</div>}
       </div>
     </div>
     </OverlayLayerContext.Provider>,

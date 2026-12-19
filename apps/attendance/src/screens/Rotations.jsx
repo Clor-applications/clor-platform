@@ -6,6 +6,8 @@ import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
 import { useListSearch } from '@ui/components/ListToolbar';
 import DocumentListShell from '@ui/components/list/DocumentListShell';
 import { SkeletonCard, EmptyState, StatusPill, Button } from '@ui/components/ui/Primitives';
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import Drawer from '@ui/components/ui/Drawer';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import {
@@ -44,6 +46,7 @@ const COLUMNS = {
  * week. A person's own schedule or a temporary one beats the pattern.
  */
 export default function Rotations() {
+  const mayCreate = can(usePermissions(), 'ATTENDANCE::Shifts::CREATE');
   const [all, setAll] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [shifts, setShifts] = useState([]);
@@ -79,11 +82,11 @@ export default function Rotations() {
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search rotations…', label: 'Search rotations' }}
-      primary={
+      primary={mayCreate ? (
         <button type="button" className="ui-btn ui-btn-primary" disabled={shifts.length < 1} onClick={create}>
           <Plus size={16} aria-hidden="true" /> New rotation
         </button>
-      }
+      ) : null}
       countLine={countItems([
         { label: 'Rotations', value: counts[''], count: true, tone: 'all', Icon: Repeat },
         { label: 'Active', value: counts.ACTIVE, count: true, tone: 'paid', Icon: CheckCircle2, onSelect: () => setStatus('ACTIVE') },
@@ -122,8 +125,8 @@ export default function Rotations() {
                       <EmptyState
                         icon={Repeat}
                         title={status ? `No ${status.toLowerCase()} rotations` : 'No rotations'}
-                        description={`Repeating shift patterns. Each step lasts a week (or a day); crews on the same pattern can start at different steps. ${shifts.length ? 'Create a pattern, e.g. Day week → Night week.' : 'Create shifts first.'}`}
-                        routes={status || !shifts.length ? undefined : [{ label: 'New rotation', description: 'A pattern, e.g. Day week → Night week.', onSelect: create }]}
+                        description={`Repeating shift patterns. Each step lasts a week (or a day); crews on the same pattern can start at different steps.${mayCreate ? (shifts.length ? ' Create a pattern, e.g. Day week → Night week.' : ' Create shifts first.') : ''}`}
+                        routes={!mayCreate || status || !shifts.length ? undefined : [{ label: 'New rotation', description: 'A pattern, e.g. Day week → Night week.', onSelect: create }]}
                       />
                     )}
                   </td>

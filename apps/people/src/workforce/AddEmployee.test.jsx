@@ -128,3 +128,20 @@ it('keeps the rarely used fields under More details and offers a proper-case nam
   fireEvent.blur(email);
   expect(await screen.findByText(/Enter a valid work email/)).toBeTruthy();
 });
+
+it('keeps Employment open for an invalid probation date and allows an intentionally blank date', async () => {
+  api.nextEmployeeCode.mockResolvedValue('QA-017');
+  render(<Wizard />);
+  await fillJoining();
+  const probation = await screen.findByLabelText(/Probation ends/);
+  fireEvent.change(probation, { target: { value: '04/11/2026' } });
+  fireEvent.blur(probation);
+  fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+  expect(screen.getByRole('form', { name: 'Employment' })).toBeTruthy();
+  expect(probation.value).toBe('04/11/2026');
+  expect(probation.getAttribute('aria-invalid')).toBe('true');
+  fireEvent.change(probation, { target: { value: '' } });
+  fireEvent.blur(probation);
+  fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+  expect(await screen.findByRole('form', { name: 'Organisation' })).toBeTruthy();
+});

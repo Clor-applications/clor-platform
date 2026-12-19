@@ -1,3 +1,4 @@
+import { orgId as selectedOrganization } from '@platform/context';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FileText, MoreVertical, Plus, Settings, Upload, Network } from 'lucide-react';
 import { EmptyState } from '@ui/components/ui/Primitives';
@@ -34,7 +35,7 @@ export default function DimensionMasters({ availableKinds = [], onOpenSettings =
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(null);
   const importInput = useRef(null);
-  const orgId = String(localStorage.getItem('activeOrgId') || '');
+  const orgId = selectedOrganization();
 
   useEffect(() => {
     if (!menu) return undefined;

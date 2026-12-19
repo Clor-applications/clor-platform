@@ -54,7 +54,7 @@ describe('SelectField', () => {
         <option value="b">Night</option>
       </SelectField>,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Shift', description: 'Morning' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Shift: Morning' }));
     await screen.findByRole('menuitemradio', { name: 'Night' });
     expect(screen.queryByRole('searchbox')).toBeNull();
   });

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ArrowLeft, ChevronDown, ChevronRight, Download, Printer, Settings2, X } from 'lucide-react';
 import { buildLedgerStatement } from '../../data/db';
 import { buildProfitLoss, monthBounds, offsetMonth, previousPeriod, priorYearPeriod, profitLossPostingBranch } from './profitLossModel';
@@ -36,7 +36,7 @@ function ProfitLossReportBody({ db, currentCompany, onBack, onLoadSamples, branc
 
   const branchOptions = (branches.length ? branches : db.branches || []).filter((branch) => branch?.id != null).map((branch) => ({ ...branch, name: branch.name || branch.branchName, code: branch.code || branch.branchCode }));
   const selectedBranchSet = new Set(selectedBranchIds);
-  const selectedBranchNames = branchOptions.filter((branch) => selectedBranchSet.has(String(branch.id))).map((branch) => branch.name);
+  const selectedBranchNames = branchOptions.filter((branch) => selectedBranchSet.has(String(branch.id))).map((branch) => [branch.code, branch.name].filter(Boolean).join(' - '));
   const branchSelectionLabel = selectedBranchNames.length ? selectedBranchNames.length === 1 ? selectedBranchNames[0] : `${selectedBranchNames.length} branches` : 'All branches';
   const toggleBranch = (id) => { setSelectedBranchIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]); setSelectedLedger(null); };
   const [periodMode, setPeriodMode] = useState('month');
@@ -86,9 +86,10 @@ function ProfitLossReportBody({ db, currentCompany, onBack, onLoadSamples, branc
   }, [comparison, comparisonCount, currentRange, periodMode, month, baseCustomStart, baseCustomEnd]);
   const compareRange = compareRanges[0] || currentRange;
   const validRange = Boolean(currentRange.start && currentRange.end && currentRange.start <= currentRange.end && (comparison !== 'custom' || (compareRange.start && compareRange.end && compareRange.start <= compareRange.end)));
-  const reportModel = (range, comparisonRange) => centre ? buildCentreProfitLoss(db, currentCompany.id, centreEntries, centre.id, range, comparisonRange) : buildProfitLoss(db, currentCompany.id, range, comparisonRange, selectedBranchIds);
-  const model = useMemo(() => validRange ? reportModel(currentRange, compareRange) : null, [db, currentCompany.id, currentRange, compareRange, validRange, centre, centreEntries, selectedBranchIds]);
-  const additionalModels = useMemo(() => validRange ? compareRanges.slice(1).map(range => reportModel(currentRange, range)) : [], [db, currentCompany.id, currentRange, compareRanges, validRange, centre, centreEntries, selectedBranchIds]);
+  const reportModel = useCallback((range, comparisonRange) => centre ? buildCentreProfitLoss(db, currentCompany.id, centreEntries, centre.id, range, comparisonRange) : buildProfitLoss(db, currentCompany.id, range, comparisonRange, selectedBranchIds),
+    [db, currentCompany.id, centre, centreEntries, selectedBranchIds]);
+  const model = useMemo(() => validRange ? reportModel(currentRange, compareRange) : null, [currentRange, compareRange, validRange, reportModel]);
+  const additionalModels = useMemo(() => validRange ? compareRanges.slice(1).map(range => reportModel(currentRange, range)) : [], [currentRange, compareRanges, validRange, reportModel]);
   const hasComparison = compareRanges.length > 0;
   const multiComparison = compareRanges.length > 1;
   const effectivePercent = showPercent && !multiComparison;

@@ -1,29 +1,30 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, Bell, BookOpen, Compass, History, House, PanelsTopLeft, GitPullRequest, KeyRound, ListChecks, LogOut, Menu, Plug, Rocket, Stethoscope, Users } from 'lucide-react';
 
 import ClorMark from '@ui/components/brand/ClorMark';
 
 import { api } from './api';
 import { GuardProvider, Loading, Notice } from './kit';
-import AgentSkills from './AgentSkills';
-import Audit from './Audit';
-import Control from './Control';
 import DeveloperHome from './DeveloperHome';
 import Enrol from './Enrol';
-import Explore from './Explore';
-import Integrations from './Integrations';
-import Knowledge from './Knowledge';
-import Members from './Members';
-import Monitoring from './Monitoring';
 import Notifications, { useNotifications } from './Notifications';
-import Overview from './Overview';
-import Pulls from './Pulls';
-import ReleaseHealth from './ReleaseHealth';
-import Releases from './Releases';
 import SignIn from './SignIn';
 import SignInCode from './SignInCode';
-import ChangeTimeline from './ChangeTimeline';
-import YourSignIn from './YourSignIn';
+
+const AgentSkills = React.lazy(() => import('./AgentSkills'));
+const Audit = React.lazy(() => import('./Audit'));
+const Control = React.lazy(() => import('./Control'));
+const Explore = React.lazy(() => import('./Explore'));
+const Integrations = React.lazy(() => import('./Integrations'));
+const Knowledge = React.lazy(() => import('./Knowledge'));
+const Members = React.lazy(() => import('./Members'));
+const Monitoring = React.lazy(() => import('./Monitoring'));
+const Overview = React.lazy(() => import('./Overview'));
+const Pulls = React.lazy(() => import('./Pulls'));
+const ReleaseHealth = React.lazy(() => import('./ReleaseHealth'));
+const Releases = React.lazy(() => import('./Releases'));
+const ChangeTimeline = React.lazy(() => import('./ChangeTimeline'));
+const YourSignIn = React.lazy(() => import('./YourSignIn'));
 
 const SCREENS = [
   { path: '/', label: 'Developer Home', icon: House, screen: DeveloperHome },
@@ -52,7 +53,7 @@ function usePath() {
     return () => window.removeEventListener('popstate', on);
   }, []);
   const go = useCallback((to) => {
-    window.history.pushState({}, '', to);
+    if (to !== window.location.pathname + window.location.search) window.history.pushState({}, '', to);
     setPath(to);
     window.scrollTo(0, 0);
   }, []);
@@ -85,12 +86,57 @@ export default function App() {
   return <SignedInConsole key={me.id} me={me} path={path} go={go} load={load} />;
 }
 
+// A stale tab may request a screen from a previous release. Leave the
+// navigation usable, and reload the current address to fetch the new build.
+class ScreenBoundary extends React.Component {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <>
+        <Notice tone="bad">Couldn’t open {this.props.label}. Check your connection and reload the page.</Notice>
+        <button type="button" className="ui-btn ui-btn-secondary" onClick={() => window.location.reload()}>Reload page</button>
+      </>
+    );
+  }
+}
+
 function SignedInConsole({ me, path, go, load }) {
   const notifications = useNotifications(me.id);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const screens = SCREENS.filter((s) => !s.owner || me.role === 'OWNER');
   const current = screens.find((s) => s.path === path.split('?')[0]) || screens[0];
   const Screen = current.screen;
+  const toggle = useRef(null);
+  const main = useRef(null);
+  const previous = useRef(current.path);
+  useEffect(() => {
+    document.querySelector('title')?.replaceChildren(`${current.label} · CLOR Console`);
+    if (previous.current !== current.path) {
+      main.current?.focus({ preventScroll: true });
+      previous.current = current.path;
+    }
+  }, [current]);
+  useEffect(() => {
+    if (!mobileNavOpen) return undefined;
+    const close = (event) => {
+      if (event.key !== 'Escape') return;
+      setMobileNavOpen(false);
+      toggle.current?.focus();
+    };
+    const onBack = () => setMobileNavOpen(false);
+    window.addEventListener('keydown', close);
+    window.addEventListener('popstate', onBack);
+    return () => {
+      window.removeEventListener('keydown', close);
+      window.removeEventListener('popstate', onBack);
+    };
+  }, [mobileNavOpen]);
   const signOut = () => api.signOut().finally(() => window.location.assign('/'));
 
   return (
@@ -103,14 +149,14 @@ function SignedInConsole({ me, path, go, load }) {
             <span>Console</span>
           </div>
           <button type="button" className="ui-btn ui-btn-secondary con-mobile-nav-button"
-            aria-expanded={mobileNavOpen} aria-controls="con-navigation" onClick={() => setMobileNavOpen((open) => !open)}>
+            ref={toggle} aria-expanded={mobileNavOpen} aria-controls="con-navigation" onClick={() => setMobileNavOpen((open) => !open)}>
             <Menu size={16} aria-hidden="true" /> Menu
           </button>
           <nav id="con-navigation" aria-label="Console" data-mobile-open={mobileNavOpen ? 'true' : undefined}>
             <ul className="con-nav">
               {screens.filter((s) => !s.hidden).map((s) => (
                 <li key={s.path}>
-                  <a href={s.path} className="con-nav-item" aria-current={s === current ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); setMobileNavOpen(false); go(s.path); }}>
+                  <a href={s.path} className="con-nav-item" aria-current={s === current ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); setMobileNavOpen(false); if (s === current) main.current?.focus(); go(s.path); }}>
                     <s.icon size={16} aria-hidden="true" />
                     <span>{s.label}</span>
                     {s.path === '/notifications' && notifications.unread > 0 ? <span className="con-notification-count" aria-label={`${notifications.unread} unread`}>{notifications.unread}</span> : null}
@@ -127,8 +173,12 @@ function SignedInConsole({ me, path, go, load }) {
             <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut size={16} aria-hidden="true" /></button>
           </div>
         </aside>
-        <main id="con-main" className="con-main" tabIndex={-1}>
-          <Screen me={me} go={go} reloadMe={load} notifications={notifications} />
+        <main ref={main} id="con-main" className="con-main" tabIndex={-1}>
+          <ScreenBoundary key={current.path} label={current.label}>
+            <React.Suspense fallback={<Loading />}>
+              <Screen me={me} go={go} reloadMe={load} notifications={notifications} />
+            </React.Suspense>
+          </ScreenBoundary>
         </main>
       </div>
     </GuardProvider>

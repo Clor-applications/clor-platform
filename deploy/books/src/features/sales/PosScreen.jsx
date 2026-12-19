@@ -1,3 +1,4 @@
+import { serverLines } from '../../utils/documentItems';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { listDimensions } from '../../api/dimensions';
 import CentrePicker from '../../components/pickers/CentrePicker';
@@ -264,7 +265,7 @@ function PosBillingScreen({ db, setDb, currentCompany }) {
 
   // Walk-in sales are intra-state by definition — the buyer is at the counter.
   const computed = computeGstForLines({
-    lines: cart.map((c) => ({ itemId: String(c.itemId), description: c.name, quantity: c.qty, rate: c.rate, discount: c.discount, discountType: 'PERCENT', gstRate: c.gstRate })),
+    lines: cart.map((c) => ({ itemId: String(c.itemId), description: c.name, quantity: c.qty, rate: c.rate, discountPct: c.discount, gstRate: c.gstRate })),
     isIntra: true,
   });
 
@@ -305,7 +306,7 @@ function PosBillingScreen({ db, setDb, currentCompany }) {
           igstTotal: 0,
           gstTotal: computed.gstTotal,
           total: computed.total,
-          items: computed.lines,
+          items: serverLines(computed.lines, items),
           dimensions: Object.entries(selectedCentres).filter(([, id]) => id).map(([kind, id]) => ({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' })),
         });
       } catch (err) {
@@ -604,14 +605,14 @@ function PosBillingScreen({ db, setDb, currentCompany }) {
             ) : (
               <div className="overflow-x-auto">
                 <div className="grid min-w-[520px] grid-cols-[minmax(9rem,1fr)_4rem_5.5rem_4.5rem_4rem_6rem_2rem] gap-1 border-b px-1 pb-1 ui-caption"><span>Item</span><span className="text-right">Qty</span><span className="text-right">Rate</span><span className="text-right">Discount</span><span className="text-right">Tax</span><span className="text-right">Amount</span><span /></div>
-                {cart.map((c) => (
+                {cart.map((c, index) => (
                   <div key={c.itemId} className="grid min-w-[520px] grid-cols-[minmax(9rem,1fr)_4rem_5.5rem_4.5rem_4rem_6rem_2rem] items-center gap-1 border-b py-1 text-sm" style={{ borderColor: 'rgb(var(--border))' }}>
                     <span className="truncate" title={c.name}>{c.name}</span>
                     <input aria-label={`${c.name} quantity`} type="number" min="1" value={c.qty} onChange={(e) => editLine(c.itemId, 'qty', Math.max(1, e.target.value))} className="ui-input !h-7 px-1 text-right" />
                     <input aria-label={`${c.name} rate`} type="number" min="0" value={c.rate} onChange={(e) => editLine(c.itemId, 'rate', e.target.value)} className="ui-input !h-7 px-1 text-right" />
-                    <input aria-label={`${c.name} discount`} type="number" min="0" max="100" value={c.discount} onChange={(e) => editLine(c.itemId, 'discount', Math.min(100, Number(e.target.value) || 0))} className="ui-input !h-7 px-1 text-right" />
+                    <input aria-label={`${c.name} discount`} type="number" min="0" max="100" value={c.discount} onChange={(e) => editLine(c.itemId, 'discount', Math.max(0, Math.min(100, Number(e.target.value) || 0)))} className="ui-input !h-7 px-1 text-right" />
                     <span className="text-right">{c.gstRate}%</span>
-                    <span className="ui-money text-right">{formatMoney(c.qty * c.rate * (1 - c.discount / 100), currentCompany)}</span>
+                    <span className="ui-money text-right">{formatMoney(computed.lines[index].taxableAmount, currentCompany)}</span>
                     <button type="button" onClick={() => drop(c.itemId)} className="ui-icon-btn !h-7 !w-7" aria-label="Remove"><X size={12} /></button>
                   </div>
                 ))}

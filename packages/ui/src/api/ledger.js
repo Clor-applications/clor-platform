@@ -49,7 +49,7 @@ export const getAccountLedgerLines = (ledgerAccountId, { from = '', to = '', all
   return apiFetch(`${base()}/accounts/${encodeURIComponent(ledgerAccountId)}/lines${qs ? `?${qs}` : ''}`, opts);
 };
 
-export const getLedgerAccounts = () => apiFetch(`${base()}/accounts`, opts);
+export const getLedgerAccounts = (includeInactive = false) => apiFetch(`${base()}/accounts${includeInactive ? '?includeInactive=true' : ''}`, opts);
 
 /**
  * Creates (or re-syncs, keyed by sourceKey) one server ledger account.
@@ -63,10 +63,11 @@ export const createLedgerAccount = ({ code, name, accountType, controlKind, sour
     body: { code, name, accountType, controlKind, sourceKey },
   });
 
-export const getJournalEntries = (limit = 50, docType = '', offset = 0) => {
+export const getJournalEntries = (limit = 50, docType = '', offset = 0, allBranches = false) => {
   const query = new URLSearchParams({ limit: String(limit) });
   if (docType) query.set('docType', docType);
   if (offset) query.set('offset', String(offset));
+  if (allBranches) query.set('allBranches', 'true');
   return apiFetch(`${base()}/entries?${query}`, opts);
 };
 
@@ -84,12 +85,14 @@ export const getJournalEntries = (limit = 50, docType = '', offset = 0) => {
  * Deliberately not read from the document's status: a Draft invoice posts
  * today, so Draft does not mean "not in the books" — the entries do.
  */
-export const getDocumentPostings = async (docType, docId) => {
+export const getDocumentPostings = async (docType, docId, { includeReversals = false } = {}) => {
   const key = String(docId || '').trim();
   if (!key) return [];
   const query = `docType=${encodeURIComponent(String(docType || ''))}&docId=${encodeURIComponent(key)}&limit=200`;
   const { entries } = await apiFetch(`${base()}/entries?${query}`, opts);
   const rows = Array.isArray(entries) ? entries : [];
+  // A receipt opens a specific immutable journal, even after its reversal.
+  if (includeReversals) return rows.filter((e) => e?.status === 'POSTED' || e?.status === 'REVERSED');
   const contras = new Set(rows.map((e) => e?.reversedById).filter(Boolean));
   return rows.filter((e) => e?.status === 'POSTED' && !contras.has(e.id));
 };
@@ -103,12 +106,15 @@ export const getDocumentPostings = async (docType, docId) => {
  * trial balance, the P&L and the balance sheet differed by machine, and the
  * server's own books were missing entries somebody had made on purpose.
  */
-export const postJournalEntry = ({ date, journalCode = 'JV', narration, lines, branchId }) =>
+export const postJournalEntry = ({ date, journalCode = 'JV', narration, lines, branchId, replacesEntryId, requestId, entryNo }) =>
   apiFetch(`${base()}/entries`, {
     method: 'POST',
-    body: { date, journalCode, narration: narration || null, lines },
+    body: { date, journalCode, narration: narration || null, lines, replacesEntryId, requestId, entryNo },
     ...opts,
-    ...(branchId ? { headers: { 'x-branch-id': String(branchId) } } : {}),
+    headers: {
+      ...(branchId ? { 'x-branch-id': String(branchId) } : {}),
+      ...(requestId ? { 'Idempotency-Key': requestId } : {}),
+    },
   });
 
 /**

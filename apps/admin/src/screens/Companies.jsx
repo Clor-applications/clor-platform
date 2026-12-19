@@ -1,14 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { companyRows } from './companyRows';
+import ColumnGrip from '@ui/components/list/ColumnGrip';
+import ListViews from '@ui/components/list/ListViews';
+import useListNavigation from '@ui/components/list/useListNavigation';
+import { ListSkeleton, ListMessage } from '@ui/components/ui/ListFeedback';
+import React, { useCallback, useLayoutEffect, useEffect, useMemo, useState } from 'react';
 import { PartsRing } from '@ui/components/ui/FigureViews';
 import CopyWord from '@ui/components/ui/CopyWord';
 import { emoji } from '@ui/components/ui/emoji';
-import { ArrowDownUp, ArrowRight, Plus, Search } from '@ui/components/ui/lineIcons';
+import { ArrowDown, ArrowUp, ArrowDownUp, ArrowRight, Plus, Search } from '@ui/components/ui/lineIcons';
 
 import { GST_STATE_BY_CODE, getGstStateFromGstin } from '@ui/utils/gst';
 import { isValidGstin } from '@ui/utils/gstin';
 import { archiveCompany, getAccountOverview, reactivateCompany } from '@platform/admin/admin';
-import { exceptionsFirst } from '@ui/components/ui/ExceptionTag';
-import { AppMark, Empty, LoadError, Loading, PageHead, WsDrawer } from './wsKit';
+import { AppMark, PageHead, WsDrawer } from './wsKit';
 import CompanyDetail from './CompanyDetail';
 import './workspace.css';
 import './ws-home.css';
@@ -31,29 +35,17 @@ const PAGE_ICON = emoji('classical-building');
  * the new company when made.
  */
 const STATES = [...new Set(Object.values(GST_STATE_BY_CODE))].sort((a, b) => a.localeCompare(b));
-const PAGE = 20;
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 
-/** Search, sort and page the directory rows. */
-export function companyRows(companies, { q = '', sort = 'name', dir = 1, page = 0 }) {
-  const needle = q.trim().toLowerCase();
-  const sorted = companies
-    .filter((c) => !needle || `${c.name} ${c.gstin} ${c.state}`.toLowerCase().includes(needle))
-    .sort((a, b) => {
-      const x = a[sort];
-      const y = b[sort];
-      return (typeof x === 'number' ? x - y : String(x || '').localeCompare(String(y || ''))) * dir;
-    });
-  /* Rows with a tag (archived, or no GSTIN) come first (DESIGN.md "Status tags"). */
-  const rows = exceptionsFirst(sorted, (c) => c.archived || !c.gstin);
-  return { total: rows.length, rows: rows.slice(page * PAGE, page * PAGE + PAGE), pages: Math.max(1, Math.ceil(rows.length / PAGE)) };
-}
-
 export default function Companies({ tenant, addCompany, switchCompany, companies: tenants = [], catalog = [], openScreen, params }) {
+  const { searchRef, resultsRef, focusSearch, focusResults } = useListNavigation();
   const [data, setData] = useState(null);
   /* A read that failed says so with a retry: "No company yet" after a failed read is not true. */
   const [loadError, setLoadError] = useState('');
-  const [view, setView] = useState({ q: '', sort: 'name', dir: 1, page: 0 });
+  const [view, setView] = useState({ q: '', status: 'all', sort: 'priority', dir: 1, page: 0 });
+  useLayoutEffect(() => {
+    if (resultsRef.current) resultsRef.current.parentElement.scrollTop = 0;
+  }, [view, resultsRef]);
   const [adding, setAdding] = useState(false);
   /* A link to one company (search) opens its page straight away. */
   const [openId, setOpenId] = useState(() => (typeof params?.open === 'string' ? params.open : ''));
@@ -70,7 +62,13 @@ export default function Companies({ tenant, addCompany, switchCompany, companies
   }, []);
   useEffect(load, [load]);
 
-  const companies = data?.companies || [];
+  const companies = useMemo(() => data?.companies || [], [data]);
+  const statuses = [['all', 'All statuses'], ['active', 'Active'], ['missing', 'Needs GSTIN'], ['archived', 'Archived']];
+  const orders = [['priority:1', 'Flagged companies first'], ['name:1', 'Company name (A–Z)'], ['name:-1', 'Company name (Z–A)'], ['people:1', 'Fewest members'], ['people:-1', 'Most members']];
+  const applyOrder = ({ order, status = view.status }) => {
+    const [sort, dir] = order.split(':');
+    setView(v => ({ ...v, status, sort, dir: Number(dir), page: 0 }));
+  };
   const list = useMemo(() => companyRows(companies, view), [companies, view]);
   const limit = data?.plan?.limits?.maxCompanies ?? null;
   const incomplete = companies.filter((c) => !c.gstin && !c.archived).length;
@@ -78,12 +76,18 @@ export default function Companies({ tenant, addCompany, switchCompany, companies
   const activeCount = companies.filter((c) => !c.archived).length;
   const archivedCount = companies.length - activeCount;
   const atLimit = limit != null && activeCount >= limit;
+  const goToPage = (page) => {
+    setView((v) => ({ ...v, page }));
+    focusResults();
+  };
   const sortBy = (key) => setView((v) => ({ ...v, sort: key, dir: v.sort === key ? -v.dir : 1, page: 0 }));
+  const Direction = view.dir > 0 ? ArrowUp : ArrowDown;
   const th = (key, label) => (
     <th scope="col" role="columnheader" aria-label={label} data-company-column={key} aria-sort={view.sort === key ? (view.dir > 0 ? 'ascending' : 'descending') : 'none'}>
       <button type="button" onClick={() => sortBy(key)}>
-        {label} <ArrowDownUp size={12} aria-hidden="true" />
+        {label} {view.sort === key ? <Direction size={14} aria-hidden="true" /> : <ArrowDownUp size={14} aria-hidden="true" />}
       </button>
+      {key === 'name' && <ColumnGrip label={label} />}
     </th>
   );
 
@@ -114,41 +118,46 @@ export default function Companies({ tenant, addCompany, switchCompany, companies
               <label className="ws-search">
                 <span className="sr-only">Search companies</span>
                 <Search size={16} aria-hidden="true" />
-                <input type="search" className="ui-input" value={view.q} onChange={(event) => setView((v) => ({ ...v, q: event.target.value, page: 0 }))} placeholder="Search by name, GSTIN or state" />
+                <input ref={searchRef} type="search" className="ui-input" value={view.q} onChange={(event) => setView((v) => ({ ...v, q: event.target.value, page: 0 }))} placeholder="Search by name, GSTIN or state" />
               </label>
+              <select className="ui-select ws-co-filter" aria-label="Filter by status" value={view.status}
+                onChange={(event) => setView((v) => ({ ...v, status: event.target.value, page: 0 }))}>
+                <option value="all">All statuses ({companies.length})</option>
+                <option value="active">Active ({activeCount - incomplete})</option>
+                <option value="missing">Needs GSTIN ({incomplete})</option>
+                <option value="archived">Archived ({archivedCount})</option>
+              </select>
               <div className="ws-co-sort">
                 <label htmlFor="company-sort">Sort by</label>
-                <select id="company-sort" className="ui-select" value={`${view.sort}:${view.dir}`} onChange={(event) => {
-                  const [sort, dir] = event.target.value.split(':');
-                  setView((v) => ({ ...v, sort, dir: Number(dir), page: 0 }));
-                }}>
-                  <option value="name:1">Company name (A–Z)</option>
-                  <option value="name:-1">Company name (Z–A)</option>
-                  <option value="people:1">Fewest members</option>
-                  <option value="people:-1">Most members</option>
+                <select id="company-sort" className="ui-select" value={`${view.sort}:${view.dir}`} onChange={e => applyOrder({ order: e.target.value })}>
+                  {orders.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select>
               </div>
+              <ListViews scope="admin.companies" fields={{ status: statuses, order: orders }}
+                value={{ status: view.status, order: `${view.sort}:${view.dir}` }} onApply={applyOrder} />
             </div>
           ) : null}
 
           {data === null && loadError ? (
-            <LoadError onRetry={() => { setLoadError(''); load(); }}>{loadError}</LoadError>
+            <ListMessage error title="Couldn’t load companies" onAction={() => { setLoadError(''); load(); }}>{loadError}</ListMessage>
           ) : data === null ? (
-            <Loading shape="rows" rows={3} label="Loading companies…" />
-          ) : list.total === 0 ? (
-            <Empty icon={PAGE_ICON} compact action={companies.length ? {
-              label: 'Clear search', onClick: () => setView((v) => ({ ...v, q: '', page: 0 })),
-            } : addCompany && !atLimit ? { label: 'Add company', onClick: () => setAdding(true) } : null}>
-              {companies.length ? 'No company matches this search.' : 'No company yet.'}
-            </Empty>
+            <ListSkeleton label="Loading companies…" />
+          ) : !companies.length ? (
+            <ListMessage empty title="No company yet." action="Add company" onAction={addCompany && !atLimit ? () => setAdding(true) : null}>
+              Companies in this account will appear here with their tax details, apps and members.
+            </ListMessage>
+          ) : !list.total ? (
+            <ListMessage title={view.status === 'all' ? 'No company matches this search.' : 'No companies match these filters.'}
+              action={view.status === 'all' ? 'Clear search' : 'Clear filters'}
+              onAction={() => { setView((v) => ({ ...v, q: '', status: 'all', page: 0 })); focusSearch(); }} />
           ) : (
-            <div className="ws-table-wrap">
-              <table className="ws-table ws-co-table" role="table">
+            <div className="ws-table-wrap lv-scroll">
+              <table ref={resultsRef} tabIndex={-1} className="ws-table ws-co-table" role="table">
                 <caption className="sr-only">Companies in this account</caption>
                 <thead role="rowgroup">
                   <tr role="row">
                     {th('name', 'Company')}
-                    <th scope="col" role="columnheader" data-company-column="tax">Tax IDs</th>
+                    <th scope="col" role="columnheader" data-company-column="tax">Tax IDs<ColumnGrip label="Tax IDs" /></th>
                     <th scope="col" role="columnheader" data-company-column="state">State</th>
                     <th scope="col" role="columnheader" data-company-column="apps">Apps</th>
                     {th('people', 'Members')}
@@ -215,9 +224,9 @@ export default function Companies({ tenant, addCompany, switchCompany, companies
 
           {list.pages > 1 ? (
             <nav className="flex items-center gap-2" aria-label="Pages">
-              <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={view.page === 0} onClick={() => setView((v) => ({ ...v, page: v.page - 1 }))}>Previous</button>
+              <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={view.page === 0} onClick={() => goToPage(view.page - 1)}>Previous</button>
               <span className="ws-head-meta">Page {view.page + 1} of {list.pages}</span>
-              <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={view.page + 1 >= list.pages} onClick={() => setView((v) => ({ ...v, page: v.page + 1 }))}>Next</button>
+              <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={view.page + 1 >= list.pages} onClick={() => goToPage(view.page + 1)}>Next</button>
             </nav>
           ) : null}
         </div>

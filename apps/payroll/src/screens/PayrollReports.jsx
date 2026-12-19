@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PartsRing, topParts } from '@ui/components/ui/FigureViews';
+import { PartsRing } from '@ui/components/ui/FigureViews';
+import { topParts } from '@ui/components/ui/topParts';
 import LoadFailed from '@ui/components/ui/LoadFailed';
 import { AlertTriangle, Download } from '@ui/components/ui/lineIcons';
 
@@ -9,8 +10,7 @@ import { notify } from '@ui/components/ui/notify';
 import { downloadCsv } from '@ui/utils/csv';
 import { requestOpenScreen } from '@platform/context';
 import { ESIC_COLUMNS, checklistLine, esicRow } from '../components/filingChecks';
-import { listPayrollPeriods } from '../api/payrollCalendar';
-import { getSalaryRegister, getStatutoryReport, getVarianceReport, getCostReport, getFilings } from '../api/payrollReports';
+import { getSalaryRegister, getStatutoryReport, getVarianceReport, getCostReport, getFilings, listReportPeriods } from '../api/payrollReports';
 import { formatMoneyCompact, rupees as money, moneyCell } from '@ui/utils/money';
 import { errorWords } from '@ui/utils/errorWords';
 import { dateWords } from '@ui/utils/dates';
@@ -57,8 +57,9 @@ const signedPercent = (n) => {
   return `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}%`;
 };
 
-export default function PayrollReports({ menuLabel } = {}) {
-  const [report, setReport] = useState('register');
+export default function PayrollReports({ menuLabel, params } = {}) {
+  const [report, setReport] = useState(() => REPORTS.some(({ id }) => id === params?.report) ? params.report : 'register');
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(params?.month || '') ? params.month : '';
   const [periods, setPeriods] = useState([]);
   const [periodId, setPeriodId] = useState('');
   const [threshold, setThreshold] = useState(5);
@@ -67,13 +68,14 @@ export default function PayrollReports({ menuLabel } = {}) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    listPayrollPeriods()
-      .then((rows) => {
+    listReportPeriods()
+      .then(({ periods: rows, defaultPeriodId }) => {
         setPeriods(rows);
-        setPeriodId((p) => p || rows[0]?.id || '');
+        const monthPeriod = month && rows.find((p) => p.startDate?.startsWith(month) && p.endDate?.startsWith(month) && !['WEEKLY', 'FORTNIGHTLY'].includes(p.frequency));
+        setPeriodId(month ? monthPeriod?.id || '' : defaultPeriodId);
       })
       .catch((e) => setError(errorWords(e, 'load payroll periods')));
-  }, []);
+  }, [month]);
 
   /* Round 60 slowload A: Cancel stops waiting; a run that answers after Cancel is not shown. */
   const run = useRef(0);
@@ -101,18 +103,9 @@ export default function PayrollReports({ menuLabel } = {}) {
             : report === 'cost'
               ? getCostReport
               : getSalaryRegister;
-      /*
-       * Tagged with the report it answers.
-       *
-       * Choosing a different report re-renders immediately, while this is
-       * still in flight — so without the tag the new report's table renders
-       * against the previous one's payload and reads a field that is not
-       * there. Tagging rather than clearing keeps the old table on screen
-       * until the new one is ready, instead of flashing empty.
-       */
       const payload = await fetcher(filters);
       if (mine !== run.current) return;
-      setData({ report, payload });
+      setData({ report, periodId, threshold, payload });
       setError('');
     } catch (e) {
       if (mine !== run.current) return;
@@ -129,11 +122,13 @@ export default function PayrollReports({ menuLabel } = {}) {
 
   const periodName = useMemo(() => periods.find((p) => p.id === periodId)?.name || 'payroll', [periods, periodId]);
 
-  /* Only ever the payload for the report currently chosen. */
-  const shown = data?.report === report ? data.payload : null;
+  // The export filename and rows must always describe the same selection.
+  const shown = !loading && data?.report === report && data.periodId === periodId &&
+    (report !== 'variance' || data.threshold === threshold) ? data.payload : null;
   const hasRows = shown && (report === 'statutory' ? shown.schemes?.length > 0 : report === 'filings' ? shown.slips > 0 : shown.rows?.length > 0);
 
   const exportCsv = () => {
+    if (!hasRows) return;
     try {
       if (report === 'register') {
         downloadCsv({
@@ -141,6 +136,9 @@ export default function PayrollReports({ menuLabel } = {}) {
           columns: [
             { key: 'employeeCode', label: 'Code' },
             { key: 'employeeName', label: 'Employee' },
+            { key: 'runNumber', label: 'Pay run' },
+            { key: 'runStatus', label: 'Run status' },
+            { key: 'paymentStatus', label: 'Payment status' },
             ...shown.columns.map((c) => ({ key: c.code, label: c.name, value: (r) => Number(r.amounts[c.code] || 0).toFixed(2) })),
             { key: 'grossEarnings', label: 'Gross', value: (r) => r.grossEarnings.toFixed(2) },
             { key: 'totalDeductions', label: 'Deductions', value: (r) => r.totalDeductions.toFixed(2) },
@@ -170,8 +168,10 @@ export default function PayrollReports({ menuLabel } = {}) {
           columns: [
             { key: 'employeeCode', label: 'Code' },
             { key: 'employeeName', label: 'Employee' },
-            { key: 'previousNetPay', label: 'Last month', value: (r) => (r.previousNetPay == null ? '' : Number(r.previousNetPay).toFixed(2)) },
-            { key: 'netPay', label: 'This month', value: (r) => Number(r.netPay).toFixed(2) },
+            { key: 'previousPeriodName', label: 'Comparison period' },
+            { key: 'previousNetPay', label: 'Previous net pay', value: (r) => (r.previousNetPay == null ? '' : Number(r.previousNetPay).toFixed(2)) },
+            { key: 'periodName', label: 'Report period' },
+            { key: 'netPay', label: 'Net pay', value: (r) => Number(r.netPay).toFixed(2) },
             { key: 'change', label: 'Change', value: (r) => (r.change == null ? '' : Number(r.change).toFixed(2)) },
             { key: 'percent', label: 'Percent', value: (r) => (r.percent == null ? '' : String(r.percent)) },
             { key: 'isNew', label: 'First payslip', value: (r) => (r.isNew ? 'Yes' : '') },
@@ -203,7 +203,7 @@ export default function PayrollReports({ menuLabel } = {}) {
       <PageHeader
         entity="report"
         title={menuLabel || 'Reports'}
-        description="Read from the payslips themselves, so a report of a month says what was paid rather than what today's rates would say."
+        description="Reports use approved payroll, including pay that is still owed."
         actions={
           report === 'filings' ? null : (
             <button type="button" className="ui-btn ui-btn-secondary" onClick={exportCsv} disabled={!hasRows}>
@@ -229,6 +229,7 @@ export default function PayrollReports({ menuLabel } = {}) {
         <div className="min-w-[12rem]">
           <label className="ui-label" htmlFor="report-period">Month</label>
           <select id="report-period" className="ui-select w-full" value={periodId} onChange={(e) => setPeriodId(e.target.value)}>
+            {month && !periodId && periods.length ? <option value="" disabled>Choose a period</option> : null}
             {periods.map((p) => (
               <option key={p.id} value={p.id}>{p.name}</option>
             ))}
@@ -267,15 +268,19 @@ export default function PayrollReports({ menuLabel } = {}) {
             </button>
           }
         />
+      ) : month && !periodId ? (
+        <EmptyState title="No pay period for this month" description={`Payroll has no monthly period for ${month}. Choose another period to see its report.`} describe />
       ) : report === 'filings' && !hasRows && shown?.waiting > 0 ? (
         <EmptyState
           title="This month's payroll is not approved yet"
           description={`${shown.waiting} ${shown.waiting === 1 ? 'payslip is' : 'payslips are'} still being worked on. The files to upload are made from approved payslips only, so the figures filed are the figures signed off. Approve the payroll and they fill in.`}
         />
+      ) : report === 'variance' && !hasRows && shown?.totalSlips > 0 ? (
+        <EmptyState title="No changes meet the threshold" description={`Approved payroll exists for this period. Lower the ${shown.threshold}% threshold to see smaller changes.`} />
       ) : !hasRows ? (
         <EmptyState
-          title="Nothing paid in this month"
-          description="Reports read from payslips, so a month that has not been run is empty rather than estimated. Run payroll for this month and it will fill in."
+          title="No results for this period"
+          description="Only approved payroll is included in reports."
         />
       ) : report === 'register' ? (
         <Register data={shown} />
@@ -340,6 +345,7 @@ function Register({ data }) {
                         {r.employeeName}
                         {r.employeeCode ? <span className="ui-caption"> · {r.employeeCode}</span> : null}
                       </button>
+                      {r.runNumber ? <span className="ui-caption block">{r.runNumber} · {r.runStatus.toLowerCase()} · {r.paymentStatus === 'PAID' ? 'Paid' : 'Unpaid'}</span> : null}
                     </td>
                     <td className="ui-col-amount">{moneyCell(r.grossEarnings)}</td>
                     <td className="ui-col-amount">{moneyCell(r.totalDeductions)}</td>
@@ -374,7 +380,7 @@ function Register({ data }) {
           </tbody>
           <tfoot>
             <tr>
-              <td className="ui-col-entity">{data.rows.length} {data.rows.length === 1 ? 'person' : 'people'}</td>
+              <td className="ui-col-entity">{data.totals.headcount} {data.totals.headcount === 1 ? 'person' : 'people'}</td>
               <td className="ui-col-amount">{moneyCell(data.totals.grossEarnings, { zero: true })}</td>
               <td className="ui-col-amount">{moneyCell(data.totals.totalDeductions, { zero: true })}</td>
               <td className="ui-col-amount">{moneyCell(data.totals.netPay, { zero: true })}</td>
@@ -408,6 +414,7 @@ const FullRegister = ({ data, switcher }) => (
               <td className="ui-col-entity">
                 {r.employeeName}
                 {r.employeeCode ? <span className="ui-caption"> · {r.employeeCode}</span> : null}
+                {r.runNumber ? <span className="ui-caption block">{r.runNumber} · {r.runStatus.toLowerCase()} · {r.paymentStatus === 'PAID' ? 'Paid' : 'Unpaid'}</span> : null}
               </td>
               {data.columns.map((c) => (
                 <td key={c.code} className="ui-col-amount">{r.amounts[c.code] ? money(r.amounts[c.code]) : '—'}</td>
@@ -420,7 +427,7 @@ const FullRegister = ({ data, switcher }) => (
         </tbody>
         <tfoot>
           <tr>
-            <td className="ui-col-entity">{data.rows.length} {data.rows.length === 1 ? 'person' : 'people'}</td>
+            <td className="ui-col-entity">{data.totals.headcount} {data.totals.headcount === 1 ? 'person' : 'people'}</td>
             {data.columns.map((c) => (
               <td key={c.code} className="ui-col-amount">{data.totals.amounts[c.code] ? money(data.totals.amounts[c.code]) : '—'}</td>
             ))}
@@ -487,10 +494,10 @@ const Variance = ({ data }) => (
   <div className="ui-list-surface overflow-hidden">
     <div className="px-4 py-3" style={{ borderBottom: '1px solid rgb(var(--border))' }}>
       <div className="ui-sec-head">
-        {data.count} of {data.totalSlips} {data.totalSlips === 1 ? 'payslip' : 'payslips'} worth a second look
+        {data.count} of {data.totalSlips} employee pay totals worth a second look
       </div>
       <p className="ui-caption">
-        Anybody whose net pay moved {data.threshold}% or more since last month, and everybody being paid for the first time.
+        People whose approved net pay changed by {data.threshold}% or more since their previous period, and people with their first approved pay.
       </p>
     </div>
     <div className="ui-table-scroll">
@@ -498,8 +505,9 @@ const Variance = ({ data }) => (
         <thead>
           <tr>
             <th scope="col">Employee</th>
-            <th scope="col" className="ui-col-h-right">Last month</th>
-            <th scope="col" className="ui-col-h-right">This month</th>
+            <th scope="col">Comparison period</th>
+            <th scope="col" className="ui-col-h-right">Previous net pay</th>
+            <th scope="col" className="ui-col-h-right">Net pay</th>
             <th scope="col" className="ui-col-h-right">Change</th>
             <th scope="col" className="ui-col-h-right">Percent</th>
             <th scope="col">Why it is here</th>
@@ -512,6 +520,7 @@ const Variance = ({ data }) => (
                 {r.employeeName}
                 {r.employeeCode ? <span className="ui-caption"> · {r.employeeCode}</span> : null}
               </td>
+              <td className="ui-col-meta">{r.previousPeriodName || '—'}</td>
               <td className="ui-col-amount">{r.previousNetPay == null ? '—' : money(r.previousNetPay)}</td>
               <td className="ui-col-amount">{moneyCell(r.netPay)}</td>
               <td className="ui-col-amount">{signedMoney(r.change)}</td>

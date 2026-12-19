@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { KeyRound, Plug, Plus, Server, Webhook } from '@ui/components/ui/lineIcons';
 
 import { PageHeader, SkeletonCard, Button } from '@ui/components/ui/Primitives';
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import {
   createHrConnection,
@@ -55,6 +57,10 @@ const ago = (iso) => (iso ? new Date(iso).toLocaleString() : 'never');
  * and integrations, for the cloud).
  */
 export default function Integrations() {
+  const permissions = usePermissions();
+  const mayCreate = can(permissions, 'ATTENDANCE::Attendance Integrations::CREATE');
+  const mayEdit = can(permissions, 'ATTENDANCE::Attendance Integrations::EDIT');
+  const mayDelete = can(permissions, 'ATTENDANCE::Attendance Integrations::DELETE');
   const [loadError, setLoadError] = useState('');
   const [hooks, setHooks] = useState(null);
   const [eventHelp, setEventHelp] = useState(FALLBACK_HELP);
@@ -84,7 +90,7 @@ export default function Integrations() {
   const [adding, setAdding] = useState(false);
   const addHook = async (e) => {
     e.preventDefault();
-    if (adding) return;
+    if (!mayCreate || adding) return;
     setAdding(true);
     try {
       const r = await createWebhook(hookForm);
@@ -146,7 +152,7 @@ export default function Integrations() {
 
       <HrTools />
 
-      <Connectors onShown={setShown} />
+      <Connectors onShown={setShown} mayCreate={mayCreate} mayEdit={mayEdit} mayDelete={mayDelete} />
 
       {/* Batch 5: API keys are managed with every other credential, in the Admin center. */}
       <section className="ui-card flex flex-wrap items-center justify-between gap-3 p-4" aria-labelledby="keys-h">
@@ -161,7 +167,7 @@ export default function Integrations() {
 
       <section className="ui-card space-y-4 p-4" aria-labelledby="hooks-h">
         <h2 id="hooks-h" className="ui-t-sec flex items-center gap-2"><Webhook size={16} aria-hidden="true" /> Webhooks</h2>
-        <form onSubmit={addHook} className="grid gap-3 md:grid-cols-[1fr_2fr]">
+        {mayCreate ? <form onSubmit={addHook} className="grid gap-3 md:grid-cols-[1fr_2fr]">
           <label className="block"><span className="ui-label">Name *</span><input className="ui-input w-full" required maxLength={80} value={hookForm.name} onChange={(e) => setHookForm({ ...hookForm, name: e.target.value })} placeholder="e.g. Payroll system" /></label>
           <label className="block"><span className="ui-label">Address *</span><input className="ui-input w-full" required type="url" value={hookForm.url} onChange={(e) => setHookForm({ ...hookForm, url: e.target.value })} placeholder="https://hrms.example.com/clor-events" /></label>
           <fieldset className="md:col-span-2">
@@ -181,7 +187,7 @@ export default function Integrations() {
             </div>
           </fieldset>
           <div className="md:col-span-2"><button type="submit" className="ui-btn ui-btn-primary" disabled={adding || !hookForm.events.length} aria-busy={adding || undefined}><Plus size={16} aria-hidden="true" /> {adding ? 'Saving…' : 'Add webhook'}</button></div>
-        </form>
+        </form> : null}
         {!hooks ? (
           <SkeletonCard lines={2} />
         ) : hooks.length ? (
@@ -197,12 +203,12 @@ export default function Integrations() {
                 </div>
                 <span className="flex gap-1">
                   <label className="flex items-center gap-1.5 text-xs">
-                    <input type="checkbox" className="ui-checkbox" checked={h.isActive} disabled={Boolean(hookBusy)} aria-busy={hookBusy === `${h.id}:toggle` || undefined} onChange={(e) => switchHook(h, e.target.checked)} /> On
+                    <input type="checkbox" className="ui-checkbox" checked={h.isActive} disabled={!mayEdit || Boolean(hookBusy)} aria-busy={hookBusy === `${h.id}:toggle` || undefined} onChange={(e) => switchHook(h, e.target.checked)} /> On
                   </label>
                   <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setOpenHook(openHook === h.id ? null : h.id)} aria-expanded={openHook === h.id}>{openHook === h.id ? 'Hide deliveries' : 'Deliveries'}</button>
-                  <Button variant="secondary" size="sm" loading={hookBusy === `${h.id}:test`} disabled={Boolean(hookBusy)} onClick={() => test(h)}>Send test</Button>
-                  <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => rotate(h)}>New secret</button>
-                  <Button variant="ghost" size="sm" loading={hookBusy === `${h.id}:delete`} disabled={Boolean(hookBusy)} aria-label={`Delete ${h.name}`} onClick={() => removeHook(h)}>
+                  <Button variant="secondary" size="sm" loading={hookBusy === `${h.id}:test`} disabled={!mayEdit || Boolean(hookBusy)} onClick={() => test(h)}>Send test</Button>
+                  <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" disabled={!mayEdit} onClick={() => rotate(h)}>New secret</button>
+                  <Button variant="ghost" size="sm" loading={hookBusy === `${h.id}:delete`} disabled={!mayDelete || Boolean(hookBusy)} aria-label={`Delete ${h.name}`} onClick={() => removeHook(h)}>
                     Delete
                   </Button>
                 </span>
@@ -218,11 +224,12 @@ export default function Integrations() {
         </p>
       </section>
 
-      <section className="ui-card space-y-3 p-4 text-sm" aria-labelledby="api-h">
+      <section className="ui-card space-y-3 p-4 text-sm api-reference" aria-labelledby="api-h">
         <h2 id="api-h" className="ui-t-sec">The API</h2>
         <p>Base address <code className="ui-mono font-semibold">{base}</code>. Send the key as <code className="ui-mono">Authorization: Bearer clor_…</code>. Times are Indian Standard Time; at most 92 days per call, 120 calls a minute per key. Full reference: <a className="ui-link" href={`${base}/docs`} target="_blank" rel="noreferrer">{base}/docs</a> · <a className="ui-link" href={`${base}/openapi.json`} target="_blank" rel="noreferrer">openapi.json</a>. Lists take <code className="ui-mono">updated_since</code> + <code className="ui-mono">cursor</code> to sync only what changed; writes may carry an <code className="ui-mono">Idempotency-Key</code> header so a retry is never a second record.</p>
         <div className="overflow-x-auto ui-table-scroll">
-        <table className="ui-table w-full text-xs">
+        <table className="ui-table w-full text-sm">
+          <thead><tr><th>Method</th><th>Endpoint</th><th>Permission</th><th>Purpose</th></tr></thead>
           <tbody>
             {[
               ['GET', '/ping', '—', 'Check the key'],
@@ -250,7 +257,7 @@ export default function Integrations() {
           </tbody>
         </table>
         </div>
-        <pre className="overflow-x-auto rounded-lg bg-[rgb(var(--surface-sunken))] p-3 text-xs">{`curl -H "Authorization: Bearer clor_…" "${base}/attendance/days?from=2026-10-01&to=2026-10-31"`}</pre>
+        <pre className="whitespace-pre-wrap rounded-lg bg-[rgb(var(--surface-sunken))] p-3 text-sm">{`curl -H "Authorization: Bearer clor_…" "${base}/attendance/days?from=2026-10-01&to=2026-10-31"`}</pre>
       </section>
       </div>
     </div>
@@ -327,7 +334,7 @@ function Deliveries({ hook }) {
  */
 const EMPTY_AGENT = { name: '', pollSeconds: 60, tallyOn: false, tally: { host: '', port: 9000, company: '' }, ldapOn: false, ldap: { url: '', bindDn: '', bindPassword: '', baseDn: '', filter: '', emailAttr: 'mail', deactivateMissing: false } };
 
-function Connectors({ onShown }) {
+function Connectors({ onShown, mayCreate, mayEdit, mayDelete }) {
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -347,6 +354,7 @@ function Connectors({ onShown }) {
   });
   const save = async (e) => {
     e.preventDefault();
+    if (busy || (form.id ? !mayEdit : !mayCreate)) return;
     setBusy(true);
     try {
       if (form.id) {
@@ -392,7 +400,7 @@ function Connectors({ onShown }) {
     <section className="ui-card space-y-4 p-4" aria-labelledby="agents-h">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="agents-h" className="ui-t-sec flex items-center gap-2"><Server size={16} aria-hidden="true" /> On-site connectors</h2>
-        {!form ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setForm({ ...EMPTY_AGENT })}><Plus size={14} aria-hidden="true" /> Add a connector</button> : null}
+        {mayCreate && !form ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setForm({ ...EMPTY_AGENT })}><Plus size={14} aria-hidden="true" /> Add a connector</button> : null}
       </div>
       <p className="ui-caption max-w-3xl">A small program on a computer in your office, for what CLOR cannot reach from the internet: readers on the office network, Tally’s HTTP port, and Active Directory. It only ever calls out to CLOR over HTTPS. <a className="ui-link" href="/docs/connector.html" target="_blank" rel="noreferrer">Guide</a></p>
 
@@ -414,10 +422,10 @@ function Connectors({ onShown }) {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className={`ui-pill ${!a.isActive ? 'ui-pill-neutral' : a.online ? 'ui-pill-pos' : 'ui-pill-warn'}`}>{!a.isActive ? 'off' : a.online ? 'online' : a.lastSeenAt ? `last seen ${ago(a.lastSeenAt)}` : 'never connected'}</span>
-                <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => edit(a)}>Edit</button>
+                <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={!mayEdit} onClick={() => edit(a)}>Edit</button>
                 <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => showJobs(a)}>Jobs</button>
-                <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => rotate(a)}>New token</button>
-                <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => remove(a)}>Remove</button>
+                <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={!mayEdit} onClick={() => rotate(a)}>New token</button>
+                <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={!mayDelete} onClick={() => remove(a)}>Remove</button>
               </div>
             </li>
           ))}
@@ -436,11 +444,11 @@ function Connectors({ onShown }) {
                 </li>
               ))}
             </ul>
-          ) : <p className="ui-caption mt-1">Nothing queued yet. Payroll → Pay runs → Books sends a run to Tally through a connector.</p>}
+          ) : <p className="ui-caption mt-1">Nothing queued yet. To send a run to Tally, open an approved run in Payroll → Pay runs → Accounting. The send option appears when the entry balances and an active connector has a Tally address.</p>}
         </div>
       ) : null}
 
-      {form ? (
+      {form && (form.id ? mayEdit : mayCreate) ? (
         <form onSubmit={save} className="grid gap-4" aria-label={form.id ? 'Edit connector' : 'New connector'}>
           <div className="grid gap-3 md:grid-cols-2">
             <label className="block"><span className="ui-label">Name *</span><input className="ui-input w-full" required maxLength={80} value={form.name} onChange={set('name')} placeholder="e.g. Head office server" /></label>

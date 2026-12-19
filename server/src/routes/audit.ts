@@ -11,6 +11,7 @@ import { peoplePrisma } from '../utils/peoplePrisma.js';
 import { leavingInAudit } from '../middleware/auditMutations.js';
 import { leavingReasonFilter } from '../services/people/companyChoices.js';
 import { otherCompany } from '../utils/companyWords.js';
+import { auditReferences } from '../services/auditReferences.js';
 
 /**
  * Reading the audit trail.
@@ -51,20 +52,45 @@ const querySchema = z.object({
    * `accounting` is whatever none of those claim — invoices and the rest of
    * the books. Unset: everything.
    */
-  app: z.enum(['attendance', 'payroll', 'company', 'accounting']).optional(),
+  app: z.enum(['attendance', 'attendance-only', 'people', 'payroll', 'company', 'accounting']).optional(),
 });
 
-/* Time & Leave writes its decisions by record name (leave.ts leaveAudit, the attendance services); without them here a self-approval or a reopen showed under Accounting. */
-export const PEOPLE_NAMED = ['Employee', 'PeopleRecord', 'LeaveSettings', 'LeaveAdjustment', 'LeaveAllocation', 'LeaveRequest', 'LeaveType', 'LeaveYearEnd', 'AttendanceRequest', 'AttendanceSettings', 'OvertimeRequest', 'DevicePunch', 'HolidayPick', 'ApprovalStandIn', 'WorkingWeek'];
-const ATTENDANCE = [{ entity: { startsWith: 'ATTENDANCE_' } }, { entity: { startsWith: 'PEOPLE_' } }, { entity: { in: PEOPLE_NAMED } }];
-const PAYROLL = [{ entity: { startsWith: 'PAYROLL_' } }];
-const COMPANY = [{ entity: { in: ['Company', 'User', 'Role', 'UserPermission', 'Features', 'DataProtection', 'Branch', 'Subscription', 'Credential', 'ApprovalRule', 'SSO', 'Security', 'OutsideAccess'] } }];
-const APP_WHERE: Record<string, Record<string, unknown>> = {
-  attendance: { OR: ATTENDANCE },
-  payroll: { OR: PAYROLL },
-  company: { OR: COMPANY },
-  accounting: { NOT: { OR: [...ATTENDANCE, ...PAYROLL, ...COMPANY] } },
+// Include the names used by older People and Attendance routes so historical rows keep their meaning.
+const PEOPLE = {
+  prefix: 'PEOPLE_',
+  names: ['Employee', 'PeopleRecord', 'PeopleSetting', 'ApprovalRequest', 'JobOpening', 'Candidate', 'Interview', 'Goal', 'CompanyGoal', 'Review', 'ReviewCycle', 'Training', 'TrainingSeat', 'ImprovementPlan', 'ChecklistTask', 'ChecklistTemplate'],
 };
+const ATTENDANCE = {
+  prefix: 'ATTENDANCE_',
+  names: ['LeaveSettings', 'LeaveAdjustment', 'LeaveAllocation', 'LeaveRequest', 'LeaveType', 'LeaveYearEnd', 'AttendanceRequest', 'AttendanceSettings', 'OvertimeRequest', 'DevicePunch', 'HolidayPick', 'ApprovalStandIn', 'WorkingWeek'],
+};
+export const PEOPLE_NAMED = [...PEOPLE.names, ...ATTENDANCE.names];
+const PAYROLL = { prefix: 'PAYROLL_', names: [] as string[] };
+const COMPANY_NAMES = ['Company', 'User', 'Role', 'UserPermission', 'Features', 'DataProtection', 'Branch', 'Subscription', 'Credential', 'ApprovalRule', 'SSO', 'Security', 'OutsideAccess', 'SupportGrant'];
+
+const predicates = ({ prefix, names }: { prefix: string; names: string[] }) => [
+  { entity: { startsWith: prefix } },
+  ...(names.length ? [{ entity: { in: names } }] : []),
+];
+const peopleAndAttendance = [...predicates(PEOPLE), ...predicates(ATTENDANCE)];
+const payroll = predicates(PAYROLL);
+const company = [{ entity: { in: COMPANY_NAMES } }];
+const APP_WHERE: Record<string, Record<string, unknown>> = {
+  attendance: { OR: peopleAndAttendance },
+  'attendance-only': { OR: predicates(ATTENDANCE) },
+  people: { OR: predicates(PEOPLE) },
+  payroll: { OR: payroll },
+  company: { OR: company },
+  accounting: { NOT: { OR: [...peopleAndAttendance, ...payroll, ...company] } },
+};
+
+function sourceApp(entity: string) {
+  if (entity.startsWith(PEOPLE.prefix) || PEOPLE.names.includes(entity)) return 'people';
+  if (entity.startsWith(ATTENDANCE.prefix) || ATTENDANCE.names.includes(entity)) return 'attendance';
+  if (entity.startsWith(PAYROLL.prefix)) return 'payroll';
+  if (COMPANY_NAMES.includes(entity)) return 'workspace';
+  return 'accounting';
+}
 
 auditRouter.get('/orgs/:orgId/audit', AUDIT_VIEW, async (req, res) => {
   if (String(req.params.orgId) !== req.tenant!.orgId) {
@@ -81,6 +107,7 @@ auditRouter.get('/orgs/:orgId/audit', AUDIT_VIEW, async (req, res) => {
     DELIVERY_CHALLAN: ['DELIVERY_CHALLAN', 'ACCOUNTING_DELIVERY_CHALLAN'], STOCK_TRANSFER: ['STOCK_TRANSFER', 'ACCOUNTING_STOCK_TRANSFER'],
   };
   const limit = q.limit ?? 50;
+  const matchingRecords = q.q ? await auditReferences(req, { query: q.q, app: q.app }) : [];
 
   const createdAt: { gte?: Date; lte?: Date } = {};
   if (q.from) {
@@ -103,8 +130,17 @@ auditRouter.get('/orgs/:orgId/audit', AUDIT_VIEW, async (req, res) => {
     ...(q.action ? { action: q.action } : {}),
     ...(q.userId ? { createdByUserId: q.userId } : {}),
     ...(Object.keys(createdAt).length ? { createdAt } : {}),
-    ...(q.q ? { message: { contains: q.q, mode: 'insensitive' as const } } : {}),
     ...(q.app ? APP_WHERE[q.app] : {}),
+    ...(q.q ? { AND: [{ OR: [
+      { message: { contains: q.q, mode: 'insensitive' as const } },
+      { entityId: { equals: q.q, mode: 'insensitive' as const } },
+      { AND: [
+        { entity: { in: ['Branch', 'Role', 'CreditNote', 'CREDIT_NOTE', 'ACCOUNTING_CREDIT_NOTE', 'Payment', 'PAYMENT', 'ACCOUNTING_PAYMENT', 'PAYROLL_LOAN', 'PAYROLL_RUN', 'INVOICE'] } },
+        { metadata: { contains: q.q, mode: 'insensitive' as const } },
+      ] },
+      ...['name', 'branchName', 'branchCode', 'number', 'title'].flatMap((field) => ['from', 'to'].map((side) => ({ changes: { path: [field, side], string_contains: q.q } }))),
+      ...matchingRecords.map((ref) => ({ entityId: ref.id, entity: { in: ref.entities } })),
+    ] }] } : {}),
   };
 
   /*
@@ -132,6 +168,8 @@ auditRouter.get('/orgs/:orgId/audit', AUDIT_VIEW, async (req, res) => {
   };
 
   const page = rows.slice(0, limit);
+  const references = await auditReferences(req, { entries: page });
+  const referenceOf = new Map(references.flatMap(({ entities, id, label }) => entities.map((entity) => [`${entity}:${id}`, label])));
   const parsed = page.map((r) => {
     try {
       return r.metadata ? JSON.parse(r.metadata) : null;
@@ -156,12 +194,18 @@ auditRouter.get('/orgs/:orgId/audit', AUDIT_VIEW, async (req, res) => {
       const subject = leaving?.employeeId ? subjects.get(leaving.employeeId) : undefined;
       /* A person no longer on file (anonymised): only a reader who sees every reason reads it as written. */
       const metadata = leaving && !shows(subject ?? { id: leaving.employeeId || '' }) ? leaving.masked : parsed[i];
+      const actorType = r.entity === 'SupportGrant' ? metadata?.actorType || (['APPROVED', 'REFUSED'].includes(r.action) || (r.action === 'ENDED' && r.message === 'Ended CLOR support access') ? 'Customer' : 'CLOR support') : null;
       return {
         id: r.id,
         entity: r.entity,
+        app: sourceApp(r.entity),
         entityId: r.entityId,
+        reference: referenceOf.get(`${r.entity}:${r.entityId}`) || null,
+        actorType,
         action: r.action,
-        message: r.message || '',
+        message: r.entity === 'PEOPLE_DATA_REQUEST' && r.action === 'RESOLVE' && r.message === 'Raised a data request'
+          ? ({ REJECTED: 'Declined a data request', RESOLVED: 'Completed a data request' } as Record<string, string>)[String(metadata?.body?.status || '').toUpperCase()] || 'Decided a data request'
+          : r.message || '',
         metadata,
         /* Before and after values, { field: { from, to } }, masked when written (auditMutations.ts EDIT_LOG). */
         changes: r.changes ?? null,

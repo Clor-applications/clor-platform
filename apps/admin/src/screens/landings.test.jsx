@@ -12,7 +12,8 @@ vi.mock('@platform/admin/admin', () => ({ getAccountOverview: () => api.getAccou
 vi.mock('@ui/components/ui/Drawer', () => ({ default: ({ open, children }) => (open ? <div role="dialog">{children}</div> : null) }));
 
 import { AccessHome, DataHome, SecurityHome } from './Landings';
-import Companies, { companyRows } from './Companies';
+import Companies from './Companies';
+import { companyRows } from './companyRows';
 
 const NAV = (keys) => keys.map((key) => ({ key }));
 beforeEach(() => {
@@ -59,10 +60,19 @@ describe('module landing pages', () => {
   });
 
   it('Companies: search, sort and the setup state from the server', async () => {
+    const mixed = [{ name: 'A', gstin: 'present' }, { name: 'B', archived: true }];
+    expect(companyRows(mixed, {}).rows.map(r => r.name)).toEqual(['B', 'A']);
+    expect(companyRows(mixed, { sort: 'name' }).rows.map(r => r.name)).toEqual(['A', 'B']);
     expect(companyRows([{ name: 'B', people: 1 }, { name: 'A', people: 5 }], { sort: 'people', dir: -1 }).rows.map((r) => r.name)).toEqual(['A', 'B']);
     render(<Companies tenant={{ id: 'c1' }} addCompany={vi.fn()} switchCompany={vi.fn()} />);
     expect(await screen.findByText('Anand Exports')).toBeInTheDocument();
     expect(screen.getByText('You are here')).toBeInTheDocument();
+    const status = screen.getByRole('combobox', { name: 'Filter by status' });
+    fireEvent.change(status, { target: { value: 'missing' } });
+    expect(screen.queryByText('Anand Traders')).toBeNull();
+    fireEvent.change(status, { target: { value: 'archived' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(status).toHaveValue('all');
     fireEvent.change(screen.getByPlaceholderText('Search by name, GSTIN or state'), { target: { value: 'maha' } });
     expect(screen.queryByText('Anand Traders')).toBeNull();
     const search = screen.getByRole('searchbox', { name: 'Search companies' });
@@ -70,6 +80,7 @@ describe('module landing pages', () => {
     expect(screen.getByText('No company matches this search.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
     expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
     expect(screen.getByRole('button', { name: 'Anand Traders', exact: true })).toBeInTheDocument();
   });
 });

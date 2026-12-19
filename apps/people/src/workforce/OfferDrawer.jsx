@@ -106,7 +106,7 @@ export default function OfferDrawer({ employee, candidate, onClose, onSent }) {
             <MoneyInput className="ui-input w-full tabular-nums" inputMode="decimal" required value={form.annualCtc} onChange={(e) => set({ annualCtc: e.target.value })} placeholder="600000" />
           </label>
         </div>
-        <TakeHomeEstimate ctc={form.annualCtc} />
+        <TakeHomeEstimate ctc={form.annualCtc} forOffer />
 
         {setup?.payrollOn && setup.structures?.length ? (
           <div><PopupSelect showValueSubtext={false} label="Monthly pay" value={form.structureId} onChange={(v) => set({ structureId: v || TYPED })} options={structureOptions} /></div>

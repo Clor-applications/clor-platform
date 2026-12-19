@@ -33,3 +33,17 @@ describe('the permission matrix with Time & Leave split out', () => {
     expect(onSetMany).toHaveBeenCalledWith(['ATTENDANCE::Leave Types::VIEW', 'ATTENDANCE::Leave Types::EDIT'], true);
   });
 });
+
+it('lets Viewers expand permissions without changing individual or bulk grants', () => {
+  const onToggle = vi.fn();
+  const onSetMany = vi.fn();
+  render(<PermissionMatrix modules={CATALOG} granted={new Set()} onToggle={onToggle} onSetMany={onSetMany} readOnly />);
+  const fields = screen.getAllByRole('checkbox');
+  expect(fields.length).toBeGreaterThan(1);
+  for (const field of fields) {
+    expect(field).toBeDisabled();
+    field.click();
+  }
+  expect(onToggle).not.toHaveBeenCalled();
+  expect(onSetMany).not.toHaveBeenCalled();
+});

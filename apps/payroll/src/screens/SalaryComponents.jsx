@@ -1,12 +1,14 @@
+import RegisterReview from '@ui/components/list/RegisterReview';
+import { useReviewSelection, PageCheckbox, RowCheckbox } from '@ui/components/ui/ReviewTable';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import MoneyInput from '@ui/components/ui/MoneyInput';
-import { Plus, SlidersHorizontal, Trash2 } from '@ui/components/ui/lineIcons';
+import { Plus, Trash2 } from '@ui/components/ui/lineIcons';
 
 import { ColumnHeader, useColumnFilters } from '@ui/components/ColumnFilters';
 import { useListSearch } from '@ui/components/ListToolbar';
 import DocumentListShell from '@ui/components/list/DocumentListShell';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '@ui/components/list/exportMenu';
-import { SkeletonCard, EmptyState, StatusPill, Button } from '@ui/components/ui/Primitives';
+import { EmptyState, StatusPill, Button } from '@ui/components/ui/Primitives';
 import Drawer from '../components/EditDrawer';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import {
@@ -19,6 +21,7 @@ import {
   setComponentConditions,
 } from '../api/payrollComponents';
 import LoadFailed from '@ui/components/ui/LoadFailed';
+import { ListMessage, ListSkeleton } from '@ui/components/ui/ListFeedback';
 import { dayText, errorWords } from '@ui/utils/errorWords';
 import { countItems } from '../components/countItems';
 
@@ -192,6 +195,7 @@ export default function SalaryComponents() {
     load();
   }, [load]);
 
+  const retry = () => { setError(''); load(); };
   const counts = useMemo(() => {
     const out = {};
     for (const t of TYPES) out[t.id] = (all || []).filter((r) => r.type === t.id).length;
@@ -213,6 +217,8 @@ export default function SalaryComponents() {
   const search = useListSearch(inTab, ['name', 'code', 'formula']);
   const filters = useColumnFilters();
   const rows = filters.applyFilters(search.filtered, COLUMNS);
+  const selection = useReviewSelection(rows, undefined, type);
+  const visibleRows = selection.focused ? selection.selectedRows : rows;
   const singular = TYPES.find((t) => t.id === type)?.singular || 'component';
 
   const remove = async (row) => {
@@ -258,24 +264,42 @@ export default function SalaryComponents() {
         { label: 'Statutory', value: figures.statutory, count: true, tone: 'sent' },
         { label: 'Variable', value: figures.variable, count: true, tone: 'partial' },
       ])}
+      savedView={{ namespace: 'payroll', scope: 'SalaryComponents', filters: filters, labels: { name: 'Component', method: 'Calculation' } }}
       tabs={TABS}
       statusValue={type}
       statusCounts={counts}
       onStatusChange={setType}
       tabsLabel="Component type"
     >
-      <LoadFailed message={error} onRetry={load} />
+      {all && error ? <LoadFailed message={error} onRetry={retry} /> : null}
       {!all ? (
-        error ? null : <SkeletonCard lines={4} />
+        error ? <ListMessage error title="Couldn’t load salary components" onAction={retry}>{error}</ListMessage>
+          : <ListSkeleton label="Loading salary components…" rows={4} />
+      ) : !rows.length ? (
+        inTab.length ? (
+          <EmptyState kind="filtered" title="No components match" description="Try another search or column filter."
+            onClearFilters={() => { search.setQuery(''); filters.clearAll(); }} />
+        ) : (
+          <EmptyState title={`No ${singular.toLowerCase()} components yet`}
+            routes={[{ label: `New ${singular.toLowerCase()}`, onSelect: create }]} />
+        )
       ) : (
-        <div className="ui-table-scroll">
-          <table className="ui-table ui-table-sticky ui-table-phone w-full">
+        <div className="ui-table-scroll lv-scroll review-register">
+          <RegisterReview selection={selection} rows={visibleRows} title="Component details" describe={c => ({
+              name: c.name, fields: [
+                ['Code', c.code], ['Calculation', describeMethod(c)], ['Who gets it', describeWho(c)],
+                ['Taxable', c.isTaxable ? 'Yes' : 'No'], ['Prorated', c.prorate ? 'Yes' : 'No'],
+                ['Counts towards', wagesOf(c).join(', ') || '—'], ['Status', COLUMNS.status(c)],
+              ],
+            })} />
+          <table data-no-column-resize className="ui-table ui-table-sticky ui-table-phone w-full">
             <thead>
               <tr>
-                <ColumnHeader label="Component" col="name" state={filters} />
+                <th scope="col" className="record-checkbox"><PageCheckbox rows={visibleRows} selection={selection} /></th>
+                <ColumnHeader label="Component" col="name" state={filters} resizable />
                 <th scope="col">Code</th>
-                <ColumnHeader label="How it is worked out" col="method" state={filters} />
-                <th scope="col">Who gets it</th>
+                <ColumnHeader label="How it is worked out" col="method" state={filters} resizable />
+                <th scope="col" className="review-secondary">Who gets it</th>
                 <th scope="col" className="ui-col-h-center">Taxable</th>
                 <th scope="col" className="ui-col-h-center hidden 2xl:table-cell">Prorated</th>
                 <th scope="col" className="hidden 2xl:table-cell">Counts towards</th>
@@ -284,43 +308,29 @@ export default function SalaryComponents() {
               </tr>
             </thead>
             <tbody className="ui-rows">
-              {!rows.length ? (
-                <tr>
-                  <td colSpan={9}>
-                    {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="No components match" description="Nothing in this tab matches the search or the column filters." />
-                    ) : (
-                      <EmptyState
-                        icon={SlidersHorizontal}
-                        title={`No ${singular.toLowerCase()} components yet`}
-                        description="A salary structure is a list of components. Add the ones this company pays, and the structure can be built from them."
-                        routes={[{ label: `New ${singular.toLowerCase()}`, description: type === 'EARNING' ? 'E.g. Basic 50% of CTC, HRA 40% of Basic.' : type === 'DEDUCTION' ? 'E.g. Canteen, a loan recovery.' : 'E.g. Employer PF, gratuity provision.', onSelect: create }]}
-                      />
-                    )}
-                  </td>
-                </tr>
-              ) : (
-                rows.map((c) => {
-                  const wages = wagesOf(c);
-                  return (
-                    <tr key={c.id} className="ui-row-click" onClick={() => setEditing(c)}>
-                      <td className="ui-col-entity" data-phone="name">{c.name}</td>
-                      <td className="ui-col-id">{c.code}</td>
-                      <td className="ui-col-meta whitespace-normal" data-phone="sub">{describeMethod(c)}</td>
-                      <td className="ui-col-meta">{describeWho(c)}</td>
-                      <td className="ui-col-h-center">{c.isTaxable ? 'Yes' : 'No'}</td>
-                      <td className="ui-col-h-center hidden 2xl:table-cell">{c.prorate ? 'Yes' : 'No'}</td>
-                      <td className="ui-col-meta hidden 2xl:table-cell">{wages.length ? wages.join(', ') : '—'}</td>
-                      <td className="ui-col-h-center" data-phone="tag">{c.isActive ? <StatusPill status="active" /> : <span className="ui-caption">Inactive</span>}</td>
-                      <td className="text-end" data-phone="act" onClick={(e) => e.stopPropagation()}>
-                        <button type="button" className="ui-icon-btn" aria-label={`Delete ${c.name}`} onClick={() => remove(c)}>
-                          <Trash2 size={16} aria-hidden="true" />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
+              {visibleRows.map((c) => {
+                const wages = wagesOf(c);
+                return (
+                  <tr key={c.id} className="ui-row-click" onClick={() => setEditing(c)}>
+                    <RowCheckbox row={c} label={c.name} selection={selection} phoneSlot="select" />
+                    <td className="ui-col-entity" data-phone="name">
+                      <button type="button" className="ui-row-open" onClick={(e) => { e.stopPropagation(); setEditing(c); }}>{c.name}</button>
+                    </td>
+                    <td className="ui-col-id">{c.code}</td>
+                    <td className="ui-col-meta whitespace-normal" data-phone="sub">{describeMethod(c)}</td>
+                    <td className="ui-col-meta review-secondary">{describeWho(c)}</td>
+                    <td className="ui-col-h-center">{c.isTaxable ? 'Yes' : 'No'}</td>
+                    <td className="ui-col-h-center hidden 2xl:table-cell">{c.prorate ? 'Yes' : 'No'}</td>
+                    <td className="ui-col-meta hidden 2xl:table-cell">{wages.length ? wages.join(', ') : '—'}</td>
+                    <td className="ui-col-h-center" data-phone="tag">{c.isActive ? <StatusPill status="active" /> : <span className="ui-caption">Inactive</span>}</td>
+                    <td className="text-end" data-phone="act" onClick={(e) => e.stopPropagation()}>
+                      <button type="button" className="ui-icon-btn" aria-label={`Delete ${c.name}`} onClick={() => remove(c)}>
+                        <Trash2 size={16} aria-hidden="true" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -626,7 +636,7 @@ const ComponentForm = ({ initial, onClose, onSaved }) => {
             ) : null}
             {!formulaCheck ? (
               <span className="ui-caption block mt-1">
-                A formula can use BASIC, GROSS, CTC, PAYABLE_DAYS and WORKING_DAYS, with IF, MIN, MAX and ROUND.
+                A formula can use BASIC, GROSS, CTC, PAYABLE_DAYS and WORKING_DAYS, with IF, MIN, MAX and ROUND. For overtime, use OVERTIME_HOURS for recorded hours or OVERTIME_HOURS_AT_RATE for hours weighted by Attendance rates.
               </span>
             ) : null}
           </div>

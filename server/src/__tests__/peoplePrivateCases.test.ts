@@ -78,6 +78,8 @@ describe('private cases', () => {
     expect(full.members.map((m: any) => m.name)).toEqual(['Meera Iyer', 'Ravi Das', 'Imran Patil', 'Lata Rao']);
     /* Only the grant opens the set-up. */
     await people(member).get('/private-cases/committee/POSH_IC').expect(403);
+    await people(member).get('/private-cases/intake-availability').expect(403);
+    expect((await people(hr).get('/private-cases/intake-availability').expect(200)).body).toEqual({ POSH: true, GRIEVANCE: false });
   });
 
   it('a complaint taken in goes to the committee less the conflicted member; only members open it — the owner gets 404; sealed at rest; evidence opens logged (PRIV-01..03)', async () => {

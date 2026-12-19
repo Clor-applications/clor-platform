@@ -3,6 +3,7 @@ import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant, runInTenant } from '../utils/tenantScope.js';
 import { resolveAccess } from './access.js';
 import { appsOfPermissions } from './accountMembers.js';
+import { enabledAppsByCompany } from './companyApps.js';
 import { refusalOf } from './outsideAccess.js';
 
 /**
@@ -67,7 +68,7 @@ export async function peopleList({ accountId, wide, orgId }: PeopleReach) {
     const userIds = wide ? [...new Set([...accountRows.map((r) => r.userId), ...companyUserIds])] : companyUserIds;
     if (!userIds.length) return { reach: wide ? 'account' : 'company', companies: orgs.map((o) => ({ orgId: o.id, name: o.name })), people: [] };
 
-    const [users, assignments, branchRows, outsideRows] = await Promise.all([
+    const [users, assignments, branchRows, outsideRows, appsByOrg] = await Promise.all([
       platformPrisma.user.findMany({
         where: { id: { in: userIds } },
         select: { id: true, accountId: true, code: true, fullName: true, email: true, phone: true, isActive: true, leftAt: true, leftReason: true, lastWorkingDay: true, lastLoginAt: true, totpEnabledAt: true, smsTwoFactorEnabledAt: true },
@@ -83,6 +84,7 @@ export async function peopleList({ accountId, wide, orgId }: PeopleReach) {
         orderBy: { createdAt: 'asc' },
       }),
       platformPrisma.outsideAccess.findMany({ where: { accountId, orgId: { in: orgIds }, userId: { in: userIds } }, select: { userId: true, orgId: true, status: true, expiresAt: true } }),
+      enabledAppsByCompany(accountId, orgIds),
     ]);
     const userOf = new Map(users.map((u) => [u.id, u]));
     const key = (userId: string, org: string) => `${userId}|${org}`;
@@ -110,13 +112,14 @@ export async function peopleList({ accountId, wide, orgId }: PeopleReach) {
       for (const id of (companiesOfUser.get(userId) || []).sort((a, b) => orgOf.get(a)!.name.localeCompare(orgOf.get(b)!.name))) {
         /* The same resolveAccess every request uses, so the list cannot disagree with what the server allows. */
         const access = await runInTenant(id, () => resolveAccess(accountId, id, userId));
+        const enabled = appsByOrg.get(id) || [];
         companies.push({
           orgId: id,
           name: orgOf.get(id)!.name,
           isAdmin: access.isAdmin,
           roles: (rolesOf.get(key(userId, id)) || []).map((a) => ({ id: a.role.id, name: a.role.name, branchId: a.branchId })),
           branches: (branchesOf.get(key(userId, id)) || []).map((b) => ({ id: b.branch.id, name: b.branch.branchName })),
-          apps: appsOfPermissions(access.permissions, access.isAdmin),
+          apps: appsOfPermissions(access.permissions, access.isAdmin).filter((app) => enabled.includes(app)),
           /* Only for someone from another account: whether this company lets them in now. */
           ...(own ? {} : { outsideAccess: outsideState(outsideOf.get(key(userId, id))) }),
         });

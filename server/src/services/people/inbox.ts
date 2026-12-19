@@ -69,6 +69,10 @@ export type InboxItem = {
   cancelAsked?: boolean;
 };
 
+export function needsApproval(item: InboxItem) {
+  return Boolean(item.bulk || item.own || item.cancelAsked);
+}
+
 const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null);
 
 /** Which sources this reader may see and decide. */
@@ -166,6 +170,7 @@ export async function inboxFor(req: Request): Promise<{ items: InboxItem[]; task
   if (namedSteps && !rights.LEAVE.see) rights.LEAVE = { see: true, decide: true };
   if (rights.LEAVE.see) {
     const { waitingForReader, leaveScope, withTypes, masked, readsPrivateLeave } = await import('../../routes/leave.js');
+    const { decidesNow } = await import('../attendance/leaveEngine.js');
     const rows = await waitingForReader(orgId, await leaveScope(req), userId);
     /* A leave split at the period end is one leave: its first part speaks for it. */
     const seen = new Set<string>();
@@ -175,11 +180,12 @@ export async function inboxFor(req: Request): Promise<{ items: InboxItem[]; task
     for (const r of rows) if (r.groupId) { const g = groupDays.get(r.groupId) || { to: r.toDate, days: 0 }; groupDays.set(r.groupId, { to: r.toDate > g.to ? r.toDate : g.to, days: g.days + r.days }); }
     for (const r of shaped) {
       const g = r.groupId ? groupDays.get(r.groupId) : null;
+      const mayDecide = rights.LEAVE.decide || r.stepUserIds?.includes(userId) || await decidesNow(accountId, orgId, r, userId);
       items.push({
         key: `LEAVE:${r.id}`, kind: 'LEAVE', id: r.id, what: r.leaveTypeName || 'Leave', subKind: r.leaveTypeName || null,
         employeeId: r.employeeId, employeeName: r.employeeName, employeeCode: r.employeeCode, photoUrl: r.photoUrl,
         fromDate: r.fromDate, toDate: g?.to || r.toDate, days: g ? Math.round(g.days * 100) / 100 : r.days, halfDay: r.halfDay || null, fromTime: r.fromTime ?? null, toTime: r.toTime ?? null, overflowOfId: r.overflowOfId ?? null,
-        since: iso(r.createdAt)!, dueAt: r.ruleId ? iso(r.stepDueAt) : null, overdue: Boolean(r.ruleId && r.stepDueAt && new Date(r.stepDueAt).getTime() < now), managerApproved: Boolean(r.managerApprovedAt), step: r.ruleStep ?? null, bulk: rights.LEAVE.decide && !r.ownDecision, own: r.ownDecision ?? null,
+        since: iso(r.createdAt)!, dueAt: r.ruleId ? iso(r.stepDueAt) : null, overdue: Boolean(r.ruleId && r.stepDueAt && new Date(r.stepDueAt).getTime() < now), managerApproved: Boolean(r.managerApprovedAt), step: r.ruleStep ?? null, bulk: Boolean(mayDecide) && !r.ownDecision, own: r.ownDecision ?? null,
       });
     }
   }
@@ -252,7 +258,8 @@ export async function inboxFor(req: Request): Promise<{ items: InboxItem[]; task
   const tasks: InboxTask[] = (await myTasks(orgId, userId, 500)).filter((t) => !t.done).map((t) => ({ id: t.id, kind: t.kind, title: t.title, owner: t.owner, dueDate: t.dueDate, overdue: t.overdue, note: t.note, employee: t.employee }));
   /* The number is counted, not the capped list's length: 320 late tasks say 320. */
   const openTasks = await peoplePrisma.checklistTask.count({ where: { orgId, ownerUserId: userId, doneAt: null } });
-  const counts = { all: items.length, TASK: openTasks, waiting: items.length + openTasks } as InboxCounts;
+  const approvals = items.filter(needsApproval).length;
+  const counts = { all: approvals, TASK: openTasks, waiting: approvals + openTasks } as InboxCounts;
   for (const k of INBOX_KINDS) counts[k] = items.filter((i) => i.kind === k).length;
   return { items, tasks, counts, rights };
 }

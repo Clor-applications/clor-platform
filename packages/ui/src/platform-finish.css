@@ -130,3 +130,180 @@ blockquote { hanging-punctuation: first last; }
     padding-inline: .35rem;
   }
 }
+
+/* Keep each app's artwork intact and give the sign-in form the same reading width. */
+.ui-auth:is([data-scene='signin-hq'], [data-scene='signin-ops'], [data-scene='signin-people'], [data-scene='signin-console']) {
+  --entry-paper: #f4f6fa;
+  --entry-ink: #152740;
+  & .ui-auth-side { background: rgb(var(--auth-bg)); }
+  & .ui-auth-side::before, & .ui-auth-scene-title::before, & .ui-auth-scene-fill { display: none; }
+  & .ui-auth-form-title { font-size: clamp(1.5rem, 2vw, 2rem); line-height: 1.2; letter-spacing: -.035em; }
+  & .ui-auth-card :is(.ui-input, .ui-btn) { min-height: 44px; }
+  & .ui-auth-card label { font-size: .875rem; }
+  & .ui-auth-card .ui-input:focus-visible { outline: 2px solid rgb(var(--act)); outline-offset: 2px; box-shadow: none; }
+  & .ui-auth-scene { background: var(--entry-paper); justify-items: center; gap: clamp(12px, 2svh, 24px); }
+  & .ui-auth-scene-title { width: min(100%, 580px); color: var(--entry-ink); }
+  & .ui-auth-scene-title span { font-size: .875rem; }
+  & .ui-auth-scene-pic { justify-self: center; object-position: center; box-shadow: none; }
+  & .ui-auth-scene .ui-auth-scene-pic { width: 100%; max-width: 580px; object-fit: contain; }
+  & .ui-auth-scene-top { width: min(100%, 580px); }
+  & .ui-auth-facts { background: transparent; border: none; backdrop-filter: none; padding: 12px 36px 0 12px; box-shadow: none; color: var(--entry-ink); }
+  & .ui-auth-fact blockquote { font-size: 1rem; }
+  & .ui-auth-fact-about, & .ui-auth-fact figcaption { color: #495d77; font-size: .875rem; }
+  & .ui-auth-fact-pause { color: var(--entry-ink); right: 0; }
+  & .ui-auth-fact-pause:hover { background: #e0e6f0; }
+  & .ui-auth-fact-bar { background: #dce3ed; height: 2px; }
+  & .ui-auth-fact-bar > span { background: #526a88; }
+  @media (max-width: 1023px) {
+    & .ui-auth-scene-band { margin-bottom: 18px; }
+    & .ui-auth-scene-band .ui-auth-scene-pic { max-height: min(23svh, 180px); object-fit: cover; }
+    &[data-scene='signin-people'] .ui-auth-scene-band .ui-auth-scene-pic { object-position: 50% 30%; }
+  }
+  @media (max-height: 640px) and (max-width: 1023px) {
+    & .ui-auth-scene-band { display: none; }
+  }
+}
+
+/* A single tracking highlight follows the pointer or keyboard through a register. */
+:is(.ops-list-panel, .ws-board-card, .con-main, [data-app="people"] .ui-datatable) :is(.ws-table, .con-table, .con-audit-table, .ui-register-grid) tbody tr:focus-within > td {
+  background-color: rgb(var(--act, var(--fg)) / .07);
+}
+@media (hover: hover) {
+  :is(.ops-list-panel, .ws-board-card, .con-main, [data-app="people"] .ui-datatable) :is(.ws-table, .con-table, .con-audit-table, .ui-register-grid) tbody tr:hover:not([aria-selected="true"]) > td {
+    background-color: rgb(var(--act, var(--fg)) / .055);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.ops-list-panel, .ws-board-card, .con-main, [data-app="people"] .ui-datatable) :is(.ws-table, .con-table, .con-audit-table, .ui-register-grid) tbody td {
+    transition: background-color var(--clor-motion);
+  }
+  :is(.ops-list-panel, .ws-board-card, .con-main, [data-app="people"] .ui-datatable) :is(.ws-table-wrap, .con-table-wrap, .ui-datatable-desktop, .ui-datatable-cards) {
+    animation: clor-register-in 170ms ease-out;
+  }
+  .ws-board-card .ws-row-link svg { transition: transform var(--clor-motion); }
+  .ws-board-card .ws-row-link:is(:hover,:focus-visible) svg { transform: translateX(3px); }
+}
+@keyframes clor-register-in { from { opacity: .55; transform: translateY(3px); } }
+
+:is(.ws-co-table, .ops-list-panel, .con-audit-table)[tabindex="-1"] { scroll-margin-block-start: 12px; }
+:is(.ws-co-table, .ops-list-panel, .con-audit-table)[tabindex="-1"]:focus-visible {
+  outline: 2px solid rgb(var(--act, var(--fg)));
+  outline-offset: -2px;
+}
+
+/* Shared by the People and Attendance integration guides. */
+.api-reference { container-type: inline-size; overflow-wrap: anywhere; }
+.api-reference .ui-table { width: 100%; table-layout: fixed; }
+.api-reference .ui-table :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
+.api-reference .ui-table th:first-child { width: 6rem; }
+.api-reference .ui-table th:nth-child(3) { width: 11rem; }
+@container (max-width: 48rem) {
+  .api-reference .ui-table, .api-reference .ui-table tbody { display: block; min-width: 0; }
+  .api-reference .ui-table thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .api-reference .ui-table tbody tr {
+    height: auto !important;
+    display: grid; grid-template-columns: auto minmax(0,1fr); gap: 6px 10px; padding-block: 14px;
+    border-bottom: 1px solid rgb(var(--border));
+  }
+  .api-reference .ui-table tbody tr td {
+    display: block; min-width: 0; width: auto; height: auto !important; padding: 0 !important; border: 0 !important;
+    text-overflow: clip; white-space: normal; overflow-wrap: anywhere;
+  }
+  .api-reference .ui-table td:nth-child(n+3) { grid-column: 1 / -1; }
+}
+
+/* On phones keep operational details beside their labels and actions in the same row group. */
+.reader-state-word { display: none; }
+@media screen and (max-width: 639px) {
+  .ui-table-scroll table.ui-fact-rows, .ui-fact-rows tbody { display: block; }
+  .ui-fact-rows thead {
+    position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden;
+  }
+  .ui-fact-rows tbody > tr {
+    display: grid; grid-template-columns: minmax(0, 1fr); position: relative;
+    gap: 6px; padding: 14px; height: auto; border-bottom: 1px solid rgb(var(--border));
+  }
+  .ui-table-scroll table.ui-fact-rows tbody > tr > td:not(.hidden) {
+    display: block; position: static; text-align: start;
+    width: auto; height: auto !important; max-width: none; min-width: 0;
+    padding: 3px 0 !important; border: 0 !important; overflow-wrap: anywhere; white-space: normal;
+  }
+  .ui-table-scroll table.ui-fact-rows tbody > tr > td[data-caption] {
+    display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 1fr); gap: 2px 10px;
+  }
+  .ui-fact-rows td[data-caption]::before { content: attr(data-caption); color: rgb(var(--fg-muted)); font-weight: 500; }
+  .ui-fact-rows td[data-caption] > * { grid-column: 2; justify-self: start; }
+  .ui-fact-rows .reader-state-word { display: inline; }
+  .ui-table-scroll table.reader-health-rows tbody tr > td.reader-detail-toggle { position: absolute; inset: 6px 6px auto auto; }
+  .reader-health-rows tr > td.ui-col-entity > span { padding-inline-end: 40px; }
+  .ui-fact-rows .ui-col-meta button { min-height: 44px; min-width: 44px; }
+}
+
+@media screen and (max-width: 639px) {
+  /* The column filter stays available above the phone records. */
+  .ui-table-scroll table.ui-fact-rows thead:has(button) {
+    display: block; position: static; width: auto; height: auto; clip-path: none; overflow: visible;
+  }
+  .ui-fact-rows thead:has(button) tr { display: flex; }
+  .ui-fact-rows thead:has(button) th:not(:has(button)) {
+    position: absolute !important; inset: 0 auto auto 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+
+}
+@media screen and (max-width: 849px) {
+  /* Fixed-height desktop cells cannot contain a wrapped description or open disclosure. */
+  html[data-app='admin'] #main-content :is(.ws-integration-directory, .ws-inbox-table) tbody tr,
+  html[data-app='admin'] #main-content :is(.ws-integration-directory, .ws-inbox-table) tbody tr > td {
+    height: auto !important; min-height: 0; border-block: 0 !important;
+  }
+  html[data-app='admin'] #main-content :is(.ws-integration-directory, .ws-inbox-table) tbody tr > td {
+    padding: 0 !important;
+  }
+  html[data-app='admin'] #main-content :is(.ws-integration-directory, .ws-inbox-table) tbody tr {
+    padding: 14px; border-bottom: 1px solid rgb(var(--border)) !important;
+  }
+}
+
+/* Leave room for every day even when the navigation rail narrows the workspace. */
+.daily-register-wrap { container-type: inline-size; }
+@media screen {
+  #main-content table.daily-register { table-layout: fixed; width: 100%; }
+  #main-content table.daily-register :is(th, td) { padding-inline: 1px !important; }
+  #main-content table.daily-register .ui-register-sticky { width: 9rem; }
+  #main-content table.daily-register .ui-register-day { width: auto; min-width: 0; }
+  #main-content table.daily-register .ui-num { width: 2.25rem; }
+  @container (max-width: 68rem) {
+    #main-content table.daily-register, .daily-register tbody, .daily-register thead { display: block; }
+    .daily-register thead tr { display: flex; position: relative; }
+    .daily-register thead tr th:not(:first-child) {
+      position: absolute !important; inset: 0 auto auto 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+    }
+    .daily-register tbody tr {
+      display: grid; grid-template-columns: repeat(28, minmax(0, 1fr));
+      padding: 14px 4px; gap: 10px 0; height: auto !important; border-bottom: 1px solid rgb(var(--border));
+    }
+    #main-content table.daily-register tbody tr td {
+      display: block; grid-column: 1 / -1; width: auto; min-width: 0; height: auto !important;
+      padding: 0 !important; position: static; border: 0 !important; text-align: start; box-shadow: none;
+    }
+    #main-content table.daily-register tbody tr td[data-day] {
+      grid-column: span 4; min-height: 44px; text-align: center;
+    }
+    .daily-register td[data-day]::before,
+    .daily-register td[data-total]::before {
+      display: block; font-size: .8125rem; line-height: 1.5; font-weight: 500; color: rgb(var(--fg-muted));
+    }
+    .daily-register td[data-day]::before { content: attr(data-day); }
+    .daily-register td[data-total]::before { content: attr(data-total); white-space: nowrap; }
+    #main-content table.daily-register tbody tr td[data-total] {
+      grid-column: span 7; width: 100% !important; text-align: center; padding-block: 6px !important; background: rgb(var(--surface-sunken));
+    }
+    #main-content table.daily-register tbody tr td[data-total="Present"] { grid-column: 1 / span 7; }
+  }
+  @container (min-width: 38rem) and (max-width: 68rem) {
+    .daily-register tbody { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+    .daily-register tbody tr:has(td[colspan]) { grid-column: 1 / -1; }
+  }
+}

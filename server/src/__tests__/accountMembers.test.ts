@@ -48,6 +48,7 @@ async function person(o: Ctx, label: string, preset?: string): Promise<Ctx> {
 describe('the account’s people', () => {
   it('lists everyone with their companies, roles and the apps those open', async () => {
     const o = await owner('dir');
+    await request(app).put(`/api/orgs/${o.orgId}/features`).set(at(o)).send({ features: { payroll: true } }).expect(200);
     const p = await person(o, 'payroll-clerk', 'Payroll User');
     const d = (await request(app).get('/api/account/members/directory').set(at(o)).expect(200)).body;
     const row = d.members.find((m: any) => m.userId === p.userId);
@@ -61,11 +62,26 @@ describe('the account’s people', () => {
 
   it('shows one person’s effective access: who gave each role, and what is sensitive', async () => {
     const o = await owner('detail');
+    await request(app).put(`/api/orgs/${o.orgId}/features`).set(at(o)).send({ features: { payroll: true } }).expect(200);
     const p = await person(o, 'hr', 'Payroll Manager');
     const a = (await request(app).get(`/api/account/members/${p.userId}/access`).set(at(o)).expect(200)).body;
     expect(a.companies[0].roles[0]).toMatchObject({ via: 'direct', grantedBy: 'detail owner' });
     expect(a.companies[0].apps).toContain('payroll');
     expect(a.companies[0].sensitive.some((k: string) => k.startsWith('PAYROLL::'))).toBe(true);
+  });
+
+  it('shows only enabled apps even for the owner of a Books-only company', async () => {
+    const o = await owner('entitlements');
+    await request(app).put(`/api/orgs/${o.orgId}/features`).set(at(o)).send({ features: { payroll: true, people: true, attendance: true } }).expect(200);
+    const second = await request(app).post('/api/auth/setup-company').set('Authorization', `Bearer ${o.token}`).send({ companyName: `Books only ${rnd()}`, state: 'Karnataka' }).expect(200);
+    const booksOrgId = second.body.company.orgId;
+    await request(app).put(`/api/orgs/${booksOrgId}/features`).set(at({ ...o, orgId: booksOrgId, branchId: second.body.branch.id })).send({ features: { payroll: false, people: false, attendance: false } }).expect(200);
+    const d = (await request(app).get('/api/account/members/directory').set(at(o)).expect(200)).body;
+    const a = (await request(app).get(`/api/account/members/${o.userId}/access`).set(at(o)).expect(200)).body;
+    for (const list of [d.members.find((row: any) => row.userId === o.userId).companies, a.companies]) {
+      expect(list.find((company: any) => company.orgId === o.orgId).apps.sort()).toEqual(['accounting', 'attendance', 'payroll', 'people']);
+      expect(list.find((company: any) => company.orgId === booksOrgId).apps).toEqual(['accounting']);
+    }
   });
 
   it('says the access in words, and what only this person holds before they leave', async () => {

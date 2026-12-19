@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import { buildApp } from '../app.js';
+import { platformPrisma } from '../utils/platformPrisma.js';
 
 /**
  * The audit trail, read.
@@ -64,11 +65,67 @@ beforeAll(async () => {
 }, 60_000);
 
 describe('the audit trail', () => {
+  it('distinguishes saving an invoice draft from issuing the same invoice', async () => {
+    const draft = await raiseInvoice(owner, { status: 'Draft' });
+    await request(app).patch(`/api/orgs/${owner.orgId}/invoices/${draft.id}/status`)
+      .set(auth(owner)).send({ status: 'Unpaid' }).expect(200);
+    const result = await request(app).get(`/api/orgs/${owner.orgId}/audit`)
+      .set(auth(owner)).query({ entity: 'INVOICE', entityId: draft.id }).expect(200);
+    expect(result.body.entries).toEqual(expect.arrayContaining([
+      expect.objectContaining({ entityId: draft.id, action: 'CREATE', message: expect.stringContaining('saved as draft for Acme Traders') }),
+      expect.objectContaining({ entityId: draft.id, action: 'STATUS', message: expect.stringContaining('issued') }),
+    ]));
+  });
+
+  it('distinguishes the outcome of historical privacy decisions while preserving new requests', async () => {
+    const org = await platformPrisma.org.findUniqueOrThrow({ where: { id: owner.orgId } });
+    const scope = { orgId: org.id, accountId: org.accountId, branchId: owner.branchId, createdByUserId: org.createdByUserId, entity: 'PEOPLE_DATA_REQUEST' };
+    await platformPrisma.auditLog.createMany({
+      data: [
+        { ...scope, entityId: 'qa-privacy-resolved', action: 'RESOLVE', message: 'Raised a data request', metadata: JSON.stringify({ body: { status: 'RESOLVED' } }) },
+        { ...scope, entityId: 'qa-privacy-rejected', action: 'RESOLVE', message: 'Raised a data request', metadata: JSON.stringify({ body: { status: 'REJECTED' } }) },
+        { ...scope, entityId: 'qa-privacy-open', action: 'CREATE', message: 'Raised a data request' },
+      ],
+    });
+    const response = await request(app).get(`/api/orgs/${org.id}/audit`).set(auth(owner)).query({ app: 'people', entity: scope.entity }).expect(200);
+    const messages = Object.fromEntries(response.body.entries.map((entry: { entityId: string; message: string }) => [entry.entityId, entry.message]));
+    expect(messages).toMatchObject({
+      'qa-privacy-resolved': 'Completed a data request',
+      'qa-privacy-rejected': 'Declined a data request',
+      'qa-privacy-open': 'Raised a data request',
+    });
+  });
+
   /*
    * The gap that mattered most: the trail carried edits, status changes and
    * deletions, and not the creation. A document appearing out of nowhere is the
    * first thing an auditor asks about and it had no entry at all.
    */
+  it('classifies historical People recruiting, performance and joining entries outside Books', async () => {
+    const org = await platformPrisma.org.findUniqueOrThrow({ where: { id: owner.orgId } });
+    const entities = ['Candidate', 'JobOpening', 'Goal', 'ChecklistTask', 'PEOPLE_CUSTOM_FIELD', 'LeaveRequest', 'PAYROLL_RUN', 'INVOICE'];
+    const issue = `Audit source ${rnd()}`;
+    await platformPrisma.auditLog.createMany({
+      data: entities.map((entity) => ({
+        accountId: org.accountId, orgId: org.id, branchId: owner.branchId, entity, entityId: rnd(), action: 'CREATE', message: issue, createdByUserId: org.createdByUserId,
+      })),
+    });
+    const entriesFor = async (source: string) => {
+      const response = await request(app).get(`/api/orgs/${org.id}/audit`).set(auth(owner)).query({ app: source, q: issue }).expect(200);
+      return Object.fromEntries(response.body.entries.map((row: { entity: string; app: string }) => [row.entity, row.app]));
+    };
+
+    expect(await entriesFor('attendance')).toEqual({
+      Candidate: 'people', JobOpening: 'people', Goal: 'people', ChecklistTask: 'people', PEOPLE_CUSTOM_FIELD: 'people', LeaveRequest: 'attendance',
+    });
+    expect(await entriesFor('people')).toEqual({
+      Candidate: 'people', JobOpening: 'people', Goal: 'people', ChecklistTask: 'people', PEOPLE_CUSTOM_FIELD: 'people',
+    });
+    expect(await entriesFor('attendance-only')).toEqual({ LeaveRequest: 'attendance' });
+    expect(await entriesFor('accounting')).toEqual({ INVOICE: 'accounting' });
+    expect(await entriesFor('payroll')).toEqual({ PAYROLL_RUN: 'payroll' });
+  });
+
   it('records an invoice being raised', async () => {
     const inv = await raiseInvoice(owner);
     const res = await request(app)

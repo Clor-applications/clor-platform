@@ -12,7 +12,8 @@ vi.mock('./api', () => ({
 }));
 vi.mock('@ui/components/ui/notify', () => ({ notify: { success: vi.fn(), error: vi.fn() } }));
 
-import { Trials, daysLeft } from './Trials';
+import { Trials } from './Trials';
+import { daysLeft } from './trialDays';
 
 const DAY = 86_400_000;
 const rao = { id: 'a1', name: 'Rao Textiles', code: '4831920657', owner: { name: 'Asha Rao', email: 'asha@rao.in' }, apps: ['accounting', 'people', 'attendance'], plan: 'trialing', trialEndsAt: new Date(Date.now() + 3 * DAY).toISOString(), lastActiveAt: null, companies: 1, users: 1 };

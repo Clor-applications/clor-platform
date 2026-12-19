@@ -4,7 +4,7 @@ import { emoji } from '@ui/components/ui/emoji';
 import { CountLine } from '@ui/components/ui/CountLine';
 import { Empty, LoadError, Loading, PageHead } from './wsKit';
 import { inr } from './InvoiceDocument';
-import { InvoiceDrawer, InvoiceTable, invoiceDay, useInvoices } from './InvoiceDrawer';
+import { BILLING_ROLE_MESSAGE, InvoiceDrawer, InvoiceTable, invoiceDay, useInvoices } from './InvoiceDrawer';
 import BillingDocs from './BillingDocs';
 import './workspace.css';
 import './ws-plan.css';
@@ -52,7 +52,7 @@ export function invoiceFigures(invoices, now = new Date()) {
 
 export default function Invoices({ params }) {
   const viewer = useInvoices();
-  const { invoices, failed, reload, payOnline, openInvoice } = viewer;
+  const { invoices, failed, restricted, reload, payOnline, openInvoice } = viewer;
   /* From the search bar: an invoice found by its number opens here, once the list is in. */
   const wanted = typeof params?.invoice === 'string' ? params.invoice : '';
   const opened = useRef('');
@@ -90,7 +90,9 @@ export default function Invoices({ params }) {
         ) : null}
 
         <section className="ws-section" aria-label="Invoice history">
-          {failed ? (
+          {restricted ? (
+            <p className="ws-foot-note">{BILLING_ROLE_MESSAGE}</p>
+          ) : failed ? (
             <LoadError onRetry={reload}>Invoices could not be loaded. Try again in a minute.</LoadError>
           ) : invoices === null ? (
             <Loading shape="rows" label="Loading invoices…" />

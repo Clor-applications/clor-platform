@@ -131,7 +131,7 @@ const FeatureRow = ({ row, section, model, onNavigate }) => {
         ) : null}
       </span>
 
-      {row.readOnly ? (
+      {row.readOnly || model.readOnly ? (
         <span className="text-sm ui-muted flex-none text-center" style={{ width: '6rem' }}>
           {row.enabled ? 'Enabled' : 'Disabled'}
         </span>

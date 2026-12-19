@@ -1,3 +1,4 @@
+import { daysLeft } from './trialDays';
 import React, { useCallback, useEffect, useState } from 'react';
 
 import { notify } from '@ui/components/ui/notify';
@@ -34,18 +35,6 @@ const appsText = (codes = []) => APPS.filter(([k]) => codes.includes(k)).map(([,
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 const may = (role, ...roles) => role === 'SUPER_ADMIN' || roles.includes(role);
 const SIGNUP_STATE = { PENDING: ['Link sent', 'ws-pill ws-pill--warn'], CONFIRMED: ['Account made', 'ws-pill ws-pill--ok'], EXPIRED: ['Link ran out', 'ws-pill ws-pill--off'] };
-const DAY = 86_400_000;
-
-/** Days left on a trial, as a sentence: "3 days left", "ends today", "ended 2 days ago". */
-export const daysLeft = (end, now = Date.now()) => {
-  if (!end) return '';
-  const d = Math.ceil((new Date(end).getTime() - now) / DAY);
-  if (d > 1) return `${d} days left`;
-  if (d === 1) return '1 day left';
-  if (d === 0) return 'ends today';
-  return d === -1 ? 'ended yesterday' : `ended ${-d} days ago`;
-};
-
 export function Trials({ role, openAccount, openSubscription = openAccount, ending = '' }) {
   const [accounts, setAccounts] = useState(null);
   const [signups, setSignups] = useState(null);
@@ -112,7 +101,7 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
           <div className="ws-empty"><p>{within ? `No trial ends in the next ${within} days.` : 'Nobody is on a trial right now.'}</p></div>
         ) : (
           <div className="ws-table-wrap">
-            <table className="ws-table">
+            <table className="ws-table ops-stack">
               <caption className="sr-only">Accounts on a free trial, soonest to end first</caption>
               <thead>
                 <tr>
@@ -127,21 +116,21 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
               <tbody>
                 {accounts.accounts.map((a) => (
                   <tr key={a.id}>
-                    <td>
+                    <td className="ops-primary">
                       <button type="button" className="ws-name-link" onClick={() => openAccount(a.id)}>{a.name}</button>
                       <div className="ws-item-sub ui-mono">{a.code || '—'}</div>
                     </td>
-                    <td>
+                    <td data-label="Owner">
                       <div>{a.owner?.name || '—'}</div>
                       <div className="ws-item-sub">{a.owner?.email || ''}</div>
                     </td>
-                    <td>{appsText(a.apps)}</td>
-                    <td>
+                    <td data-label="Apps">{appsText(a.apps)}</td>
+                    <td data-label="Trial ends">
                       {day(a.trialEndsAt)}
                       <div className="ws-item-sub">{daysLeft(a.trialEndsAt, now)}</div>
                     </td>
-                    <td>{a.lastActiveAt ? ago(a.lastActiveAt) : 'Never'}</td>
-                    <td className="num">
+                    <td data-label="Last active">{a.lastActiveAt ? ago(a.lastActiveAt) : 'Never'}</td>
+                    <td className="ops-stack-actions num">
                       {billing ? (
                         <span className="inline-flex gap-2">
                           <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setAction({ kind: 'extend', account: a })}>Extend trial</button>
@@ -165,7 +154,7 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
           <div className="ws-empty"><p>Nobody has started a trial from clor.in yet. The pricing page’s Start free trial lands here.</p></div>
         ) : (
           <div className="ws-table-wrap">
-            <table className="ws-table">
+            <table className="ws-table ops-stack">
               <caption className="sr-only">Trial sign-ups, newest first</caption>
               <thead>
                 <tr>
@@ -182,13 +171,13 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
                   const [label, tone] = SIGNUP_STATE[s.status] || [s.status, 'ws-pill'];
                   return (
                     <tr key={s.id}>
-                      <td>
+                      <td data-label="Date">
                         {day(s.createdAt)}
                         <div className="ws-item-sub">{ago(s.createdAt)}</div>
                       </td>
-                      <td>{s.email}</td>
-                      <td>{s.app ? appName(s.app) : '—'}</td>
-                      <td>
+                      <td className="ops-primary">{s.email}</td>
+                      <td data-label="Asked for">{s.app ? appName(s.app) : '—'}</td>
+                      <td data-label="Company">
                         {s.status === 'CONFIRMED' && s.accountId ? (
                           <button type="button" className="ws-name-link" onClick={() => openAccount(s.accountId)}>{s.companyName || 'Open'}</button>
                         ) : (
@@ -196,11 +185,11 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
                         )}
                         {s.status === 'CONFIRMED' ? <div className="ws-item-sub">{appsText(s.apps)}{s.trialDays ? ` · ${s.trialDays} days` : ''}</div> : null}
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <span className={tone}>{label}</span>
                         {s.status === 'PENDING' ? <div className="ws-item-sub">sent {s.sendCount} time{s.sendCount === 1 ? '' : 's'}</div> : null}
                       </td>
-                      <td className="num">
+                      <td className="ops-stack-actions num">
                         {support && s.status !== 'CONFIRMED' ? <ResendButton id={s.id} onDone={loadSignups} /> : null}
                       </td>
                     </tr>

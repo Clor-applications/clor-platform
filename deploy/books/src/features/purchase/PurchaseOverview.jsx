@@ -118,7 +118,7 @@ function PurchaseEmptyState({ height, title, detail, action, icon: Icon = Packag
  * it has been paid. The furniture is shared (`../overview/OverviewParts`); the
  * figures are not, because a bill is a liability and an invoice is not.
  */
-export default function PurchaseOverview({ db, currentCompany, onNavigate, onNewBill }) {
+export default function PurchaseOverview({ db, currentCompany, onNavigate, onNewBill, onOpenParty, onOpenAgeingReport }) {
   const [nowTs] = useState(() => Date.now());
   const periods = useMemo(() => buildPeriods(nowTs), [nowTs]);
   const [periodKey, setPeriodKey] = useState('thisMonth');
@@ -382,11 +382,13 @@ export default function PurchaseOverview({ db, currentCompany, onNavigate, onNew
       weightedDays += balance * days;
       const vendor = (db?.vendors || []).find((row) => String(row.id) === String(bill.vendorId));
       const name = getVendorDisplayName(vendor) || bill.vendorName || 'Unnamed vendor';
-      const existing = vendors.get(name) || { name, total: 0, oldest: 0, buckets: Object.fromEntries(buckets.map((item) => [item.key, 0])) };
+      const partyId = vendor?.id;
+      const partyKey = partyId == null ? name : 'party:' + partyId;
+      const existing = vendors.get(partyKey) || { name, partyId, partyKey, total: 0, oldest: 0, buckets: Object.fromEntries(buckets.map((item) => [item.key, 0])) };
       existing.total += balance;
       existing.oldest = Math.max(existing.oldest, days);
       existing.buckets[bucket.key] += balance;
-      vendors.set(name, existing);
+      vendors.set(partyKey, existing);
     }
     const rows = [...vendors.values()].sort((a, b) => b.total - a.total);
     return { buckets, rows, total, overdue: total - buckets[0].amount, vendorCount: rows.length, averageDays: total ? Math.round(weightedDays / total) : 0 };
@@ -635,9 +637,9 @@ export default function PurchaseOverview({ db, currentCompany, onNavigate, onNew
         <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
           <div className="min-w-0">
             <div className="mb-2 flex items-center justify-between"><h3 className="ui-t-sec">Top Outstanding Vendors</h3><PanelLink onClick={() => go('vendors')}>View vendors</PanelLink></div>
-            {payables.rows.length ? <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'rgb(var(--border))' }}><table className="ui-table w-full text-xs"><thead><tr><th className="ui-th">Vendor</th><th className="ui-th text-end">Total Outstanding</th>{payables.buckets.map((bucket) => <th key={bucket.key} className="ui-th text-end whitespace-nowrap">{bucket.label}</th>)}<th className="ui-th">Action</th></tr></thead><tbody>{payables.rows.slice(0, 8).map((row) => <tr key={row.name} className="border-t"><td className="px-2 py-2 font-medium whitespace-nowrap">{row.name}</td><td className="ui-col-amount px-2 py-2">{money(row.total)}</td>{payables.buckets.map((bucket) => <td key={bucket.key} className="ui-col-amount px-2 py-2">{row.buckets[bucket.key] ? formatMoneyCompact(row.buckets[bucket.key], currentCompany) : '—'}</td>)}<td className="px-2 py-2"><button type="button" className="ui-link" onClick={() => go('vendors')}>Open</button></td></tr>)}</tbody></table></div> : <p className="ui-muted py-8 text-center text-sm">No vendor payables are outstanding.</p>}
+            {payables.rows.length ? <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'rgb(var(--border))' }}><table className="ui-table w-full text-xs"><thead><tr><th className="ui-th">Vendor</th><th className="ui-th text-end">Total Outstanding</th>{payables.buckets.map((bucket) => <th key={bucket.key} className="ui-th text-end whitespace-nowrap">{bucket.label}</th>)}<th className="ui-th">Action</th></tr></thead><tbody>{payables.rows.slice(0, 8).map((row) => <tr key={row.partyKey} className="border-t"><td className="px-2 py-2 font-medium whitespace-nowrap">{row.name}</td><td className="ui-col-amount px-2 py-2">{money(row.total)}</td>{payables.buckets.map((bucket) => <td key={bucket.key} className="ui-col-amount px-2 py-2">{row.buckets[bucket.key] ? formatMoneyCompact(row.buckets[bucket.key], currentCompany) : '—'}</td>)}<td className="px-2 py-2"><button type="button" className="ui-link" disabled={Boolean(onOpenParty) && row.partyId == null} onClick={() => onOpenParty ? onOpenParty(row.partyId) : go('vendors')}>Open</button></td></tr>)}</tbody></table></div> : <p className="ui-muted py-8 text-center text-sm">No vendor payables are outstanding.</p>}
           </div>
-          <aside className="rounded-lg border p-3" style={{ borderColor: 'rgb(var(--border))' }} aria-label="Payables insights"><h3 className="ui-t-sec">Payables Insights</h3><dl className="mt-3 space-y-3"><div className="flex justify-between gap-2"><dt className="ui-muted text-sm">Total Outstanding</dt><dd className="ui-money text-sm font-semibold">{money(payables.total)}</dd></div><div className="flex justify-between gap-2"><dt className="ui-muted text-sm">Overdue Amount</dt><dd className="ui-money text-sm font-semibold text-[rgb(var(--neg))]">{money(payables.overdue)}</dd></div><div className="flex justify-between gap-2"><dt className="ui-muted text-sm">Vendors Overdue</dt><dd className="text-sm font-semibold">{payables.rows.filter((row) => row.oldest > 0).length} / {payables.vendorCount}</dd></div><div className="flex justify-between gap-2"><dt className="ui-muted text-sm">Weighted Age</dt><dd className="text-sm font-semibold">{payables.averageDays} days</dd></div></dl><button type="button" className="ui-btn ui-btn-secondary mt-4 w-full" onClick={() => go('reports')}>View ageing report</button></aside>
+          <aside className="rounded-lg border p-3" style={{ borderColor: 'rgb(var(--border))' }} aria-label="Payables insights"><h3 className="ui-t-sec">Payables Insights</h3><dl className="mt-3 space-y-3"><div className="flex justify-between gap-2"><dt className="ui-muted text-sm">Total Outstanding</dt><dd className="ui-money text-sm font-semibold">{money(payables.total)}</dd></div><div className="flex justify-between gap-2"><dt className="ui-muted text-sm">Overdue Amount</dt><dd className="ui-money text-sm font-semibold text-[rgb(var(--neg))]">{money(payables.overdue)}</dd></div><div className="flex justify-between gap-2"><dt className="ui-muted text-sm">Vendors Overdue</dt><dd className="text-sm font-semibold">{payables.rows.filter((row) => row.oldest > 0).length} / {payables.vendorCount}</dd></div><div className="flex justify-between gap-2"><dt className="ui-muted text-sm">Weighted Age</dt><dd className="text-sm font-semibold">{payables.averageDays} days</dd></div></dl><button type="button" className="ui-btn ui-btn-secondary mt-4 w-full" onClick={() => onOpenAgeingReport ? onOpenAgeingReport('Vendor Aging') : go('reports')}>View ageing report</button></aside>
         </div>
       </Panel>
     </div>

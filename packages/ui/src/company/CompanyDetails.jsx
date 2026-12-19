@@ -3,6 +3,8 @@ import { apiFetch } from '@platform/http';
 import { me } from '@platform/auth';
 import { orgId as platformOrgId } from '@platform/context';
 import { PageHeader, SkeletonCard, Button } from '../components/ui/Primitives';
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import { notify } from '../components/ui/notify';
 import { errorWords } from '@ui/utils/errorWords.js';
 import { SettingHelp } from '../picks/round64';
@@ -21,7 +23,7 @@ import './company.css';
 const url = () => `/orgs/${encodeURIComponent(platformOrgId())}/company-profile`;
 const opts = { skipWarehouseHeader: true };
 
-function Field({ k, label, o = {}, form, set }) {
+function Field({ k, label, o = {}, form, set, mayEdit }) {
   const note = usedOn(o.used);
   if (o.readOnly) {
     return (
@@ -39,6 +41,7 @@ function Field({ k, label, o = {}, form, set }) {
       <input
         className={`ui-input w-full${o.mono ? ' ui-mono' : ''}`}
         value={form[k] || ''}
+        readOnly={!mayEdit}
         onChange={set(k)}
         placeholder={o.placeholder || ''}
         required={Boolean(o.required)}
@@ -62,6 +65,7 @@ function Section({ id, title, help = null, lede, children }) {
 }
 
 export default function CompanyDetails() {
+  const mayEdit = can(usePermissions(), 'SETTINGS::Company Profile::EDIT');
   const [form, setForm] = useState(null);
   const [saved, setSaved] = useState(null);
   const [logo, setLogo] = useState('');
@@ -79,9 +83,10 @@ export default function CompanyDetails() {
       .then((r) => setLogo(logoFromMe(r, platformOrgId())))
       .catch(() => {});
   }, []);
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const set = (k) => (e) => { if (mayEdit) setForm((f) => ({ ...f, [k]: e.target.value })); };
   const save = async (e) => {
     e.preventDefault();
+    if (!mayEdit || saving || !isDirty(form, saved)) return;
     setSaving(true);
     try {
       const r = await apiFetch(url(), { ...opts, method: 'PUT', body: bodyOf(form) });
@@ -100,7 +105,7 @@ export default function CompanyDetails() {
       <PageHeader
         title="Company details"
         introduction="Who the company is, on its letters, tax forms and invoices."
-        actions={form ? <Button variant="primary" loading={saving} disabled={!isDirty(form, saved)} type="submit" form="company-details">Save changes</Button> : null}
+        actions={form ? <Button variant="primary" loading={saving} disabled={!mayEdit || !isDirty(form, saved)} type="submit" form="company-details">Save changes</Button> : null}
       />
       {error ? <p className="text-sm" role="alert" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
       {!form ? (
@@ -116,7 +121,7 @@ export default function CompanyDetails() {
               help={sec.key === 'tax' ? <SettingHelp topic="company-branches" label="the tax numbers" /> : null}
             >
               <div className="grid gap-4 sm:grid-cols-2">
-                {sec.fields.map(([k, label, o]) => <Field key={k} k={k} label={label} o={o} form={form} set={set} />)}
+                {sec.fields.map(([k, label, o]) => <Field key={k} k={k} label={label} o={o} form={form} set={set} mayEdit={mayEdit} />)}
               </div>
             </Section>
           ))}

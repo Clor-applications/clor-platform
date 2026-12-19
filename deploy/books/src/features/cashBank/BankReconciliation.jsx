@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { CalendarCheck, Upload, Wand2 } from 'lucide-react';
 
 import { PageHeader, EmptyState, StatusPill } from '../../components/ui/Primitives';
+import Popover from '../../components/ui/Popover';
 import PopupSelect from '../../components/pickers/PopupSelect';
 import { LIST_PERIODS, usePeriodFilter } from '../../components/ListControls';
 import { notify } from '../../components/ui/notify';
@@ -41,10 +42,13 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
   const companyId = currentCompany?.id;
   const { accounts } = useMemo(() => cashBankIndex(db, companyId), [db, companyId]);
   const period = usePeriodFilter();
+  const periodRef = useRef(null);
+  const [rangeDraft, setRangeDraft] = useState(null);
 
   const [accountId, setAccountId] = useState('');
   const accountInList = accounts.some((a) => String(a.id) === String(accountId)) ? accountId : '';
   const account = accounts.find((a) => String(a.id) === String(accountInList)) || null;
+  const canImportStatement = Boolean(account && account.active !== false && account.isActive !== false);
 
   const [tab, setTab] = useState('all');
   /* Drafts: bankDate edits per row key, and which rows are selected. Nothing
@@ -53,16 +57,34 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
   const [selected, setSelected] = useState(() => new Set());
   const [saving, setSaving] = useState(false);
 
-  const rows = useMemo(
+  const openCustomRange = () => setRangeDraft({
+    from: period.period === 'custom' ? period.dateFrom : '',
+    to: period.period === 'custom' ? period.dateTo : '',
+  });
+  const validRange = Boolean(rangeDraft?.from && rangeDraft.to && rangeDraft.from <= rangeDraft.to);
+  const applyCustomRange = () => {
+    if (!validRange) return;
+    period.setDateFrom(rangeDraft.from);
+    period.setDateTo(rangeDraft.to);
+    period.setPeriod('custom');
+    setSelected(new Set());
+    setRangeDraft(null);
+  };
+
+  const movements = useMemo(
     () =>
       cashBankTransactions(db, companyId, {
         accountId: accountInList,
         from: period.dateFrom,
         to: period.dateTo,
-      }).filter((row) => !(row.kind === 'statement' && row.status === 'Uncategorised')),
+      }),
     [db, companyId, accountInList, period.dateFrom, period.dateTo]
   );
 
+  const rows = useMemo(() => movements.filter((row) =>
+    row.kind !== 'statement' || row.status !== 'Uncategorised'
+  ), [movements]);
+  const pendingCount = movements.length - rows.length;
   const unreconciled = rows.filter((r) => !r.reconciled);
   const reconciled = rows.filter((r) => r.reconciled);
   const shown = tab === 'unreconciled' ? unreconciled : tab === 'reconciled' ? reconciled : rows;
@@ -243,23 +265,55 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
             showValueSubtext={false}
           />
         </div>
-        <div className="min-w-0 sm:w-56">
+        <div className="min-w-0 sm:w-56" ref={periodRef}>
           <PopupSelect
             label="Period"
-      title="periods"
+            title="periods"
             value={period.period}
-            onChange={(next) => period.setPeriod(String(next || 'all'))}
+            onChange={(next) => {
+              if (next === 'custom') openCustomRange();
+              else {
+                period.setPeriod(String(next || 'all'));
+                setSelected(new Set());
+              }
+            }}
             options={LIST_PERIODS.map((p) => ({ value: p.key, label: p.label }))}
             placeholder="All time"
             showValueSubtext={false}
           />
+          {period.period === 'custom' ? (
+            <button type="button" className="ui-btn ui-btn-secondary mt-2" onClick={openCustomRange}>
+              Edit dates
+            </button>
+          ) : null}
+          {rangeDraft ? (
+            <Popover anchorRef={periodRef} onClose={() => setRangeDraft(null)} minWidth={280} labelledBy="reconciliation-range-title">
+              <div className="space-y-3 p-3">
+                <div id="reconciliation-range-title" className="font-semibold">Custom range</div>
+                <label className="block text-sm">From
+                  <input type="date" className="ui-input mt-1 w-full" value={rangeDraft.from} onChange={(event) => setRangeDraft({ ...rangeDraft, from: event.target.value })} />
+                </label>
+                <label className="block text-sm">To
+                  <input type="date" className="ui-input mt-1 w-full" min={rangeDraft.from || undefined} value={rangeDraft.to} onChange={(event) => setRangeDraft({ ...rangeDraft, to: event.target.value })} />
+                </label>
+                <div className="flex justify-end gap-2">
+                  <button type="button" className="ui-btn ui-btn-secondary" onClick={() => setRangeDraft(null)}>Cancel</button>
+                  <button type="button" className="ui-btn ui-btn-primary" disabled={!validRange} data-write-allowed onClick={applyCustomRange}>Apply</button>
+                </div>
+              </div>
+            </Popover>
+          ) : null}
         </div>
         {onImportStatement ? (
-          <button type="button" onClick={onImportStatement} className="ui-btn ui-btn-primary">
+          <button type="button" onClick={() => onImportStatement(String(account.id))} disabled={!canImportStatement} title={!canImportStatement ? 'Select an active cash or bank account before importing a statement.' : undefined} className="ui-btn ui-btn-primary">
             <Upload size={16} aria-hidden="true" /> Import Statement
           </button>
         ) : null}
       </div>
+
+      {onImportStatement && account && !canImportStatement ? (
+        <p className="ui-muted text-sm">Select an active cash or bank account to import a statement.</p>
+      ) : null}
 
       {!account ? (
         <EmptyState
@@ -268,6 +322,11 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
         />
       ) : (
         <>
+          {pendingCount > 0 ? (
+            <p role="status" className="ui-card p-3 text-sm">
+              {pendingCount} statement {pendingCount === 1 ? 'row needs' : 'rows need'} allocation. Categorise in Cash &amp; Bank before reconciling.
+            </p>
+          ) : null}
           {/* Book, bank, difference, and how many rows stand between them. */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="ui-card p-4">

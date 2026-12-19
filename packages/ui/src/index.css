@@ -3253,7 +3253,7 @@
   .ui-cell-money { font-variant-numeric: tabular-nums; }
   .ui-cell-money[data-role='amount'] { color: rgb(var(--fg)); font-weight: 400; }
   .ui-cell-money[data-role='paid'] { color: rgb(var(--pos)); }
-  .ui-cell-money[data-role='outstanding'] { color: rgb(var(--warn)); }
+  .ui-cell-money[data-role='outstanding'] { color: rgb(var(--warn-ink)); }
   .ui-cell-money[data-role='overdue'] { color: rgb(var(--neg)); font-weight: 400; }
   .ui-cell-money[data-role='credit'] { color: rgb(var(--credit)); }
   .ui-cell-money[data-role='settled'] { color: rgb(var(--fg-subtle)); font-weight: 400; }

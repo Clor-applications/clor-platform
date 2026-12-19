@@ -114,6 +114,7 @@ function filtersOf(id: ReportId, q: ReportQuery, today: string): Filters {
   let from = day(q.from);
   if (spec.dates === 'months') {
     to ||= today;
+    if (id === 'headcount' && to > today) to = today;
     /* Leave by type reads "this year" until a period is chosen. */
     if (!from && id === 'leavetypes') from = `${to.slice(0, 4)}-01-01`;
     from = `${monthOf(from || addMonths(`${monthOf(to)}-01`, -11))}-01`;

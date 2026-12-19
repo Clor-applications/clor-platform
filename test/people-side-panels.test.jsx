@@ -23,7 +23,8 @@ vi.mock('../apps/people/src/api/desk', () => ({ listDesk: vi.fn(async () => ({ r
 vi.mock('../apps/people/src/organization/api', () => ({ listItems: vi.fn(async () => []) }));
 
 import * as personnel from '@ui/personnel/api';
-import { SideBlock, SideLine, ago } from '@ui/components/list/SidePanel';
+import { SideBlock, SideLine } from '@ui/components/list/SidePanel';
+import { ago } from '@ui/components/list/sidePanelLayout';
 import { EmployeesPanel } from '../apps/people/src/panels';
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });

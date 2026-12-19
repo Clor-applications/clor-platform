@@ -1,5 +1,5 @@
 import { API_BASE, apiFetch } from '@platform/http';
-import { orgId } from '@platform/context';
+import { branchId, orgId } from '@platform/context';
 
 /* Expenses, advances and salary advances (server: routes/peopleMoney.ts). */
 const base = () => `/orgs/${encodeURIComponent(orgId())}/people/money`;
@@ -40,18 +40,19 @@ export const saveCategory = (body) => (body.id ? send(`/categories/${id(body.id)
 async function fetchFile(path) {
   let token = '';
   try { token = String(localStorage.getItem('token') || '').trim(); } catch { /* private window */ }
-  const res = await fetch(`${API_BASE}${base()}${path}`, { credentials: 'include', headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'x-org-id': orgId() } });
+  const branch = branchId();
+  const res = await fetch(`${API_BASE}${base()}${path}`, { credentials: 'include', headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'x-org-id': orgId(), ...(branch ? { 'x-branch-id': branch } : {}) } });
   if (!res.ok) {
     let message = 'Could not open the file.';
     try { message = (await res.json())?.error || message; } catch { /* not JSON */ }
     throw new Error(message);
   }
-  return { name: /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'file', blob: await res.blob() };
+  return res.blob();
 }
 
 /** A bill's photo or PDF in a new tab. */
 export async function openBill(billId) {
-  const { blob } = await fetchFile(`/bills/${id(billId)}`);
+  const blob = await fetchFile(`/bills/${id(billId)}`);
   const url = URL.createObjectURL(blob);
   window.open(url, '_blank', 'noopener');
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -59,11 +60,12 @@ export async function openBill(billId) {
 
 /** kind: books (paid now, not yet entered in Books) | claims (every decided claim in the range). */
 export async function downloadCsv(kind, from, to) {
-  const { name, blob } = await fetchFile(`/export.csv?kind=${id(kind)}&from=${id(from || '')}&to=${id(to || '')}`);
+  const csv = await apiFetch(`${base()}/export.csv?kind=${id(kind)}&from=${id(from || '')}&to=${id(to || '')}`, { ...opts, asText: true });
+  const blob = new Blob([csv.startsWith('\uFEFF') ? csv : `\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = name;
+  a.download = kind === 'books' ? 'to-record-in-books.csv' : 'expense-claims.csv';
   document.body.appendChild(a);
   a.click();
   a.remove();

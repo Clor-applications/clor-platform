@@ -58,9 +58,12 @@ vi.mock('./api', () => ({
 }));
 vi.mock('@ui/components/ui/notify', () => ({ notify: { success: vi.fn(), error: vi.fn(), info: vi.fn() }, confirmDialog: (o) => api.confirm(o) }));
 
-import { Payments, activateWords } from './Payments';
-import { InvoiceSettings, renewalRunWords } from './InvoiceSettings';
-import { Settings, taxChangeWords } from './Settings';
+import { Payments } from './Payments';
+import { activateWords } from './paymentText';
+import { InvoiceSettings } from './InvoiceSettings';
+import { renewalRunWords } from './invoiceSettingsText';
+import { Settings } from './Settings';
+import { taxChangeWords } from './taxSettingsText';
 import { InvoicePage, markPaidWords } from './Invoices';
 
 beforeEach(() => {

@@ -11,6 +11,7 @@ import { notify } from '@ui/components/ui/notify';
 import { plusDaysIso } from '@ui/utils/dates';
 import './data-health.css';
 import { errorWords } from '@ui/utils/errorWords.js';
+import { payrollScreenHref } from '@platform/appHosts';
 
 /**
  * Data health (HR research, Phase 1: the implementation auditor). What is
@@ -44,7 +45,7 @@ const EXPORT_COLUMNS = [
   { key: 'fix', label: 'How to fix' },
 ];
 
-export default function DataHealth({ openScreen, app = 'attendance', localScreens = [] }) {
+export default function DataHealth({ openScreen, openApp, app = 'attendance', localScreens = [], screenMap = {} }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const load = useCallback(() => {
@@ -56,12 +57,19 @@ export default function DataHealth({ openScreen, app = 'attendance', localScreen
     load();
   }, [load]);
 
+  const payrollTarget = (check, employeeId) => employeeId ? { employeeId, tab: check.id === 'no-salary' ? 'salary' : 'details' } : {};
   const fixLink = (c) => {
     const owner = APP_OF[c.area] || 'attendance';
-    if (owner === app && openScreen && (localScreens.length === 0 || localScreens.includes(c.screen))) {
-      return <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => openScreen(c.screen)}>Fix</button>;
+    const screen = owner === app ? screenMap[c.screen] || c.screen : c.screen;
+    const label = `Fix in ${APP_NAME[owner] || owner}`;
+    if (owner === app && openScreen && (localScreens.length === 0 || localScreens.includes(screen))) {
+      const transferEmployee = screen === 'lifecycleChanges' && c.count === 1 ? c.people?.[0]?.id : null;
+      return <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => transferEmployee ? openScreen('employee', { id: transferEmployee, action: 'transfer' }) : openScreen(screen)}>{screen === 'lifecycleChanges' ? label : 'Fix'}</button>;
     }
-    return <a className="ui-btn ui-btn-secondary ui-btn-sm" href={`?app=${owner}&open=${encodeURIComponent(c.screen)}`}>Fix in {APP_NAME[owner] || owner}</a>;
+    const employeeId = owner === 'payroll' && screen === 'assignments' && c.count === 1 ? c.people?.[0]?.id : null;
+    const params = payrollTarget(c, employeeId);
+    if (openApp) return <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => openApp(owner, screen, params)}>{label}</button>;
+    return <a className="ui-btn ui-btn-secondary ui-btn-sm" href={owner === 'payroll' ? payrollScreenHref(screen, params) : `?app=${owner}&open=${encodeURIComponent(screen)}`}>{label}</a>;
   };
   /* Snooze (HLTH-03): a reason and the date it comes back; logged. */
   const [snoozing, setSnoozing] = useState(null);
@@ -168,6 +176,9 @@ export default function DataHealth({ openScreen, app = 'attendance', localScreen
                                   {p.code ? ` · ${p.code}` : ''}
                                   {p.detail ? ` — ${p.detail}` : ''}
                                 </span>
+                                {c.area === 'Payroll' && c.screen === 'assignments' && c.count > 1 && p.id ? (
+                                  <a className="ui-link text-sm" href={payrollScreenHref('assignments', payrollTarget(c, p.id))} aria-label={`Open Payroll for ${p.name}`}>Open in Payroll</a>
+                                ) : null}
                                 {p.settle?.length ? (
                                   <button type="button" className="ui-link text-sm" onClick={() => setPaying(p)} aria-label={`Paid the difference to ${p.name}`}>
                                     Paid the difference

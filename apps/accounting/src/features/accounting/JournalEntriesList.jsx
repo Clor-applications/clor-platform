@@ -9,7 +9,7 @@ import { EmptyState, TableTotals } from '@ui/components/ui/Primitives';
 import { confirmDialog } from '@ui/components/ui/notify';
 import DocumentListShell from '@ui/components/list/DocumentListShell';
 import Popover from '@ui/components/ui/Popover';
-import useRequest from '@ui/components/ui/useRequest';
+import PayrollJournal from '@ui/components/PayrollJournal';
 import JournalEntryDetail from './JournalEntryDetail';
 import { formatMoney } from '@ui/utils/money';
 import { reverseJournalOnLedger } from '@ui/utils/journalSync';
@@ -24,31 +24,7 @@ import { getDocumentPostings, getJournalEntries } from '@ui/api/ledger';
  * Lifted out of App.jsx when it moved onto the shared list layout — a screen
  * that cannot be rendered on its own cannot be tested on its own either.
  */
-function PayrollJournal({ id, runId, company, db, onBack }) {
-  const posting = useRequest(async () => {
-    const entries = await getDocumentPostings('PAYROLL_RUN', runId);
-    const ledger = entries.find((entry) => String(entry.id) === id);
-    if (!ledger) return null;
-    return {
-      ...ledger,
-      number: ledger.entryNo,
-      backendEntryId: ledger.id,
-      lines: ledger.lines.map((line) => ({
-        ...line,
-        accountCode: line.ledgerAccount?.code,
-        accountName: line.ledgerAccount?.name,
-      })),
-    };
-  }, [id, runId]);
-  if (posting.loading || posting.refreshing) return <p role="status">Loading journal entry…</p>;
-  if (posting.error || !posting.data) return <section role="alert" className="space-y-2">
-    <p>{posting.error ? 'Could not load the payroll journal.' : 'This posting is unavailable in the current branch.'}</p>
-    <button type="button" className="ui-btn ui-btn-secondary" onClick={posting.reload}>Retry</button>
-    <button type="button" className="ui-btn ui-btn-ghost" onClick={onBack}>Back to journals</button></section>;
-  return <JournalEntryDetail entry={posting.data} db={db} company={company} onBack={onBack} />;
-}
-
-export default function JournalEntriesList({ db, setDb, currentCompany, onNewJournal, onEditJournal, onNavigate = null }) {
+export default function JournalEntriesList({ db, setDb, currentCompany, onNewJournal, onEditJournal, onNavigate = null, canCreate = true, canEdit = true, canDelete = true }) {
   const { isEnabled } = useFeatures();
   const importsOn = isEnabled('imports');
   const [importedEntries, setImportedEntries] = useState([]);
@@ -214,7 +190,7 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
   };
 
   const selectedJournal = allJournals.find((entry) => String(entry.id) === String(selectedJournalId));
-  if (linkedJournal) return <PayrollJournal key={currentCompany.id} {...linkedJournal} company={currentCompany} db={db} onBack={() => {
+  if (linkedJournal) return <PayrollJournal Detail={JournalEntryDetail} getDocumentPostings={getDocumentPostings} key={currentCompany.id} {...linkedJournal} company={currentCompany} db={db} onBack={() => {
     const url = new URL(window.location.href);
     url.searchParams.delete('drawer');
     url.searchParams.delete('payrollRun');
@@ -242,10 +218,11 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
         exportMenuItem('Export journal entries'),
         /* An opening trial balance arrives as a spreadsheet, not as
            four hundred vouchers somebody types. */
-        ...(onNavigate && importsOn ? [{ key: 'dataImport', label: 'Import journal entries', Icon: Upload }] : []),
+        ...(canCreate && onNavigate && importsOn ? [{ key: 'dataImport', label: 'Import journal entries', Icon: Upload }] : []),
       ]}
       onMoreSelect={(k) => {
         if (k === 'dataImport') {
+          if (!canCreate) return;
           onNavigate?.('dataImport', 'JOURNAL');
           return;
         }
@@ -261,7 +238,7 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
         });
       }}
       primary={
-        <button type="button" onClick={onNewJournal} className="ui-btn ui-btn-primary">
+        <button type="button" onClick={onNewJournal} disabled={!canCreate} className="ui-btn ui-btn-primary">
           <Plus size={16} aria-hidden="true" /> New Entry
         </button>
       }
@@ -315,7 +292,7 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
                         : 'A journal entry posts a debit and a matching credit straight to the ledger — for the adjustments no document covers.'
                     }
                     routes={
-                      journalEntries.length
+                      journalEntries.length || !canCreate
                         ? undefined
                         : [
                             {
@@ -356,8 +333,8 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
       {actionRow ? <Popover anchorRef={actionAnchorRef} onClose={() => setActionRow(null)} minWidth={150} maxWidth={190} autoFocus={false}>
         <div role="menu" aria-label={`Actions for ${actionRow.number}`} className="p-1">
           <DocumentActivityAction document={actionRow} documentType="journal" currentCompany={currentCompany} />
-          {!actionRow.imported ? <button type="button" role="menuitem" className="report-menu-item w-full text-left" onClick={() => { const row = actionRow; setActionRow(null); onEditJournal?.(row); }}>Edit</button> : null}
-          <button type="button" role="menuitem" className="report-menu-item w-full text-left text-[rgb(var(--neg))]" onClick={() => { const row = actionRow; setActionRow(null); deleteEntry(row); }}>{actionRow.backendEntryId ? 'Reverse' : 'Delete'}</button>
+          {canCreate && canEdit && !actionRow.imported ? <button type="button" role="menuitem" className="report-menu-item w-full text-left" onClick={() => { const row = actionRow; setActionRow(null); onEditJournal?.(row); }}>Edit</button> : null}
+          {(actionRow.backendEntryId ? canEdit : canDelete) ? <button type="button" role="menuitem" className="report-menu-item w-full text-left text-[rgb(var(--neg))]" onClick={() => { const row = actionRow; setActionRow(null); deleteEntry(row); }}>{actionRow.backendEntryId ? 'Reverse' : 'Delete'}</button> : null}
         </div>
       </Popover> : null}
       <TableTotals

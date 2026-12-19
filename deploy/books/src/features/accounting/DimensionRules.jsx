@@ -1,3 +1,4 @@
+import { selectedDimensionOrg } from '../../api/dimensions';
 import React, { useEffect, useState } from 'react';
 import { PageHeader } from '../../components/ui/Primitives';
 import { createDimensionRule, listDimensionRules, listDimensions, updateDimensionRule } from '../../api/dimensions';
@@ -9,7 +10,7 @@ const blank = { name: '', priority: 100, effectiveFrom: '', effectiveTo: '', cri
 const criteria = [['branchId', 'Location'], ['transactionType', 'Transaction type'], ['customerId', 'Customer ID'], ['vendorId', 'Vendor ID'], ['salespersonId', 'Salesperson ID'], ['itemId', 'Item ID'], ['warehouseId', 'Warehouse ID']];
 const docTypes = ['INVOICE', 'BILL', 'EXPENSE', 'CREDIT_NOTE', 'DEBIT_NOTE', 'JOURNAL', 'POS'];
 
-export default function DimensionRules({ canCreate = false, canEdit = false }) {
+export default function DimensionRules({ currentCompany, canCreate = false, canEdit = false }) {
   const [kind, setKind] = useState('COST_CENTRE');
   const [rules, setRules] = useState([]);
   const [centres, setCentres] = useState([]);
@@ -17,15 +18,15 @@ export default function DimensionRules({ canCreate = false, canEdit = false }) {
   const [form, setForm] = useState(blank);
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
-  const orgId = String(localStorage.getItem('activeOrgId') || '');
+  const orgId = selectedDimensionOrg(currentCompany);
   const load = async () => {
-    const [master, list] = await Promise.all([listDimensions(kind), listDimensionRules(kind)]);
+    const [master, list] = await Promise.all([listDimensions(kind, orgId), listDimensionRules(kind, orgId)]);
     setCentres(master.centres || []); setRules(list.rules || []);
   };
   useEffect(() => {
     if (!orgId) return;
     let live = true;
-    Promise.all([listDimensions(kind), listDimensionRules(kind), apiFetch(`/orgs/${encodeURIComponent(orgId)}/branches`, { skipWarehouseHeader: true })])
+    Promise.all([listDimensions(kind, orgId), listDimensionRules(kind, orgId), apiFetch(`/orgs/${encodeURIComponent(orgId)}/branches`, { skipWarehouseHeader: true })])
       .then(([master, list, branchData]) => { if (live) { setCentres(master.centres || []); setRules(list.rules || []); setBranches(branchData.branches || []); setForm(blank); setEditingId(null); } })
       .catch((error) => notify.error(String(error?.message || error)));
     return () => { live = false; };
@@ -43,7 +44,7 @@ export default function DimensionRules({ canCreate = false, canEdit = false }) {
     setSaving(true);
     try {
       const body = { ...form, priority: Number(form.priority), effectiveFrom: form.effectiveFrom || null, effectiveTo: form.effectiveTo || null, allocations: form.allocations.map((row) => ({ dimensionId: row.dimensionId, percentage: Number(row.percentage) })) };
-      if (editingId) await updateDimensionRule(kind, editingId, body); else await createDimensionRule(kind, body);
+      if (editingId) await updateDimensionRule(kind, editingId, body, orgId); else await createDimensionRule(kind, body, orgId);
       await load(); setForm(blank); setEditingId(null); notify.success('Rule saved');
     } catch (error) { notify.error(String(error?.message || error)); }
     finally { setSaving(false); }

@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
   SignedOut: class SignedOut extends Error {},
   getMyLetters: vi.fn(),
   askLetter: vi.fn(),
+  answerMyRequest: vi.fn(),
   withdrawMyRequest: vi.fn(),
 }));
 vi.mock('./portalApi', () => api);
@@ -63,4 +64,17 @@ it('withdraws an ask that waits', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Withdraw' }));
   expect(await screen.findByText('Withdrawn.')).toBeTruthy();
   expect(api.withdrawMyRequest).toHaveBeenCalledWith('r2');
+});
+
+it('shows HR’s question and replies against the same letter request', async () => {
+  const request = { id: 'r2', title: 'Ravi: employment certificate', status: 'MORE_INFO', moreInfo: 'Which branch of the bank?', createdAt: '2026-11-02T06:00:00Z' };
+  api.getMyLetters.mockResolvedValueOnce({ kinds: [], requests: [request] }).mockResolvedValueOnce({ kinds: [], requests: [{ ...request, status: 'WAITING', moreInfo: null }] });
+  api.answerMyRequest.mockResolvedValue({ status: 'WAITING' });
+  render(<AskLetter guard={guard} />);
+  expect(await screen.findByText(/Which branch of the bank/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
+  fireEvent.change(screen.getByLabelText('Your reply'), { target: { value: 'Central branch' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+  expect(await screen.findByText('Waiting for HR')).toBeInTheDocument();
+  expect(api.answerMyRequest).toHaveBeenCalledWith('r2', 'Central branch');
 });

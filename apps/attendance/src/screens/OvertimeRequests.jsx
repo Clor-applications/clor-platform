@@ -17,6 +17,8 @@ import { overCapQuestion } from '@ui/picks/round28';
 import { decideOvertimeRequest, getOvertimeRules, listOvertimeRequests, saveOvertimeRules } from '../api/attendance';
 import LoadFailed from '@ui/components/ui/LoadFailed';
 import OvertimeRuleFields from '../components/OvertimeRuleFields';
+import { can } from '@ui/permissions/can';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import { errorWords, dayText } from '@ui/utils/errorWords';
 
 /**
@@ -52,6 +54,7 @@ const EXPORT_COLUMNS = [
   { key: 'status', label: 'Status' },
 ];
 export default function OvertimeRequests({ peopleTimePage = false, params, updateParams } = {}) {
+  const mayEditRules = can(usePermissions(), 'ATTENDANCE::Attendance Records::EDIT');
   const [localStatus, setLocalStatus] = useState('PENDING');
   const status = updateParams ? TABS.find(tab => tab.value === params?.status)?.value || 'PENDING' : localStatus;
   const [byStatus, setByStatus] = useState(null);
@@ -69,7 +72,7 @@ export default function OvertimeRequests({ peopleTimePage = false, params, updat
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 1050px)').matches);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
-  const loadVersion = useRef(0);
+  const latestLoad = useRef(null);
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1050px)');
     const resize = () => setNarrow(media.matches);
@@ -80,12 +83,13 @@ export default function OvertimeRequests({ peopleTimePage = false, params, updat
   const [perPage, setPerPage] = useState(25);
   /* The server answers one status at a time; the tabs count all four, so all four are asked for together. */
   const load = useCallback(() => {
-    const version = ++loadVersion.current;
+    const request = {};
+    latestLoad.current = request;
     return Promise.all(TABS.map((t) => listOvertimeRequests(t.value)))
-      .then((list) => { if (version !== loadVersion.current) return; setByStatus(Object.fromEntries(TABS.map((t, i) => [t.value, list[i]?.requests || []]))); setError(''); })
-      .catch((e) => { if (version === loadVersion.current) setError(errorWords(e, 'load requests')); });
+      .then((list) => { if (request !== latestLoad.current) return; setByStatus(Object.fromEntries(TABS.map((t, i) => [t.value, list[i]?.requests || []]))); setError(''); })
+      .catch((e) => { if (request === latestLoad.current) setError(errorWords(e, 'load requests')); });
   }, []);
-  useEffect(() => { load(); return () => { loadVersion.current++; }; }, [load]);
+  useEffect(() => { load(); return () => { latestLoad.current = null; }; }, [load]);
   useEffect(() => {
     getOvertimeRules().then((r) => { setRules(r.rules); setTypes(r.leaveTypes || []); }).catch(() => null);
   }, []);
@@ -129,6 +133,7 @@ export default function OvertimeRequests({ peopleTimePage = false, params, updat
     }
   };
   const save = async (next) => {
+    if (!mayEditRules) return;
     try {
       const r = await saveOvertimeRules(next);
       setRules(r.rules);
@@ -195,17 +200,17 @@ export default function OvertimeRequests({ peopleTimePage = false, params, updat
           open={showRules}
           onClose={() => setShowRules(false)}
           title="Rules"
-          description="Who decides overtime and comp-off. Each change saves as you make it."
+          description={mayEditRules ? 'Who decides overtime and comp-off. Each change saves as you make it.' : 'Who decides overtime and comp-off.'}
           widthClass="w-[min(36rem,96vw)]"
           actions={<button type="button" className="ui-btn ui-btn-secondary" onClick={() => setShowRules(false)}>Done</button>}
         >
-          <div className="space-y-3">
+          <fieldset className="space-y-3" disabled={!mayEditRules} aria-label="Overtime rules">
             <OvertimeRuleFields rules={rules} types={types} save={save} />
             <label className="block">
               <span className="ui-label">Employees confirm their month by this day of the next month</span>
               <input type="number" min={1} max={28} className="ui-input !w-24" value={rules.confirmCutoffDay} onChange={(e) => setRules({ ...rules, confirmCutoffDay: Number(e.target.value) })} onBlur={() => save(rules)} />
             </label>
-          </div>
+          </fieldset>
         </Drawer>
       ) : null}
     </DocumentListShell>

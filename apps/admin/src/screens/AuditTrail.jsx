@@ -1,10 +1,11 @@
+import { usePermissions } from '@ui/permissions/usePermissions';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { emoji } from '@ui/components/ui/emoji';
 import { Download, RefreshCw, Search } from '@ui/components/ui/lineIcons';
 
 import { exportRows } from '@ui/components/ListToolbar';
 import { listAudit, listAuditFacets } from '@platform/admin/audit';
-import { hasApp } from '@platform/context';
+import { companyStorageKey, currentUser, hasApp, orgId } from '@platform/context';
 import { AppTag, Avatar, Empty, FilterSelect, LoadError, Loading, PageHead } from './wsKit';
 import { DateFilter, shortWhen, spanFrom } from './AccountActivity';
 import './workspace.css';
@@ -23,10 +24,11 @@ const PAGE_ICON = emoji('counterclockwise-arrows-button');
 const AUDIT_APPS = [
   { id: 'company', label: 'Company' },
   { id: 'accounting', label: 'Books' },
-  { id: 'attendance', label: 'People & Attendance' },
+  { id: 'people', label: 'People' },
+  { id: 'attendance-only', label: 'Attendance' },
   { id: 'payroll', label: 'Payroll' },
 ];
-/* Which app an entry belongs to, as the server sorts them (routes/audit.ts APP_WHERE). */
+/* Fallback for entries from servers that have yet to return their own app attribution. */
 const PEOPLE_NAMED = new Set(['Employee', 'PeopleRecord', 'LeaveSettings', 'LeaveAdjustment', 'LeaveAllocation', 'LeaveRequest', 'LeaveType', 'LeaveYearEnd', 'AttendanceRequest', 'AttendanceSettings', 'OvertimeRequest', 'DevicePunch', 'HolidayPick', 'ApprovalStandIn', 'WorkingWeek']);
 const COMPANY_NAMED = new Set(['Company', 'User', 'Role', 'UserPermission', 'Features', 'DataProtection', 'Branch', 'Subscription', 'Credential', 'ApprovalRule', 'SSO', 'Security', 'OutsideAccess', 'SupportGrant']);
 export const appOfEntity = (entity) => {
@@ -38,10 +40,9 @@ export const appOfEntity = (entity) => {
   return 'accounting';
 };
 const APP_WORDS = { people: 'People', attendance: 'Attendance', payroll: 'Payroll', workspace: 'Admin center', accounting: 'Books' };
-/* The server files People and Attendance under one filter; a company has one or the other (People replaces Attendance), so it is named for the one it has. */
-const offered = () => AUDIT_APPS
-  .filter((a) => a.id === 'company' || hasApp(a.id) || (a.id === 'attendance' && hasApp('people')))
-  .map((a) => (a.id === 'attendance' ? { ...a, label: hasApp('people') ? 'People' : 'Attendance' } : a));
+const appOfEntry = (entry) => Object.hasOwn(APP_WORDS, entry.app) ? entry.app : appOfEntity(entry.entity);
+const offered = () => AUDIT_APPS.filter((a) => a.id === 'company'
+  || (a.id === 'attendance-only' ? hasApp('attendance') || hasApp('people') : hasApp(a.id)));
 
 /**
  * Workspace → Home → Activity (R&D WS-05): who changed what, and when.
@@ -55,6 +56,9 @@ const offered = () => AUDIT_APPS
  */
 
 const ENTITY_LABEL = {
+  ATTENDANCE_REQUEST: 'Attendance correction',
+  AttendanceRequest: 'Attendance request',
+  PEOPLE_REQUEST: 'People approval request',
   INVOICE: 'Invoice',
   USER: 'User',
   ROLE: 'Role',
@@ -120,6 +124,17 @@ const when = (iso) => {
 const isId = (v) => typeof v === 'string' && (/^c[a-z0-9]{20,}$/.test(v) || /^[0-9a-f-]{32,36}$/i.test(v));
 const isFile = (v) => typeof v === 'string' && v.startsWith('data:');
 
+function recordReferences(entry) {
+  const { metadata, changes } = entry;
+  const sources = [metadata, metadata?.body, metadata?.after];
+  const fields = ['number', 'loanNumber', 'runNumber', 'voucherNumber', 'invoiceNumber', 'creditNoteNumber', 'branchCode', 'branchName', 'employeeCode', 'requestNumber', 'subject', 'title', 'name', 'permission'];
+  const refs = [...(entry.reference ? entry.reference.split(' · ') : []), ...fields.flatMap((field) => [...sources.map((source) => source?.[field]), changes?.[field]?.from, changes?.[field]?.to])];
+  return [...new Set(refs.filter((value) => typeof value === 'string' && value && !isId(value) && !isFile(value)))].join(' · ');
+}
+
+const supportActor = (entry) => entry.actorType || (entry.entity === 'SupportGrant'
+  ? entry.metadata?.actorType || (['APPROVED', 'REFUSED'].includes(entry.action) || (entry.action === 'ENDED' && entry.message === 'Ended CLOR support access') ? 'Customer' : 'CLOR support') : '');
+
 /** A recorded value as words: lists joined, records as `field: value`, ids and files named rather than printed. */
 const valueText = (v, depth = 0) => {
   if (v === null || v === undefined || v === '') return '—';
@@ -149,7 +164,10 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export const datesInWords = (text) =>
   String(text).replace(/\b(\d{4})-(\d{2})-(\d{2})(?![\d:T])/g, (all, y, mo, d) => (Number(mo) >= 1 && Number(mo) <= 12 ? `${Number(d)} ${MONTHS[Number(mo) - 1]} ${y}` : all));
 const VERB = { POST: 'Added', PUT: 'Changed', PATCH: 'Changed', DELETE: 'Removed' };
-export const messageWords = (message, entity, action) => {
+export const messageWords = (message, entity, action, metadata) => {
+  if (entity === 'INVOICE' && action === 'CREATE' && String(metadata?.status || '').toLowerCase() === 'draft') {
+    return datesInWords(String(message || '').replace(/^(Invoice .+?) raised for /, '$1 saved as draft for '));
+  }
   const m = String(message || '').match(/^(POST|PUT|PATCH|DELETE)\s+\/?([\w/-]+)/);
   if (m) {
     const last = m[2].split('/').filter((x) => x && !isId(x) && !/^\d+$/.test(x)).pop() || entity || 'record';
@@ -237,19 +255,40 @@ export const FieldChanges = ({ changes }) => {
   );
 };
 
-export default function AuditTrail({ tenant, menuLabel } = {}) {
+export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
+  const { can } = usePermissions();
+  const canOpenInvoice = Boolean(openApp && hasApp('accounting') && can('SALES::Invoices::VIEW'));
   const [entries, setEntries] = useState([]);
   const [facets, setFacets] = useState({ entities: [], actions: [] });
+  // Remember just the app selection, never a search term, person or record.
+  const userId = currentUser()?.id;
+  const appKey = userId && orgId() ? companyStorageKey(`audit.app.${userId}`) : null;
+  const rememberApp = (app) => {
+    if (!appKey) return;
+    try {
+      if (app) localStorage.setItem(appKey, app);
+      else localStorage.removeItem(appKey);
+    } catch {
+      // Filtering still works when storage is disabled.
+    }
+  };
   const [filters, setFilters] = useState(() => {
     let app = '';
     try {
       const asked = new URLSearchParams(window.location.search).get('for');
-      app = AUDIT_APPS.some((a) => a.id === asked) ? asked : asked === 'people' ? 'attendance' : '';
+      const saved = asked === null && appKey ? localStorage.getItem(appKey) : '';
+      const target = asked === 'attendance' ? 'attendance-only' : asked ?? saved;
+      // Subscriptions can arrive after this first render. Validate the filter against the audit API keys.
+      app = AUDIT_APPS.some((a) => a.id === target) ? target : '';
     } catch {
       /* no address */
     }
     return { app, entity: '', action: '', from: '', to: '', q: '', userId: '' };
   });
+  const selectApp = (app) => {
+    setFilters((previous) => ({ ...previous, app }));
+    rememberApp(app);
+  };
   const [span, setSpan] = useState('');
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -314,6 +353,7 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
   const clearFilters = () => {
     setQText('');
     setSpan('');
+    rememberApp('');
     setFilters({ app: '', entity: '', action: '', from: '', to: '', q: '', userId: '' });
   };
 
@@ -334,7 +374,7 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
     return {
       actions: count((e) => [e.action, ACTION_DONE[e.action] || actionWords(e.action)]),
       people: count((e) => (e.by?.id ? [e.by.id, e.by.name || 'Unknown user'] : null)).slice(0, 5),
-      apps: count((e) => { const a = appOfEntity(e.entity); return [a, APP_WORDS[a]]; }),
+      apps: count((e) => { const a = appOfEntry(e); return [a, APP_WORDS[a]]; }),
       records: count((e) => (e.entity ? [e.entity, entityLabel(e.entity)] : null)).slice(0, 5),
       latest: entries[0]?.at || null,
     };
@@ -349,18 +389,26 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
         { key: 'app', label: 'App' },
         { key: 'action', label: 'Action' },
         { key: 'record', label: 'Record' },
+        { key: 'reference', label: 'Record reference' },
+        { key: 'recordId', label: 'Record ID' },
+        { key: 'decisionNote', label: 'Decision note' },
         { key: 'message', label: 'What happened' },
         { key: 'by', label: 'By' },
+        { key: 'actorType', label: 'Actor type' },
         { key: 'email', label: 'Email' },
         { key: 'company', label: 'Company' },
       ],
       rows: entries.map((e) => ({
         when: when(e.at),
-        app: APP_WORDS[appOfEntity(e.entity)],
+        app: APP_WORDS[appOfEntry(e)],
         action: e.action,
         record: entityLabel(e.entity),
-        message: messageWords(e.message, e.entity, e.action),
+        reference: recordReferences(e),
+        recordId: e.entityId || '',
+        decisionNote: [e.metadata?.reason, e.metadata?.comment, e.metadata?.resolution, e.metadata?.body?.resolution, e.metadata?.reviewNote].find((value) => typeof value === 'string' && value) || '',
+        message: messageWords(e.message, e.entity, e.action, e.metadata),
         by: e.by?.name || 'Unknown user',
+        actorType: supportActor(e),
         email: e.by?.email || '',
         company,
       })),
@@ -382,7 +430,7 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
             <input id="audit-q" type="search" value={qText} onChange={(e) => setQText(e.target.value)} className="ui-input" placeholder="Search by record or what happened" />
           </label>
           {/* The app's own menus, opening under each chip (owner, 19 Nov 2026), not the browser's select lists. */}
-          <FilterSelect label="App" value={filters.app} options={[['', 'All'], ...offered().map((a) => [a.id, a.label])]} onChange={(v) => setFilters((p) => ({ ...p, app: v }))} />
+          <FilterSelect label="App" value={filters.app} options={[['', 'All'], ...offered().map((a) => [a.id, a.label])]} onChange={selectApp} />
           <FilterSelect label="Person" value={filters.userId} options={[['', 'Anyone'], ...people]} onChange={(v) => setFilters((p) => ({ ...p, userId: v }))} />
           <FilterSelect label="Record" value={filters.entity} options={[['', 'All'], ...facets.entities.map((e) => [e, entityLabel(e)])]} onChange={(v) => setFilters((p) => ({ ...p, entity: v }))} />
           <FilterSelect label="Action" value={filters.action} options={[['', 'All'], ...facets.actions.map((a) => [a, ACTION_DONE[a] || actionWords(a)])]} onChange={(v) => setFilters((p) => ({ ...p, action: v }))} />
@@ -430,7 +478,7 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
                 </thead>
                 <tbody>
                   {entries.map((e) => {
-                    const app = appOfEntity(e.entity);
+                    const app = appOfEntry(e);
                     const who = e.by?.name || 'Unknown user';
                     return (
                       <tr key={e.id} data-action={e.action}>
@@ -441,7 +489,7 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
                           <span className="ws-sec-who" title={e.by?.email || undefined}>
                             <Avatar name={who} hue="blue" />
                             <strong>{who}</strong>
-                            {e.entity === 'SupportGrant' ? <span className="ws-tag">Staff</span> : null}
+                            {supportActor(e) ? <span className="ws-tag">{supportActor(e)}</span> : null}
                           </span>
                         </td>
                         <td className="ws-audit-wide">
@@ -451,14 +499,20 @@ export default function AuditTrail({ tenant, menuLabel } = {}) {
                           {/* One line: what happened, its action, the record, and Details at the end; opened, the details take the full width under it. */}
                           <div className="ws-sec-line">
                             <span className="ws-sec-what">
-                              <span className="ws-sec-title">{messageWords(e.message, e.entity, e.action)}</span>
+                              <span className="ws-sec-title">{messageWords(e.message, e.entity, e.action, e.metadata)}</span>
                               <ActionPill action={e.action} />
                               {e.entity ? <span className="ws-sec-record">{entityLabel(e.entity)}</span> : null}
+                              {recordReferences(e) ? <span className="ws-sec-record">{recordReferences(e)}</span> : null}
                             </span>
                             <div className="ws-audit-compact ws-audit-company-meta">
-                              <p>By {who}{e.entity === 'SupportGrant' ? ' (staff)' : ''} · <time dateTime={e.at} title={when(e.at)}>{shortWhen(e.at)}</time></p>
+                              <p>By {who}{supportActor(e) ? ` (${supportActor(e)})` : ''} · <time dateTime={e.at} title={when(e.at)}>{shortWhen(e.at)}</time></p>
                               <p>{app === 'workspace' ? 'Admin center' : APP_WORDS[app]}</p>
                             </div>
+                            {canOpenInvoice && e.entity === 'INVOICE' && e.entityId && e.action !== 'DELETE' && (
+                              <button type="button" className="ws-link" onClick={() => openApp('accounting', 'invoices', { invoiceId: e.entityId })}>
+                                Open invoice
+                              </button>
+                            )}
                             <FieldChanges changes={e.changes} />
                             <Changes metadata={e.metadata} />
                           </div>

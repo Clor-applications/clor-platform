@@ -39,12 +39,13 @@ describe('ProfitLossReport comparisons', () => {
   });
 
   it('allows selecting multiple fetched branches', () => {
-    render(<ProfitLossReport db={{}} currentCompany={{ id: 1, name: 'Neev' }} branches={[{ id: 'a', branchName: 'Head Office', branchCode: 'HO' }, { id: 'b', branchName: 'City Branch', branchCode: 'CB' }]} />);
+    render(<ProfitLossReport db={{}} currentCompany={{ id: 1, name: 'Neev' }} branches={[{ id: 'a', branchName: 'Head Office', branchCode: 'HO' }, { id: 'b', branchName: 'Head Office', branchCode: 'CB' }]} />);
     fireEvent.click(screen.getByRole('button', { name: 'Branch' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: /Head Office/ }));
-    fireEvent.click(screen.getByRole('checkbox', { name: /City Branch/ }));
-    expect(screen.getByRole('checkbox', { name: /Head Office/ })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: /City Branch/ })).toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'HO - Head Office' }));
+    expect(screen.getByRole('button', { name: 'Branch' })).toHaveTextContent('HO - Head Office');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'CB - Head Office' }));
+    expect(screen.getByRole('checkbox', { name: 'HO - Head Office' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'CB - Head Office' })).toBeChecked();
     expect(screen.getByRole('button', { name: 'Branch' })).toHaveTextContent('2 branches');
   });
 

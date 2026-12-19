@@ -6,6 +6,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { requireTenantContext } from '../middleware/tenantContext.js';
 import { authorize, requireAnyPermission } from '../middleware/rbac.js';
 import { ownDocsWhere } from '../services/access.js';
+import { recordAudit } from '../services/auditTrail.js';
 import { PermissionAction } from '../constants/enums.js';
 import { ensureLedgerSetup, postEntry, reverseEntry } from '../services/ledger.js';
 import { allocateNumber, ensureDefaultSeries } from '../services/numbering.js';
@@ -43,7 +44,10 @@ const orgOk = (req: any, res: any) => {
   return true;
 };
 
+class StatementAlreadyAllocated extends Error {}
+
 const paymentSchema = z.object({
+  sourceBankEntryId: z.string().trim().min(1).optional(),
   direction: z.enum(['RECEIPT', 'PAYMENT']),
   number: z.string().min(1).optional(),
   date: z.string().min(1),
@@ -121,7 +125,10 @@ paymentsRouter.get(
      validates where a tender posts, and two copies of a rule about where money
      may land would drift. */
   const accounts = await receiptAccountsFor(prisma, { orgId, branchId });
-  const modes = accounts.map(({ id, code, name, controlKind }) => ({ id, code, name, controlKind }));
+  const includeBranch = req.query.includeBranch === 'true';
+  const modes = accounts.map(({ id, code, name, controlKind, branchId }) => ({
+    id, code, name, controlKind, ...(includeBranch ? { branchId } : {}),
+  }));
 
   res.json({ modes });
 });
@@ -154,7 +161,20 @@ paymentsRouter.get('/orgs/:orgId/payments', async (req, res) => {
     include: { allocations: true },
   });
 
-  res.json({ payments: rows.map(normalize) });
+  const accountIds = [...new Set(rows.map((row) => row.ledgerAccountId).filter(Boolean))];
+  const accounts = accountIds.length ? await prisma.ledgerAccount.findMany({
+    where: { accountId, orgId, id: { in: accountIds } },
+    select: { id: true, name: true, controlKind: true },
+  }) : [];
+  const byId = new Map(accounts.map((account) => [account.id, account]));
+  res.json({ payments: rows.map((row) => {
+    const ledger = byId.get(row.ledgerAccountId);
+    return {
+      ...normalize(row),
+      ledgerAccountName: ledger?.name || '',
+      ledgerControlKind: ledger?.controlKind || '',
+    };
+  }) });
 });
 
 paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
@@ -168,6 +188,10 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
   const perms = permsFor(body.direction);
   if (await authorize(req, perms.module, PermissionAction.CREATE, perms.resource)) {
     return res.status(403).json({ error: `You do not have permission to create ${perms.resource.toLowerCase()}` });
+  }
+  if (body.sourceBankEntryId) {
+    const refusal = await authorize(req, 'CASHBANK', PermissionAction.CREATE, 'Cash & Bank');
+    if (refusal) return res.status(refusal.status).json(refusal.body);
   }
   await assertPeriodUnlocked({ accountId, orgId, userId, module: 'cashBank', date: body.date });
 
@@ -290,6 +314,22 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
       include: { allocations: true },
     });
 
+    // Claim the imported line in the voucher transaction. A competing save must
+    // roll back its voucher, even if it chose a different voucher number.
+    if (body.sourceBankEntryId) {
+      const claimed = await tx.bankBookEntry.updateMany({
+        where: {
+          id: body.sourceBankEntryId, accountId, orgId, branchId,
+          ledgerAccountId: body.ledgerAccountId, source: 'STATEMENT',
+          direction: body.direction === 'RECEIPT' ? 'IN' : 'OUT',
+          date: body.date, amount: payment.amount, linkedPaymentId: null,
+          contraLedgerAccountId: null, reconciled: false,
+        },
+        data: { linkedPaymentId: payment.id },
+      });
+      if (claimed.count !== 1) throw new StatementAlreadyAllocated();
+    }
+
     /*
      * Settlement is derived here, from the allocations this transaction has
      * just written, and never accumulated onto whatever the document was
@@ -302,6 +342,9 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
     return Object.assign(payment, { settlements });
     });
   } catch (e: any) {
+    if (e instanceof StatementAlreadyAllocated) {
+      return res.status(409).json({ error: 'This statement row is already allocated or no longer matches. Refresh Cash & Bank before trying again.' });
+    }
     if (e instanceof OverAllocationError) return res.status(e.status).json({ error: e.message });
     if (String(e?.code || '') === 'P2002') return res.status(409).json({ error: 'That receipt or payment number is already used in this company.' });
     throw e;
@@ -420,7 +463,10 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
        recomputed without it — otherwise a failed posting leaves an invoice
        marked Paid by a receipt that no longer exists. */
     const touched = created.allocations.map((a) => ({ docType: String(a.docType) === 'BILL' ? ('BILL' as const) : ('INVOICE' as const), docId: String(a.docId) }));
-    await prisma.payment.delete({ where: { id: created.id } });
+    await prisma.$transaction([
+      prisma.bankBookEntry.updateMany({ where: { accountId, orgId, linkedPaymentId: created.id }, data: { linkedPaymentId: null } }),
+      prisma.payment.delete({ where: { id: created.id } }),
+    ]);
     for (const t of touched) {
       await recalcDocumentSettlement(prisma, { accountId, orgId, docType: t.docType, docId: t.docId });
     }
@@ -429,6 +475,9 @@ paymentsRouter.post('/orgs/:orgId/payments', async (req, res) => {
 
   /* The settled documents travel back with the receipt, so a browser holding
      its own copy can take the server's numbers instead of recomputing them. */
+  const receipt = created.direction === 'RECEIPT';
+  await recordAudit(req, { entity: receipt ? 'RECEIPT' : 'PAYMENT', entityId: created.id, action: 'CREATE',
+    message: `Recorded ${receipt ? 'receipt' : 'payment'} ${created.number}`, metadata: { voucherNumber: created.number, direction: created.direction } });
   res.status(201).json({ payment: normalize(created), settlements: (created as any).settlements ?? [] });
 });
 
@@ -458,6 +507,11 @@ paymentsRouter.put('/orgs/:orgId/payments/:paymentId', async (req, res) => {
   await assertPeriodUnlocked({ accountId, orgId, userId, module: 'cashBank', date: original.date });
   if (body.date !== original.date) await assertPeriodUnlocked({ accountId, orgId, userId, module: 'cashBank', date: body.date });
   if (original.status !== 'POSTED') return res.status(409).json({ error: 'Only posted receipts can be edited' });
+  const sourceLine = await prisma.bankBookEntry.findFirst({ where: { accountId, orgId, linkedPaymentId: original.id } });
+  if (sourceLine && (sourceLine.reconciled || sourceLine.ledgerAccountId !== body.ledgerAccountId ||
+      sourceLine.date !== body.date || !sourceLine.amount.equals(body.amount))) {
+    return res.status(409).json({ error: 'Keep the original statement amount, date and bank account. Unreconcile the entry before editing.' });
+  }
   if (original.reconciled) return res.status(409).json({ error: 'Unreconcile this receipt before editing it' });
   const mode = await prisma.ledgerAccount.findFirst({
     where: { id: body.ledgerAccountId, orgId, isActive: true, controlKind: { in: ['CASH', 'BANK'] } },
@@ -568,7 +622,7 @@ paymentsRouter.post('/orgs/:orgId/payments/:paymentId/reverse', async (req, res)
    * payment that does not exist.
    */
   const found = await prisma.payment.findFirst({
-    where: { id: String(req.params.paymentId), accountId, orgId },
+    where: { id: String(req.params.paymentId), accountId, orgId, branchId },
   });
   if (!found) return res.status(404).json({ error: 'Payment not found' });
   const perms = permsFor(found.direction);
@@ -579,32 +633,36 @@ paymentsRouter.post('/orgs/:orgId/payments/:paymentId/reverse', async (req, res)
   await assertPeriodUnlocked({ accountId, orgId, userId: req.auth!.userId, module: 'cashBank', date: payment.date });
   if (payment.status === 'REVERSED') return res.status(409).json({ error: 'Already reversed' });
 
-  /* Not the contra entries an earlier edit of this receipt left behind: they
-     already cancel an entry, and reversing them would bring it back. */
-  const entries = await prisma.journalEntry.findMany({
-    where: { accountId, orgId, sourceDocType: payment.direction, sourceDocId: payment.id, status: 'POSTED', reversesId: null },
-    select: { id: true },
-  });
-  for (const e of entries) {
-    await reverseEntry({ accountId, orgId, branchId, userId: req.auth!.userId, entryId: e.id, narration: 'Payment reversed' });
-  }
-
-  /* Marking the payment and withdrawing its settlement are one change: a
-     reversed receipt that leaves its invoice reading Paid is the other half of
-     the defect this phase removes. */
+  // Keep the journal, settlement and bank link together. A reconciliation
+  // that won the race must leave the original voucher and journal intact.
   const updated = await prisma.$transaction(async (tx) => {
-    const row = await tx.payment.update({
-      where: { id: payment.id },
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`ledger:${orgId}:${branchId}`}, 0))`;
+    const link = { accountId, orgId, linkedPaymentId: payment.id };
+    await tx.$queryRaw`SELECT id FROM "BankBookEntry" WHERE "accountId" = ${accountId} AND "orgId" = ${orgId} AND "linkedPaymentId" = ${payment.id} FOR UPDATE`;
+    if (await tx.bankBookEntry.findFirst({ where: { ...link, reconciled: true } })) return null;
+    const changed = await tx.payment.updateMany({
+      where: { id: payment.id, accountId, orgId, branchId, status: 'POSTED', reconciled: false },
       data: { status: 'REVERSED' },
-      include: { allocations: true },
     });
+    if (!changed.count) return null;
+    // Exclude the contra entries from earlier receipt edits.
+    const entries = await tx.journalEntry.findMany({
+      where: { accountId, orgId, sourceDocType: payment.direction, sourceDocId: payment.id, status: 'POSTED', reversesId: null },
+      select: { id: true },
+    });
+    for (const e of entries) {
+      await reverseEntry({ accountId, orgId, branchId, userId: req.auth!.userId, entryId: e.id, narration: 'Payment reversed' }, tx);
+    }
+    await tx.bankBookEntry.updateMany({ where: link, data: { linkedPaymentId: null } });
+    const row = await tx.payment.findUniqueOrThrow({ where: { id: payment.id }, include: { allocations: true } });
     const settlements = await recalcSettlementForPayment(tx, { accountId, orgId, paymentId: payment.id });
-    return Object.assign(row, { settlements });
+    return { row, settlements, reversedEntries: entries.length };
   });
+  if (!updated) return res.status(409).json({ error: 'Refresh the voucher and unreconcile any bank match before reversing.' });
   res.json({
-    payment: normalize(updated),
-    reversedEntries: entries.length,
-    settlements: (updated as any).settlements ?? [],
+    payment: normalize(updated.row),
+    reversedEntries: updated.reversedEntries,
+    settlements: updated.settlements,
   });
 });
 
@@ -638,7 +696,7 @@ paymentsRouter.patch('/orgs/:orgId/payments/:paymentId/reconcile', async (req, r
   }
 
   const payment = await prisma.payment.findFirst({
-    where: { id: String(req.params.paymentId), accountId, orgId, ...ownDocsWhere(req) },
+    where: { id: String(req.params.paymentId), accountId, orgId, branchId: req.tenant!.branchId, ...ownDocsWhere(req) },
   });
   if (!payment) return res.status(404).json({ error: 'Payment not found' });
   await assertPeriodUnlocked({ accountId, orgId, userId: req.auth!.userId, module: 'cashBank', date: payment.date });
@@ -651,7 +709,12 @@ paymentsRouter.patch('/orgs/:orgId/payments/:paymentId/reconcile', async (req, r
   };
   // The state and its history commit together.
   const updated = await prisma.$transaction(async (tx) => {
-    const row = await tx.payment.update({ where: { id: payment.id }, data: next, include: { allocations: true } });
+    const changed = await tx.payment.updateMany({
+      where: { id: payment.id, accountId, orgId, status: 'POSTED', reconciled: payment.reconciled },
+      data: next,
+    });
+    if (!changed.count) return null;
+    const row = await tx.payment.findUniqueOrThrow({ where: { id: payment.id }, include: { allocations: true } });
     await recordBankDateChange(tx, {
       accountId,
       orgId,
@@ -667,5 +730,6 @@ paymentsRouter.patch('/orgs/:orgId/payments/:paymentId/reconcile', async (req, r
     return row;
   });
 
+  if (!updated) return res.status(409).json({ error: 'The voucher changed. Refresh reconciliation and try again.' });
   res.json({ payment: normalize(updated) });
 });

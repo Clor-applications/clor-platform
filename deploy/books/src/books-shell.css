@@ -50,7 +50,9 @@
   .books-company-menu { position: fixed; top: 3rem; inset-inline: auto .5rem; max-width: calc(100vw - 1rem) !important; }
   .books-bar-account [aria-label^="Notifications"] + [role="menu"] { position: fixed; top: 3rem; right: .5rem; max-width: calc(100vw - 1rem); }
 }
+@media (max-width: 480px) { .books-bar-button.books-help-link { display: none; } }
 @media (max-width: 359px) { .books-company-trigger > svg:first-child { display: none; } }
+@media (max-width: 359px) { .books-company-name { display: none; } }
 .books-home { width: 100%; min-width: 0; padding: clamp(.875rem, 1.55vw, 1.5rem); display: grid; gap: 1.25rem; color: #1b1e23; container-type: inline-size; }
 .books-home-heading, .books-finance-heading { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
 .books-home-heading h1 { margin: 0; font-family: inherit; font-size: clamp(1.65rem, 2vw, 2rem) !important; line-height: 1.15 !important; font-weight: 650 !important; letter-spacing: -.03em; }
@@ -65,13 +67,13 @@
   min-height: 10rem;
   padding: 1.25rem 1.25rem 1.25rem 1.4rem;
   border-color: #ccdaeb;
-  background: #f3f7fc;
+  background: linear-gradient(110deg, #fff 10%, #f6f7ff 62%, #e8ebff);
 }
 .books-home-welcome .ui-hero-ground::before, .books-home-welcome .ui-hero-ground::after { content: none; }
 .books-home-welcome .ui-hero-ground > .relative { grid-area: 1 / 1; align-self: start; min-width: 0; overflow-wrap: anywhere; }
 .books-welcome-art { grid-area: 1 / 2; width: 100%; max-width: 25rem; justify-self: center; }
 .books-home-welcome > .ui-hero-ground:only-child { grid-column: 1 / -1; }
-.books-welcome-art img { display: block; width: 100%; height: auto; max-height: 14rem; mix-blend-mode: multiply; }
+.books-welcome-art img { width: 100%; height: auto; max-height: 11rem; }
 .books-home-welcome .ui-hero-ground .ui-t-page { color: rgb(var(--brand)); font-size: clamp(1.65rem, 2.6vw, 2.65rem) !important; line-height: 1.15 !important; }
 .books-welcome-details { display: grid; justify-items: start; gap: .85rem; }
 .books-setup-link { display: inline-flex; align-items: center; gap: .4rem; color: #155196; font-weight: 600; }
@@ -101,9 +103,17 @@
   .books-home-welcome .ui-hero-ground { min-height: 7rem; padding: 1rem; gap: .5rem; grid-template-columns: minmax(0, 1fr) 34%; }
 }
 @container (max-width: 28rem) {
-  .books-home-welcome .ui-hero-ground { grid-template-columns: 1fr; }
-  .books-welcome-art { grid-area: 2 / 1; justify-self: end; max-width: 13rem; }
+  .books-home-welcome .ui-hero-ground { grid-template-columns: minmax(0, 1fr) 30%; padding: .875rem; }
+  .books-home-welcome .ui-hero-ground .ui-t-page { font-size: 1.25rem !important; }
+  .books-welcome-art { align-self: start; }
   .books-home-metrics { gap: .5rem; }
+  .books-metric { padding: .75rem; }
+}
+@container (max-width: 21rem) {
+  .books-home-metrics { grid-template-columns: 1fr; }
+  .books-metric { display: grid; align-items: baseline; grid-template-columns: auto minmax(0, 1fr); gap: .375rem .5rem; }
+  .books-metric-value { margin: 0; text-align: end; font-size: 1rem; }
+  .books-metric-change { grid-column: 1 / -1; }
 }
 @media (max-width: 767px) {
   .ui-app-shell > div > #main-content { width: 100%; }

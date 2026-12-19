@@ -75,8 +75,11 @@ const deductedBill = {
   tdsAmount: 2000, tdsNatureCode: CONTRACTOR, tdsLedgerId: '101',
 };
 
-const Host = ({ bills = [plainBill], onSaved = () => {}, company = COMPANY }) => {
-  const [db, setDb] = useState(() => dbWith(bills));
+const Host = ({ bills = [plainBill], onSaved = () => {}, company = COMPANY, initialData, vendor = {} }) => {
+  const [db, setDb] = useState(() => {
+    const fixture = dbWith(bills);
+    return { ...fixture, vendors: [{ ...fixture.vendors[0], ...vendor }] };
+  });
   return (
     <RecordDisbursementForm
       db={db}
@@ -86,6 +89,7 @@ const Host = ({ bills = [plainBill], onSaved = () => {}, company = COMPANY }) =>
         setDb(value);
       }}
       currentCompany={company}
+      initialData={initialData}
       onClose={() => {}}
     />
   );
@@ -121,6 +125,24 @@ describe('what the payment offers to deduct', () => {
     const off = { ...COMPANY, profile: { taxCompliances: { tds: { enabled: false } } } };
     render(<Host company={off} />);
     expect(screen.queryByLabelText('TDS deduction')).toBeNull();
+  });
+
+  it('offers a server-issued bill by vendor identity and preselects it from its shortcut', async () => {
+    const user = userEvent.setup();
+    const bill = { ...plainBill, vendorId: '', partyId: 'server-vendor', vendorName: 'Steel Supply Co', total: 17, subtotal: 17 };
+    const vendor = { backendPartyId: 'server-vendor' };
+    const fromList = render(<Host bills={[bill]} vendor={vendor} />);
+    await pickVendor(user);
+    if (!screen.queryByText('Allocate Outstanding Bills')) await user.click(await screen.findByRole('button', { name: /View Bills/i }));
+    expect(await screen.findByText('BILL-1')).toBeInTheDocument();
+    fromList.unmount();
+
+    render(<Host bills={[bill]} vendor={vendor} initialData={{ partyId: 'server-vendor', vendorName: 'Steel Supply Co', amount: 17, allocateBillId: bill.id }} />);
+    expect(screen.getByLabelText(/Amount, allocation row 1/i)).toHaveValue(17);
+    await user.click(await screen.findByRole('button', { name: /View Bills/i }));
+    const row = (await screen.findByText('BILL-1')).closest('tr');
+    expect(row.querySelector('input[type="checkbox"]')).toBeChecked();
+    expect(row.querySelector('input[type="number"]')).toHaveValue(17);
   });
 
   it('suggests the engine’s figure for a bill that never deducted', async () => {

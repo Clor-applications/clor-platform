@@ -67,7 +67,9 @@ describe('workforce backend', () => {
     expect((await people(boss).get(`/employees?areaId=${site.id}`).expect(200)).body.employees.map((e: any) => e.name)).toEqual(['Arun Bose']);
     const counts = (await people(boss).get('/employees/counts').expect(200)).body;
     /* Working now leaves out the one joining in ten days; they are under Joining (Workforce audit O4). */
-    expect(counts).toMatchObject({ total: 2, active: 2, joining: 1, onLeave: 0 });
+    expect(counts).toMatchObject({ total: 2, directoryCurrent: 3, active: 2, joining: 1, onLeave: 0 });
+    const exported = (await people(boss).get('/employees/export?status=CURRENT&sort=code&columns=code,status').expect(200)).text.replace(/^\ufeff/, '').split('\r\n');
+    expect(exported.slice(1)).toEqual(['W-001,Active', 'W-002,Joining', 'W-003,Active']);
   });
 
   it('suggests the next employee ID from the company pattern', async () => {
@@ -321,6 +323,8 @@ describe('workforce backend', () => {
     expect(await codes('LEFT')).toEqual(['W-140']);
     const csv = (await people(boss).get('/employees/export?q=W-140&status=CURRENT&columns=code').expect(200)).text.replace(/^\ufeff/, '').split('\r\n');
     expect(csv).toEqual(['Employee ID']);
+    const former = (await people(boss).get('/employees/export?q=W-140&status=LEFT&columns=code,status').expect(200)).text.replace(/^\ufeff/, '').split('\r\n');
+    expect(former).toEqual(['Employee ID,Status', 'W-140,Left']);
   });
 
   it('idsOnly gives every id the filters match, within scope, for a bulk change across pages', async () => {

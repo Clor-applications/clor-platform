@@ -174,6 +174,30 @@ describe('the schedule', () => {
 });
 
 describe('approving a loan', () => {
+  it('previews the exact dated repayment schedule before approval', async () => {
+    const c = await makeOwner();
+    const ids = await setUp(c);
+    await api.post(c, '/periods', { name: 'July weekly', startDate: '2026-07-01', endDate: '2026-07-07', frequency: 'WEEKLY' }).expect(201);
+    const made = await api.post(c, '/loans', loanBody(ids, { principal: 1000, installmentCount: 3 })).expect(201);
+    const id = made.body.loan.id;
+    const draft = (await api.get(c, `/loans/${id}`).expect(200)).body.loan;
+    expect(draft.installments).toEqual([]);
+    expect(draft.repaymentPreview).toMatchObject({
+      total: 1000,
+      recoveryStartPeriodName: expect.any(String),
+      installments: [
+        { sequence: 1, periodId: ids.months[0], dueDate: '2026-06-30', dueAmount: 333.33 },
+        { sequence: 2, periodId: ids.months[1], dueDate: '2026-07-31', dueAmount: 333.33 },
+        { sequence: 3, periodId: ids.months[2], dueDate: '2026-08-31', dueAmount: 333.34 },
+      ],
+    });
+    await api.post(c, `/loans/${id}/approve`).expect(200);
+    const recorded = (await api.get(c, `/loans/${id}`).expect(200)).body.loan;
+    expect(recorded.installments.map(({ sequence, periodId, dueDate, dueAmount }: any) => ({ sequence, periodId, dueDate, dueAmount })))
+      .toEqual(draft.repaymentPreview.installments.map(({ sequence, periodId, dueDate, dueAmount }: any) => ({ sequence, periodId, dueDate, dueAmount })));
+    expect(recorded.outstanding).toBe(1000);
+  });
+
   it('writes the schedule against real months, and starts it running', async () => {
     const c = await makeOwner();
     const ids = await setUp(c);

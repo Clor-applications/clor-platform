@@ -128,7 +128,7 @@ async function carryInterview(orgId: string, e: Leaver) {
   if (!older) return;
   const moved = Date.parse(`${e.dateOfLeaving}T00:00:00Z`) - Date.parse(`${older.leavingDate}T00:00:00Z`);
   await peoplePrisma.exitInterview.updateMany({
-    where: { id: older.id, orgId },
+    where: { id: older.id, orgId, round: 0, withdrawnAt: null },
     data: {
       leavingDate: e.dateOfLeaving!,
       ...(older.keepUntil ? { keepUntil: new Date(Date.parse(`${older.keepUntil}T00:00:00Z`) + moved).toISOString().slice(0, 10) } : {}),
@@ -154,8 +154,15 @@ export async function ensureInterview(orgId: string, employeeId: string) {
   }
   if (found) return found;
   const { questions, keepMonths } = await exitSettings(orgId);
-  await peoplePrisma.exitInterview.createMany({ data: [{ accountId: e.accountId, orgId, employeeId, leavingDate, questions: questions as any, keepUntil: plusMonths(leavingDate, keepMonths) }], skipDuplicates: true });
-  return peoplePrisma.exitInterview.findUnique({ where: key });
+  // Stay-on can archive round zero between the first employee read and this
+  // insert. Share its lock and recheck the leaving before opening a new round.
+  return peoplePrisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`exit-round:${employeeId}`}))`;
+    const current = await tx.employee.findFirst({ where: { id: employeeId, orgId }, select: LEAVER });
+    if (!current || !asked(current) || current.dateOfLeaving !== leavingDate) return null;
+    await tx.exitInterview.createMany({ data: [{ accountId: current.accountId, orgId, employeeId, leavingDate, questions: questions as any, keepUntil: plusMonths(leavingDate, keepMonths) }], skipDuplicates: true });
+    return tx.exitInterview.findUnique({ where: key });
+  });
 }
 
 const purposeOf = (keepMonths: number) => `Your answers help the company understand why people leave and what to change. HR and the owner read them; your managers too, unless you hide them. They are kept for ${keepMonths} months, then erased.`;
@@ -292,7 +299,7 @@ export async function decideInterview(who: { accountId: string; orgId: string; u
   if (couldKeep !== undefined) data.couldKeep = couldKeep;
   if (note !== undefined) data.outcomeNote = note || null;
   if (outcome) Object.assign(data, { outcome, outcomeByUserId: who.userId, outcomeAt: new Date() });
-  const done = await peoplePrisma.exitInterview.updateMany({ where: { id: r.id, orgId: who.orgId, ...(outcome ? { outcome: null } : {}) }, data: data as any });
+  const done = await peoplePrisma.exitInterview.updateMany({ where: { id: r.id, orgId: who.orgId, round: 0, withdrawnAt: null, ...(outcome ? { outcome: null } : {}) }, data: data as any });
   if (!done.count) throw new ExitError('The outcome is already recorded.', 409, 'DECIDED');
   if (outcome === 'RETAINED') {
     try {

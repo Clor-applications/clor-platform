@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useRef } from 'react';
+import React, { useCallback, useMemo, useState, useRef } from 'react';
 import { Landmark, Percent } from 'lucide-react';
 
 import { cashReceiptWarning } from '@ui/utils/cashLimits';
@@ -25,7 +25,7 @@ import { getCustomerDisplayName } from '@ui/utils/contacts';
 import { tdsEventFrom, tdsLedgersFor } from '../tds/engine';
 import { natureForSection } from '../tds/ruleMaster';
 import { tdsGroupSide } from '@ui/utils/tdsLedgers';
-import { documentOutstanding } from '@ui/utils/onAccount';
+import { isPostedPartyDocument, matchesPartyDocument, openPartyDocument } from '@ui/utils/partyStanding';
 import { DocDate } from '@ui/components/docs';
 import { selectedBranchId } from '@platform/context';
 
@@ -38,12 +38,10 @@ const safeArray = (v) => (Array.isArray(v) ? v : []);
  * invoice this screen still asked for the full amount, so collecting "the
  * balance" took money the customer no longer owed.
  */
-const getInvoiceBalance = (inv, notes) => documentOutstanding(inv, notes).outstanding;
+const getInvoiceBalance = (inv, notes) => openPartyDocument(inv, notes);
 
 const canCollectAgainstInvoice = (inv, notes) => {
-  const rawStatus = String(inv?.status || '').trim();
-  if (rawStatus === 'Draft') return false;
-  if (rawStatus === 'Cancelled') return false;
+  if (!isPostedPartyDocument(inv)) return false;
   return getInvoiceBalance(inv, notes) > 0.0001;
 };
 
@@ -55,9 +53,9 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
   const fieldErrors = useFieldErrors('receipt');
   const companyId = currentCompany.id;
   const editing = Boolean(initialData?.id && initialData?.voucherType === 'receipt');
-  const ownAllocation = (invoiceId) => safeArray(initialData?.allocations)
+  const ownAllocation = useCallback((invoiceId) => safeArray(initialData?.allocations)
     .filter((allocation) => String(allocation.voucherId) === String(invoiceId))
-    .reduce((total, allocation) => total + Number(allocation.amount || 0), 0);
+    .reduce((total, allocation) => total + Number(allocation.amount || 0), 0), [initialData?.allocations]);
 
   const initial = useMemo(() => {
     const d = initialData && typeof initialData === 'object' ? initialData : null;
@@ -87,15 +85,15 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
       d?.customerId !== undefined && d?.customerId !== null && String(d.customerId) !== ''
         ? String(d.customerId)
         : '';
-    const requestedCustomerExists = requestedCustomerId && (Array.isArray(db?.customers) ? db.customers : []).some(
-      (c) => String(c?.companyId) === String(companyId) && String(c?.id) === requestedCustomerId
+    const requestedCustomer = requestedCustomerId && safeArray(db?.customers).find(
+      (c) => String(c?.companyId) === String(companyId) && (String(c?.id) === requestedCustomerId || String(c?.backendPartyId) === requestedCustomerId)
     );
 
     return {
       date: String(d?.date || '').trim() || new Date().toISOString().slice(0, 10),
       // Server invoices can carry the server party id here. Use it only when
       // it is a real local customer id; otherwise resolve the customer name.
-      customerId: requestedCustomerExists ? requestedCustomerId : byName(),
+      customerId: requestedCustomer ? String(requestedCustomer.id) : byName(),
       amount: d?.amount !== undefined && d?.amount !== null ? String(d.amount) : '',
       mode: String(d?.mode || '').trim() || 'Cash',
       ledgerAccountId: String(d?.ledgerAccountId || '').trim(),
@@ -125,6 +123,8 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
 
   const { modes, loading: modesLoading, error: modesError, retry: retryModes } = usePaymentModes(db, companyId);
   const [saving, setSaving] = useState(false);
+  const savingReceipt = useRef(false);
+  const pendingReceipt = useRef(null);
 
   // With exactly one cash/bank ledger there is no choice to make, so treat it
   // as chosen. Derived rather than written into state by an effect: the user's
@@ -189,7 +189,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
 
   const invoices = useMemo(() => {
     return safeArray(db.invoices)
-      .filter((i) => i.companyId === companyId)
+      .filter((i) => String(i.companyId) === String(companyId))
       .sort((a, b) => {
         const da = String(a.date || '');
         const dbb = String(b.date || '');
@@ -198,7 +198,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
       });
   }, [db.invoices, companyId]);
 
-  const creditNotes = safeArray(db?.creditNotes);
+  const creditNotes = useMemo(() => safeArray(db?.creditNotes), [db?.creditNotes]);
 
   /* What the money coming in is FOR, when it is not only invoices: other
      income, interest received, a refund, a director's contribution. */
@@ -214,12 +214,10 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
     if (editing && safeArray(initialData.ledgerAllocations).length) return initialData.ledgerAllocations.map((row) => ({
       ...emptyAllocationRow(), ledgerId: String(row.ledgerId || ''), amount: String(row.amount || ''), description: row.description || '', dimensions: Array.isArray(row.dimensions) ? row.dimensions : [],
     }));
-    const seededCustomer = safeArray(db?.customers).find((c) => {
-      if (Number(c?.companyId) !== companyId) return false;
-      if (initial.customerId !== '' && Number(c.id) === Number(initial.customerId)) return true;
-      const wantName = String(initialData?.customerName || '').trim().toLowerCase();
-      return Boolean(wantName) && String(c?.name || '').trim().toLowerCase() === wantName;
-    });
+    const seededCustomer = safeArray(db?.customers).find((c) =>
+      String(c.companyId) === String(companyId) && String(c.id) === initial.customerId
+    );
+    if (!seededCustomer) return [emptyAllocationRow()];
     const companyAccounts = safeArray(db?.chartOfAccounts).filter((a) => String(a?.companyId) === String(companyId));
     const linkedAccountId = String(seededCustomer?.accountId ?? '').trim();
     const linkedAccountExists = companyAccounts.some((a) => String(a?.id) === linkedAccountId);
@@ -245,7 +243,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
   const customerByAccountId = useMemo(() => {
     const out = new Map();
     for (const c of safeArray(db?.customers)) {
-      if (Number(c?.companyId) !== companyId) continue;
+      if (String(c?.companyId) !== String(companyId)) continue;
       const acc = String(c?.accountId ?? '').trim();
       if (acc) out.set(acc, c);
     }
@@ -268,11 +266,14 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
     if (!Number.isFinite(cid) || !cid) return [];
 
     return invoices
-      .filter((inv) => Number(inv.customerId) === cid)
+      .filter((inv) => matchesPartyDocument(inv, partyCustomer))
       .filter((inv) => canCollectAgainstInvoice(inv, creditNotes) || (editing && ownAllocation(inv.id) > 0));
-  }, [partyCustomerId, invoices, editing, initialData]);
+  }, [partyCustomer, partyCustomerId, invoices, editing, ownAllocation, creditNotes]);
 
-  const availableInvoiceBalance = (inv) => round2(getInvoiceBalance(inv, creditNotes) + (editing ? ownAllocation(inv.id) : 0));
+  const availableInvoiceBalance = useCallback(
+    (inv) => round2(getInvoiceBalance(inv, creditNotes) + (editing ? ownAllocation(inv.id) : 0)),
+    [creditNotes, editing, ownAllocation]
+  );
 
 
 
@@ -298,7 +299,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
       if (amt > 0) t += Math.min(availableInvoiceBalance(inv), amt);
     }
     return round2(t);
-  }, [allocations, outstandingInvoices, creditNotes]);
+  }, [allocations, outstandingInvoices, availableInvoiceBalance]);
   /*
    * The receipt is worth what its rows say.
    *
@@ -377,7 +378,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
     };
   }, [
     allocations,
-    creditNotes,
+    availableInvoiceBalance,
     receiptAmountFromRows,
     formData.tdsAmount,
     formData.bankCharges,
@@ -471,7 +472,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
         tdsExpected: Number(inv.tdsExpectedAmount ?? inv.tdsAmount ?? 0),
         outstanding: availableInvoiceBalance(inv),
       })),
-    [outstandingInvoices, creditNotes]
+    [outstandingInvoices, availableInvoiceBalance]
   );
 
   /*
@@ -509,7 +510,17 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (savingReceipt.current) return;
+    savingReceipt.current = true;
+    try {
+      await saveReceipt();
+    } finally {
+      savingReceipt.current = false;
+      setSaving(false);
+    }
+  };
 
+  const saveReceipt = async () => {
     const amount = receiptAmountFromRows;
     {
       const closed = blockIfClosed(db, currentCompany.id, formData.date, 'This receipt');
@@ -565,7 +576,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
 
     // Validate allocations are within invoice balances
     for (const line of computed.lines) {
-      const inv = safeArray(db.invoices).find((i) => i.companyId === companyId && String(i.id) === String(line.invoiceId));
+      const inv = outstandingInvoices.find((i) => String(i.id) === String(line.invoiceId));
       if (!inv) {
         notify.error('One of the selected invoices was not found. Please refresh and try again.');
         return;
@@ -602,7 +613,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
     }
     const customerName = customer?.name || customer?.displayName || customer?.companyName || customer?.legalName || '';
 
-    const paymentId = editing ? initialData.id : getNextNumericId(db.payments);
+    let paymentId = editing ? initialData.id : getNextNumericId(db.payments);
 
     // Post to the server first: it allocates the number and writes the
     // double-entry. Only invoices that exist on the server can be allocated
@@ -622,6 +633,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
       try {
         const payload = {
           direction: 'RECEIPT',
+          sourceBankEntryId: initialData?.sourceBankEntryId,
           /* The company's own series. The server allocates one only when it is
              given none, so the two can no longer disagree. */
           number: String(receiptNumberValue || '').trim() || undefined,
@@ -647,16 +659,30 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
             computed.otherCharges > 0 ? { kind: 'OTHER', amount: round2(computed.otherCharges) } : null,
           ].filter(Boolean),
         };
-        posted = editing
-          ? await updateReceipt(String(initialData.backendPaymentId), payload)
-          : await createPayment(payload);
+        if (editing) {
+          posted = await updateReceipt(String(initialData.backendPaymentId), payload);
+        } else {
+          // A retry within this form keeps the first request and voucher
+          // number, even if a refreshed register advances the displayed series.
+          const fingerprint = JSON.stringify([
+            companyId, receiptBranchId, formData.narration, usableRows(ledgerRows),
+            { ...payload, number: autoNumbered ? undefined : payload.number },
+          ]);
+          if (pendingReceipt.current?.fingerprint !== fingerprint) {
+            pendingReceipt.current = { fingerprint, key: globalThis.crypto.randomUUID(), payload };
+          }
+          const submission = pendingReceipt.current;
+          posted = await createPayment(submission.payload, { idempotencyKey: submission.key });
+        }
       } catch (err) {
-        setSaving(false);
         notify.error(String(err?.message || 'Unable to record the receipt.'));
         return;
       }
-      setSaving(false);
     }
+
+    const existingReceipt = !editing && posted?.id ? safeArray(db.payments).find((payment) =>
+      payment.companyId === companyId && String(payment.backendPaymentId) === String(posted.id)) : null;
+    if (existingReceipt) paymentId = existingReceipt.id;
 
     // Prefer the server's series number over a browser-minted one, which two
     // tabs can duplicate.
@@ -727,6 +753,10 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
       const line = receiptRecord.allocations.find((a) => Number(a.voucherId) === Number(inv.id));
       const oldAllocated = editing ? ownAllocation(inv.id) : 0;
       if (!line && !oldAllocated) return inv;
+      if (existingReceipt && inv.backendInvoiceId) return inv;
+      const settled = posted?.settlements?.find((row) =>
+        row.docType === 'INVOICE' && String(row.docId) === String(inv.backendInvoiceId));
+      if (settled) return { ...inv, paidAmount: settled.paidAmount, status: settled.status };
 
       const total = Number(inv.total ?? 0);
       const alreadyPaid = Number(inv.paidAmount ?? 0);
@@ -757,8 +787,8 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
      * and an expectation that never arrives would otherwise sit in the books
      * as tax somebody else had paid on our behalf.
      */
-    const tdsEvents = safeArray(db.tdsTransactions).filter((event) => !editing ||
-      !(String(event.sourceType) === 'receipt' && String(event.sourceId) === String(initialData.id)));
+    const tdsEvents = safeArray(db.tdsTransactions).filter((event) => (!editing && !existingReceipt) ||
+      !(String(event.sourceType) === 'receipt' && String(event.sourceId) === String(paymentId)));
     const tdsEvent =
       computed.tds > 0 && tdsNatureCode
         ? {
@@ -824,8 +854,8 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
       ...allocationJournal,
       tdsTransactions: tdsEvent ? [...tdsEvents, tdsEvent] : db.tdsTransactions,
       invoices: nextInvoices,
-      payments: editing
-        ? safeArray(db.payments).map((payment) => String(payment.id) === String(initialData.id) && payment.companyId === companyId ? receiptRecord : payment)
+      payments: editing || existingReceipt
+        ? safeArray(db.payments).map((payment) => String(payment.id) === String(paymentId) && payment.companyId === companyId ? receiptRecord : payment)
         : [...safeArray(db.payments), receiptRecord],
       /* The series moves past the number this receipt took, so the next one
          does not open on a number already in the book. */
@@ -838,6 +868,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
       }),
     });
 
+    pendingReceipt.current = null;
     onSaved?.(receiptRecord);
 
     notify.success(editing ? 'Receipt updated.' : computed.advance > 0 ? 'Receipt recorded (with advance)!' : 'Receipt recorded!');

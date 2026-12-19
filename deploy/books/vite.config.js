@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import os from 'node:os'
 
 import { defineConfig } from 'vite'
@@ -24,6 +25,11 @@ const apiTarget = process.env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:4002'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    alias: { '@ui': fileURLToPath(new URL('../../packages/ui/src', import.meta.url)) },
+    // The independent Books build supplies the runtime for shared UI.
+    dedupe: ['react', 'react-dom', 'lucide-react'],
+  },
   server: {
     // Quick tunnels get a fresh random hostname each time they start, so the
     // host cannot be listed literally. Vite rejects unknown Host headers by

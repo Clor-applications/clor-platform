@@ -79,6 +79,39 @@ describe('days from Attendance', () => {
     expect(input!.notes).toContain('25 absent');
   });
 
+  it('takes actual punches after cancelling leave and freezes both leave lengths once posted', async () => {
+    const c = await makeOwner({ payroll: true, people: true, attendance: true });
+    const { employeeId, runId } = await setUp(c);
+    const leave = (path: string, data = {}) =>
+      request(app).post(`/api/orgs/${c.orgId}/attendance/leave${path}`).set(at(c)).send(data);
+    const leaveTypeId = (await leave('/types', { name: 'Loss of pay', isPaid: false }).expect(201)).body.type.id;
+    const approve = async (date: string, halfDay?: string) => {
+      const r = await leave('/requests', {
+        employeeId, leaveTypeId, fromDate: date, toDate: date, halfDay, reason: 'Appointment',
+      }).expect(201);
+      const id = r.body.request.id;
+      await leave(`/requests/${id}/approve`).expect(200);
+      return id;
+    };
+    for (const [date, half] of [['2026-09-01', 'FIRST'], ['2026-09-02', undefined]] as const) {
+      const id = await approve(date, half);
+      await leave(`/requests/${id}/cancel`).expect(200);
+      await request(app).put(`/api/orgs/${c.orgId}/attendance/records`).set(at(c))
+        .send({ employeeId, date, checkIn: '09:00', checkOut: '18:00' }).expect(200);
+    }
+    const held = [await approve('2026-09-03', 'FIRST'), await approve('2026-09-04')];
+    await pay.post(c, `/runs/${runId}/inputs/from-attendance`).expect(200);
+    const input = await inputOf(runId, employeeId);
+    // Two attended days and four Sundays. Neither cancellation costs another half day.
+    expect(Number(input!.payableDays)).toBe(6);
+    expect(Number(input!.lwpDays)).toBe(24);
+    await payrollPrisma.payrollRun.update({ where: { id: runId }, data: { status: 'POSTED' } });
+    for (const id of held) {
+      expect((await leave(`/requests/${id}/cancel`).expect(409)).body.code).toBe('PAYROLL_TAKEN');
+    }
+    expect(await inputOf(runId, employeeId)).toEqual(input);
+  }, 60_000);
+
   it('keeps days entered by hand unless asked to replace them, and keeps amounts', async () => {
     const c = await makeOwner({ payroll: true, people: true, attendance: true });
     const { employeeId, runId } = await setUp(c);
@@ -106,12 +139,15 @@ describe('days from Attendance', () => {
 
     await pay.post(c, `/runs/${runId}/inputs/from-attendance`).expect(200);
     expect(Number((await inputOf(runId, employeeId))!.overtimeHours)).toBe(2);
+    const unpriced = await pay.post(c, `/runs/${runId}/validate`).expect(200);
+    expect(unpriced.body.issues).toContainEqual(expect.objectContaining({ code: 'OVERTIME_NOT_PAID', severity: 'WARNING', employeeId }));
 
     // Overtime for everyone: twice the hourly Basic (Basic / 26 days / 8 hours), not cut by loss-of-pay days.
     await pay
       .post(c, '/components', { name: 'Overtime', code: 'OT', type: 'EARNING', calculationMethod: 'FORMULA', formula: 'BASIC / 26 / 8 * 2 * OVERTIME_HOURS', prorate: false, appliesTo: 'ALL_EMPLOYEES', displayOrder: 5 })
       .expect(201);
-    await pay.post(c, `/runs/${runId}/validate`).expect(200);
+    const priced = await pay.post(c, `/runs/${runId}/validate`).expect(200);
+    expect(priced.body.issues).not.toContainEqual(expect.objectContaining({ code: 'OVERTIME_NOT_PAID' }));
     await pay.post(c, `/runs/${runId}/calculate`).expect(200);
     const slip = await payrollPrisma.salarySlip.findFirst({ where: { runId, employeeId } });
     const line = await payrollPrisma.salarySlipLine.findFirst({ where: { slipId: slip!.id, componentCode: 'OT' } });
@@ -140,7 +176,8 @@ describe('days from Attendance', () => {
     await pay
       .post(c, '/components', { name: 'Overtime', code: 'OT', type: 'EARNING', calculationMethod: 'FORMULA', formula: 'BASIC / 26 / 8 * OVERTIME_HOURS_AT_RATE', prorate: false, appliesTo: 'ALL_EMPLOYEES', displayOrder: 5 })
       .expect(201);
-    await pay.post(c, `/runs/${runId}/validate`).expect(200);
+    const check = await pay.post(c, `/runs/${runId}/validate`).expect(200);
+    expect(check.body.issues).not.toContainEqual(expect.objectContaining({ code: 'OVERTIME_NOT_PAID' }));
     await pay.post(c, `/runs/${runId}/calculate`).expect(200);
     const slip = await payrollPrisma.salarySlip.findFirst({ where: { runId, employeeId } });
     const line = await payrollPrisma.salarySlipLine.findFirst({ where: { slipId: slip!.id, componentCode: 'OT' } });

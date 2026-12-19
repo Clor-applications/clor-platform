@@ -1,3 +1,4 @@
+import { isPostedPartyDocument } from '@ui/utils/partyStanding';
 import { DocDate } from '@ui/components/docs';
 import { listDimensionOptions as listDimensions } from '../../api/dimensions';
 import CentrePicker from '../../components/pickers/CentrePicker';
@@ -53,7 +54,7 @@ export const DebitNoteForm = ({
     return () => { live = false; };
   }, [currentCompany.id]);
   const formRef = useRef(null);
-  const companyBills = db.bills.filter((b) => b.companyId === currentCompany.id);
+  const companyBills = db.bills.filter((b) => b.companyId === currentCompany.id && isPostedPartyDocument(b));
   const vendors = db.vendors.filter((v) => v.companyId === currentCompany.id);
   const itemsMaster = db.items.filter((i) => i.companyId === currentCompany.id);
 
@@ -215,7 +216,7 @@ export const DebitNoteForm = ({
    * single-bill link rather than leaving a half-set one behind.
    */
   const [onAccountMode, setOnAccountMode] = useState(() => initialData?.settlementMode === 'ON_ACCOUNT');
-  const [billNumbersText, setBillNumbersText] = useState(() => (initialData?.billIds || []).map((id) => companyBills.find((bill) => String(bill.id) === String(id))?.number || '').filter(Boolean).join(', '));
+  const [billNumbersText, setBillNumbersText] = useState(() => (initialData?.billIds || []).map((id) => companyBills.find((bill) => String(bill.id) === String(id) || String(bill.backendDocId) === String(id))?.number || '').filter(Boolean).join(', '));
   const billsForVendor = React.useMemo(() => {
     const vendorId = String(formData.vendorId || '').trim();
     if (!vendorId) return [];
@@ -435,7 +436,6 @@ export const DebitNoteForm = ({
       return;
     }
     if (onAccountMode) {
-      if (!typedBillNumbers.length) { notify.error('Enter the original bill number.'); return; }
       const unmatched = typedBillNumbers.find((number) => !billsForVendor.some((bill) => String(bill.number || '').trim().toLowerCase() === number.toLowerCase()));
       if (unmatched) { notify.error(`Bill "${unmatched}" was not found for this vendor.`); return; }
     }
@@ -543,7 +543,10 @@ export const DebitNoteForm = ({
           date: formData.date,
           refNo: formData.refNo || null,
           refDate: formData.refDate || null,
-          againstDocId: originalBill?.backendDocId ? String(originalBill.backendDocId) : null,
+          againstDocId: !onAccountMode && originalBill?.backendDocId ? String(originalBill.backendDocId) : null,
+          originalBillNumber: !onAccountMode ? originalBill?.number || '' : '',
+          settlementMode: onAccountMode ? 'ON_ACCOUNT' : 'DOCUMENT',
+          billIds: companyBills.filter((bill) => linkedBillIds.includes(String(bill.id)) && bill.backendDocId).map((bill) => String(bill.backendDocId)),
           partyId: vendorObj?.backendPartyId ? String(vendorObj.backendPartyId) : null,
           partyName: getVendorDisplayName(vendorObj) || originalBill?.vendorName || '',
           partyGstin: vendorGstin || null,
@@ -774,10 +777,10 @@ export const DebitNoteForm = ({
         </div>
 
           <div>
-          {onAccountMode && <div className="flex items-center justify-between mb-1"><label className="ui-label" htmlFor="return-original-bill-numbers">Original Bill # *</label><button type="button" onClick={() => toggleOnAccount(false)} className="text-xs underline ui-muted hover:ui-fg">Against a single bill instead</button></div>}
+          {onAccountMode && <div className="flex items-center justify-between mb-1"><label className="ui-label" htmlFor="return-original-bill-numbers">Related bill numbers (optional)</label><button type="button" onClick={() => toggleOnAccount(false)} className="text-xs underline ui-muted hover:ui-fg">Against a single bill instead</button></div>}
 
           {onAccountMode ? (
-            <input id="return-original-bill-numbers" type="text" className="ui-input w-full" value={billNumbersText} onChange={(event) => updateBillNumbers(event.target.value)} placeholder="Type or paste bill numbers, separated by commas" autoComplete="off" required />
+            <input id="return-original-bill-numbers" type="text" className="ui-input w-full" value={billNumbersText} onChange={(event) => updateBillNumbers(event.target.value)} placeholder="Type or paste bill numbers, separated by commas" autoComplete="off" />
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
               <div className="min-w-0"><div className="flex items-center justify-between gap-2 mb-1"><label className="ui-label">Original Bill # *</label><button type="button" onClick={() => toggleOnAccount(true)} className="text-xs underline ui-muted hover:ui-fg whitespace-nowrap">Goods from several bills?</button></div><PopupSelect label={null} ariaLabel="Original bill" value={String(formData.originalBillId || '')} onChange={onSelectOriginalBill} options={companyBills.map((bill) => ({ value: String(bill.id), label: String(bill.number || '') }))} placeholder="Type or paste bill number" title="Original bill" icon={null} showValueSubtext={false} alwaysSearch compactOptions /></div>

@@ -3,7 +3,7 @@ import { panelIcon } from '../../navPanelEmoji';
 import { ArrowLeft, ChevronRight, Search } from 'lucide-react';
 
 import { EntityMark } from '@ui/components/ui/Primitives';
-import { categoryFor, searchSettings } from './settingsRegistry';
+import { categoryFor, searchSettingDestinations } from './settingsRegistry';
 import { SettingsCatalogNav } from './SettingsWorkspace';
 
 /** Settings uses the same category-and-list workspace as Reports. */
@@ -11,7 +11,7 @@ export default function SettingsHub({ can = () => true, isEnabled = () => true, 
   const [search, setSearch] = useState('');
   const query = search.trim();
   const searchResults = useMemo(
-    () => (query ? searchSettings(query, { can, isEnabled }) : []),
+    () => (query ? searchSettingDestinations(query, { can, isEnabled }) : []),
     [query, can, isEnabled]
   );
   const settings = query ? searchResults : [];
@@ -60,7 +60,7 @@ export default function SettingsHub({ can = () => true, isEnabled = () => true, 
                   <span className="grid h-8 w-8 flex-none place-items-center rounded-md bg-[rgb(var(--surface-sunken))] transition-colors group-hover:bg-[rgb(var(--surface))]"><Icon size={15} className="ui-muted" aria-hidden="true" /></span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{item.title}</span>
-                    <span className="ui-muted mt-0.5 block truncate text-xs">{query ? `${itemCategory?.title || 'Settings'} · ${item.description}` : item.description}</span>
+                    <span className="ui-muted mt-0.5 block truncate text-xs">{item.destination || `${itemCategory?.title || 'Settings'} · ${item.description}`}</span>
                   </span>
                   <ChevronRight size={15} className="ui-subtle shrink-0 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
                 </button>

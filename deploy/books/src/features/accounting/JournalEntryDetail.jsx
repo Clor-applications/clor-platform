@@ -52,7 +52,7 @@ export default function JournalEntryDetail({ entry, db, company, onBack }) {
     <PrintDownloadFrame
       title={`Journal Entry ${entry.number || ''}`.trim()}
       fileBase={entry.number || `journal-${entry.id}`}
-      attachmentTarget={{ entityType: 'journal', entityId: entry.id, branchId: entry.branchId || localStorage.getItem('activeBranchId') }}
+      attachmentTarget={{ entityType: 'journal', entityId: entry?.backendEntryId || entry.id, branchId: entry.branchId || localStorage.getItem('activeBranchId') }}
       onBack={onBack}
       downloadLabel="Export PDF"
       extraActions={<button type="button" className="ui-btn ui-btn-secondary" onClick={exportExcel}><FileSpreadsheet size={16} /> Export Excel</button>}

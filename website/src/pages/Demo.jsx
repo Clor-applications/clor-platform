@@ -61,6 +61,7 @@ export default function Demo() {
 
   const formRef = useRef(null);
   const thanksRef = useRef(null);
+  const defaults = useRef(EMPTY);
   const search = useSearch();
   const params = new URLSearchParams(search);
   const available = useProducts().filter((p) => p.status === 'available');
@@ -68,7 +69,6 @@ export default function Demo() {
   const apps = new Set(available.filter((p) => chosenApps ? chosenApps.has(p.slug) : p.slug === cameFor).map((p) => p.slug));
   const firm = params.get('audience') === 'firm';
   const [method, setMethod] = useState('email');
-  const [edited, setEdited] = useState(false);
 
   /* An email typed in the home page's hero comes along in this tab's storage; it is used once. */
   useEffect(() => {
@@ -85,6 +85,7 @@ export default function Demo() {
       } catch {
         /* Nothing to clear. */
       }
+      defaults.current = { ...EMPTY, email: v };
       setForm((f) => (f.email ? f : { ...f, email: v }));
     });
     return () => cancelAnimationFrame(frame);
@@ -94,16 +95,15 @@ export default function Demo() {
     if (done) thanksRef.current?.focus();
   }, [done]);
   /* Half a form filled in: leaving the page asks first, by an in-site link or a reload. Not once it is sent. */
-  const dirty = !done && edited;
+  const defaultProducts = cameFor ? apps.size === 1 && apps.has(cameFor) : apps.size === 0;
+  const dirty = !done && (!defaultProducts || method !== 'email' || Object.keys(EMPTY).some((key) => form[key] !== defaults.current[key]));
   useLeaveGuard(dirty, 'Leave this page? Your demo request is not sent yet, and what you typed will be lost.');
 
   const set = (k) => (e) => {
-    setEdited(true);
     setForm((f) => ({ ...f, [k]: e.target.value }));
     if (errors[k]) setErrors(({ [k]: _gone, ...rest }) => rest);
   };
   const toggle = (slug) => {
-    setEdited(true);
     setChosenApps((previous) => {
       const n = new Set(previous ?? apps);
       if (n.has(slug)) n.delete(slug);
@@ -212,7 +212,7 @@ export default function Demo() {
             <fieldset className="field field-set">
               <legend>How should we reach you?</legend>
               <div className="field-checks">
-                {['email', 'phone'].map(value => <label className="check" key={value}><input type="radio" name="contactMethod" checked={method === value} onChange={() => { setEdited(true); setMethod(value); setErrors(({email: _email, phone: _phone, ...rest}) => rest); }} />{value === 'email' ? 'Email me' : 'Call me'}</label>)}
+                {['email', 'phone'].map(value => <label className="check" key={value}><input type="radio" name="contactMethod" checked={method === value} onChange={() => { setMethod(value); setErrors(({email: _email, phone: _phone, ...rest}) => rest); }} />{value === 'email' ? 'Email me' : 'Call me'}</label>)}
               </div>
             </fieldset>
             {method === 'email' ? (<Field id="demo-email" label="Work email" error={errors.email}>

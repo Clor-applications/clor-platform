@@ -56,7 +56,10 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
     return () => { live = false; };
   }, [currentCompany.id]);
   const formRef = useRef(null);
-  const companyInvoices = db.invoices.filter((i) => i.companyId === currentCompany.id);
+  const companyInvoices = db.invoices.filter((invoice) =>
+    invoice.companyId === currentCompany.id &&
+    !['draft', 'cancelled', 'pending approval', 'rejected'].includes(String(invoice.status || '').trim().toLowerCase())
+  );
   const customers = db.customers.filter((c) => c.companyId === currentCompany.id);
   const itemsMaster = db.items.filter((i) => i.companyId === currentCompany.id);
 
@@ -164,6 +167,37 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
   const { state: customerState, gstin: customerGstin } = getPartyGstProfile(selectedCustomer);
   const isIntra = isIntraStateSupply({ companyState, partyState: customerState });
   const computed = computeGstForLines({ lines: formData.items, isIntra });
+  const sourceInvoice = companyInvoices.find((invoice) => String(invoice.id) === String(formData.originalInvoiceId));
+  const linkedNotes = (invoice) => (db.creditNotes || []).filter((note) =>
+    invoice && note.companyId === currentCompany.id &&
+    !['cancelled', 'rejected'].includes(String(note.status || '').trim().toLowerCase()) &&
+    (String(note.originalInvoiceId || '') === String(invoice.id) ||
+      (invoice.backendInvoiceId && note.againstDocId === invoice.backendInvoiceId))
+  ).map((note) => ({ ...note, originalInvoiceId: invoice.id }));
+  const sourceNotes = linkedNotes(sourceInvoice);
+  const returnState = returnableLines(sourceInvoice, sourceNotes, 'originalInvoiceId');
+  const remainingByItem = new Map();
+  for (const line of returnState.lines) {
+    const key = String(line.itemId || '');
+    remainingByItem.set(key, (remainingByItem.get(key) || 0) + line.remainingQty);
+  }
+  let returnError = '';
+  if (!onAccountMode && sourceInvoice) {
+    for (const line of formData.items || []) {
+      const itemId = String(line.itemId || '');
+      if (!itemId || !(Number(line.quantity) > 0)) continue;
+      const remaining = remainingByItem.get(itemId) ?? 0;
+      if (Number(line.quantity) > remaining + 0.0001) {
+        returnError = `Only ${Math.max(remaining, 0)} of ${line.description || 'this item'} remains to credit.`;
+        break;
+      }
+      remainingByItem.set(itemId, remaining - Number(line.quantity));
+    }
+    const credited = sourceNotes.reduce((total, note) => total + (Number(note.total) || 0), 0);
+    if (!returnError && Math.round(computed.total * 100) > Math.round((Number(sourceInvoice.total) - credited) * 100)) {
+      returnError = `The credit exceeds the remaining amount on invoice ${sourceInvoice.number}.`;
+    }
+  }
 
   const addItem = () => {
     setFormData({
@@ -238,7 +272,7 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
 
     // Only what has not come back already. A line returned in full is gone
     // from the list; a line half returned offers the other half.
-    const state = returnableLines(inv, db.creditNotes || [], 'originalInvoiceId');
+    const state = returnableLines(inv, linkedNotes(inv), 'originalInvoiceId');
 
     if (state.fullyReturned) {
       notify.error(`${inv.number} has already been fully returned — there is nothing left to credit.`);
@@ -337,36 +371,9 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
       return;
     }
 
-    // The prefill can be typed over, so the rule is enforced here too: nothing
-    // may come back that was not sold, or that has come back already.
-    // On account there is no single invoice to check against; the knock-offs
-    // are what keep that note honest instead.
-    const returnState = onAccountMode
-      ? { fullyReturned: false, lines: [] }
-      : returnableLines(originalInvoice, db.creditNotes || [], 'originalInvoiceId');
-    if (returnState.fullyReturned) {
-      notify.error(`${originalInvoice.number} has already been fully returned.`);
+    if (returnError) {
+      notify.error(returnError);
       return;
-    }
-    const remainingByItem = new Map(returnState.lines.map((l) => [String(l.itemId), l.remainingQty]));
-    for (const line of onAccountMode ? [] : formData.items || []) {
-      const key = String(line.itemId || '');
-      if (!key) continue;
-      const want = Number(line.quantity) || 0;
-      if (want <= 0) continue;
-      const canReturn = remainingByItem.get(key);
-      if (canReturn === undefined) {
-        notify.error(`${line.description || `Item ${key}`} is not on ${originalInvoice.number}.`);
-        return;
-      }
-      if (want > canReturn + 0.0001) {
-        notify.error(
-          canReturn <= 0
-            ? `${line.description || `Item ${key}`} has already been returned in full.`
-            : `Only ${canReturn} of ${line.description || `item ${key}`} is still open to return.`
-        );
-        return;
-      }
     }
 
     if (!companyState) {
@@ -400,8 +407,11 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
           warehouseId: String(formData.warehouseId || originalInvoice?.warehouseId || '').trim() || undefined,
           date: formData.date,
           againstDocId: originalInvoice?.backendInvoiceId ? String(originalInvoice.backendInvoiceId) : null,
+          refNo: originalInvoice?.number || null,
+          refDate: originalInvoice?.date || null,
+          settlementMode: onAccountMode ? 'ON_ACCOUNT' : 'DOCUMENT',
           partyId: customer?.backendPartyId ? String(customer.backendPartyId) : null,
-          partyName: getCustomerDisplayName(customer) || originalInvoice.customerName || '',
+          partyName: getCustomerDisplayName(customer) || originalInvoice?.customerName || '',
           partyGstin: customerGstin || null,
           placeOfSupplyState: customerState || null,
           taxType: isIntra ? 'CGST_SGST' : 'IGST',
@@ -502,7 +512,9 @@ export const CreditNoteForm = ({ db, setDb, currentCompany, initialOriginalInvoi
         onBack={onBack}
         sticky={Boolean(screenTitle)}
         primaryLabel="Create Credit Note"
+        disabled={Boolean(returnError)}
       />
+      {returnError ? <p role="alert" className="text-sm text-[rgb(var(--neg))]">{returnError}</p> : null}
 
       {/*
         The head of the document, in the invoice's two columns — a credit note

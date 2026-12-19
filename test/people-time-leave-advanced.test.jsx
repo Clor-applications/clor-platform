@@ -125,6 +125,8 @@ describe('Leave requests: change, came back early', () => {
     fireEvent.change(reason, { target: { value: 'Family wedding, one more day' } });
     const save = within(drawer).getByRole('button', { name: 'Save' });
     await waitFor(() => expect(save).toBeEnabled(), { timeout: 2000 });
+    expect(api.previewLeave).toHaveBeenCalledWith(expect.objectContaining({ editing: 'r1', employeeId: 'e1', leaveTypeId: 't1' }));
+    for (const [preview] of api.previewLeave.mock.calls) expect(preview).not.toHaveProperty('reason');
     fireEvent.click(save);
     await waitFor(() => expect(api.updateLeaveRequest).toHaveBeenCalled());
     expect(api.updateLeaveRequest.mock.calls[0][0]).toBe('r1');

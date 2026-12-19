@@ -1,3 +1,4 @@
+import { PermissionContext } from '../../permissions/context';
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -31,10 +32,13 @@ const company = {
   },
 };
 
-const renderScreen = () =>
-  render(
-    <SettingsView db={{ companies: [company] }} setDb={() => {}} currentCompany={company} initialTab="company" showSidebar={false} />
-  );
+const editPermission = 'SETTINGS::Company Profile::EDIT';
+const renderProfile = (active = company) =>
+  render(<PermissionContext.Provider value={{ loading: false, permissions: new Set([editPermission]), can: (permission) => permission === editPermission }}>
+    <SettingsView db={{ companies: [active] }} setDb={() => {}} currentCompany={active} initialTab="company" showSidebar={false} />
+  </PermissionContext.Provider>);
+
+const renderScreen = () => renderProfile();
 
 describe('Company Profile', () => {
   it('opens on the record, not on a form', () => {
@@ -110,4 +114,12 @@ describe('Company Profile actions', () => {
     expect(screen.queryByRole('button', { name: /switch company/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /add company/i })).toBeNull();
   });
+});
+
+it('preloads the registered state from the company even before Books-specific settings are saved', async () => {
+  const stateCompany = { id: 'c2', name: 'Tamil fixture', state: 'Tamil Nadu', profile: { companySettings: { legalName: 'Tamil fixture' } } };
+  renderProfile(stateCompany);
+  expect(screen.getAllByText(/Tamil Nadu/).length).toBeGreaterThan(0);
+  await userEvent.click(screen.getByRole('button', { name: /^Edit$/i }));
+  expect(screen.getByRole('combobox', { name: /^State/i })).toHaveValue('33');
 });

@@ -12,6 +12,7 @@ import {
   isSettingsKey,
   settingsBackTarget,
   groupedForCategory,
+  searchSettingDestinations,
   searchSettings,
   settingFor,
   visibleCategories,
@@ -298,5 +299,13 @@ describe('a whole screen is not framed as a settings panel', () => {
     expect(searchSettings('recurring', all)).toEqual([]);
     expect(searchSettings('forex', all).map((i) => i.key)).toEqual(['settingsCurrencies']);
     expect(settingFor('settingsCurrencies').standalone).toBe(true);
+  });
+  it('points directly to Sales for recurring invoices only when the user has access', () => {
+    const find = (access) => searchSettingDestinations(' Recurring ', access).find((item) => item.key === 'recurringInvoices');
+    expect(find(all)).toMatchObject({ key: 'recurringInvoices', destination: 'Opens in Sales' });
+    expect(find({ ...all, can: () => false })).toBeUndefined();
+    expect(find({ ...all, isEnabled: () => false })).toBeUndefined();
+    expect(searchSettingDestinations('', all)).toEqual([]);
+    expect(visibleCategories(all).flatMap((category) => category.items.map((item) => item.key))).not.toContain('recurringInvoices');
   });
 });

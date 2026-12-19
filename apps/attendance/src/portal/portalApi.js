@@ -165,6 +165,7 @@ export const hm = (minutes) => {
 };
 
 export const getCompanyUpdates = () => call('/company-updates');
+export const respondToCompanyEvent = (id, response) => call(`/company-updates/events/${encodeURIComponent(id)}/response`, { method: 'PUT', body: { response } });
 
 /* People self-service (server: routes/peoplePortal.ts): my details and job, my requests to HR, policies, and what I am asked to accept. */
 export const getMyDetails = () => call('/people/me/details');

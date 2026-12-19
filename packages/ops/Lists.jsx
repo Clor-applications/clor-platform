@@ -1,9 +1,15 @@
+import ColumnGrip from '@ui/components/list/ColumnGrip';
+import ListViews from '@ui/components/list/ListViews';
+import { PageCheckbox, useReviewSelection } from '@ui/components/ui/ReviewTable';
+import { RecordPreview } from '@ui/components/list/RecordPreview';
+import useListNavigation from '@ui/components/list/useListNavigation';
+import { ListSkeleton, ListMessage } from '@ui/components/ui/ListFeedback';
 import React, { useEffect, useState } from 'react';
 import { dayTimeText } from '@ui/utils/errorWords';
-import { AlertTriangle, Search, X } from '@ui/components/ui/lineIcons';
+import { AlertTriangle, Eye, Search, X } from '@ui/components/ui/lineIcons';
 
 import { PageHead, ago } from '../../apps/admin/src/screens/wsKit';
-import { APP_NAMES, Empty, Err, Loading, Pager, REASON, reasonShort, when, errorWords } from './kit';
+import { APP_NAMES, Pager, REASON, reasonShort, when, errorWords } from './kit';
 import { opsDenials, opsFeatureSwitches, opsOrganisations, opsUsers } from './api';
 import './lists.css';
 import { Button } from '@ui/components/ui/Primitives';
@@ -18,32 +24,45 @@ import { Button } from '@ui/components/ui/Primitives';
 
 /* ----------------------------------------------------------------- shared */
 /** Fetch `load(view)` whenever the view changes, a little after typing stops. */
-function useList(load, view) {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
+function useList(load, view, setView) {
+  const { searchRef, resultsRef, focusSearch, focusResults } = useListNavigation();
+  const [result, setResult] = useState(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
       load(view)
-        .then((r) => live && (setData(r), setError('')))
-        .catch((e) => live && setError(errorWords(e, 'load the list')));
+        .then((data) => live && setResult({ view, tick, data }))
+        .catch((e) => live && setResult({ view, tick, error: errorWords(e, 'load the list') }));
     }, 200);
     return () => {
       live = false;
       clearTimeout(t);
     };
   }, [load, view, tick]);
-  const retry = () => setTick((n) => n + 1);
-  return { data, error, retry };
+  const retry = () => {
+    setTick((n) => n + 1);
+    focusResults();
+  };
+  const goToPage = (page) => {
+    setView((v) => ({ ...v, page }));
+    focusResults();
+  };
+  const clear = (patch) => {
+    setView((v) => ({ ...v, ...patch, q: '', page: 0 }));
+    focusSearch();
+  };
+  // Never export or link to rows belonging to a previous filter.
+  const current = result?.view === view && result.tick === tick;
+  return { searchRef, resultsRef, goToPage, clear, data: current ? result.data : null, error: current ? result.error : null, retry };
 }
 
-export function SearchBox({ label, value, onChange, placeholder }) {
+export function SearchBox({ label, value, onChange, placeholder, inputRef }) {
   return (
     <label className="ops-search-field">
       <span className="sr-only">{label}</span>
       <Search size={16} aria-hidden="true" />
-      <input className="ui-input" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+      <input ref={inputRef} type="search" className="ui-input" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
     </label>
   );
 }
@@ -96,36 +115,80 @@ export const Initials = ({ name }) => (
 
 const appList = (codes = []) => (codes.length ? codes.map((c) => APP_NAMES[c] || c).join(', ') : '—');
 
+// Selection belongs to the current server response. A filter, page change or
+// refresh must drop the old IDs before another set of records can be reviewed.
+function usePageReview(rows) {
+  const selection = useReviewSelection(rows || [], undefined, rows);
+  const { selected: ids, setSelected: setIds, selectedRows: selected } = selection;
+  const [reviewing, setReviewing] = useState(false);
+  const [preview, setPreview] = useState(null);
+  if (!rows && preview !== null) {
+    setReviewing(false);
+    setPreview(null);
+  }
+  const pick = (row, name) => (
+    <label className="ops-page-check">
+      <input type="checkbox" aria-label={`Select ${name}`} className="ui-checkbox" checked={ids.has(row.id)}
+        onChange={e => {
+          const next = new Set(ids);
+          if (e.target.checked) next.add(row.id); else next.delete(row.id);
+          setIds(next);
+        }} />
+    </label>
+  );
+  return {
+    pick,
+    selectPage: <label className="ops-page-check"><PageCheckbox rows={rows || []} selection={selection} /></label>,
+    actions: selected.length > 0 && (
+      <div className="ops-review" role="group" aria-label="Selected records">
+        <span role="status">{selected.length} selected</span>
+        <button type="button" className="ui-btn ui-btn-secondary" aria-haspopup="dialog"
+          onClick={() => { setReviewing(true); setPreview(selected[0].id); }}>Review selected</button>
+        <button type="button" className="ui-btn ui-btn-ghost" onClick={e => {
+          e.currentTarget.closest('.ops-list-panel').querySelector('thead input')?.focus();
+          setIds(new Set());
+        }}>Clear selection</button>
+      </div>
+    ),
+    open: id => { setReviewing(false); setPreview(id); },
+    previewProps: { rows: reviewing ? selected : rows || [], selected: preview, onSelect: setPreview },
+  };
+}
+
 /* --------------------------------------------------------- organisations */
 const ORG_STATUS = { active: ['Active', 'ws-pill ws-pill--ok'], archived: ['Archived', 'ws-pill ws-pill--off'], suspended: ['Account suspended', 'ws-pill ws-pill--danger'] };
 
+const companyStatus = [['all', 'All'], ['active', 'Active'], ['archived', 'Archived'], ['suspended', 'Account suspended']];
+const companyOrder = [['newest', 'Newest first'], ['nameAsc', 'Company A–Z'], ['nameDesc', 'Company Z–A']];
+const userSignIn = [['all', 'All'], ['twofactor', 'With an authenticator'], ['password', 'Without an authenticator'], ['sso', 'Single sign-on']];
+const userStatus = [['all', 'All'], ['active', 'Active'], ['locked', 'Locked'], ['deactivated', 'Deactivated'], ['never', 'Never signed in']];
+const userOrder = [['recent', 'Last seen · newest'], ['oldest', 'Last seen · oldest'], ['nameAsc', 'Name A–Z'], ['nameDesc', 'Name Z–A']];
+
 export function Organisations({ account = '', openAccount, clearAccount }) {
-  const [view, setView] = useState({ q: '', status: 'all', account, page: 0 });
-  const { data, error, retry } = useList(opsOrganisations, view);
+  const [view, setView] = useState({ q: '', status: 'all', sort: 'newest', account, page: 0 });
+  const { data, error, retry, searchRef, resultsRef, goToPage, clear } = useList(opsOrganisations, view, setView);
   const set = (patch) => setView((v) => ({ ...v, ...patch, page: 0 }));
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  const review = usePageReview(data?.organisations);
   const accountName = data?.organisations?.[0]?.account?.name;
   return (
     <>
       <PageHead
         title="Companies"
-        description="Every company, across every account. Each company’s data is kept apart: nobody in one company can read another’s."
+        description="Every company across all accounts."
         counts={data ? `${data.total.toLocaleString('en-IN')} ${data.total === 1 ? 'company' : 'companies'}` : null}
       />
-      <div className="ops-list-panel">
+      <div className="ops-list-panel" role="region" aria-label={`Companies, page ${view.page + 1}`} tabIndex={-1} ref={resultsRef}>
         <div className="ops-filters" role="search">
-          <SearchBox label="Search companies" value={view.q} onChange={(q) => set({ q })} placeholder="Search company, company ID or GSTIN" />
+          <SearchBox inputRef={searchRef} label="Search companies" value={view.q} onChange={(q) => set({ q })} placeholder="Name, ID or GSTIN" />
           <Filter
             label="Status"
             value={view.status}
             onChange={(status) => set({ status })}
-            options={[
-              ['all', 'All'],
-              ['active', 'Active'],
-              ['archived', 'Archived'],
-              ['suspended', 'Account suspended'],
-            ]}
+            options={companyStatus}
           />
+          <Filter label="Sort by" value={view.sort} onChange={sort => set({ sort })} options={companyOrder} />
+          <ListViews scope="ops.companies" value={view} fields={{ status: companyStatus, sort: companyOrder }} onApply={set} />
           {view.account ? (
             <Chip
               onClear={() => {
@@ -137,19 +200,27 @@ export function Organisations({ account = '', openAccount, clearAccount }) {
             </Chip>
           ) : null}
         </div>
-        <Err onRetry={retry}>{error}</Err>
-        {!data ? (
-          error ? null : <Loading />
+        {review.actions}
+        {error ? (
+          <ListMessage error title="Couldn’t load this list" onAction={retry}>{error}</ListMessage>
+        ) : !data ? (
+          <ListSkeleton label="Loading companies…" />
         ) : !data.organisations.length ? (
-          <Empty>{view.q ? 'No company matches that search.' : 'No company has this status.'}</Empty>
+          view.q || view.status !== 'all' ? (
+            <ListMessage title="No companies match these filters." onAction={() => clear({ status: 'all' })} />
+          ) : (
+            <ListMessage empty title="No companies yet.">
+              {view.account ? 'This account has no companies.' : 'Companies will appear here when account owners add them.'}
+            </ListMessage>
+          )
         ) : (
-          <div className="ws-table-wrap">
+          <div className="ws-table-wrap lv-scroll">
             <table className="ws-table">
               <caption className="sr-only">Companies</caption>
               <thead>
                 <tr>
-                  <th>Company</th>
-                  <th className="hidden md:table-cell">Account</th>
+                  <th className="ops-check-cell">{review.selectPage}Company<ColumnGrip label="Company" /></th>
+                  <th className="hidden md:table-cell">Account<ColumnGrip label="Account" /></th>
                   <th className="hidden lg:table-cell">GSTIN</th>
                   <th className="hidden xl:table-cell">Apps on</th>
                   <th className="num hidden sm:table-cell">Members</th>
@@ -161,9 +232,13 @@ export function Organisations({ account = '', openAccount, clearAccount }) {
                   const [word, cls] = ORG_STATUS[o.status] || [o.status, 'ws-pill'];
                   return (
                     <tr key={o.id}>
-                      <td style={{ whiteSpace: 'normal' }}>
-                        <span className="ops-strong">{o.name}</span>
-                        <div className="ws-item-sub tabular-nums">{o.code || '—'}</div>
+                      <td className="ops-check-cell" style={{ whiteSpace: 'normal' }}>
+                        {review.pick(o, o.name)}
+                        <button type="button" className="ops-row-link ops-company-link" onClick={() => openAccount(o.account.id)}>{o.name}</button>
+                        <button type="button" className="ops-preview-button" title="Preview company"
+                          aria-label={`Preview ${o.name}${o.code ? ', ' + o.code : ''}`} aria-haspopup="dialog" onClick={() => review.open(o.id)}>
+                          <span className="tabular-nums">{o.code || 'Preview'}</span><Eye size={16} aria-hidden="true" />
+                        </button>
                       </td>
                       <td className="hidden md:table-cell">
                         <button type="button" className="ops-row-link" onClick={() => openAccount(o.account.id)}>
@@ -186,8 +261,21 @@ export function Organisations({ account = '', openAccount, clearAccount }) {
             </table>
           </div>
         )}
-        <Pager page={view.page} pages={pages} onPage={(page) => setView((v) => ({ ...v, page }))} />
+        {data ? <Pager page={view.page} pages={pages} onPage={goToPage} /> : null}
       </div>
+      <RecordPreview title="Company details" {...review.previewProps}
+        describe={o => ({
+          name: o.name,
+          fields: [
+            ['Company ID', o.code && <code>{o.code}</code>],
+            ['Account', o.account.name],
+            ['Status', ORG_STATUS[o.status]?.[0] || o.status],
+            ['GSTIN', o.gstin ? <code>{o.gstin}</code> : 'Not added'],
+            ['Other GSTINs', o.otherGstins || null],
+            ['Apps', appList(o.apps)],
+            ['Members', o.members],
+          ],
+        })} />
       <p className="ops-callout">
         <AlertTriangle size={16} aria-hidden="true" />
         Each company’s data is kept apart: nobody in one company can read another’s. Archived companies are read-only and do not count towards the plan.
@@ -211,8 +299,9 @@ const signInWords = (s) => [s.method === 'sso' ? `Single sign-on${s.provider ? `
 const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 
 export function Users({ openAccount }) {
-  const [view, setView] = useState({ q: '', signIn: 'all', status: 'all', page: 0 });
-  const { data, error, retry } = useList(opsUsers, view);
+  const [view, setView] = useState({ q: '', signIn: 'all', status: 'all', sort: 'recent', page: 0 });
+  const { data, error, retry, searchRef, resultsRef, goToPage, clear } = useList(opsUsers, view, setView);
+  const review = usePageReview(data?.users);
   const [exporting, setExporting] = useState(false);
   const set = (patch) => setView((v) => ({ ...v, ...patch, page: 0 }));
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
@@ -258,46 +347,43 @@ export function Users({ openAccount }) {
           </Button>
         }
       />
-      <div className="ops-list-panel">
+      <div className="ops-list-panel" role="region" aria-label={`Users, page ${view.page + 1}`} tabIndex={-1} ref={resultsRef}>
         <div className="ops-filters" role="search">
-          <SearchBox label="Search users" value={view.q} onChange={(q) => set({ q })} placeholder="Search name or email" />
+          <SearchBox inputRef={searchRef} label="Search users" value={view.q} onChange={(q) => set({ q })} placeholder="Search name or email" />
           <Filter
             label="Sign-in"
             value={view.signIn}
             onChange={(signIn) => set({ signIn })}
-            options={[
-              ['all', 'All'],
-              ['twofactor', 'With an authenticator'],
-              ['password', 'Without an authenticator'],
-              ['sso', 'Single sign-on'],
-            ]}
+            options={userSignIn}
           />
           <Filter
             label="Status"
             value={view.status}
             onChange={(status) => set({ status })}
-            options={[
-              ['all', 'All'],
-              ['active', 'Active'],
-              ['locked', 'Locked'],
-              ['deactivated', 'Deactivated'],
-              ['never', 'Never signed in'],
-            ]}
+            options={userStatus}
           />
+          <Filter label="Sort by" value={view.sort} onChange={sort => set({ sort })} options={userOrder} />
+          <ListViews scope="ops.users" value={view} fields={{ signIn: userSignIn, status: userStatus, sort: userOrder }} onApply={set} />
         </div>
-        <Err onRetry={retry}>{error}</Err>
-        {!data ? (
-          error ? null : <Loading />
+        {review.actions}
+        {error ? (
+          <ListMessage error title="Couldn’t load this list" onAction={retry}>{error}</ListMessage>
+        ) : !data ? (
+          <ListSkeleton avatar label="Loading users…" />
         ) : !data.users.length ? (
-          <Empty>{view.q ? 'Nobody matches that search.' : 'Nobody with this sign-in or status.'}</Empty>
+          view.q || view.status !== 'all' || view.signIn !== 'all' ? (
+            <ListMessage title="No users match these filters." onAction={() => clear({ status: 'all', signIn: 'all' })} />
+          ) : (
+            <ListMessage empty title="No users yet.">New users will appear here with their accounts and sign-in status.</ListMessage>
+          )
         ) : (
-          <div className="ws-table-wrap">
-            <table className="ws-table">
+          <div className="ws-table-wrap lv-scroll">
+            <table className="ws-table ops-user-table">
               <caption className="sr-only">Users</caption>
               <thead>
                 <tr>
-                  <th>User</th>
-                  <th className="hidden md:table-cell">Accounts</th>
+                  <th className="ops-check-cell">{review.selectPage}User<ColumnGrip label="User" /></th>
+                  <th className="hidden md:table-cell">Accounts<ColumnGrip label="Accounts" /></th>
                   <th className="hidden lg:table-cell">Highest role</th>
                   <th className="hidden lg:table-cell">Sign-in</th>
                   <th className="num hidden sm:table-cell">Last seen</th>
@@ -309,12 +395,14 @@ export function Users({ openAccount }) {
                   const [word, cls] = USER_STATUS[u.status] || [u.status, 'ws-pill'];
                   return (
                     <tr key={u.id}>
-                      <td>
+                      <td className="ops-check-cell">
+                        {review.pick(u, u.name || u.email)}
                         <span className="ops-person">
                           <Initials name={u.name || u.email} />
                           <span style={{ minWidth: 0 }}>
-                            <span className="ops-strong">{u.name || u.email}</span>
-                            <span className="ws-item-sub ops-clip">{u.email}</span>
+                            <button type="button" className="ops-row-link ops-strong" onClick={() => review.open(u.id)} aria-haspopup="dialog">{u.name || u.email}</button>
+                            {u.name && u.name !== u.email && <span className="ws-item-sub ops-clip">{u.email}</span>}
+                            {u.accounts.length === 1 ? <button type="button" className="ops-row-link ops-mobile-account" onClick={() => openAccount(u.accounts[0].id)}>{u.accounts[0].name}</button> : null}
                           </span>
                         </span>
                       </td>
@@ -346,8 +434,21 @@ export function Users({ openAccount }) {
             </table>
           </div>
         )}
-        <Pager page={view.page} pages={pages} onPage={(page) => setView((v) => ({ ...v, page }))} />
+        {data ? <Pager page={view.page} pages={pages} onPage={goToPage} /> : null}
       </div>
+      <RecordPreview title="User details" {...review.previewProps}
+        describe={u => ({
+          name: u.name || u.email,
+          fields: [
+            ['Email', u.name && u.name !== u.email ? u.email : null],
+            ['Status', USER_STATUS[u.status]?.[0] || u.status],
+            ['Accounts', u.accounts.map(a => a.name).join('\n') || 'None'],
+            ['Companies', u.companies],
+            ['Highest role', ROLE_WORD[u.role] || u.role || 'No membership'],
+            ['Sign-in', signInWords(u.signIn)],
+            ['Last seen', u.lastLoginAt ? when(u.lastLoginAt) : 'Never'],
+          ],
+        })} />
     </>
   );
 }
@@ -369,7 +470,7 @@ const clock = (d) => new Date(d).toLocaleTimeString('en-IN', { hour: '2-digit', 
 
 export function Denials({ account = '', openAccount, clearAccount }) {
   const [view, setView] = useState({ q: '', code: '', app: '', since: account ? 'month' : 'day', account, page: 0 });
-  const { data, error, retry } = useList(opsDenials, view);
+  const { data, error, retry, searchRef, resultsRef, goToPage, clear } = useList(opsDenials, view, setView);
   const set = (patch) => setView((v) => ({ ...v, ...patch, page: 0 }));
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   const accountName = data?.denials?.find((d) => d.account)?.account?.name;
@@ -390,9 +491,9 @@ export function Denials({ account = '', openAccount, clearAccount }) {
           onClick: code ? () => set({ code: view.code === code ? '' : code, since: 'day' }) : undefined,
         })) : null}
       />
-      <div className="ops-list-panel">
+      <div className="ops-list-panel" role="region" aria-label={`Access refused, page ${view.page + 1}`} tabIndex={-1} ref={resultsRef}>
         <div className="ops-filters" role="search">
-          <SearchBox label="Search refusals" value={view.q} onChange={(q) => set({ q })} placeholder="Search person, company or request ID" />
+          <SearchBox inputRef={searchRef} label="Search refusals" value={view.q} onChange={(q) => set({ q })} placeholder="Search person, company or request ID" />
           <Filter label="Reason" value={view.code} onChange={(code) => set({ code })} options={[['', 'All'], ...codes.map((c) => [c, reasonShort(c)])]} />
           <Filter
             label="App"
@@ -412,11 +513,12 @@ export function Denials({ account = '', openAccount, clearAccount }) {
             </Chip>
           ) : null}
         </div>
-        <Err onRetry={retry}>{error}</Err>
-        {!data ? (
-          error ? null : <Loading />
+        {error ? (
+          <ListMessage error title="Couldn’t load this list" onAction={retry}>{error}</ListMessage>
+        ) : !data ? (
+          <ListSkeleton label="Loading refusals…" />
         ) : !data.denials.length ? (
-          <Empty>{view.q || view.code || view.app ? 'No refusal matches.' : 'Nobody was refused in this time.'}</Empty>
+          <ListMessage onAction={view.q || view.code || view.app || view.since !== (view.account ? 'month' : 'day') ? () => clear({ code: '', app: '', since: view.account ? 'month' : 'day' }) : null}>{view.q || view.code || view.app ? 'No refusal matches.' : 'Nobody was refused in this time.'}</ListMessage>
         ) : (
           <div className="ws-table-wrap">
             <table className="ws-table">
@@ -461,7 +563,7 @@ export function Denials({ account = '', openAccount, clearAccount }) {
             </table>
           </div>
         )}
-        <Pager page={view.page} pages={pages} onPage={(page) => setView((v) => ({ ...v, page }))} />
+        {data ? <Pager page={view.page} pages={pages} onPage={goToPage} /> : null}
       </div>
       <p className="ops-callout">
         <AlertTriangle size={16} aria-hidden="true" />
@@ -497,7 +599,7 @@ function AccountLinks({ list, count, openAccount }) {
 
 export function FeatureSwitches({ openAccount }) {
   const [view, setView] = useState({ q: '', app: '', changed: 'all', page: 0 });
-  const { data, error, retry } = useList(opsFeatureSwitches, view);
+  const { data, error, retry, searchRef, resultsRef, goToPage, clear } = useList(opsFeatureSwitches, view, setView);
   const set = (patch) => setView((v) => ({ ...v, ...patch, page: 0 }));
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   return (
@@ -507,9 +609,9 @@ export function FeatureSwitches({ openAccount }) {
         description="Every feature, who gets it, and the accounts CLOR switched it for. Switch one for an account on that account’s Limits tab; every change needs a reason and is logged."
         counts={data ? `${data.accountsChanged} ${data.accountsChanged === 1 ? 'account has' : 'accounts have'} a switch set by CLOR` : null}
       />
-      <div className="ops-list-panel">
+      <div className="ops-list-panel" role="region" aria-label={`Feature switches, page ${view.page + 1}`} tabIndex={-1} ref={resultsRef}>
         <div className="ops-filters" role="search">
-          <SearchBox label="Search switches" value={view.q} onChange={(q) => set({ q })} placeholder="Search a feature" />
+          <SearchBox inputRef={searchRef} label="Search switches" value={view.q} onChange={(q) => set({ q })} placeholder="Search a feature" />
           <Filter label="App" value={view.app} onChange={(app) => set({ app })} options={[['', 'All'], ...Object.entries(APP_NAMES)]} />
           <Filter
             label="Show"
@@ -521,11 +623,12 @@ export function FeatureSwitches({ openAccount }) {
             ]}
           />
         </div>
-        <Err onRetry={retry}>{error}</Err>
-        {!data ? (
-          error ? null : <Loading />
+        {error ? (
+          <ListMessage error title="Couldn’t load this list" onAction={retry}>{error}</ListMessage>
+        ) : !data ? (
+          <ListSkeleton label="Loading feature switches…" />
         ) : !data.switches.length ? (
-          <Empty>{view.changed === 'changed' ? 'CLOR has not switched any feature for any account.' : 'No switch matches.'}</Empty>
+          <ListMessage onAction={view.q || view.app || view.changed !== 'all' ? () => clear({ app: '', changed: 'all' }) : null}>{view.changed === 'changed' ? 'CLOR has not switched any feature for any account.' : 'No switch matches.'}</ListMessage>
         ) : (
           <div className="ws-table-wrap">
             <table className="ws-table">
@@ -575,7 +678,7 @@ export function FeatureSwitches({ openAccount }) {
             </table>
           </div>
         )}
-        <Pager page={view.page} pages={pages} onPage={(page) => setView((v) => ({ ...v, page }))} />
+        {data ? <Pager page={view.page} pages={pages} onPage={goToPage} /> : null}
       </div>
       <p className="ops-callout">
         <AlertTriangle size={16} aria-hidden="true" />

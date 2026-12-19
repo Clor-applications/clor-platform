@@ -554,25 +554,28 @@ export async function periodContext(accountId: string, orgId: string, from: stri
    */
   const startDate = settings?.attendanceStartDate && ISO_DATE.test(settings.attendanceStartDate) ? settings.attendanceStartDate : null;
   const untracked = (employeeId: string, date: string) => Boolean(startDate && date < startDate && !recordsOf.get(employeeId)?.has(date));
-  return { days, people, records, holidays, holidaySet, holidaysFor, shiftOn, recordsOf, spanOf, untracked, startDate, unpaidRequest, settings, today: today() };
+  const now = new Date();
+  return { days, people, records, holidays, holidaySet, holidaysFor, shiftOn, recordsOf, spanOf, untracked, startDate, unpaidRequest, settings, today: istDate(now), now };
 }
 
 /** Payable and loss-of-pay days per person for a month (the month summary, and Payroll's input). */
-export async function monthRows(accountId: string, orgId: string, month: string) {
-  return periodRows(accountId, orgId, daysOfMonth(month));
+export async function monthRows(accountId: string, orgId: string, month: string, opts?: { earnedToDate?: boolean }) {
+  return periodRows(accountId, orgId, daysOfMonth(month), opts);
 }
 
 /** The same figures for any run of days — a pay period need not be a calendar month. */
-export async function periodRows(accountId: string, orgId: string, days: string[]) {
+export async function periodRows(accountId: string, orgId: string, days: string[], { earnedToDate = false } = {}) {
   const ctx = await periodContext(accountId, orgId, days[0], days[days.length - 1]);
+  const earnedDays = earnedToDate ? days.filter((day) => day <= ctx.today) : days;
   /* Late marks and early exits under the company's rules: the part leave does not cover is loss of pay, never silently (markRules.ts). */
   const { penaltiesOver } = await import('./markRules.js');
-  const penalties = await penaltiesOver(accountId, orgId, days, { ctx });
+  const penalties = await penaltiesOver(accountId, orgId, earnedDays, { ctx });
   /* Overtime at each day's rate, and the part over the company's caps (overtimePolicy.ts), beside the plain approved minutes Payroll reads. */
   const { overtimeDaysOver, overtimeTotals } = await import('./overtimeFigures.js');
   const overtime = await overtimeDaysOver(ctx, orgId);
   return ctx.people.map((p) => {
-    const span = ctx.spanOf(p);
+    const employedDays = ctx.spanOf(p);
+    const span = earnedToDate ? employedDays.filter((day) => day <= ctx.today) : employedDays;
     const spanSet = new Set(span);
     const recs = ctx.recordsOf.get(p.id) || new Map();
     const unpaidLeaveDays = [...recs.values()].filter(
@@ -588,6 +591,7 @@ export async function periodRows(accountId: string, orgId: string, days: string[
       shift: (d) => ctx.shiftOn(p.id, d).rule,
       holidays: ctx.holidaysFor(p),
       today: ctx.today,
+      now: ctx.now,
       unpaidLeaveDays,
       penaltyDays: pen?.lossOfPayDays ?? 0,
     });
@@ -599,7 +603,8 @@ export async function periodRows(accountId: string, orgId: string, days: string[
       unpaidLeaveDays,
       ...summary,
       ...overtimeTotals(overtime.days.get(p.id), counted, overtime.policy),
-      totalDays: summary.totalDays + untrackedDays,
+      notYet: summary.notYet + (employedDays.length - span.length),
+      totalDays: employedDays.length,
       payableDays: summary.payableDays + untrackedDays,
       untrackedDays,
       earlyCount: pen?.earlyMarks ?? 0,

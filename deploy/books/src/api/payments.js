@@ -23,8 +23,8 @@ const base = () => `/orgs/${encodeURIComponent(orgId())}`;
 const opts = { skipWarehouseHeader: true };
 
 /** The cash and bank ledgers this branch may receive or pay through. */
-export async function listPaymentModes() {
-  const data = await apiFetch(`${base()}/payment-modes`, opts);
+export async function listPaymentModes({ includeBranch = false } = {}) {
+  const data = await apiFetch(`${base()}/payment-modes${includeBranch ? '?includeBranch=true' : ''}`, opts);
   return Array.isArray(data?.modes) ? data.modes : [];
 }
 
@@ -47,8 +47,11 @@ export async function listPayments({ direction = 'RECEIPT', unreconciled = false
  * those numbers rather than adding the receipt to its own copy, because its
  * own copy is the thing that used to drift.
  */
-export async function createPayment(payload) {
-  const data = await apiFetch(`${base()}/payments`, { method: 'POST', body: payload, ...opts });
+export async function createPayment(payload, { idempotencyKey } = {}) {
+  const data = await apiFetch(`${base()}/payments`, {
+    method: 'POST', body: payload, ...opts,
+    headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+  });
   if (data?.approvalRequired) return { approvalRequired: true, docId: data.docId, ruleName: data.ruleName };
   if (!data?.payment) return null;
   return { ...data.payment, settlements: Array.isArray(data.settlements) ? data.settlements : [] };

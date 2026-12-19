@@ -1,3 +1,4 @@
+import { FeedbackArt } from './FeedbackArt';
 import React from 'react';
 
 class ErrorBoundary extends React.Component {
@@ -20,15 +21,16 @@ class ErrorBoundary extends React.Component {
 
     return (
       <div className="ui-min-h-viewport flex items-center justify-center ui-sunken p-6">
-        <div className="w-full max-w-lg ui-surface border rounded-xl p-6">
+        <div className="w-full max-w-lg ui-surface border rounded-xl p-6 text-center" role="alert">
+          <FeedbackArt kind="error" />
           <div className="ui-t-sec">This page could not be shown</div>
           <div className="text-sm ui-muted mt-2">
             Reload the page. Nothing you saved is lost. If it happens again, write to support@clor.in.
           </div>
-          <div className="mt-6 flex gap-2">
+          <div className="mt-6 flex justify-center gap-2">
             <button
               type="button"
-              className="px-4 py-2 rounded-lg ui-primary-bg"
+              className="ui-btn ui-btn-primary"
               onClick={() => window.location.reload()}
             >
               Reload the page

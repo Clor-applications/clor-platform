@@ -14,14 +14,6 @@ const formatCount = (value) => value.toLocaleString('en-IN');
 const shareFormat = new Intl.NumberFormat('en-IN', { style: 'percent', maximumFractionDigits: 1 });
 const shareWords = (fraction) => fraction < 0.001 ? '<0.1%' : shareFormat.format(fraction);
 
-/** Keep at most five slices. The remaining categories still count toward the total. */
-export function topParts(parts, otherLabel = 'Other') {
-  const ranked = parts.filter((part) => Number.isFinite(part.value) && part.value > 0).sort((a, b) => b.value - a.value);
-  if (ranked.length <= 5) return ranked;
-  const other = ranked.slice(4).reduce((sum, part) => sum + part.value, 0);
-  return [...ranked.slice(0, 4), { key: 'remaining-categories', label: otherLabel, value: other, tone: 'none' }];
-}
-
 /** A donut and its legend share the same parts. Supply a formatter for money. */
 export function PartsRing({ parts, total, middle, middleWords, label, formatValue = formatCount, showShares = false }) {
   const [lit, setLit] = useState(null);
@@ -106,7 +98,7 @@ export function PartsBar({ parts, middle, middleWords, label }) {
  * is the newest value, and the columns are its history with the newest drawn strong.
  * Each view: { key, label, value (the big figure in words), points: [{ key, label, value, words }] }.
  */
-export function ViewSwitch({ views, label, initial }) {
+export function ViewSwitch({ views, label, initial, onPointSelect }) {
   const [on, setOn] = useState(initial || views[0]?.key);
   const view = views.find((v) => v.key === on) || views[0];
   if (!view) return null;
@@ -130,6 +122,10 @@ export function ViewSwitch({ views, label, initial }) {
           <ol className="ui-views-cols" aria-label={view.colsLabel || `${view.label}, month by month`}>
             {view.points.map((p, i) => (
               <li key={p.key} aria-label={`${p.label}: ${p.words}`} title={`${p.label}: ${p.words}`} data-now={i === view.points.length - 1 || undefined}>
+                {onPointSelect && p.key != null && (
+                  <button className="ui-views-point" type="button" aria-label={`Open ${p.detail || p.label}, ${view.label} ${p.words}`}
+                    onClick={() => onPointSelect(p.key)} />
+                )}
                 <span className="ui-views-col" aria-hidden="true"><i style={{ height: `${Math.max(2, (Math.abs(Number(p.value) || 0) / max) * 100)}%` }} /></span>
                 <span className="ui-views-month" aria-hidden="true">{p.tick ?? p.label}</span>
               </li>

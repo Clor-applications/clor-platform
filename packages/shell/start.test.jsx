@@ -41,6 +41,18 @@ describe('Start a free trial', () => {
     expect(appOf('projects')).toBe('');
   });
 
+  it('keeps Payroll trial sign-up available and names the signed-in session on its continuation', async () => {
+    window.history.replaceState(null, '', '/start?app=payroll');
+    const onSignIn = vi.fn();
+    const { rerender } = render(<Start onHome={() => {}} onSignIn={onSignIn} />);
+    expect(await screen.findByRole('heading', { name: 'Sign up for Payroll' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    rerender(<Start onHome={() => {}} onSignIn={onSignIn} signedIn={{ name: 'Viewer' }} />);
+    expect(screen.getByText(/signed in as Viewer/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to Payroll' }));
+    expect(onSignIn).toHaveBeenCalledWith('payroll');
+  });
+
   it('asks for the email, says the days and that no card is taken, sends the link for the app the pricing button named, then says check your mail', async () => {
     window.history.replaceState(null, '', '/start?app=books');
     api.start.mockResolvedValue({ ok: true });

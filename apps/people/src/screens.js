@@ -1,4 +1,6 @@
 import React from 'react';
+import AttendanceReports from '../../attendance/src/screens/AttendanceReports';
+import Transactions from '../../attendance/src/screens/Transactions';
 import OpenInCompanyAdmin from '@ui/company/OpenInCompanyAdmin';
 /**
  * Every screen People shows, in one place, so the manifest can load
@@ -82,7 +84,6 @@ export { default as TimeOverview } from '@ui/timeOff/TimeOverview';
 export { default as WorkingWeek } from '@ui/timeOff/WorkingWeek';
 export { default as LeaveBalances } from '@ui/timeOff/LeaveBalances';
 export { default as LeaveTypes } from '@ui/timeOff/LeavePolicy';
-export { default as LeaveCalendar } from '@ui/timeOff/LeaveCalendar';
 export { default as LeaveRegister } from '@ui/timeOff/LeaveRegister';
 export { default as TeamAttendance } from '@ui/timeOff/TeamAttendance';
 export { default as LeaveYearEnd } from '@ui/timeOff/YearEnd';
@@ -122,10 +123,12 @@ export { default as WeeklyOffPolicy } from '../../attendance/src/screens/WeeklyO
 export { default as OvertimePolicy } from '../../attendance/src/screens/OvertimePolicy';
 export { default as ShiftPolicy } from '../../attendance/src/screens/AttendanceRules';
 export { default as Contractors } from '../../attendance/src/screens/Contractors';
-export { default as AttendanceReports } from '../../attendance/src/screens/AttendanceReports';
+export { AttendanceReports };
+/* A reports-home link names one report. The menu opens the whole catalogue. */
+export const AttendanceReportsAt = (props) => React.createElement(AttendanceReports, { ...props, initialReport: props.params?.report || '' });
 export { default as MonthSummary } from '../../attendance/src/screens/MonthSummary';
 export { default as AttendanceRegister } from '../../attendance/src/screens/AttendanceRegister';
-export { default as Transactions } from '../../attendance/src/screens/Transactions';
+export const PunchLog = (props) => React.createElement(Transactions, { ...props, title: 'Punches' });
 export { default as DataImport } from '../../attendance/src/screens/DataImport';
 /* One audit trail for the company, in Workspace (ADR-010); this opens it on People and Attendance's share. */
 export const AuditLogs = () => React.createElement(OpenInCompanyAdmin, { title: 'Audit logs', screen: 'audit', forApp: 'attendance' });

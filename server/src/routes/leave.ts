@@ -1366,19 +1366,20 @@ async function keepLeaveDocument(accountId: string, orgId: string, employeeId: s
 
 /** Undo an approved leave's days. Days someone clocked in on anyway are theirs, and stay. */
 async function clearLeaveDays(orgId: string, requestId: string) {
-  const linked = await peoplePrisma.attendanceRecord.findMany({ where: { orgId, leaveRequestId: requestId }, select: { date: true, employeeId: true } });
+  const linked = await peoplePrisma.attendanceRecord.findMany({ where: { orgId, leaveRequestId: requestId } });
   for (const day of linked) await assertMonthOpen(orgId, day.date, day.employeeId);
-  /* A half-day leave's day keeps its punches: worked out again without the leave. */
-  const halves = await peoplePrisma.attendanceRecord.findMany({ where: { orgId, leaveRequestId: requestId, status: { not: 'ON_LEAVE' } } });
-  for (const h of halves) {
+  const workDate = today();
+  for (const h of linked) {
+    const noPunches = !h.checkIn && !h.checkOut;
+    const leaveOnly = !h.attendanceRequestId && !h.dayKind && (h.source === 'LEAVE' || h.source === 'DEVICE');
+    if (noPunches && (h.status === 'ON_LEAVE' || (h.date > workDate && leaveOnly))) {
+      await peoplePrisma.attendanceRecord.delete({ where: { id: h.id } });
+      await logDayChange({ accountId: h.accountId, orgId, employeeId: h.employeeId, date: h.date, recordId: h.id, action: 'LEAVE_CANCELLED', before: h, after: null, userId: 'system', reason: 'Leave cancelled or rejected' });
+      continue;
+    }
     const emp = await peoplePrisma.employee.findFirst({ where: { id: h.employeeId, orgId }, select: { id: true, branchId: true, areaId: true } });
     if (!emp) continue;
-    await writeDay({ accountId: h.accountId, orgId, userId: 'system', employee: emp, date: h.date, checkIn: h.checkIn, checkOut: h.checkOut, source: h.source === 'LEAVE' ? 'DEVICE' : h.source, leaveRequestId: null, reason: 'Half-day leave cancelled or rejected' });
-  }
-  const cleared = await peoplePrisma.attendanceRecord.findMany({ where: { orgId, leaveRequestId: requestId, status: 'ON_LEAVE', checkIn: null } });
-  await peoplePrisma.attendanceRecord.deleteMany({ where: { orgId, leaveRequestId: requestId, status: 'ON_LEAVE', checkIn: null } });
-  for (const r of cleared) {
-    await logDayChange({ accountId: r.accountId, orgId, employeeId: r.employeeId, date: r.date, recordId: r.id, action: 'LEAVE_CANCELLED', before: r, after: null, userId: 'system', reason: 'Leave cancelled or rejected' });
+    await writeDay({ accountId: h.accountId, orgId, userId: 'system', employee: emp, date: h.date, checkIn: h.checkIn, checkOut: h.checkOut, source: h.source === 'LEAVE' ? 'DEVICE' : h.source, leaveRequestId: null, reason: 'Leave cancelled or rejected' });
   }
 }
 
@@ -1537,7 +1538,7 @@ export async function approveLeave(accountId: string, orgId: string, r: any, use
       await writeDay({
         accountId, orgId, userId, employee, date: day,
         checkIn: existing?.checkIn ?? null, checkOut: existing?.checkOut ?? null,
-        source: existing?.source && existing.source !== 'LEAVE' ? existing.source : 'DEVICE',
+        source: existing?.source ?? 'LEAVE',
         leaveRequestId: r.id, halfDayLeave: half, leaveHours: !half && r.minutes ? { fromTime: r.fromTime, toTime: r.toTime, minutes: r.minutes } : null,
         /* A private type's name and reason stay off the day record, which attendance staff read. */
         note: type.isPrivate ? `${PRIVATE_LABEL}, ${what}` : `${type.name}, ${what}: ${r.reason}`.slice(0, 500),
@@ -1773,7 +1774,8 @@ export async function tellAboutLeave(orgId: string, r: any, ctx: { approvedBy?: 
   }
   const word = ({ APPROVED: 'approved', REJECTED: 'not approved', CANCELLED: 'cancelled' } as Record<string, string>)[r.status];
   if (emp.userId && !byPerson(r.reviewedByUserId)) {
-    await sendNotice(emp.accountId, orgId, [emp.userId], { kind: 'attendance.leave_decided', title: `Your ${r.leaveTypeName}, ${when}, is ${word}`, body: r.reviewNote || null, link: { app, screen: 'myLeave' } }, { except: r.reviewedByUserId, dedupeKey: `leave-decided:${r.id}:${r.status}` });
+    const span = r.status === 'CANCELLED' ? `${when} (${leaveNoticeBody(r, days).toLowerCase()})` : when;
+    await sendNotice(emp.accountId, orgId, [emp.userId], { kind: 'attendance.leave_decided', title: `Your ${r.leaveTypeName}, ${span}, is ${word}`, body: r.reviewNote || null, link: { app, screen: 'myLeave' } }, { except: r.reviewedByUserId, dedupeKey: `leave-decided:${r.id}:${r.status}` });
   }
   /*
    * The person took back leave that was approved: whoever approved it plans
@@ -2963,16 +2965,30 @@ leaveRouter.get(`${base}/requests/:id`, canOrStep(PermissionAction.VIEW, R.leave
     if (!stored.length && r.managerApprovedAt) history.push({ at: r.managerApprovedAt, what: r.managerApprovedById ? 'Approved by the manager' : 'Handed on to HR', by: manager?.name || null, note: shaped.reasonHidden ? null : r.managerNote });
     if (!stored.length && r.reviewedAt && r.status !== 'PENDING') history.push({ at: r.reviewedAt, what: ({ APPROVED: 'Approved', REJECTED: 'Rejected', CANCELLED: 'Cancelled' } as Record<string, string>)[r.status] || r.status, by: names.get(r.reviewedByUserId || '') || null, note: shaped.reviewNote });
     const dates = employee && type ? await dayPlan(orgId, employee, r.fromDate, r.toDate, type, r) : [];
-    let balance = null;
-    if (type?.isPaid && !shaped.reasonHidden) {
-      const year = await leaveYearOf(orgId, r.fromDate);
-      const { balances } = await balancesFor(accountId, orgId, [r.employeeId], year, r.fromDate > today() ? r.fromDate : undefined);
-      const b = balances.get(r.employeeId)!.get(type.id)!;
-      /* "Without" adds this request back while it still holds days (waiting or approved). */
-      const holds = OPEN.includes(r.status);
-      balance = { year, label: periodLabel(await leavePeriodOf(orgId), year), allocated: b.allocated, available: b.available, without: b.available == null ? null : round(b.available + (holds ? r.days : 0)), with: b.available == null ? null : round(holds ? b.available : b.available - r.days) };
+    const parts = r.groupId ? masked(await withTypes(orgId, await peoplePrisma.leaveRequest.findMany({ where: { accountId, orgId, employeeId: r.employeeId, groupId: r.groupId }, orderBy: { fromDate: 'asc' } })), reads) : [];
+    const period = await leavePeriodOf(orgId);
+    const selectedYear = periodOf(period, r.fromDate);
+    const groups = new Map<string, { year: number; typeId: string; typeName: string; asOf: string; held: number; requested: number; open: boolean }>();
+    for (const part of parts.length ? parts : [shaped]) {
+      if (!part.isPaid || part.reasonHidden) continue;
+      const year = periodOf(period, part.fromDate);
+      const key = `${year}:${part.leaveTypeId}`;
+      const entry = groups.get(key) || { year, typeId: part.leaveTypeId, typeName: part.leaveTypeName, asOf: part.fromDate, held: 0, requested: 0, open: false };
+      if (part.fromDate > entry.asOf) entry.asOf = part.fromDate;
+      entry.requested += part.days;
+      if (OPEN.includes(part.status)) { entry.held += part.days; entry.open = true; }
+      groups.set(key, entry);
     }
-    const parts = r.groupId ? masked(await withTypes(orgId, await peoplePrisma.leaveRequest.findMany({ where: { orgId, groupId: r.groupId }, orderBy: { fromDate: 'asc' } })), reads) : [];
+    const periodBalances = [];
+    for (const entry of groups.values()) {
+      const { balances } = await balancesFor(accountId, orgId, [r.employeeId], entry.year, entry.asOf > today() ? entry.asOf : undefined);
+      const b = balances.get(r.employeeId)?.get(entry.typeId);
+      if (!b) continue;
+      periodBalances.push({ year: entry.year, label: periodLabel(period, entry.year), typeId: entry.typeId, typeName: entry.typeName, open: entry.open,
+        allocated: b.allocated, available: b.available, without: b.available == null ? null : round(b.available + entry.held),
+        with: b.available == null ? null : round(entry.open ? b.available : b.available - entry.requested) });
+    }
+    const balance = periodBalances.find((b) => b.year === selectedYear && b.typeId === r.leaveTypeId) ?? null;
     const turn = r.status === 'PENDING' && !r.ruleId ? await hrMayDecide(orgId, 'leave', r, await leaveChainFor(orgId, r.leaveTypeId)) : { ok: true as const };
     /* The manager (or their stand-in) reading it is not waiting on anyone: Approve takes their step, as it does on the Approvals row. */
     const reader = turn.ok ? null : await peoplePrisma.employee.findFirst({ where: { orgId, userId: req.auth!.userId }, select: { id: true } });
@@ -2985,6 +3001,7 @@ leaveRouter.get(`${base}/requests/:id`, canOrStep(PermissionAction.VIEW, R.leave
       history,
       dates,
       balance,
+      periodBalances,
       canEdit: editable,
       canShorten: r.status === 'APPROVED' && !r.halfDay && r.fromDate <= today() && r.toDate > today(),
       parts: parts.map((p: any) => ({ id: p.id, fromDate: p.fromDate, toDate: p.toDate, days: p.days, halfDay: p.halfDay ?? null, status: p.status, leaveTypeName: p.leaveTypeName, overflowOfId: p.overflowOfId ?? null })),
@@ -3042,7 +3059,7 @@ leaveRouter.get('/orgs/:orgId/attendance/payable-days', requirePermission(ATTEND
   const month = /^\d{4}-\d{2}$/.test(String(req.query.month || '')) ? String(req.query.month) : today().slice(0, 7);
   const scope = await teamScope(req);
   const { payableMonth } = await import('../services/attendance/payableDays.js');
-  const out = await payableMonth(accountId, orgId, month, scope.all ? null : scope.ids);
+  const out = await payableMonth(accountId, orgId, month, scope.all ? null : scope.ids, { earnedToDate: req.query.basis === 'earned' });
   /* Once a payroll run has taken the month, say when: the figures are then the ones paid. */
   const periods = await payrollPrisma.payrollPeriod.findMany({ where: { orgId, startDate: { lte: `${month}-31` }, endDate: { gte: `${month}-01` } }, select: { id: true, name: true } });
   const run = periods.length ? await payrollPrisma.payrollRun.findFirst({ where: { orgId, periodId: { in: periods.map((p) => p.id) }, status: { in: ['APPROVED', 'LOCKED', 'PAID', 'POSTED'] } }, orderBy: { updatedAt: 'desc' }, select: { periodId: true, status: true, updatedAt: true } }) : null;

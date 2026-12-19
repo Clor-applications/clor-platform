@@ -1,3 +1,4 @@
+import { payrollForLocation } from '@ui/utils/bookJournals';
 import InventoryModule from './features/inventory/InventoryModule';
 import './books.css';
 import CostProfitCentres from './features/accounting/CostProfitCentres';
@@ -12,14 +13,13 @@ import useStockSync from './features/inventory/useStockSync';
 import { useCompanyFromServer } from '@ui/hooks/useCompanyFromServer';
 import Toaster from '@ui/components/ui/Toaster';
 import ResizableTables from '@ui/components/ResizableTables';
-import StockTransferModule, { StockTransferEditor } from './features/inventory/StockTransferModule';
 import { ensureBranchAccounts } from './features/inventory/branchAccounts';
 import { getPeriodLockPolicy } from './api/periodLock';
 import { listCustomers, listVendors } from '@ui/api/masters';
 import { reconcilePartyCodes } from '@ui/utils/partyCodeSync';
 import { isCompanyGstEnabled, isCompanyTaxEnabled } from '@ui/utils/gst';
 import { computeInventorySummaryByItemId, isStockItem } from '@ui/utils/inventory';
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ClorMark } from '@ui/components/brand';
 import { ArrowLeft, ArrowLeftRight, BadgePercent, BarChart3, Boxes, Building2, Check, ChevronDown, ClipboardList, FileStack, FileText, Landmark, ListChecks, LogOut, NotebookPen, Package, PanelLeftOpen, Plus, Receipt, RefreshCw, Search, Settings, ShoppingCart, SlidersHorizontal, Tags, Truck, UserRound, Users, X } from 'lucide-react';
@@ -129,7 +129,6 @@ const HUB_SCREEN_FEATURES = {
   dimensionReport: ['costCenters'],
   centreSummary: ['costCenters'],
   centrePnl: ['costCenters'],
-  dataImport: ['imports'],
   discountRules: ['discountRules'],
   inventoryOverview: ['inventory'],
   paymentsExpense: ['expenses'],
@@ -153,6 +152,8 @@ import {
   PurchaseOrderForm,
   PurchaseOrdersList,
 } from './features/purchase';
+const StockTransferModule = lazy(() => import('./features/inventory/StockTransferModule'));
+const StockTransferEditor = lazy(() => import('./features/inventory/StockTransferModule').then((m) => ({ default: m.StockTransferEditor })));
 const CashBankModule = lazy(() => import('./features/cashBank/CashBankModule'));
 import { SettingsWarehouses } from './features/admin/SettingsWarehouses';
 import { createWarehouse, listWarehouses } from './api/admin';
@@ -250,7 +251,8 @@ import { onPlatformContextChange, orgId as platformOrgId, requestSwitchCompany, 
 import { logout as platformLogout } from '@platform/auth';
 import { registerLedgerForm } from './components/pickers/ledgerFormRegistry';
 import { useDismissable } from '@ui/components/ui/useDismissable';
-import ReportsWorkspace from './features/reports/ReportsWorkspace';
+import { clearBooksReportLocation, isBooksReportLocation } from './features/reports/reportLocation';
+const ReportsWorkspace = lazy(() => import('./features/reports/ReportsWorkspace'));
 import { ExpensesList, ExpenseForm, JournalEntryForm } from './features/expenses/ExpenseScreens';
 import { normalizeId, ChartAccountForm } from './appShared';
 import { ItemsList, ChartOfAccounts, UomsList, ItemCategoriesList, GstRatesList } from './features/masters/AccountingMasters';
@@ -359,11 +361,12 @@ const TrialBalance = ({ db, currentCompany, onOpenLedger }) => {
   );
 };
 
+const FALLBACK_COMPANY = { id: 1, name: 'Accounting', currency: 'INR' };
+
 // Screens the Reports module lights in the rail while one of them is open.
 const REPORT_SCREENS = new Set(['dimensionReport', 'centreSummary', 'centrePnl', 'reports', 'trialBalance', 'profitLoss', 'balanceSheet', 'cashFlow', 'gstr1', 'gstr3b', 'salesReports']);
 export { SettingsView };
 export { LegacyGstr1Report } from './features/gst/GstCompliance';
-export { expenseTdsBase } from './features/expenses/ExpenseScreens';
 export { ExpensesList, ExpenseForm, JournalEntryForm, ChartAccountForm };
 /**
  * Settings keys that used to open Accounting's own copies of the company's
@@ -488,8 +491,10 @@ const SalesReports = ({ db, currentCompany }) => {
  * one line saying what question it answers, grouped by category. Tiles are
  * clickable cards, so they take the hover lift.
  */
-const ReportsOverview = ({ db, currentCompany, onNavigate, onExit, isEnabled, canView, branches = [], warehouses = [], defaultBranchId = '', defaultWarehouseId = '', onLoadSamples, onLoadInventorySamples }) => (
+const ReportsOverview = ({ db, currentCompany, onNavigate, onExit, isEnabled, canView, branches = [], warehouses = [], defaultBranchId = '', defaultWarehouseId = '', onLoadSamples, onLoadInventorySamples, navigation }) => (
   <ReportsWorkspace
+    persistLocation
+    navigation={navigation}
     db={db}
     currentCompany={currentCompany}
     onNavigate={onNavigate}
@@ -510,7 +515,7 @@ const MdmOverview = () => {
   return (
     <div className="ui-surface rounded-xl shadow-sm p-6 border">
       <h3 className="ui-t-sec mb-2">Master Data (MDM)</h3>
-      <p className="ui-muted">Select a master from the sidebar</p>
+      <p className="ui-muted">Choose a master from Master Data navigation</p>
     </div>
   );
 };
@@ -641,7 +646,7 @@ const AppShell = () => {
 
   useEffect(() => {
     setDb((prev) => normalizeDB(prev));
-  }, []);
+  }, [setDb]);
 
   /*
    * A different company is a different set of books, not a merge.
@@ -750,14 +755,14 @@ const AppShell = () => {
   const currentCompany =
     (db.companies || []).find((c) => c.id === db.activeCompanyId) ||
     (db.companies || [])[0] ||
-    { id: 1, name: 'Accounting', currency: 'INR' };
+    FALLBACK_COMPANY;
 
   /* Money and dates are formatted from the company's own settings (currency,
      decimal places, number and date format) by helpers that have no company
      in hand, so the active company's choices are kept where they can read them. */
   useEffect(() => {
     if (isAuthenticated && currentCompany?.profile?.backendCompanyId) rememberCompanyDisplaySettings(currentCompany);
-  }, [isAuthenticated, currentCompany?.id, currentCompany?.currency, currentCompany?.profile?.backendCompanyId, currentCompany?.profile?.companySettings]);
+  }, [isAuthenticated, currentCompany]);
 
   // Fresh browser, existing books: pull server documents into the local db.
   const [documentRefreshKey, setDocumentRefreshKey] = useState(0);
@@ -765,8 +770,10 @@ const AppShell = () => {
   /* Customer and vendor codes are allotted by the server, so the working copy
      takes the server's codes whenever one of the two code features is on. */
   const partyCodesOrgId = String(platformOrgId() || '').trim();
+  const customerCodesEnabled = isEnabled('customerCodes');
+  const vendorCodesEnabled = isEnabled('vendorCodes');
   useEffect(() => {
-    if (!isAuthenticated || !partyCodesOrgId || !currentCompany?.id || featuresLoading || (!isEnabled('customerCodes') && !isEnabled('vendorCodes'))) return;
+    if (!isAuthenticated || !partyCodesOrgId || !currentCompany?.id || featuresLoading || (!customerCodesEnabled && !vendorCodesEnabled)) return;
     let cancelled = false;
     const allPages = async (loader, field) => {
       const rows = [];
@@ -778,15 +785,15 @@ const AppShell = () => {
       }
     };
     Promise.all([
-      isEnabled('customerCodes') ? allPages(listCustomers, 'customers') : Promise.resolve([]),
-      isEnabled('vendorCodes') ? allPages(listVendors, 'vendors') : Promise.resolve([]),
+      customerCodesEnabled ? allPages(listCustomers, 'customers') : Promise.resolve([]),
+      vendorCodesEnabled ? allPages(listVendors, 'vendors') : Promise.resolve([]),
     ]).then(([customers, vendors]) => {
       if (!cancelled && String(platformOrgId() || '') === partyCodesOrgId) {
         setDb((previous) => reconcilePartyCodes(previous, currentCompany.id, customers, vendors));
       }
     }).catch(() => { /* local master data remains available offline */ });
     return () => { cancelled = true; };
-  }, [isAuthenticated, partyCodesOrgId, currentCompany?.id, featuresLoading, isEnabled('customerCodes'), isEnabled('vendorCodes'), setDb]);
+  }, [isAuthenticated, partyCodesOrgId, currentCompany?.id, featuresLoading, customerCodesEnabled, vendorCodesEnabled, setDb]);
   /* The TDS compliance stores follow the same rule as every master: local
      is the working copy, the server is where every device meets. */
   useTdsSync(db, setDb, isAuthenticated ? currentCompany : null);
@@ -847,7 +854,7 @@ const AppShell = () => {
   const [activeBranchId, setActiveBranchId] = useState(() => String(selectedBranchId() || ''));
   const financialYearCollections = useMemo(() => [
     'invoices', 'creditNotes', 'bills', 'debitNotes', 'expenses', 'receipts', 'payments',
-    'journalEntries', 'bankTransactions', 'estimates', 'purchaseOrders', 'salesOrders',
+    'journalEntries', 'payrollJournalEntries', 'bankTransactions', 'estimates', 'purchaseOrders', 'salesOrders',
     'deliveryChallans', 'stockTransfers', 'stockAdjustments', 'tdsTransactions', 'tdsChallans',
   ], []);
   const fiscalYearStartMonth = useMemo(() => {
@@ -948,7 +955,7 @@ const AppShell = () => {
       setDb((prev) => ({ ...prev, periodLockPolicies: [...(prev.periodLockPolicies || []).filter((row) => Number(row.companyId) !== Number(currentCompany.id)), { companyId: currentCompany.id, policy }] }));
     }).catch(() => {});
     return () => { live = false; };
-  }, [isAuthenticated, activeOrgId, currentCompany?.id]);
+  }, [isAuthenticated, activeOrgId, currentCompany?.id, setDb]);
   const userDisplayName =
     [meUser.firstName, meUser.lastName].filter(Boolean).join(' ').trim() || String(meUser.fullName || '').trim();
   const userAvatarUrl = meUser.avatarUrl || '';
@@ -972,6 +979,10 @@ const AppShell = () => {
     const list = authCtx?.data?.orgs;
     return Array.isArray(list) ? list : [];
   }, [authCtx?.data]);
+  const activeMembership = availableOrgs.find((membership) => String(membership.orgId) === activeOrgId);
+  const homeAccount = authCtx.data?.accounts?.find((account) => account.home);
+  const canCreateCompany = Boolean(homeAccount && activeMembership && activeMembership.accountId === homeAccount.id &&
+    !activeMembership.supportGrant && ['OWNER', 'ADMIN'].includes(homeAccount.role));
 
   /*
    * The company this account holds, from the server.
@@ -1143,6 +1154,9 @@ const AppShell = () => {
       salesOrders: filterByWarehouse(db?.salesOrders),
       deliveryChallans: filterByWarehouse(db?.deliveryChallans),
       expenses: filterByWarehouse(db?.expenses),
+      payrollJournalEntries: payrollForLocation(db.payrollJournalEntries, {
+        activeWh, activeBr, warehouseBranch, hasBranchRestriction, allowedBranchIdSet,
+      }),
       stockTransfers: filterTransfers(db?.stockTransfers),
     };
   }, [
@@ -1219,6 +1233,7 @@ const AppShell = () => {
 
   /* Another app's shell may send someone straight to settings (?open=settings or a settings key); taken once, then forgotten from the address. */
   const [active, setActive] = useState(() => {
+    if (isBooksReportLocation()) return 'reports';
     try {
       const open = String(new URLSearchParams(window.location.search).get('open') || '').trim();
       if (open === 'journalEntries') return open;
@@ -1233,9 +1248,23 @@ const AppShell = () => {
     }
     return 'dashboard';
   });
+  const [reportNavigation, setReportNavigation] = useState(null);
   /* Settings screens open inside the Books shell (rail and screens panel), as in the Books build. */
   const dedicatedSettingsMode = false;
   const dedicatedReportsMode = active === 'reports';
+  const [partyDrilldown, setPartyDrilldown] = useState(null);
+  useEffect(() => {
+    if (active !== 'customers' && active !== 'vendors') setPartyDrilldown(null);
+  }, [active]);
+  const openPartyDrilldown = useCallback((screen, id) => {
+    setPartyDrilldown({ screen, id });
+    setActive(screen);
+  }, []);
+  const openAgeingReport = useCallback((name) => {
+    setReportNavigation((previous) => ({ bucketKey: 'outstanding', report: { name, bucketKey: 'outstanding' }, seq: (previous?.seq || 0) + 1 }));
+    setActive('reports');
+  }, []);
+
   const dedicatedMasterDataMode = MASTER_DATA_KEYS.has(active);
   const dedicatedWorkspaceMode = dedicatedSettingsMode || dedicatedReportsMode || dedicatedMasterDataMode;
   const workspaceReturnRef = useRef('dashboard');
@@ -1391,6 +1420,7 @@ const AppShell = () => {
   const [poEditor, setPoEditor] = useState({ open: false, initial: null });
   const [debitNoteEditor, setDebitNoteEditor] = useState({ open: false, initialOriginalBillId: null });
   const [creditNoteEditor, setCreditNoteEditor] = useState({ open: false, initialOriginalInvoiceId: null });
+  const [statementImportAccount, setStatementImportAccount] = useState(null);
   const [journalEditor, setJournalEditor] = useState({ open: false, initial: null });
   const [stockTransferEditor, setStockTransferEditor] = useState({ open: false, initial: null });
   const [autoSubmitTransfer, setAutoSubmitTransfer] = useState(null);
@@ -1420,21 +1450,6 @@ const AppShell = () => {
     if (active !== 'journalEntries') setJournalEditor({ open: false, initial: null });
     if (active !== 'warehouseTransfers' && active !== 'branchTransfers') setStockTransferEditor({ open: false, initial: null, mode: null });
   }, [active, onSettingsDetour]);
-
-  // What each settings area would tell you if you opened it. Shown beside its
-  // name in the rail, so "is email set up?" and "how many branches?" answer
-  // themselves. Cheap to read, and it keeps a 15-item list from being opaque.
-  const branchCountLabel = branches.length ? String(branches.length) : '';
-  const warehouseCountLabel = warehouses.length ? String(warehouses.length) : '';
-  const featureCountLabel = useMemo(() => {
-    const flags = currentCompany?.profile?.features;
-    if (!flags || typeof flags !== 'object') return '';
-    const values = Object.values(flags);
-    if (!values.length) return '';
-    return `${values.filter(Boolean).length}/${values.length}`;
-  }, [currentCompany?.profile?.features]);
-  const gstStateLabel = isCompanyGstEnabled(currentCompany) ? 'GST on' : 'GST off';
-  const emailStateLabel = currentCompany?.profile?.emailSettings?.fromAddress ? '' : 'Not set';
 
   const navModel = useMemo(
     () => [
@@ -1626,7 +1641,7 @@ const AppShell = () => {
      * else happened to invalidate this memo, and switching an application on
      * did nothing visible until the page was reloaded.
      */
-    [branchCountLabel, warehouseCountLabel, featureCountLabel, gstStateLabel, emailStateLabel, can, isEnabled, currentCompany]
+    [can, isEnabled, currentCompany]
   );
 
   /*
@@ -1713,6 +1728,7 @@ const AppShell = () => {
   );
 
   useScreenUrl({ active, setActive, isKnown: isKnownScreen, ready: !permsLoading && !featuresLoading && !permsError });
+  useEffect(() => { if (active !== 'reports') clearBooksReportLocation(); }, [active]);
 
   /*
    * Land in the app you actually use.
@@ -2018,9 +2034,19 @@ const AppShell = () => {
   // The module whose screens the split rail's second panel is showing.
   const selectedNavGroup = visibleNav.find((entry) => entry.type === 'group' && openGroups[entry.key]) || null;
 
+  const serverOrgId = resolveServerOrgId(currentCompany);
+  // A selection may change while the list is in flight. Validate the latest
+  // selection on success without restarting the request on every selection.
+  const reconcileWarehouseSelection = useEffectEvent((list) => {
+    if (activeWarehouseId && !list.some((w) => String(w.id) === String(activeWarehouseId))) {
+      selectWarehouse('');
+      setActiveWarehouseId('');
+    }
+  });
+
   useEffect(() => {
     if (!isAuthenticated) return;
-    const orgId = resolveServerOrgId(currentCompany);
+    const orgId = serverOrgId;
     if (!orgId) return;
 
     let cancelled = false;
@@ -2045,10 +2071,7 @@ const AppShell = () => {
         const list = (Array.isArray(data?.warehouses) ? data.warehouses : [])
           .map((warehouse) => ({ ...warehouse, companyId: currentCompany.id }));
         setWarehouses(list);
-        if (activeWarehouseId && !list.some((w) => String(w.id) === String(activeWarehouseId))) {
-          selectWarehouse('');
-          setActiveWarehouseId('');
-        }
+        reconcileWarehouseSelection(list);
       } catch (e) {
         if (cancelled) return;
         // Keep the last successful reference data visible. A transient API
@@ -2065,11 +2088,11 @@ const AppShell = () => {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, currentCompany?.id, currentCompany?.profile?.backendCompanyId, activeOrgId, dbStorageKey, warehousesReloadKey]);
+  }, [isAuthenticated, currentCompany?.id, serverOrgId, activeOrgId, dbStorageKey, warehousesReloadKey]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
-    const orgId = resolveServerOrgId(currentCompany);
+    const orgId = serverOrgId;
     if (!orgId) return;
 
     let cancelled = false;
@@ -2097,7 +2120,7 @@ const AppShell = () => {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, currentCompany?.id, currentCompany?.profile?.backendCompanyId, activeOrgId, dbStorageKey]);
+  }, [isAuthenticated, currentCompany?.id, serverOrgId, activeOrgId, dbStorageKey]);
 
   useEffect(() => {
     if (!isAuthenticated || !currentCompany?.id || !branches.length) return;
@@ -2233,7 +2256,7 @@ const AppShell = () => {
           || null;
 
         if (!head) {
-          const orgId = resolveServerOrgId(currentCompany);
+          const orgId = serverOrgId;
 
           if (orgId && branchId) {
             const payload = {
@@ -2321,8 +2344,9 @@ const AppShell = () => {
     warehousesLoading,
     warehouses,
     currentCompany?.id,
-    currentCompany?.profile?.backendCompanyId,
+    serverOrgId,
     currentCompany?.profile?.backendBranchId,
+    currentCompany?.docSettings?.migrations,
     db,
     activeWarehouseId,
     reloadWarehouses,
@@ -2367,7 +2391,7 @@ const AppShell = () => {
     return String(active || '')
       .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
       .replace(/^./, (c) => c.toUpperCase());
-  }, [active, navModel]);
+  }, [active, navModel, currentCompany.id, db.chartOfAccounts, ledgerNav.ledgerId]);
 
   const openModal = (content, opts = {}) => {
     if (!content) {
@@ -2386,7 +2410,7 @@ const AppShell = () => {
   const shareHandledRef = useRef(false);
 
   useEffect(() => {
-    if (shareHandledRef.current) return;
+    if (shareHandledRef.current || permsLoading || !can('SALES::Invoices::VIEW')) return;
 
     let invoiceId = '';
     try {
@@ -2398,16 +2422,17 @@ const AppShell = () => {
 
     if (!invoiceId) return;
 
-    const inv = (db.invoices || []).find((i) => String(i.id) === invoiceId && i.companyId === currentCompany.id) || null;
+    const inv = (dbForUser.invoices || []).find((invoice) => invoice.companyId === currentCompany.id &&
+      [invoice.backendInvoiceId, invoice.id].some((id) => id != null && String(id) === invoiceId));
     if (!inv) return;
 
     shareHandledRef.current = true;
     setActive('invoices');
-    openModal(<InvoicePreview db={db} currentCompany={currentCompany} invoice={inv} />, {
+    openModal(<InvoicePreview db={dbForUser} currentCompany={currentCompany} invoice={inv} />, {
       title: `Invoice ${inv?.number || ''}`.trim(),
       maxWidthClass: 'max-w-5xl',
     });
-  }, [db, currentCompany.id]);
+  }, [dbForUser, currentCompany, can, permsLoading]);
 
   /* The VIEW permission behind the open screen: the write guard turns it into "may you change anything here". */
   const activePerm = useMemo(() => permForActive(navModel, active) || settingFor(active)?.perm || null, [navModel, active]);
@@ -2488,6 +2513,8 @@ const AppShell = () => {
       case 'sales':
         return (
           <SalesOverview
+            onOpenParty={(id) => openPartyDrilldown('customers', id)}
+            onOpenAgeingReport={openAgeingReport}
             db={dbForUser}
             currentCompany={currentCompany}
             branches={branchesForUser}
@@ -2665,7 +2692,7 @@ const AppShell = () => {
             warehouses={warehousesForUser}
             branches={branchesForUser}
             defaultWarehouseId={activeWarehouseId}
-            onNewEstimate={() => setEstimateEditor({ open: true, initial: null })}
+            onNewEstimate={(initial) => setEstimateEditor({ open: true, initial })}
             onEditEstimate={(est) => setEstimateEditor({ open: true, initial: est })}
             onConvertToInvoice={(est) => {
               const initialInvoice = {
@@ -2694,8 +2721,10 @@ const AppShell = () => {
             }}
           />
         );
-      case 'journalEntries':
-        if (journalEditor.open) {
+      case 'journalEntries': {
+        const canCreateJournal = can('ACCOUNTING::Journal Entries::CREATE');
+        const canEditJournal = can('ACCOUNTING::Journal Entries::EDIT');
+        if (journalEditor.open && canCreateJournal && (!journalEditor.initial || canEditJournal)) {
           return (
             <JournalEntryForm
               db={dbForUser}
@@ -2713,6 +2742,9 @@ const AppShell = () => {
             db={dbForUser}
             setDb={setDb}
             currentCompany={currentCompany}
+            canCreate={canCreateJournal}
+            canEdit={canEditJournal}
+            canDelete={can('ACCOUNTING::Journal Entries::DELETE')}
             onNewJournal={() => setJournalEditor({ open: true, initial: null })}
             onEditJournal={(jv) => setJournalEditor({ open: true, initial: jv })}
             onNavigate={(screen, kind = '') => {
@@ -2721,6 +2753,7 @@ const AppShell = () => {
             }}
           />
         );
+      }
       case 'creditNotes':
         if (creditNoteEditor.open) {
           return (
@@ -2827,7 +2860,16 @@ const AppShell = () => {
           />
         );
       case 'bankCash':
-        return <ChartOfAccounts db={dbForUser} setDb={setDb} openModal={openModal} currentCompany={currentCompany} onOpenLedger={openLedger} />;
+        return <ChartOfAccounts
+          db={dbForUser}
+          setDb={setDb}
+          openModal={openModal}
+          currentCompany={currentCompany}
+          onOpenLedger={openLedger}
+          canCreate={can('ACCOUNTING::Chart of Accounts::CREATE')}
+          canEdit={can('ACCOUNTING::Chart of Accounts::EDIT')}
+          canDelete={can('ACCOUNTING::Chart of Accounts::DELETE')}
+        />;
       /*
        * The old screen lived at this key and is still reachable at
        * `cashBankImport` — it is where a statement is imported and its rows
@@ -2851,7 +2893,9 @@ const AppShell = () => {
               ...prev,
               bankTransactions: (Array.isArray(prev.bankTransactions) ? prev.bankTransactions : []).map((item) =>
                 String(item?.id) === String(txn.id) && Number(item?.companyId) === Number(currentCompany.id)
-                  ? { ...item, [field]: voucher.id, allocationStatus: 'Allocated', updatedAt: new Date().toISOString() }
+                  ? { ...item, [field]: voucher.id,
+                      ...(voucher.backendPaymentId ? { serverLinkedPaymentId: voucher.backendPaymentId } : {}),
+                      allocationStatus: 'Allocated', updatedAt: new Date().toISOString() }
                   : item
               ),
             }));
@@ -2862,6 +2906,7 @@ const AppShell = () => {
             ledgerAccountId: String(selectedCashBankAccount?.serverLedgerAccountId || selectedCashBankAccount?.backendLedgerId || txn.cashBankAccountId || ''),
             cashBankAccountId: txn.cashBankAccountId,
             sourceBankTransactionId: txn.id,
+            sourceBankEntryId: txn.source === 'STATEMENT' || txn.imported ? txn.backendBankEntryId : undefined,
             reference: txn.reference || '',
             notes: txn.narration || txn.description || '',
           };
@@ -2943,11 +2988,20 @@ const AppShell = () => {
                 { title: 'Contra — move between accounts', maxWidthClass: 'max-w-2xl' }
               )
             }
-            onImportStatement={() => setActive('cashBankImport')}
+            onImportStatement={() => {
+              setStatementImportAccount(null);
+              setActive('cashBankImport');
+            }}
             onOpenReconciliation={() => setActive('bankReco')}
             onOpenAccounts={() => setActive('bankCashAccounts')}
             onAllocateStatement={openStatementVoucher}
             onUncategorise={(row) => {
+              const entry = db.bankTransactions?.find((item) =>
+                item.companyId === currentCompany.id && String(item.id) === String(row.sourceId));
+              if (entry?.backendBankEntryId && entry.linkedPaymentId) {
+                notify.info('Reverse the linked payment or receipt before removing this allocation.');
+                return;
+              }
               setDb((prev) => ({
                 ...prev,
                 bankTransactions: (prev.bankTransactions || []).map((item) =>
@@ -3145,6 +3199,7 @@ const AppShell = () => {
             db={dbForUser}
             setDb={setDb}
             currentCompany={currentCompany}
+            initialAccountId={statementImportAccount?.companyId === currentCompany.id ? statementImportAccount.accountId : ''}
             openModal={openModal}
             openLedgerCreate={openLedgerCreate}
             openTxnLedgerCreate={openTxnLedgerCreate}
@@ -3206,6 +3261,7 @@ const AppShell = () => {
             setDb={setDb}
             currentCompany={currentCompany}
             initialAction={companiesIntent}
+            canCreateCompany={canCreateCompany}
             onActionConsumed={() => setCompaniesIntent(null)}
             onSwitched={(company) => {
               const targetOrgId = String(company?.profile?.backendCompanyId || '').trim();
@@ -3220,6 +3276,8 @@ const AppShell = () => {
       case 'purchaseOverview':
         return (
           <PurchaseOverview
+            onOpenParty={(id) => openPartyDrilldown('vendors', id)}
+            onOpenAgeingReport={openAgeingReport}
             db={dbForUser}
             currentCompany={currentCompany}
             onNavigate={(screen, kind = '') => {
@@ -3278,7 +3336,8 @@ const AppShell = () => {
               setBillEditor({
                 open: true,
                 initial: {
-                  vendorId: po.vendorId,
+                  vendorId: po.vendorId || (po.partyId && (dbForUser.vendors || []).find((vendor) =>
+                    vendor.companyId === currentCompany.id && String(vendor.backendPartyId) === String(po.partyId))?.id) || '',
                   warehouseId: po.warehouseId,
                   refNo: po.number,
                   refDate: po.date,
@@ -3298,9 +3357,12 @@ const AppShell = () => {
                    * form gets it when a line is entered directly.
                    */
                   items: (po.items || []).map((line) => {
-                    const master = (db.items || []).find((i) => String(i.id) === String(line.itemId));
+                    const master = (dbForUser.items || []).find((item) => item.companyId === currentCompany.id && (
+                      String(item.id) === String(line.itemId) || String(item.backendItemId || '') === String(line.itemId)
+                    ));
                     return {
                       ...line,
+                      itemId: String(master?.id || line.itemId || ''),
                       gstRate: Number(line.gstRate ?? master?.gstRate ?? 0),
                       hsnSac: line.hsnSac || master?.hsnSac || '',
                     };
@@ -3387,6 +3449,7 @@ const AppShell = () => {
                   setDb={setDb}
                   currentCompany={currentCompany}
                   initialOriginalBillId={debitNoteEditor.initialOriginalBillId}
+                  initialData={debitNoteEditor.initialData}
                   warehouses={warehousesForUser}
                   branches={branchesForUser}
                   defaultWarehouseId={activeWarehouseId}
@@ -3407,7 +3470,7 @@ const AppShell = () => {
             currentCompany={currentCompany}
             warehouses={warehousesForUser}
             defaultWarehouseId={activeWarehouseId}
-            onNewDebitNote={() => setDebitNoteEditor({ open: true, initialOriginalBillId: null })}
+            onNewDebitNote={(initialData) => setDebitNoteEditor({ open: true, initialOriginalBillId: null, initialData })}
             onNavigate={(screen, kind = '') => {
               if (screen === 'dataImport') setImportKind(kind);
               setActive(screen);
@@ -3433,6 +3496,7 @@ const AppShell = () => {
       case 'customers':
         return (
           <CustomersList
+            initialPartyId={partyDrilldown?.screen === 'customers' ? partyDrilldown.id : null}
             db={dbForUser}
             setDb={setDb}
             openModal={openModal}
@@ -3466,11 +3530,20 @@ const AppShell = () => {
       case 'itemCategories':
         return <ItemCategoriesList db={db} setDb={setDb} currentCompany={currentCompany} />;
       case 'vendors':
-        return <VendorsList db={dbForUser} setDb={setDb} openModal={openModal} currentCompany={currentCompany} />;
+        return <VendorsList initialPartyId={partyDrilldown?.screen === 'vendors' ? partyDrilldown.id : null} db={dbForUser} setDb={setDb} openModal={openModal} currentCompany={currentCompany} />;
       case 'mdm':
         return <MdmOverview />;
       case 'accounts':
-        return <ChartOfAccounts db={dbForUser} setDb={setDb} openModal={openModal} currentCompany={currentCompany} onOpenLedger={openLedger} />;
+        return <ChartOfAccounts
+          db={dbForUser}
+          setDb={setDb}
+          openModal={openModal}
+          currentCompany={currentCompany}
+          onOpenLedger={openLedger}
+          canCreate={can('ACCOUNTING::Chart of Accounts::CREATE')}
+          canEdit={can('ACCOUNTING::Chart of Accounts::EDIT')}
+          canDelete={can('ACCOUNTING::Chart of Accounts::DELETE')}
+        />;
       case 'trialBalance':
         return <TrialBalanceReport db={dbForUser} currentCompany={currentCompany} onOpenLedger={openLedger} />;
       case 'profitLoss':
@@ -3501,6 +3574,7 @@ const AppShell = () => {
       case 'reports':
         return (
           <ReportsOverview
+            navigation={reportNavigation}
             db={dbForUser}
             currentCompany={currentCompany}
             onNavigate={(key) => setActive(key)}
@@ -3531,11 +3605,11 @@ const AppShell = () => {
       case 'gstr3b':
         return <GstComplianceWorkspace db={dbForUser} currentCompany={currentCompany} branches={branchesForUser} initialReport="gstr3b" onBack={() => setActive(lastScreenRef.current || 'dashboard')} />;
       case 'msmeCompliance':
-        return <MsmeComplianceWorkspace db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
+        return <MsmeComplianceWorkspace key={currentCompany.id} db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
       case 'gstRates':
         return <GstRatesList db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
       case 'tdsRates':
-        return <TdsSettings db={dbForUser} setDb={setDb} currentCompany={currentCompany} sectionsOnly />;
+        return <TdsSettings db={dbForUser} setDb={setDb} currentCompany={currentCompany} canEdit={can('SETTINGS::Tax Settings::EDIT')} sectionsOnly />;
       case 'tcsRates':
         return <TcsRatesMaster db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
       case 'invoiceTemplates':
@@ -3579,6 +3653,7 @@ const AppShell = () => {
             db={dbForUser}
             setDb={setDb}
             currentCompany={currentCompany}
+            canEdit={can('SETTINGS::Tax Settings::EDIT')}
             onOpenChart={() => setActive('bankCash')}
             onOpenVendors={() => setActive('vendors')}
             onOpenCustomers={() => setActive('customers')}
@@ -3652,7 +3727,7 @@ const AppShell = () => {
       case 'settingsEmail':
         return <EmailSettings />;
       case 'settingsGovernance':
-        return <GovernanceSettings initialTab="rules" />;
+        return <GovernanceSettings initialTab="rules" canEditRules={can('SETTINGS::Roles::EDIT')} />;
       case 'settingsProfile':
         return <ProfileSettings />;
       case 'settingsNumbering':
@@ -3723,11 +3798,19 @@ const AppShell = () => {
       case 'tdsTcs':
         return <TdsTcsReport db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
       case 'fixedAssets':
-        return <FixedAssets db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
+        return <FixedAssets db={dbForUser} setDb={setDb} currentCompany={currentCompany} canEdit={can('ACCOUNTING::Ledger::CREATE')} canDraft={can('ACCOUNTING::Journal Entries::CREATE')} />;
       case 'yearEndClose':
-        return <YearEndClose db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
+        return <YearEndClose
+          db={dbForUser}
+          setDb={setDb}
+          currentCompany={currentCompany}
+          canLock={can('ACCOUNTING::Ledger::APPROVE')}
+          canDraft={can('ACCOUNTING::Journal Entries::CREATE')}
+          canViewAssets={can('ACCOUNTING::Ledger::VIEW')}
+          canEditAssets={can('ACCOUNTING::Ledger::CREATE')}
+        />;
       case 'periodLock':
-        return <PeriodLockSettings db={dbForUser} setDb={setDb} currentCompany={currentCompany} />;
+        return <PeriodLockSettings db={dbForUser} setDb={setDb} currentCompany={currentCompany} canEdit={can('SETTINGS::Company Profile::EDIT')} canLock={can('ACCOUNTING::Ledger::APPROVE')} />;
       case 'costCenters':
         return <CostProfitCentres currentCompany={currentCompany} can={can} />;
       case 'dimensionReport':
@@ -3747,13 +3830,21 @@ const AppShell = () => {
             setDb={setDb}
             currentCompany={currentCompany}
             onConvertToInvoice={(order) => {
-              // Bill what is still unbilled, at the terms the order agreed —
-              // an invoice raised from an order should need no re-typing, and
-              // billing a line twice is the mistake this prevents.
+              const linked = (dbForUser.invoices || []).filter((invoice) =>
+                invoice.companyId === currentCompany.id && (
+                  (order.backendDocId && String(invoice.sourceSalesOrderBackendId || '') === String(order.backendDocId)) ||
+                  (invoice.sourceSalesOrderId != null && String(invoice.sourceSalesOrderId) === String(order.id))
+                )
+              );
+              const draft = linked.find((invoice) => String(invoice.status || '').trim().toLowerCase() === 'draft');
+              if (draft) {
+                setInvoiceEditor({ open: true, initial: draft });
+                setActive('invoices');
+                return;
+              }
               const billed = new Map();
-              for (const inv of dbForUser.invoices || []) {
-                if (Number(inv?.sourceSalesOrderId) !== Number(order.id)) continue;
-                if (String(inv?.status || '').toLowerCase() === 'cancelled') continue;
+              for (const inv of linked) {
+                if (['cancelled', 'pending approval', 'rejected'].includes(String(inv.status || '').trim().toLowerCase())) continue;
                 for (const l of inv.items || []) {
                   const k = String(l.itemId);
                   billed.set(k, (billed.get(k) || 0) + (Number(l.quantity) || 0));
@@ -3792,6 +3883,7 @@ const AppShell = () => {
                   notes: order.notes || '',
                   warehouseId: order.warehouseId || activeWarehouseId || '',
                   sourceSalesOrderId: order.id,
+                  sourceSalesOrderBackendId: order.backendDocId || null,
                   items: lines,
                 },
               });
@@ -3859,6 +3951,7 @@ const AppShell = () => {
                branch's accounts rather than showing the previous one's. */
             key={activeBranchId}
             currentCompany={currentCompany}
+            canEdit={can('SETTINGS::Company Profile::EDIT')}
             branchLabel={branches.find((b) => String(b.id) === String(activeBranchId))?.branchName || ''}
           />
         );
@@ -3921,7 +4014,10 @@ const AppShell = () => {
             db={dbForUser}
             setDb={setDb}
             currentCompany={currentCompany}
-            onImportStatement={() => setActive('cashBankImport')}
+            onImportStatement={(accountId) => {
+              setStatementImportAccount({ companyId: currentCompany.id, accountId });
+              setActive('cashBankImport');
+            }}
           />
         );
       case 'ledgerTrialBalance':
@@ -3937,7 +4033,18 @@ const AppShell = () => {
        back the same list element it had built before — the button did nothing
        at all, and so did Edit. Add an editor here, add it to this list. */
     }
-  }, [active, bankAcctForm, billEditor, branchesError, branchesForUser, branchesLoading, companiesIntent, creditNoteEditor, currentCompany, dbForUser, inventoryDbForUser, transferDbForUser, debitNoteEditor, estimateEditor, exitWorkspace, hasBranchRestriction, importKind, invoiceEditor, journalEditor, openLedger, paymentEditor, receiptEditor, ledgerNav, stockTransferEditor, templateVoucherKey, autoSubmitTransfer, warehousesForUser, activeWarehouseId, activeBranchId, poEditor]);
+  }, [
+    statementImportAccount, reportNavigation, partyDrilldown, canCreateCompany, openAgeingReport, openPartyDrilldown,
+    active, activeBranchId, activeWarehouseId, autoSubmitTransfer, bankAcctForm,
+    billEditor, branches, branchesError, branchesForUser, branchesLoading,
+    can, companiesIntent, creditNoteEditor, currentCompany, db,
+    dbForUser, debitNoteEditor, estimateEditor, exitWorkspace, hasBranchRestriction,
+    importKind, inventoryDbForUser, invoiceEditor, isEnabled, journalEditor,
+    ledgerNav, openLedger, openSettingsCategory, paymentEditor, poEditor,
+    profitLossDbForUser, receiptEditor, reloadWarehouses, setDb, stockTransferEditor,
+    switchOrg, templateVoucherKey, transferDbForUser, userAvatarUrl, userDisplayName,
+    userInitials, warehouses, warehousesForUser,
+  ]);
 
 
   if (hasBranchRestriction && !authCtx.loading && authCtx.data && allowedBranchIds.length === 0) {
@@ -4023,20 +4130,22 @@ const AppShell = () => {
                   </button>
                 );
               })}
-              <div className="border-t ui-border-c p-1.5">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setOrgMenuOpen(false);
-                    setCompaniesIntent('create');
-                    setActive('companies');
-                  }}
-                  className="ui-btn ui-btn-ghost w-full !justify-start"
-                >
-                  <Plus size={14} aria-hidden="true" /> Add company
-                </button>
-              </div>
+              {canCreateCompany ? (
+                <div className="border-t ui-border-c p-1.5">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOrgMenuOpen(false);
+                      setCompaniesIntent('create');
+                      setActive('companies');
+                    }}
+                    className="ui-btn ui-btn-ghost w-full !justify-start"
+                  >
+                    <Plus size={14} aria-hidden="true" /> Add company
+                  </button>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -4064,11 +4173,11 @@ const AppShell = () => {
         onClick={() => setPaletteOpen(true)}
         className={`ui-input flex items-center gap-1.5 shrink-0 text-start ps-2.5 pe-1.5 ${platformBar ? 'w-[min(340px,28vw)] !h-9 !min-h-9' : 'w-40 lg:w-64 !h-8 !min-h-8'}`}
         style={{ color: 'rgb(var(--fg-subtle))' }}
-        aria-label="Search invoices, customers, items"
+        aria-keyshortcuts="Meta+k Control+k"
       >
         <Search size={16} aria-hidden="true" className="shrink-0" />
         <span className="truncate">Search invoices, customers, items…</span>
-        <kbd className="ui-kbd ms-auto shrink-0" aria-hidden="true">⌘K</kbd>
+        <kbd className="ui-kbd ms-auto shrink-0">⌘K</kbd>
       </button>
       {financialYearOptions.length ? <label className="flex items-center gap-1.5 text-xs ui-muted whitespace-nowrap">
         <span>FY</span>
@@ -4111,7 +4220,7 @@ const AppShell = () => {
           className={`block shrink-0 rounded-full overflow-hidden ${platformBar ? 'h-9 w-9' : 'h-8 w-8'}`}
           aria-haspopup="menu"
           aria-expanded={accountMenuOpen}
-          aria-label="Your profile"
+          aria-label={userAvatarUrl || !userInitials ? 'Your profile' : `${userInitials} · Your profile`}
           title={userEmail}
         >
           {userAvatarUrl ? (
@@ -4345,9 +4454,9 @@ const AppShell = () => {
                   <button
                     type="button"
                     className="app-nav-brand"
-                    aria-label="CLOR home"
-                    title="CLOR"
-                    onClick={() => document.querySelector('.ui-topbar-logo')?.click()}
+                    aria-label="CLOR Books home"
+                    title="Books home"
+                    onClick={() => setActive('dashboard')}
                   >
                     <ClorMark size={32} />
                   </button>
@@ -4625,7 +4734,7 @@ const App = () => {
     );
   }
 
-  return <AuthedApp />;
+  return <AccountingRoot />;
 };
 
 const readActiveBranchKey = () => {

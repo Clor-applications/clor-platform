@@ -512,10 +512,18 @@ type AppWho = { accountId: string; orgId: string; employeeId: string; userId: st
 export async function myLetterRequests(who: { orgId: string; employeeId: string }) {
   const e = await peoplePrisma.employee.findFirst({ where: { id: who.employeeId, orgId: who.orgId }, select: { id: true, status: true, userId: true } });
   if (!e) throw new LetterError('No such person.', 404);
-  const rows = await peoplePrisma.approvalRequest.findMany({ where: { orgId: who.orgId, subjectEmployeeId: e.id, requestType: { in: ['LETTER_REQUEST', 'DOCUMENT_REQUEST'] }, requesterUserId: { in: [e.userId, `portal:${e.id}`].filter(Boolean) as string[] } }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, requestType: true, title: true, status: true, createdAt: true, outcome: true } });
+  const rows = await peoplePrisma.approvalRequest.findMany({
+    where: { orgId: who.orgId, subjectEmployeeId: e.id, requestType: { in: ['LETTER_REQUEST', 'DOCUMENT_REQUEST'] }, requesterUserId: { in: [e.userId, `portal:${e.id}`].filter(Boolean) as string[] } },
+    orderBy: { createdAt: 'desc' },
+    take: 20,
+    select: {
+      id: true, requestType: true, title: true, status: true, createdAt: true, outcome: true,
+      steps: { where: { status: 'MORE_INFO', comment: { not: null } }, orderBy: { decidedAt: 'desc' }, take: 1, select: { comment: true } },
+    },
+  });
   return {
     kinds: askableKinds(e.status).map((k) => ({ kind: k, label: LETTER_LABEL[k] })),
-    requests: rows.map((r) => ({ id: r.id, type: r.requestType, title: r.title, status: r.status, createdAt: r.createdAt, issued: Boolean((r.outcome as { documentId?: string } | null)?.documentId) })),
+    requests: rows.map((r) => ({ id: r.id, type: r.requestType, title: r.title, status: r.status, createdAt: r.createdAt, issued: Boolean((r.outcome as { documentId?: string } | null)?.documentId), moreInfo: r.status === 'MORE_INFO' ? r.steps[0]?.comment || null : null })),
   };
 }
 

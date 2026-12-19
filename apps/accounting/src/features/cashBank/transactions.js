@@ -111,7 +111,7 @@ export const cashBankTransactions = (db, companyId, { accountId = '', from = '',
 
   /* Payments and receipts, as entered on their own forms. */
   for (const p of safeArray(db?.payments)) {
-    if (Number(p?.companyId) !== cid) continue;
+    if (Number(p?.companyId) !== cid || lower(p?.status) === 'reversed') continue;
     if (hasSource(p) || linkedPaymentIds.has(String(p?.id))) continue;
     const accountKeys = [p?.ledgerAccountId, p?.cashBankAccountId, p?.bankAccountId, p?.accountId, p?.modeAccountId];
     let account = accountKeys.map((key) => byKey.get(String(key || '').trim())).find(Boolean) || null;
@@ -135,7 +135,7 @@ export const cashBankTransactions = (db, companyId, { accountId = '', from = '',
       accountName: String(account.name || ''),
       ledgerName: partyOf(p) || '—',
       type: lower(p.voucherType) === 'receipt' ? 'Receipt' : 'Payment',
-      amount: Math.abs(Number(p.amount ?? 0)),
+      amount: Math.abs(Number(p.netCashAmount ?? p.amount ?? 0)),
       /* Which way the cash moved, for balance arithmetic downstream. */
       flow: lower(p.voucherType) === 'receipt' ? 'IN' : 'OUT',
       status: 'Categorised',
@@ -211,7 +211,8 @@ export const cashBankTransactions = (db, companyId, { accountId = '', from = '',
     if (!inWindow(t.date)) continue;
     const ledger = safeArray(db?.chartOfAccounts).find((a) => String(a.id) === String(t.ledgerId || ''));
     const linkedPayment = safeArray(db?.payments).find(
-      (p) => String(p?.id) === String(t?.linkedPaymentId || '') || String(p?.sourceBankTransactionId || '') === String(t?.id)
+      (p) => Number(p?.companyId) === cid && lower(p.status) !== 'reversed' &&
+        (String(p.id) === String(t.linkedPaymentId || '') || String(p.sourceBankTransactionId || '') === String(t.id))
     );
     const isContra = ['CONTRA', 'TRANSFER', 'INTER-BANK TRANSFER', 'INTER BANK TRANSFER'].includes(
       String(t.transactionType || t.type || '').trim().toUpperCase()
@@ -236,7 +237,7 @@ export const cashBankTransactions = (db, companyId, { accountId = '', from = '',
       status: allocated ? 'Categorised' : 'Uncategorised',
       reconciled: t.reconciled === true,
       linkedVoucherId: t.linkedPaymentId || t.linkedJournalEntryId || t.contraJournalEntryId || linkedPayment?.id || null,
-      number: String(t.refNo || ''),
+      number: String(linkedPayment?.number || t.refNo || ''),
     });
   }
 

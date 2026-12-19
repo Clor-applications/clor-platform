@@ -93,7 +93,10 @@ async function raisePeriod(schedule: Schedule, template: any, periodDate: string
 
     const claim = await tx.recurringScheduleRun.findUnique({ where: { scheduleId_periodDate: { scheduleId: schedule.id, periodDate } } });
     if (claim?.invoiceId) return 'skipped';
-    if (!claim && live.maxOccurrences !== null && live.generatedCount >= live.maxOccurrences) return 'done';
+    if (!claim && live.maxOccurrences !== null && live.generatedCount >= live.maxOccurrences) {
+      await tx.recurringSchedule.update({ where: { id: schedule.id }, data: { isActive: false } });
+      return 'done';
+    }
 
     const number = `DRAFT/${schedule.id.slice(-6)}/${periodDate}`;
     /* A draft the old code raised but never linked: link it rather than raise a second. */
@@ -150,7 +153,12 @@ async function raisePeriod(schedule: Schedule, template: any, periodDate: string
       });
     }
     /* A repaired period whose draft already existed was counted when it was raised. */
-    if (!already) await tx.recurringSchedule.update({ where: { id: schedule.id }, data: { generatedCount: { increment: 1 } } });
+    if (!already) {
+      const finished = live.maxOccurrences !== null && live.generatedCount + 1 >= live.maxOccurrences;
+      await tx.recurringSchedule.update({
+        where: { id: schedule.id }, data: { generatedCount: { increment: 1 }, ...(finished ? { isActive: false } : {}) },
+      });
+    }
     const next = advanceRunDate(periodDate, schedule.frequency, schedule.interval);
     await tx.recurringSchedule.updateMany({ where: { id: schedule.id, nextRunDate: { lt: next } }, data: { nextRunDate: next } });
     return claim ? 'repaired' : 'raised';

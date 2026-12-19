@@ -137,6 +137,12 @@ export default function DataRequests() {
       {error && !data ? <LoadFailed message={errorWords(error, 'load data requests')} onRetry={load} /> : null}
       {!data ? (
         error ? null : <SkeletonCard lines={6} />
+      ) : !inTab.length ? (
+        <EmptyState
+          icon={ShieldCheck}
+          title={filter === 'PENDING' ? 'Nothing waiting' : filter === 'RESOLVED' ? 'No answered requests' : filter === 'REJECTED' ? 'No declined requests' : 'No requests yet'}
+          description="Employees ask from the portal under Me → My data."
+        />
       ) : (
         <div className="ui-table-scroll">
           <table className="ui-table ui-table-sticky w-full">
@@ -154,15 +160,7 @@ export default function DataRequests() {
               {!rows.length ? (
                 <tr>
                   <td colSpan={6}>
-                    {inTab.length ? (
-                      <EmptyState kind="filtered" totalCount={inTab.length} title="No requests match" description="Nothing in this tab matches the search or the column filters." />
-                    ) : (
-                      <EmptyState
-                        icon={ShieldCheck}
-                        title={filter === 'PENDING' ? 'Nothing waiting' : filter === 'RESOLVED' ? 'No answered requests' : filter === 'REJECTED' ? 'No declined requests' : 'No requests yet'}
-                        description="Employees ask from the portal under Me → My data."
-                      />
-                    )}
+                    <EmptyState kind="filtered" totalCount={inTab.length} title="No requests match" description="Nothing in this tab matches the search or the column filters." />
                   </td>
                 </tr>
               ) : (

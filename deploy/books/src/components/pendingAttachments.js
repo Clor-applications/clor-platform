@@ -51,7 +51,9 @@ export async function attachDraftsForNewRecords(previous, next, orgId) {
     const row = matching[0];
     draft.uploading = true;
     drafts.delete(key);
-    const target = { entityType: draft.entityType, entityId: String(row.id), branchId: String(row.branchId || draft.branchId || '*') };
+    const savedId = row.backendInvoiceId || row.backendDocId || row.backendEntryId || row.backendPaymentId
+      || row.backendPartyId || row.backendItemId || row.backendLedgerId || row.id;
+    const target = { entityType: draft.entityType, entityId: String(savedId), branchId: String(draft.branchId === '*' ? '*' : row.branchId || draft.branchId || '*') };
     try {
       while (draft.files.length) {
         const file = draft.files[0];

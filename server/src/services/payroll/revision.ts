@@ -5,6 +5,7 @@ import { loadRules, applyStatutory } from './statutory/resolve.js';
 import { round2 } from '../../utils/money.js';
 import { tickWhenDone } from '../people/checklists.js';
 import { issueOnEvent } from '../people/letters.js';
+import { dateWords } from '../../utils/istDate.js';
 
 /**
  * A salary revision, and what it actually costs.
@@ -37,6 +38,10 @@ export class SalaryRevisionError extends Error {
     this.code = code;
     this.status = status;
   }
+}
+
+export function revisionJoiningDateError(dateOfJoining: string | null | undefined, effectiveFrom: string) {
+  return dateOfJoining && effectiveFrom < dateOfJoining ? `The revision must start on or after the employee's joining date, ${dateWords(dateOfJoining)}.` : null;
 }
 
 const PERIODS_PER_YEAR: Record<string, number> = { MONTHLY: 12, WEEKLY: 52, FORTNIGHTLY: 26, DAILY: 365 };
@@ -100,7 +105,7 @@ async function calculateOne(opts: {
   onDate: string;
   profile: any;
   rules: Awaited<ReturnType<typeof loadRules>>;
-}): Promise<EngineResult> {
+}): Promise<EngineResult & { periodsPerYear: number }> {
   const { components, periodsPerYear } = await engineComponentsFor(opts.orgId, opts.structureId);
 
   const base = {
@@ -131,7 +136,7 @@ async function calculateOne(opts: {
     taxAlreadyDeducted: 0,
   });
 
-  return calculateStructure(components, { ...base, statutoryAmounts: statutory.amounts });
+  return { ...calculateStructure(components, { ...base, statutoryAmounts: statutory.amounts }), periodsPerYear };
 }
 
 export type RevisionImpact = {
@@ -142,6 +147,8 @@ export type RevisionImpact = {
   gross: { from: number; to: number; change: number };
   deductions: { from: number; to: number; change: number };
   employerCost: { from: number; to: number; change: number };
+  monthlyCtc: { from: number; to: number; change: number };
+  unallocatedCtc: { from: number; to: number; change: number };
   ctc: { from: number; to: number; change: number; percent: number };
   /** Things worth saying out loud before this is approved. */
   notes: { code: string; message: string }[];
@@ -187,13 +194,16 @@ export async function previewImpact(opts: {
       })
     : null;
 
+  const monthlyAmount = (amount: number, periods: number) => round2((amount * periods) / 12);
+  const currentPeriods = current?.periodsPerYear ?? 12;
+  const proposedPeriods = proposed.periodsPerYear;
   const byCode = new Map<string, { code: string; name: string; type: string; from: number; to: number }>();
   for (const line of current?.lines || []) {
-    byCode.set(line.code, { code: line.code, name: line.name, type: line.type, from: line.amount, to: 0 });
+    byCode.set(line.code, { code: line.code, name: line.name, type: line.type, from: monthlyAmount(line.amount, currentPeriods), to: 0 });
   }
   for (const line of proposed.lines) {
     const row = byCode.get(line.code) || { code: line.code, name: line.name, type: line.type, from: 0, to: 0 };
-    row.to = line.amount;
+    row.to = monthlyAmount(line.amount, proposedPeriods);
     row.name = line.name;
     row.type = line.type;
     byCode.set(line.code, row);
@@ -206,46 +216,45 @@ export async function previewImpact(opts: {
     .sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
 
   const pair = (from: number, to: number) => ({ from: round2(from), to: round2(to), change: round2(to - from) });
+  const monthlyPair = (from: number, to: number) => pair(monthlyAmount(from, currentPeriods), monthlyAmount(to, proposedPeriods));
+  const monthly = monthlyPair(current?.netPay ?? 0, proposed.netPay);
+  const deductions = monthlyPair(current?.totalDeductions ?? 0, proposed.totalDeductions);
+  const employerCost = monthlyPair(current?.employerCost ?? 0, proposed.employerCost);
+  const monthlyCtc = pair(opts.currentAnnualCtc / 12, opts.proposedAnnualCtc / 12);
+  const unallocatedCtc = pair(monthlyCtc.from - employerCost.from, monthlyCtc.to - employerCost.to);
 
   const notes: RevisionImpact['notes'] = [];
-
-  const netChange = round2(proposed.netPay - (current?.netPay ?? 0));
   const ctcChange = round2(opts.proposedAnnualCtc - opts.currentAnnualCtc);
+  const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 
-  if (ctcChange > 0 && netChange <= 0) {
+  if (unallocatedCtc.to > 0) {
     notes.push({
-      code: 'TAKE_HOME_DID_NOT_RISE',
-      message:
-        'Cost to company goes up but take-home pay does not. The increase is being absorbed by deductions, usually provident fund or tax crossing a threshold.',
+      code: 'UNALLOCATED_CTC',
+      message: `The selected structure allocates ${money.format(employerCost.to)} of the ${money.format(monthlyCtc.to)} monthly CTC. ${money.format(unallocatedCtc.to)} a month remains unallocated.`,
     });
   }
-  if (ctcChange > 0 && netChange > 0) {
-    const kept = round2((netChange * 12 * 100) / ctcChange);
-    if (kept < 70) {
-      notes.push({
-        code: 'MUCH_OF_THE_RISE_IS_DEDUCTED',
-        message: `Of the rise, about ${Math.round(kept)}% reaches take-home pay. The rest goes to deductions.`,
-      });
-    }
-  }
-  const employerChange = round2(proposed.employerCost - (current?.employerCost ?? 0));
-  if (employerChange > round2(ctcChange / 12)) {
+  if (unallocatedCtc.to < 0) {
     notes.push({
-      code: 'COSTS_MORE_THAN_THE_RISE',
-      message: 'The company pays more each month than the rise itself, because its own contributions go up with it.',
+      code: 'CTC_OVERALLOCATED',
+      message: `The selected structure costs ${money.format(employerCost.to)} a month, ${money.format(-unallocatedCtc.to)} above the proposed monthly CTC.`,
     });
+  }
+  if (ctcChange > 0 && deductions.change > 0) {
+    notes.push({ code: 'DEDUCTIONS_INCREASE', message: `Employee deductions increase by ${money.format(deductions.change)} a month.` });
   }
   if (ctcChange < 0) {
-    notes.push({ code: 'PAY_CUT', message: 'This is a reduction in cost to company, not a rise. Check that is intended.' });
+    notes.push({ code: 'PAY_CUT', message: 'The proposed annual CTC is lower.' });
   }
 
   return {
     lines,
-    monthly: pair(current?.netPay ?? 0, proposed.netPay),
-    annual: pair((current?.netPay ?? 0) * 12, proposed.netPay * 12),
-    gross: pair(current?.grossEarnings ?? 0, proposed.grossEarnings),
-    deductions: pair(current?.totalDeductions ?? 0, proposed.totalDeductions),
-    employerCost: pair(current?.employerCost ?? 0, proposed.employerCost),
+    monthly,
+    annual: pair((current?.netPay ?? 0) * currentPeriods, proposed.netPay * proposedPeriods),
+    gross: monthlyPair(current?.grossEarnings ?? 0, proposed.grossEarnings),
+    deductions,
+    employerCost,
+    monthlyCtc,
+    unallocatedCtc,
     ctc: {
       ...pair(opts.currentAnnualCtc, opts.proposedAnnualCtc),
       percent: opts.currentAnnualCtc > 0 ? round2((ctcChange / opts.currentAnnualCtc) * 100) : 0,
@@ -279,6 +288,8 @@ export async function applyRevision(opts: { accountId: string; orgId: string; us
     payrollPrisma.salaryStructure.findFirst({ where: { orgId: opts.orgId, id: revision.proposedStructureId } }),
   ]);
   if (!employee) throw new SalaryRevisionError('NO_EMPLOYEE', 'That employee no longer exists.', 404);
+  const dateError = revisionJoiningDateError(employee.dateOfJoining, revision.effectiveFrom);
+  if (dateError) throw new SalaryRevisionError('REVISION_BEFORE_JOINING', dateError);
   if (!structure) throw new SalaryRevisionError('NO_STRUCTURE', 'That salary structure no longer exists.', 404);
 
   /*

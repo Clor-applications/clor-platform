@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import CostCentreReports from './CostCentreReports';
 
-vi.mock('../../api/dimensions', () => ({
+vi.mock('../../api/dimensions', async (importOriginal) => ({
+  ...await importOriginal(),
   getDimensionReport: vi.fn(async (kind) => kind === 'COST_CENTRE'
     ? { centres: [{ id: 'centre-1', name: 'Operations' }], entries: [] }
     : { centres: [], entries: [] }),

@@ -300,6 +300,29 @@ describe('the six reference masters', () => {
     expect(listed.body.masters.find((m: any) => m.name === name).data.rate).toBe(18);
   });
 
+  it('validates, stores and corrects the MSME bank rate only in its company', async () => {
+    const path = `/api/orgs/${owner.orgId}/masters`;
+    const bankRate = { kind: 'MSME_BANK_RATE', name: '2026-12-04' };
+    await request(app).post(path).set(auth(owner)).send({ ...bankRate, data: { bankRate: '' } }).expect(400);
+    await request(app).post(path).set(auth(owner)).send({ ...bankRate, name: '2026-02-31', data: { bankRate: 5.5 } }).expect(400);
+    const created = await request(app).post(path).set(auth(owner)).send({ ...bankRate, data: { bankRate: 5.5 } }).expect(201);
+    const id = created.body.master.id;
+    const list = await request(app).get(path).set(auth(owner)).query({ kind: 'MSME_BANK_RATE' }).expect(200);
+    expect(list.body.masters).toEqual([expect.objectContaining({ id, ...bankRate, data: { bankRate: 5.5 } })]);
+    await request(app).post(path).set(auth(owner)).send({ ...bankRate, data: { bankRate: 5.75 } }).expect(409);
+    await request(app).patch(`${path}/${id}`).set(auth(owner)).send({ name: '2026-12-05', data: { bankRate: 5.75 } }).expect(400);
+    await request(app).patch(`${path}/${id}`).set(auth(owner)).send({ data: { bankRate: 5.75 } }).expect(200);
+    const corrected = await request(app).get(path).set(auth(owner)).query({ kind: 'MSME_BANK_RATE' }).expect(200);
+    expect(corrected.body.masters).toEqual([expect.objectContaining({ id, ...bankRate, data: { bankRate: 5.75 } })]);
+
+    const freshCompany = await request(app).post('/api/auth/setup-company').set('Authorization', `Bearer ${owner.token}`)
+      .send({ companyName: `Other MSME Company ${rnd()}`, state: 'Kerala' }).expect(200);
+    const sibling: Ctx = { token: owner.token, orgId: freshCompany.body.company.orgId, branchId: freshCompany.body.branch.id };
+    const siblingRates = await request(app).get(`/api/orgs/${sibling.orgId}/masters`).set(auth(sibling)).query({ kind: 'MSME_BANK_RATE' }).expect(200);
+    expect(siblingRates.body.masters).toEqual([]);
+    await request(app).patch(`/api/orgs/${sibling.orgId}/masters/${id}`).set(auth(sibling)).send({ data: { bankRate: 6 } }).expect(404);
+  });
+
   it('rejects a kind it does not know', async () => {
     await request(app)
       .post(`/api/orgs/${owner.orgId}/masters`)

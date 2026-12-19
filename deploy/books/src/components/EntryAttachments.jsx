@@ -32,7 +32,7 @@ export default function EntryAttachments({ entityType, entityId, branchId, compa
   const [pendingFiles, setPendingFiles] = useState(() => pendingAttachmentFiles(draftKey));
   const [queued, setQueued] = useState([]);
   const ready = Boolean(entityType && entityId && branchId);
-  useEffect(() => { if (ready) emitAttachmentChange({ entityType, entityId }, rows.length); }, [ready, entityType, entityId, rows.length]);
+
 
   useEffect(() => {
     if (!ready) { setRows([]); return; }
@@ -41,7 +41,11 @@ export default function EntryAttachments({ entityType, entityId, branchId, compa
     setError('');
     retryPendingAttachments({ entityType, entityId: String(entityId), branchId: String(branchId) })
       .then(() => listAttachments({ entityType, entityId: String(entityId), branchId: String(branchId) }))
-      .then((result) => { if (alive) setRows(result.attachments || []); })
+      .then((result) => { if (alive) {
+        const saved = result.attachments || [];
+        setRows(saved);
+        emitAttachmentChange({ entityType, entityId }, saved.length);
+      } })
       .catch((err) => { if (alive) setError(err.message); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
@@ -82,6 +86,8 @@ export default function EntryAttachments({ entityType, entityId, branchId, compa
           : { ...target, kind: 'file', name: file.name, mimeType: file.type, data: await asBase64(file) };
         const result = await addAttachment(body);
         remaining.shift();
+        // The dialog closes in the same render as the final save.
+        emitAttachmentChange(target, rows.length + queued.length - remaining.length);
         setRows((previous) => [...previous, result.attachment]);
       }
       setQueued([]);
@@ -104,6 +110,7 @@ export default function EntryAttachments({ entityType, entityId, branchId, compa
   const remove = async (row) => {
     try {
       await removeAttachment(row.id);
+      emitAttachmentChange(target, rows.length - 1);
       setRows((previous) => previous.filter((item) => item.id !== row.id));
       notify.success('Attachment removed.');
     } catch (err) { notify.error(err.message); }
@@ -138,6 +145,6 @@ export default function EntryAttachments({ entityType, entityId, branchId, compa
         : <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" aria-label={`Download ${row.name}`} onClick={() => downloadAttachment(row).catch((err) => notify.error(err.message))}><Download size={14} /></button>}
       <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" aria-label={`Remove ${row.name}`} onClick={() => remove(row)}><Trash2 size={14} /></button>
     </li>)}</ul> : null}
-    <div className="flex justify-end border-t pt-3 ui-border-c"><button type="button" className="ui-btn ui-btn-primary ui-btn-sm" disabled={busy || !queued.length} onClick={saveAttachments}>{busy ? 'Saving…' : `Save attachments${queued.length ? ` (${queued.length})` : ''}`}</button></div>
+    <div className="flex justify-end border-t pt-3 ui-border-c"><button type="button" className="ui-btn ui-btn-primary ui-btn-sm" disabled={busy || loading || !queued.length} onClick={saveAttachments}>{busy ? 'Saving…' : `Save attachments${queued.length ? ` (${queued.length})` : ''}`}</button></div>
   </section>;
 }

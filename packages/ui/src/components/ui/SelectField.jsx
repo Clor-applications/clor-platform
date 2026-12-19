@@ -57,8 +57,8 @@ export function SelectField({
   const findBox = React.useRef(null);
   const [labelText, setLabelText] = React.useState('');
 
-  /* The field's label names it, and would hide the chosen value from a screen reader, so the value
-     is its description. The label's words also name the search box ("Find employee"). */
+  /* Keep the field name stable for menu search. On a standalone trigger, include
+     its visible option in the name so speech input can target it directly. */
   React.useEffect(() => {
     const label = trigger.current?.labels?.[0];
     if (!label) return;
@@ -94,8 +94,8 @@ export function SelectField({
           type="button"
           className={`${className} ui-select-field`}
           disabled={disabled}
-          aria-label={ariaLabel}
-          aria-describedby={[valueId, describedBy].filter(Boolean).join(' ')}
+          aria-label={ariaLabel && chosen?.label ? `${ariaLabel}: ${chosen.label}` : ariaLabel}
+          aria-describedby={ariaLabel ? describedBy : [valueId, describedBy].filter(Boolean).join(' ')}
           {...rest}
         >
           <span id={valueId} className="ui-select-field-v">{chosen?.label || ''}</span>

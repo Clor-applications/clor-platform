@@ -1,0 +1,21 @@
+.lv-trigger.ui-btn { flex: none; gap: 7px; min-height: 36px; white-space: nowrap; }
+.lv-trigger[aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
+.lv-menu { overflow-y: auto; overscroll-behavior: contain; padding: 12px 8px 6px; color: rgb(var(--fg)); font-size: 14px; line-height: 1.45; }
+.lv-menu strong, .lv-menu p { display: block; margin: 0 8px 4px; }
+.lv-menu p, .lv-menu small { display: block; color: rgb(var(--fg-muted)); font-size: 13px; font-weight: 500; }
+.lv-menu p { margin-bottom: 10px; }
+.lv-menu button {
+  display: flex; gap: 9px; align-items: center; width: 100%; min-height: 40px; text-align: left;
+  padding: 8px; border-radius: 7px; font-weight: 550; overflow-wrap: anywhere;
+}
+.lv-menu svg { flex: none; }
+.lv-menu button:enabled:is(:hover, :focus-visible), .lv-menu button[aria-pressed=true] { background: rgb(var(--fg) / .06); }
+.lv-menu button:disabled { color: rgb(var(--fg-muted)); cursor: default; }
+.lv-menu button:focus-visible, .lv-trigger:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.lv-row { display: flex; align-items: center; gap: 2px; }
+.lv-row button:last-child { width: 40px; flex: none; justify-content: center; }
+.lv-actions { margin-top: 6px; border-top: 1px solid rgb(var(--border)); padding-top: 4px; }
+@media (max-width: 700px), (pointer: coarse) {
+  .lv-trigger.ui-btn, .lv-menu button { min-height: 44px; }
+  .lv-row button:last-child { width: 44px; }
+}

@@ -10,12 +10,37 @@ import { buildLedgerStatement } from '../../data/db';
 import { exportLedgerToExcel, exportLedgerToPdf, printLedger } from '@ui/utils/ledgerExport';
 import { Download } from 'lucide-react';
 import { getBalanceSheet, getProfitLoss } from '@ui/api/ledger';
+import { usePermissions } from '@ui/permissions/usePermissions';
 import { hasApiSession } from '@ui/api/purchaseDocs';
 
-// warehouses/activeWarehouseId are needed by the invoice, bill and note editors
-// this view opens from a ledger row. They were referenced below without ever
-// being props, so opening any of those editors from a ledger threw
-// "warehouses is not defined" and the modal never appeared.
+const LEDGER_COLUMN_DEFS = [
+  { key: 'date', label: 'Date', align: 'left' },
+  { key: 'particulars', label: 'Particulars', align: 'left' },
+  { key: 'voucherType', label: 'Vch Type', align: 'left' },
+  { key: 'voucherNo', label: 'Vch No', align: 'left' },
+  { key: 'narration', label: 'Narration', align: 'left' },
+  { key: 'partyName', label: 'Party', align: 'left' },
+  { key: 'partyGstin', label: 'GSTIN', align: 'left' },
+  { key: 'partyPan', label: 'PAN', align: 'left' },
+  { key: 'partyBillingAddress', label: 'Billing Address', align: 'left' },
+  { key: 'partyShippingAddress', label: 'Shipping Address', align: 'left' },
+  { key: 'placeOfSupply', label: 'Place of Supply', align: 'left' },
+  { key: 'itemsSummary', label: 'Items', align: 'left' },
+  { key: 'reference', label: 'Ref No', align: 'left' },
+  { key: 'cashBank', label: 'Cash/Bank', align: 'left' },
+  { key: 'taxable', label: 'Taxable', align: 'right' },
+  { key: 'cgst', label: 'CGST', align: 'right' },
+  { key: 'sgst', label: 'SGST', align: 'right' },
+  { key: 'igst', label: 'IGST', align: 'right' },
+  { key: 'total', label: 'Total', align: 'right' },
+  { key: 'debit', label: 'Debit', align: 'right' },
+  { key: 'credit', label: 'Credit', align: 'right' },
+  { key: 'runningBalance', label: 'Balance', align: 'right' },
+];
+
+const DEFAULT_LEDGER_COLUMNS = ['date', 'particulars', 'voucherType', 'voucherNo', 'debit', 'credit', 'runningBalance'];
+
+// The document editors opened from a ledger row need both warehouses and activeWarehouseId.
 export const LedgerView = ({
   db,
   setDb,
@@ -30,41 +55,12 @@ export const LedgerView = ({
   branches = [],
   activeWarehouseId = '',
 }) => {
-  const LEDGER_COLUMN_DEFS = [
-    { key: 'date', label: 'Date', align: 'left' },
-    { key: 'particulars', label: 'Particulars', align: 'left' },
-    { key: 'voucherType', label: 'Vch Type', align: 'left' },
-    { key: 'voucherNo', label: 'Vch No', align: 'left' },
-    { key: 'narration', label: 'Narration', align: 'left' },
-    { key: 'partyName', label: 'Party', align: 'left' },
-    { key: 'partyGstin', label: 'GSTIN', align: 'left' },
-    { key: 'partyPan', label: 'PAN', align: 'left' },
-    { key: 'partyBillingAddress', label: 'Billing Address', align: 'left' },
-    { key: 'partyShippingAddress', label: 'Shipping Address', align: 'left' },
-    { key: 'placeOfSupply', label: 'Place of Supply', align: 'left' },
-    { key: 'itemsSummary', label: 'Items', align: 'left' },
-    { key: 'reference', label: 'Ref No', align: 'left' },
-    { key: 'cashBank', label: 'Cash/Bank', align: 'left' },
-    { key: 'taxable', label: 'Taxable', align: 'right' },
-    { key: 'cgst', label: 'CGST', align: 'right' },
-    { key: 'sgst', label: 'SGST', align: 'right' },
-    { key: 'igst', label: 'IGST', align: 'right' },
-    { key: 'total', label: 'Total', align: 'right' },
-    { key: 'debit', label: 'Debit', align: 'right' },
-    { key: 'credit', label: 'Credit', align: 'right' },
-    { key: 'runningBalance', label: 'Balance', align: 'right' },
-  ];
-
-  const DEFAULT_LEDGER_COLUMNS = ['date', 'particulars', 'voucherType', 'voucherNo', 'debit', 'credit', 'runningBalance'];
-
+  const { can } = usePermissions();
   const companyLedgerView =
     currentCompany?.docSettings?.ledgerView && typeof currentCompany.docSettings.ledgerView === 'object'
       ? currentCompany.docSettings.ledgerView
       : {};
-  const columnsByLedgerId =
-    companyLedgerView?.columnsByLedgerId && typeof companyLedgerView.columnsByLedgerId === 'object'
-      ? companyLedgerView.columnsByLedgerId
-      : {};
+  const columnsByLedgerId = companyLedgerView.columnsByLedgerId;
 
   const selectedColumnKeys = useMemo(() => {
     const raw = columnsByLedgerId?.[String(ledgerId)] || null;
@@ -262,6 +258,10 @@ export const LedgerView = ({
       return;
     }
     if (key === 'journalEntry') {
+      if (!can('ACCOUNTING::Journal Entries::CREATE') || !can('ACCOUNTING::Journal Entries::EDIT')) {
+        handleView(row);
+        return;
+      }
       const je = (Array.isArray(db.journalEntries) ? db.journalEntries : []).find((x) => String(x?.id) === String(id));
       openModal(<JournalEntryForm db={db} setDb={setDb} currentCompany={currentCompany} branches={branches} initialData={je} onClose={() => openModal(null)} />);
       return;
@@ -304,7 +304,7 @@ export const LedgerView = ({
   }, [expandedGroups, ledgerId]);
 
   const account = statement?.account || null;
-  const rows = Array.isArray(statement?.rows) ? statement.rows : [];
+  const rows = useMemo(() => Array.isArray(statement?.rows) ? statement.rows : [], [statement?.rows]);
   const opening = Number(statement?.openingBalance ?? 0);
 
   // Apply period filter (from/to) to the rows while keeping running balances computed earlier
@@ -325,25 +325,16 @@ export const LedgerView = ({
 
   // Opening balance to show for the filtered view should be the running balance just before the first filtered row
   const openingForFiltered = useMemo(() => {
-    if (!filterFrom && !filterTo) return opening;
-    if (!filteredRows.length) {
-      // If no rows in period, opening should be running balance before the period start
-      if (!filterFrom) return opening;
-      const f = new Date(filterFrom);
-      if (Number.isNaN(f.getTime())) return opening;
-      // find last row strictly before from
-      const idx = rows.findIndex((r) => {
-        const d = r?.date ? new Date(r.date) : null;
-        return d && !Number.isNaN(d.getTime()) && d.getTime() >= f.getTime();
-      });
-      if (idx <= 0) return opening;
-      return Number(rows[idx - 1]?.runningBalance ?? opening);
+    if (!filterFrom) return opening;
+    const from = new Date(filterFrom).getTime();
+    // A period without movements still carries the previous closing balance.
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      if (rows[i].date && new Date(rows[i].date).getTime() < from) {
+        return Number(rows[i].runningBalance ?? opening);
+      }
     }
-    const first = filteredRows[0];
-    const idx = rows.findIndex((r) => r._idx === first._idx || (r.date === first.date && r.particulars === first.particulars && r.debit === first.debit && r.credit === first.credit));
-    if (idx <= 0) return opening;
-    return Number(rows[idx - 1]?.runningBalance ?? opening);
-  }, [filterFrom, filterTo, filteredRows, rows, opening]);
+    return opening;
+  }, [filterFrom, rows, opening]);
 
   // Must sit above the `!account` early return below: a hook skipped on the
   // "ledger not found" render changes the hook order, and React then throws
@@ -761,7 +752,7 @@ export const LedgerView = ({
                 if (c.key === 'runningBalance') {
                   return (
                     <td key={c.key} className="ui-col-amount px-4 py-3 text-right">
-                      {formatMoney(Number(account?.balance ?? 0), currentCompany)}
+                      {formatMoney(closingForFiltered, currentCompany)}
                     </td>
                   );
                 }
@@ -835,20 +826,20 @@ const openIf = (onOpenLedger, account) => {
 
 export const ProfitLoss = ({ db, currentCompany, onOpenLedger }) => {
   const accounts = db.chartOfAccounts.filter((a) => a.companyId === currentCompany.id);
-  const groups = (Array.isArray(db.accountGroups) ? db.accountGroups : []).filter((g) => g.companyId === currentCompany.id);
-  const types = (Array.isArray(db.accountTypes) ? db.accountTypes : []).filter((t) => t.companyId === currentCompany.id);
+  const groups = useMemo(() => (Array.isArray(db.accountGroups) ? db.accountGroups : []).filter((g) => g.companyId === currentCompany.id), [db.accountGroups, currentCompany.id]);
+  const types = useMemo(() => (Array.isArray(db.accountTypes) ? db.accountTypes : []).filter((t) => t.companyId === currentCompany.id), [db.accountTypes, currentCompany.id]);
 
   const typeById = useMemo(() => {
     const m = new Map();
     for (const t of types) m.set(String(t.id), t);
     return m;
-  }, [db.accountTypes, currentCompany.id]);
+  }, [types]);
 
   const groupById = useMemo(() => {
     const m = new Map();
     for (const g of groups) m.set(String(g.id), g);
     return m;
-  }, [db.accountGroups, currentCompany.id]);
+  }, [groups]);
 
   const withDerived = useMemo(() => {
     return accounts
@@ -964,20 +955,20 @@ export const ProfitLoss = ({ db, currentCompany, onOpenLedger }) => {
 
 export const BalanceSheet = ({ db, currentCompany, onOpenLedger }) => {
   const accounts = db.chartOfAccounts.filter((a) => a.companyId === currentCompany.id);
-  const groups = (Array.isArray(db.accountGroups) ? db.accountGroups : []).filter((g) => g.companyId === currentCompany.id);
-  const types = (Array.isArray(db.accountTypes) ? db.accountTypes : []).filter((t) => t.companyId === currentCompany.id);
+  const groups = useMemo(() => (Array.isArray(db.accountGroups) ? db.accountGroups : []).filter((g) => g.companyId === currentCompany.id), [db.accountGroups, currentCompany.id]);
+  const types = useMemo(() => (Array.isArray(db.accountTypes) ? db.accountTypes : []).filter((t) => t.companyId === currentCompany.id), [db.accountTypes, currentCompany.id]);
 
   const typeById = useMemo(() => {
     const m = new Map();
     for (const t of types) m.set(String(t.id), t);
     return m;
-  }, [db.accountTypes, currentCompany.id]);
+  }, [types]);
 
   const groupById = useMemo(() => {
     const m = new Map();
     for (const g of groups) m.set(String(g.id), g);
     return m;
-  }, [db.accountGroups, currentCompany.id]);
+  }, [groups]);
 
   const withDerived = useMemo(() => {
     return accounts.map((a) => {

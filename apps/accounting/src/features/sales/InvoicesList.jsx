@@ -1,3 +1,4 @@
+import ColumnViews from '@ui/components/list/ColumnViews';
 import DocumentActivityAction from '../../components/DocumentActivityAction';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { branchLabel } from '@ui/utils/branchLabel';
@@ -68,7 +69,7 @@ const GRID_COLUMNS = [
 ];
 
 const InvoicePreviewActions = ({ onPrint, onPdf, onExcel, onTemplates, onFields, onUpi }) => (
-  <div className="flex items-center gap-2">
+  <div className="invoice-preview-actions flex flex-wrap items-center gap-2">
     {onUpi ? (
       <button type="button" className="ui-btn ui-btn-secondary" onClick={onUpi} title="A link your customer pays straight into your UPI ID: no gateway, no fee">
         <CreditCard size={16} /> UPI pay link
@@ -98,6 +99,66 @@ const InvoicePreviewActions = ({ onPrint, onPdf, onExcel, onTemplates, onFields,
   </div>
 );
 
+const getDerivedStatus = (invoice) => {
+  const total = Number(invoice?.total ?? 0);
+  const paid = Number(invoice?.paidAmount ?? 0);
+
+  const raw = String(invoice?.status || '').trim();
+  if (raw === 'Draft') return 'Draft';
+  if (raw === 'Paid') return 'Paid';
+  if (raw === 'Cancelled') return 'Cancelled';
+  if (total > 0 && paid >= total - 0.0001) return 'Paid';
+
+  const due = invoice?.dueDate ? new Date(invoice.dueDate) : null;
+  const today = new Date();
+  if (due && !Number.isNaN(due.getTime())) {
+    const dueYmd = due.toISOString().slice(0, 10);
+    const todayYmd = today.toISOString().slice(0, 10);
+    if (dueYmd < todayYmd && total > 0 && paid < total - 0.0001) return 'Over due';
+  }
+
+  if (paid > 0) return 'Partial';
+  return 'Unpaid';
+};
+
+function useInvoiceSummary(invoicesExStatus, statusFilter) {
+  /** The rows the table draws: the above, narrowed by the selected status tab. */
+  const filteredInvoices = useMemo(() => {
+    const wantStatus = String(statusFilter || '').trim();
+    if (!wantStatus) return invoicesExStatus;
+    return invoicesExStatus.filter((inv) => getDerivedStatus(inv) === wantStatus);
+  }, [invoicesExStatus, statusFilter]);
+
+  // Summed over the filtered set, not over the rows the browser happens to have
+  // drawn — the day this list gets a page window, the figure must not quietly
+  // become the total of one page.
+  /**
+   * The five figures across the top.
+   *
+   * Computed from the rows actually on screen — `filteredInvoices` — so search
+   * for one customer and the figures describe that customer, not the whole
+   * year. Reading the unfiltered set here meant the cards and the table below
+   * them described different sets of data with nothing saying so.
+   *
+   * Drafts are excluded from the money figures on the same rule the dashboard
+   * uses: a draft is an intention, not a receivable.
+   */
+  const headline = useMemo(() => {
+    const live = filteredInvoices.filter((i) => String(i.status || '').toLowerCase() !== 'draft');
+    const sum = (rows, f) => rows.reduce((t, r) => t + Number(f(r) || 0), 0);
+    const balOf = (i) => Math.max(0, Number(i.total || 0) - Number(i.paidAmount || 0));
+    const overdue = live.filter((i) => getDerivedStatus(i) === 'Over due');
+    return {
+      count: filteredInvoices.length,
+      billed: sum(live, (i) => i.total),
+      paid: sum(live, (i) => i.paidAmount),
+      outstanding: sum(live, balOf),
+      overdue: sum(overdue, balOf),
+    };
+  }, [filteredInvoices]);
+  return { filteredInvoices, headline };
+}
+
 export const InvoicesList = ({
   db,
   setDb,
@@ -118,7 +179,7 @@ export const InvoicesList = ({
   branches = [],
   defaultWarehouseId = '',
 }) => {
-  const invoices = db.invoices.filter((i) => i.companyId === currentCompany.id);
+  const invoices = useMemo(() => db.invoices.filter((i) => i.companyId === currentCompany.id), [db.invoices, currentCompany.id]);
   const [openMenu, setOpenMenu] = useState(null);
   const menuRef = useRef(null);
 
@@ -210,28 +271,6 @@ export const InvoicesList = ({
     setOpenMenu(null);
   }
 
-  const getDerivedStatus = (invoice) => {
-    const total = Number(invoice?.total ?? 0);
-    const paid = Number(invoice?.paidAmount ?? 0);
-
-    const raw = String(invoice?.status || '').trim();
-    if (raw === 'Draft') return 'Draft';
-    if (raw === 'Paid') return 'Paid';
-    if (raw === 'Cancelled') return 'Cancelled';
-    if (total > 0 && paid >= total - 0.0001) return 'Paid';
-
-    const due = invoice?.dueDate ? new Date(invoice.dueDate) : null;
-    const today = new Date();
-    if (due && !Number.isNaN(due.getTime())) {
-      const dueYmd = due.toISOString().slice(0, 10);
-      const todayYmd = today.toISOString().slice(0, 10);
-      if (dueYmd < todayYmd && total > 0 && paid < total - 0.0001) return 'Over due';
-    }
-
-    if (paid > 0) return 'Partial';
-    return 'Unpaid';
-  };
-
   // What is currently hiding rows, in the user's words. Shown on the empty
   // state so "nothing here" never has to be read as "nothing exists".
   // Pinned once per mount, so "24 days overdue" is the same number in every
@@ -302,6 +341,7 @@ export const InvoicesList = ({
    * against the fully filtered one: counting after the status filter would make
    * every tab except the selected one read zero the moment you picked one.
    */
+  const { applyFilters } = colFilters;
   const invoicesExStatus = useMemo(() => {
     const q = String(searchText || '').trim().toLowerCase();
     const from = String(dateFrom || '').trim();
@@ -335,7 +375,7 @@ export const InvoicesList = ({
         return Number(b?.id || 0) - Number(a?.id || 0);
       });
 
-    return colFilters.applyFilters(base, {
+    return applyFilters(base, {
       number: (r) => r.number,
       customer: (r) => r.customerName,
       warehouse: (r) => {
@@ -346,44 +386,14 @@ export const InvoicesList = ({
       date: (r) => r.date,
       due: (r) => r.dueDate,
       total: (r) => r.total,
+      amount: (r) => r.subtotal,
+      gst: (r) => r.gstTotal,
+      balance: (r) => Math.max(0, Number(r.total || 0) - Number(r.paidAmount || 0)),
       status: (r) => getDerivedStatus(r),
     });
-  }, [dateFrom, dateTo, invoices, searchText, colFilters.applyFilters, warehouseById]);
+  }, [dateFrom, dateTo, invoices, searchText, applyFilters, warehouseById, branches, warehouses]);
 
-  /** The rows the table draws: the above, narrowed by the selected status tab. */
-  const filteredInvoices = useMemo(() => {
-    const wantStatus = String(statusFilter || '').trim();
-    if (!wantStatus) return invoicesExStatus;
-    return invoicesExStatus.filter((inv) => getDerivedStatus(inv) === wantStatus);
-  }, [invoicesExStatus, statusFilter]);
-
-  // Summed over the filtered set, not over the rows the browser happens to have
-  // drawn — the day this list gets a page window, the figure must not quietly
-  // become the total of one page.
-  /**
-   * The five figures across the top.
-   *
-   * Computed from the rows actually on screen — `filteredInvoices` — so search
-   * for one customer and the figures describe that customer, not the whole
-   * year. Reading the unfiltered set here meant the cards and the table below
-   * them described different sets of data with nothing saying so.
-   *
-   * Drafts are excluded from the money figures on the same rule the dashboard
-   * uses: a draft is an intention, not a receivable.
-   */
-  const headline = useMemo(() => {
-    const live = filteredInvoices.filter((i) => String(i.status || '').toLowerCase() !== 'draft');
-    const sum = (rows, f) => rows.reduce((t, r) => t + Number(f(r) || 0), 0);
-    const balOf = (i) => Math.max(0, Number(i.total || 0) - Number(i.paidAmount || 0));
-    const overdue = live.filter((i) => getDerivedStatus(i) === 'Over due');
-    return {
-      count: filteredInvoices.length,
-      billed: sum(live, (i) => i.total),
-      paid: sum(live, (i) => i.paidAmount),
-      outstanding: sum(live, balOf),
-      overdue: sum(overdue, balOf),
-    };
-  }, [filteredInvoices]);
+  const { filteredInvoices, headline } = useInvoiceSummary(invoicesExStatus, statusFilter);
 
   /*
    * Each status carries its own colour, from the money semantics the palette
@@ -661,7 +671,7 @@ export const InvoicesList = ({
       <InvoicePreview db={db} currentCompany={currentCompany} invoice={invoice} />,
       {
         title: `Invoice ${invoice?.number || ''}`.trim(),
-        maxWidthClass: 'max-w-5xl',
+        maxWidthClass: 'invoice-preview-dialog max-w-5xl',
         headerActions: (
           <InvoicePreviewActions
             onPrint={() => printOpenInvoice(invoice)}
@@ -952,6 +962,8 @@ export const InvoicesList = ({
               placeholder="Search invoices…"
               label="Search invoices"
             />
+            <ColumnViews scope="invoice" tabs={STATUS_TABS} status={statusFilter} filters={colFilters}
+              onStatus={status => { setStatusFilter(status); setPage(1); setSelectedIds(new Set()); }} />
 
             {/*
               Layout takes the place the Filters button had.
@@ -1093,18 +1105,18 @@ export const InvoicesList = ({
             <button type="button" onClick={bulkExportCsv} className="ui-btn ui-btn-secondary ui-btn-sm">
               Export CSV
             </button>
-            <button type="button" onClick={bulkDelete} className="ui-btn ui-btn-danger ui-btn-sm">
+            <PermissionButton permission="SALES::Invoices::DELETE" type="button" onClick={bulkDelete} className="ui-btn ui-btn-danger ui-btn-sm">
               Delete
-            </button>
+            </PermissionButton>
           </BulkBar>
         ) : null}
 
         <div
-          className="overflow-x-auto ui-table-scroll"
+          className="overflow-x-auto ui-table-scroll books-document-scroll"
           style={{ '--table-scroll-h': 'calc(100dvh - 12rem)' }}
         >
-        <table className="ui-table ui-table-wide ui-table-sticky branch-fill-table invoice-fill-table sales-auto-table">
-          <thead>
+        <table role="table" className="books-entries ui-table ui-table-wide ui-table-sticky branch-fill-table invoice-fill-table sales-auto-table">
+          <thead role="rowgroup">
             <tr>
               {gridEnabled ? (
                 <th scope="col" className="w-8">
@@ -1136,7 +1148,7 @@ export const InvoicesList = ({
               <th scope="col" className="ui-action-col"><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
-          <tbody className="ui-rows">
+          <tbody role="rowgroup" className="ui-rows">
             {filteredInvoices.length === 0 ? null : (
               pagedInvoices.map((inv) => {
                 const whId = String(inv?.warehouseId || '').trim();
@@ -1166,33 +1178,33 @@ export const InvoicesList = ({
                         />
                       </td>
                     ) : null}
-                    <td className="ui-col-id">
+                    <td role="cell" className="ui-col-id">
                       <InvoiceIdentifier
                         value={inv.number}
                         label="invoice"
                         onOpen={() => openViewInvoice(inv)}
                       />
                     </td>
-                    {col('customer') ? <td className="ui-col-entity">{inv.customerName || '-'}</td> : null}
+                    {col('customer') ? <td role="cell" className="ui-col-entity">{inv.customerName || '-'}</td> : null}
                     {col('date') ? (
-                      <td className="ui-col-date"><DateCell value={inv.date} /></td>
+                      <td role="cell" data-caption="Date" className="ui-col-date"><DateCell value={inv.date} /></td>
                     ) : null}
                     {col('due') ? (
-                      <td className="ui-col-date">
+                      <td role="cell" data-caption="Due" className="ui-col-date">
                         <DueDateCell
                           value={inv.dueDate}
                           balance={Math.max(0, Number(inv.total || 0) - Number(inv.paidAmount || 0))}
                         />
                       </td>
                     ) : null}
-                    <td className="ui-col-amount">
+                    <td role="cell" data-caption="Amount" className="ui-col-amount">
                       <Money value={inv.total} company={currentCompany} />
                     </td>
                     {col('status') ? (
-                    <td className="whitespace-nowrap"><StatusPill status={derived} /></td>
+                    <td role="cell" data-caption="Status" className="whitespace-nowrap"><StatusPill status={derived} /></td>
                     ) : null}
                     {/* The only date that earns colour: past due, still owed. */}
-                    <td className="ui-col-amount">
+                    <td role="cell" data-caption="Balance" className="ui-col-amount">
                       <Balance
                         value={Math.max(0, Number(inv.total || 0) - Number(inv.paidAmount || 0))}
       company={currentCompany}
@@ -1200,13 +1212,13 @@ export const InvoicesList = ({
                       />
                     </td>
                     {col('amount') ? (
-                      <td className="ui-col-amount"><MoneyValue value={inv.subtotal} company={currentCompany} /></td>
+                      <td role="cell" data-caption="Taxable" className="ui-col-amount"><MoneyValue value={inv.subtotal} company={currentCompany} /></td>
                     ) : null}
                     {col('gst') ? (
-                      <td className="ui-col-amount"><MoneyValue value={inv.gstTotal} company={currentCompany} /></td>
+                      <td role="cell" data-caption="GST" className="ui-col-amount"><MoneyValue value={inv.gstTotal} company={currentCompany} /></td>
                     ) : null}
-                    {col('warehouse') ? <td className="ui-col-meta">{whLabel}</td> : null}
-                    <td className="ui-col-meta truncate" title={branchLabel(inv, branches, warehouses)}>{branchLabel(inv, branches, warehouses)}</td>
+                    {col('warehouse') ? <td role="cell" data-caption="Warehouse" className="ui-col-meta">{whLabel}</td> : null}
+                    <td role="cell" data-caption="Branch" className="ui-col-meta truncate" title={branchLabel(inv, branches, warehouses)}>{branchLabel(inv, branches, warehouses)}</td>
                     <td
                       className="ui-action-col relative"
                       onMouseDown={(e) => e.stopPropagation()}
@@ -1257,11 +1269,13 @@ export const InvoicesList = ({
                       routes={[
                         {
                           label: 'Raise one now',
+                          permission: 'SALES::Invoices::CREATE',
                           description: 'Pick a customer, add lines, save. Two minutes.',
                           onSelect: () => onNewInvoice?.(),
                         },
                         {
                           label: 'Import your history',
+                          permission: 'SALES::Invoices::CREATE',
                           description: 'Bring across invoices from your existing books.',
                           onSelect: () => onNewInvoice?.(),
                         },
@@ -1362,7 +1376,7 @@ export const InvoicesList = ({
             return (
               <>
                 <DocumentActivityAction document={inv} documentType="invoice" currentCompany={currentCompany}/>
-                <button
+                <PermissionButton permission="SALES::Invoices::EDIT"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -1371,7 +1385,7 @@ export const InvoicesList = ({
                   className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                 >
                   <span className="ui-muted">Edit</span>
-                </button>
+                </PermissionButton>
 
                 <button
                   type="button"
@@ -1402,7 +1416,7 @@ export const InvoicesList = ({
                         (t) => t.companyId === currentCompany.id && t.sourceInvoiceId === inv.id && t.active !== false
                       );
                       return (
-                        <button
+                        <PermissionButton permission="SALES::Invoices::CREATE"
                           type="button"
                           className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                           onClick={() => {
@@ -1452,14 +1466,14 @@ export const InvoicesList = ({
                         >
                           <RefreshCw size={16} className="ui-muted" />
                           <span>{existing ? 'Stop repeating' : 'Repeat monthly'}</span>
-                        </button>
+                        </PermissionButton>
                       );
                     })()
                   : null}
 
                 {isEnabled('einvoice') ? (
                   <>
-                    <button
+                    <PermissionButton permission="SALES::Invoices::EDIT"
                       type="button"
                       className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                       onClick={() => {
@@ -1499,9 +1513,9 @@ export const InvoicesList = ({
                             ? `e-Invoice · IRN ${String(inv.irn).slice(0, 10)}…`
                             : 'e-Invoice (get IRN)'}
                       </span>
-                    </button>
+                    </PermissionButton>
                     {inv.irn && !inv.ewbNo ? (
-                      <button
+                      <PermissionButton permission="SALES::Invoices::EDIT"
                         type="button"
                         className="w-full px-4 py-2 text-left text-sm ui-hover-sunken flex items-center gap-2"
                         onClick={() => {
@@ -1543,7 +1557,7 @@ export const InvoicesList = ({
                       >
                         <FileText size={16} className="ui-muted" />
                         <span>Generate e-Way Bill (from IRN)</span>
-                      </button>
+                      </PermissionButton>
                     ) : null}
                     {inv.ewbNo ? (
                       <div className="px-4 py-2 text-left text-xs ui-muted">
@@ -1605,7 +1619,7 @@ export const InvoicesList = ({
                   </>
                 ) : null}
 
-                <button
+                <PermissionButton permission="SALES::Receipts::CREATE"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -1617,10 +1631,10 @@ export const InvoicesList = ({
                 >
                   <CreditCard size={16} className={recordDisabled ? 'ui-subtle' : 'ui-muted'} />
                   <span>Record Receipt</span>
-                </button>
+                </PermissionButton>
 
                 {canRemind ? (
-                  <button
+                  <PermissionButton permission="SALES::Invoices::EDIT"
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -1630,10 +1644,10 @@ export const InvoicesList = ({
                   >
                     <Bell size={16} className="ui-muted" />
                     <span>Payment Reminder</span>
-                  </button>
+                  </PermissionButton>
                 ) : null}
 
-                <button
+                <PermissionButton permission="SALES::Credit Notes::CREATE"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -1645,9 +1659,9 @@ export const InvoicesList = ({
                 >
                   <Plus size={16} className={raiseCreditDisabled ? 'ui-subtle' : 'ui-muted'} />
                   <span>Raise Credit Note</span>
-                </button>
+                </PermissionButton>
 
-                <button
+                <PermissionButton permission="SALES::Invoices::CREATE"
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
@@ -1657,12 +1671,12 @@ export const InvoicesList = ({
                 >
                   <Copy size={16} className="ui-muted" />
                   <span>Duplicate</span>
-                </button>
+                </PermissionButton>
 
                 <div className="border-t ui-border-c" />
 
                 {String(inv?.status || '') === 'Cancelled' ? null : (
-                  <button
+                  <PermissionButton permission="SALES::Invoices::EDIT"
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -1672,7 +1686,7 @@ export const InvoicesList = ({
                   >
                     <Ban size={16} className="text-[rgb(var(--neg))]" />
                     <span>Cancel</span>
-                  </button>
+                  </PermissionButton>
                 )}
 
                 {/*
@@ -1683,7 +1697,7 @@ export const InvoicesList = ({
                   the action for an issued document, and it is directly above.
                 */}
                 {String(inv?.status || '') === 'Draft' ? (
-                  <button
+                  <PermissionButton permission="SALES::Invoices::DELETE"
                     type="button"
                     onClick={() => {
                       setOpenMenu(null);
@@ -1693,7 +1707,7 @@ export const InvoicesList = ({
                   >
                     <Trash2 size={16} className="text-[rgb(var(--neg))]" />
                     <span>Delete</span>
-                  </button>
+                  </PermissionButton>
                 ) : null}
               </>
             );

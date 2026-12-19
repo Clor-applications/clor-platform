@@ -58,6 +58,30 @@ describe('operator lists across accounts', () => {
     await request(app).get('/api/ops/organisations').query({ status: 'nonsense' }).set(reader.h).expect(400);
   }, 120_000);
 
+  it('sorts before paging within the account and rejects unknown orders', async () => {
+    const reader = await staff('READ_ONLY');
+    const { accountId, userId } = await company('ordering');
+    const prefix = `Order-${rnd()}-`;
+    const names = Array.from({ length: 51 }, (_, i) => prefix + String(i).padStart(2, '0'));
+    await platformPrisma.org.createMany({ data: names.map(name => ({ accountId, name, createdByUserId: userId })) });
+    await platformPrisma.user.createMany({ data: names.map((fullName, i) => ({
+      accountId, fullName, email: `${fullName}@example.test`, passwordHash: 'disabled',
+      lastLoginAt: i === 50 ? null : new Date(2026, 0, i + 1),
+    })) });
+    const list = async (kind: string, sort: string, page = 0) => {
+      const r = await request(app).get('/api/ops/' + kind).query({ q: prefix, account: accountId, page, sort }).set(reader.h).expect(200);
+      expect(r.body.total).toBe(51);
+      return r.body[kind].map((row: { name: string }) => row.name);
+    };
+    for (const kind of ['organisations', 'users']) {
+      expect(await list(kind, 'nameAsc')).toEqual(names.slice(0, 50));
+      expect(await list(kind, 'nameDesc', 1)).toEqual([names[0]]);
+      await request(app).get('/api/ops/' + kind).query({ sort: 'invalid' }).set(reader.h).expect(400);
+    }
+    expect(await list('users', 'oldest')).toEqual(names.slice(0, 50));
+    expect(await list('users', 'recent', 1)).toEqual([names[50]]);
+  }, 120_000);
+
   it('lists users across accounts with role, sign-in and state, and never a secret', async () => {
     const reader = await staff('READ_ONLY');
     const c = await company('people');

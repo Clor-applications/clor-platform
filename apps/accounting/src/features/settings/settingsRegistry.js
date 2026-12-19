@@ -213,9 +213,12 @@ export const categoryFor = (id) => SETTINGS_CATEGORIES.find((c) => c.id === Stri
  * flag — so a category cannot advertise four settings and open onto one, and
  * nothing appears here that the sidebar would have hidden.
  */
+const allowsSetting = (item, { can, isEnabled }) =>
+  (!item.perm || !can || can(item.perm)) && (!item.feature || !isEnabled || isEnabled(item.feature));
+
 export const visibleSettings = ({ can, isEnabled }) =>
   SETTINGS_ITEMS.filter(
-    (item) => !HIDDEN_FROM_SETTINGS.has(item.key) && (!item.perm || !can || can(item.perm)) && (!item.feature || !isEnabled || isEnabled(item.feature))
+    (item) => !HIDDEN_FROM_SETTINGS.has(item.key) && allowsSetting(item, { can, isEnabled })
   );
 
 /** Categories that still hold something, with their settings and a count. */
@@ -287,6 +290,17 @@ export const searchSettings = (query, { can, isEnabled } = {}) => {
   return scored
     .sort((a, b) => a.rank - b.rank || a.item.title.localeCompare(b.item.title))
     .map((s) => s.item);
+};
+
+// Show a direct Sales shortcut only on an explicit search. It stays out of the catalogue.
+export const searchSettingDestinations = (query, access = {}) => {
+  const results = searchSettings(query, access);
+  const q = String(query || '').trim().toLowerCase();
+  const item = settingFor('recurringInvoices');
+  if (q.length >= 3 && item && item.title.toLowerCase().startsWith(q) && allowsSetting(item, access)) {
+    return [...results, { ...item, destination: 'Opens in Sales' }];
+  }
+  return results;
 };
 
 /** `Settings / User & Roles / Roles`, as clickable parts. */

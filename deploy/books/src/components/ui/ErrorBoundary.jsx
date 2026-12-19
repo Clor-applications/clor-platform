@@ -1,3 +1,4 @@
+import { FeedbackArt } from '@ui/components/ui/FeedbackArt';
 import React from 'react';
 
 class ErrorBoundary extends React.Component {
@@ -20,7 +21,8 @@ class ErrorBoundary extends React.Component {
     return (
       <div className="ui-min-h-viewport flex items-center justify-center ui-sunken p-6">
         <div className="w-full max-w-lg ui-surface border rounded-xl p-6">
-          <div className="ui-t-sec">Something went wrong</div>
+          <FeedbackArt kind="error" />
+          <div role="alert" className="ui-t-sec">Something went wrong</div>
           <div className="text-sm ui-muted mt-2">
             Try refreshing the page. If the problem continues, check the last change.
           </div>

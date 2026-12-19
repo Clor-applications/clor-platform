@@ -19,7 +19,8 @@ vi.mock('@ui/permissions/ActionGuard', () => ({ PermissionButton: ({ permission:
 vi.mock('@ui/components/ui/notify', () => ({ confirmDialog: vi.fn(async () => true), notify: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock('@ui/components/ui/Drawer', () => ({ default: ({ open, title, children }) => (open ? <div role="dialog" aria-label={title}>{children}</div> : null) }));
 
-import Members, { filterMembers } from './Members';
+import Members from './Members';
+import { filterMembers } from './memberFilters';
 
 const DIR = {
   reach: 'account',

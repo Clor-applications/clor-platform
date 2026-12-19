@@ -73,11 +73,11 @@ export type PayableRow = {
  * (from-attendance), else from leave alone (from-leave). `employeeIds` limits
  * it to a scope.
  */
-export async function payableMonth(accountId: string, orgId: string, month: string, employeeIds: string[] | null = null): Promise<{ source: 'ATTENDANCE' | 'LEAVE'; rows: PayableRow[] }> {
+export async function payableMonth(accountId: string, orgId: string, month: string, employeeIds: string[] | null = null, { earnedToDate = false } = {}): Promise<{ source: 'ATTENDANCE' | 'LEAVE'; rows: PayableRow[] }> {
   const dates = eachDay(`${month}-01`, lastOfMonth(month));
   const keep = employeeIds ? new Set(employeeIds) : null;
   if (await isFeatureEnabled(accountId, orgId, 'attendance')) {
-    const rows = (await periodRows(accountId, orgId, dates)).filter((r) => !keep || keep.has(r.employeeId));
+    const rows = (await periodRows(accountId, orgId, dates, { earnedToDate })).filter((r) => !keep || keep.has(r.employeeId));
     return {
       source: 'ATTENDANCE',
       rows: rows.map((r: any) => {
@@ -86,7 +86,7 @@ export async function payableMonth(accountId: string, orgId: string, month: stri
         return {
           employeeId: r.employeeId, name: r.name, code: r.code ?? null, department: r.department ?? null,
           totalDays: r.totalDays, unpaidLeaveDays: r2(Number(r.unpaidLeaveDays) || 0), absentDays: Number(r.absent) || 0,
-          lossOfPayDays: r2(lop), payableDays: r2(Math.max(0, r.totalDays - lop)), source: 'ATTENDANCE' as const,
+          lossOfPayDays: r2(lop), payableDays: r2(earnedToDate ? r.payableDays : Math.max(0, r.totalDays - lop)), source: 'ATTENDANCE' as const,
           why: parts.join(', '),
         };
       }),

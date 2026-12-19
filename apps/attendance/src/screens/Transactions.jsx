@@ -1,6 +1,7 @@
+import RegisterReview from '@ui/components/list/RegisterReview';
 import TimeRegisterTable from '@ui/components/list/TimeRegisterTable';
-import { useReviewSelection, SelectionBar, MobilePageCheckbox, PageCheckbox, RowCheckbox } from '@ui/components/ui/ReviewTable';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useReviewSelection, PageCheckbox, RowCheckbox } from '@ui/components/ui/ReviewTable';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Camera, Fingerprint, MapPin, Router, Users, UserX } from '@ui/components/ui/lineIcons';
 import { ExceptionTag, exceptionsFirst } from '@ui/components/ui/ExceptionTag';
 
@@ -9,11 +10,11 @@ import { useListSearch } from '@ui/components/ListToolbar';
 import DocumentListShell from '@ui/components/list/DocumentListShell';
 import { Pagination, usePaged, useResetPage } from '@ui/components/list/ListPageParts';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '@ui/components/list/exportMenu';
-import { SkeletonCard, EmptyState } from '@ui/components/ui/Primitives';
+import { EmptyState } from '@ui/components/ui/Primitives';
 import { notify } from '@ui/components/ui/notify';
 import Modal from '@ui/components/ui/Modal';
 import { getPunchPhoto, listDevices, listEmployees, listTransactions, matchPunches, todayIst } from '../api/attendance';
-import LoadFailed from '@ui/components/ui/LoadFailed';
+import { ListMessage, ListSkeleton } from '@ui/components/ui/ListFeedback';
 import { repeatPunchIds } from '../components/repeatPunches';
 import { errorWords, dayText } from '@ui/utils/errorWords';
 import { countItems } from '../components/countItems';
@@ -27,7 +28,7 @@ const TABS = [
 ];
 const directionOf = (t) => t.kind || 'AUTO';
 const COLUMNS = {
-  time: (t) => String(t.localTime || '').slice(0, 10),
+  time: (t) => t.localTime || '',
   employee: (t) => t.employeeName || 'Not matched',
   pin: (t) => t.pin,
   verify: (t) => t.verify,
@@ -57,8 +58,12 @@ const EXPORT_COLUMNS = [
 /* `title`: the same log is Punches under Attendance and Punch Transactions under Readers. */
 export default function Transactions({ peopleTimePage = false, title = 'Punches' }) {
   const [filters, setFilters] = useState({ from: todayIst(), to: todayIst(), employeeId: '', deviceId: '', unmatched: '' });
-  const [data, setData] = useState(null);
-  const [loadError, setLoadError] = useState('');
+  const rangeError = filters.from && filters.to && filters.from > filters.to ? 'To must be on or after From.' : '';
+  const [result, setResult] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const currentResult = result?.filters === filters && result.attempt === attempt ? result : null;
+  const data = currentResult?.data;
+  const loadError = currentResult?.error;
   const [people, setPeople] = useState([]);
   const [devices, setDevices] = useState([]);
   const [photo, setPhoto] = useState(null);
@@ -86,12 +91,15 @@ export default function Transactions({ peopleTimePage = false, title = 'Punches'
     }
   };
 
-  const load = useCallback(() => {
-    listTransactions(filters).then((v) => { setData(v); setLoadError(''); }).catch((e) => setLoadError(errorWords(e, 'load transactions')));
-  }, [filters]);
+  const load = () => setAttempt(n => n + 1);
   useEffect(() => {
-    load();
-  }, [load]);
+    if (rangeError) return;
+    let current = true;
+    listTransactions(filters)
+      .then(data => { if (current) setResult({ filters, attempt, data }); })
+      .catch(e => { if (current) setResult({ filters, attempt, error: errorWords(e, 'load transactions') }); });
+    return () => { current = false; };
+  }, [filters, attempt, rangeError]);
   useEffect(() => {
     listEmployees().then(setPeople).catch(() => setPeople([]));
     listDevices().then((r) => setDevices(r?.devices || [])).catch(() => setDevices([]));
@@ -114,10 +122,11 @@ export default function Transactions({ peopleTimePage = false, title = 'Punches'
   const columns = useColumnFilters();
   /* Tags only on exceptions (DESIGN.md "Status tags"): a punch no one is matched to waits on someone to say
    * who it is, so it is tagged and sorts first. In and out are what the reader sent, data not a state: plain words. */
-  const rows = exceptionsFirst(columns.applyFilters(search.filtered, COLUMNS), (t) => !t.employeeName);
+  const filtered = columns.applyFilters(search.filtered, COLUMNS);
+  const rows = columns.sort ? filtered : exceptionsFirst(filtered, (t) => !t.employeeName);
   const { pageCount, safePage, pageRows } = usePaged(rows, perPage, page);
-  const selection = useReviewSelection(pageRows);
-  const visibleRows = peopleTimePage && selection.focused ? selection.selectedRows : pageRows;
+  const selection = useReviewSelection(pageRows, undefined, direction);
+  const visibleRows = selection.focused ? selection.selectedRows : pageRows;
   useResetPage(setPage, [direction, search.query, filters]);
   const figures = useMemo(() => ({
     punches: all.length,
@@ -135,10 +144,10 @@ export default function Transactions({ peopleTimePage = false, title = 'Punches'
       compact
       tight
       search={{ value: search.query, onChange: search.setQuery, placeholder: 'Search punches…', label: 'Search punches' }}
-      moreItems={[exportMenuItem('Export punches')]}
+      moreItems={rangeError ? [] : [exportMenuItem('Export punches')]}
       onMoreSelect={(k) => {
         const format = exportFormatFromKey(k);
-        if (!format) return;
+        if (!format || rangeError) return;
         runListExport({ format, title: 'Punches', subtitle: `${dayText(filters.from)} to ${dayText(filters.to)}`, fileName: `Punches ${filters.from} to ${filters.to}`, label: 'punch/punches', columns: EXPORT_COLUMNS, rows });
       }}
       countLine={countItems([
@@ -147,6 +156,7 @@ export default function Transactions({ peopleTimePage = false, title = 'Punches'
         { label: 'Readers', value: figures.readers, count: true, tone: 'sent', Icon: Router },
         { label: 'Not matched', value: figures.unmatched, count: true, tone: 'outstanding', Icon: UserX, onSelect: () => setFilters((f) => ({ ...f, unmatched: f.unmatched === 'true' ? '' : 'true' })) },
       ])}
+      savedView={{ namespace: 'attendance', scope: 'Transactions', filters: columns, labels: { pin: 'Reader ID', verify: 'Verified by', shiftDate: 'Counted on' } }}
       tabs={TABS}
       statusValue={direction}
       statusCounts={counts}
@@ -155,7 +165,7 @@ export default function Transactions({ peopleTimePage = false, title = 'Punches'
       tabsExtras={
         <>
           <input type="date" className="ui-input ui-ctl-compact !w-auto" value={filters.from} max={filters.to} onChange={set('from')} aria-label="From" />
-          <input type="date" className="ui-input ui-ctl-compact !w-auto" value={filters.to} max={todayIst()} onChange={set('to')} aria-label="To" />
+          <input type="date" className="ui-input ui-ctl-compact !w-auto" value={filters.to} max={todayIst()} onChange={set('to')} aria-label="To" aria-invalid={Boolean(rangeError)} aria-describedby={rangeError ? 'punch-range-error' : undefined} />
           <SelectField className="ui-select ui-ctl-compact !w-auto" value={filters.employeeId} onChange={set('employeeId')} aria-label="Employee" disabled={filters.unmatched === 'true'}>
             <option value="">Everyone</option>
             {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -170,36 +180,41 @@ export default function Transactions({ peopleTimePage = false, title = 'Punches'
         </>
       }
     >
-      <LoadFailed message={loadError} onRetry={load} />
-      {!data ? (
-        loadError ? null : <SkeletonCard lines={6} />
+
+      {rangeError ? <p className="px-4 py-3 ui-text-neg" role="alert" id="punch-range-error">{rangeError}</p> : !data ? (
+        loadError ? <ListMessage error title="Couldn’t load punches" onAction={load}>{loadError}</ListMessage>
+          : <ListSkeleton label="Loading punches…" />
       ) : (
         <>
           {data.truncated ? <p className="ui-caption px-4 pt-3">Showing the latest {data.transactions.length} of {data.total}. Narrow the dates or export to see the rest.</p> : null}
-          <div className="ui-table-scroll">
-            {peopleTimePage ? <SelectionBar selection={selection} /> : null}
-            {peopleTimePage ? <MobilePageCheckbox rows={visibleRows} selection={selection} /> : null}
-            <TimeRegisterTable enabled={peopleTimePage} register="Transactions" required={['Employee', 'Time']} className="ui-table ui-table-sticky ui-table-phone w-full">
+          <div className="ui-table-scroll lv-scroll review-register">
+            <RegisterReview selection={selection} rows={visibleRows} title="Punch details" describe={t => ({
+              name: t.employeeName || 'Not matched', fields: [
+                ['Time', t.localTime], ['Reader ID', t.pin], ['Direction', directionOf(t)], ['Verified by', t.verify],
+                ['Reader', t.deviceName], ['Counted on', t.shiftDate], ['Site', t.siteName],
+              ],
+            })} />
+            <TimeRegisterTable data-no-column-resize enabled={peopleTimePage} register="Transactions" required={['Employee', 'Time']} className="ui-table ui-table-sticky ui-table-phone w-full">
               <thead>
                 <tr>
-                  {peopleTimePage ? <th scope="col" className="record-checkbox"><PageCheckbox rows={visibleRows} selection={selection} /></th> : null}
-                  <ColumnHeader label="Time" col="time" state={columns} type="date" />
-                  <ColumnHeader label="Employee" col="employee" state={columns}  className="ui-col-grow" />
-                  <ColumnHeader label="Reader ID" col="pin" state={columns} />
+                  <th scope="col" className="record-checkbox"><PageCheckbox rows={visibleRows} selection={selection} /></th>
+                  <ColumnHeader label="Time" col="time" state={columns} resizable type="date" />
+                  <ColumnHeader label="Employee" col="employee" state={columns} resizable  className="ui-col-grow" />
+                  <ColumnHeader label="Reader ID" className="review-secondary" col="pin" state={columns} />
                   <th scope="col" className="ui-col-h-center">Direction</th>
                   <ColumnHeader label="Verified by" col="verify" state={columns} />
                   {anyWorkCode ? <th scope="col" className="hidden md:table-cell">Work code</th> : null}
                   <ColumnHeader label="Reader" col="reader" state={columns} />
-                  <ColumnHeader label="Counted on" col="shiftDate" state={columns} type="date" />
+                  <ColumnHeader label="Counted on" className="review-secondary" col="shiftDate" state={columns} type="date" />
                   <th scope="col">Where</th>
                 </tr>
               </thead>
               <tbody className="ui-rows">
                 {!rows.length ? (
                   <tr>
-                    <td colSpan={(anyWorkCode ? 9 : 8) + (peopleTimePage ? 1 : 0)}>
+                    <td colSpan={anyWorkCode ? 10 : 9}>
                       {all.length ? (
-                        <EmptyState kind="filtered" totalCount={inTab.length || all.length} title="No punches match" description="Nothing in this tab matches the search or the column filters." />
+                        <EmptyState kind="filtered" totalCount={inTab.length || all.length} title="No punches match" onClearFilters={() => { setDirection(''); search.setQuery(''); columns.clearAll(); }} description="Nothing in this tab matches the search or the column filters." />
                       ) : (
                         <EmptyState
                           icon={Fingerprint}
@@ -212,7 +227,7 @@ export default function Transactions({ peopleTimePage = false, title = 'Punches'
                 ) : (
                   visibleRows.map((t) => (
                     <tr key={t.id} className={repeats.has(t.id) ? 'ui-punch-repeat' : undefined}>
-                      {peopleTimePage ? <RowCheckbox row={t} label={[t.employeeName || t.pin, t.localTime].join(' · ')} selection={selection} phoneSlot="select" /> : null}
+                      <RowCheckbox row={t} label={[t.employeeName || t.pin, t.localTime].join(' · ')} selection={selection} phoneSlot="select" />
                       <td className="ui-col-date whitespace-nowrap tabular-nums" data-phone="key">
                         {t.localTime}
                         {repeats.has(t.id) ? <span className="ui-caption block">Repeat · the day counts the first</span> : null}
@@ -231,7 +246,7 @@ export default function Transactions({ peopleTimePage = false, title = 'Punches'
                           </span>
                         )}
                       </td>
-                      <td className="ui-mono">{t.pin}</td>
+                      <td className="ui-mono review-secondary">{t.pin}</td>
                       <td className="ui-col-h-center" data-phone="tag">
                         {t.kind ? (
                           t.kind === 'IN' ? 'In' : t.kind === 'OUT' ? 'Out' : t.kind
@@ -242,7 +257,7 @@ export default function Transactions({ peopleTimePage = false, title = 'Punches'
                       <td>{t.verify}</td>
                       {anyWorkCode ? <td className="ui-mono hidden md:table-cell">{t.workCode || ''}</td> : null}
                       <td data-phone="sub">{t.deviceName}</td>
-                      <td className="ui-col-date whitespace-nowrap">{t.shiftDate || (t.employeeId ? '—' : 'once matched')}</td>
+                      <td className="ui-col-date whitespace-nowrap review-secondary">{t.shiftDate || (t.employeeId ? '—' : 'once matched')}</td>
                       <td className="ui-col-meta whitespace-nowrap">
                         {t.latitude != null ? (
                           <span className="inline-flex items-center gap-2">

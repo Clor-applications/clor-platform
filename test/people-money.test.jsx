@@ -85,6 +85,7 @@ describe('the employee app: spent for work', () => {
     fireEvent.change(within(form).getByPlaceholderText('Shop, cab, hotel'), { target: { value: 'Uber' } });
     fireEvent.click(within(form).getByRole('checkbox', { name: /Paid with the company card/ }));
     expect(within(form).getByText(/not paid back to you/)).toBeTruthy();
+    fireEvent.change(within(form).getByPlaceholderText('Why you don’t have a receipt'), { target: { value: 'The driver could not issue a receipt' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Add bill' }));
     await waitFor(() => expect(portal.addBill).toHaveBeenCalledTimes(1));
     expect(dialogs.confirmDialog).not.toHaveBeenCalled();

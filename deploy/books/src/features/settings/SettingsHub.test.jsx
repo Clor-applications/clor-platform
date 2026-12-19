@@ -37,4 +37,12 @@ describe('SettingsHub', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to application' }));
     expect(onExit).toHaveBeenCalledOnce();
   });
+
+  it('opens a permitted Sales destination from search', () => {
+    const onOpenSetting = vi.fn();
+    renderHub({ onOpenSetting });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search all settings' }), { target: { value: 'recurring' } });
+    fireEvent.click(screen.getByRole('button', { name: /Recurring Invoices.*Opens in Sales/i }));
+    expect(onOpenSetting).toHaveBeenCalledWith('recurringInvoices');
+  });
 });

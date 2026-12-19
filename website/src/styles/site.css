@@ -1539,13 +1539,16 @@ html[data-period='yearly'] .when-monthly {
 .legal code {
   word-break: break-word;
 }
-/* A wide table scrolls inside itself on a phone instead of pushing the page sideways. */
+/* Keep the column headers for readers while showing each storage entry vertically. */
 @media (max-width: 640px) {
-  .legal table {
-    display: block;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
+  .legal .legal-table, .legal .legal-table tbody { display: block; }
+  .legal .legal-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .legal .legal-table tbody tr { display: block; padding: 12px 0; border-block-start: 1px solid var(--line); }
+  .legal .legal-table td {
+    display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 8px;
+    padding: 4px 0; border: 0; overflow-wrap: anywhere;
   }
+  .legal .legal-table td::before { content: attr(data-label); content: attr(data-label) / ""; font-weight: 600; }
 }
 .legal-placeholder {
   background: var(--accent-soft);

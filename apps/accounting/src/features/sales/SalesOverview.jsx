@@ -106,6 +106,8 @@ const SalesOverview = ({
   branchesLoading = false,
   branchesError = '',
   onNavigate = null,
+  onOpenParty = null,
+  onOpenAgeingReport = null,
 }) => {
   const [branchPickerOpen, setBranchPickerOpen] = useState(false);
   // Pinned once per mount: period bucketing must not shift between renders.
@@ -470,12 +472,14 @@ const SalesOverview = ({
 
       const customer = (db?.customers || []).find((row) => String(row.id) === String(invoice.customerId));
       const name = getCustomerDisplayName(customer) || invoice.customerName || 'Unnamed customer';
-      const existing = customers.get(name) || { name, total: 0, invoiceCount: 0, oldest: 0, buckets: Object.fromEntries(buckets.map((item) => [item.key, 0])) };
+      const partyId = customer?.id;
+      const partyKey = partyId == null ? name : 'party:' + partyId;
+      const existing = customers.get(partyKey) || { name, partyId, partyKey, total: 0, invoiceCount: 0, oldest: 0, buckets: Object.fromEntries(buckets.map((item) => [item.key, 0])) };
       existing.total += balance;
       existing.invoiceCount += 1;
       existing.oldest = Math.max(existing.oldest, days);
       existing.buckets[bucket.key] += balance;
-      customers.set(name, existing);
+      customers.set(partyKey, existing);
     }
     const rows = [...customers.values()].sort((a, b) => b.total - a.total);
     return {
@@ -719,7 +723,7 @@ const SalesOverview = ({
               <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'rgb(var(--border))' }}>
                 <table className="ui-table w-full text-xs">
                   <thead><tr><th className="ui-th">Customer</th><th className="ui-th text-end">Total Outstanding</th>{receivables.buckets.map((bucket) => <th key={bucket.key} className="ui-th text-end whitespace-nowrap">{bucket.label}</th>)}<th className="ui-th">Action</th></tr></thead>
-                  <tbody>{receivables.rows.slice(0, 8).map((row) => <tr key={row.name} className="border-t"><td className="px-2 py-2 font-medium whitespace-nowrap">{row.name}</td><td className="ui-col-amount px-2 py-2">{money(row.total)}</td>{receivables.buckets.map((bucket) => <td key={bucket.key} className="ui-col-amount px-2 py-2">{row.buckets[bucket.key] ? formatMoneyCompact(row.buckets[bucket.key], currentCompany) : '—'}</td>)}<td className="px-2 py-2"><button type="button" className="ui-link" onClick={() => go('customers')}>Open</button></td></tr>)}</tbody>
+                  <tbody>{receivables.rows.slice(0, 8).map((row) => <tr key={row.partyKey} className="border-t"><td className="px-2 py-2 font-medium whitespace-nowrap">{row.name}</td><td className="ui-col-amount px-2 py-2">{money(row.total)}</td>{receivables.buckets.map((bucket) => <td key={bucket.key} className="ui-col-amount px-2 py-2">{row.buckets[bucket.key] ? formatMoneyCompact(row.buckets[bucket.key], currentCompany) : '—'}</td>)}<td className="px-2 py-2"><button type="button" className="ui-link" disabled={Boolean(onOpenParty) && row.partyId == null} onClick={() => onOpenParty ? onOpenParty(row.partyId) : go('customers')}>Open</button></td></tr>)}</tbody>
                 </table>
               </div>
             ) : <p className="ui-muted py-8 text-center text-sm">No customer receivables are outstanding.</p>}
@@ -733,7 +737,7 @@ const SalesOverview = ({
               <div className="flex items-center justify-between gap-2"><dt className="ui-muted text-sm">Customers Overdue</dt><dd className="text-sm font-medium">{receivables.rows.filter((row) => row.oldest > 0).length} / {receivables.customerCount}</dd></div>
               <div className="flex items-center justify-between gap-2"><dt className="ui-muted text-sm">Weighted Age</dt><dd className="text-sm font-medium">{receivables.averageDays} days</dd></div>
             </dl>
-            <button type="button" className="ui-btn ui-btn-secondary mt-4 w-full" onClick={() => go('reports')}>View ageing report</button>
+            <button type="button" className="ui-btn ui-btn-secondary mt-4 w-full" onClick={() => onOpenAgeingReport ? onOpenAgeingReport('Customer Aging') : go('reports')}>View ageing report</button>
           </aside>
         </div>
       </Panel>

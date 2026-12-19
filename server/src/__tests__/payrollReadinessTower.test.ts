@@ -42,12 +42,13 @@ describe('payroll readiness tower', () => {
     expect(open).toMatchObject({ count: 1, money: 1000, blocks: true, screen: 'records' });
     expect(open.owner).toMatch(/manager approves/);
     const none = r.issues.find((i: any) => i.key === 'attendance:noRecord');
+    expect(none).toMatchObject({ blocks: false, requiresConfirmation: true });
     /* Every working day without a record, priced at ₹1,000 a day. */
     expect(none.money).toBe(none.count * 1000);
     expect(r.moneyAtRisk).toBe(1000 + none.money);
     expect(r.blockers[0]).toMatchObject({ employeeId, money: 1000 + none.money, blocking: true });
     expect(r.blockers[0].problems[0]).toBe('1 day without check-out');
-    expect(r.people).toEqual({ total: 1, blocking: 1 });
+    expect(r.people).toEqual({ total: 1, blocking: 1, affected: 1 });
     expect(r.score).toBe(0);
   }, 60_000);
 });

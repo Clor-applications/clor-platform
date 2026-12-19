@@ -93,7 +93,7 @@ export function RegisterFigures({ kind, cfg, rows, people, working, today, onTab
     items = [
       { key: 'plans', label: 'Plans offered', value: f.plans, note: f.draftPlans ? `${f.draftPlans} in draft` : 'Active now', cat: 1, Icon: ICON.gift },
       { key: 'enrolled', label: 'People enrolled', value: f.enrolled, note: working.length ? `${f.share}% of ${working.length} working` : null, cat: 2, Icon: ICON.team },
-      { key: 'starting', label: 'Starting soon', value: f.starting, note: f.nextStart ? `Next on ${short(f.nextStart, today)}` : 'Nothing waiting', cat: 3, Icon: ICON.soon },
+      { key: 'starting', label: 'Scheduled coverage', value: f.starting, note: f.nextStart ? `Company-wide · Next on ${short(f.nextStart, today)}` : 'Company-wide', cat: 3, Icon: ICON.soon },
       { key: 'ending', label: 'Ending in 60 days', value: f.ending, tone: 'warn', note: 'Renew or let it lapse', cat: 4, Icon: ICON.calendar },
     ];
   } else if (kind === 'announcements') {
@@ -102,7 +102,7 @@ export function RegisterFigures({ kind, cfg, rows, people, working, today, onTab
     items = [
       { key: 'month', label: 'Posts this month', value: f.thisMonth, delta: diff ? `${diff > 0 ? '▲ +' : '▼ −'}${Math.abs(diff)}` : null, good: diff >= 0, note: `${f.lastMonth} last month`, cat: 1, Icon: ICON.post },
       { key: 'live', label: 'Published', value: f.published, note: f.archived ? `${f.archived} archived` : 'On the employee app', cat: 2, Icon: ICON.done, onClick: tab('PUBLISHED') },
-      { key: 'reach', label: 'people reached', value: f.published ? f.reach : 0, note: 'Everyone working', cat: 3, Icon: ICON.team },
+      { key: 'reach', label: 'People in published audiences', value: f.reach, cat: 3, Icon: ICON.team },
       { key: 'drafts', label: 'Drafts', value: f.drafts, note: 'Not sent yet', cat: 4, Icon: ICON.draft, onClick: tab('DRAFT') },
     ];
   } else if (kind === 'events') {

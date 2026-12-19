@@ -1,10 +1,15 @@
-import { payRunStatusTone } from '../components/payRunStatus';
+import { costViews, percentChange } from './payrollFigures';
+import './payrollOverview.css';
+import SceneHeader from '@ui/components/brand/SceneHeader';
+import { ListMessage, ListSkeleton } from '@ui/components/ui/ListFeedback';
+import scene from '@ui/assets/payroll-scene.webp';
+import { payRunDateText, payRunStatusTone } from '../components/payRunStatus';
 import { DashboardStats } from '@ui/components/ui/DashboardBoard';
 import React, { useCallback, useEffect, useState } from 'react';
 import LoadFailed from '@ui/components/ui/LoadFailed';
 import { AlertTriangle, ArrowRight } from '@ui/components/ui/lineIcons';
 
-import { PageHeader, SkeletonCard, EmptyState } from '@ui/components/ui/Primitives';
+import { PageHeader, EmptyState } from '@ui/components/ui/Primitives';
 import { getPayrollOverview } from '../api/payrollOverview';
 import { getPayrollSetup } from '../api/payrollSetup';
 import { rupees as money, moneyCell } from '@ui/utils/money';
@@ -32,44 +37,6 @@ import { ViewSwitch } from '@ui/components/ui/FigureViews';
  */
 
 
-
-const MAX_MONTHS = 12;
-const monthOf = (t) => (t.payrollDate ? new Date(`${String(t.payrollDate).slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', timeZone: 'UTC' }) : String(t.periodName || t.number).slice(0, 3));
-
-/**
- * What payroll has cost, as one figure with four views (owner, 22 Nov 2026, style H):
- * company pays, gross, net pay and people, each the newest run's, its history as columns.
- */
-export function costViews(trend) {
-  const runs = trend.slice(-MAX_MONTHS);
-  const last = runs[runs.length - 1];
-  const before = runs[runs.length - 2];
-  if (!last) return [];
-  const note = (k) => {
-    const c = before ? percentChange(before[k], last[k]) : null;
-    return c == null ? `${last.periodName || last.number}` : `${c > 0 ? 'Up' : c < 0 ? 'Down' : 'Level'}${c ? ` ${Math.abs(c)}%` : ''} on ${before.periodName || before.number}`;
-  };
-  const view = (key, label, fmt) => ({
-    key,
-    label,
-    value: fmt(last[key]),
-    note: note(key),
-    points: runs.map((t) => ({ key: t.runId, label: monthOf(t), value: Number(t[key]) || 0, words: fmt(t[key]) })),
-  });
-  return [
-    view('employerCost', 'Company pays', (v) => money(v)),
-    view('gross', 'Gross', (v) => money(v)),
-    view('net', 'Net pay', (v) => money(v)),
-    view('employeeCount', 'People', (v) => `${Number(v) || 0} ${Number(v) === 1 ? 'person' : 'people'}`),
-  ];
-}
-
-const percentChange = (from, to) => {
-  const a = Number(from || 0);
-  const b = Number(to || 0);
-  if (!a) return null;
-  return Math.round(((b - a) / a) * 1000) / 10;
-};
 
 export default function PayrollOverview({ onOpen, openScreen = onOpen }) {
   const [overview, setOverview] = useState(null);
@@ -108,14 +75,14 @@ export default function PayrollOverview({ onOpen, openScreen = onOpen }) {
     loadSetup();
   }, [load, loadSetup]);
 
-  if (loading) return <SkeletonCard lines={6} />;
+  if (loading) return <ListSkeleton label="Loading payroll overview…" rows={5} />;
 
   if (error) {
     return (
       <div className="payroll-overview space-y-3">
         <PageHeader entity="payroll" title="Overview" description="Where this month is, and what is in the way." />
         <div className="pb-8 space-y-4">
-        <LoadFailed message={error} onRetry={load} />
+        <ListMessage error title="Couldn’t load payroll" onAction={() => { setLoading(true); load(); }}>{error}</ListMessage>
         </div>
       </div>
     );
@@ -138,13 +105,13 @@ export default function PayrollOverview({ onOpen, openScreen = onOpen }) {
 
   return (
     <div className="payroll-overview space-y-3">
-      <PageHeader
+      <SceneHeader scene={scene}
         entity="payroll"
         title="Overview"
         description={
           currentPeriod
             ? `${currentPeriod.name} · ${dateWords(currentPeriod.startDate)} to ${dateWords(currentPeriod.endDate)}${
-                currentPeriod.paymentDate ? ` · paid on ${dateWords(currentPeriod.paymentDate)}` : ''
+                currentPeriod.paymentDate ? ` · scheduled for ${dateWords(currentPeriod.paymentDate)}` : ''
               }`
             : 'No open period in the pay calendar.'
         }
@@ -257,23 +224,24 @@ export default function PayrollOverview({ onOpen, openScreen = onOpen }) {
       {trend.length ? (
         <div className="ui-list-surface overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3" style={{ borderBottom: '1px solid rgb(var(--border))' }}>
-            <div className="ui-sec-head">What payroll has cost</div>
+            <div className="ui-sec-head">Approved payroll cost</div>
             {change != null ? (
               <span className="ui-caption">
-                {change > 0 ? 'Up' : change < 0 ? 'Down' : 'Level'} {change !== 0 ? `${Math.abs(change)}% ` : ''}on the month before
+                {change > 0 ? 'Up' : change < 0 ? 'Down' : 'Level'} {change !== 0 ? `${Math.abs(change)}% ` : ''}compared with {previous.periodName || previous.number}
               </span>
             ) : null}
           </div>
-          <ViewSwitch label="Show" views={costViews(trend)} />
+          <ViewSwitch label="Show" views={costViews(trend)}
+            onPointSelect={openScreen ? runId => openScreen('runs', { runId }) : undefined} />
           <div className="ui-table-scroll">
             <table className="ui-table ui-table-sticky ui-table-phone w-full">
               <thead>
                 <tr>
                   <th scope="col">Payroll</th>
                   <th scope="col">Month</th>
-                  <th scope="col" className="ui-col-h-center">Paid on</th>
+                  <th scope="col" className="ui-col-h-center">Payment</th>
                   <th scope="col" className="ui-col-h-right">People</th>
-                  <th scope="col" className="ui-col-h-right">Gross</th>
+                  <th scope="col" className="ui-col-h-right pay-history-gross">Gross</th>
                   <th scope="col" className="ui-col-h-right">Net pay</th>
                   <th scope="col" className="ui-col-h-right">Company pays</th>
                 </tr>
@@ -281,11 +249,13 @@ export default function PayrollOverview({ onOpen, openScreen = onOpen }) {
               <tbody className="ui-rows">
                 {[...trend].reverse().map((t) => (
                   <tr key={t.runId}>
-                    <td className="ui-col-id" data-phone="sub">{t.number}</td>
+                    <td className="ui-col-id" data-phone="sub">{openScreen ? (
+                      <button type="button" className="ui-link" onClick={() => openScreen('runs', { runId: t.runId })}>{t.number}</button>
+                    ) : t.number}</td>
                     <td className="ui-col-entity" data-phone="name">{t.periodName || '—'}</td>
-                    <td className="ui-col-date ui-col-h-center">{dateWords(t.payrollDate)}</td>
+                    <td className="ui-col-date ui-col-h-center">{payRunDateText(t)}</td>
                     <td className="ui-col-amount">{t.employeeCount}</td>
-                    <td className="ui-col-amount">{moneyCell(t.gross)}</td>
+                    <td className="ui-col-amount pay-history-gross">{moneyCell(t.gross)}</td>
                     <td className="ui-col-amount" data-phone="key">{moneyCell(t.net)}</td>
                     <td className="ui-col-amount">{moneyCell(t.employerCost)}</td>
                   </tr>

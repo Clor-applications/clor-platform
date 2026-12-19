@@ -1,5 +1,5 @@
 import { prisma } from '../../../utils/prisma.js';
-import { ensureLedgerSetup, postEntry } from '../../ledger.js';
+import { ensureLedgerSetup, postEntry, reverseEntry } from '../../ledger.js';
 
 /**
  * The one door between Payroll and Accounting.
@@ -84,7 +84,13 @@ export type JournalEntry = JournalEntryRef & {
   narration: string;
 };
 
+type PayrollReversal = {
+  companyId: string; branchId: string; runId: string; entryId: string;
+  date: string; userId: string; reason: string;
+};
+
 export interface AccountingClient {
+  reversePayrollJournal(input: PayrollReversal): Promise<JournalEntryRef>;
   /**
    * Ledgers a payroll component can be mapped to — active ones only, because
    * this answers "what may I choose".
@@ -220,6 +226,22 @@ export class LocalAccountingClient implements AccountingClient {
       status: row.status,
       narration: row.narration || '',
     };
+  }
+
+  async reversePayrollJournal(input: PayrollReversal): Promise<JournalEntryRef> {
+    const { companyId: orgId, branchId, entryId, date, userId } = input;
+    const original = await prisma.journalEntry.findFirst({
+      where: { accountId: this.accountId, orgId, branchId, id: entryId,
+        sourceDocType: 'PAYROLL_RUN', sourceDocId: input.runId, reversesId: null },
+      select: { entryNo: true, date: true },
+    });
+    if (!original || date < original.date) {
+      throw Object.assign(new Error('Check the original payroll journal, branch and reversal date.'), { status: 409 });
+    }
+    // reverseEntry locks the original, checks the fiscal period and returns the same contra on retry.
+    const entry = await reverseEntry({ accountId: this.accountId, orgId, branchId, userId, entryId, date,
+      narration: 'Reversal of ' + original.entryNo + ' — ' + input.reason });
+    return { id: entry.id, number: entry.entryNo, status: entry.status };
   }
 
   async postJournalEntry(input: JournalEntryInput): Promise<JournalEntryRef> {

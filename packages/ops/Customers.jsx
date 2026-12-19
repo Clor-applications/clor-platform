@@ -1,3 +1,4 @@
+import { customerStatus, unpaidOf } from './customerStatus';
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ChevronRight, Search } from '@ui/components/ui/lineIcons';
 
@@ -13,7 +14,7 @@ import { CustomerNotes } from './CustomerNotes';
 import { PhoneRule, PinnedNotes } from './PinnedNotes';
 import { DealDrawer } from './Deals';
 import { APP_NAMES, Empty, Err, Loading, Pager, REASON, ReasonDrawer, SELLABLE, Tabs, appsText, day, errorWords, may, reasonShort, when } from './kit';
-import { STATE_WORD } from './StatusPage';
+import { STATE_WORD } from './statusLabels';
 import {
   opsAccount,
   opsAccountEntitlements,
@@ -74,9 +75,6 @@ const FILTERS = [
   /* Active with no paid period: not invoiced, never lapses. Staff check each is meant to be so. */
   ['no-end', 'Active, no end date'],
 ];
-
-/** A trial that has run out is overdue, whatever the subscription row says. */
-export const customerStatus = (plan, trialEndsAt) => (plan === 'trialing' && trialEndsAt && new Date(trialEndsAt).getTime() < Date.now() ? 'overdue' : plan);
 
 export function StatusPill({ status }) {
   const tone =
@@ -311,12 +309,6 @@ const TABS = [
   ['notes', 'Notes'],
   ['activity', 'Timeline'],
 ];
-
-/** What an account still owes, from its invoice rows: issued and not paid, and how many of those are past due. */
-export const unpaidOf = (invoices = []) => {
-  const open = invoices.filter((r) => r.status === 'ISSUED');
-  return { count: open.length, amount: open.reduce((sum, r) => sum + (r.total || 0), 0), overdue: open.filter((r) => r.overdue).length };
-};
 
 export function CustomerPage({ id, tab: asked, role, back, setTab, openDemo, openLink = () => {}, openDenials, openOrgs }) {
   /* An old or mistyped link opens the overview rather than an empty page. */

@@ -131,6 +131,20 @@ describe('cancelling leave (round 47)', () => {
     expect((await att(approver, 'post', `/leave/requests/${r.id}/cancellation`, { approve: false }).expect(409)).body.code).toBe('NO_CANCEL_ASK');
   });
 
+  it('removes a future half-day placeholder when its cancellation is approved', async () => {
+    const day = on(15);
+    const before = await available(day);
+    const r = (await att(meUser, 'post', '/me/leave', { leaveTypeId: casual.id, fromDate: day, toDate: day, halfDay: 'FIRST', reason: 'Family appointment' }).expect(201)).body.request;
+    await att(approver, 'post', `/leave/requests/${r.id}/approve`).expect(200);
+    const dayRecord = () => runInTenant(hr.orgId, () => peoplePrisma.attendanceRecord.findUnique({ where: { employeeId_date: { employeeId: emp.id, date: day } } }));
+    expect(await dayRecord()).toMatchObject({ status: 'HALF_DAY', leaveRequestId: r.id, checkIn: null });
+    expect(await available(day)).toBe(before - 0.5);
+    await att(meUser, 'post', `/me/leave/${r.id}/cancel`).expect(200);
+    await att(approver, 'post', `/leave/requests/${r.id}/cancellation`, { approve: true }).expect(200);
+    expect(await dayRecord()).toBeNull();
+    expect(await available(day)).toBe(before);
+  });
+
   it('keeps the leave when the approver says so, and tells the person', async () => {
     const before = await available(on(21));
     const r = await approvedLeave(on(21));

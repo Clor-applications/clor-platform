@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@ui/utils/masterSync', () => ({
@@ -37,21 +37,25 @@ describe('Price Lists, laid out like every other list', () => {
     expect(screen.getByLabelText(/Search price lists/i)).toBeTruthy();
   });
 
-  /*
-   * The two figure-row tests are retired (30 Oct 2026): Price Lists sits on
-   * the masters layout — status in the header, no figure row — like Customers
-   * and the other masters lists, and has since the import (00f6a61a). The
-   * "Pricing nothing" figure they read never shipped in this repository. The
-   * counts live in the status dropdown instead. Whether the figure comes back
-   * is pending the owner (DESIGN.md decisions log, 2026-10-30).
-   */
-  it.todo('counts a list that prices nothing, which is the one worth finding');
+  it('finds lists with no usable prices and updates the count after search', async () => {
+    const stale = { ...db.priceLists[1], id: 3, name: 'Legacy', rates: { 11: 0, 99: 150 } };
+    render(<PriceLists db={{ ...db, priceLists: [...db.priceLists, stale] }} setDb={noop} currentCompany={COMPANY} />);
+    const status = screen.getByRole('combobox', { name: 'Price list status' });
+    expect(screen.getByRole('option', { name: 'No prices (2)' })).toBeTruthy();
+    fireEvent.change(status, { target: { value: 'Unpriced' } });
+    expect(screen.queryByRole('button', { name: 'Retail' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Wholesale' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Legacy' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Search price lists/i), { target: { value: 'Legacy' } });
+    expect(await screen.findByRole('option', { name: 'No prices (1)' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Wholesale' })).toBeNull();
+  });
 
   it('counts each status in the dropdown, over what search left standing', () => {
     view();
     const options = [...screen.getByRole('combobox', { name: 'Price list status' }).querySelectorAll('option')].map((o) => o.textContent);
     /* Wholesale ran to 31 March, so it is expired whatever today is after that. */
-    expect(options).toEqual(['All (2)', 'Active (1)', 'Inactive (0)', 'Expired (1)']);
+    expect(options).toEqual(['All (2)', 'Active (1)', 'Inactive (0)', 'Expired (1)', 'No prices (1)']);
   });
 
   it('keeps the status filter in the header and export behind More', () => {

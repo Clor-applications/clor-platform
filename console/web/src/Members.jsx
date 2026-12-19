@@ -1,7 +1,8 @@
+import { ListSkeleton, ListMessage } from '@ui/components/ui/ListFeedback';
 import React, { useState } from 'react';
 
 import { api } from './api';
-import { Dialog, Loading, Notice, PageHead, Pill, ReasonDialog, When, useAction, useLoad } from './kit';
+import { Dialog, Notice, PageHead, Pill, ReasonDialog, When, useAction, useLoad } from './kit';
 
 const ROLE = { OWNER: 'Owner', ENGINEER: 'Engineer', VIEWER: 'Viewer' };
 const CAN = { OWNER: 'Everything, including release, merge and members', ENGINEER: 'Run tests, stage, roll back, close pull requests', VIEWER: 'Reads only' };
@@ -79,10 +80,12 @@ export default function Members() {
       <PageHead title="Members">
         <button type="button" className="ui-btn con-btn-primary" onClick={() => setAdding(true)}>Add member</button>
       </PageHead>
-      {error ? <Notice tone="bad">{error.message}</Notice> : null}
+      {error && data ? <Notice tone="bad">{error.message}</Notice> : null}
+      {error && !data && !loading ? <ListMessage error title="Couldn’t load members" onAction={reload}>{error.message}</ListMessage> : null}
       {act.done ? <Notice tone="ok">{act.done}</Notice> : null}
-      {!data && loading ? <Loading /> : null}
-      {data ? (
+      {!data && loading ? <ListSkeleton avatar label="Loading members…" /> : null}
+      {data && !data.members.length ? <ListMessage empty title="No members yet." /> : null}
+      {data?.members.length ? (
         <ul className="con-list">
           {data.members.map((m) => (
             <li key={m.id} className="con-row con-row--split">

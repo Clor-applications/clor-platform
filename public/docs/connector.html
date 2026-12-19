@@ -10,14 +10,14 @@
 <p>It only ever calls out — to CLOR over HTTPS, and to the devices on your network. Nothing needs to be opened on your router.</p>
 <h2>Install</h2>
 <ol><li>Pick a computer in the office that stays on (Windows, Linux or macOS) and install Node.js 20 or newer from <a href="https://nodejs.org">nodejs.org</a>.</li>
-<li>In CLOR: Attendance → System → Integrations → On-site connectors → Add a connector. Name it; tick Tally and/or directory sync if you need them. Copy the token — it is shown once.</li>
+<li>In CLOR: People → Settings → Data → Integrations → On-site connectors for integrated Attendance, or Attendance → System → Integrations → On-site connectors for standalone Attendance. Choose Add a connector. Name it; tick Tally and/or directory sync if you need them. Copy the token — it is shown once.</li>
 <li>Download the connector: <code>https://api.clor.in/agent/v1/download</code> (one file, <code>clor-agent.cjs</code>). Put it in a folder of its own.</li>
 <li>In a terminal run as administrator (Windows) or with sudo (Linux):<pre>node clor-agent.cjs --install --token clora_…</pre>It registers itself to start at boot (Task Scheduler, systemd or launchd), keeps the token in <code>clor-agent.json</code> beside the file, and shows as online in CLOR within a minute.</li></ol>
 <p>To try it first without installing: <code>node clor-agent.cjs --token clora_… --once</code>. It updates itself when CLOR has a newer version; add <code>--no-update</code> to stop that.</p>
 <h2>Readers behind it</h2>
 <p>Add the reader under Attendance → Readers as Hikvision (ISAPI), Dahua, BioStar 2 or “Any software with a JSON API”, open it and choose the connector under “Reached through”. The address can then be the reader's own on your network, e.g. <code>http://192.168.1.64</code>.</p>
 <h2>Tally</h2>
-<p>On the connector set the Tally computer's host or IP, port (9000 by default) and the company name. In Tally: F1 → Settings → Connectivity → enable the HTTP server on that port, with the company open. Then Payroll → Pay runs → open a run → Books → “Send to Tally via …”. The result shows under the connector's Jobs. See <a href="/docs/tally.html">Tally</a>.</p>
+<p>On the connector set the Tally computer's host or IP, port (9000 by default) and the company name. In Tally: F1 → Settings → Connectivity → enable the HTTP server on that port, with the company open. Then open Payroll → Pay runs → open an approved run → Accounting. When the entry is balanced and an active company connector has a Tally address, choose “Send to Tally via …”. Alternatively, use Download Tally XML to import the entry manually. The result shows under the connector's Jobs. See <a href="/docs/tally.html">Tally</a>.</p>
 <h2>Active Directory / LDAP</h2>
 <p>Give the connector the directory address (<code>ldaps://dc1.corp.local</code>), a bind user and password, the search base and optionally a filter. Every hour it reads the users with an e-mail and adds the ones CLOR lacks (with no role until one is assigned), follows the directory's enabled/disabled flag, and — if you tick it — switches off people it added when they leave the directory. It never touches people added by hand. The bind password stays on CLOR encrypted and is given only to this connector.</p>
 <h2>If it stops</h2>

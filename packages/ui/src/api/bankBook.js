@@ -11,8 +11,14 @@ const opts = { skipWarehouseHeader: true };
  * between two of your own accounts — as opposed to a payment, which is a
  * voucher against a party.
  */
-export const listBankBook = (ledgerAccountId) =>
-  apiFetch(`${base()}/bank-book${ledgerAccountId ? `?ledgerAccountId=${encodeURIComponent(ledgerAccountId)}` : ''}`, opts);
+export const listBankBook = (ledgerAccountId, { limit, offset } = {}) => {
+  const query = new URLSearchParams();
+  if (ledgerAccountId) query.set('ledgerAccountId', ledgerAccountId);
+  if (limit) query.set('limit', String(limit));
+  if (offset) query.set('offset', String(offset));
+  const params = query.toString();
+  return apiFetch(`${base()}/bank-book${params ? `?${params}` : ''}`, opts);
+};
 
 export const createBankBookEntry = (entry) =>
   apiFetch(`${base()}/bank-book`, { method: 'POST', body: entry, ...opts });

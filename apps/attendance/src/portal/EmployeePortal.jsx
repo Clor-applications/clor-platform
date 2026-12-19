@@ -69,6 +69,7 @@ import {
   previewLeave,
   getMe,
   getCompanyUpdates,
+  respondToCompanyEvent,
   getSchedule,
   getTax,
   hm,
@@ -106,9 +107,19 @@ import useSaving from '../components/useSaving';
  *
  * Phone-first: one column, big targets, the tabs at the bottom where a thumb is.
  */
+const PORTAL_TAB_KEY = 'clor.portal.active-tab';
+const PORTAL_TABS = new Set(['today', 'days', 'schedule', 'leave', 'me']);
+function savedPortalTab() {
+  try {
+    const tab = sessionStorage.getItem(PORTAL_TAB_KEY);
+    if (PORTAL_TABS.has(tab)) return tab;
+  } catch { /* storage can be unavailable */ }
+  return 'today';
+}
+
 export default function EmployeePortal() {
   const [signedIn, setSignedIn] = useState(() => Boolean(portalToken()));
-  const [tab, setTab] = useState('today');
+  const [tab, setTab] = useState(() => portalToken() ? savedPortalTab() : 'today');
   const [me, setMe] = useState(null);
   const [error, setError] = useState('');
   /* Me: whether Ask HR is on (the Pay card hands over to it), a question it should open filled, and a nudge after resigning so My job reloads. */
@@ -143,6 +154,7 @@ export default function EmployeePortal() {
     if (e instanceof SignedOut) {
       setSignedIn(false);
       setMe(null);
+      setTab('today');
     }
     throw e;
   }), []);
@@ -167,6 +179,12 @@ export default function EmployeePortal() {
   useEffect(() => {
     if (signedIn) loadMe();
   }, [signedIn, loadMe]);
+  useEffect(() => {
+    try {
+      if (!signedIn) sessionStorage.removeItem(PORTAL_TAB_KEY);
+      else if (PORTAL_TABS.has(tab)) sessionStorage.setItem(PORTAL_TAB_KEY, tab);
+    } catch { /* switching tabs still works */ }
+  }, [signedIn, tab]);
 
   if (!signedIn) return <PortalSignIn onDone={() => setSignedIn(true)} />;
 
@@ -207,7 +225,7 @@ export default function EmployeePortal() {
         {tab === 'leave' ? <PageHeader title="Leave" /> : null}
         {tab === 'me' ? <PageHeader title="Me" /> : null}
         {tab === 'today' ? <><WhatsNew guard={guard} /><FixNotices guard={guard} onFix={(f) => { setFix(f); setTab('days'); }} /><AddToHome /><Today me={me} reload={loadMe} guard={guard} onAskInstead={(f) => { setFix(f); setTab('days'); }} /><NextHoliday guard={guard} today={todayIst()} />{me?.people !== false ? <TrainingsDue guard={guard} /> : null}<TodayPosts guard={guard} /><CompanyUpdates guard={guard} /></> : null}
-        {tab === 'days' ? <><MyDays guard={guard} fix={fix} onFixUsed={() => setFix(null)} /><MonthReview guard={guard} /><MyOvertime guard={guard} /></> : null}
+        {tab === 'days' ? <><MyDays guard={guard} fix={fix} onFixUsed={() => setFix(null)} /><MonthReview guard={guard} onFix={setFix} /><MyOvertime guard={guard} /></> : null}
         {tab === 'approvals' ? <Approvals guard={guard} /> : null}
         {tab === 'schedule' ? <><ShiftSwaps guard={guard} onChanged={() => setScheduleKey((n) => n + 1)} /><MySchedule key={scheduleKey} guard={guard} /></> : null}
         {tab === 'leave' ? <MyLeave guard={guard} /> : null}
@@ -363,16 +381,16 @@ export function PortalSignIn({ onDone }) {
               <input className="ui-input w-full ui-mono" required autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} value={form.activationCode} onChange={set('activationCode')} placeholder="ABCD-EFGH" />
             </label>
           ) : null}
-          <label className="block">
-            <span className="ui-label">{mode === 'activate' ? 'Choose a password' : 'Password'}</span>
-            <PasswordInput className="ui-input w-full" required autoComplete={mode === 'activate' ? 'new-password' : 'current-password'} value={form.password} onChange={set('password')} />
-            {mode === 'activate' ? <span className="ui-caption">8 or more characters, with a letter and a digit. Only you will know it.</span> : null}
-          </label>
+          <div>
+            <label className="ui-label" htmlFor="portal-signin-password">{mode === 'activate' ? 'Choose a password' : 'Password'}</label>
+            <PasswordInput id="portal-signin-password" className="ui-input w-full" required autoComplete={mode === 'activate' ? 'new-password' : 'current-password'} value={form.password} onChange={set('password')} aria-describedby={mode === 'activate' ? 'portal-signin-password-hint' : undefined} />
+            {mode === 'activate' ? <span className="ui-caption" id="portal-signin-password-hint">8 or more characters, with a letter and a digit. Only you will know it.</span> : null}
+          </div>
           {mode === 'activate' ? (
-            <label className="block">
-              <span className="ui-label">Same password again</span>
-              <PasswordInput className="ui-input w-full" required autoComplete="new-password" value={form.confirm} onChange={set('confirm')} />
-            </label>
+            <div>
+              <label className="ui-label" htmlFor="portal-signin-confirm">Same password again</label>
+              <PasswordInput id="portal-signin-confirm" toggleLabel="password confirmation" className="ui-input w-full" required autoComplete="new-password" value={form.confirm} onChange={set('confirm')} />
+            </div>
           ) : null}
           {error ? <p className="text-sm" role="alert" style={{ color: 'rgb(var(--neg))' }}>{error}</p> : null}
           <button type="submit" className="ui-btn ui-btn-primary w-full !h-11" disabled={busy}>
@@ -457,6 +475,7 @@ function Today({ me, reload, guard, onAskInstead }) {
 // ---------------------------------------------------------------------------
 
 const dayLabel = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const leaveDateWords = ({ fromDate, toDate }) => fromDate === toDate ? dateWords(fromDate) : `${dateWords(fromDate)} – ${dateWords(toDate)}`;
 /** "Thursday, 19 November": the count line under Today's title. */
 const longDay = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
 
@@ -475,6 +494,11 @@ function DayState({ status }) {
 
 function MyDays({ guard, fix = null, onFixUsed }) {
   const [month, setMonth] = useState(() => (fix ? fix.date.slice(0, 7) : todayIst().slice(0, 7)));
+  const [lastFix, setLastFix] = useState(fix);
+  if (fix && fix !== lastFix) {
+    setLastFix(fix);
+    setMonth(fix.date.slice(0, 7));
+  }
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [explaining, setExplaining] = useState(null);
@@ -639,6 +663,7 @@ function Requests({ guard, month, onChanged, preset = null, onPresetUsed }) {
 
   const send = async (e) => {
     e.preventDefault();
+    if (busy === 'send') return;
     setNote(null);
     setBusy('send');
     const body = {
@@ -659,7 +684,10 @@ function Requests({ guard, month, onChanged, preset = null, onPresetUsed }) {
       load();
       onChanged?.();
     } catch (err) {
-      if (!(err instanceof SignedOut)) setNote({ ok: false, text: errorWords(err, 'send it') });
+      if (!(err instanceof SignedOut)) {
+        setNote({ ok: false, code: err?.code, text: errorWords(err, 'send it') });
+        if (err?.code === 'PUNCH_ORDER') formRef.current?.querySelector('#portal-ask-time-out')?.focus();
+      }
     } finally {
       setBusy('');
     }
@@ -717,7 +745,7 @@ function Requests({ guard, month, onChanged, preset = null, onPresetUsed }) {
             {kind === 'MISSED_PUNCH' || kind === 'PERMISSION' ? (
               <div className="grid grid-cols-2 gap-3">
                 <label className="block"><span className="ui-label">{kind === 'PERMISSION' ? 'From' : 'In'}</span><input type="time" className="ui-input w-full" required value={form.checkIn} onChange={(e) => set({ checkIn: e.target.value })} /></label>
-                <label className="block"><span className="ui-label">{kind === 'PERMISSION' ? 'To' : 'Out'}</span><input type="time" className="ui-input w-full" required={kind === 'PERMISSION'} value={form.checkOut} onChange={(e) => set({ checkOut: e.target.value })} /></label>
+                <label className="block"><span className="ui-label">{kind === 'PERMISSION' ? 'To' : 'Out'}</span><input id="portal-ask-time-out" type="time" className="ui-input w-full" aria-invalid={note?.code === 'PUNCH_ORDER' || undefined} aria-describedby={note?.code === 'PUNCH_ORDER' ? 'portal-ask-feedback' : undefined} required={kind === 'PERMISSION'} value={form.checkOut} onChange={(e) => set({ checkOut: e.target.value })} /></label>
               </div>
             ) : null}
             {kind === 'MISSED_PUNCH' ? (
@@ -735,7 +763,7 @@ function Requests({ guard, month, onChanged, preset = null, onPresetUsed }) {
             ) : null}
             <label className="block"><span className="ui-label">Why</span><input className="ui-input w-full" required minLength={3} maxLength={500} value={form.reason} onChange={(e) => set({ reason: e.target.value })} /></label>
             {usage ? <p className="ui-caption tabular-nums">{usage.unit === 'hours' ? 'Permission hours' : usage.unit === 'requests' ? 'Missed-punch requests' : `${kind === 'WFH' ? 'Work-from-home' : 'On-duty'} days`} this month: {usageLine(usage)}{usage.quota != null ? `, ${usage.left} left` : ''}.</p> : null}
-            {note ? <p className="text-sm" role={note.ok ? 'status' : 'alert'}>{note.text}</p> : null}
+            {note ? <p className="text-sm" id="portal-ask-feedback" role={note.ok ? 'status' : 'alert'}>{note.text}</p> : null}
             <div className="flex gap-2">
               <Button variant="primary" className="flex-1" loading={busy === 'send'} type="submit">{editing ? 'Save' : 'Send'}</Button>
               {editing ? <button type="button" className="ui-btn ui-btn-secondary" onClick={() => { setEditing(null); setForm({ ...EMPTY_ASK, kind: kinds[0]?.kind || '' }); }}>Cancel</button> : null}
@@ -973,8 +1001,11 @@ function MyLeave({ guard }) {
   const [rowSaving, runRow] = useSaving();
   const cancel = async (r) => {
     if (r.status === 'APPROVED') { setAsking({ id: r.id, reason: '' }); setNote(null); return; }
-    const span = r.fromDate === r.toDate ? dayLabel(r.fromDate) : `${dayLabel(r.fromDate)} – ${dayLabel(r.toDate)}`;
-    const ok = await confirmDialog({ title: 'Withdraw this request?', message: `${r.leaveTypeName}, ${span}. It will not be decided.`, confirmLabel: 'Withdraw' });
+    const affected = (r.segments || []).filter((part) => ['PENDING', 'APPROVED'].includes(part.status));
+    const grouped = affected.length > 1;
+    const ok = await confirmDialog({ title: grouped ? 'Withdraw these leave dates?' : 'Withdraw this request?', message: grouped
+      ? `Withdrawing ${r.leaveTypeName} will cancel all these parts of the same request. ${affected.map(leaveDateWords).join(', ')}.`
+      : `${r.leaveTypeName}, ${leaveDateWords(r)}. It will not be decided.`, confirmLabel: grouped ? 'Withdraw all dates' : 'Withdraw' });
     if (!ok) return;
     try {
       await guard(cancelLeave(r.id));
@@ -1175,6 +1206,7 @@ function MyLeave({ guard }) {
                 <span>
                   {r.leaveTypeName} · {r.fromTime && r.toTime ? hoursWords(hoursBetween(r.fromTime, r.toTime)) : r.days === 0.5 ? 'half a day' : `${r.days} day${r.days === 1 ? '' : 's'}`}
                   <span className="ui-caption block">{r.fromDate === r.toDate ? dayLabel(r.fromDate) : `${dayLabel(r.fromDate)} – ${dayLabel(r.toDate)}`}{leaveHours(r) ? `, ${leaveHours(r)}` : halfWords(r.halfDay) ? `, ${halfWords(r.halfDay)}` : ''}{!leaveHours(r) && r.overflowOfId ? ', over the balance: loss of pay' : ''}</span>
+                  {r.segments?.length > 1 ? <span className="ui-caption block">Part of one request covering {r.segments.map(leaveDateWords).join(', ')}.</span> : null}
                   {r.note && r.status !== 'PENDING' ? <span className="ui-caption block">“{r.note}”</span> : null}
                   {r.status === 'PENDING' && r.withWhom ? <span className="ui-caption block">{r.withWhom}</span> : null}
                   {r.status === 'APPROVED' && r.cancelAsked ? <span className="ui-caption block">You asked to cancel this. It stays approved until whoever approved it agrees.</span> : null}
@@ -1275,9 +1307,9 @@ function Account({ me, guard, onSignOut, language = 'en', onLanguage }) {
       <Devices guard={guard} />
       <form onSubmit={save} className="portal-sec space-y-3" aria-labelledby="pw-h" aria-busy={saving || undefined}>
         <h2 id="pw-h" className="ui-t-sec">Change password</h2>
-        <label className="block"><span className="ui-label">Current password</span><PasswordInput className="ui-input w-full" required autoComplete="current-password" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} /></label>
-        <label className="block"><span className="ui-label">New password</span><PasswordInput className="ui-input w-full" required strength autoComplete="new-password" value={form.next} onChange={(e) => setForm({ ...form, next: e.target.value })} /></label>
-        <label className="block"><span className="ui-label">New password again</span><PasswordInput className="ui-input w-full" required autoComplete="new-password" value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} /></label>
+        <div><label className="ui-label" htmlFor="portal-current-password">Current password</label><PasswordInput id="portal-current-password" toggleLabel="current password" className="ui-input w-full" required autoComplete="current-password" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} /></div>
+        <div><label className="ui-label" htmlFor="portal-new-password">New password</label><PasswordInput id="portal-new-password" toggleLabel="new password" className="ui-input w-full" required strength autoComplete="new-password" value={form.next} onChange={(e) => setForm({ ...form, next: e.target.value })} /></div>
+        <div><label className="ui-label" htmlFor="portal-new-password-confirm">New password again</label><PasswordInput id="portal-new-password-confirm" toggleLabel="new password confirmation" className="ui-input w-full" required autoComplete="new-password" value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} /></div>
         {note ? <p className="text-sm" role={note.ok ? 'status' : 'alert'}>{note.text}</p> : null}
         {/* One primary on Me (design audit P3): a password change is rare, so it is a secondary button. */}
         <Button variant="secondary" className="w-full" loading={saving} type="submit">Change password</Button>
@@ -1824,7 +1856,8 @@ function MyData({ guard }) {
         <h2 id="data-h" className="ui-t-sec">My data</h2>
         {!open ? <button type="button" className="ui-link text-sm" onClick={() => setOpen(true)}>Ask about my data</button> : null}
       </div>
-      <p className="ui-caption">Download what is held about you, ask for it to be corrected or erased, withdraw consent, name a nominee, or complain. Answers come within 30 days.</p>
+      <p className="ui-caption">The download includes your employee profile, reader IDs, punches and attendance days for the last 400 days, recent correction and leave requests, and your privacy requests.</p>
+      <p className="ui-caption">For other records such as letters, Help desk cases, policy acknowledgments or payslips, choose Ask about my data and select See the data held about me. HR answers within 30 days.</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={download}>Download my data</button>
       </div>
@@ -1876,11 +1909,32 @@ function MyData({ guard }) {
 function CompanyUpdates({ guard }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [responding, setResponding] = useState('');
   const load = useCallback(() => guard(getCompanyUpdates()).then((d) => { setData(d); setError(''); }).catch((e) => !(e instanceof SignedOut) && setError('Could not load company updates.')), [guard]);
   useEffect(() => { load(); }, [load]);
   if (error) return <LoadFailed message={error} onRetry={load} />;
   if (!data || (!data.announcements.length && !data.events.length)) return null;
+  const respond = async (id, response) => {
+    if (responding) return;
+    setResponding(id);
+    try {
+      const saved = await guard(respondToCompanyEvent(id, response));
+      if (saved) setData((current) => ({ ...current, events: current.events.map((event) => event.id === id ? { ...event, response: saved.response } : event) }));
+    } catch (e) {
+      if (!(e instanceof SignedOut)) notify.error(errorWords(e, 'send your RSVP'));
+    } finally { setResponding(''); }
+  };
   return <section className="portal-sec" aria-labelledby="company-updates-heading"><h2 id="company-updates-heading" className="ui-t-sec mb-3">Company updates</h2>
-    <ul className="divide-y" style={{ borderColor: 'rgb(var(--border))' }}>{data.announcements.map((a) => <li className="py-3" key={a.id}><h3 className="font-semibold text-sm">{a.title}</h3><p className="mt-1 whitespace-pre-wrap text-sm ui-muted">{a.body}</p></li>)}{data.events.map((e) => <li className="py-3" key={e.id}><h3 className="font-semibold text-sm">{e.title}</h3><p className="text-sm ui-muted">{dateWords(e.startDate)}{e.endDate && e.endDate !== e.startDate ? ` – ${dateWords(e.endDate)}` : ''}{e.location ? ` · ${e.location}` : ''}</p>{e.description && <p className="mt-1 text-sm">{e.description}</p>}</li>)}</ul>
+    <ul className="divide-y" style={{ borderColor: 'rgb(var(--border))' }}>
+      {data.announcements.map((a) => <li className="py-3" key={a.id}><h3 className="font-semibold text-sm">{a.title}</h3><p className="mt-1 whitespace-pre-wrap text-sm ui-muted">{a.body}</p></li>)}
+      {data.events.map((e) => <li className="py-3" key={e.id}>
+        <h3 className="font-semibold text-sm">{e.title}</h3>
+        <p className="text-sm ui-muted">{dateWords(e.startDate)}{e.endDate && e.endDate !== e.startDate ? ` – ${dateWords(e.endDate)}` : ''}{e.location ? ` · ${e.location}` : ''}</p>
+        {e.description && <p className="mt-1 text-sm">{e.description}</p>}
+        {e.rsvp ? <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={`RSVP for ${e.title}`}>
+          {[['GOING', 'Going'], ['NOT_GOING', 'Not going']].map(([response, label]) => <button key={response} type="button" className={`ui-btn ${e.response === response ? 'ui-btn-primary' : 'ui-btn-secondary'}`} aria-pressed={e.response === response} disabled={Boolean(responding)} onClick={() => respond(e.id, response)}>{label}</button>)}
+        </div> : null}
+      </li>)}
+    </ul>
   </section>;
 }

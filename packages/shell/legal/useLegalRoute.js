@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DOCUMENTS } from './documents';
+import { DOCUMENTS } from './legalDocuments';
 
 /**
  * The legal document named by the address, if any: `#/legal/<doc>`.

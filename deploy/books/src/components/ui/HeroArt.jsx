@@ -1,15 +1,5 @@
-import analyticsIllustration from '../../assets/financial-analytics.webp';
+import BooksScene from '@ui/components/brand/BooksScene';
 
-export default function HeroArt({ className = '' }) {
-  return (
-    <img
-      src={analyticsIllustration}
-      alt=""
-      aria-hidden="true"
-      draggable="false"
-      width="960"
-      height="679"
-      className={`pointer-events-none select-none object-contain ${className}`}
-    />
-  );
+export default function HeroArt() {
+  return <BooksScene />;
 }

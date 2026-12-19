@@ -8,7 +8,8 @@ vi.mock('./api', () => api);
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@ui/components/ui/notify', () => ({ notify, confirmDialog: vi.fn(() => Promise.resolve(true)) }));
 
-import { CustomerPage, Customers, customerStatus } from './Customers';
+import { CustomerPage, Customers } from './Customers';
+import { customerStatus } from './customerStatus';
 
 const row = {
   id: 'a1', name: 'Rao Textiles', code: '4831920657', owner: { name: 'Asha Rao', email: 'asha@rao.in' }, apps: ['accounting', 'people'],

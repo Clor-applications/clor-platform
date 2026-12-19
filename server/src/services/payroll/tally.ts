@@ -14,8 +14,9 @@ const money = (n: number) => (Math.round(n * 100) / 100).toFixed(2);
 /** "2026-10-31" → "20261031", the form Tally takes. */
 export const tallyDate = (iso: string) => iso.replace(/-/g, '').slice(0, 8);
 
-export function tallyJournalXml(opts: { date: string; voucherNumber: string; narration: string; lines: TallyLine[]; companyName?: string; voucherType?: string }) {
+export function tallyJournalXml(opts: { date: string; voucherNumber: string; narration: string; lines: TallyLine[]; companyName?: string; voucherType?: string; remoteId?: string }) {
   const type = opts.voucherType || 'Journal';
+  const remote = opts.remoteId ? ` REMOTEID="${esc(opts.remoteId)}"` : '';
   const entries = opts.lines
     .filter((l) => l.debit > 0 || l.credit > 0)
     .map((l) => {
@@ -41,7 +42,7 @@ export function tallyJournalXml(opts: { date: string; voucherNumber: string; nar
       </REQUESTDESC>
       <REQUESTDATA>
         <TALLYMESSAGE xmlns:UDF="TallyUDF">
-          <VOUCHER VCHTYPE="${esc(type)}" ACTION="Create" OBJVIEW="Accounting Voucher View">
+          <VOUCHER VCHTYPE="${esc(type)}" ACTION="Create" OBJVIEW="Accounting Voucher View"${remote}>
             <DATE>${tallyDate(opts.date)}</DATE>
             <EFFECTIVEDATE>${tallyDate(opts.date)}</EFFECTIVEDATE>
             <VOUCHERTYPENAME>${esc(type)}</VOUCHERTYPENAME>

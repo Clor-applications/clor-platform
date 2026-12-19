@@ -290,7 +290,7 @@
 .people-home-news .people-news-grid [data-audience='targeted'] .people-row { background: rgb(var(--peach-soft)); }
 .people-home-news .people-row-body { display: block; overflow-wrap: anywhere; margin-block-end: 0.375rem; }
 
-.people-home-rail > section {
+.people-milestones > section {
   padding: 0.875rem;
   border: 1px solid rgb(var(--people-rule));
   border-radius: 12px;
@@ -322,7 +322,6 @@
   .people-daily-brief { grid-template-columns: auto minmax(0, 1fr); }
   .people-brief-title { justify-content: flex-start; }
   .people-brief-links { display: flex; flex-wrap: wrap; justify-content: flex-end; }
-  .people-home-work { grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); }
   .people-home-work .people-work-item { grid-template-columns: minmax(0, 1fr) auto; }
   .people-home-work .people-work-item > button { min-height: 2.25rem; }
   .people-home-events { grid-column: 1 / -1; }
@@ -340,7 +339,6 @@
 }
 
 @container people-home (min-width: 54rem) {
-  .people-home-work { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.75fr) minmax(0, 1fr); }
   .people-home-events { grid-column: auto; }
   .people-home-events .people-list { display: block; }
   .people-home-events .people-list > li:not(:last-child) { border-bottom: 1px solid rgb(var(--people-rule)); }
@@ -409,3 +407,47 @@
 .people-decision-form { display: grid; flex: 1 1 100%; min-width: 0; gap: 0.5rem; }
 .people-decision-form .ui-input { width: 100%; }
 .people-decision-actions .ui-btn { min-height: 44px; }
+
+.people-home--overview .people-brief-title { justify-content: space-between; width: 100%; }
+.people-home--overview .people-daily-brief { grid-template-columns: minmax(0, 1fr); border-bottom: 0; padding-bottom: 0; }
+.people-brief-title h1 time { display: inline-block; font-size: 1rem; font-weight: 500; color: rgb(var(--fg-muted)); letter-spacing: 0; margin-left: 8px; }
+.people-home--overview .people-brief-links { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: flex-start; }
+.people-home--overview .people-brief-links a { padding: 0 10px; border-radius: 8px; background: rgb(var(--tint)); text-decoration: none; }
+.people-home--overview .people-brief-links a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.people-milestones { display: grid; gap: 16px; min-width: 0; }
+.people-home--overview .people-home-work-side { display: grid; gap: 16px; min-width: 0; }
+.people-home--overview .people-home-layout { gap: 16px; }
+/* Keep the figures full width when the rail or extra metrics leave little space. */
+.people-home--overview .people-team-overview {
+  position: relative;
+  background: linear-gradient(105deg, rgb(var(--surface)) 24%, color-mix(in srgb, rgb(var(--act)) 1%, rgb(var(--surface))) 54%, color-mix(in srgb, rgb(var(--act)) 9%, rgb(var(--surface))));
+}
+.people-home--overview .people-team-overview .people-home-section-title { max-width: calc(100% - 74px); }
+.people-home--overview .dashboard-art {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-end: 12px;
+  width: 68px;
+  height: 46px;
+}
+@container people-home (min-width: 46rem) {
+  .people-home--overview .people-team-overview:not(:has(.people-team-row:nth-child(4))) { padding-inline-end: 21%; }
+  .people-home--overview .people-team-overview:not(:has(.people-team-row:nth-child(4))) .dashboard-art {
+    inset-inline-end: 2%;
+    inset-block-start: 50%;
+    translate: 0 -50%;
+    width: min(19%, 202px);
+    height: 92%;
+  }
+}
+.people-home--overview .people-team-figures { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
+.people-home--overview .people-team-row { border: 0; gap: 4px; padding-top: 0; overflow-wrap: anywhere; }
+.people-home--overview .people-team-value { font-size: 2rem; letter-spacing: -.04em; }
+.people-home--overview .people-team-action { min-height: 36px; }
+@container people-home (max-width: 32rem) {
+  .people-home--overview .people-brief-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .people-home--overview .people-brief-links a { padding: 6px 8px; font-size: .8125rem; white-space: normal; }
+  .people-home--overview .people-brief-links a > svg:last-child { display: none; }
+  .people-home--overview .people-team-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .people-home--overview .people-team-action { min-height: 44px; white-space: normal; }
+}

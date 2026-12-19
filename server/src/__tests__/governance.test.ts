@@ -105,6 +105,7 @@ const invoiceBody = (over: Record<string, unknown> = {}) => ({
   number: `GOV-${rnd().toUpperCase()}`,
   date: '2026-08-17',
   customerName: 'Acme',
+  status: 'Unpaid',
   subtotal: 1000,
   total: 1000,
   items: [],
@@ -293,11 +294,12 @@ describe('approval thresholds', () => {
   // Each test gets its own org: approval rules are org-wide and the first
   // matching rule wins, so rules created by an earlier test would otherwise
   // capture this one's documents.
+  const invoiceIssueLevel = { 'SALES::Invoices::CREATE': 1 };
 
   it('holds a large invoice out of the ledger until it is approved', async () => {
     const org = await makeOwner();
     const approverRole = await makeRole('Approver', ['SALES::Invoices::VIEW', 'SALES::Invoices::CREATE'], undefined, org);
-    const raiserRole = await makeRole('Raiser', ['SALES::Invoices::VIEW', 'SALES::Invoices::CREATE'], undefined, org);
+    const raiserRole = await makeRole('Raiser', ['SALES::Invoices::VIEW', 'SALES::Invoices::CREATE'], invoiceIssueLevel, org);
 
     await request(app)
       .post(`/api/orgs/${org.orgId}/approval-rules`)
@@ -368,7 +370,7 @@ describe('approval thresholds', () => {
   it('posts an invoice once when two approvers approve it at the same moment', async () => {
     const org = await makeOwner();
     const approverRole = await makeRole('Approver2', ['SALES::Invoices::VIEW', 'SALES::Invoices::CREATE'], undefined, org);
-    const raiserRole = await makeRole('Raiser2', ['SALES::Invoices::VIEW', 'SALES::Invoices::CREATE'], undefined, org);
+    const raiserRole = await makeRole('Raiser2', ['SALES::Invoices::VIEW', 'SALES::Invoices::CREATE'], invoiceIssueLevel, org);
     await request(app)
       .post(`/api/orgs/${org.orgId}/approval-rules`)
       .set(auth(org))
@@ -416,7 +418,7 @@ describe('approval thresholds', () => {
 
   it('holds a document even when its creator also holds the approver role', async () => {
     const org = await makeOwner();
-    const role = await makeRole('SelfApprover', ['SALES::Invoices::VIEW', 'SALES::Invoices::CREATE'], undefined, org);
+    const role = await makeRole('SelfApprover', ['SALES::Invoices::VIEW', 'SALES::Invoices::CREATE'], invoiceIssueLevel, org);
     await request(app)
       .post(`/api/orgs/${org.orgId}/approval-rules`)
       .set(auth(org))
@@ -495,7 +497,7 @@ describe('approval thresholds', () => {
   it('rejects a document and leaves it out of the ledger', async () => {
     const org = await makeOwner();
     const approverRole = await makeRole('Rejecter', ['SALES::Invoices::VIEW', 'SALES::Invoices::CREATE'], undefined, org);
-    const raiserRole = await makeRole('Raiser2', ['SALES::Invoices::VIEW', 'SALES::Invoices::CREATE'], undefined, org);
+    const raiserRole = await makeRole('Raiser2', ['SALES::Invoices::VIEW', 'SALES::Invoices::CREATE'], invoiceIssueLevel, org);
     await request(app)
       .post(`/api/orgs/${org.orgId}/approval-rules`)
       .set(auth(org))

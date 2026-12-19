@@ -246,6 +246,11 @@ describe('work-site registrations feed Compliance (gap 16)', () => {
     const tl = (await people(hr).get(`/compliance/obligations?establishmentId=${town.id}`).expect(200)).body.obligations.find((o: any) => o.ruleId === 'REG-TRADE');
     await people(hr).put(`/structure/establishments/${town.id}`, { name: 'Mysuru depot', registrations: [] }).expect(200);
     expect((await people(hr).get(`/compliance/obligations?id=${tl.id}`).expect(200)).body.obligations[0]).toMatchObject({ status: 'DUE' });
+    await people(hr).put(`/structure/establishments/${town.id}`, { name: 'Mysuru depot', isActive: false }).expect(200);
+    const archived = (await people(hr).get(`/compliance/obligations?id=${tl.id}`).expect(200)).body.obligations[0];
+    expect(archived).toMatchObject({ id: tl.id, status: 'NOT_APPLICABLE', note: expect.stringContaining('Work site retired') });
+    await people(hr).put(`/structure/establishments/${town.id}`, { name: 'Mysuru depot', isActive: true, registrations: [{ type: 'TRADE', number: 'MYS/TL/9', validTill: plus(10) }] }).expect(200);
+    expect((await people(hr).get(`/compliance/obligations?id=${tl.id}`).expect(200)).body.obligations[0]).toMatchObject({ id: tl.id, status: 'DUE' });
   });
 });
 

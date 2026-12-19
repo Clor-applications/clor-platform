@@ -14,6 +14,7 @@ const { platformPrisma } = await import('../utils/platformPrisma.js');
 const { runInTenant } = await import('../utils/tenantScope.js');
 const { backfillOrgDetail } = await import('../services/people/organization.js');
 const { nameKey } = await import('../services/people/structureHealth.js');
+const { addDays, todayIst } = await import('../utils/istDate.js');
 
 const app = buildApp().listen(0, '127.0.0.1');
 afterAll(async () => {
@@ -591,12 +592,35 @@ describe('repo-aligned research checks (ORG-G01, G03, G04, G07, R035)', () => {
     await hire(hr, { name: 'Newcomer', code: 'D-4', dateOfJoining: '2026-10-01' });
     const gone = await hire(hr, { name: 'Gone', code: 'D-5', dateOfJoining: '2025-01-01' });
     await people(hr).post(`/employees/${gone.id}/resign`, { lastDay: '2026-09-30', leavingType: 'RESIGNED' }).expect(200);
+    const future = await hire(hr, { name: 'Future joiner', code: 'D-6', dateOfJoining: addDays(todayIst(), 5) });
     const now = (await people(hr).get('/org-chart').expect(200)).body.nodes;
+    const today = (await people(hr).get(`/org-chart?asOf=${todayIst()}`).expect(200)).body.nodes;
+    expect(today).toEqual(now);
+    expect(now.map((n: any) => n.id)).not.toContain(future.id);
     expect(now.find((n: any) => n.id === worker.id).reportingManagerId).toBe(next.id);
     const then = (await people(hr).get('/org-chart?asOf=2026-06-01').expect(200)).body;
     expect(then.nodes.map((n: any) => n.name).sort()).toEqual(['Boss', 'Gone', 'Next Boss', 'Worker']);
     expect(then.openSeats).toEqual([]);
     await people(hr).get('/org-chart?asOf=June').expect(400);
+  });
+
+  it('exports Attendance employees with their saved position and joining state under the same roster scope', async () => {
+    const hr = await owner();
+    const team = (await people(hr).post('/structure/teams', { name: 'Customer support' }).expect(201)).body.item;
+    const seat = (await people(hr).post('/structure/seats', { name: 'Support lead', teamId: team.id }).expect(201)).body.item;
+    const designation = (await people(hr).post('/structure/job-positions', { name: 'Support associate' }).expect(201)).body.item;
+    const active = await hire(hr, { name: 'Asha', code: 'EX-1', seatId: seat.id, teamId: team.id });
+    const joiningOn = addDays(todayIst(), 8);
+    await hire(hr, { name: 'Ravi', code: 'EX-2', jobPositionId: designation.id, dateOfJoining: joiningOn });
+    await hire(hr, { name: 'Left employee', code: 'EX-3', status: 'LEFT', dateOfLeaving: '2026-10-01' });
+    const url = `/api/orgs/${hr.orgId}/attendance/employees`;
+    const picker = (await request(app).get(url).set(at(hr)).expect(200)).body.employees;
+    expect(picker.find((row: any) => row.id === active.id)).not.toHaveProperty('status');
+    const exportRows = (await request(app).get(`${url}?fields=export`).set(at(hr)).expect(200)).body.employees;
+    expect(exportRows).toEqual([
+      expect.objectContaining({ code: 'EX-1', jobPosition: 'Support lead', status: 'Active' }),
+      expect.objectContaining({ code: 'EX-2', jobPosition: 'Support associate', dateOfJoining: joiningOn, status: 'Joining' }),
+    ]);
   });
 
   it('delete is refused while something sits under it; a retired item is not offered for a new link', async () => {

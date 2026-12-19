@@ -1,77 +1,13 @@
+import { colourIcon, tabKeys, goBack, PageTabsContext, appInfo, initials, seatState, openWorkspace } from './workspaceTools';
+import { ListSkeleton } from '@ui/components/ui/ListFeedback';
 import React from 'react';
-import { emoji } from '@ui/components/ui/emoji';
 import { PageIconContext } from './pageIcon';
 import { CountLine } from '@ui/components/ui/CountLine';
-import { ArrowLeft, ArrowUpRight, Bell, CalendarDays, ChevronRight, Globe, Mail, MessageCircle, Settings, Smartphone, TriangleAlert, UserPlus, UserRound, Users, UsersRound } from '@ui/components/ui/lineIcons';
-import { BookOpen, Briefcase, Building, Building2, Clock, CreditCard, Database, FileText, Flag, History, House, Inbox, LayoutGrid, Library, Lightbulb, Receipt, Shield, ShieldCheck, Timer, Wallet, Zap } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, ChevronRight, Globe, Smartphone } from '@ui/components/ui/lineIcons';
 
-import { requestOpenScreen } from '@platform/context';
 
 import Drawer from '@ui/components/ui/Drawer';
-import { confirmDialog } from '@ui/components/ui/notify';
 import './workspace.css';
-
-/**
- * The Workspace's page kit (redesign W-R2): one page head, stat, panel and
- * meter, so every Workspace page is built from the same few pieces. Icons are
- * Lucide, the one family (redesign §7).
- */
-export const ICON = {
-  /* Products, as clor.in names them, each its own app tile's mark: the same glyphs as the app manifests. */
-  home: House,
-  inbox: Inbox,
-  company: Building,
-  companies: Building2,
-  people: Users,
-  team: UsersRound,
-  person: UserRound,
-  invite: UserPlus,
-  mail: Mail,
-  security: Shield,
-  secure: ShieldCheck,
-  history: History,
-  plan: Receipt,
-  payments: CreditCard,
-  data: Database,
-  apps: LayoutGrid,
-  settings: Settings,
-  alert: Bell,
-  automation: Zap,
-  warning: TriangleAlert,
-  help: Lightbulb,
-  guide: FileText,
-  library: Library,
-  chat: MessageCircle,
-  accounting: BookOpen,
-  payroll: Wallet,
-  people_app: UserRound,
-  attendance: Clock,
-  projects: Briefcase,
-  timesheet: CalendarDays,
-};
-
-/* Metrics and attention rows use the same destination artwork as the navigation. */
-const COLOUR_ICON = new Map([
-  [ICON.warning, emoji('warning')],
-  [ICON.alert, emoji('bell')],
-  [ICON.secure, emoji('locked')],
-  [ICON.security, emoji('shield')],
-  [ICON.people, emoji('busts-in-silhouette')],
-  [ICON.team, emoji('busts-in-silhouette')],
-  [ICON.person, emoji('bust-in-silhouette')],
-  [ICON.invite, emoji('envelope-with-arrow')],
-  [ICON.mail, emoji('envelope')],
-  [ICON.inbox, emoji('inbox-tray')],
-  [ICON.history, emoji('counterclockwise-arrows-button')],
-  [ICON.settings, emoji('gear')],
-  [ICON.plan, emoji('receipt')],
-  [ICON.companies, emoji('classical-building')],
-  [ICON.company, emoji('office-building')],
-  [ICON.chat, emoji('speech-balloon')],
-  [ICON.data, emoji('puzzle-piece')],
-]);
-/** The colour twin of a line icon, or the icon itself when it has none. */
-export const colourIcon = (Icon) => COLOUR_ICON.get(Icon) || Icon;
 
 /**
  * The Workspace side panel: one width, the Workspace colours and field styles,
@@ -88,53 +24,9 @@ export function WsDrawer({ actions = null, widthClass = 'w-[min(40rem,94vw)]', c
   );
 }
 
-/**
- * A panel's own Cancel button skips the drawer's guard (it closes by state, not through the drawer):
- * it asks the same question first, in the same words, when there are edits. Resolves true to close.
- */
-export const askDiscard = (dirty) => (dirty
-  ? confirmDialog({ title: 'Discard your changes?', message: 'What you entered here has not been saved.', confirmLabel: 'Discard', cancelLabel: 'Keep editing', stayFirst: true })
-  : Promise.resolve(true));
-
-/**
- * Arrow keys, Home and End for a row of real tabs (role="tab"): the next tab is chosen and focused,
- * as WAI-ARIA tabs expect. `ids(k)` names a tab's element id.
- */
-export function tabKeys(keys, current, choose, ids) {
-  return (e) => {
-    const i = keys.indexOf(current);
-    const to = e.key === 'ArrowRight' ? (i + 1) % keys.length : e.key === 'ArrowLeft' ? (i - 1 + keys.length) % keys.length : e.key === 'Home' ? 0 : e.key === 'End' ? keys.length - 1 : -1;
-    if (to < 0) return;
-    e.preventDefault();
-    choose(keys[to]);
-    document.getElementById(ids(keys[to]))?.focus();
-  };
-}
-
-/** A product's icon, by app id. */
-export const productIcon = (id) => ICON[id === 'people' ? 'people_app' : id] || ICON.apps;
-
 /* Where a breadcrumb's section name leads: each module's own first page. */
 /* The names are the rail's own (apps/admin/manifest.jsx modules), so a crumb never names a section the menu does not have. */
 const SECTION_HOME = { Home: 'home', 'Users & access': 'members', Companies: 'companies', Apps: 'apps', Billing: 'billing', Security: 'security', Settings: 'account' };
-const openWorkspace = (screen) => requestOpenScreen(screen);
-
-/**
- * Back to wherever the person came from. The Workspace records each page in
- * the browser history, so history.back() returns exactly there; arriving
- * from a link (no history in this tab) falls back to the section's own page.
- */
-export function goBack(fallback = 'home') {
-  if (window.history.length > 1) window.history.back();
-  else openWorkspace(fallback);
-}
-
-/**
- * Pages that became tabs of one page (docs/admin-center/structure-proposal-2026-11-29.md, step 2). Each tab is
- * still its own screen with its own address, so links, search and Back keep working; the page head shows the
- * shared title and the tab strip. `tabbedPage(group, key, Screen)` wraps a screen as the tab `key` of `group`.
- */
-export const PageTabsContext = React.createContext(null);
 /* Which tab the keyboard should land on once the next screen has drawn its strip. */
 let wantedTab = null;
 const wantTab = (key) => { wantedTab = key; };
@@ -143,21 +35,6 @@ const takeTab = (key) => {
   wantedTab = null;
   return true;
 };
-export function tabbedPage(group, active, Screen) {
-  const Tabbed = (props) => {
-    /* Only the tabs this person may open (the shell passes the screens their permissions leave them). */
-    const allowed = Array.isArray(props.navItems) && props.navItems.length ? new Set(props.navItems.map((n) => n.key)) : null;
-    const tabs = group.tabs.filter(([key]) => key === active || !allowed || allowed.has(key));
-    return (
-      <PageTabsContext.Provider value={{ ...group, tabs, active }}>
-        <Screen {...props} />
-      </PageTabsContext.Provider>
-    );
-  };
-  Tabbed.displayName = `Tabbed(${active})`;
-  return Tabbed;
-}
-
 /** Page head: where you are, what this page is, its one primary action. */
 /**
  * `scope="account"` marks a page that covers every company in the account
@@ -252,7 +129,8 @@ export function PageHead({ crumbs: ownCrumbs = [], title: ownTitle, description,
  * facts, `"line"` for one line. The words stay for screen readers.
  */
 export function Loading({ shape = 'rows', rows = 4, label = 'Loading…' }) {
-  const n = shape === 'line' ? 1 : shape === 'card' ? 3 : rows;
+  if (shape === 'rows') return <ListSkeleton rows={rows} label={label} />;
+  const n = shape === 'line' ? 1 : 3;
   return (
     <div className={`ws-loading ws-loading--${shape}`} role="status" aria-live="polite">
       <span className="sr-only">{label}</span>
@@ -357,19 +235,6 @@ export function Meter({ label, used, limit, app, coverage = false }) {
   );
 }
 
-/** A session's device in words — "Chrome on Mac" — from its user agent; "Script or API client" for curl and the like. */
-export function device(ua = '') {
-  const u = String(ua);
-  if (!u) return 'Unknown device';
-  if (/curl|wget|python|node|axios|okhttp|postman/i.test(u)) return 'Script or API client';
-  const browser = /Edg\//.test(u) ? 'Edge' : /OPR\//.test(u) ? 'Opera' : /Firefox\//.test(u) ? 'Firefox' : /Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : 'Browser';
-  const os = /iPhone|iPad/.test(u) ? 'iPhone' : /Android/.test(u) ? 'Android' : /Mac OS X|Macintosh/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : /Linux/.test(u) ? 'Linux' : '';
-  return os ? `${browser} on ${os}` : browser;
-}
-
-/** An address as people read it: the IPv4 inside an IPv6 wrapper, plain. */
-export const ipText = (v) => (v ? String(v).replace(/^::ffff:/i, '') : '');
-
 const DEVICE_HUE = [[/Edg\//, 3], [/OPR\//, 5], [/Firefox\//, 4], [/Chrome\//, 1], [/Safari\//, 2], [/curl|wget|python|node|axios|okhttp|postman/i, 6]];
 /** A small coloured mark for a sign-in device: phone or browser, tinted by browser. */
 export function DeviceMark({ ua = '' }) {
@@ -383,36 +248,10 @@ export function DeviceMark({ ua = '' }) {
   );
 }
 
-/** "3 hours ago" from a date, in words. */
-export function ago(d) {
-  const s = Math.max(0, (Date.now() - new Date(d).getTime()) / 1000);
-  if (s < 60) return 'just now';
-  const m = Math.round(s / 60);
-  if (m < 60) return `${m} min ago`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`;
-  const days = Math.round(h / 24);
-  return `${days} day${days === 1 ? '' : 's'} ago`;
-}
-
 /* ------------------------------------------------------------------ R&D kit
  * README §2–5 (14 Nov 2026): app marks in the app's colour, status pills that
  * always carry a word, KPI tiles, seat meters and initials avatars.
  */
-
-/** Every CLOR app the Workspace speaks of: its name, its identity colour token and its mark. */
-export const APP_INFO = {
-  accounting: { name: 'Books', color: '--app-accounting', glyph: BookOpen },
-  people: { name: 'People', color: '--app-people', glyph: UserRound },
-  payroll: { name: 'Payroll', color: '--app-payroll', glyph: Wallet },
-  attendance: { name: 'Attendance', color: '--app-attendance', glyph: Clock },
-  projects: { name: 'Projects', color: '--app-projects', glyph: Flag },
-  timesheet: { name: 'Timesheet', color: '--app-timesheet', glyph: Timer },
-};
-/* Older ids for the same apps. */
-const APP_ALIAS = { books: 'accounting', hr: 'people', time: 'attendance', clortime: 'attendance' };
-export const appInfo = (id) => APP_INFO[APP_ALIAS[id] || id] || null;
-export const appName = (id) => appInfo(id)?.name || (id ? String(id).charAt(0).toUpperCase() + String(id).slice(1) : '');
 
 /** An app's square mark: white glyph on the app colour; `off` greys it (not in the plan). */
 export function AppMark({ app, size = 24, off = false, title }) {
@@ -454,11 +293,6 @@ export function StatusPill({ tone = 'neutral', children, title }) {
 }
 
 const CAT = ['--cat-1', '--cat-2', '--cat-3', '--cat-4', '--cat-5', '--cat-6', '--cat-7', '--cat-8'];
-/** Initials from a name or an email. */
-export const initials = (name = '') => {
-  const words = String(name).replace(/@.*/, '').split(/[\s._-]+/).filter(Boolean);
-  return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || '?').slice(0, 2)).toUpperCase();
-};
 /** A person's initials on a soft fill, the colour fixed by their name. */
 /* `hue="blue"` holds the circle to the page's blue instead of a colour worked out from the name. */
 export function Avatar({ name, size, ink = false, hue = null }) {
@@ -471,9 +305,6 @@ export function Avatar({ name, size, ink = false, hue = null }) {
     </span>
   );
 }
-
-/** Where a seat count stands: near at 90%, over past the limit. */
-export const seatState = (used, limit) => (limit == null ? 'ok' : Number(used) > Number(limit) ? 'over' : Number(used) / Math.max(1, Number(limit)) >= 0.9 ? 'near' : 'ok');
 
 /** One app's seats: mark and name, an 8px meter in the app colour with what a seat is, the count and its state. */
 export function SeatRow({ app, used, limit, unit = 'users', note }) {

@@ -103,7 +103,9 @@ function BlockDrawer({ block, refs, onClose, onDone }) {
   const editing = Boolean(block.id);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v, ...(k === 'fromDate' && v && (!f.toDate || f.toDate < v) ? { toDate: v } : {}) }));
   const toggle = (k, v) => setForm((f) => ({ ...f, [k]: f[k].includes(v) ? f[k].filter((x) => x !== v) : [...f[k], v] }));
-  const ready = form.name.trim().length >= 2 && form.fromDate && form.toDate;
+  const [fromValid, setFromValid] = useState(true);
+  const [toValid, setToValid] = useState(true);
+  const ready = form.name.trim().length >= 2 && fromValid && toValid && form.fromDate && form.toDate && form.fromDate <= form.toDate;
   const dirty = JSON.stringify(form) !== JSON.stringify(start);
   const people = new Map(refs.people.map((x) => [x.id, x]));
 
@@ -154,8 +156,8 @@ function BlockDrawer({ block, refs, onClose, onDone }) {
           <input className="ui-input w-full" maxLength={120} placeholder="Year-end close" value={form.name} onChange={(e) => set('name', e.target.value)} />
         </label>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div><span className="ui-label" id="lb-from">First day *</span><DatePicker label="First day" describedBy="lb-from" value={form.fromDate} onChange={(v) => set('fromDate', v || '')} /></div>
-          <div><span className="ui-label" id="lb-to">Last day *</span><DatePicker label="Last day" describedBy="lb-to" value={form.toDate} min={form.fromDate} onChange={(v) => set('toDate', v || '')} /></div>
+          <div><span className="ui-label" id="lb-from">First day *</span><DatePicker required onValidityChange={setFromValid} label="First day" describedBy="lb-from" value={form.fromDate} onChange={(v) => set('fromDate', v || '')} /></div>
+          <div><span className="ui-label" id="lb-to">Last day *</span><DatePicker required onValidityChange={setToValid} label="Last day" describedBy="lb-to" value={form.toDate} min={form.fromDate} onChange={(v) => set('toDate', v || '')} /></div>
         </div>
         {chips('departmentIds', 'Departments', refs.departments, 'the whole company')}
         {chips('leaveTypeIds', 'Leave types', refs.types, 'every leave type')}

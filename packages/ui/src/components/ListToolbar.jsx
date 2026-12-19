@@ -1,10 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Download, FileText, Search, Table2 } from '@ui/components/ui/lineIcons';
 
-import { downloadCsv } from '../utils/csv';
-import { consumeSearchSeed } from '../utils/searchSeed';
-import { notify } from './ui/notify';
-import { singularise } from './ui/Primitives';
+import { exportRows as exportCsv } from './listActions';
+import { singularise } from './ui/primitiveHelpers';
 import Popover from './ui/Popover';
 import { LIST_PERIODS, describeView } from '../utils/listPeriod';
 import { exportListPdf } from '../utils/listPdf';
@@ -164,7 +162,7 @@ export function ListToolbar({
                   onClick={() => {
                     setExportOpen(false);
                     if (onExport) onExport();
-                    else exportRows({ fileName: exportFileName || 'export', columns: exportColumns, rows: exportRows });
+                    else exportCsv({ fileName: exportFileName || 'export', columns: exportColumns, rows: exportRows });
                   }}
                   className="w-full text-left flex items-center gap-2 px-3 py-2 text-sm hover:bg-[rgb(var(--surface-sunken))]"
                 >
@@ -184,49 +182,6 @@ export function ListToolbar({
       ) : null}
     </div>
   );
-}
-
-/**
- * Free-text search over chosen fields of each row.
- * `fields` is a list of accessors (function or key name).
- */
-export function useListSearch(rows, fields = [], seedKey = '') {
-  // A list opened from the command palette arrives filtered to the record that
-  // was chosen. Consumed once, so navigating back later shows the whole list.
-  const [query, setQuery] = useState(() => (seedKey ? consumeSearchSeed(seedKey) : ''));
-
-  const [appliedQuery, setAppliedQuery] = useState(query);
-  useEffect(() => {
-    if (!query) { setAppliedQuery(''); return; }
-    const timer = setTimeout(() => setAppliedQuery(query), 250);
-    return () => clearTimeout(timer);
-  }, [query]);
-
-  const filtered = useMemo(() => {
-    const q = String(appliedQuery || '').trim().toLowerCase();
-    if (!q) return Array.isArray(rows) ? rows : [];
-    return (Array.isArray(rows) ? rows : []).filter((row) =>
-      fields.some((f) => {
-        const v = typeof f === 'function' ? f(row) : row?.[f];
-        return String(v ?? '').toLowerCase().includes(q);
-      })
-    );
-    // fields is normally an inline array; depending on it would rebuild every
-    // render, so the row list and the query are what matter here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, appliedQuery]);
-
-  return { query, setQuery, filtered };
-}
-
-/** Export helper that reports an empty view instead of writing a header-only file. */
-export function exportRows({ fileName, columns, rows, label = 'rows', prefixRows = [], footerRows = [] }) {
-  if (!Array.isArray(rows) || !rows.length) {
-    notify.error('Nothing to export in the current view.');
-    return;
-  }
-  downloadCsv({ fileName, columns, rows, prefixRows, footerRows });
-  notify.success(`${rows.length} ${label} exported.`);
 }
 
 export default ListToolbar;

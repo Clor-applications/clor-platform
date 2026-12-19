@@ -93,22 +93,24 @@ export default function TeamAttendance({ peopleTimePage } = {}) {
   const hasAttendance = useRequest(() => attendanceIsOn(), []);
   const people = useRequest(() => listPeople(), []);
   const range = view === 'day' ? { from: date, to: date } : { from: `${month}-01`, to: daysIn(month).at(-1) };
-  const records = useRequest(() => listRecords(range), [range.from, range.to]);
-  const payable = useRequest(() => (view === 'month' ? getPayableDays(month) : Promise.resolve(null)), [view, month]);
+  const records = useRequest(async () => ({ ...range, rows: await listRecords(range) }), [range.from, range.to]);
+  const activeRecords = records.data?.from === range.from && records.data?.to === range.to ? records.data.rows : null;
+  const payable = useRequest(() => getPayableDays(month, { basis: 'earned' }), [view, month], { enabled: view === 'month' });
+  const monthPay = payable.data?.month === month ? payable.data : null;
   /* The week to the chosen day, for the "present, last 7 days" chart (R&D PEOPLE-15). */
   const weekFrom = addDaysIso(date, -6);
   const week = useRequest(() => (view === 'day' ? listRecords({ from: weekFrom, to: date }).catch(() => null) : Promise.resolve(null)), [view, weekFrom, date]);
-  const payOf = useMemo(() => new Map((payable.data?.rows || []).map((r) => [r.employeeId, r])), [payable.data]);
+  const payOf = useMemo(() => new Map((monthPay?.rows || []).map((r) => [r.employeeId, r])), [monthPay]);
   const [busy, setBusy] = useState('');
 
   const byPerson = useMemo(() => {
     const m = new Map();
-    for (const r of records.data || []) {
+    for (const r of activeRecords || []) {
       if (!m.has(r.employeeId)) m.set(r.employeeId, new Map());
       m.get(r.employeeId).set(r.date, r);
     }
     return m;
-  }, [records.data]);
+  }, [activeRecords]);
   const rows = useMemo(() => (people.data || []).map((p) => ({ ...p, day: byPerson.get(p.id)?.get(date) || null })), [people.data, byPerson, date]);
   const counts = useMemo(() => {
     const c = { '': rows.length, NONE: 0 };
@@ -123,7 +125,7 @@ export default function TeamAttendance({ peopleTimePage } = {}) {
   useResetPage(setPage, [search.query, size, status, view, date, month]);
   const { pageRows, safePage } = usePaged(search.filtered, size, page);
   const error = people.error || records.error;
-  const loading = !people.data || !records.data;
+  const loading = !people.data || !activeRecords;
   const isToday = date === today;
   const mark = async (p, body, done) => {
     setBusy(p.id);
@@ -139,14 +141,15 @@ export default function TeamAttendance({ peopleTimePage } = {}) {
   };
 
   const exportMonth = () => {
+    if (!activeRecords || !monthPay) return;
     try {
       const rows = search.filtered.map((p) => {
         const mine = byPerson.get(p.id) || new Map();
         const n = (st) => [...mine.values()].filter((r) => r.status === st).length;
         const pay = payOf.get(p.id);
-        return { name: p.name, code: p.code || '', department: p.departmentName || p.department || '', present: n('PRESENT') + n('HALF_DAY') / 2, leave: n('ON_LEAVE'), absent: n('ABSENT'), unpaid: pay?.unpaidLeaveDays ?? '', lop: pay?.lossOfPayDays ?? '', payable: pay?.payableDays ?? '', totalDays: pay?.totalDays ?? '', why: pay?.why || '' };
+        return { name: p.name, code: p.code || '', department: p.departmentName || p.department || '', present: n('PRESENT') + n('HALF_DAY') / 2, leave: n('ON_LEAVE'), absent: pay?.absentDays ?? n('ABSENT'), unpaid: pay?.unpaidLeaveDays ?? '', lop: pay?.lossOfPayDays ?? '', payable: pay?.payableDays ?? '', totalDays: pay?.totalDays ?? '', why: pay?.why || '' };
       });
-      const cols = [['name', 'Employee'], ['code', 'Employee ID'], ['department', 'Department'], ['present', 'Present'], ['leave', 'Leave'], ['absent', 'Absent'], ['unpaid', 'Unpaid leave'], ['lop', 'Unpaid days (LOP)'], ['payable', 'Payable days'], ['totalDays', 'Days in month'], ['why', 'Unpaid days from']].map(([key, label]) => ({ key, label }));
+      const cols = [['name', 'Employee'], ['code', 'Employee ID'], ['department', 'Department'], ['present', 'Present'], ['leave', 'Leave'], ['absent', 'Absent'], ['unpaid', 'Unpaid leave'], ['lop', 'Unpaid days (LOP)'], ['payable', monthPay.source === 'ATTENDANCE' ? 'Payable to date' : 'Payable (leave projection)'], ['totalDays', 'Days in employment period'], ['why', 'Unpaid days from']].map(([key, label]) => ({ key, label }));
       runListExport({ format: 'xlsx', title: `Attendance ${monthTitle(month)}`, fileName: `attendance-${month}`, label: 'Attendance', rows, columns: cols });
     } catch (e) {
       notify.error(errorWords(e, 'export the attendance'));
@@ -225,8 +228,8 @@ export default function TeamAttendance({ peopleTimePage } = {}) {
         title="Daily attendance"
         description={peopleTimePage ? undefined : hasAttendance.data === false ? 'Everyone’s days from leave, holidays and their own check-ins.' : 'Everyone’s days from leave, holidays, their own check-ins and the readers.'}
         secondary={<>
-          {view === 'month' && !loading ? <button type="button" className="ui-btn ui-btn-secondary" onClick={exportMonth}><Download size={16} aria-hidden="true" /> Export</button> : null}
-          {hasAttendance.data ? <a className="ui-btn ui-btn-secondary" href="?app=attendance&open=records">Shifts & readers <ArrowUpRight size={16} aria-hidden="true" /></a> : null}
+          {view === 'month' ? <button type="button" className="ui-btn ui-btn-secondary" disabled={loading || !monthPay || !search.filtered.length} onClick={exportMonth}><Download size={16} aria-hidden="true" /> Export</button> : null}
+          {hasAttendance.data ? <a className="ui-btn ui-btn-secondary" href="?app=attendance&open=records">All attendance records <ArrowUpRight size={16} aria-hidden="true" /></a> : null}
         </>}
         toolbar={<>
           <SegmentedControl label="View" options={[{ key: 'day', label: 'Day' }, { key: 'month', label: 'Month' }]} value={view} onChange={setView} />
@@ -284,7 +287,7 @@ export default function TeamAttendance({ peopleTimePage } = {}) {
                     <th scope="col" className="p-2 text-right font-semibold">Absent</th>
                     <th scope="col" className="p-2 text-right font-semibold">Unpaid leave</th>
                     <th scope="col" className="p-2 text-right font-semibold">Unpaid days (LOP)</th>
-                    <th scope="col" className="p-2 text-right font-semibold">Payable</th>
+                    <th scope="col" className="p-2 text-right font-semibold">{monthPay?.source === 'LEAVE' ? 'Payable (leave projection)' : 'Payable to date'}</th>
                     {daysIn(month).map((d) => <th key={d} scope="col" className={`p-0.5 text-center font-normal min-w-5 tabular-nums ${d === today ? 'text-[rgb(var(--brand-ink))]' : ''}`}>{Number(d.slice(8))}</th>)}
                   </tr>
                 </thead>
@@ -297,7 +300,7 @@ export default function TeamAttendance({ peopleTimePage } = {}) {
                         <th scope="row" className="sticky left-0 z-10 bg-[rgb(var(--app-bg))] p-2 text-left text-sm font-normal">{p.name}</th>
                         <td className="p-2 text-right tabular-nums">{n('PRESENT') + n('HALF_DAY') / 2}</td>
                         <td className="p-2 text-right tabular-nums">{n('ON_LEAVE')}</td>
-                        <td className="p-2 text-right tabular-nums">{n('ABSENT')}</td>
+                        <td className="p-2 text-right tabular-nums">{payOf.get(p.id)?.absentDays ?? n('ABSENT')}</td>
                         <td className="p-2 text-right tabular-nums">{fig(payOf.get(p.id)?.unpaidLeaveDays)}</td>
                         <td className="p-2 text-right tabular-nums" title={payOf.get(p.id)?.why || undefined}>{fig(payOf.get(p.id)?.lossOfPayDays)}</td>
                         <td className="p-2 text-right tabular-nums">{fig(payOf.get(p.id)?.payableDays)}</td>
@@ -313,10 +316,10 @@ export default function TeamAttendance({ peopleTimePage } = {}) {
             </div>
           )}
           <p className="ui-caption">P present, ½ half day, A absent, L leave, H holiday, W weekly off.</p>
-          {payable.data ? (
+          {monthPay ? (
             <p className="ui-caption">
-              {payable.data.source === 'ATTENDANCE' ? 'Unpaid days and payable days are what Payroll takes from Attendance: absences, half days, unpaid leave and late penalties.' : 'Unpaid days and payable days are what Payroll takes from leave: unpaid leave only, out of every day of the month.'}
-              {payable.data.payrollTaken ? ` Payroll took these on ${formatDate(payable.data.payrollTaken.on)} (${payable.data.payrollTaken.period}).` : ''}
+              {monthPay.source === 'ATTENDANCE' ? 'The totals cover days through today. Absences include past working days with no punches, even if the grid has no recorded mark.' : 'The leave projection includes the full month and deducts approved unpaid leave.'}
+              {monthPay.payrollTaken ? ` A payroll run for ${monthPay.payrollTaken.period} was recorded on ${formatDate(monthPay.payrollTaken.on)}.` : ''}
             </p>
           ) : payable.error ? <p className="ui-caption">Unpaid days could not be worked out: {String(payable.error?.message || payable.error)}</p> : null}
         </section>

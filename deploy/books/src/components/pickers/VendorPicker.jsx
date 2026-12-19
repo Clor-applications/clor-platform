@@ -802,7 +802,7 @@ export const VendorForm = ({ db, setDb, currentCompany, initialData = null, seed
           formData={formData}
           setFormData={setFormData}
           isEdit={isEdit}
-          partyId={initialData?.id}
+          partyId={initialData?.backendPartyId || initialData?.id}
           subtitle={isEdit ? String(initialData?.displayName || initialData?.name || '') : ''}
           onClose={onClose}
           resetForm={resetForm}

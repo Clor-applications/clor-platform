@@ -20,6 +20,7 @@ export type ApprovalOutcome = {
   ruleId?: string;
   ruleName?: string;
   autoApproved?: boolean;
+  notifyAfterCommit?: () => Promise<void>;
 };
 
 /**
@@ -83,7 +84,7 @@ export async function evaluateApproval(opts: {
   docType: string;
   docId: string;
   amount: number;
-}): Promise<ApprovalOutcome> {
+}, tx?: Prisma.TransactionClient): Promise<ApprovalOutcome> {
   if (!(await isFeatureEnabled(opts.accountId, opts.orgId, 'approvals'))) return { required: false };
   const policy = await getApprovalPolicy(opts.accountId, opts.orgId);
   const levels = await findMatchingRules(opts);
@@ -92,15 +93,25 @@ export async function evaluateApproval(opts: {
     const eligible = await eligibleApproverIds(level.approverRoleId, opts, policy.allowSelfApproval);
     if (!eligible.length) throw new ApprovalError(`No active approver is assigned for ${level.name}. Assign an approver before submitting.`, 409);
   }
-  await createRequestForRule(levels[0], opts);
-  return { required: true, ruleId: levels[0].id, ruleName: levels[0].name };
+  const rule = levels[0];
+  await createRequestForRule(rule, opts, tx);
+  const notify = async () => {
+    try {
+      await notifyApprovers(rule, opts);
+    } catch (error) {
+      console.error('Approval notification failed', error);
+    }
+  };
+  if (!tx) await notify();
+  return { required: true, ruleId: rule.id, ruleName: rule.name, notifyAfterCommit: tx ? notify : undefined };
 }
 
 async function createRequestForRule(
   rule: { id: string; name: string; sequence: number; approverRoleId: string },
-  opts: { accountId: string; orgId: string; branchId: string; userId: string; docType: string; docId: string; amount: number }
+  opts: { accountId: string; orgId: string; branchId: string; userId: string; docType: string; docId: string; amount: number },
+  tx?: Prisma.TransactionClient
 ) {
-  await prisma.approvalRequest.create({
+  await (tx ?? prisma).approvalRequest.create({
     data: {
       accountId: opts.accountId,
       orgId: opts.orgId,
@@ -115,12 +126,7 @@ async function createRequestForRule(
     },
   });
 
-  // Telling the approvers must not undo a request that has been recorded.
-  try {
-    await notifyApprovers(rule, opts);
-  } catch (error) {
-    console.error('Approval notification failed', error);
-  }
+
 }
 
 /** True when the document is waiting on someone. */

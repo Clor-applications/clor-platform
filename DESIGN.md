@@ -465,10 +465,11 @@ overflow, truncation and maximum content (₹99,99,99,999.00; a 60-character nam
 ### Feedback
 - **Notice:** a white card with a tag in front of the text: info (blue tag), warning (yellow tag), problem (red tag and
   danger text, `role="alert"`). No left rule, no tinted ground. Merge several into one list rather than stacking.
-- **Empty state:** dashed hairline block, one line saying what appears here, one button to add the first. Filtered
-  empty: "No one matches 'Fin'. Clear filters." Illustrations only on Home and first-run pages.
-- **Loading:** skeleton rows at 56px with a 1.4s pulse. Never an empty message while data loads.
-- **Error:** problem notice with Retry; keep the last good data on screen.
+- **Empty state** — Use a small decorative scene on full-page lists. For a first visit, show one way to add a record
+  when permitted. When a filter hides everything, offer Clear filters. Keep the action outside wide tables.
+- **Loading** — Match the rows or cards the user will see. Pulse placeholders as one group and respect reduced motion.
+  Announce the wait once. Keep the last good data visible during a refresh.
+- **Error** — Give a full-page failure an illustration and a recovery action. Keep inline feedback compact.
 - **Error summary:** on submit, a problem notice listing each error as a link to its field; focus moves to it.
 - **Progress:** meter plus "Imported 120 of 400 rows" and Cancel, for imports and pay runs.
 
