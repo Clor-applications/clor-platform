@@ -30,6 +30,7 @@ export async function recordAudit(
         createdByUserId: req.auth!.userId,
         correlationId: typeof (req as any).id === 'string' ? String((req as any).id).slice(0, 80) : null,
         ...(changes ? { changes } : {}),
+        ...(req.tenant?.engagementId ? { engagementId: req.tenant.engagementId } : {}),
       },
     });
     /* Logged here with the detail; the generic change log (middleware/auditMutations.ts) skips this request. Only once
