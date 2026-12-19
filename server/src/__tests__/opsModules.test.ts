@@ -64,12 +64,21 @@ describe('notes and tags on a customer', () => {
 });
 
 describe('status page posts', () => {
+  // Resolved incidents stay public for seven days. The status-page tests use
+  // the same database, so remove only the incidents this suite created.
+  const incidentIds: string[] = [];
+  afterAll(async () => {
+    if (incidentIds.length) await db(() => platformPrisma.statusIncident.deleteMany({ where: { id: { in: incidentIds } } }));
+    forgetPublicStatus();
+  });
+
   it('an incident marks its part on the public page until resolved; maintenance shows as coming', async () => {
     const sup = await staff('SUPPORT');
     const sales = await staff('SALES');
     const title = `E-invoices failing ${rnd()}`;
     await request(app).post('/api/ops/status-incidents').set(sales.h).send({ title, body: 'The government portal is not answering.', parts: ['accounting'] }).expect(403);
     const inc = (await request(app).post('/api/ops/status-incidents').set(sup.h).send({ title, body: 'The government portal is not answering.', parts: ['accounting'], impact: 'MAJOR' }).expect(201)).body.incident;
+    incidentIds.push(inc.id);
     expect(inc).toMatchObject({ state: 'INVESTIGATING', kind: 'INCIDENT' });
     expect(await lastAudit(sup.userId, 'STATUS_INCIDENT_POSTED')).toBeTruthy();
 
@@ -96,6 +105,7 @@ describe('status page posts', () => {
     const start = new Date(Date.now() + 2 * 86_400_000).toISOString();
     await request(app).post('/api/ops/status-incidents').set(sup.h).send({ title: 'Payroll upgrade', kind: 'MAINTENANCE', body: 'Payroll is off for ten minutes.', parts: ['payroll'], startsAt: start }).expect(400);
     const m = (await request(app).post('/api/ops/status-incidents').set(sup.h).send({ title: `Payroll upgrade ${rnd()}`, kind: 'MAINTENANCE', body: 'Payroll is off for ten minutes.', parts: ['payroll'], startsAt: start, endsAt: new Date(Date.now() + 2 * 86_400_000 + 600_000).toISOString() }).expect(201)).body.incident;
+    incidentIds.push(m.id);
     expect(m.state).toBe('SCHEDULED');
     forgetPublicStatus();
     pub = (await request(app).get('/api/public/status').expect(200)).body;
@@ -116,6 +126,7 @@ describe('status page posts', () => {
     await request(app).post(url).set(sup.h).send({ title, body: 'Payslips show a blank page.', accountIds: ['no-such-account'] }).expect(400);
     await request(app).post(url).set(sup.h).send({ title, body: 'Payslips show a blank page.', ownerUserId: hit.userId }).expect(400);
     const inc = (await request(app).post(url).set(sup.h).send({ title, body: 'Payslips show a blank page.', parts: ['payroll'], accountIds: [hit.accountId, hit.accountId] }).expect(201)).body.incident;
+    incidentIds.push(inc.id);
     /* Whoever posts it handles it until it is handed over. */
     expect(inc.owner.userId).toBe(sup.userId);
     expect(inc.accounts.map((a: any) => a.id)).toEqual([hit.accountId]);
