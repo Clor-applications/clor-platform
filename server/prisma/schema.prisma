@@ -2101,3 +2101,24 @@ model PaymentRequest {
   @@index([orgId, status])
 }
 
+
+model EntryAttachment {
+  id              String   @id @default(cuid())
+  accountId       String
+  orgId           String
+  branchId        String
+  entityType      String
+  entityId        String
+  kind            String
+  name            String
+  mimeType        String?
+  sizeBytes       Int?
+  fileData        Bytes?
+  storageKey      String?
+  linkUrl         String?
+  createdByUserId String
+  createdAt       DateTime @default(now())
+
+
+  @@index([accountId, orgId, branchId, entityType, entityId], map: "EntryAttachment_target_idx")
+}

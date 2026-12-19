@@ -14,6 +14,7 @@ import { transfersRouter } from './routes/transfers.js';
 import { warehousesRouter } from './routes/warehouses.js';
 import { inventoryAdjustmentsRouter } from './routes/inventoryAdjustments.js';
 import { invoicesRouter } from './routes/invoices.js';
+import { attachmentsRouter } from './routes/attachments.js';
 import { ledgerRouter } from './routes/ledger.js';
 import { permissionsRouter } from './routes/permissions.js';
 import { governanceRouter } from './routes/governance.js';
@@ -365,6 +366,8 @@ export function buildApp() {
   app.post('/api/billing/webhook', ...billingWebhookLimiter, express.raw({ type: () => true, limit: '1mb' }), billingWebhook);
   /* Each payment provider's own webhook (Cashfree, Razorpay): the address Payments in the operator console shows. */
   app.post('/api/billing/webhook/:provider', ...billingWebhookLimiter, express.raw({ type: () => true, limit: '1mb' }), providerWebhook);
+  // 6 MiB files expand to 8 MiB when base64 encoded.
+  app.use('/api/orgs/:orgId/attachments', express.json({ limit: '9mb' }));
   app.use(express.json({ limit: '1mb' }));
   /* Invoices, receipts, payments and payroll writes are never made twice by a double click or a retry. */
   app.use(webIdempotency);
@@ -603,6 +606,7 @@ export function buildApp() {
   app.use('/api', companyProfileRouter);
   app.use('/api', inventoryAdjustmentsRouter);
   app.use('/api', invoicesRouter);
+  app.use('/api', attachmentsRouter);
   app.use('/api', ledgerRouter);
   app.use('/api', permissionsRouter);
   app.use('/api', workspaceWaitingRouter);
