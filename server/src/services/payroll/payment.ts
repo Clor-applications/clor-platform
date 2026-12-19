@@ -254,6 +254,9 @@ export async function createPayment(opts: {
       /* The run's cancel takes the same lock: a payroll cancelled in between is not paid. */
       const still = await tx.payrollRun.count({ where: { orgId, id: runId, status: { in: PAYABLE_RUN } } });
       if (!still) throw new PayrollPaymentError('RUN_NOT_APPROVED', 'This payroll has just been cancelled or sent back. Reload it.');
+      if (await tx.payrollPosting.count({ where: { orgId, runId, status: { in: ['REVERSING', 'REVERSED'] } } })) {
+        throw new PayrollPaymentError('POSTING_REVERSED', 'The payroll journal is being reversed or has already been reversed.');
+      }
       const taken = await tx.payrollPaymentLine.findMany({
         where: { orgId, slipId: { in: chosen.map((r) => r.slipId) }, status: { in: LIVE_LINE }, payment: { status: { not: 'CANCELLED' } } },
         select: { slipId: true },

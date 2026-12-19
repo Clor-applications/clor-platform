@@ -124,3 +124,19 @@ it('shows the actual comparison period and explains an empty threshold result', 
   await user.type(threshold, '500');
   expect(await screen.findByText('No changes meet the threshold')).toBeVisible();
 });
+
+it('disables download while the newly selected month is still loading', async () => {
+  const user = userEvent.setup();
+  const { getSalaryRegister } = await import('../api/payrollReports');
+  render(<PayrollReports />);
+  await screen.findByRole('button', { name: /Asha/ });
+  const download = screen.getByRole('button', { name: 'Download' });
+  expect(download).toBeEnabled();
+  let finish;
+  getSalaryRegister.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  await user.selectOptions(document.getElementById('report-period'), 'future');
+  expect(download).toBeDisabled();
+  finish({ ...REGISTER, rows: [] });
+  await vi.waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
+  expect(download).toBeDisabled();
+});

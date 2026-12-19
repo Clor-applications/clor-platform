@@ -92,6 +92,7 @@ export const rejectPayrollRun = stage('reject');
 export const lockPayrollRun = stage('lock');
 /* Idempotent: pressing it twice replays rather than posting twice. */
 export const postPayrollRun = stage('post');
+export const reversePayrollPosting = stage('posting/reverse');
 /** Why entered deductions past the share of wages stand: recorded on the run, and then it can be sent for review. */
 export const recordOverLimitReason = (id, reason) => stage('over-limit-reason')(id, { reason });
 /** The owner's record that PF, ESI or LWF on these payslips does not apply to the company (this calculation only). */

@@ -525,3 +525,69 @@ describe('the boundary still holds', () => {
     expect(entries).toBe(1);
   });
 });
+
+describe('payroll-owned reversal', () => {
+  const correction = { date: '2026-10-01', reason: 'Incorrect cost allocation' };
+  async function posted() {
+    const c = await makeOwner();
+    const setup = await setUpCompany(c);
+    await addPerson(c, setup.structureId, 'Posted person', 1_200_000);
+    const id = await approvedRun(c, setup);
+    const post = await api.post(c, '/runs/' + id + '/post').expect(201);
+    return { c, id, path: '/runs/' + id + '/posting/reverse', original: post.body.posting.journalEntryId };
+  }
+
+  it('preserves the original, writes one contra on simultaneous retries and blocks duplicate exports and payments', async () => {
+    const { c, id, path, original } = await posted();
+    await api.post(c, path, { ...correction, reason: ' ' }).expect(400);
+    await api.post(c, path, { ...correction, date: '2026-09-31' }).expect(400);
+    await api.post(c, path, { ...correction, date: '2026-09-29' }).expect(409);
+    await api.post(await makeOwner(), path, correction).expect(404);
+    const results = await Promise.all([api.post(c, path, correction), api.post(c, path, correction)]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 201]);
+    const contra = results[0].body.reversedByEntryId;
+    expect(contra).toBeTruthy();
+    expect(results[1].body.reversedByEntryId).toBe(contra);
+    const read = await api.get(c, '/runs/' + id + '/posting').expect(200);
+    expect(read.body.posting).toMatchObject({ status: 'REVERSED', journalEntryId: original, reversedByEntryId: contra });
+    const entries = await prisma.journalEntry.findMany({ where: { orgId: c.orgId, sourceDocId: id }, include: { lines: true } });
+    expect(entries).toHaveLength(2);
+    const a = entries.find(e => e.id === original)!;
+    const b = entries.find(e => e.id === contra)!;
+    expect(a).toMatchObject({ status: 'REVERSED', reversedById: contra, date: '2026-09-30' });
+    expect(b).toMatchObject({ status: 'POSTED', reversesId: original, date: correction.date, branchId: c.branchId });
+    expect(b.narration).toContain(correction.reason);
+    for (const line of a.lines) {
+      expect(b.lines).toContainEqual(expect.objectContaining({ ledgerAccountId: line.ledgerAccountId, debit: line.credit, credit: line.debit }));
+    }
+    await api.post(c, '/runs/' + id + '/post').expect(409);
+    await api.get(c, '/runs/' + id + '/tally').expect(409);
+    const blocked = await api.post(c, '/payments', { runId: id, paymentDate: correction.date });
+    expect(blocked.body.code).toBe('POSTING_REVERSED');
+  });
+
+  it('releases a refused claim and recovers an interrupted receipt without a third journal', async () => {
+    const { c, id, path } = await posted();
+    await request(app).post('/api/orgs/' + c.orgId + '/ledger/fiscal-years/2026-27/lock')
+      .set(at(c)).send({ lockedThrough: '2026-09-30' }).expect(200);
+    const locked = await api.post(c, path, { ...correction, date: '2026-09-30' }).expect(409);
+    expect(locked.body.code).toBe('REVERSAL_REFUSED');
+    expect((await api.get(c, '/runs/' + id + '/posting')).body.posting.status).toBe('POSTED');
+    const first = await api.post(c, path, correction).expect(201);
+    // Simulate a crash after Books committed but before Payroll saved the receipt.
+    await runInTenant(c.orgId, () => payrollPrisma.payrollPosting.updateMany({
+      where: { orgId: c.orgId, runId: id }, data: { status: 'REVERSING', reversedByEntryId: null, reversedAt: null },
+    }));
+    const recovered = await api.post(c, path, correction).expect(201);
+    expect(recovered.body.reversedByEntryId).toBe(first.body.reversedByEntryId);
+    expect(await prisma.journalEntry.count({ where: { orgId: c.orgId, sourceDocId: id } })).toBe(2);
+  });
+
+  it('refuses reversal when a payment exists', async () => {
+    const { c, id, path } = await posted();
+    await api.post(c, '/payments', { runId: id, paymentDate: correction.date }).expect(201);
+    const result = await api.post(c, path, correction).expect(409);
+    expect(result.body.code).toBe('PAYMENT_EXISTS');
+    expect((await api.get(c, '/runs/' + id + '/posting')).body.posting.status).toBe('POSTED');
+  });
+});

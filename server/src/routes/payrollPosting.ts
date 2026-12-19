@@ -4,13 +4,13 @@ import { z } from 'zod';
 
 import { requireAuth } from '../middleware/auth.js';
 import { requireTenantContext } from '../middleware/tenantContext.js';
-import { requirePermission } from '../middleware/rbac.js';
+import { authorize, requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
 import { payrollPrisma } from '../utils/payrollPrisma.js';
 import { peoplePrisma, peopleWrite } from '../utils/peoplePrisma.js';
 import { accountingFor } from '../services/payroll/accounting/client.js';
 import { PAYROLL_MODULE, PAYROLL_RESOURCE, payrollRouteOk } from '../services/payroll/guards.js';
-import { PayrollPostingError, previewPosting, postPayrollRun } from '../services/payroll/posting.js';
+import { PayrollPostingError, previewPosting, postPayrollRun, reversePayrollPosting } from '../services/payroll/posting.js';
 
 /**
  * Payroll into the books, and the look at it beforehand.
@@ -45,7 +45,10 @@ payrollPostingRouter.get(
     const { accountId, orgId } = req.tenant!;
     try {
       const preview = await previewPosting(accountId, orgId, String(req.params.id));
-      res.json({ preview });
+      const canReverse = ['POSTED', 'REVERSING'].includes(preview.alreadyPosted?.status || '')
+        && !(await authorize(req, PAYROLL_MODULE, PermissionAction.CREATE, RESOURCE))
+        && !(await authorize(req, PAYROLL_MODULE, PermissionAction.APPROVE, PAYROLL_RESOURCE.runs));
+      res.json({ preview: { ...preview, canReverse } });
     } catch (e) {
       return handle(res, e);
     }
@@ -108,6 +111,9 @@ payrollPostingRouter.get(
       requireTallyReady(run.status);
       const period = await payrollPrisma.payrollPeriod.findFirst({ where: { id: run.periodId } });
       const preview = await previewPosting(accountId, orgId, run.id);
+      if (['REVERSING', 'REVERSED'].includes(preview.alreadyPosted?.status || '')) {
+        throw new PayrollPostingError('POSTING_REVERSED', 'Export the original and reversal together from Books.');
+      }
       if (!preview.lines.length || !preview.balanced || preview.problems.length) return res.status(400).json({ error: 'The entry must balance with every component mapped before it can go to Tally.' });
       const ledgers = await accountingFor(accountId).getLedgersByIds(orgId, [...new Set(preview.lines.map((l) => l.ledgerAccountId))]);
       const names = new Map(ledgers.map((l) => [l.id, l.name]));
@@ -150,6 +156,9 @@ payrollPostingRouter.post(
       requireTallyReady(run.status);
       const period = await payrollPrisma.payrollPeriod.findFirst({ where: { id: run.periodId } });
       const preview = await previewPosting(accountId, orgId, run.id);
+      if (['REVERSING', 'REVERSED'].includes(preview.alreadyPosted?.status || '')) {
+        throw new PayrollPostingError('POSTING_REVERSED', 'Export the original and reversal together from Books.');
+      }
       if (!preview.lines.length || !preview.balanced || preview.problems.length) return res.status(400).json({ error: 'The entry must balance with every component mapped before it can go to Tally.' });
       const ledgers = await accountingFor(accountId).getLedgersByIds(orgId, [...new Set(preview.lines.map((l) => l.ledgerAccountId))]);
       const names = new Map(ledgers.map((l) => [l.id, l.name]));
@@ -199,6 +208,8 @@ payrollPostingRouter.get(
         totalDebit: Number(posting.totalDebit),
         totalCredit: Number(posting.totalCredit),
         status: posting.status,
+        reversedByEntryId: posting.reversedByEntryId,
+        reversedAt: posting.reversedAt,
         postedAt: posting.postedAt,
         journalEntryId: posting.journalEntryId,
         lines: posting.lines.map((l) => ({
@@ -212,5 +223,24 @@ payrollPostingRouter.get(
       },
       journalEntry: entry,
     });
+  }
+);
+
+payrollPostingRouter.post(
+  '/orgs/:orgId/payroll/runs/:id/posting/reverse',
+  requirePermission(PAYROLL_MODULE, PermissionAction.CREATE, RESOURCE),
+  requirePermission(PAYROLL_MODULE, PermissionAction.APPROVE, PAYROLL_RESOURCE.runs),
+  async (req, res) => {
+    if (!(await payrollRouteOk(req, res))) return;
+    const parsed = z.object({ date: z.string().date(), reason: z.string().trim().min(1).max(300) }).strict().safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Enter a valid reversal date and reason.' });
+    const { accountId, orgId, branchId } = req.tenant!;
+    try {
+      const result = await reversePayrollPosting({ accountId, orgId, branchId, runId: String(req.params.id),
+        userId: req.auth!.userId, ...parsed.data });
+      res.status(result.replayed ? 200 : 201).json(result);
+    } catch (error) {
+      return handle(res, error);
+    }
   }
 );

@@ -3,11 +3,12 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 
-import PayRuns, { RunPrimaryAction } from './PayRuns';
-import { calculatePayrollRun, getPayrollRun, listPayrollRuns, saveRunInputs, submitRunForReview, validatePayrollRun } from '../api/payrollRuns';
+import PayRuns, { BooksStage, RunPrimaryAction } from './PayRuns';
+import { confirmDialog } from "@ui/components/ui/notify";
+import { previewPayrollPosting, reversePayrollPosting, tallyConnectors, calculatePayrollRun, getPayrollRun, listPayrollRuns, saveRunInputs, submitRunForReview, validatePayrollRun } from '../api/payrollRuns';
 import { listPayGroups, listPayrollPeriods } from '../api/payrollCalendar';
 
-vi.mock('../api/payrollRuns', () => ({ listPayrollRuns: vi.fn(), getPayrollRun: vi.fn(), createPayrollRun: vi.fn(), setRunEmployeeIncluded: vi.fn(), saveRunInputs: vi.fn(), takeDaysFromAttendance: vi.fn(), takeDaysFromLeave: vi.fn(), validatePayrollRun: vi.fn(), calculatePayrollRun: vi.fn(), submitRunForReview: vi.fn(), approvePayrollRun: vi.fn(), rejectPayrollRun: vi.fn(), lockPayrollRun: vi.fn(), payrollTallyXml: vi.fn(), sendPayrollToTally: vi.fn(), tallyConnectors: vi.fn(), previewPayrollPosting: vi.fn(), postPayrollRun: vi.fn(), getRunLopCheck: vi.fn() }));
+vi.mock('../api/payrollRuns', () => ({ listPayrollRuns: vi.fn(), getPayrollRun: vi.fn(), createPayrollRun: vi.fn(), setRunEmployeeIncluded: vi.fn(), saveRunInputs: vi.fn(), takeDaysFromAttendance: vi.fn(), takeDaysFromLeave: vi.fn(), validatePayrollRun: vi.fn(), calculatePayrollRun: vi.fn(), submitRunForReview: vi.fn(), approvePayrollRun: vi.fn(), rejectPayrollRun: vi.fn(), lockPayrollRun: vi.fn(), payrollTallyXml: vi.fn(), sendPayrollToTally: vi.fn(), tallyConnectors: vi.fn(), previewPayrollPosting: vi.fn(), postPayrollRun: vi.fn(), reversePayrollPosting: vi.fn(), getRunLopCheck: vi.fn() }));
 vi.mock('../api/payrollCalendar', () => ({ listPayrollPeriods: vi.fn(), listPayGroups: vi.fn() }));
 vi.mock('@ui/components/ui/notify', () => ({ notify: { success: vi.fn(), error: vi.fn() }, confirmDialog: vi.fn() }));
 vi.mock('@platform/context', () => ({ hasApp: () => false }));
@@ -321,4 +322,28 @@ it('offers monthly and custom pay calendars and hides weekly wage groups', async
   expect(screen.getByRole('option', { name: 'Monthly staff' })).toBeInTheDocument();
   expect(screen.queryByRole('option', { name: 'January weekly' })).toBeNull();
   expect(screen.queryByRole('option', { name: 'Fortnightly wages' })).toBeNull();
+});
+
+it('keeps failed reversal input, requests confirmation and retires the original-only Tally action', async () => {
+  const user = userEvent.setup();
+  vi.mocked(tallyConnectors).mockResolvedValue([]);
+  vi.mocked(previewPayrollPosting).mockResolvedValue({ canReverse: true, alreadyPosted: {
+    status: 'POSTED', postingDate: '2026-09-30', postedAt: '2026-09-30', journalEntryId: 'j1',
+  }, lines: [], problems: [], balanced: true, totalDebit: 100, totalCredit: 100 });
+  vi.mocked(confirmDialog).mockResolvedValue(true);
+  vi.mocked(reversePayrollPosting).mockRejectedValueOnce(new Error('Books locked')).mockResolvedValueOnce({ reversedByEntryId: 'j2' });
+  render(<BooksStage runId="r1" run={{ status: 'POSTED' }} />);
+  await user.click(await screen.findByRole('button', { name: 'Reverse journal' }));
+  const submit = screen.getByRole('button', { name: 'Review reversal' });
+  expect(submit).toBeDisabled();
+  await user.type(screen.getByLabelText('Reversal date'), '2026-10-01');
+  await user.type(screen.getByLabelText('Reason for reversal'), 'Allocation correction');
+  await user.click(submit);
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.getByLabelText('Reason for reversal')).toHaveValue('Allocation correction');
+  await user.click(submit);
+  expect(confirmDialog).toHaveBeenCalled();
+  expect(reversePayrollPosting).toHaveBeenCalledWith('r1', { date: '2026-10-01', reason: 'Allocation correction' });
+  expect(await screen.findByText(/Reversed · originally/)).toBeVisible();
+  expect(screen.queryByText('Download Tally XML')).toBeNull();
 });

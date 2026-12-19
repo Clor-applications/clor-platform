@@ -103,18 +103,9 @@ export default function PayrollReports({ menuLabel, params } = {}) {
             : report === 'cost'
               ? getCostReport
               : getSalaryRegister;
-      /*
-       * Tagged with the report it answers.
-       *
-       * Choosing a different report re-renders immediately, while this is
-       * still in flight — so without the tag the new report's table renders
-       * against the previous one's payload and reads a field that is not
-       * there. Tagging rather than clearing keeps the old table on screen
-       * until the new one is ready, instead of flashing empty.
-       */
       const payload = await fetcher(filters);
       if (mine !== run.current) return;
-      setData({ report, payload });
+      setData({ report, periodId, threshold, payload });
       setError('');
     } catch (e) {
       if (mine !== run.current) return;
@@ -131,11 +122,13 @@ export default function PayrollReports({ menuLabel, params } = {}) {
 
   const periodName = useMemo(() => periods.find((p) => p.id === periodId)?.name || 'payroll', [periods, periodId]);
 
-  /* Only ever the payload for the report currently chosen. */
-  const shown = data?.report === report ? data.payload : null;
+  // The export filename and rows must always describe the same selection.
+  const shown = !loading && data?.report === report && data.periodId === periodId &&
+    (report !== 'variance' || data.threshold === threshold) ? data.payload : null;
   const hasRows = shown && (report === 'statutory' ? shown.schemes?.length > 0 : report === 'filings' ? shown.slips > 0 : shown.rows?.length > 0);
 
   const exportCsv = () => {
+    if (!hasRows) return;
     try {
       if (report === 'register') {
         downloadCsv({

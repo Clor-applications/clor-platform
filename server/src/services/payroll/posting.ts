@@ -60,7 +60,7 @@ export type PostingPreview = {
   balanced: boolean;
   /** What stops this being posted at all. */
   problems: { code: string; message: string }[];
-  alreadyPosted: { postingId: string; journalEntryId: string | null; postedAt: Date | null } | null;
+  alreadyPosted: { postingId: string; status: string; postingDate: string; reversedByEntryId: string | null; journalEntryId: string | null; postedAt: Date | null } | null;
 };
 
 export class PayrollPostingError extends Error {
@@ -273,7 +273,7 @@ export async function previewPosting(
     balanced,
     problems: distinct,
     alreadyPosted: existing
-      ? { postingId: existing.id, journalEntryId: existing.journalEntryId, postedAt: existing.postedAt }
+      ? { postingId: existing.id, status: existing.status, postingDate: existing.postingDate, reversedByEntryId: existing.reversedByEntryId, journalEntryId: existing.journalEntryId, postedAt: existing.postedAt }
       : null,
   };
 }
@@ -308,6 +308,9 @@ export async function postPayrollRun(opts: {
    * the caller could not tell "already done" from "not allowed".
    */
   const existing = await payrollPrisma.payrollPosting.findFirst({ where: { orgId, runId } });
+  if (existing && ['REVERSED', 'REVERSING'].includes(existing.status)) {
+    throw new PayrollPostingError('POSTING_REVERSED', 'This posting is being reversed or has already been reversed.');
+  }
   if (existing && existing.status === 'POSTED') {
     return { posting: existing, replayed: true as const };
   }
@@ -528,4 +531,55 @@ export async function postPayrollRun(opts: {
   });
 
   return { posting, replayed: false as const };
+}
+
+/** Correct the accrual only. A payment or a payslip must never be undone by a journal action. */
+export async function reversePayrollPosting(input: {
+  accountId: string; orgId: string; branchId: string; userId: string; runId: string;
+  date: string; reason: string;
+}) {
+  const { accountId, orgId, branchId, runId, date, reason, userId } = input;
+  const where = { accountId, orgId, branchId, runId };
+  // Claim before crossing stores so a payment cannot start between the check and the contra.
+  const claim = await payrollPrisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${paymentLockKey(orgId, runId)}))`;
+    const row = await tx.payrollPosting.findFirst({ where });
+    if (!row?.journalEntryId) throw new PayrollPostingError('NO_POSTING', 'No posted payroll in this branch.', 404);
+    if (row.status === 'REVERSED' && row.reversedByEntryId) return row;
+    if (!['POSTED', 'REVERSING'].includes(row.status) || date < row.postingDate) {
+      throw new PayrollPostingError('INVALID_REVERSAL', 'Choose a date on or after the original posting.');
+    }
+    if (await tx.payrollPayment.count({ where: { accountId, orgId, runId, status: { not: 'CANCELLED' } } })) {
+      throw new PayrollPostingError('PAYMENT_EXISTS', 'This run has a payment. Resolve the payment before reversing the journal.');
+    }
+    if (row.status === 'POSTED') await tx.payrollPosting.update({ where: { id: row.id }, data: { status: 'REVERSING' } });
+    return row;
+  });
+  if (claim.reversedByEntryId) return { replayed: true, reversedByEntryId: claim.reversedByEntryId };
+
+  // Serialise recovery too. After an interrupted write the durable claim stays in place.
+  return payrollPrisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${paymentLockKey(orgId, runId)}))`;
+    const row = await tx.payrollPosting.findFirstOrThrow({ where: { ...where, id: claim.id } });
+    if (row.reversedByEntryId) return { replayed: true, reversedByEntryId: row.reversedByEntryId };
+    if (row.status !== 'REVERSING' || !row.journalEntryId) throw new PayrollPostingError('POSTING_CHANGED', 'Reload the posting and retry.');
+    try {
+      const contra = await accountingFor(accountId).reversePayrollJournal({
+        companyId: orgId, branchId, runId, userId, entryId: row.journalEntryId, date, reason,
+      });
+      await tx.payrollPosting.update({ where: { id: row.id }, data: {
+        status: 'REVERSED', reversedByEntryId: contra.id, reversedAt: new Date(),
+      } });
+      return { replayed: false, reversedByEntryId: contra.id };
+    } catch (error) {
+      // A definitive refusal (e.g. locked period) wrote nothing. Unknown outcomes stay retryable.
+      const status = (error as { status?: number }).status;
+      if (!(error instanceof Error) || !status || status < 400 || status >= 500) throw error;
+      await tx.payrollPosting.update({ where: { id: row.id }, data: { status: 'POSTED' } });
+      return new PayrollPostingError('REVERSAL_REFUSED', error.message, status);
+    }
+  }).then(result => {
+    if (result instanceof PayrollPostingError) throw result;
+    return result;
+  });
 }

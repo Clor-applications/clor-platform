@@ -42,6 +42,7 @@ import {
   tallyConnectors,
   previewPayrollPosting,
   postPayrollRun,
+  reversePayrollPosting,
 } from "../api/payrollRuns";
 import LoadFailed from "@ui/components/ui/LoadFailed";
 import Drawer from "@ui/components/ui/Drawer";
@@ -727,7 +728,7 @@ const RunWorkflow = ({ runId, onBack }) => {
           <ReviewStage data={data} byEmployee={byEmployee} />
         </div>
       ) : (
-        <BooksStage runId={runId} run={run} />
+        <BooksStage key={runId} runId={runId} run={run} />
       )}
       </RecordTabs>
       </div>
@@ -1545,7 +1546,12 @@ const ReviewStage = ({ data, byEmployee }) => {
  * after it has been posted is how a misconfigured component becomes a
  * correcting journal next month.
  */
-const BooksStage = ({ runId, run }) => {
+export const BooksStage = ({ runId, run }) => {
+  const [editingReversal, setEditingReversal] = useState(false);
+  const [reversing, setReversing] = useState(false);
+  const [reason, setReason] = useState("");
+  const [reversalDate, setReversalDate] = useState("");
+  const [reversalError, setReversalError] = useState("");
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState("");
   const [connectors, setConnectors] = useState([]);
@@ -1621,21 +1627,76 @@ const BooksStage = ({ runId, run }) => {
   };
   const ready = preview.balanced && !preview.problems.length;
   const canPost = !preview.alreadyPosted && ready && ["APPROVED", "LOCKED"].includes(run.status);
-  const canExportTally = ["APPROVED", "LOCKED", "PAID", "POSTED"].includes(run.status);
+  const receipt = preview.alreadyPosted;
+  const reversed = receipt?.status === "REVERSED";
+  const recovering = receipt?.status === "REVERSING";
+  const reverse = async (event) => {
+    event.preventDefault();
+    if (reversing || !reason.trim() || !reversalDate) return;
+    setReversing(true);
+    setReversalError("");
+    try {
+      const confirmed = await confirmDialog({
+        title: "Reverse this payroll journal?",
+        message: `Books will record an opposite entry dated ${dateWords(reversalDate)}. The original entry, payslips and payments stay on record. This run cannot be posted again.`,
+        confirmLabel: "Reverse journal",
+      });
+      if (!confirmed) return;
+      const result = await reversePayrollPosting(runId, { date: reversalDate, reason: reason.trim() });
+      setPreview({ ...preview, canReverse: false, alreadyPosted: {
+        ...receipt, status: "REVERSED", reversedByEntryId: result.reversedByEntryId,
+      } });
+      setEditingReversal(false);
+      notify.success("Payroll journal reversed in Books.");
+    } catch (e) {
+      setReversalError(errorWords(e, "reverse the payroll journal"));
+    } finally {
+      setReversing(false);
+    }
+  };
+  const canExportTally = !reversed && !recovering && ["APPROVED", "LOCKED", "PAID", "POSTED"].includes(run.status);
 
   return (
     <div className="space-y-3">
       {preview.alreadyPosted ? (
         <p className="ui-caption">
-          Posted on{" "}
+          {reversed ? "Reversed · originally posted on " : recovering ? "Reversal pending · originally posted on " : "Posted on "}
           {dateWords(String(preview.alreadyPosted.postedAt || "").slice(0, 10))}
           {preview.alreadyPosted.journalEntryId && hasApp("accounting") && (
             <button type="button" className="ui-link ml-3" onClick={() => requestOpenApp("accounting", "journalEntries", {
               drawer: preview.alreadyPosted.journalEntryId, payrollRun: runId,
             })}>View posted journal entry</button>
           )}
+          {reversed && receipt.reversedByEntryId && hasApp("accounting") && (
+            <button type="button" className="ui-link ml-3" onClick={() => requestOpenApp("accounting", "journalEntries", {
+              drawer: receipt.reversedByEntryId, payrollRun: runId,
+            })}>View reversal</button>
+          )}
         </p>
       ) : null}
+      {reversed && <p role="status">The original and reversal are available together in the Books Tally export.</p>}
+      {receipt && preview.canReverse && !reversed && (editingReversal ? (
+        <form onSubmit={reverse} className="ui-list-surface space-y-3 p-4">
+          <p>Reverse the Books entry only. Payslips and payments stay unchanged.</p>
+          <label className="block">Reversal date
+            <input className="ui-input block" type="date" required min={receipt.postingDate} value={reversalDate}
+              disabled={reversing} onChange={(e) => setReversalDate(e.target.value)} />
+          </label>
+          <label className="block">Reason for reversal
+            <input className="ui-input block w-full" required maxLength={300} value={reason}
+              disabled={reversing} onChange={(e) => setReason(e.target.value)} />
+          </label>
+          {reversalError && <p role="alert" className="text-[rgb(var(--neg))]">{reversalError}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="ui-btn ui-btn-secondary" disabled={reversing} onClick={() => setEditingReversal(false)}>Cancel</button>
+            <button type="submit" className="ui-btn ui-btn-primary" disabled={reversing || !reason.trim() || !reversalDate}>
+              {reversing ? "Checking…" : "Review reversal"}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <Button onClick={() => setEditingReversal(true)}>{recovering ? "Retry reversal" : "Reverse journal"}</Button>
+      ))}
 
       {preview.problems.length ? (
         <ul className="ui-list-surface overflow-hidden">
