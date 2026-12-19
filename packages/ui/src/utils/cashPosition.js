@@ -1,3 +1,5 @@
+import { isPostedPartyDocument, openPartyDocument } from './partyStanding';
+
 /**
  * The four figures a dashboard opens with, and the rule that keeps them honest.
  *
@@ -111,8 +113,8 @@ export const AGEING_BUCKETS = [
  */
 export const receivables = (db, companyId, asOf = todayIso()) => {
   const open = arr(db?.invoices)
-    .filter((i) => i.companyId === companyId && isLive(i))
-    .map((i) => ({ ...i, balance: Math.max(0, num(i.total) - num(i.paidAmount)) }))
+    .filter((i) => i.companyId === companyId && isPostedPartyDocument(i))
+    .map((i) => ({ ...i, balance: openPartyDocument(i, db.creditNotes) }))
     .filter((i) => i.balance > 0.004);
 
   const buckets = Object.fromEntries(AGEING_BUCKETS.map((b) => [b.key, 0]));
@@ -156,14 +158,16 @@ export const receivables = (db, companyId, asOf = todayIso()) => {
  * business that is owed money still runs out of it.
  */
 export const payables = (db, companyId, asOf = todayIso()) => {
-  const open = [...arr(db?.bills), ...arr(db?.expenses)]
-    .filter((b) => b.companyId === companyId && isLive(b))
+  const rows = (docs, notes) => arr(docs)
+    .filter((b) => b.companyId === companyId && isPostedPartyDocument(b))
     .map((b) => ({
       number: b.number,
       vendorName: String(b.vendorName || 'Vendor').trim(),
       due: ymd(b.dueDate || b.date),
-      balance: Math.max(0, num(b.total) - num(b.paidAmount)),
-    }))
+      balance: openPartyDocument(b, notes, 'vendorId'),
+    }));
+  // Bill IDs and expense IDs can overlap. Debit notes reference bills only.
+  const open = [...rows(db?.bills, db?.debitNotes), ...rows(db?.expenses, [])]
     .filter((b) => b.balance > 0.004);
 
   const weekAhead = daysBetween.bind(null);

@@ -1,3 +1,5 @@
+import { journalsForTally } from './bookJournals';
+
 /**
  * Tally XML export — the "give me Tally data" answer for the CA.
  *
@@ -91,7 +93,7 @@ export function buildTallyMastersXml(db, company) {
 
   // Expense category + journal ledgers referenced by vouchers.
   const jeNames = new Set();
-  for (const je of (db.journalEntries || []).filter((x) => x.companyId === companyId)) {
+  for (const je of journalsForTally(db, companyId)) {
     for (const l of je.lines || []) if (l.accountName) jeNames.add(l.accountName);
   }
   for (const name of jeNames) msgs.push(LEDGER(name, 'Suspense A/c'));
@@ -273,7 +275,7 @@ export function buildTallyVouchersXml(db, company, { from = '', to = '', types =
   }
 
   if (on('Journal')) {
-    for (const je of (db.journalEntries || []).filter((d) => d.companyId === companyId && inRange(d.date, from, to))) {
+    for (const je of journalsForTally(db, companyId).filter((d) => inRange(d.date, from, to))) {
       counts.Journal += 1;
       msgs.push(
         VOUCHER({

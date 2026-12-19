@@ -605,6 +605,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
         const billById = new Map(safeArray(db.bills).map((b) => [String(b.id), b]));
         posted = await createPayment({
           direction: 'PAYMENT',
+          sourceBankEntryId: initialData?.sourceBankEntryId,
           number: String(formData.number || '').trim() || undefined,
           date: formData.date,
           partyType: 'VENDOR',

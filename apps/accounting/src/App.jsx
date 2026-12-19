@@ -1,3 +1,4 @@
+import { payrollForLocation } from '@ui/utils/bookJournals';
 import InventoryModule from './features/inventory/InventoryModule';
 import './books.css';
 import CostProfitCentres from './features/accounting/CostProfitCentres';
@@ -853,7 +854,7 @@ const AppShell = () => {
   const [activeBranchId, setActiveBranchId] = useState(() => String(selectedBranchId() || ''));
   const financialYearCollections = useMemo(() => [
     'invoices', 'creditNotes', 'bills', 'debitNotes', 'expenses', 'receipts', 'payments',
-    'journalEntries', 'bankTransactions', 'estimates', 'purchaseOrders', 'salesOrders',
+    'journalEntries', 'payrollJournalEntries', 'bankTransactions', 'estimates', 'purchaseOrders', 'salesOrders',
     'deliveryChallans', 'stockTransfers', 'stockAdjustments', 'tdsTransactions', 'tdsChallans',
   ], []);
   const fiscalYearStartMonth = useMemo(() => {
@@ -1153,6 +1154,9 @@ const AppShell = () => {
       salesOrders: filterByWarehouse(db?.salesOrders),
       deliveryChallans: filterByWarehouse(db?.deliveryChallans),
       expenses: filterByWarehouse(db?.expenses),
+      payrollJournalEntries: payrollForLocation(db.payrollJournalEntries, {
+        activeWh, activeBr, warehouseBranch, hasBranchRestriction, allowedBranchIdSet,
+      }),
       stockTransfers: filterTransfers(db?.stockTransfers),
     };
   }, [
@@ -2889,7 +2893,9 @@ const AppShell = () => {
               ...prev,
               bankTransactions: (Array.isArray(prev.bankTransactions) ? prev.bankTransactions : []).map((item) =>
                 String(item?.id) === String(txn.id) && Number(item?.companyId) === Number(currentCompany.id)
-                  ? { ...item, [field]: voucher.id, allocationStatus: 'Allocated', updatedAt: new Date().toISOString() }
+                  ? { ...item, [field]: voucher.id,
+                      ...(voucher.backendPaymentId ? { serverLinkedPaymentId: voucher.backendPaymentId } : {}),
+                      allocationStatus: 'Allocated', updatedAt: new Date().toISOString() }
                   : item
               ),
             }));
@@ -2900,6 +2906,7 @@ const AppShell = () => {
             ledgerAccountId: String(selectedCashBankAccount?.serverLedgerAccountId || selectedCashBankAccount?.backendLedgerId || txn.cashBankAccountId || ''),
             cashBankAccountId: txn.cashBankAccountId,
             sourceBankTransactionId: txn.id,
+            sourceBankEntryId: txn.source === 'STATEMENT' || txn.imported ? txn.backendBankEntryId : undefined,
             reference: txn.reference || '',
             notes: txn.narration || txn.description || '',
           };
@@ -2989,6 +2996,12 @@ const AppShell = () => {
             onOpenAccounts={() => setActive('bankCashAccounts')}
             onAllocateStatement={openStatementVoucher}
             onUncategorise={(row) => {
+              const entry = db.bankTransactions?.find((item) =>
+                item.companyId === currentCompany.id && String(item.id) === String(row.sourceId));
+              if (entry?.backendBankEntryId && entry.linkedPaymentId) {
+                notify.info('Reverse the linked payment or receipt before removing this allocation.');
+                return;
+              }
               setDb((prev) => ({
                 ...prev,
                 bankTransactions: (prev.bankTransactions || []).map((item) =>

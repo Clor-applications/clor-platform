@@ -211,7 +211,8 @@ export const cashBankTransactions = (db, companyId, { accountId = '', from = '',
     if (!inWindow(t.date)) continue;
     const ledger = safeArray(db?.chartOfAccounts).find((a) => String(a.id) === String(t.ledgerId || ''));
     const linkedPayment = safeArray(db?.payments).find(
-      (p) => String(p?.id) === String(t?.linkedPaymentId || '') || String(p?.sourceBankTransactionId || '') === String(t?.id)
+      (p) => Number(p?.companyId) === cid && lower(p.status) !== 'reversed' &&
+        (String(p.id) === String(t.linkedPaymentId || '') || String(p.sourceBankTransactionId || '') === String(t.id))
     );
     const isContra = ['CONTRA', 'TRANSFER', 'INTER-BANK TRANSFER', 'INTER BANK TRANSFER'].includes(
       String(t.transactionType || t.type || '').trim().toUpperCase()
@@ -236,7 +237,7 @@ export const cashBankTransactions = (db, companyId, { accountId = '', from = '',
       status: allocated ? 'Categorised' : 'Uncategorised',
       reconciled: t.reconciled === true,
       linkedVoucherId: t.linkedPaymentId || t.linkedJournalEntryId || t.contraJournalEntryId || linkedPayment?.id || null,
-      number: String(t.refNo || ''),
+      number: String(linkedPayment?.number || t.refNo || ''),
     });
   }
 

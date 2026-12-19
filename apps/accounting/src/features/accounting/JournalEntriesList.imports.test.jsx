@@ -71,7 +71,7 @@ describe('Manual Journals', () => {
       ]);
       render(<JournalEntriesList db={db} setDb={vi.fn()} currentCompany={company} />);
       expect(await screen.findByText('November salaries')).toBeInTheDocument();
-      expect(getDocumentPostings).toHaveBeenCalledWith('PAYROLL_RUN', 'run-11');
+      expect(getDocumentPostings).toHaveBeenCalledWith('PAYROLL_RUN', 'run-11', { includeReversals: true });
       expect(screen.queryByText('JV-900')).not.toBeInTheDocument();
     } finally {
       window.history.replaceState(null, '', previous);

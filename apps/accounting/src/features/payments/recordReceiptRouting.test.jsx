@@ -156,6 +156,21 @@ describe('a receipt started from an invoice row', () => {
     for (const number of ['OTHER-CO', 'OTHER-PARTY', 'DRAFT-1']) expect(screen.queryByText(number)).toBeNull();
   });
 
+  it('shows only the excess over the selected ₹106 invoice on account', async () => {
+    const { default: RecordReceiptForm } = await import('./RecordReceiptForm');
+    const invoice = { id: 44, companyId: 1, customerId: 7, number: 'INV-106', customerName: 'Acme Traders',
+      date: '2026-09-20', total: 106, paidAmount: 0, status: 'Posted' };
+    render(<RecordReceiptForm db={{ ...db, invoices: [invoice] }} setDb={() => {}} currentCompany={company}
+      onClose={() => {}} initialData={{ customerId: 7, amount: 106, allocateInvoiceId: 44 }} />);
+    const amount = await screen.findByLabelText('Amount, allocation row 1');
+    const summary = (label) => screen.getByText(label, { selector: 'span' }).parentElement;
+    expect(summary('Against documents')).toHaveTextContent('106.00');
+    expect(summary('On account')).toHaveTextContent('₹0.00');
+    fireEvent.change(amount, { target: { value: '120' } });
+    expect(summary('Against documents')).toHaveTextContent('106.00');
+    expect(summary('On account')).toHaveTextContent('₹14.00');
+  });
+
   it('prefills the customer ledger, amount and selected invoice from the routed sales invoice', async () => {
     const { default: RecordReceiptForm } = await import('./RecordReceiptForm');
     const invoice = {

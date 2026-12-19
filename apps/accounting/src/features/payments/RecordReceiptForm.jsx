@@ -633,6 +633,7 @@ const RecordReceiptForm = ({ db, setDb, currentCompany, onClose, initialData = n
       try {
         const payload = {
           direction: 'RECEIPT',
+          sourceBankEntryId: initialData?.sourceBankEntryId,
           /* The company's own series. The server allocates one only when it is
              given none, so the two can no longer disagree. */
           number: String(receiptNumberValue || '').trim() || undefined,

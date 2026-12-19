@@ -1,3 +1,4 @@
+import { linkOrderCustomers } from './salesOrderCustomers';
 import { listAllPages } from '../api/paging';
 import { useEffect, useRef } from 'react';
 import { mapJournalEntry, mapLedgerAccount, mergeJournalData } from './journalHydration';
@@ -279,6 +280,7 @@ const mapSchedule = (r, companyId) => ({
 const mapBankEntry = (r, companyId) => ({
   companyId,
   backendBankEntryId: r.id,
+  serverLinkedPaymentId: r.linkedPaymentId || null,
   serverLedgerAccountId: r.ledgerAccountId,
   serverContraLedgerAccountId: r.contraLedgerAccountId || null,
   date: String(r.date || '').slice(0, 10),
@@ -806,6 +808,11 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb, refreshKey 
           ['bankBookEntry', 'bankTransactions', 'backendBankEntryId'],
         ]) {
           let incoming = collected[collection];
+          if (collection === 'salesOrders' && incoming?.length) {
+            const linked = linkOrderCustomers(incoming, next, currentCompanyId);
+            incoming = linked.incoming;
+            next.salesOrders = linked.existing;
+          }
           if (collection === 'invoices' && incoming?.length) {
             const customers = (next.customers || []).filter((customer) => customer.companyId === currentCompanyId);
             incoming = incoming.map((invoice) => {
@@ -877,6 +884,23 @@ export function useServerDocSync({ enabled, currentCompanyId, setDb, refreshKey 
               const remote = refreshed.get(String(local.backendPaymentId || ''));
               if (local.companyId !== currentCompanyId || !remote) return local;
               return { ...local, ...remote, id: local.id };
+            });
+          }
+          if (collection === 'bankTransactions' && incoming?.length) {
+            // Payment IDs are local to the browser. Reconnect statement rows after
+            // payments have merged, even when the current role cannot see a voucher.
+            const ids = new Map((next.payments || [])
+              .filter((v) => v.companyId === currentCompanyId && v.backendPaymentId)
+              .map((v) => [String(v.backendPaymentId), v.id]));
+            incoming = incoming.map((row) => ({
+              ...row,
+              linkedPaymentId: ids.get(row.serverLinkedPaymentId) ?? row.serverLinkedPaymentId,
+            }));
+            const byEntry = new Map(incoming.map((row) => [row.backendBankEntryId, row]));
+            next.bankTransactions = (next.bankTransactions || []).map((row) => {
+              const saved = row.companyId === currentCompanyId && byEntry.get(row.backendBankEntryId);
+              if (!saved || (!saved.serverLinkedPaymentId && !row.serverLinkedPaymentId)) return row;
+              return { ...row, linkedPaymentId: saved.linkedPaymentId, serverLinkedPaymentId: saved.serverLinkedPaymentId };
             });
           }
           if (!incoming || !incoming.length) continue;

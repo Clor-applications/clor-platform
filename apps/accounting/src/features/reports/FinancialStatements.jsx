@@ -325,25 +325,16 @@ export const LedgerView = ({
 
   // Opening balance to show for the filtered view should be the running balance just before the first filtered row
   const openingForFiltered = useMemo(() => {
-    if (!filterFrom && !filterTo) return opening;
-    if (!filteredRows.length) {
-      // If no rows in period, opening should be running balance before the period start
-      if (!filterFrom) return opening;
-      const f = new Date(filterFrom);
-      if (Number.isNaN(f.getTime())) return opening;
-      // find last row strictly before from
-      const idx = rows.findIndex((r) => {
-        const d = r?.date ? new Date(r.date) : null;
-        return d && !Number.isNaN(d.getTime()) && d.getTime() >= f.getTime();
-      });
-      if (idx <= 0) return opening;
-      return Number(rows[idx - 1]?.runningBalance ?? opening);
+    if (!filterFrom) return opening;
+    const from = new Date(filterFrom).getTime();
+    // A period without movements still carries the previous closing balance.
+    for (let i = rows.length - 1; i >= 0; i -= 1) {
+      if (rows[i].date && new Date(rows[i].date).getTime() < from) {
+        return Number(rows[i].runningBalance ?? opening);
+      }
     }
-    const first = filteredRows[0];
-    const idx = rows.findIndex((r) => r._idx === first._idx || (r.date === first.date && r.particulars === first.particulars && r.debit === first.debit && r.credit === first.credit));
-    if (idx <= 0) return opening;
-    return Number(rows[idx - 1]?.runningBalance ?? opening);
-  }, [filterFrom, filterTo, filteredRows, rows, opening]);
+    return opening;
+  }, [filterFrom, rows, opening]);
 
   // Must sit above the `!account` early return below: a hook skipped on the
   // "ledger not found" render changes the hook order, and React then throws
@@ -761,7 +752,7 @@ export const LedgerView = ({
                 if (c.key === 'runningBalance') {
                   return (
                     <td key={c.key} className="ui-col-amount px-4 py-3 text-right">
-                      {formatMoney(Number(account?.balance ?? 0), currentCompany)}
+                      {formatMoney(closingForFiltered, currentCompany)}
                     </td>
                   );
                 }

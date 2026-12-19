@@ -669,3 +669,40 @@ describe('hydration requests', () => {
     await waitFor(() => expect(applied).toBeGreaterThan(0));
   });
 });
+
+describe('sales order conversion after reopening Books', () => {
+  it('uses the saved party in this company, including for a cached order', async () => {
+    listDocsApi.mockImplementation(async (kind) => kind === 'salesOrder' ? [
+      { id: 'so1', number: 'SO-1', partyId: 'p1', partyName: 'Paper' },
+      { id: 'so2', number: 'SO-2', partyId: 'p1', partyName: 'Old name' },
+      { id: 'so3', number: 'SO-3', partyId: 'missing', partyName: 'Paper' },
+      { id: 'so4', number: 'SO-4', partyName: 'Paper' },
+      { id: 'so5', number: 'SO-5', partyName: 'Stationery' },
+    ] : []);
+    const book = await hydrate({
+      customers: [
+        { id: 2, companyId: 2, backendPartyId: 'p1', name: 'Paper' },
+        { id: 3, companyId: 1, backendPartyId: 'p2', name: 'Paper' },
+        { id: 4, companyId: 1, backendPartyId: 'p1', name: 'Paper' },
+        { id: 5, companyId: 1, displayName: 'Stationery' },
+      ],
+      salesOrders: [{ id: 22, companyId: 1, backendDocId: 'so1', number: 'SO-1', customerId: 3 }],
+    });
+    expect(book.salesOrders.map((row) => row.customerId)).toEqual([4, 4, '', '', 5]);
+    expect(book.salesOrders[0].id).toBe(22);
+  });
+});
+
+it('matches a statement to the local voucher by server ID after a fresh login', async () => {
+  listPayments.mockImplementation(async ({ direction }) => direction === 'PAYMENT' ? [{
+    id: 'pay-remote', number: 'PAY-1', amount: 13.47, date: '2026-12-15', direction, status: 'POSTED',
+  }] : []);
+  listBankBook.mockResolvedValueOnce({ entries: [{
+    id: 'row-remote', ledgerAccountId: 'bank', direction: 'OUT', source: 'STATEMENT',
+    date: '2026-12-15', amount: 13.47, linkedPaymentId: 'pay-remote',
+  }] });
+  const result = await hydrate({ payments: [{ companyId: 2, id: 8, backendPaymentId: 'pay-other' }] });
+  const local = result.payments.find((row) => row.backendPaymentId === 'pay-remote');
+  expect(local.id).toBe(9);
+  expect(result.bankTransactions[0].linkedPaymentId).toBe(local.id);
+});
