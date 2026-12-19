@@ -112,6 +112,38 @@ describe('payment modes', () => {
 });
 
 describe('receipts and payments', () => {
+  it.each(['IN', 'OUT'])('links one voucher to a %s statement row and releases it on reversal', async (direction) => {
+    const c = await makeOwner();
+    const base = `/api/orgs/${c.orgId}`;
+    const bank = await openLedger(c, 'Statement bank', 'BANK');
+    const movement = { ledgerAccountId: bank, date: '2026-08-17', amount: 13.47 };
+    const entry = await request(app).post(`${base}/bank-book`).set(auth(c))
+      .send({ ...movement, direction, source: 'STATEMENT', reference: 'BANK-1' }).expect(201);
+    const voucher = {
+      ...movement, sourceBankEntryId: entry.body.entry.id, partyName: 'Test party',
+      direction: direction === 'IN' ? 'RECEIPT' : 'PAYMENT', partyType: direction === 'IN' ? 'CUSTOMER' : 'VENDOR',
+    };
+    const save = (patch = {}) => request(app).post(`${base}/payments`).set(auth(c)).send({ ...voucher, ...patch });
+    const read = async () => (await request(app).get(`${base}/bank-book`).set(auth(c)).expect(200)).body.entries[0];
+    await save({ amount: 13.48 }).expect(409);
+    await save({ sourceBankEntryId: 'unknown' }).expect(409);
+    const saved = (await save().expect(201)).body.payment;
+    expect((await read()).linkedPaymentId).toBe(saved.id);
+    await save({ number: 'DUPLICATE-RETRY' }).expect(409);
+    const entryUrl = `${base}/bank-book/${voucher.sourceBankEntryId}`;
+    await request(app).patch(entryUrl).set(auth(c)).send({ linkedPaymentId: null }).expect(409);
+    await request(app).delete(entryUrl).set(auth(c)).expect(409);
+    await request(app).patch(entryUrl).set(auth(c)).send({ contraLedgerAccountId: 'conflict' }).expect(409);
+    await request(app).patch(`${entryUrl}/reconcile`).set(auth(c)).send({ reconciled: true }).expect(200);
+    await request(app).post(`${base}/payments/${saved.id}/reverse`).set(auth(c)).send({ reason: 'Too soon' }).expect(409);
+    expect((await read()).linkedPaymentId).toBe(saved.id);
+    await request(app).patch(`${entryUrl}/reconcile`).set(auth(c)).send({ reconciled: false }).expect(200);
+    const tb = await request(app).get(`${base}/ledger/trial-balance`).set(auth(c)).expect(200);
+    expect(tb.body.totals).toMatchObject({ debit: 13.47, credit: 13.47 });
+    await request(app).post(`${base}/payments/${saved.id}/reverse`).set(auth(c)).send({ reason: 'Test reversal' }).expect(200);
+    expect((await read()).linkedPaymentId).toBeNull();
+  }, 60_000);
+
   it('posts a receipt as bank debit and receivable credit', async () => {
     const org = await makeOwner();
     const modes = await modesFor(org);

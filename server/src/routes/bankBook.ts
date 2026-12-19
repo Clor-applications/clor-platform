@@ -89,6 +89,9 @@ bankBookRouter.post('/orgs/:orgId/bank-book', EDIT, async (req, res) => {
   const { accountId, orgId, branchId } = req.tenant!;
   const body = entrySchema.parse(req.body);
   const userId = req.auth!.userId;
+  if (body.source === 'STATEMENT' && body.linkedPaymentId) {
+    return res.status(409).json({ error: 'Allocate the imported row by recording a payment or receipt.' });
+  }
   const data = {
     accountId,
     orgId,
@@ -141,11 +144,18 @@ bankBookRouter.patch('/orgs/:orgId/bank-book/:id', EDIT, async (req, res) => {
   if (!orgOk(req, res)) return;
   const { accountId, orgId } = req.tenant!;
   const existing = await prisma.bankBookEntry.findFirst({
-    where: { id: String(req.params.id), accountId, orgId },
+    where: { id: String(req.params.id), accountId, orgId,
+      OR: [{ branchId: null }, { branchId: { in: req.tenant!.allowedBranchIds } }] },
   });
   if (!existing) return res.status(404).json({ error: 'Entry not found' });
 
   const body = sentOnly(entrySchema.partial().parse(req.body), req.body);
+  if (existing.source === 'STATEMENT' && (
+    (body.linkedPaymentId !== undefined && body.linkedPaymentId !== existing.linkedPaymentId)
+    || (existing.linkedPaymentId && body.contraLedgerAccountId)
+  )) {
+    return res.status(409).json({ error: 'A statement allocation must be changed through its payment or receipt.' });
+  }
   if (existing.source === 'STATEMENT' && (
     (body.ledgerAccountId !== undefined && body.ledgerAccountId !== existing.ledgerAccountId)
     || (body.direction !== undefined && body.direction !== existing.direction)
@@ -157,7 +167,8 @@ bankBookRouter.patch('/orgs/:orgId/bank-book/:id', EDIT, async (req, res) => {
   await assertPeriodUnlocked({ accountId, orgId, userId: req.auth!.userId, module: 'cashBank', date: existing.date });
   if (body.date && body.date !== existing.date) await assertPeriodUnlocked({ accountId, orgId, userId: req.auth!.userId, module: 'cashBank', date: body.date });
   const row = await prisma.bankBookEntry.update({
-    where: { id: existing.id },
+    // Do not let a stale edit overwrite a voucher claimed while the period was checked.
+    where: { id: existing.id, accountId, orgId, linkedPaymentId: existing.linkedPaymentId },
     data: {
       ...(body.ledgerAccountId !== undefined ? { ledgerAccountId: body.ledgerAccountId } : {}),
       ...(body.contraLedgerAccountId !== undefined ? { contraLedgerAccountId: body.contraLedgerAccountId ?? null } : {}),
@@ -168,7 +179,11 @@ bankBookRouter.patch('/orgs/:orgId/bank-book/:id', EDIT, async (req, res) => {
       ...(body.reference !== undefined ? { reference: body.reference ?? null } : {}),
       ...(body.linkedPaymentId !== undefined ? { linkedPaymentId: body.linkedPaymentId ?? null } : {}),
     },
+  }).catch((error) => {
+    if (error?.code === 'P2025') return null;
+    throw error;
   });
+  if (!row) return res.status(409).json({ error: 'The allocation changed. Refresh Cash & Bank and try again.' });
   res.json({ entry: out(row) });
 });
 
@@ -176,11 +191,15 @@ bankBookRouter.delete('/orgs/:orgId/bank-book/:id', EDIT, async (req, res) => {
   if (!orgOk(req, res)) return;
   const { accountId, orgId } = req.tenant!;
   const existing = await prisma.bankBookEntry.findFirst({
-    where: { id: String(req.params.id), accountId, orgId },
+    where: { id: String(req.params.id), accountId, orgId,
+      OR: [{ branchId: null }, { branchId: { in: req.tenant!.allowedBranchIds } }] },
   });
   if (!existing) return res.status(404).json({ error: 'Entry not found' });
   await assertPeriodUnlocked({ accountId, orgId, userId: req.auth!.userId, module: 'cashBank', date: existing.date });
-  await prisma.bankBookEntry.delete({ where: { id: existing.id } });
+  const deleted = await prisma.bankBookEntry.deleteMany({
+    where: { id: existing.id, accountId, orgId, OR: [{ source: { not: 'STATEMENT' } }, { linkedPaymentId: null }] },
+  });
+  if (!deleted.count) return res.status(409).json({ error: 'Reverse the linked voucher before deleting this statement row.' });
   res.json({ deleted: true, id: existing.id });
 });
 
@@ -202,7 +221,8 @@ bankBookRouter.patch('/orgs/:orgId/bank-book/:id/reconcile', EDIT, async (req, r
   if (!orgOk(req, res)) return;
   const { accountId, orgId } = req.tenant!;
   const existing = await prisma.bankBookEntry.findFirst({
-    where: { id: String(req.params.id), accountId, orgId },
+    where: { id: String(req.params.id), accountId, orgId,
+      OR: [{ branchId: null }, { branchId: { in: req.tenant!.allowedBranchIds } }] },
   });
   if (!existing) return res.status(404).json({ error: 'Entry not found' });
 
@@ -213,7 +233,10 @@ bankBookRouter.patch('/orgs/:orgId/bank-book/:id/reconcile', EDIT, async (req, r
     statementRef: body.statementRef ?? null,
   };
   const row = await prisma.$transaction(async (tx) => {
-    const updated = await tx.bankBookEntry.update({ where: { id: existing.id }, data: next });
+    const updated = await tx.bankBookEntry.update({
+      where: { id: existing.id, accountId, orgId, linkedPaymentId: existing.linkedPaymentId, reconciled: existing.reconciled },
+      data: next,
+    });
     await recordBankDateChange(tx, {
       accountId,
       orgId,
@@ -227,7 +250,11 @@ bankBookRouter.patch('/orgs/:orgId/bank-book/:id/reconcile', EDIT, async (req, r
       userId: req.auth!.userId,
     });
     return updated;
+  }).catch((error) => {
+    if (error?.code === 'P2025') return null;
+    throw error;
   });
+  if (!row) return res.status(409).json({ error: 'The bank entry changed. Refresh reconciliation and try again.' });
   res.json({ entry: out(row) });
 });
 
