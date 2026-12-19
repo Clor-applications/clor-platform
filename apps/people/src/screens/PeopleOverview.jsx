@@ -107,6 +107,21 @@ function CardLoading({ what }) {
   );
 }
 
+// A closed or restarted screen no longer owns its pending requests. An older
+// reply must neither update the new screen nor remove its in-flight marker.
+async function requestLatest(inFlight, key, request, onSuccess, onFailure) {
+  const token = Symbol(key);
+  inFlight.set(key, token);
+  try {
+    const result = await request();
+    if (inFlight.get(key) === token) onSuccess(result);
+  } catch (error) {
+    if (inFlight.get(key) === token) onFailure(error);
+  } finally {
+    if (inFlight.get(key) === token) inFlight.delete(key);
+  }
+}
+
 /*
  * One card's request: the answer into its state, or the failure into `failed`. A refusal (403) is an answer, not a
  * failure: a module switched off or a list this reader may not open is simply empty for them, as before.
@@ -114,14 +129,13 @@ function CardLoading({ what }) {
 function loadCard(key, request, set, setFailed, inFlight, background = false) {
   /* One request per card at a time: a second Retry before the first answers asks nothing again. */
   if (inFlight.has(key)) return Promise.resolve();
-  inFlight.add(key);
   setFailed((f) => (f[key] ? { ...f, [key]: false } : f));
   if (!background) set(null);
-  return request().then(set, (e) => {
+  return requestLatest(inFlight, key, request, set, (e) => {
     if (Number(e?.status) === 403) return set([]);
     setFailed((f) => ({ ...f, [key]: true }));
     return undefined;
-  }).finally(() => inFlight.delete(key));
+  });
 }
 
 async function loadUpdateRecords(kind) {
@@ -296,7 +310,7 @@ export default function PeopleOverview({ openScreen }) {
   /* Final pay due for leavers whose last day has come (WORKFLOW-GAP-RESEARCH 4.3). */
   const [finalPay, setFinalPay] = useState([]);
   const [failed, setFailed] = useState({});
-  const inFlight = useRef(new Set()).current;
+  const inFlight = useRef(new Map()).current;
   const [error, setError] = useState('');
   /* Only what this reader may use (QA, 1 Nov 2026: a Team Manager was offered Announce and Add an employee). The server checks again. */
   const perms = usePermissions();
@@ -304,12 +318,10 @@ export default function PeopleOverview({ openScreen }) {
   /* Connection lost: the figures stay, marked with when they were fresh; back online, every card asks again. */
   const loadOverview = () => {
     setError('');
-    return getOverview()
-      .then(setData)
-      .catch((e) => setError(errorWords(e, 'load the overview')));
+    return requestLatest(inFlight, 'overview', getOverview, setData, (e) => setError(errorWords(e, 'load the overview')));
   };
   const reloadAll = () => {
-    if (data) getOverview().then(setData, () => {});
+    if (data) requestLatest(inFlight, 'overview', getOverview, setData, () => {});
     else loadOverview();
     loadTodos();
     loadPeople();
@@ -349,6 +361,7 @@ export default function PeopleOverview({ openScreen }) {
     try {
       if (new URLSearchParams(window.location.search).get('from') === 'weekly') summaryOpened().catch(() => {});
     } catch { /* no address to read */ }
+    return () => inFlight.clear();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the first load only; each card reloads itself on Retry
   }, []);
   /* A refusal (403) arrives as []: no to-dos and nothing else to show. */

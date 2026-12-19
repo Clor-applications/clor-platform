@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 
 import { PermissionContext } from '@ui/permissions/context';
@@ -34,10 +34,28 @@ vi.mock('@ui/timeOff/api', () => ({
   swatchOf: () => 'rgb(var(--leave-0))',
   listLeaveRequests: vi.fn().mockResolvedValue([{ id: 'l1', status: 'PENDING', fromDate: '2026-11-18', toDate: '2026-11-18', employeeName: 'Asha', days: 1 }]),
 }));
+vi.mock('../api/engagement', () => ({ finalPayList: vi.fn().mockResolvedValue([]) }));
 vi.mock('../api/workspace', () => ({ listRecords: vi.fn().mockResolvedValue([]) }));
 vi.mock('@ui/timeOff/MyDays', () => ({ HomeCheckIn: () => null }));
 vi.mock('./HomeSetup', () => ({ default: () => null }));
 vi.mock('./HomeMyLeave', () => ({ default: () => null }));
+
+it('ignores an old overview and a failed card after the screen starts a new load', async () => {
+  const { getOverview, getPeopleHome } = await import('@ui/personnel/api');
+  let rejectCard;
+  let resolveOverview;
+  getOverview.mockImplementationOnce(() => new Promise((resolve) => { resolveOverview = resolve; }));
+  getPeopleHome.mockImplementationOnce(() => new Promise((_, reject) => { rejectCard = reject; }));
+  render(<React.StrictMode><PeopleOverview openScreen={vi.fn()} /></React.StrictMode>);
+  expect(await screen.findByText('Documents expiring')).toBeTruthy();
+  await act(async () => {
+    resolveOverview({ headcount: 1, byDepartment: [], byStatus: {}, joinedThisMonth: [{ id: 'old', name: 'Previous team' }] });
+    rejectCard(new Error('Previous request'));
+  });
+  expect(screen.getByText('Documents expiring')).toBeTruthy();
+  expect(screen.queryByText('Previous team')).toBeNull();
+  expect(screen.queryByText(/Could not load/)).toBeNull();
+});
 
 it('shows Team overview and recovers a missing announcements payload while events render', async () => {
   const { listRecords } = await import('../api/workspace');
