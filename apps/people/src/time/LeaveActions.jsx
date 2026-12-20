@@ -3,7 +3,7 @@ import { ArrowRight, ChevronDown } from 'lucide-react';
 import { useCanActForSelf } from '@ui/timeOff/shared';
 import useRequest from '@ui/components/ui/useRequest';
 import { getMyLeave } from '../../../attendance/src/api/attendance';
-import { balanceWords } from '../screens/HomeMyLeave';
+import { balanceWords } from './leaveBalanceWords';
 import './LeaveActions.css';
 
 const everyday = ['myLeave', 'leaveRequests', 'leaveBalances', 'leaveCalendar', 'leavePeriod'];

@@ -3,7 +3,8 @@ import React from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-import HomeMyLeave, { balanceWords } from './HomeMyLeave';
+import HomeMyLeave from './HomeMyLeave';
+import { balanceWords } from '../time/leaveBalanceWords';
 
 const getMyLeave = vi.fn();
 let canAct = true;
@@ -56,4 +57,13 @@ it('is left out with no employee file or no leave types', async () => {
   rerender(<HomeMyLeave key="b" />);
   await Promise.resolve();
   expect(container.innerHTML).toBe('');
+});
+
+it('offers a retry after a temporary failure and labels hourly leave correctly', async () => {
+  getMyLeave.mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({
+    types: [{ name: 'Short Leave', isPaid: true, available: 0.5, unit: 'HOUR', hoursPerDay: 8 }],
+  });
+  render(<HomeMyLeave />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('Available: Short 4 hours')).toBeTruthy();
 });

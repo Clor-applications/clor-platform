@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
+import useRequest from '@ui/components/ui/useRequest';
 import { CalendarPlus } from '@ui/components/ui/lineIcons';
 
-import { amountFigure, isHourly } from '@ui/timeOff/partOfDay';
+import { isHourly } from '@ui/timeOff/partOfDay';
+import { balanceWords } from '../time/leaveBalanceWords';
 import { useCanActForSelf } from '@ui/timeOff/shared';
 import { getMyLeave } from '../../../attendance/src/api/attendance';
 
@@ -12,38 +14,29 @@ import { getMyLeave } from '../../../attendance/src/api/attendance';
  * the check-in, and Home's one primary stays Add an employee.
  */
 
-const MAX_TYPES = 3;
-const shortName = (name) => String(name || 'Leave').replace(/ leave$/i, '');
-
-/** "Earned 12 · Sick 6 · Casual 4", the paid types with a balance, biggest first, at most three. */
-export function balanceWords(types) {
-  /* Biggest balance first: the server lists types by name, which put a three-day Bereavement ahead of Earned. */
-  const paid = (types || []).filter((t) => t.isPaid && t.available != null).sort((a, b) => Number(b.available) - Number(a.available));
-  if (!paid.length) return '';
-  const head = paid.slice(0, MAX_TYPES).map((t) => `${shortName(t.name)} ${amountFigure(t.available, t)}${isHourly(t) ? ' hours' : ''}`);
-  const more = paid.length - head.length;
-  return `${head.join(' · ')}${more > 0 ? ` and ${more} more` : ''}`;
-}
-
 export default function HomeMyLeave({ openScreen }) {
-  const [me, setMe] = useState(null);
+  const { data: me, error, reload } = useRequest(getMyLeave, []);
   const canAct = useCanActForSelf();
-  useEffect(() => {
-    let live = true;
-    /* No employee file (404) or no permission: Home simply has no such line. */
-    getMyLeave().then((d) => { if (live) setMe(d); }).catch(() => {});
-    return () => { live = false; };
-  }, []);
+  if (error && ![401, 403, 404].includes(error.status)) {
+    return (
+      <section className="flex items-center" aria-label="Your leave">
+        <p className="ui-caption" role="status">Couldn’t load your leave balance.</p>
+        <button type="button" className="ui-btn ui-btn-secondary" onClick={reload}>Retry</button>
+      </section>
+    );
+  }
   if (!me?.types?.length) return null;
   const left = balanceWords(me.types);
   const waiting = (me.requests || []).filter((r) => r.status === 'PENDING').length;
   const ask = canAct;
+  const hasHours = me.types.some((type) => type.isPaid && type.available != null && isHourly(type));
+  const fallback = me.types.some((type) => type.isPaid) ? 'See leave details' : 'Unpaid leave only';
   return (
     <section className="ui-card p-4 flex flex-wrap items-center justify-between gap-3 sm:flex-nowrap" aria-labelledby="home-my-leave-h">
       <div className="min-w-0 sm:flex-1">
         <h2 id="home-my-leave-h" className="ui-t-sec">Your leave</h2>
         <p className="ui-caption tabular-nums">
-          {left ? `Days left: ${left}` : 'Every day you take is unpaid'}
+          {left ? `${hasHours ? 'Available' : 'Days left'}: ${left}` : fallback}
           {waiting ? ` · ${waiting} ${waiting === 1 ? 'request waits' : 'requests wait'} for approval` : ''}
         </p>
       </div>

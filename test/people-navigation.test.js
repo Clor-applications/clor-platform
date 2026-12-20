@@ -13,6 +13,14 @@ describe('People navigation', () => {
   const modules = resolveModules(peopleApp, peopleApp.nav);
   const inModules = new Set(modules.flatMap((m) => m.items.map((i) => i.key)));
 
+  it('opens daily destinations directly and respects the first accessible time page', () => {
+    for (const [key, home] of [['overview', 'overview'], ['employees', 'employees'], ['leave', 'timeWorkspace']]) {
+      expect(modules.find((m) => m.key === key)).toMatchObject({ opensHome: true, home });
+    }
+    const personal = resolveModules(peopleApp, peopleApp.nav.filter((n) => n.key === 'myLeave'));
+    expect(personal.find((m) => m.key === 'leave')?.home).toBe('myLeave');
+  });
+
   it('uses the visible section for each breadcrumb and respects access to Reports', () => {
     function trail(screen, nav = peopleApp.nav) {
       return peopleBreadcrumbs({
@@ -47,8 +55,8 @@ describe('People navigation', () => {
       ['Me', ['My leave', 'My attendance', 'My requests']],
     ]);
     expect(groupsOf('employees')).toEqual([
-      ['', ['Employees overview']],
-      ['Directory', ['Employees', 'Org chart', 'Documents']],
+      ['', ['Employees', 'Employees overview']],
+      ['Directory', ['Org chart', 'Documents']],
       ['Joining & leaving', ['Joining', 'Offers', 'Job changes', 'Leaving', 'Tasks', 'Assets']],
       ['Pay & benefits', ['Salary revisions', 'Benefits', 'Expenses']],
     ]);

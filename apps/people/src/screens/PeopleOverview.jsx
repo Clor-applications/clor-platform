@@ -1,9 +1,8 @@
-import { BooksGlyph } from '@ui/components/ui/product-icons/ProductIcons';
 import '@ui/components/ui/DashboardBoard.css';
 import { errorWords } from '@ui/utils/errorWords';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Award, BookOpen, Cake, Clock, Hourglass, Megaphone, Mic, PartyPopper } from 'lucide-react';
-import { ArrowRight, ArrowUpRight, CalendarDays, ChevronRight, CircleAlert, LogOut, Plus, UserRoundPlus, Users } from '@ui/components/ui/lineIcons';
+import { Award, BookOpen, Cake, CalendarCheck, ClipboardList, Clock, Hourglass, Inbox, Megaphone, Mic, PartyPopper, Plane } from 'lucide-react';
+import { ArrowRight, CalendarDays, ChevronRight, CircleAlert, LogOut, Plus, UserRoundPlus, Users } from '@ui/components/ui/lineIcons';
 import { DashboardHeader, DashboardBlock as Block, DashboardFigures } from './PeopleDashboard';
 import { useChangeMessage, usePeopleUpdates } from './usePeopleUpdates';
 
@@ -430,20 +429,22 @@ export default function PeopleOverview({ openScreen, navItems }) {
   const deptMax = Math.max(1, ...deptBars.map((d) => d.count));
   const joined = data.joinedThisMonth.length;
   const today_ = glance?.today || null;
-  /* Leave this reader may decide, oldest start first; Home shows three, the Inbox has the rest. */
+  /* Leave this reader may decide, oldest start first; Home shows the next request, the Inbox has the full list. */
   const decidable = may('ATTENDANCE::Leave Requests::APPROVE') ? pending : [];
   const onDecided = () => { loadTodos(); loadLeave(); };
   const probationValue = todos ? Math.max(probationDue, probationOver) : null;
   const probationSub = failed.todos ? 'Could not load' : !todos ? 'Checking' : probationOver ? `${plural(probationOver, 'person', 'people')} past their date` : nextProbation ? `Next ends ${shortDate(nextProbation.endsOn)}` : '';
   const attendanceExpected = Number.isFinite(today_?.expected) && today_.expected > 0 ? today_.expected : null;
+  const canSee = (key, grant) => may(grant) && (!navItems || navItems.some((page) => page.key === key));
+  const canOpenInbox = canSee('approvals', 'PEOPLE::Requests::VIEW');
   const figures = [
-    { key: 'headcount', label: 'Headcount', value: data.headcount, detail: joined ? `${plural(joined, 'new joiner')} in ${monthName()}` : 'Active employees', action: 'Open directory', onClick: may('PEOPLE::Employees::VIEW') ? go('employees') : null },
+    { key: 'headcount', label: 'Headcount', value: data.headcount, detail: joined ? `${plural(joined, 'new joiner')} in ${monthName()}` : 'Active employees', action: 'Employee directory', href: '?app=people&open=employees', onClick: canSee('employees', 'PEOPLE::Employees::VIEW') ? go('employees') : null },
     ...(today_ && Number.isFinite(today_.inCount) ? [{
       key: 'in', label: 'Checked in today', value: today_.inCount,
       detail: attendanceExpected ? `of ${attendanceExpected.toLocaleString('en-IN')} expected` : '',
       max: attendanceExpected,
     }] : []),
-    { key: 'out', label: 'On leave today', value: leave ? outToday.length : null, detail: failed.leave ? 'Could not load' : !leave ? 'Checking' : '', status: outToday.length ? { label: 'Approved', tone: 'pos' } : null, action: 'View leave calendar', onClick: may('ATTENDANCE::Leave Requests::VIEW') ? go('leaveCalendar') : null },
+    { key: 'out', label: 'On leave today', value: leave ? outToday.length : null, detail: failed.leave ? 'Could not load' : !leave ? 'Checking' : '', status: outToday.length ? { label: 'Approved', tone: 'pos' } : null, action: 'Leave calendar', href: '?app=people&open=leaveCalendar', onClick: canSee('leaveCalendar', 'ATTENDANCE::Leave Requests::VIEW') ? go('leaveCalendar') : null },
     ...(probationValue > 0 || failed.todos ? [{ key: 'probation', label: 'Probation due', value: probationValue, detail: probationSub, status: probationOver && !failed.todos ? { label: 'Overdue', tone: 'neg' } : null, action: 'Review probation', onClick: go('employees', { prob: 'on' }) }] : []),
     ...(!data.leavingsHidden && onNotice > 0 ? [{
       key: 'notice', label: 'On notice', value: onNotice, detail: 'Serving their notice period',
@@ -453,7 +454,7 @@ export default function PeopleOverview({ openScreen, navItems }) {
   const waitingForYou = (
     <Block id="todo-h" title="Waiting for you">
       {/* Leave decided in place, with a short undo (owner, 22 Nov 2026, replacing "approvals live only in the Inbox"); the Inbox line below keeps the full count. */}
-      {decidable.length && conn.online ? <DecideInPlace requests={decidable} onDecided={onDecided} /> : null}
+      {decidable.length && conn.online ? <DecideInPlace max={1} requests={decidable} onDecided={onDecided} /> : null}
       {waiting ? (
         <ul className="people-list people-work-list">
           {requestsWaiting ? (
@@ -465,7 +466,7 @@ export default function PeopleOverview({ openScreen, navItems }) {
                   {pending.length > 0 && <p className="ui-caption">{`${plural(pending.length, 'leave request')} · next starts ${dayDate(pending[0].fromDate)}`}</p>}
                 </div>
               </div>
-              <button type="button" className="people-arrow-link" onClick={go('approvals', { tab: 'waiting' })}>Review requests <ArrowRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" /></button>
+              {canOpenInbox && <button type="button" className="people-arrow-link" onClick={go('approvals', { tab: 'waiting' })}>Review requests <ArrowRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" /></button>}
             </li>
           ) : null}
           {myTaskLine ? (
@@ -476,7 +477,7 @@ export default function PeopleOverview({ openScreen, navItems }) {
                   <h3 className="people-row-title">Tasks assigned to you</h3>
                 </div>
               </div>
-              <button type="button" className="people-arrow-link" onClick={go('approvals', { tab: 'tasks' })}>View my tasks <ArrowRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" /></button>
+              {canOpenInbox && <button type="button" className="people-arrow-link" onClick={go('approvals', { tab: 'tasks' })}>View my tasks <ArrowRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" /></button>}
             </li>
           ) : null}
         </ul>
@@ -490,17 +491,24 @@ export default function PeopleOverview({ openScreen, navItems }) {
     </Block>
   );
 
-  const canOpenInbox = may('PEOPLE::Requests::VIEW');
   const inboxCount = canOpenInbox && waiting > 0 ? waiting : 0;
+  const showPersonal = canSee('myDays', 'ATTENDANCE::My Attendance::VIEW') || canSee('myLeave', 'ATTENDANCE::My Attendance::VIEW');
   const destinations = [
-    canOpenInbox && { key: 'approvals', icon: 'Tray', label: 'Inbox', accessibleName: inboxCount ? `Inbox, ${plural(inboxCount, 'item')} ${inboxCount === 1 ? 'needs' : 'need'} your action` : undefined },
-    navItems?.some((item) => item.key === 'myLeave') && { key: 'myLeave', icon: 'budgets', label: 'My leave' },
-    may('ATTENDANCE::Leave Requests::VIEW') && { key: 'leaveRequests', icon: 'approvals', label: 'Leave requests' },
-    may('ATTENDANCE::Leave Requests::VIEW') && { key: 'leaveCalendar', icon: 'budgets', label: 'Leave calendar' },
-    may('PEOPLE::Employees::VIEW') && { key: 'employees', icon: 'customers', label: 'Employee directory' },
-    may('ATTENDANCE::My Attendance::VIEW') && { key: 'myRequests', icon: 'approvals', label: 'My requests' },
+    canOpenInbox && { key: 'approvals', icon: Inbox, label: 'Inbox', accessibleName: inboxCount ? `Inbox, ${plural(inboxCount, 'item')} ${inboxCount === 1 ? 'needs' : 'need'} your action` : undefined },
+    canSee('leaveRequests', 'ATTENDANCE::Leave Requests::VIEW') && { key: 'leaveRequests', icon: CalendarCheck, label: 'Leave requests' },
+    canSee('myLeave', 'ATTENDANCE::My Attendance::VIEW') && { key: 'myLeave', icon: Plane, label: 'My leave' },
+    canSee('myRequests', 'ATTENDANCE::My Attendance::VIEW') && { key: 'myRequests', icon: ClipboardList, label: 'My requests' },
   ].filter(Boolean);
-
+  const personal = showPersonal && (
+    <section key="personal" className="people-home-personal" aria-labelledby="people-home-personal-title">
+      <h2 className="people-home-section-title" id="people-home-personal-title">My time today</h2>
+      <div className="people-home-self">
+        {canSee('myDays', 'ATTENDANCE::My Attendance::VIEW') && <HomeCheckIn primary={!may('PEOPLE::Employees::CREATE') && !requestsWaiting && !myTaskLine} />}
+        {canSee('myLeave', 'ATTENDANCE::My Attendance::VIEW') && <HomeMyLeave openScreen={openScreen} />}
+      </div>
+    </section>
+  );
+  const prioritiseReview = requestsWaiting > 0 || decidable.length > 0;
   return (
     <div className="people-home people-home--daily people-home--overview">
       <DashboardHeader title={<>People <time dateTime={today}>{dayDate(today)}</time></>}
@@ -520,19 +528,26 @@ export default function PeopleOverview({ openScreen, navItems }) {
         </section>
       ) : null}
 
-      {destinations.length > 0 && (
-        <nav className="people-brief-links" aria-label="People destinations">
-          {destinations.map(({ key, label, icon, accessibleName }) => (
-            <a key={key} className="people-arrow-link" href={`?app=people&open=${key}`} aria-label={accessibleName} onClick={(event) => {
-              if (!openScreen || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-              event.preventDefault();
-              go(key)();
-            }}>
-              <BooksGlyph name={icon} size={18} />{label}<ArrowUpRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" />
-            </a>
-          ))}
-        </nav>
-      )}
+      <div className="people-day-start">
+        <section className="people-home-work" aria-label="Your work">
+          {!prioritiseReview && personal}
+          <div key="queue" className="people-home-queue">{waitingForYou}</div>
+          {prioritiseReview && personal}
+        </section>
+        {destinations.length > 0 && (
+          <nav className="people-brief-links" aria-label="People destinations">
+            {destinations.map(({ key, label, icon: Icon, accessibleName }) => (
+              <a key={key} className="people-arrow-link" href={`?app=people&open=${key}`} aria-label={accessibleName} onClick={(event) => {
+                if (!openScreen || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                event.preventDefault();
+                go(key)();
+              }}>
+                <Icon aria-hidden="true" size={17} />{label}{key === 'approvals' && inboxCount > 0 && <span className="people-inbox-number">{inboxCount}</span>}
+              </a>
+            ))}
+          </nav>
+        )}
+      </div>
 
       <DashboardFigures
         id="team-overview-heading"
@@ -544,16 +559,6 @@ export default function PeopleOverview({ openScreen, navItems }) {
 
       <div className="people-home-layout">
         <div className="people-home-primary">
-          <section className="people-home-work" aria-label="Your work">
-            <div className="people-home-queue">{waitingForYou}</div>
-          </section>
-          <section className="people-home-personal" aria-labelledby="people-home-personal-title">
-            <h2 className="people-home-section-title" id="people-home-personal-title">My time today</h2>
-            <div className="people-home-self">
-              <HomeCheckIn primary={!requestsWaiting && !myTaskLine} />
-              <HomeMyLeave openScreen={openScreen} />
-            </div>
-          </section>
           {/* HR's other to-dos: not answers anyone waits on, so not in the waiting number; each opens the screen that fixes it. */}
           {otherTodos.length ? (
             <Block id="attention-h" title="Needs attention">
@@ -653,7 +658,7 @@ export default function PeopleOverview({ openScreen, navItems }) {
                 events ? <p className="people-empty people-list">No upcoming events.</p> : <CardLoading what="events" />
               )}
             </Block>
-            <Block id="out-h" className="people-home-away" title="Who’s out today" action={<button type="button" className="people-more" onClick={go('leaveCalendar')}>Calendar</button>}>
+            {(outToday.length > 0 || failed.leave || !leave) && <Block id="out-h" className="people-home-away" title="Who’s out today">
               {outToday.length ? (
                 <ul className="people-list">
                   {outToday.map((r) => (
@@ -670,10 +675,8 @@ export default function PeopleOverview({ openScreen, navItems }) {
                     </li>
                   ))}
                 </ul>
-              ) : failed.leave ? <CardFailed what="who is out today" onRetry={loadLeave} /> : (
-                leave ? <p className="people-empty people-list">No approved leave today.</p> : <CardLoading what="leave" />
-              )}
-            </Block>
+              ) : failed.leave ? <CardFailed what="who is out today" onRetry={loadLeave} /> : <CardLoading what="leave" />}
+            </Block>}
           </div>
           <aside className="people-milestones" aria-label="Team milestones">
             {joined > 0 ? (
@@ -685,7 +688,7 @@ export default function PeopleOverview({ openScreen, navItems }) {
                 </button>
               </Block>
             ) : null}
-            <Block id="celebrate-h" title="Celebrations" className="people-home-celebrations" action={<span className="ui-caption">Next 30 days</span>}>
+            {(celebrations.length > 0 || failed.people) && <Block id="celebrate-h" title="Celebrations" className="people-home-celebrations" action={<span className="ui-caption">Next 30 days</span>}>
               {celebrations.length ? (
                 <ul className="people-list">
                   {celebrations.slice(0, 3).map((c) => (
@@ -701,9 +704,9 @@ export default function PeopleOverview({ openScreen, navItems }) {
                     </li>
                   ))}
                 </ul>
-              ) : failed.people ? null : <p className="people-empty people-list">Nothing to celebrate in the next 30 days.</p>}
+              ) : null}
               {failed.people ? <CardFailed what="work anniversaries" onRetry={loadPeople} /> : null}
-            </Block>
+            </Block>}
           </aside>
         </div>
       </div>

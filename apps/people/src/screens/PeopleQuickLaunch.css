@@ -447,7 +447,96 @@
 @container people-home (max-width: 32rem) {
   .people-home--overview .people-brief-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .people-home--overview .people-brief-links a { padding: 6px 8px; font-size: .8125rem; white-space: normal; }
-  .people-home--overview .people-brief-links a > svg:last-child { display: none; }
   .people-home--overview .people-team-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .people-home--overview .people-team-action { min-height: 44px; white-space: normal; }
+}
+
+/* Daily actions share one surface, in reading order even when approvals come first. */
+.people-day-start {
+  border: 1px solid rgb(var(--fg) / .12);
+  border-radius: 16px;
+  background: rgb(var(--surface));
+  min-width: 0;
+}
+.people-home--overview .people-day-start .people-home-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0;
+}
+:root[data-app='people'] #main-content .people-day-start .people-home-work > * {
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 16px 20px;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-app='people'] #main-content .people-day-start .people-home-work > * + * {
+  border-block-start: 1px solid rgb(var(--fg) / .1);
+}
+.people-day-start .people-home-self .ui-btn { margin-inline-start: auto; min-height: 44px; }
+@container people-home (min-width: 20rem) {
+  .people-day-start .people-home-personal .people-home-self > section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    overflow-wrap: anywhere;
+  }
+}
+.people-home--overview .people-day-start .people-brief-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: 4px;
+  padding: 6px;
+  border-radius: 0 0 16px 16px;
+  background: rgb(var(--act) / .05);
+}
+.people-home--overview .people-day-start .people-brief-links a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  background: transparent;
+  font-size: .875rem;
+  line-height: 1.35;
+  transition: background-color .16s ease-out;
+}
+.people-home--overview .people-day-start .people-brief-links a:hover { background: rgb(var(--act) / .09); }
+.people-inbox-number { border-radius: 99px; background: rgb(var(--act)); color: white; padding: 2px 7px; }
+.people-home--overview a.people-team-action {
+  width: fit-content;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.people-home--overview a.people-team-action:hover { color: rgb(var(--act-hover)); }
+.people-home--overview a.people-team-action:focus-visible { outline: 2px solid rgb(var(--act)); outline-offset: 2px; }
+@container people-home (min-width: 48rem) {
+  .people-home--overview .people-day-start .people-home-work:has(.people-home-self:not(:empty)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  :root[data-app='people'] #main-content .people-day-start .people-home-work > * + * {
+    border-block-start: 0;
+    border-inline-start: 1px solid rgb(var(--fg) / .1);
+  }
+}
+@container people-home (max-width: 40rem) {
+  :root[data-app='people'] #main-content .people-day-start .people-home-work > * { padding: 14px; }
+  .people-home--overview .people-day-start .people-brief-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .people-home--overview .people-day-start .people-brief-links a { justify-content: flex-start; padding-inline: 8px; }
+  .people-home--overview .people-team-figures, .employee-workspace .people-team-figures {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  :is(.people-home--overview, .employee-workspace) .people-team-overview .people-team-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 12px;
+    padding-block: 8px;
+  }
+  :is(.people-home--overview, .employee-workspace) .people-team-row + .people-team-row { border-block-start: 1px solid rgb(var(--fg) / .1); }
+  :is(.people-home--overview, .employee-workspace) .people-team-row .people-team-value { grid-area: 1 / 2; font-size: 1.375rem; }
+  :is(.people-home--overview, .employee-workspace) .people-team-row > :is(.people-team-action, .people-team-meter, .people-home-status-line) { grid-column: 1 / -1; }
 }

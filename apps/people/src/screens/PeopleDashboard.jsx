@@ -29,7 +29,7 @@ export function DashboardFigures({ id, title, figures, icons, artwork }) {
       <h2 id={id} className="people-home-section-title">{title}</h2>
       {artwork}
       <ul className="people-team-figures">
-        {figures.map(({ key, label, value, detail, status, max, action, onClick }) => {
+        {figures.map(({ key, label, value, detail, status, max, action, href, onClick }) => {
           const Icon = icons[key];
           return (
             <li key={key} className="people-team-row" data-figure={key}>
@@ -37,7 +37,11 @@ export function DashboardFigures({ id, title, figures, icons, artwork }) {
               <span className="people-team-value tabular-nums">{value ?? <span aria-label="Unavailable">—</span>}</span>
               {detail || status ? <span className="people-home-status-line">{status ? <ExceptionTag label={status.label} tone={status.tone} /> : null}{detail ? <span className="ui-caption">{detail}</span> : null}</span> : null}
               {max && value >= 0 && value <= max ? <meter className="people-team-meter" value={value} max={max} aria-label={label + " out of expected"} /> : null}
-              {onClick ? <button type="button" className="ui-link people-team-action" onClick={onClick}>{action}<ArrowRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" /></button> : null}
+              {onClick && href ? <a className="people-team-action" href={href} onClick={(event) => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                onClick();
+              }}>{action}<ArrowRight size={16} aria-hidden="true" /></a> : onClick ? <button type="button" className="ui-link people-team-action" onClick={onClick}>{action}<ArrowRight size={16} strokeWidth={2} absoluteStrokeWidth aria-hidden="true" /></button> : null}
             </li>
           );
         })}

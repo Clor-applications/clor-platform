@@ -494,24 +494,24 @@ export const peopleApp = {
   /* Places plugins may add to (@platform/plugins). */
   slots: ['rail'],
   modules: [
-    { key: 'overview', label: 'Home', icon: M.home, groups: [
+    { key: 'overview', label: 'Home', icon: M.home, opensHome: true, groups: [
       { label: '', items: ['overview', 'approvals'] },
       /* A person's own pages (also under My profile). */
       { label: 'Me', items: ['myLeave', 'myDays', 'myRequests'] },
     ] },
-    { key: 'employees', label: 'Employees', icon: M.employees, shortcuts: [
+    { key: 'employees', label: 'Employees', icon: M.employees, opensHome: true, shortcuts: [
       { key: 'checklists', label: 'Chase overdue tasks', params: { view: 'late' }, keywords: ['late task', 'overdue onboarding'] },
       { key: 'lifecycleChanges', label: 'Review ending probation', params: { view: 'probation' }, keywords: ['confirm probation', 'probation review'] },
       { key: 'documents', label: 'Renew expired documents', params: { tab: 'expired' }, keywords: ['expired certificate', 'renew ID'] },
     ], groups: [
-      { label: '', items: ['employeeWorkspace'] },
-      { label: 'Directory', items: ['employees', 'orgChart', 'documents'] },
+      { label: '', items: ['employees', 'employeeWorkspace'] },
+      { label: 'Directory', items: ['orgChart', 'documents'] },
       /* `checklists` keeps its key (old links); it is Tasks. */
       { label: 'Joining & leaving', items: ['joiners', 'offers', 'lifecycleChanges', 'leavers', 'checklists', 'assets'] },
       { label: 'Pay & benefits', items: ['compensation', 'benefits', 'expenses'] },
     ] },
     /* Leave and attendance in one section; shifts, readers and the month's close live here too (owner, 11 Nov 2026). */
-    { key: 'leave', label: 'Leave & attendance', short: 'Time', icon: M.time, shortcuts: [
+    { key: 'leave', label: 'Leave & attendance', short: 'Time', icon: M.time, opensHome: true, shortcuts: [
       { key: 'exceptions', label: 'Fix attendance exceptions', keywords: ['missing punch', 'forgot to clock out', 'missed check out', 'incomplete day'] },
       { key: 'unmatched', label: 'Match unknown punches', keywords: ['unmapped fingerprint', 'unknown reader ID', 'unlinked punch'] },
       { key: 'payrollReadiness', label: 'Find payroll blockers', keywords: ['blocked payroll', 'cannot close month', 'payroll issue'] },
@@ -555,7 +555,8 @@ export const peopleApp = {
      the People audit (30 Oct 2026, gap 4) simple mode trims organisation-structure detail only: year end,
      delegates, policies, compliance, privacy and the like are always shown, as a small business needs them. */
   nav: [
-    { key: 'overview', label: 'Home', icon: I.home, permission: 'PEOPLE::Employees::VIEW' },
+    /* Home combines personal time and team decisions. Each action checks its own grant. */
+    { key: 'overview', label: 'Home', icon: I.home, permission: 'PEOPLE::Employees::VIEW', writeGuard: false },
     { key: 'approvals', label: 'Inbox', keywords: ['approve', 'pending', 'waiting', 'requests'], icon: I.approve, permission: 'PEOPLE::Requests::VIEW' },
     { key: 'employeeWorkspace', label: 'Employees overview', overviewOf: 'employees', keywords: ['workforce overview', 'employee overview', 'employee dashboard'], icon: M.employees },
     { key: 'employees', label: 'Employees', keywords: ['staff', 'employee', 'directory', 'team', 'worker'], icon: I.people, permission: 'PEOPLE::Employees::VIEW' },
