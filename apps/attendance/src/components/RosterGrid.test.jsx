@@ -51,11 +51,19 @@ describe('what a cell says', () => {
     expect([{ kind: 'WORK', code: 'D' }, { kind: 'WORK', code: null, name: 'Standard' }, { kind: 'OFF' }, { kind: 'HOLIDAY' }, { kind: 'LEAVE' }, { kind: 'OUT' }].map(cellLabel)).toEqual(['D', 'St', 'W', 'H', 'L', '–']);
   });
 
+  it('names every roster cell by the visible code and keeps the full shift description', () => {
+    draw();
+    for (const el of screen.getAllByRole('gridcell')) {
+      expect(el.getAttribute('aria-label').startsWith(el.textContent + ' · ')).toBe(true);
+    }
+    expect(cell(0, 0).getAttribute('aria-label')).toContain('Standard, Company default');
+  });
+
   it('draws each day, marks a draft, and counts each shift with its shortfall', () => {
     draw();
     expect(cell(0, 1).textContent).toBe('D');
     expect(cell(0, 1).querySelector('[data-draft="true"]')).toBeTruthy();
-    expect(cell(0, 1).getAttribute('aria-label')).toBe('Person 1, Tuesday 8 Dec: Day, draft, not published');
+    expect(cell(0, 1).getAttribute('aria-label')).toBe('D · Person 1, Tuesday 8 Dec: Day, draft, not published');
     expect([cell(0, 2).textContent, cell(0, 3).textContent, cell(0, 6).textContent]).toEqual(['L', 'H', 'W']);
     /* The shift's colour is a design token, never a literal. */
     expect(cell(0, 1).querySelector('span').getAttribute('style')).toContain('var(--dept-1)');
