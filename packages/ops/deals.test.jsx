@@ -125,6 +125,20 @@ describe('operator console: a subscription deal', () => {
   ];
   const deal = { plan: { name: 'Meridian special' }, period: 'MONTHLY', quantity: 30, listAmount: 290000, discount: 29000, periodAmount: 261000, tax: { charged: false, amount: 0 }, total: 261000, offer: { code: 'TEN', words: '10% off for 3 months' } };
 
+  it('keeps the existing yearly seats and rejects malformed quantities and trials', async () => {
+    api.opsDealOptions.mockResolvedValue({ plans, offers: [], current: { planSource: 'custom', planRef: 'cp1', interval: 'year', quantity: 54, apps: ['people'] } });
+    api.opsDealQuote.mockResolvedValue({ deal });
+    render(<DealDrawer open account={{ id: 'acc', name: 'Meridian' }} onClose={() => {}} />);
+    const quantity = await screen.findByLabelText('How many employees');
+    await waitFor(() => expect(api.opsDealQuote).toHaveBeenCalledWith('acc', expect.objectContaining({ period: 'YEARLY', quantity: 54 })));
+    fireEvent.change(quantity, { target: { value: '-25' } });
+    expect(quantity).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.click(screen.getByLabelText(/Free trial first/));
+    fireEvent.change(screen.getByLabelText('Trial days'), { target: { value: '366' } });
+    expect(screen.getByLabelText('Trial days')).toHaveAttribute('aria-invalid', 'true');
+    expect(api.opsSetDeal).not.toHaveBeenCalled();
+  });
+
   it('starts on the plan made for them, prices it live with the offer, and sets it with a reason', async () => {
     api.opsDealOptions.mockResolvedValue({ plans, offers: [{ code: 'TEN', words: '10% off for 3 billing periods', planCodes: [], periods: [] }, { code: 'GROWTHONLY', words: '5% off', planCodes: ['books-growth'], periods: [] }], current: null });
     api.opsDealQuote.mockResolvedValue({ deal });
@@ -183,6 +197,17 @@ describe('operator console: a subscription deal', () => {
 });
 
 describe('operator console: subscriptions', () => {
+  it('pages upcoming renewals and resets the page for a new search', async () => {
+    api.opsSubscriptions.mockResolvedValue({ subscriptions: [], total: 51, pageSize: 50 });
+    render(<Subscriptions initialStatus="renewing" />);
+    fireEvent.click(await screen.findByText('Next'));
+    await screen.findByText('Page 2 of 2');
+    expect(api.opsSubscriptions).toHaveBeenLastCalledWith({ status: 'renewing', q: '', page: 1 });
+    fireEvent.change(screen.getByLabelText('Search subscriptions'), { target: { value: 'Rao' } });
+    await screen.findByText('Page 1 of 2');
+    expect(api.opsSubscriptions).toHaveBeenLastCalledWith({ status: 'renewing', q: 'Rao', page: 0 });
+  });
+
   it('lists what each customer pays and the monthly total', async () => {
     api.opsSubscriptions.mockResolvedValue({
       monthly: 361000,

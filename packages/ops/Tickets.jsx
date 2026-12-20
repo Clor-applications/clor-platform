@@ -9,6 +9,7 @@ import { opsOpenTicket, opsAccount, opsInvoices, opsTicket, opsTicketChange, ops
 import { StatusPill } from './Customers';
 import { customerStatus, unpaidOf } from './customerStatus';
 import { inr } from './money';
+import { useQueueView } from './useQueue';
 import { exceptionsFirst } from '@ui/components/ui/ExceptionTag';
 import { SavedReplyPicker } from './SavedReplies';
 
@@ -39,30 +40,33 @@ function RowPriority({ priority }) {
 }
 const CATEGORY = { QUESTION: 'Question', PROBLEM: 'Problem', BILLING: 'Plan or billing', DATA: 'Data', OTHER: 'Other' };
 const appName = (a) => (a === 'workspace' ? 'Admin center' : APP_NAMES[a] || a);
-/* The server answers at most 200 tickets a view; the page shows them 50 at a time. */
+/* Keep the return page and filters when staff open a ticket. */
 const PAGE = 50;
 
-export function Tickets({ initialStatus = 'active', openTicket, newTicket, me }) {
-  const [status, setStatus] = useState(initialStatus);
+export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, views }) {
+  const [view, setView] = useQueueView(views, 'tickets', initialStatus, {
+    status: ['active', 'attention', 'mine', 'OPEN', 'WAITING', 'SOLVED', 'CLOSED'].includes(initialStatus) ? initialStatus : 'active',
+    q: '', page: 0,
+  });
+  const { status, q, page } = view;
+  const setStatus = status => setView(v => ({ ...v, status, page: 0 }));
+  const setQ = q => setView(v => ({ ...v, q, page: 0 }));
   const [response, setResponse] = useState(null);
-  const [q, setQ] = useState('');
-  const [page, setPage] = useState(0);
   const [retry, setRetry] = useState(0);
   const needle = q.trim();
-  const query = JSON.stringify([status, needle, retry]);
+  const query = JSON.stringify([status, needle, retry, page]);
   const pending = response?.query !== query;
   const d = pending ? null : response.data;
   const error = pending ? '' : response.error;
 
   useEffect(() => {
     let live = true;
-    const params = status === 'mine' ? { status: 'active', mine: '1' } : { status };
+    const params = status === 'mine' ? { status: 'active', mine: '1' } : status === 'attention' ? { status: 'active', attention: '1' } : { status };
     const timer = setTimeout(() => {
-      opsTickets({ ...params, q: needle || undefined })
+      opsTickets({ ...params, page, q: needle || undefined })
         .then((data) => {
           if (!live) return;
           setResponse({ query, data });
-          setPage(0);
         })
         .catch((failure) => {
           if (live) setResponse({ query, error: errorWords(failure, 'load the tickets') });
@@ -73,7 +77,7 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me })
       live = false;
       clearTimeout(timer);
     };
-  }, [needle, status, query]);
+  }, [needle, status, page, query]);
 
   return (
     <div className="ws ops-ticket-list">
@@ -93,12 +97,15 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me })
               onChange={setStatus}
               tabs={[
                 ['active', 'Active'],
+                ['attention', 'Urgent or unassigned'],
+                ['OPEN', 'Needs reply'],
+                ['WAITING', 'With customer'],
                 ['mine', `Mine${d?.counts?.mine ? ` (${d.counts.mine})` : ''}`],
                 ['SOLVED', 'Solved'],
                 ['CLOSED', 'Closed'],
               ]}
             />
-            <input className="ui-input" type="search" aria-label="Find a ticket" placeholder="Search by ticket number or subject" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="ui-input" type="search" aria-label="Find a ticket" maxLength={120} placeholder="Search by ticket number or subject" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <Err onRetry={() => setRetry((attempt) => attempt + 1)}>{error}</Err>
           {pending ? (
@@ -129,7 +136,7 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me })
                   </tr>
                 </thead>
                 <tbody role="rowgroup">
-                  {exceptionsFirst(d.tickets, isOpen).slice(page * PAGE, (page + 1) * PAGE).map((t) => (
+                  {exceptionsFirst(d.tickets, isOpen).map((t) => (
                     <tr key={t.id} role="row" className="ops-ticket-row" onClick={() => openTicket(t.id)}>
                       <td role="cell" data-ticket-col="ticket">
                         <button
@@ -172,7 +179,7 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me })
               </table>
             </div>
           ) : null}
-          {d ? <Pager page={page} pages={Math.ceil(d.tickets.length / PAGE)} onPage={setPage} /> : null}
+          {d ? <Pager page={page} pages={Math.ceil((d.total ?? d.tickets.length) / (d.pageSize || PAGE))} onPage={page => setView(v => ({ ...v, page }))} /> : null}
         </div>
       </div>
     </div>

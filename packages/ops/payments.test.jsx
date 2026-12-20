@@ -46,6 +46,20 @@ beforeEach(() => {
 });
 
 describe('Payments', () => {
+  it('opens weekly failures, pages by timestamp and ID and removes successful retries', async () => {
+    const event = { id: 'a', at: '2026-12-10T10:00:00Z', what: 'First payment', status: 'FAILED', canRetry: true };
+    api.events.mockResolvedValueOnce({ events: [event], next: event.at, nextId: event.id })
+      .mockResolvedValueOnce({ events: [{ ...event, id: 'b', what: 'Second payment', canRetry: false }] });
+    api.retry.mockResolvedValue({ status: 'APPLIED' });
+    render(<Payments role="BILLING" initialStatus="failed-week" />);
+    fireEvent.click(await screen.findByText('Show older'));
+    await screen.findByText('Second payment');
+    expect(api.events).toHaveBeenLastCalledWith({ status: 'FAILED', window: 'week', before: event.at, beforeId: 'a' });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText('First payment')).toBeNull());
+    expect(screen.getByText('Second payment')).toBeInTheDocument();
+  });
+
   it('moves between providers and the log with the keyboard', async () => {
     render(<Payments role="BILLING" />);
     const providers = await screen.findByRole('tab', { name: 'Providers' });

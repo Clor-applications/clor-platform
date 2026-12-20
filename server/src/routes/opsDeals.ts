@@ -465,7 +465,7 @@ opsDealsRouter.get('/ops/accounts/:id/deal-options', (req, res) =>
     res.json({
       plans: plans.map((p) => ({ ...p, appNames: p.apps.map(appName), forThisCustomer: p.source === 'custom' && custom.find((c) => c.id === p.ref)?.accountId === id })),
       offers: offers.filter((o) => offerStatus(o as DealOffer, now) === 'active').map((o) => ({ code: o.code, name: o.name, words: offerWords(o), planCodes: o.planCodes, periods: o.periods })),
-      current: sub ? { status: sub.status, apps: sub.items.map((i) => i.appCode), planSource: (sub as any).planSource ?? null, planRef: (sub as any).planRef ?? null } : null,
+      current: sub ? { status: sub.status, apps: sub.items.map((i) => i.appCode), planSource: sub.planSource, planRef: sub.planRef, quantity: sub.quantity, interval: sub.billingInterval } : null,
       priceListPublished: Boolean(book),
     });
   }),
@@ -666,11 +666,35 @@ opsDealsRouter.post('/ops/accounts/:id/deal', ...BILLING, (req, res) =>
 /** Every customer with a plan, what they pay and when it renews; the monthly total of what active ones pay (before GST). */
 opsDealsRouter.get('/ops/subscriptions', (req, res) =>
   outsideTenant('ops: subscriptions', async () => {
-    const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined;
-    const rows = await platformPrisma.subscription.findMany({ where: status ? { status } : {}, orderBy: { updatedAt: 'desc' }, take: 500, include: { items: { select: { appCode: true } } } });
+    const filter = z.object({
+      status: z.enum(['active', 'trialing', 'past_due', 'paused', 'cancelled', 'renewing', 'ending', '']).optional(),
+      page: z.coerce.number().int().min(0).max(10000).optional(),
+      q: z.string().trim().max(120).optional(),
+    }).safeParse(req.query);
+    if (!filter.success) return res.status(400).json({ error: 'Check the subscription filters.' });
+    const { status, q, page } = filter.data;
+    const now = new Date();
+    const upcoming = (days: number) => ({ gte: now, lte: new Date(now.getTime() + days * 86_400_000) });
+    const match = { contains: q, mode: 'insensitive' as const };
+    const accounts = q ? await platformPrisma.account.findMany({
+      where: { OR: [{ name: match }, { code: match }, { orgs: { some: { name: match } } }] }, select: { id: true },
+    }) : [];
+    const where = {
+      ...(status === 'renewing' ? { status: 'active', cancelAtPeriodEnd: false, currentPeriodEnd: upcoming(30) }
+        : status === 'ending' ? { status: 'trialing', trialEndsAt: upcoming(7) } : status ? { status } : {}),
+      ...(q ? { OR: [{ accountId: { in: accounts.map(a => a.id) } }, { planName: match }] } : {}),
+    };
+    const pageSize = page == null ? 500 : 50;
+    const [rows, total] = await Promise.all([
+      platformPrisma.subscription.findMany({
+        where, skip: (page ?? 0) * pageSize, take: pageSize,
+        orderBy: [status === 'renewing' ? { currentPeriodEnd: 'asc' } : status === 'ending' ? { trialEndsAt: 'asc' } : { updatedAt: 'desc' }, { accountId: 'asc' }],
+        include: { items: { select: { appCode: true } } },
+      }),
+      platformPrisma.subscription.count({ where }),
+    ]);
     const [codes, titles] = await Promise.all([platformPrisma.account.findMany({ where: { id: { in: rows.map((r) => r.accountId) } }, select: { id: true, code: true } }), accountNames(rows.map((r) => r.accountId))]);
     const byId = new Map(codes.map((n) => [n.id, { code: n.code, name: titles.get(n.id) }]));
-    const now = new Date();
     const charged = (r: (typeof rows)[number]) => (r.periodAmount == null ? null : r.offerEndsAt && r.offerEndsAt <= now ? r.listAmount : r.periodAmount);
     let monthly = 0;
     for (const r of rows) {
@@ -679,6 +703,7 @@ opsDealsRouter.get('/ops/subscriptions', (req, res) =>
       monthly += r.billingInterval === 'year' ? Math.round(c / 12) : c;
     }
     res.json({
+      total, page: page ?? 0, pageSize,
       subscriptions: rows.map((r) => ({
         accountId: r.accountId,
         name: byId.get(r.accountId)?.name || 'A customer',
@@ -696,6 +721,7 @@ opsDealsRouter.get('/ops/subscriptions', (req, res) =>
         offerEndsAt: r.offerEndsAt,
         trialEndsAt: r.trialEndsAt,
         renewsAt: r.currentPeriodEnd,
+        cancelAtPeriodEnd: r.cancelAtPeriodEnd,
         byHand: !r.gatewayName,
       })),
       monthly,

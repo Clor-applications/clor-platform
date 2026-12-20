@@ -129,7 +129,9 @@ opsPaymentsRouter.get('/ops/payments/events', (req, res) =>
     const q = req.query as Record<string, string | undefined>;
     const before = q.before && !Number.isNaN(Date.parse(q.before)) ? q.before : undefined;
     const gateway = q.gateway && (isCode(q.gateway) || q.gateway === 'test') ? q.gateway : undefined;
-    res.json(await listEvents({ status: q.status, gateway, before }));
+    const beforeId = typeof q.beforeId === 'string' ? q.beforeId : undefined;
+    if (beforeId && !before) return res.status(400).json({ error: 'Refresh the payments log.' });
+    res.json(await listEvents({ status: q.status, gateway, before, beforeId, week: q.window === 'week' }));
   }),
 );
 
@@ -189,8 +191,12 @@ opsPaymentsRouter.post('/ops/payments/manual', requireOperatorRole('BILLING'), r
       };
       return res.status(400).json({ error: say[field] || 'Check the payment details.' });
     }
-    const paidOn = new Date(`${parsed.data.paidOn}T00:00:00+05:30`);
-    if (paidOn.getTime() > Date.now() + 86400000) return res.status(400).json({ error: 'The date the money arrived cannot be in the future.' });
+    // A bank statement date is a calendar day in India. Store its literal day in the event.
+    const paidOn = new Date(`${parsed.data.paidOn}T00:00:00Z`);
+    if (!Number.isFinite(paidOn.getTime()) || paidOn.toISOString().slice(0, 10) !== parsed.data.paidOn) {
+      return res.status(400).json({ error: 'Enter a valid payment date.' });
+    }
+    if (paidOn.getTime() > Date.now() + 330 * 60_000) return res.status(400).json({ error: 'The date the money arrived cannot be in the future.' });
     try {
       const r = await recordManualPayment({ ...parsed.data, paidOn, userId: req.auth!.userId });
       await audit(req, 'PAYMENT_RECORDED_BY_HAND', { accountId: parsed.data.accountId }, { eventId: r.id, amount: parsed.data.amount, reference: parsed.data.reference.toUpperCase(), months: parsed.data.months, paidUntil: r.paidUntil });

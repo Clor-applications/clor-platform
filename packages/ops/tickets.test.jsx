@@ -42,6 +42,22 @@ const account = {
 };
 
 describe('operator console: tickets', () => {
+  it('retains the ticket page on return and starts a different filter on page one', async () => {
+    const views = new Map();
+    api.opsTickets.mockResolvedValue({ tickets: [T()], counts: { open: 51, waiting: 0, mine: 0 }, pageSize: 50, total: 51 });
+    const list = <Tickets views={views} me={me} initialStatus="attention" />;
+    const first = render(list);
+    fireEvent.click(await screen.findByText('Next'));
+    await screen.findByText('Page 2 of 2');
+    first.unmount();
+    render(list);
+    await screen.findByText('Page 2 of 2');
+    expect(api.opsTickets).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, attention: '1' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'With customer' }));
+    await screen.findByText('Page 1 of 2');
+    expect(api.opsTickets).toHaveBeenLastCalledWith({ page: 0, status: 'WAITING', q: undefined });
+  });
+
   it('lists active tickets with customer, status and priority, and opens one', async () => {
     api.opsTickets.mockResolvedValue({ tickets: [T()], counts: { open: 1, waiting: 0, mine: 0 } });
     const open = vi.fn();
@@ -56,7 +72,7 @@ describe('operator console: tickets', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Active' }));
     expect(screen.getByText('Rao Textiles')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: /Mine/ }));
-    await waitFor(() => expect(api.opsTickets).toHaveBeenLastCalledWith({ status: 'active', mine: '1', q: undefined }));
+    await waitFor(() => expect(api.opsTickets).toHaveBeenLastCalledWith({ status: 'active', mine: '1', page: 0, q: undefined }));
   });
 
   it('replies, adds an internal note, takes the ticket and looks up the error code', async () => {

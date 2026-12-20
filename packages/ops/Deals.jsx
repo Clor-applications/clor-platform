@@ -1,9 +1,10 @@
+import { useQueue, useQueueView } from './useQueue';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { dayText } from '@ui/utils/errorWords';
 import { notify } from '@ui/components/ui/notify';
 
 import { PageHead } from '../../apps/admin/src/screens/wsKit';
-import { APP_NAMES, Empty, Err, Loading, ReasonDrawer, Tabs, day, errorWords } from './kit';
+import { APP_NAMES, Empty, Err, Loading, Pager, ReasonDrawer, Tabs, day, errorWords } from './kit';
 import { inr } from './money';
 import './lists.css';
 import { unitName, units } from './CustomPlans';
@@ -20,7 +21,7 @@ import { opsDealOptions, opsDealQuote, opsSetDeal, opsSubscriptions } from './ap
  * when it renews, and the monthly total of what active ones pay.
  */
 const PER = { MONTHLY: 'month', YEARLY: 'year' };
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
 export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
   const [opts, setOpts] = useState(null);
@@ -46,18 +47,30 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
 
   useEffect(() => {
     if (!open) return;
+    let live = true;
+    setOpts(null);
     setError('');
     setQuote(null);
     setQuoteKey('');
     setTouched(false);
     opsDealOptions(account.id)
       .then((o) => {
+        if (!live) return;
         setOpts(o);
         const now = o.current?.planSource ? `${o.current.planSource}:${o.current.planRef}` : '';
         const first = o.plans.find((p) => `${p.source}:${p.ref}` === now) || o.plans.find((p) => p.forThisCustomer) || o.plans[0];
+        const same = first && now === `${first.source}:${first.ref}`;
+        setQuantity(String((same && o.current?.quantity) || first?.includedUnits || 1));
+        setPeriod((same && o.current?.interval === 'year' && first.yearly) || !first?.monthly ? 'YEARLY' : 'MONTHLY');
+        setStartsOn(todayIso());
+        setStatus('active');
+        setTrialDays('14');
+        setOfferCode('');
+        setDraftInvoice(true);
         setPick(first ? `${first.source}:${first.ref}` : '');
       })
-      .catch((e) => setError(errorWords(e, 'load the plans')));
+      .catch((e) => { if (live) setError(errorWords(e, 'load the plans')); });
+    return () => { live = false; };
   }, [open, account.id, reload]);
   const retry = useCallback(() => setReload((n) => n + 1), []);
   const edit = (fn) => (e) => {
@@ -68,8 +81,7 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
   const plan = useMemo(() => opts?.plans.find((p) => `${p.source}:${p.ref}` === pick) || null, [opts, pick]);
   useEffect(() => {
     if (plan && !(period === 'YEARLY' ? plan.yearly : plan.monthly)) setPeriod(plan.monthly ? 'MONTHLY' : 'YEARLY');
-    if (plan && Number(quantity) < 1) setQuantity(String(plan.includedUnits));
-  }, [plan, period, quantity]);
+  }, [plan, period]);
   const offers = (opts?.offers || []).filter((o) => (!o.periods.length || o.periods.includes(period)) && (!o.planCodes.length || (plan?.source === 'book' && o.planCodes.includes(plan.ref))));
   useEffect(() => {
     if (offerCode && !offers.some((o) => o.code === offerCode)) setOfferCode('');
@@ -78,8 +90,9 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
   /* People carries Attendance, so Attendance does not close when People stays. */
   const closing = plan ? (opts?.current?.apps || []).filter((a) => !plan.apps.includes(a) && !(a === 'attendance' && plan.apps.includes('people'))) : [];
   const q = Number(quantity);
-  const body = plan && Number.isInteger(q) && q >= 1 ? { source: plan.source, ref: plan.ref, period, quantity: q, offerCode: offerCode || null } : null;
-  const key = JSON.stringify(body);
+  const validQuantity = /^\d+$/.test(quantity) && q >= 1 && q <= 100000;
+  const body = plan && validQuantity ? { source: plan.source, ref: plan.ref, period, quantity: q, offerCode: offerCode || null } : null;
+  const key = JSON.stringify([account.id, body]);
   useEffect(() => {
     if (!open || !body) {
       setQuote(null);
@@ -105,7 +118,8 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
   /* A quote is current only for the inputs on screen; while a new one is worked out, nothing can be set. */
   const fresh = Boolean(quote) && quoteKey === key;
   const pending = Boolean(body) && !fresh && !quoteError;
-  const ready = fresh && (status === 'active' || (/^\d+$/.test(String(trialDays).trim()) && Number(trialDays) >= 1));
+  const validTrial = status === 'active' || (/^\d+$/.test(trialDays) && Number(trialDays) >= 1 && Number(trialDays) <= 365);
+  const ready = fresh && validTrial && Boolean(startsOn);
   const confirm = async (reason) => {
     const r = await opsSetDeal(account.id, { ...body, status, trialDays: status === 'trialing' ? Number(trialDays) : null, startsOn, draftInvoice: status === 'active' && draftInvoice, reason });
     if (r?.needsApproval) notify.success(`Sent for approval. ${account.name} moves to ${quote.plan.name} when a colleague approves it in Approvals.`);
@@ -179,7 +193,7 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="grid gap-1">
               <span className="text-sm font-semibold">How many {plan ? unitName(plan.unit) : 'units'}</span>
-              <input className="ui-input tabular-nums" type="text" inputMode="numeric" value={quantity} onChange={edit((e) => setQuantity(e.target.value.replace(/\D/g, '')))} style={{ maxWidth: 160 }} />
+              <input className="ui-input tabular-nums" type="text" inputMode="numeric" value={quantity} onChange={edit((e) => setQuantity(e.target.value))} aria-invalid={!validQuantity} style={{ maxWidth: 160 }} />
             </label>
             <label className="grid gap-1">
               <span className="text-sm font-semibold">Offer</span>
@@ -211,7 +225,7 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
               {status === 'trialing' ? (
                 <label className="flex items-center gap-2">
                   <span>for</span>
-                  <input className="ui-input tabular-nums" type="text" inputMode="numeric" maxLength={3} value={trialDays} onChange={edit((e) => setTrialDays(e.target.value.replace(/\D/g, '')))} style={{ width: 90 }} aria-label="Trial days" />
+                  <input className="ui-input tabular-nums" type="text" inputMode="numeric" value={trialDays} onChange={edit((e) => setTrialDays(e.target.value))} aria-invalid={!validTrial} style={{ width: 90 }} aria-label="Trial days" />
                   <span>days</span>
                 </label>
               ) : null}
@@ -222,7 +236,10 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
               {closing.map((a) => APP_NAMES[a] || a).join(' and ')} will close for {account.name}: {closing.length === 1 ? 'it is' : 'they are'} not in this plan. Their data stays.
             </p>
           ) : null}
-          <Err>{quoteError}</Err>
+          {!validQuantity && <p role="alert">Enter a quantity from 1 to 100,000 in whole units.</p>}
+          {!validTrial && <p role="alert">Enter a trial length from 1 to 365 days.</p>}
+          {!startsOn && <p role="alert">Choose a start date.</p>}
+          {body && <Err>{quoteError}</Err>}
           {pending ? (
             <p className="ws-card-blurb" role="status">
               Working out the price for these choices…
@@ -271,16 +288,15 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
 
 const STATUS = { active: ['Active', 'ws-pill ws-pill--ok'], trialing: ['Trial', 'ws-pill ws-pill--warn'], past_due: ['Overdue', 'ws-pill ws-pill--danger'], paused: ['Paused', 'ws-pill ws-pill--off'], cancelled: ['Cancelled', 'ws-pill ws-pill--off'] };
 
-export function Subscriptions({ openCustomer }) {
-  const [tab, setTab] = useState('active');
-  const [d, setD] = useState(null);
-  const [error, setError] = useState('');
-  const load = useCallback(() => {
-    opsSubscriptions({ status: tab === 'all' ? '' : tab })
-      .then((r) => (setD(r), setError('')))
-      .catch((e) => setError(errorWords(e, 'load the subscriptions')));
-  }, [tab]);
-  useEffect(load, [load]);
+export function Subscriptions({ openCustomer, initialStatus = 'active', views }) {
+  const [view, setView] = useQueueView(views, 'subscriptions', initialStatus, {
+    tab: [...Object.keys(STATUS), 'all', 'renewing', 'ending'].includes(initialStatus) ? initialStatus : 'active',
+    page: 0, q: '',
+  });
+  const { tab, q, page } = view;
+  const setTab = tab => setView(v => ({ ...v, tab, page: 0 }));
+  const fetchPage = useCallback(() => opsSubscriptions({ status: tab === 'all' ? '' : tab, page, q: q.trim() }), [tab, page, q]);
+  const { data: d, error, reload: load } = useQueue(fetchPage, 'load the subscriptions', q.trim() ? 200 : 0);
   const sum = d?.summary;
 
   /* Export the rows this tab shows, as a spreadsheet. */
@@ -307,8 +323,8 @@ export function Subscriptions({ openCustomer }) {
   const counts = sum
     ? [
         { key: 'mrr', label: `MRR from ${sum.activeCount ?? 0} active, before GST`, value: sum.mrr ? inr(sum.mrr) : 0 },
-        { key: 'overdue', label: sum.pastDue ? `overdue (${inr(sum.pastDueAtRisk)} at risk)` : 'overdue', value: sum.pastDue, tone: 'warn', onClick: () => { setD((v) => (v ? { ...v, subscriptions: null } : v)); setTab('past_due'); }, active: tab === 'past_due' },
-        { key: 'trials', label: 'trials end this week', value: sum.trialsEndingThisWeek },
+        { key: 'overdue', label: sum.pastDue ? `overdue (${inr(sum.pastDueAtRisk)} at risk)` : 'overdue', value: sum.pastDue, tone: 'warn', onClick: () => setTab('past_due'), active: tab === 'past_due' },
+        { key: 'trials', label: 'trials end this week', value: sum.trialsEndingThisWeek, onClick: () => setTab('ending'), active: tab === 'ending' },
         { key: 'legacy', label: 'older accounts with no plan (every app open)', value: sum.legacyFailOpen, tone: 'neg' },
       ]
     : null;
@@ -320,64 +336,67 @@ export function Subscriptions({ openCustomer }) {
         counts={counts}
         actions={
           <button type="button" className="ws-btn ws-btn--quiet" onClick={exportCsv} disabled={!d?.subscriptions?.length}>
-            Export
+            {d?.total > d?.pageSize ? 'Export page' : 'Export'}
           </button>
         }
       />
       <Tabs
         label="Which subscriptions"
         value={tab}
-        onChange={(t) => {
-          setD((v) => (v ? { ...v, subscriptions: null } : v));
-          setTab(t);
-        }}
+        onChange={setTab}
         tabs={[
           ['active', 'Active'],
+          ['renewing', 'Renews in 30 days'],
           ['trialing', 'Trial'],
+          ['ending', 'Trial ends in 7 days'],
+          ['paused', 'Paused'],
           ['past_due', 'Overdue'],
           ['cancelled', 'Cancelled'],
           ['all', 'All'],
         ]}
       />
+      <div className="ops-price-actions">
+        <input className="ui-input ops-offer-search" type="search" maxLength={120} aria-label="Search subscriptions" placeholder="Account, company, code or plan" value={q} onChange={e => setView({ tab, page: 0, q: e.target.value })} />
+        {d?.total != null && <span role="status">{d.total} {d.total === 1 ? 'subscription' : 'subscriptions'}</span>}
+      </div>
       <Err onRetry={load}>{error}</Err>
       {!d?.subscriptions ? (
         error ? null : <Loading />
       ) : !d.subscriptions.length ? (
-        <Empty>No subscriptions with this status.</Empty>
+        <Empty>{q ? 'No subscriptions match this search.' : 'No subscriptions with this status.'}</Empty>
       ) : (
         <div className="ws-table-wrap">
-          <table className="ws-table">
+          <table className="ws-table ops-stack ops-queue-table">
             <caption className="sr-only">Subscriptions</caption>
             <thead>
               <tr>
                 <th>Account</th>
-                <th className="hidden md:table-cell">Plan</th>
-                <th className="hidden lg:table-cell">Apps</th>
-                <th className="num hidden sm:table-cell">Amount</th>
-                <th className="num hidden sm:table-cell">Renews</th>
+                <th className="">Plan</th>
+                <th className="">Apps</th>
+                <th className="num">Amount</th>
+                <th className="num">Next date</th>
                 <th>State</th>
               </tr>
             </thead>
             <tbody>
               {d.subscriptions.map((s) => (
                 <tr key={s.accountId}>
-                  <td>
+                  <td data-label="Account">
                     <button type="button" className="ws-name-link" onClick={() => openCustomer(s.accountId)}>
                       {s.name}
                     </button>
-                    {s.amount != null ? <div className="ws-item-sub sm:hidden tabular-nums">{inr(s.amount)} / {s.interval === 'year' ? 'year' : 'month'}</div> : null}
                   </td>
-                  <td className="hidden md:table-cell" style={{ whiteSpace: 'normal' }}>
+                  <td data-label="Plan" style={{ whiteSpace: 'normal' }}>
                     {s.planName ? `${s.planName}${s.interval ? ` · ${s.interval === 'year' ? 'yearly' : 'monthly'}` : ''}` : s.status === 'trialing' ? 'Trial' : <span className="ws-item-sub">No price set</span>}
                     {s.quantity && s.unit ? <div className="ws-item-sub">{units(s.unit, s.quantity)}</div> : null}
                   </td>
-                  <td className="hidden lg:table-cell" style={{ whiteSpace: 'normal' }}>{s.apps.map((a) => APP_NAMES[a] || a).join(', ') || '—'}</td>
-                  <td className="num hidden sm:table-cell">
+                  <td data-label="Apps" style={{ whiteSpace: 'normal' }}>{s.apps.map((a) => APP_NAMES[a] || a).join(', ') || '—'}</td>
+                  <td data-label="Amount" className="num">
                     {s.amount != null ? inr(s.amount) : '—'}
                     {s.offerCode && s.amount !== s.listAmount ? <div className="ws-item-sub">{s.offerCode} until {day(s.offerEndsAt) === '—' ? 'they stop' : day(s.offerEndsAt)}</div> : null}
                   </td>
-                  <td className="num hidden sm:table-cell">{s.status === 'trialing' ? `Ends ${day(s.trialEndsAt)}` : day(s.renewsAt)}</td>
-                  <td>
+                  <td data-label="Next date" className="num">{s.status === 'trialing' ? `Ends ${day(s.trialEndsAt)}` : s.cancelAtPeriodEnd ? `Ends ${day(s.renewsAt)}` : day(s.renewsAt)}</td>
+                  <td data-label="State">
                     <span className={STATUS[s.status]?.[1] || 'ws-pill'}>{STATUS[s.status]?.[0] || s.status}</span>
                   </td>
                 </tr>
@@ -386,6 +405,7 @@ export function Subscriptions({ openCustomer }) {
           </table>
         </div>
       )}
+      {d && <Pager page={page} pages={Math.ceil(d.total / d.pageSize)} onPage={page => setView(v => ({ ...v, page }))} />}
     </>
   );
 }

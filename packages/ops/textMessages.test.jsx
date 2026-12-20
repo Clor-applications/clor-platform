@@ -60,6 +60,12 @@ describe('the Text messages page', () => {
     expect(screen.getByText(/template not approved/)).toBeInTheDocument();
     const send = screen.getByRole('button', { name: 'Send test text' });
     expect(send).toBeDisabled();
+    for (const value of ['1234567890', '9876543210123', '98765 43210x']) {
+      fireEvent.change(screen.getByLabelText('Indian mobile number'), { target: { value } });
+      expect(send).toBeDisabled();
+      fireEvent.submit(send.form);
+      expect(api.opsTestSms).not.toHaveBeenCalled();
+    }
     fireEvent.change(screen.getByLabelText('Indian mobile number'), { target: { value: '98765 43210' } });
     fireEvent.click(send);
     await waitFor(() => expect(api.opsTestSms).toHaveBeenCalledWith('98765 43210'));

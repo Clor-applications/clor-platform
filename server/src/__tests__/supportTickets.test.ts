@@ -120,6 +120,10 @@ describe('customer tickets', () => {
     const changed = (await request(app).patch(`/api/ops/tickets/${t.id}`).set(sup.h).send({ priority: 'HIGH', assignedOperatorId: sup.userId }).expect(200)).body.ticket;
     expect(changed).toMatchObject({ priority: 'HIGH', assignedTo: { id: sup.userId } });
     await request(app).patch(`/api/ops/tickets/${t.id}`).set(sup.h).send({ assignedOperatorId: o.userId }).expect(400);
+    const queue = (query: object) => request(app).get('/api/ops/tickets').query({ q: t.code, page: 0, ...query }).set(sup.h).expect(200);
+    expect((await queue({ attention: '1' })).body.total).toBe(0);
+    expect((await queue({ mine: '1' })).body.total).toBe(1);
+    expect((await queue({ mine: '1', page: 1 })).body.tickets).toHaveLength(0);
     const found = (await request(app).get('/api/ops/tickets').query({ q: t.code }).set(ro.h).expect(200)).body.tickets;
     expect(found.map((x: any) => x.id)).toEqual([t.id]);
 

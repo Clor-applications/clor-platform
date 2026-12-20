@@ -1357,3 +1357,57 @@ html[data-portal='ops'] #ops-main .ops-leads :is(td, th, .ws-item-sub, .ws-name-
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Keep provider references and job errors inside the record on compact screens. */
+html[data-portal='ops'] #ops-main .ops-queue-table :is(td, .ws-item-sub, code, .ws-name-link) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+html[data-portal='ops'] #ops-main .ops-job-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  margin: 12px 0;
+}
+html[data-portal='ops'] #ops-main .ops-job-filter input[type='search'] { width: min(100%, 21rem); }
+html[data-portal='ops'] #ops-main .ops-job-filter label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+html[data-portal='ops'] #ops-main .ops-job-filter span { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+html[data-portal='ops'] #ops-main nav[aria-label='Pages'] { flex-wrap: wrap; }
+
+/* Shared table row heights cannot contain stacked account and ticket details. */
+@media (max-width: 767px) {
+  html[data-portal='ops'] #ops-main :is(.ops-account-row, .ops-ticket-row),
+  html[data-portal='ops'] #ops-main :is(.ops-account-row, .ops-ticket-row) > td {
+    min-width: 0;
+    height: auto !important;
+    max-height: none;
+  }
+  html[data-portal='ops'] #ops-main :is(.ops-account-row, .ops-ticket-row) > td {
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  html[data-portal='ops'] #ops-main :is(.ops-account-row, .ops-ticket-row) :is(.ws-item-sub, .ws-pill, .ws-link) {
+    max-width: 100%;
+    white-space: normal;
+    height: auto !important;
+    overflow-wrap: anywhere;
+  }
+  html[data-portal='ops'] #ops-main [data-account-col='owner'] { grid-column: 1 / -1; }
+}
+@media (max-width: 420px) {
+  html[data-portal='ops'] #ops-main .ops-account-toolbar > * { grid-column: 1 / -1; }
+}
+@media (max-width: 360px) {
+  html[data-portal='ops'] #ops-main .ops-ticket-row > td { grid-column: 1 / -1; }
+}
+@media (max-width: 849px) {
+  html[data-portal='ops'] #ops-main .ops-queue-table td.ops-stack-actions:has(button) {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    max-height: none;
+  }
+}

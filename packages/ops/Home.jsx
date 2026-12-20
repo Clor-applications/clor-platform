@@ -295,7 +295,7 @@ function workGroups(d, go, has, now) {
       k: 'tickets',
       title: d.ticketsOverADay ? `Tickets: urgent or not taken · ${n(d.ticketsOverADay, 'has', 'have')} waited over a day` : 'Tickets: urgent or not taken',
       /* Tickets has no filter for these yet, so the link says what it opens and carries no number. */
-      more: total('tickets') > items('tickets').length ? { label: 'All tickets', open: () => go('tickets') } : null,
+      more: total('tickets') > items('tickets').length ? { label: 'All tickets', open: () => go('tickets', { status: 'attention' }) } : null,
       rows: items('tickets').map((t) => ({
         id: t.id,
         pill: t.priority === 'URGENT' ? ['Urgent', 'danger'] : ['Not taken', 'warn'],
@@ -326,22 +326,21 @@ function workGroups(d, go, has, now) {
     {
       k: 'payments',
       title: 'Failed payments',
-      more: has('payments') && total('payments') > items('payments').length ? { label: 'Open Payments', open: () => go('payments') } : null,
+      more: has('payments') && total('payments') > items('payments').length ? { label: 'Open Payments', open: () => go('payments', { status: 'failed-week' }) } : null,
       rows: items('payments').map((p) => ({
         id: p.id,
         pill: ['Failed', 'danger'],
         title: p.customer || p.what || 'A payment',
         sub: p.detail || p.what,
         money: p.amount,
-        /* A payment nobody could match to a customer has only the Payments log to open. */
-        open: () => (p.accountId ? go('customers', {}, p.accountId) : go('payments')),
+        open: () => p.accountId ? go('customers', {}, p.accountId, 'money') : go('payments', { status: 'failed-week' }),
       })),
     },
     {
       /* Round 55 (renewals B): paid plans renewing in the next 30 days, with the amount and when the customer last signed in. */
       k: 'renewals',
       title: 'Renewals in the next 30 days',
-      more: total('renewals') > items('renewals').length ? { label: `See all ${total('renewals')}`, open: () => go('customers', { status: 'active' }) } : null,
+      more: total('renewals') > items('renewals').length ? { label: `See all ${total('renewals')}`, open: () => go('subscriptions', { status: 'renewing' }) } : null,
       rows: items('renewals').map((r) => ({
         id: r.accountId,
         pill: [renewIn(r.renewsAt, now), 'info'],
@@ -392,7 +391,7 @@ function countRows(d, go, has) {
       : null,
     /* Open tickets that are all taken and none urgent are not listed above, but customers still wait. */
     d.ticketsOpen && !listed('tickets')
-      ? { k: 'tickets', tag: 'Support', tone: 'warn', label: 'Tickets', title: n(d.ticketsOpen, 'ticket needs an answer', 'tickets need an answer'), note: `${n(d.ticketsOpen, 'customer waits', 'customers wait')} for an answer`, open: () => go('tickets') }
+      ? { k: 'tickets', tag: 'Support', tone: 'warn', label: 'Tickets', title: n(d.ticketsOpen, 'ticket needs an answer', 'tickets need an answer'), note: `${n(d.ticketsOpen, 'customer waits', 'customers wait')} for an answer`, open: () => go('tickets', { status: 'OPEN' }) }
       : null,
     d.newDemos || d.followUpsDue
       ? {
@@ -415,10 +414,10 @@ function countRows(d, go, has) {
       ? { k: 'trials', tag: 'Trials', tone: 'warn', label: 'Trials ending this week', title: n(d.trialsEnding, 'trial ends this week', 'trials end this week'), note: `${n(d.trialsEnding, 'trial ends', 'trials end')} in the next 7 days`, open: () => (has('trials') ? go('trials', { ending: '7' }) : go('customers', { status: 'trialing' })) }
       : null,
     d.failedPayments && !listed('payments')
-      ? { k: 'payments', tag: 'Billing', tone: 'danger', label: 'Failed payments', title: n(d.failedPayments, 'payment failed', 'payments failed'), note: `${n(d.failedPayments, 'payment', 'payments')} this week could not be applied`, open: () => (has('payments') ? go('payments') : go('customers', { status: 'overdue' })) }
+      ? { k: 'payments', tag: 'Billing', tone: 'danger', label: 'Failed payments', title: n(d.failedPayments, 'payment failed', 'payments failed'), note: `${n(d.failedPayments, 'payment', 'payments')} this week could not be applied`, open: () => (has('payments') ? go('payments', { status: 'failed-week' }) : go('customers', { status: 'overdue' })) }
       : null,
     d.failedEmails
-      ? { k: 'emails', tag: 'Email', tone: 'warn', label: 'Failed emails', title: n(d.failedEmails, 'email failed', 'emails failed'), note: `${n(d.failedEmails, 'email', 'emails')} this week did not go`, open: () => go('emailLog', { status: 'FAILED' }) }
+      ? { k: 'emails', tag: 'Email', tone: 'warn', label: 'Failed emails', title: n(d.failedEmails, 'email failed', 'emails failed'), note: `${n(d.failedEmails, 'email', 'emails')} this week did not go`, open: () => go('emailLog', { status: 'failed-week' }) }
       : null,
     d.overdue
       ? { k: 'overdue', tag: 'Billing', tone: 'danger', label: 'Overdue', title: n(d.overdue, 'account is overdue', 'accounts are overdue'), note: `${n(d.overdue, 'customer is', 'customers are')} past their trial or payment`, open: () => go('customers', { status: 'overdue' }) }

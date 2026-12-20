@@ -245,21 +245,21 @@ export const SCREENS = {
   integrations: ({ go, has }) => <Integrations go={go} has={has} />,
   demoPricing: ({ go, route }) => <DemoPricing key={JSON.stringify(route.params)} go={go} initial={route.params} />,
   home: ({ go, has, me }) => <Home go={go} has={has} me={me} />,
-  customers: ({ route, go, me }) =>
+  customers: ({ route, go, me, views }) =>
     route.id ? (
       <CustomerPage
         id={route.id}
         tab={route.tab || 'overview'}
         role={me.role}
-        back={() => go('customers')}
-        setTab={(tab) => go('customers', {}, route.id, tab, true)}
+        back={() => go('customers', route.params)}
+        setTab={(tab) => go('customers', route.params, route.id, tab, true)}
         openDemo={(id) => go('demos', {}, id)}
         openLink={(l) => go(l.page, {}, l.id || '')}
         openDenials={(account) => go('denials', { account })}
         openOrgs={(account) => go('orgs', { account })}
       />
     ) : (
-      <Customers key={`${route.params.status || 'all'}|${route.params.tag || ''}`} initialStatus={route.params.status || 'all'} initialTag={route.params.tag || ''} openCustomer={(id) => go('customers', {}, id)} />
+      <Customers views={views} key={`${route.params.status || 'all'}|${route.params.tag || ''}`} initialStatus={route.params.status || 'all'} initialTag={route.params.tag || ''} openCustomer={(id) => go('customers', route.params, id)} />
     ),
   demos: ({ route, go, me }) =>
     route.id ? (
@@ -274,16 +274,16 @@ export const SCREENS = {
   pricing: ({ me }) => <Pricing role={me.role} />,
   customPlans: ({ go, me }) => <CustomPlans role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
   offers: ({ me, go }) => <Offers role={me.role} quote={(offer) => go('demoPricing', { offer })} />,
-  subscriptions: ({ go }) => <Subscriptions openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
+  subscriptions: ({ go, route, views }) => <Subscriptions views={views} key={route.params.status || 'active'} initialStatus={route.params.status} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
   /* Lists across every account (R&D OPS-05, 06, 08, 09): read-only; changes stay on the account's own page. */
   orgs: ({ route, go }) => <Organisations account={route.params.account || ''} openAccount={(id) => go('customers', {}, id)} clearAccount={() => go('orgs', {}, '', '', true)} />,
   users: ({ go }) => <Users openAccount={(id) => go('customers', {}, id, 'users')} />,
   denials: ({ route, go }) => <Denials account={route.params.account || ''} openAccount={(id) => go('customers', {}, id)} clearAccount={() => go('denials', {}, '', '', true)} />,
   switches: ({ go }) => <FeatureSwitches openAccount={(id) => go('customers', {}, id, 'limits')} />,
-  approvals: ({ go }) => <Approvals openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
+  approvals: ({ go, views }) => <Approvals views={views} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
   /* Payments holds the gateways too (keys, test and live) on its Providers tab, so the menu has no Gateways entry of its own. */
   wallet: ({ route, go, me }) => <CreditWallet key={route.id} me={me} go={go} accountId={route.id} />,
-  payments: ({ go, me }) => <Payments role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
+  payments: ({ go, me, route, views }) => <Payments key={route.params.status || 'providers'} views={views} initialStatus={route.params.status} role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
   tax: ({ me }) => <TaxSettings role={me.role} />,
   invoices: ({ route, go, me }) =>
     route.id ? (
@@ -300,16 +300,16 @@ export const SCREENS = {
   sample: ({ go, me }) => <SampleCompany role={me.role} openLinks={() => go('links')} />,
   emailAddresses: ({ me }) => <EmailAddresses role={me.role} />,
   emailTemplates: ({ me }) => <EmailTemplates role={me.role} />,
-  emailLog: ({ route, go, me }) => <EmailLog key={route.params.status || 'all'} role={me.role} initialStatus={route.params.status || 'all'} openCustomer={(id) => go('customers', {}, id)} />,
+  emailLog: ({ route, go, me, views }) => <EmailLog views={views} key={route.params.status || 'all'} role={me.role} initialStatus={route.params.status || 'all'} openCustomer={(id) => go('customers', {}, id)} />,
   textMessages: ({ me }) => <TextMessages role={me.role} />,
   staff: ({ me }) => <Staff me={me} />,
-  tickets: ({ route, go, me }) =>
+  tickets: ({ route, go, me, views }) =>
     route.id === 'new' && ['SUPER_ADMIN', 'SUPPORT'].includes(me.role) ? (
       <NewOpsTicket key={route.params.account || 'choose'} accountId={route.params.account} go={go} />
     ) : route.id && route.id !== 'new' ? (
-      <TicketPage key={route.id} id={route.id} me={me} back={() => go('tickets')} openCustomer={(id) => go('customers', {}, id)} openTicket={(id) => go('tickets', {}, id)} lookUp={(request) => go('health', { request })} />
+      <TicketPage key={route.id} id={route.id} me={me} back={() => go('tickets', route.params)} openCustomer={(id) => go('customers', {}, id)} openTicket={(id) => go('tickets', {}, id)} lookUp={(request) => go('health', { request })} />
     ) : (
-      <Tickets key={route.params.status || 'active'} me={me} initialStatus={route.params.status || 'active'} newTicket={() => go('tickets', {}, 'new')} openTicket={(id) => go('tickets', {}, id)} />
+      <Tickets views={views} key={route.params.status || 'active'} me={me} initialStatus={route.params.status || 'active'} newTicket={() => go('tickets', {}, 'new')} openTicket={(id) => go('tickets', route.params, id)} />
     ),
   alerts: ({ go, me }) => <Alerts go={go} me={me} />,
   announcements: ({ me }) => <Announcements me={me} />,
@@ -319,7 +319,7 @@ export const SCREENS = {
   forms: ({ me }) => <Switches me={me} />,
   connections: ({ go, route }) => <BrokenConnections key={route.params.view || 'all'} readers={route.params.view === 'readers-offline'} go={go} openCustomer={(id) => go('customers', {}, id, 'connections')} />,
   'platform-checks': ({ me }) => <PlatformChecks me={me} />,
-  health: ({ route, go }) => <Health key={route.params.request || ''} go={go} request={route.params.request || ''} />,
+  health: ({ route, go, me }) => <Health role={me.role} key={route.params.request || ''} go={go} request={route.params.request || ''} />,
   audit: ({ go }) => <AuditLog openCustomer={(id) => go('customers', {}, id)} />,
   access: ({ go }) => <AccessRequests openCustomer={(id) => go('customers', {}, id, 'access')} />,
 };

@@ -3,6 +3,7 @@ import { Search } from '@ui/components/ui/lineIcons';
 
 import { notify } from '@ui/components/ui/notify';
 import { PageHead, WsDrawer } from '../../apps/admin/src/screens/wsKit';
+import { useQueueView } from './useQueue';
 import { Empty, Err, Loading, Pager, ReasonDrawer, may, when, errorWords, countLine } from './kit';
 import {
   opsEmailLog,
@@ -316,8 +317,15 @@ function TemplateEditor({ template: t, role, onClose, onSaved }) {
 const MAIL_STATUS = { SENT: 'Sent', FAILED: 'Failed', QUEUED: 'Waiting', SUPPRESSED: 'Not sent' };
 const mailTone = (s) => (s === 'SENT' ? 'ws-pill ws-pill--ok' : s === 'FAILED' ? 'ws-pill ws-pill--danger' : s === 'QUEUED' ? 'ws-pill ws-pill--warn' : 'ws-pill ws-pill--off');
 
-export function EmailLog({ role, initialStatus = 'all', openCustomer }) {
-  const [view, setView] = useState({ status: initialStatus, q: '', page: 0 });
+const deliveryWindows = {
+  'failed-hour': { status: 'FAILED', window: 'hour' },
+  'failed-day': { status: 'FAILED', window: 'day' },
+  'failed-week': { status: 'FAILED', window: 'week' },
+  'queued-stuck': { status: 'QUEUED', window: 'stuck' },
+};
+
+export function EmailLog({ role, initialStatus = 'all', openCustomer, views }) {
+  const [view, setView] = useQueueView(views, 'emailLog', initialStatus, { status: initialStatus, q: '', page: 0 });
   const [answer, setAnswer] = useState(null);
   const [resend, setResend] = useState(null);
   const load = () => setView(current => ({ ...current }));
@@ -326,7 +334,7 @@ export function EmailLog({ role, initialStatus = 'all', openCustomer }) {
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
-      opsEmailLog(view)
+      opsEmailLog({ ...view, ...deliveryWindows[view.status] })
         .then(data => { if (live) setAnswer({ view, data }); })
         .catch(e => { if (live) setAnswer({ view, error: errorWords(e, 'load the email log') }); });
     }, 200);
@@ -350,11 +358,15 @@ export function EmailLog({ role, initialStatus = 'all', openCustomer }) {
         <label className="relative flex-1 min-w-[14rem]" style={{ maxWidth: 460 }}>
           <span className="sr-only">Search the log</span>
           <Search size={16} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 ui-muted" />
-          <input className="ui-input" style={{ paddingLeft: '2.25rem' }} value={view.q} onChange={(e) => setView((v) => ({ ...v, q: e.target.value, page: 0 }))} placeholder="Address or subject" />
+          <input className="ui-input" style={{ paddingLeft: '2.25rem' }} value={view.q} onChange={(e) => setView((v) => ({ ...v, q: e.target.value, page: 0 }))} placeholder="Address or subject" maxLength={120} />
         </label>
         <select className="ui-select" style={{ width: 'auto' }} aria-label="Status" value={view.status} onChange={(e) => setView((v) => ({ ...v, status: e.target.value, page: 0 }))}>
           <option value="all">Every status</option>
           <option value="FAILED">Failed</option>
+          <option value="failed-hour">Failed in the last hour</option>
+          <option value="failed-day">Failed in the last 24 hours</option>
+          <option value="failed-week">Failed in the last 7 days</option>
+          <option value="queued-stuck">Waiting over an hour</option>
           <option value="SENT">Sent</option>
           <option value="QUEUED">Waiting</option>
           <option value="SUPPRESSED">Not sent on purpose</option>

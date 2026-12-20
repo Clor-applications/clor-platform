@@ -224,6 +224,7 @@ const logQuery = z.object({
   status: z.enum(['all', 'SENT', 'FAILED', 'QUEUED', 'SUPPRESSED']).optional(),
   q: z.string().trim().max(120).optional(),
   template: z.string().trim().max(80).optional(),
+  window: z.enum(['stuck', 'hour', 'day', 'week']).optional(),
   page: z.coerce.number().int().min(0).max(10_000).optional(),
 });
 const LOG_PAGE = 50;
@@ -236,6 +237,14 @@ opsEmailRouter.get('/ops/email/log', (req, res) =>
     const { status = 'all', q = '', template, page = 0 } = parsed.data;
     const where: any = {};
     if (status !== 'all') where.status = status;
+    if (parsed.data.window === 'stuck') {
+      where.status = 'QUEUED';
+      where.createdAt = { lt: new Date(Date.now() - 3_600_000) };
+    } else if (parsed.data.window) {
+      where.status = 'FAILED';
+      const hours = { hour: 1, day: 24, week: 168 }[parsed.data.window];
+      where.createdAt = { gt: new Date(Date.now() - hours * 3_600_000) };
+    }
     if (template) where.templateKey = template;
     if (q) where.OR = [{ toEmail: { contains: q, mode: 'insensitive' } }, { subject: { contains: q, mode: 'insensitive' } }];
     const [total, rows, failedWeek] = await Promise.all([

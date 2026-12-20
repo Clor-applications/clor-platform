@@ -80,6 +80,20 @@ describe('email in the operator console', () => {
     expect(digest(0)).not.toHaveProperty('bodyText');
   });
 
+  it('separates hour-old queued mail from failed mail in the day and week windows', async () => {
+    const op = await staff('SUPPORT');
+    const toEmail = 'window-' + op.email;
+    const times = [2, 0, 4, 48, 200];
+    await platformPrisma.emailOutbox.createMany({ data: times.map((hours, i) => ({
+      templateKey: 'people.task_digest', toEmail, subject: 'Mail ' + i, bodyText: 'x',
+      status: i < 2 ? 'QUEUED' : 'FAILED', createdAt: new Date(Date.now() - hours * 3600000),
+    })) });
+    const mail = async (window: string) => (await request(app).get('/api/ops/email/log').query({ q: toEmail, window }).set(op.h).expect(200)).body.messages.map((m: any) => m.subject);
+    expect(await mail('stuck')).toEqual(['Mail 0']);
+    expect(await mail('day')).toEqual(['Mail 2']);
+    expect(await mail('week')).toEqual(['Mail 2', 'Mail 3']);
+  });
+
   it('logs every message with a plain failure reason, and resends a failed one', async () => {
     const sup = await staff('SUPPORT');
     const sales = await staff('SALES');

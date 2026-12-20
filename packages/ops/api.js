@@ -36,7 +36,7 @@ export const opsDealQuote = (id, body) => apiFetch(`/ops/accounts/${enc(id)}/dea
 export const opsSetDeal = (id, body) => apiFetch(`/ops/accounts/${enc(id)}/deal`, { ...o, method: 'POST', body });
 export const opsSubscriptions = (params) => apiFetch(`/ops/subscriptions${q(params)}`, o);
 /* Two-person approval (server: routes/opsApprovals.ts). */
-export const opsApprovals = (status) => apiFetch(`/ops/approvals${q({ status })}`, o);
+export const opsApprovals = (status, page) => apiFetch(`/ops/approvals${q({ status, page })}`, o);
 export const opsApprovalStep = (id, step, note) => apiFetch(`/ops/approvals/${enc(id)}/${step}`, { ...o, method: 'POST', body: note ? { note } : {} });
 export const opsApprovalLimit = (discountPercent, reason) => apiFetch('/ops/approvals/settings', { ...o, method: 'PUT', body: { discountPercent, reason } });
 export const opsAudit = (params) => apiFetch(`/ops/audit${q(params)}`, o);

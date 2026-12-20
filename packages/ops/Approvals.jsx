@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useQueue, useQueueView } from './useQueue';
+import React, { useCallback, useState } from 'react';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 
 import { PageHead } from '../../apps/admin/src/screens/wsKit';
-import { Empty, Err, Loading, ReasonDrawer, Tabs, countsChanged, useRowBusy, when, errorWords } from './kit';
+import { Empty, Err, Loading, Pager, ReasonDrawer, Tabs, countsChanged, useRowBusy, when, errorWords } from './kit';
 import { opsApprovalLimit, opsApprovalStep, opsApprovals } from './api';
 import { Button } from '@ui/components/ui/Primitives';
 
@@ -20,28 +21,16 @@ const STEP = {
   reject: { title: 'Turn down', what: (a) => `${a.customer}: ${a.summary}. Nothing changes for the customer. ${a.askedBy} sees your reason.`, done: 'Turned down.', optional: false },
 };
 
-export function Approvals({ openCustomer }) {
-  const [tab, setTab] = useState('PENDING');
-  const [d, setD] = useState(null);
-  const [error, setError] = useState('');
+export function Approvals({ openCustomer, views }) {
+  const [{ tab, page }, setView] = useQueueView(views, 'approvals', 'all', { tab: 'PENDING', page: 0 });
+  const fetchPage = useCallback(() => opsApprovals(tab, page), [tab, page]);
+  const { data: d, error, reload: load } = useQueue(fetchPage, 'load the approvals');
   const [step, setStep] = useState(null);
   const [limitOpen, setLimitOpen] = useState(false);
   const [limit, setLimit] = useState('');
   const rowBusy = useRowBusy();
 
-  const load = useCallback(() => {
-    opsApprovals(tab)
-      .then((r) => (setD(r), setError('')))
-      .catch((e) => setError(errorWords(e, 'load the approvals')));
-  }, [tab]);
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const changeTab = (t) => {
-    setD(null);
-    setTab(t);
-  };
+  const changeTab = tab => setView({ tab, page: 0 });
   const doStep = async (note) => {
     const r = await opsApprovalStep(step.a.id, step.k, note);
     if (r?.invoiceProblem) notify.info(`${STEP[step.k].done} ${r.invoiceProblem}`);
@@ -70,6 +59,7 @@ export function Approvals({ openCustomer }) {
     });
   };
   const saveLimit = async (reason) => {
+    if (!limitOk) return;
     await opsApprovalLimit(Number(limit), reason);
     notify.success(`Discounts over ${Number(limit)}% now need a second person.`);
     setLimitOpen(false);
@@ -85,7 +75,7 @@ export function Approvals({ openCustomer }) {
           crumbs={['Trust']}
           title="Approvals"
           description={d ? `Deals over ${d.limit}% off, and apps given free or cheaper by hand, wait here until someone other than the person who asked approves them.` : 'Deals over the limit, and apps given free by hand, wait here for a second person.'}
-          counts={d ? `${d.waiting ? `${d.waiting} waiting · ` : ''}requests expire after ${d.expiresHours} hours` : null}
+          counts={d ? `${d.waiting} waiting · Limit ${d.limit}% · Requests expire after ${d.expiresHours} hours` : null}
           actions={
             d?.canChangeLimit ? (
               <button
@@ -117,7 +107,7 @@ export function Approvals({ openCustomer }) {
         ) : d && !rows.length ? (
           <Empty>{tab === 'PENDING' ? 'Nothing is waiting. A deal over the limit, or apps given free by hand, comes here when Finance asks for it.' : tab === 'DONE' ? 'Nothing has been decided yet.' : 'No request has expired.'}</Empty>
         ) : d ? (
-          <ul className="ws-list ws-list--ground" aria-label="Requests">
+          <ul className="ws-list ws-list--ground ops-approval-list" aria-label="Requests">
             {rows.map((a) => (
               <li key={a.id}>
                 <div className="ws-item ws-item--wrap" style={{ alignItems: 'flex-start' }}>
@@ -172,6 +162,7 @@ export function Approvals({ openCustomer }) {
             ))}
           </ul>
         ) : null}
+        {d && <Pager page={page} pages={Math.ceil(d.total / d.pageSize)} onPage={page => setView({ tab, page })} />}
       </div>
       <ReasonDrawer
         open={Boolean(step)}
@@ -183,14 +174,15 @@ export function Approvals({ openCustomer }) {
         onClose={() => setStep(null)}
         onConfirm={doStep}
       />
-      <ReasonDrawer open={limitOpen} title="Discount that needs a second person" confirmLabel="Save limit" ready={limitOk} dirty={Boolean(d) && limit !== String(d.limit)} onClose={() => setLimitOpen(false)} onConfirm={saveLimit}>
+      <ReasonDrawer open={limitOpen} title="Approval limit" confirmLabel="Save limit" ready={limitOk} dirty={Boolean(d) && limit !== String(d.limit)} onClose={() => setLimitOpen(false)} onConfirm={saveLimit}>
         <div className="grid gap-1">
           <label htmlFor="approval-limit" className="text-sm font-semibold">
-            Ask a second person when a subscription takes off more than, %
+            Require approval above this discount (%)
           </label>
-          <input id="approval-limit" className="ui-input tabular-nums" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value.replace(/\D/g, '').slice(0, 2))} aria-describedby="approval-limit-hint" style={{ maxWidth: '8rem' }} />
+          <input id="approval-limit" className="ui-input tabular-nums" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} aria-invalid={!limitOk} aria-describedby="approval-limit-hint" style={{ maxWidth: '8rem' }} />
+          {!limitOk && <span role="alert">Enter a whole percentage from 0 to 90.</span>}
           <span id="approval-limit-hint" className="ws-card-blurb">
-            0 to 90. At 0 every discount needs a second person. Apps given free for good by hand always do.
+            At 0%, every discount needs approval. Permanent free access always needs approval.
           </span>
         </div>
       </ReasonDrawer>

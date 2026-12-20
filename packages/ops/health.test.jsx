@@ -69,11 +69,30 @@ describe('System health', () => {
     expect(screen.getByText(/failed 3 times today · connection refused/)).toBeInTheDocument();
     expect(screen.getByText(/about every 1 day/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'See failed emails' }));
-    expect(go).toHaveBeenCalledWith('emailLog', { status: 'FAILED' });
+    expect(go).toHaveBeenCalledWith('emailLog', { status: 'failed-day' });
     /* A count of failing connections opens the list of whose they are; a zero has nothing to open. */
     expect(screen.getAllByRole('button', { name: 'See which customers' })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'See which customers' }));
     expect(go).toHaveBeenCalledWith('connections');
+  });
+
+  it('filters jobs by name and recent failures and opens delayed email', async () => {
+    const go = vi.fn();
+    api.opsHealth.mockResolvedValue({ ...health, signals: [{ key: 'emails-stuck', label: 'Delayed', count: 1, screen: 'emails' }] });
+    render(<Health go={go} />);
+    fireEvent.change(await screen.findByLabelText('Find a background job'), { target: { value: 'people' } });
+    expect(screen.queryByText('Reader checks')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Failed in the last 24 hours' }));
+    expect(screen.getByText('No matching jobs.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'See waiting emails' }));
+    expect(go).toHaveBeenCalledWith('emailLog', { status: 'queued-stuck' });
+  });
+
+  it('hides event retries for staff without support access', async () => {
+    api.opsParkedEvents.mockResolvedValue({ events: [{ id: 'ev1', name: 'payroll.run.paid.v1', parkedAt: '2026-12-09T06:00:00Z' }] });
+    render(<ParkedEvents role="SALES" />);
+    await screen.findByText('payroll.run.paid.v1');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
   it('opens the logs for a request ID, and says when it is not one', async () => {
@@ -144,7 +163,7 @@ describe('Parked events', () => {
     api.opsParkedEvents.mockResolvedValue({ events: [{ id: 'ev1', name: 'payroll.run.paid.v1', lastError: 'compliance.edit-log: store down', parkedAt: '2026-12-09T06:00:00Z' }] });
     api.opsRetryEvent.mockResolvedValue({ retried: true });
     const onChange = vi.fn();
-    render(<ParkedEvents onChange={onChange} />);
+    render(<ParkedEvents role="SUPPORT" onChange={onChange} />);
     expect(await screen.findByText('payroll.run.paid.v1')).toBeInTheDocument();
     expect(screen.getByText('compliance.edit-log: store down')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));

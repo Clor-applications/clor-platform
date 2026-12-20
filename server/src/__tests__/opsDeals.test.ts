@@ -20,6 +20,25 @@ const { company, staff } = opsKit(app);
 const tag = () => Math.random().toString(36).slice(2, 7).toUpperCase();
 
 describe('offers, custom plans and subscription deals', () => {
+  it('pages past payments with identical timestamps without skipping or duplicating any', async ({ onTestFinished }) => {
+    const reader = await staff('READ_ONLY');
+    const prefix = 'cursor-' + reader.accountId;
+    const receivedAt = new Date(Date.now() - 1000);
+    const where = { gateway: 'test', eventId: { startsWith: prefix } };
+    onTestFinished(async () => { await platformPrisma.paymentEvent.deleteMany({ where }); });
+    await platformPrisma.paymentEvent.createMany({ data: Array.from({ length: 52 }, (_, i) => ({
+      gateway: 'test', type: 'payment.captured', eventId: prefix + i, payload: '{}', status: 'FAILED',
+      receivedAt: i ? receivedAt : new Date(Date.now() - 8 * 86_400_000), reference: prefix + i,
+    })) });
+    const page = (cursor = {}) => request(app).get('/api/ops/payments/events').query({ gateway: 'test', status: 'FAILED', window: 'week', ...cursor }).set(reader.h).expect(200);
+    const first = (await page()).body;
+    const second = (await page({ before: first.next, beforeId: first.nextId })).body;
+    const refs = [...first.events, ...second.events].map(e => e.reference).filter(r => r?.startsWith(prefix));
+    expect(refs).toHaveLength(51);
+    expect(new Set(refs).size).toBe(51);
+    expect(refs).not.toContain(prefix + '0');
+  });
+
   it('Billing makes a custom plan and an offer, sets the deal with a first invoice, and the offer stops at its limit', async () => {
     const fin = await staff('BILLING');
     const sup = await staff('SUPPORT');
@@ -83,6 +102,11 @@ describe('offers, custom plans and subscription deals', () => {
     const list = (await request(app).get('/api/ops/subscriptions').set(reader.h).expect(200)).body;
     expect(list.subscriptions.find((s: any) => s.accountId === a.accountId)).toMatchObject({ planName: 'Meridian special', quantity: 8, amount: 116000, interval: 'month', offerCode: code });
     expect(list.monthly).toBeGreaterThanOrEqual(116000);
+    const renewals = () => request(app).get('/api/ops/subscriptions').query({ q: 'Meridian special', status: 'renewing', page: 0 }).set(reader.h).expect(200);
+    await platformPrisma.subscription.update({ where: { accountId: a.accountId }, data: { currentPeriodEnd: new Date(Date.now() + 2 * 86400000), cancelAtPeriodEnd: false } });
+    expect((await renewals()).body.subscriptions.map((s: any) => s.accountId)).toContain(a.accountId);
+    await platformPrisma.subscription.update({ where: { accountId: a.accountId }, data: { cancelAtPeriodEnd: true } });
+    expect((await renewals()).body.subscriptions.map((s: any) => s.accountId)).not.toContain(a.accountId);
     const opts = (await request(app).get(`/api/ops/accounts/${a.accountId}/deal-options`).set(reader.h).expect(200)).body;
     expect(opts.plans.find((p: any) => p.ref === plan.id)).toMatchObject({ forThisCustomer: true });
     expect(opts.offers.find((o: any) => o.code === code)).toBeUndefined(); // paused

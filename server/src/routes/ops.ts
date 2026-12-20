@@ -751,7 +751,7 @@ opsRouter.get('/ops/home', (req, res) =>
       platformPrisma.demoRequest.count({ where: { followUpAt: { lt: endOfDay }, status: { in: ['NEW', 'CONTACTED', 'DEMO_DONE'] } } }),
       platformPrisma.subscription.count({ where: { status: 'trialing', trialEndsAt: { gte: new Date(now), lte: new Date(now + 7 * DAY) } } }),
       /* A payment the gateway told us about that could not be applied, this week. */
-      platformPrisma.paymentEvent.count({ where: { processed: false, receivedAt: { gte: weekAgo } } }),
+      platformPrisma.paymentEvent.count({ where: { status: 'FAILED', receivedAt: { gte: weekAgo } } }),
       platformPrisma.emailOutbox.count({ where: { status: 'FAILED', createdAt: { gte: weekAgo } } }),
       platformPrisma.account.count({ where: { suspendedAt: { not: null } } }),
       platformPrisma.subscription.count({ where: { OR: [{ status: 'past_due' }, { status: 'trialing', trialEndsAt: { lt: new Date(now) } }] } }),

@@ -40,7 +40,13 @@ opsApprovalsRouter.get('/ops/approvals', (req, res) =>
             : SHOWN.includes(want)
               ? { status: want }
               : {};
-    const rows = await platformPrisma.opsApproval.findMany({ where, orderBy: { createdAt: 'desc' }, take: 200 });
+    const page = z.coerce.number().int().min(0).max(10000).optional().safeParse(req.query.page);
+    if (!page.success) return res.status(400).json({ error: 'Choose a valid page.' });
+    const pageSize = page.data === undefined ? 200 : 50;
+    const [rows, total] = await Promise.all([
+      platformPrisma.opsApproval.findMany({ where, orderBy: [want === 'PENDING' ? { expiresAt: 'asc' } : { createdAt: 'desc' }, { id: 'asc' }], skip: (page.data ?? 0) * pageSize, take: pageSize }),
+      platformPrisma.opsApproval.count({ where }),
+    ]);
     const people = [...new Set(rows.flatMap((r) => [r.requestedBy, r.decidedBy]).filter(Boolean) as string[])];
     const [users, names, settings, waiting] = await Promise.all([
       platformPrisma.user.findMany({ where: { id: { in: people } }, select: { id: true, fullName: true, email: true } }),
@@ -55,7 +61,7 @@ opsApprovalsRouter.get('/ops/approvals', (req, res) =>
     res.json({
       limit: settings.discountPercent,
       expiresHours: EXPIRES_HOURS,
-      waiting,
+      waiting, total, pageSize, page: page.data ?? 0,
       canChangeLimit: role === 'SUPER_ADMIN',
       approvals: rows.map((r) => {
         const status = statusOf(r, now);

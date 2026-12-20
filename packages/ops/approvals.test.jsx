@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ opsApprovals: vi.fn(), opsApprovalStep: vi.fn(), opsApprovalLimit: vi.fn() }));
@@ -31,7 +31,7 @@ describe('operator console: approvals', () => {
     const btns = screen.getAllByRole('button', { name: 'Approve' });
     fireEvent.click(btns[btns.length - 1]);
     await waitFor(() => expect(api.opsApprovalStep).toHaveBeenCalledWith('a1', 'approve', 'Fine for a year'));
-    fireEvent.click(screen.getByRole('button', { name: 'Withdraw the request for Kaveri Traders' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Withdraw the request for Kaveri Traders' }));
     await waitFor(() => expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Withdraw the request for Kaveri Traders?', confirmLabel: 'Withdraw request' })));
     await waitFor(() => expect(api.opsApprovalStep).toHaveBeenCalledWith('a2', 'withdraw'));
   });
@@ -56,13 +56,32 @@ describe('operator console: approvals', () => {
     expect(screen.getByText('Approved, could not be applied')).toBeTruthy();
   });
 
+  it('ignores a late waiting list once the operator moves to decided requests', async () => {
+    let resolve;
+    api.opsApprovals.mockReturnValueOnce(new Promise(r => { resolve = r; })).mockResolvedValueOnce(page([]));
+    render(<Approvals />);
+    await waitFor(() => expect(api.opsApprovals).toHaveBeenCalledWith('PENDING', 0));
+    fireEvent.click(screen.getByRole('tab', { name: 'Decided' }));
+    expect(await screen.findByText('Nothing has been decided yet.')).toBeInTheDocument();
+    await act(async () => resolve(page([{ ...base, id: 'late', canDecide: true }])));
+    expect(screen.queryByText(base.customer)).toBeNull();
+  });
+
   it('lets the owner change the limit, with a reason', async () => {
     api.opsApprovals.mockResolvedValue(page([], { canChangeLimit: true }));
     api.opsApprovalLimit.mockResolvedValue({ discountPercent: 30 });
     render(<Approvals openCustomer={() => {}} />);
     expect(await screen.findByText(/Nothing is waiting/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Change the limit' }));
-    fireEvent.change(screen.getByLabelText(/Ask a second person when a subscription takes off more than/), { target: { value: '30' } });
+    for (const value of ['100', '-2', '2.5']) {
+      const field = screen.getByLabelText(/Require approval above this discount/);
+      fireEvent.change(field, { target: { value } });
+      expect(field).toHaveValue(value);
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      fireEvent.submit(field.form);
+      expect(api.opsApprovalLimit).not.toHaveBeenCalled();
+    }
+    fireEvent.change(screen.getByLabelText(/Require approval above this discount/), { target: { value: '30' } });
     fireEvent.change(screen.getByLabelText(/^Why/), { target: { value: 'Festival season' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save limit' }));
     await waitFor(() => expect(api.opsApprovalLimit).toHaveBeenCalledWith(30, 'Festival season'));

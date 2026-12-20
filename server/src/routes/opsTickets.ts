@@ -22,6 +22,8 @@ const listQuery = z.object({
   status: z.enum(['active', ...STATUSES]).optional(),
   accountId: z.string().trim().max(64).optional(),
   mine: z.enum(['1']).optional(),
+  page: z.coerce.number().int().min(0).max(10000).optional(),
+  attention: z.enum(['1']).optional(),
   q: z.string().trim().max(120).optional(),
 });
 
@@ -30,23 +32,32 @@ opsTicketsRouter.get('/ops/tickets', (req, res) =>
   outsideTenant('ops: tickets', async () => {
     const q = listQuery.safeParse(req.query);
     if (!q.success) return res.status(400).json({ error: 'Check the filters.' });
-    const { status = 'active', accountId, mine, q: text } = q.data;
+    const { status = 'active', accountId, mine, attention, page, q: text } = q.data;
     const where: any = {};
     if (status === 'active') where.status = { in: ['OPEN', 'WAITING'] };
     else where.status = status;
     if (accountId) where.accountId = accountId;
     if (mine) where.assignedOperatorId = req.auth!.userId;
+    if (attention) {
+      where.status = 'OPEN';
+      where.AND = [{ OR: [{ priority: 'URGENT' }, { assignedOperatorId: null }] }];
+    }
     if (text) {
       const n = Number(text.replace(/^t-?/i, ''));
-      where.OR = [{ subject: { contains: text, mode: 'insensitive' } }, ...(Number.isInteger(n) && n > 0 ? [{ number: n }] : [])];
+      where.OR = [{ subject: { contains: text, mode: 'insensitive' } }, ...(Number.isInteger(n) && n > 0 && n <= 2147483647 ? [{ number: n }] : [])];
     }
-    const rows = await platformPrisma.supportTicket.findMany({ where, orderBy: status === 'active' ? [{ updatedAt: 'asc' }] : [{ updatedAt: 'desc' }], take: 200 });
-    const [open, waiting, mineOpen] = await Promise.all([
+    const pageSize = page == null ? 200 : 50;
+    const [rows, total, open, waiting, mineOpen] = await Promise.all([
+      platformPrisma.supportTicket.findMany({ where, orderBy: [
+        ...(status === 'active' ? [{ status: 'asc' as const }] : []),
+        { updatedAt: status === 'active' ? 'asc' : 'desc' }, { id: 'asc' },
+      ], skip: (page ?? 0) * pageSize, take: pageSize }),
+      platformPrisma.supportTicket.count({ where }),
       platformPrisma.supportTicket.count({ where: { status: 'OPEN' } }),
       platformPrisma.supportTicket.count({ where: { status: 'WAITING' } }),
-      platformPrisma.supportTicket.count({ where: { status: 'OPEN', assignedOperatorId: req.auth!.userId } }),
+      platformPrisma.supportTicket.count({ where: { status: { in: ['OPEN', 'WAITING'] }, assignedOperatorId: req.auth!.userId } }),
     ]);
-    res.json({ tickets: await Promise.all(rows.map((t) => staffTicket(t))), counts: { open, waiting, mine: mineOpen } });
+    res.json({ page: page ?? 0, pageSize, total, tickets: await Promise.all(rows.map((t) => staffTicket(t))), counts: { open, waiting, mine: mineOpen } });
   }),
 );
 

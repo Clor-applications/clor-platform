@@ -21,7 +21,7 @@ const groups = [
     ['alerts', 'Review alerts', 'Find the cause and responsible team.', BellRing],
     ['tickets', 'Manage tickets', 'Find requests awaiting a reply.', Headset, 'Review tickets'],
     ['platform-checks', 'Run platform checks', 'Inspect saved results and failures.', ListChecks, 'Review platform checks'],
-    ['health', 'Check background jobs', 'Find late jobs and failed deliveries.', Activity],
+    ['health', 'Check background jobs', 'Check automations, late jobs and failed deliveries.', Activity],
   ]],
 ];
 

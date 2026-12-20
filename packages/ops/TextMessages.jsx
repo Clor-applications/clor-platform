@@ -60,8 +60,11 @@ export function TextMessages({ role }) {
     }
   };
 
+  const validPhone = /^(?:(?:\+?91)|0)?[6-9]\d{9}$/.test(phone.replace(/[\s()-]/g, ''));
+  const canTest = mayChange && !dirty && validPhone && sms.authKeySaved && sms.templateId && !testing;
   const test = async (e) => {
     e.preventDefault();
+    if (!canTest) return;
     setTesting(true);
     try {
       const r = await opsTestSms(phone);
@@ -150,11 +153,12 @@ export function TextMessages({ role }) {
           <form className="flex flex-wrap items-end gap-2" onSubmit={test}>
             <label className="grid gap-1">
               <span className="text-sm font-semibold">Indian mobile number</span>
-              <input className="ui-input tabular-nums" inputMode="tel" autoComplete="off" maxLength={16} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="98765 43210" />
+              <input className="ui-input tabular-nums" inputMode="tel" autoComplete="off" aria-invalid={Boolean(phone) && !validPhone} aria-describedby={phone && !validPhone ? 'ops-sms-error' : undefined} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="98765 43210" />
             </label>
-            <Button plain className="ws-btn ws-btn--quiet" loading={testing} disabled={dirty || phone.replace(/\D/g, '').length < 10 || !sms.authKeySaved || !sms.templateId} type="submit" title={dirty ? 'Save first: the test uses what is saved' : undefined}>
+            <Button plain className="ws-btn ws-btn--quiet" loading={testing} disabled={!canTest} type="submit" title={dirty ? 'Save first: the test uses what is saved' : undefined}>
               Send test text
             </Button>
+            {phone && !validPhone && <span id="ops-sms-error" role="alert">Enter a 10-digit Indian mobile number, optionally prefixed with +91.</span>}
           </form>
         ) : null}
         {sms.lastTestAt ? (
