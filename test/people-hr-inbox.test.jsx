@@ -104,6 +104,20 @@ describe('one Approvals inbox', () => {
     expect(within(screen.getByRole('table')).getByText('Ravi Kumar')).toBeInTheDocument();
   });
 
+  it('limits select-all to the visible priority and clears the note when the priority changes', async () => {
+    approvalsApi.getInbox.mockResolvedValue(INBOX);
+    const { rerender } = render(<Approvals params={{ focus: 'overdue' }} updateParams={() => {}} />);
+    await screen.findAllByText('Meera Shah');
+    const table = screen.getByRole('table');
+    expect(within(table).getAllByRole('row')).toHaveLength(2);
+    fireEvent.click(within(table).getByLabelText('Choose every row on this page'));
+    fireEvent.change(screen.getByLabelText('Note to them'), { target: { value: 'Only for Meera' } });
+    rerender(<Approvals params={{}} updateParams={() => {}} />);
+    expect(screen.queryByLabelText('Note to them')).toBeNull();
+    fireEvent.click(within(screen.getByRole('table')).getByLabelText('Choose Ravi Kumar'));
+    expect(screen.getByLabelText('Note to them').value).toBe('');
+  });
+
   it('decides the chosen rows at once with one note, each through its own bulk route; rejecting needs the note', async () => {
     approvalsApi.getInbox.mockResolvedValue(INBOX);
     render(<Approvals params={{}} updateParams={() => {}} />);

@@ -186,3 +186,16 @@ it('keeps a task available after a failed save and removes it after a confirmed 
   await screen.findByText('No open tasks');
   expect(screen.getByRole('tab', { name: 'My tasks' })).toHaveFocus();
 });
+
+it('drops selected recipients and the bulk note when narrowing the inbox', async () => {
+  mount();
+  const row = (await screen.findAllByText('In at 09:12'))[0].closest('tr');
+  fireEvent.click(within(row).getByRole('checkbox'));
+  fireEvent.change(screen.getByLabelText('Note to them'), { target: { value: 'Ravi only' } });
+  fireEvent.change(screen.getByLabelText('Search approvals'), { target: { value: 'Priya' } });
+  await waitFor(() => expect(screen.queryByLabelText('Note to them')).toBeNull());
+  const other = screen.getAllByText('1h 50m')[0].closest('tr');
+  fireEvent.click(within(other).getByRole('checkbox'));
+  expect(screen.getByLabelText('Note to them').value).toBe('');
+  expect(bulkReviewPunches).not.toHaveBeenCalled();
+});

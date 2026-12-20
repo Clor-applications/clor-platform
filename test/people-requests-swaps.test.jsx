@@ -125,3 +125,21 @@ describe('words', () => {
     expect(missingIn([{ key: 'a', label: 'Purpose', required: true, type: 'TEXT' }], {}, {})).toBe('Purpose is needed.');
   });
 });
+
+it('puts requests needing a reply first and limits personal links to available pages', async () => {
+  const openScreen = vi.fn();
+  const base = { askedAt: '2026-10-30T10:00:00Z', lines: [], files: [], replies: [] };
+  api.myForms.mockResolvedValue({ forms: [], requests: [
+    { ...base, id: '1', formName: 'Identity card', status: 'APPROVED' },
+    { ...base, id: '2', formName: 'Travel letter', status: 'MORE_INFO' },
+  ] });
+  render(<MyRequests navItems={[{ key: 'myLeave' }]} openScreen={openScreen} />);
+  await screen.findAllByText('Travel letter');
+  expect(document.querySelector('tbody tr').textContent).toContain('Travel letter');
+  fireEvent.click(screen.getByRole('button', { name: /My leave/ }));
+  expect(openScreen).toHaveBeenCalledWith('myLeave');
+  expect(screen.queryByText('My attendance')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Search HR requests'), { target: { value: 'identity' } });
+  await waitFor(() => expect(screen.queryByText('Travel letter')).toBeNull());
+  expect(screen.getAllByText('Identity card').length).toBeGreaterThan(0);
+});

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronRight } from '@ui/components/ui/lineIcons';
 
+import PopupSelect from '@ui/components/pickers/PopupSelect';
 import ListHeader from '@ui/components/list/ListHeader';
 import SearchField from '@ui/components/ui/SearchField';
 import { SkeletonCard } from '@ui/components/ui/Primitives';
@@ -45,6 +46,7 @@ const sentence = (name) => String(name || '').replace(/(?!^)\b[A-Z](?=[a-z])/g, 
 
 export default function ReportsHome({ openScreen, navItems = [] }) {
   const [q, setQ] = useState('');
+  const [category, setCategory] = useState('');
   const byKey = useMemo(() => new Map(navItems.filter((i) => i.key).map((i) => [i.key, i])), [navItems]);
   /* A role with no reports gets an empty list; any other failure says so, with a retry, never "No report is open to your role". */
   const none = (e) => (e?.status === 403 ? { reports: [] } : Promise.reject(e));
@@ -59,7 +61,7 @@ export default function ReportsHome({ openScreen, navItems = [] }) {
       const item = byKey.get(key);
       if (item) out.push({ key, group, label: item.label, note, open: () => openScreen?.(key) });
     }
-    for (const r of attendance.data?.reports || []) {
+    for (const r of (hasAttendance && attendance.data?.reports) || []) {
       if (ATTENDANCE_SKIP.has(r.id)) continue;
       out.push({ key: `att:${r.id}`, group: ATTENDANCE_BY_ID[r.id] || ATTENDANCE_GROUP[r.group] || 'Time and attendance', label: ATTENDANCE_NAME[r.id] || sentence(r.name), note: r.description, open: () => openScreen?.('attendanceReports', { report: r.id }) });
     }
@@ -68,7 +70,16 @@ export default function ReportsHome({ openScreen, navItems = [] }) {
   }, [own.data, attendance.data, byKey, hasAttendance, openScreen]);
 
   const needle = q.trim().toLowerCase();
-  const groups = GROUPS.map((title) => ({ title, rows: rows.filter((r) => r.group === title && (!needle || `${r.label} ${r.note} ${title}`.toLowerCase().includes(needle))) })).filter((g) => g.rows.length);
+  const available = GROUPS.map((title) => ({ title, rows: rows.filter((r) => r.group === title) })).filter((g) => g.rows.length);
+  const active = available.find((g) => g.title === category);
+  const terms = needle.split(/\s+/);
+  const groups = (active ? [active] : available).map(({ title, rows: reports }) => ({
+    title,
+    rows: reports.filter((r) => {
+      const text = [r.label, r.note, title].join(' ').toLowerCase();
+      return terms.every((term) => text.includes(term));
+    }),
+  })).filter((g) => g.rows.length);
   const loading = own.loading || attendance.loading;
   /* Round 63 "reportrecent" A: the reports this browser opened last, each with the period last picked. */
   const recent = useMemo(() => {
@@ -83,12 +94,17 @@ export default function ReportsHome({ openScreen, navItems = [] }) {
         title="All reports"
         entity="report"
         toolbarInHeading
-        toolbar={<SearchField value={q} onSearch={setQ} delay={150} placeholder="Search reports" label="Search reports" className="w-full sm:w-80" />}
+        toolbar={<div className="people-find">
+          <SearchField value={q} onSearch={setQ} delay={150} placeholder="Search reports" label="Search reports" className="w-full sm:w-72" />
+          {available.length > 1 && <PopupSelect ariaLabel="Report category" placeholder="All categories" value={active?.title || ''} onChange={setCategory} showValueSubtext={false}
+            options={[{ value: '', label: 'All categories' }, ...available.map((g) => ({ value: g.title, label: g.title, subtext: String(g.rows.length) }))]} />}
+        </div>}
       />
       {loading && !rows.length ? <SkeletonCard lines={8} /> : null}
       {own.error || attendance.error ? <ErrorState error={own.error || attendance.error} onRetry={() => { if (own.error) own.reload(); if (attendance.error) attendance.reload(); }} compact /> : null}
       {!loading && !groups.length && !(own.error || attendance.error) ? <p className="ui-muted text-sm">{needle ? `No report matches “${q}”.` : 'No report is open to your role.'}</p> : null}
-      {!needle && recent.length ? (
+      {needle && !groups.length && !loading && <button className="ui-link" type="button" onClick={() => { setQ(''); setCategory(''); }}>Clear filters</button>}
+      {!needle && !active && recent.length ? (
         <section className="space-y-2" aria-labelledby="rep-recent">
           <h2 id="rep-recent" className="ui-t-sec">Used recently</h2>
           <ul className="ui-settings-rows">
@@ -113,7 +129,7 @@ export default function ReportsHome({ openScreen, navItems = [] }) {
             <ul className="ui-settings-rows">
               {g.rows.map((r) => (
                 <li key={r.key}>
-                  <button type="button" onClick={r.open} className="ui-settings-row">
+                  <button type="button" onClick={r.open} title={r.note} className="ui-settings-row">
                     <span className="ui-settings-row-icon" aria-hidden="true" />
                     <span className="ui-settings-row-label">{r.label}</span>
                     <ChevronRight size={16} aria-hidden="true" className="ui-settings-row-go" />
