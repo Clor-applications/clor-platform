@@ -17,7 +17,11 @@ vi.mock('./Email', () => ({ EmailAddresses: () => <h1>Addresses screen</h1>, Ema
 vi.mock('./AppCatalogue', () => ({ AppCatalogue: () => <h1>Catalogue screen</h1> }));
 vi.mock('./AuditLog', () => ({ AuditLog: () => <h1>Audit screen</h1> }));
 vi.mock('./AccessRequests', () => ({ AccessRequests: () => <h1>Access requests screen</h1> }));
-vi.mock('./DemoRequests', () => ({ DemoRequests: () => <h1>Demo screen</h1>, DemoRequestDetail: () => <h1>Demo detail</h1> }));
+vi.mock('./DemoRequests', () => ({ DemoRequests: () => <h1>Demo screen</h1>, DemoRequestDetail: ({ id, quote, back }) => <><h1>Demo detail</h1>
+  <button type="button" onClick={() => quote({ request: id })}>Check price</button>
+  <button type="button" onClick={back}>Back to my list</button></> }));
+vi.mock('./DemoPricing', () => ({ DemoPricing: ({ initial, go }) =>
+  <button type="button" onClick={() => go('demos', {}, initial.request)}>Return to demo</button> }));
 vi.mock('./Explore', () => ({ ExploreLinks: () => <h1>Links screen</h1>, SampleCompany: () => <h1>Sample screen</h1> }));
 vi.mock('./Trials', () => ({ Trials: ({ openSubscription }) => <div><h1>Trials screen</h1><button type="button" onClick={() => openSubscription('a9')}>Paid plan stand-in</button></div> }));
 vi.mock('./Pricing', () => ({ Pricing: () => <h1>Pricing screen</h1> }));
@@ -229,6 +233,22 @@ describe('the operator console', () => {
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Staff console' })).getByRole('button', { name: /^Payments/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Payer stand-in' }));
     expect(screen.getByRole('heading', { name: 'Customer a7 overview' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['from=my-work', '#/my-work'],
+    ['from=account&account=a1&via=my-work', '#/customers/a1?from=my-work'],
+    ['view=scheduled&source=Website', '#/demos?view=scheduled&source=Website'],
+  ])('returns to the original work context after checking prices for %s', async (filters, expected) => {
+    api.opsMe.mockResolvedValue({ user: { id: 'u1', fullName: 'Ravi' }, role: 'SALES' });
+    window.history.replaceState(null, '', '/ops#/demos/d1?' + filters);
+    render(<OpsConsole />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check price' }));
+    expect(window.location.hash).toBe('#/demoPricing?request=d1');
+    fireEvent.click(screen.getByRole('button', { name: 'Return to demo' }));
+    expect(window.location.hash).toBe('#/demos/d1?' + filters);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to my list' }));
+    expect(window.location.hash).toBe(expected);
   });
 
   it('reads and writes addresses', () => {

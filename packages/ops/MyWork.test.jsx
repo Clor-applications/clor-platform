@@ -55,3 +55,19 @@ it('shows a failed load separately from zero work and retries the current view',
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   await screen.findByText('No matching work.');
 });
+
+it('claims the exact version of an open demo and distinguishes the appointment from a follow-up', async () => {
+  const demo = { ...ticket, kind: 'demo', id: 'd1', title: 'Asha', urgent: false };
+  const mine = { ...demo, unassigned: false, mine: true, dueAt: '2030-05-08T06:00:00Z' };
+  vi.spyOn(api, 'opsWork').mockResolvedValueOnce(page([demo])).mockResolvedValue(page([mine, { ...mine, demoMinutes: 45 }]));
+  const claim = vi.spyOn(api, 'opsSetDemoStatus').mockResolvedValue({});
+  const go = vi.fn();
+  render(<MyWork me={{ ...me, role: 'SALES' }} go={go} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Take demo Asha' }));
+  expect(claim).toHaveBeenCalledWith('d1', { assignedToUserId: 'op', reviewedAt: demo.updatedAt });
+  await screen.findByText('Scheduled demo');
+  expect(screen.getByText('Follow-up')).toBeInTheDocument();
+  expect(screen.getByText(/11:30.*45 min/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Review demo' }));
+  expect(go).toHaveBeenCalledWith('demos', { from: 'my-work' }, 'd1');
+});
