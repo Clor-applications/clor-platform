@@ -1,3 +1,5 @@
+import { currentPrice, monthlyPaise } from '../services/ops/recurringRevenue.js';
+import { istDate } from '../utils/istDate.js';
 import { collectedInvoiceRows } from '../billing/invoices.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -26,44 +28,38 @@ opsInsightsRouter.use('/ops/insights', requireAuth, requireOperator);
 opsInsightsRouter.use('/ops/switches', requireAuth, requireOperator);
 
 const MONTHS = 12;
-const monthKey = (d: Date) => d.toISOString().slice(0, 7);
+const monthKey = (d: Date) => istDate(d).slice(0, 7);
+export { monthlyPaise };
 
-/** The last twelve calendar months, oldest first, as YYYY-MM. */
+/** Calendar months in India, oldest first. */
 export function lastMonths(now = new Date(), n = MONTHS) {
-  const out: string[] = [];
-  for (let i = n - 1; i >= 0; i -= 1) out.push(monthKey(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1))));
-  return out;
-}
-
-/** What one subscription brings in a month, in paise: a yearly price spread over twelve. */
-export function monthlyPaise(s: { periodAmount: number | null; billingInterval: string | null }) {
-  if (!s.periodAmount || s.periodAmount <= 0) return 0;
-  return s.billingInterval === 'year' ? Math.round(s.periodAmount / 12) : s.periodAmount;
+  const [year, month] = monthKey(now).split('-').map(Number);
+  return Array.from({ length: n }, (_, i) => new Date(Date.UTC(year, month - n + i, 1)).toISOString().slice(0, 7));
 }
 
 opsInsightsRouter.get('/ops/insights', (_req, res) =>
   outsideTenant('ops: insights', async () => {
     const now = new Date();
     const months = lastMonths(now);
-    const since = new Date(`${months[0]}-01T00:00:00.000Z`);
+    const since = new Date(`${months[0]}-01T00:00:00+05:30`);
     const [subs, accounts, paid, cancelled] = await Promise.all([
-      platformPrisma.subscription.findMany({ select: { status: true, periodAmount: true, billingInterval: true, planName: true, trialEndsAt: true, items: { select: { appCode: true } } } }),
+      platformPrisma.subscription.findMany({ select: { status: true, periodAmount: true, listAmount: true, offerEndsAt: true, billingInterval: true, planName: true, trialEndsAt: true, items: { select: { appCode: true } } } }),
       platformPrisma.account.findMany({ where: { createdAt: { gte: since } }, select: { createdAt: true } }),
       collectedInvoiceRows(since),
       platformPrisma.operatorAuditEvent.findMany({ where: { action: 'SUBSCRIPTION_CANCELLED', at: { gte: since } }, select: { at: true } }),
     ]);
 
     const byState: Record<string, number> = { trialing: 0, active: 0, past_due: 0, paused: 0, cancelled: 0 };
-    const byApp: Record<string, { customers: number; mrr: number }> = {};
-    const byPlan: Record<string, { customers: number; mrr: number }> = {};
+    const byApp: Record<string, { customers: number; mrr: number }> = Object.create(null);
+    const byPlan: Record<string, { customers: number; mrr: number }> = Object.create(null);
     let mrr = 0;
     let paying = 0;
     let trialsEndingSoon = 0;
     for (const s of subs) {
       byState[s.status] = (byState[s.status] || 0) + 1;
-      if (s.status === 'trialing' && s.trialEndsAt && s.trialEndsAt.getTime() - now.getTime() < 7 * 86_400_000 && s.trialEndsAt > now) trialsEndingSoon += 1;
-      const live = s.status === 'active' || s.status === 'past_due';
-      const m = live ? monthlyPaise(s) : 0;
+      if (s.status === 'trialing' && s.trialEndsAt && s.trialEndsAt.getTime() - now.getTime() <= 7 * 86_400_000 && s.trialEndsAt >= now) trialsEndingSoon += 1;
+      const live = s.status === 'active';
+      const m = live ? monthlyPaise({ periodAmount: currentPrice(s, now), billingInterval: s.billingInterval }) : 0;
       if (m) {
         mrr += m;
         paying += 1;
@@ -72,9 +68,11 @@ opsInsightsRouter.get('/ops/insights', (_req, res) =>
       }
       if (!live && s.status !== 'trialing') continue;
       /* A subscription's money is shared evenly across its apps: there is no price per app on a bundle. */
-      const apps = [...new Set(s.items.map((i) => i.appCode))];
-      for (const app of apps) {
-        byApp[app] = { customers: (byApp[app]?.customers || 0) + 1, mrr: (byApp[app]?.mrr || 0) + (apps.length ? Math.round(m / apps.length) : 0) };
+      const apps = [...new Set(s.items.map((i) => i.appCode))].sort();
+      // Give leftover paise to the first apps in a stable order so the breakdown reconciles.
+      for (const [index, app] of apps.entries()) {
+        const share = Math.floor(m / apps.length) + (index < m % apps.length ? 1 : 0);
+        byApp[app] = { customers: (byApp[app]?.customers || 0) + 1, mrr: (byApp[app]?.mrr || 0) + share };
       }
     }
 

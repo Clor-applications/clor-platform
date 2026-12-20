@@ -1,3 +1,4 @@
+import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import React, { useCallback, useEffect, useState } from 'react';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
@@ -14,15 +15,19 @@ import { Button } from '@ui/components/ui/Primitives';
 function SwitchCard({ s, canChange, onSaved }) {
   const [message, setMessage] = useState(s.open ? '' : s.message);
   const [busy, setBusy] = useState(false);
+  const dirty = canChange && message !== (s.open ? '' : s.message);
+  useUnsavedChanges(dirty);
   const flip = async (open) => {
-    if (busy) return;
+    if (!canChange || busy) return;
+    const editing = !s.open && !open;
+    if (editing && !message.trim()) return;
     /* Pausing takes a public form down: say exactly what visitors will read instead, and ask first. */
     if (!open) {
       const words = message.trim() || s.message;
       const ok = await confirmDialog({
-        title: `Pause ${s.label}?`,
+        title: editing ? 'Update the message for ' + s.label + '?' : 'Pause ' + s.label + '?',
         message: `Visitors to clor.in can no longer send this form until you open it again. In its place they read: “${words}”`,
-        confirmLabel: 'Pause form',
+        confirmLabel: editing ? 'Update message' : 'Pause form',
         tone: 'danger',
       });
       if (!ok) return;
@@ -31,6 +36,7 @@ function SwitchCard({ s, canChange, onSaved }) {
     try {
       const r = await opsSetSwitch(s.name, { open, message: open ? null : message.trim() || null });
       notify.success(open ? 'Open again.' : 'Paused. Visitors read your message.');
+      setMessage(open ? '' : r.switches.find(item => item.name === s.name).message);
       onSaved(r.switches);
     } catch (e) {
       notify.error(errorWords(e, 'change the form'));
@@ -47,24 +53,26 @@ function SwitchCard({ s, canChange, onSaved }) {
           {s.updatedAt ? <span className="ws-item-sub"> · changed {when(s.updatedAt)}</span> : null}
         </p>
         {!s.open ? <p className="ws-item-sub" style={{ whiteSpace: 'normal' }}>Visitors read: “{s.message}”</p> : null}
-        {canChange ? (
-          s.open ? (
-            <>
-              <label className="grid gap-1">
-                <span className="ui-label">Message while paused</span>
-                <textarea className="ui-input" rows={2} maxLength={300} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={s.message} />
-                <span className="ui-caption">Leave empty for the words shown above as the example.</span>
-              </label>
-              <div>
-                <Button plain className="ws-btn ws-btn--danger" loading={busy} onClick={() => flip(false)}>Pause</Button>
-              </div>
-            </>
-          ) : (
-            <div>
-              <Button plain className="ws-btn ws-btn--primary" loading={busy} onClick={() => flip(true)}>Open again</Button>
-            </div>
-          )
-        ) : null}
+        {canChange && <>
+          <label className="grid gap-1">
+            <span className="ui-label">Message while paused</span>
+            <textarea className="ui-input" rows={2} maxLength={300} disabled={busy} value={message} onChange={e => setMessage(e.target.value)} placeholder={s.message} />
+            <span className="ui-caption">{message.length} of 300 characters</span>
+          </label>
+          {dirty && <div className="ops-change-preview">
+            <strong>Visitor preview</strong>
+            <p>{message.trim() || s.message}</p>
+            <button type="button" className="ws-name-link" disabled={busy} onClick={() => setMessage(s.open ? '' : s.message)}>Discard changes</button>
+          </div>}
+          <div className="ops-inline-actions">
+            {s.open ? (
+              <Button plain className="ws-btn ws-btn--danger" loading={busy} onClick={() => flip(false)}>Pause</Button>
+            ) : <>
+              <Button plain className="ws-btn ws-btn--quiet" disabled={busy || !dirty || !message.trim()} onClick={() => flip(false)}>Update message</Button>
+              <Button plain className="ws-btn ws-btn--primary" disabled={busy || dirty} onClick={() => flip(true)}>Open again</Button>
+            </>}
+          </div>
+        </>}
       </div>
     </Panel>
   );

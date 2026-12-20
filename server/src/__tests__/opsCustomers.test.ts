@@ -31,7 +31,7 @@ describe('a customer’s page in the operator console', () => {
     expect(one.subscription).toMatchObject({ status: 'trialing', apps: ['accounting'] });
   }, 90_000);
 
-  it('says how each customer is doing, with the reasons, and can list the worst first', async () => {
+  it('says how each customer is doing, with the reasons, and can list the worst first', async ({ onTestFinished }) => {
     const reader = await staff('READ_ONLY');
     const well = await company('well');
     const late = await company('late');
@@ -39,6 +39,11 @@ describe('a customer’s page in the operator console', () => {
       await setSubscription(c.accountId, { apps: [{ appCode: 'accounting' }], status: 'active' });
       await platformPrisma.user.updateMany({ where: { accountId: c.accountId }, data: { lastLoginAt: new Date() } });
     }
+    // Other Ops tests read the shared overdue and urgent queues. Only leave this customer's records in them during this test.
+    onTestFinished(async () => {
+      await platformPrisma.billingInvoice.deleteMany({ where: { accountId: late.accountId } });
+      await platformPrisma.supportTicket.deleteMany({ where: { accountId: late.accountId } });
+    });
     await platformPrisma.billingInvoice.create({ data: { accountId: late.accountId, status: 'ISSUED', number: `H/${Date.now()}`, total: 118000, dueDate: new Date('2020-01-05') } });
     await platformPrisma.supportTicket.create({ data: { accountId: late.accountId, openedByUserId: late.userId, subject: 'Cannot post', priority: 'URGENT' } });
 

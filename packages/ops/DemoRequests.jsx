@@ -35,7 +35,7 @@ const SIZE = { '1-10': '1–10', '11-20': '11–20', '21-50': '21–50', '51-200
 const STATES = [...new Set(Object.values(GST_STATE_BY_CODE))].filter((s) => !/\(Old\)/.test(s)).sort((a, b) => a.localeCompare(b));
 /* +919845012345 as people read it: +91 98450 12345. */
 const phone = (p) => (/^\+91\d{10}$/.test(p || '') ? `+91 ${p.slice(3, 8)} ${p.slice(8)}` : p);
-const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 const may = (role, ...roles) => role === 'SUPER_ADMIN' || roles.includes(role);
 
 /* What the team did, in a line each. */
@@ -57,17 +57,30 @@ export function DemoPill({ status }) {
 }
 
 /* ------------------------------------------------------------------ list */
-export function DemoRequests({ openRequest }) {
-  const [view, setView] = useState({ status: 'all', page: 0, view: 'all', source: '' });
+export function DemoRequests({ openRequest, initial = {}, onFilters }) {
+  const [local, setLocal] = useState({ status: 'all', page: 0, view: 'all', source: '' });
+  const controlled = Boolean(onFilters);
+  const view = React.useMemo(() => controlled ? {
+    status: Object.hasOwn(DEMO_STATUS, initial.status) ? initial.status : 'all',
+    page: /^\d+$/.test(initial.page) && Number(initial.page) <= 10000 ? Number(initial.page) : 0,
+    view: VIEWS.some(([key]) => key === initial.view) ? initial.view : 'all',
+    source: (initial.source || '').slice(0, 60),
+  } : local, [initial.status, initial.page, initial.view, initial.source, local, controlled]);
+  const setView = (update) => {
+    const next = update(view);
+    if (!onFilters) return setLocal(next);
+    onFilters({ ...next, view: next.view === 'all' ? '' : next.view, status: next.status === 'all' ? '' : next.status });
+  };
   const [data, setData] = useState(null);
-  const [error, setError] = useState('');
+  const [failure, setFailure] = useState(null);
+  const error = failure?.view === view ? failure.message : '';
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
     /* Only the filters in use go on the address. */
     opsDemoRequests({ status: view.status, page: view.page, ...(view.view !== 'all' ? { view: view.view } : {}), ...(view.source ? { source: view.source } : {}) })
-      .then((r) => live && (setData(r), setError('')))
-      .catch((e) => live && setError(errorWords(e, 'load the demo requests')));
+      .then((r) => live && (setData({ ...r, filter: view }), setFailure(null)))
+      .catch((e) => live && setFailure({ view, message: errorWords(e, 'load the demo requests') }));
     return () => {
       live = false;
     };
@@ -77,7 +90,7 @@ export function DemoRequests({ openRequest }) {
   return (
     <>
       <PageHead crumbs={['Customers and sales']} title="Demo requests" counts={data ? (waiting ? `${waiting} new` : 'None new') : null} />
-      <div className="flex flex-wrap gap-2 items-center">
+      <div className="flex flex-wrap gap-2 items-center ops-lead-filters">
         <select className="ui-select" style={{ width: 'auto' }} aria-label="Whose" value={view.view} onChange={(e) => setView((v) => ({ ...v, view: e.target.value, page: 0 }))}>
           {VIEWS.map(([k, l]) => (
             <option key={k} value={k}>
@@ -104,8 +117,8 @@ export function DemoRequests({ openRequest }) {
           </select>
         ) : null}
       </div>
-      <Err onRetry={() => setTick((n) => n + 1)}>{error}</Err>
-      {!data ? (
+      <Err onRetry={() => { setFailure(null); setTick((n) => n + 1); }}>{error}</Err>
+      {data?.filter !== view ? (
         error ? null : <Loading />
       ) : data.requests.length === 0 ? (
         <div className="ws-empty">
@@ -123,8 +136,8 @@ export function DemoRequests({ openRequest }) {
         </div>
       ) : (
         <div className="ws-table-wrap">
-          <table className="ws-table">
-            <caption className="sr-only">Demo requests, newest first</caption>
+          <table className="ws-table ops-stack ops-leads">
+            <caption className="sr-only">{view.view === 'due' ? 'Demo requests, earliest follow-up first' : 'Demo requests, newest first'}</caption>
             <thead>
               <tr>
                 <th>Date</th>
@@ -141,34 +154,34 @@ export function DemoRequests({ openRequest }) {
             <tbody>
               {data.requests.map((r) => (
                 <tr key={r.id}>
-                  <td>
+                  <td data-label="Date">
                     {day(r.createdAt)}
                     <div className="ws-item-sub">{ago(r.createdAt)}</div>
                   </td>
-                  <td>
+                  <td data-label="Contact">
                     <button type="button" className="ws-name-link" onClick={() => openRequest(r.id)}>{r.name}</button>
                     <div className="ws-item-sub">{r.email || phone(r.phone)}</div>
                   </td>
-                  <td>
+                  <td data-label="Company">
                     <div>{r.company}</div>
                     <div className="ws-item-sub">{[r.sourceDetail?.kind === 'enquiry' ? 'Enquiry' : '', r.city, r.source].filter(Boolean).join(' · ')}</div>
                   </td>
-                  <td>{appsText(r.apps)}</td>
-                  <td>{SIZE[r.companySize] || r.companySize || '—'}</td>
-                  <td className="num">{r.users ?? '—'}</td>
-                  <td>{r.assignedToName || <span className="ws-item-sub">Nobody yet</span>}</td>
-                  <td>{r.followUpAt ? <span className={isDue(r.followUpAt) && !['ACCOUNT_CREATED', 'NOT_A_FIT'].includes(r.status) ? 'ws-pill ws-pill--warn' : undefined}>{day(r.followUpAt)}</span> : '—'}</td>
-                  <td><DemoPill status={r.status} /></td>
+                  <td data-label="Apps">{appsText(r.apps)}</td>
+                  <td data-label="Size">{SIZE[r.companySize] || r.companySize || '—'}</td>
+                  <td data-label="Users" className="num">{r.users ?? '—'}</td>
+                  <td data-label="Owner">{r.assignedToName || <span className="ws-item-sub">Nobody yet</span>}</td>
+                  <td data-label="Follow up">{r.followUpAt ? <span className={isDue(r.followUpAt) && !['ACCOUNT_CREATED', 'NOT_A_FIT'].includes(r.status) ? 'ws-pill ws-pill--warn' : undefined}>{day(r.followUpAt)}</span> : '—'}</td>
+                  <td data-label="Status"><DemoPill status={r.status} /></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-      {pages > 1 ? (
+      {data?.filter === view && (pages > 1 || view.page > 0) ? (
         <nav className="flex items-center gap-2" aria-label="Pages">
           <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={view.page === 0} onClick={() => setView((v) => ({ ...v, page: v.page - 1 }))}>Previous</button>
-          <span className="ws-head-meta">Page {view.page + 1} of {pages}</span>
+          <span className="ws-head-meta">{view.page >= pages ? 'This page is empty' : `Page ${view.page + 1} of ${pages}`}</span>
           <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={view.page + 1 >= pages} onClick={() => setView((v) => ({ ...v, page: v.page + 1 }))}>Next</button>
         </nav>
       ) : null}
@@ -177,7 +190,7 @@ export function DemoRequests({ openRequest }) {
 }
 
 /* ------------------------------------------------------------ one request */
-export function DemoRequestDetail({ id, role, back, openAccount }) {
+export function DemoRequestDetail({ id, role, back, openAccount, quote }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('NEW');
@@ -215,7 +228,7 @@ export function DemoRequestDetail({ id, role, back, openAccount }) {
   if (!d) return error ? <Err onRetry={() => (setError(''), load())}>{error}</Err> : <Loading />;
   const closed = r.status === 'ACCOUNT_CREATED';
   const mayMove = may(role, 'SALES', 'SUPPORT', 'BILLING');
-  const mayCreate = may(role, 'BILLING');
+  const mayCreate = may(role, 'SALES', 'BILLING');
 
   const save = async (e) => {
     e.preventDefault();
@@ -251,11 +264,14 @@ export function DemoRequestDetail({ id, role, back, openAccount }) {
         title={r.company}
         counts={<>{r.name} · asked {day(r.createdAt)}</>}
         actions={
-          closed && d.account ? (
-            <button type="button" className="ws-btn ws-btn--quiet" onClick={() => openAccount(d.account.id)}>Open the account</button>
-          ) : mayCreate ? (
-            <button type="button" className="ws-btn ws-btn--primary" onClick={() => setCreating(true)}>Create account</button>
-          ) : null
+          <div className="ops-inline-actions">
+            {quote && <button className="ws-btn ws-btn--quiet" onClick={() => quote({ app: r.apps?.[0], users: r.users })}>Preview price</button>}
+            {closed && d.account ? (
+              <button type="button" className="ws-btn ws-btn--quiet" onClick={() => openAccount(d.account.id)}>Open the account</button>
+            ) : mayCreate && !closed ? (
+              <button type="button" className="ws-btn ws-btn--primary" onClick={() => setCreating(true)}>Create account</button>
+            ) : null}
+          </div>
         }
       />
       {closed && d.account ? (
@@ -448,16 +464,18 @@ function CreateAccount({ open, request, onClose, onDone }) {
   useEffect(() => {
     if (!open) return;
     setOwnerEmail('');
+    setState('');
+    setTrialDays(30);
     setApps(new Set(request.apps));
     setError('');
   }, [open, request.apps]);
   const days = Number(trialDays);
-  const daysOk = Number.isInteger(days) && days >= 1 && days <= 90;
+  const daysOk = /^\d+$/.test(String(trialDays)) && Number.isInteger(days) && days >= 1 && days <= 90;
   const dirty = Boolean(state || ownerEmail) || String(trialDays) !== '30' || apps.size !== request.apps.length || request.apps.some((k) => !apps.has(k));
   const close = () => { if (!busy) onClose(); };
   const submit = async (e) => {
     e.preventDefault();
-    if (busy || !daysOk) return;
+    if (busy || !daysOk || !state || !apps.size) return;
     setBusy(true);
     setError('');
     try {
@@ -514,7 +532,7 @@ function CreateAccount({ open, request, onClose, onDone }) {
             type="text"
             inputMode="numeric"
             value={trialDays}
-            onChange={(e) => setTrialDays(e.target.value.replace(/\D/g, '').slice(0, 2))}
+            onChange={(e) => setTrialDays(e.target.value)}
             aria-invalid={!daysOk || undefined}
             aria-describedby="ops-demo-days-hint"
           />

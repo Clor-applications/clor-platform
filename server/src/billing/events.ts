@@ -382,12 +382,17 @@ export function describe(type: string): string {
 export const EVENT_STATUSES: EventStatus[] = ['APPLIED', 'RECORDED', 'FAILED', 'REJECTED'];
 
 /** The Payments log, newest first, 50 at a time. */
-export async function listEvents(q: { status?: string; gateway?: string; before?: string }) {
+export async function listEvents(q: { status?: string; gateway?: string; before?: string; beforeId?: string; week?: boolean }) {
   const where: Record<string, unknown> = {};
   if (q.status && (EVENT_STATUSES as string[]).includes(q.status)) where.status = q.status;
   if (q.gateway) where.gateway = q.gateway;
-  if (q.before) where.receivedAt = { lt: new Date(q.before) };
-  const rows = await platformPrisma.paymentEvent.findMany({ where, orderBy: { receivedAt: 'desc' }, take: 51 });
+  if (q.week) where.receivedAt = { gte: new Date(Date.now() - 7 * 86_400_000) };
+  // Several provider events can arrive within one millisecond.
+  if (q.before) {
+    const at = new Date(q.before);
+    where.OR = [{ receivedAt: { lt: at } }, ...(q.beforeId ? [{ receivedAt: at, id: { lt: q.beforeId } }] : [])];
+  }
+  const rows = await platformPrisma.paymentEvent.findMany({ where, orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }], take: 51 });
   const page = rows.slice(0, 50);
   const ids = [...new Set(page.map((r) => r.accountId).filter(Boolean))] as string[];
   const accounts = ids.length ? await platformPrisma.account.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
@@ -408,6 +413,7 @@ export async function listEvents(q: { status?: string; gateway?: string; before?
       attempts: r.attempts,
       canRetry: retryable(r),
     })),
+    nextId: rows.length > 50 ? page[page.length - 1].id : null,
     next: rows.length > 50 ? page[page.length - 1].receivedAt.toISOString() : null,
   };
 }

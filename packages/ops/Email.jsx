@@ -3,6 +3,7 @@ import { Search } from '@ui/components/ui/lineIcons';
 
 import { notify } from '@ui/components/ui/notify';
 import { PageHead, WsDrawer } from '../../apps/admin/src/screens/wsKit';
+import { useQueueView } from './useQueue';
 import { Empty, Err, Loading, Pager, ReasonDrawer, may, when, errorWords, countLine } from './kit';
 import {
   opsEmailLog,
@@ -316,20 +317,29 @@ function TemplateEditor({ template: t, role, onClose, onSaved }) {
 const MAIL_STATUS = { SENT: 'Sent', FAILED: 'Failed', QUEUED: 'Waiting', SUPPRESSED: 'Not sent' };
 const mailTone = (s) => (s === 'SENT' ? 'ws-pill ws-pill--ok' : s === 'FAILED' ? 'ws-pill ws-pill--danger' : s === 'QUEUED' ? 'ws-pill ws-pill--warn' : 'ws-pill ws-pill--off');
 
-export function EmailLog({ role, initialStatus = 'all', openCustomer }) {
-  const [view, setView] = useState({ status: initialStatus, q: '', page: 0 });
-  const [d, setD] = useState(null);
-  const [error, setError] = useState('');
+const deliveryWindows = {
+  'failed-hour': { status: 'FAILED', window: 'hour' },
+  'failed-day': { status: 'FAILED', window: 'day' },
+  'failed-week': { status: 'FAILED', window: 'week' },
+  'queued-stuck': { status: 'QUEUED', window: 'stuck' },
+};
+
+export function EmailLog({ role, initialStatus = 'all', openCustomer, views }) {
+  const [view, setView] = useQueueView(views, 'emailLog', initialStatus, { status: initialStatus, q: '', page: 0 });
+  const [answer, setAnswer] = useState(null);
   const [resend, setResend] = useState(null);
-  const load = useCallback(() => {
-    opsEmailLog(view)
-      .then((r) => (setD(r), setError('')))
-      .catch((e) => setError(errorWords(e, 'load the email log')));
-  }, [view]);
+  const load = () => setView(current => ({ ...current }));
+  const d = answer?.view === view ? answer.data : null;
+  const error = answer?.view === view ? answer.error : '';
   useEffect(() => {
-    const t = setTimeout(load, 200);
-    return () => clearTimeout(t);
-  }, [load]);
+    let live = true;
+    const t = setTimeout(() => {
+      opsEmailLog({ ...view, ...deliveryWindows[view.status] })
+        .then(data => { if (live) setAnswer({ view, data }); })
+        .catch(e => { if (live) setAnswer({ view, error: errorWords(e, 'load the email log') }); });
+    }, 200);
+    return () => { live = false; clearTimeout(t); };
+  }, [view]);
   const canResend = may(role, 'SUPPORT', 'BILLING');
   const pages = d ? Math.max(1, Math.ceil(d.total / d.pageSize)) : 1;
 
@@ -348,11 +358,15 @@ export function EmailLog({ role, initialStatus = 'all', openCustomer }) {
         <label className="relative flex-1 min-w-[14rem]" style={{ maxWidth: 460 }}>
           <span className="sr-only">Search the log</span>
           <Search size={16} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 ui-muted" />
-          <input className="ui-input" style={{ paddingLeft: '2.25rem' }} value={view.q} onChange={(e) => setView((v) => ({ ...v, q: e.target.value, page: 0 }))} placeholder="Address or subject" />
+          <input className="ui-input" style={{ paddingLeft: '2.25rem' }} value={view.q} onChange={(e) => setView((v) => ({ ...v, q: e.target.value, page: 0 }))} placeholder="Address or subject" maxLength={120} />
         </label>
         <select className="ui-select" style={{ width: 'auto' }} aria-label="Status" value={view.status} onChange={(e) => setView((v) => ({ ...v, status: e.target.value, page: 0 }))}>
           <option value="all">Every status</option>
           <option value="FAILED">Failed</option>
+          <option value="failed-hour">Failed in the last hour</option>
+          <option value="failed-day">Failed in the last 24 hours</option>
+          <option value="failed-week">Failed in the last 7 days</option>
+          <option value="queued-stuck">Waiting over an hour</option>
           <option value="SENT">Sent</option>
           <option value="QUEUED">Waiting</option>
           <option value="SUPPRESSED">Not sent on purpose</option>
@@ -383,6 +397,9 @@ export function EmailLog({ role, initialStatus = 'all', openCustomer }) {
                   <td className="tabular-nums" data-label="When">{when(m.at)}</td>
                   <td className="ops-primary" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 160 }}>
                     {m.to}
+                    {m.company ? (
+                      <div className="ws-item-sub">Company · {m.company.name}{m.company.code ? ' · ' + m.company.code : ''}</div>
+                    ) : m.template === 'people.task_digest' ? <div className="ws-item-sub">Company unavailable</div> : null}
                     {m.accountName ? (
                       <div className="ws-item-sub">
                         <button type="button" className="ws-name-link" onClick={() => openCustomer(m.accountId)}>{m.accountName}</button>
@@ -412,7 +429,7 @@ export function EmailLog({ role, initialStatus = 'all', openCustomer }) {
       <ReasonDrawer
         open={Boolean(resend)}
         title="Resend this email"
-        what={resend ? `“${resend.subject}” goes to ${resend.to} again, exactly as it was.${resend.reason ? ` Last time: ${resend.reason}` : ''}` : ''}
+        what={resend ? `“${resend.subject}” goes to ${resend.to} again${resend.company ? ' for ' + resend.company.name : ''}, exactly as it was.${resend.reason ? ` Last time: ${resend.reason}` : ''}` : ''}
         confirmLabel="Resend"
         onClose={() => setResend(null)}
         onConfirm={run}

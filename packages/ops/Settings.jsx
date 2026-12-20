@@ -1,3 +1,4 @@
+import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { taxChangeWords } from './taxSettingsText';
 import React, { useEffect, useState } from 'react';
 
@@ -21,6 +22,11 @@ const STATES = Object.entries(GST_STATE_BY_CODE)
   .sort((a, b) => a[1].localeCompare(b[1]));
 const may = (role, ...roles) => role === 'SUPER_ADMIN' || roles.includes(role);
 
+const formValues = tax => ({
+  registered: tax.registered, gstin: tax.gstin || '', legalName: tax.legalName || '',
+  state: tax.stateCode || '', sac: tax.sac || '', ratePercent: tax.ratePercent,
+});
+
 export function Settings({ role }) {
   const [tax, setTax] = useState(null);
   const [rates, setRates] = useState([0, 5, 12, 18, 28]);
@@ -33,10 +39,12 @@ export function Settings({ role }) {
       .then((r) => {
         setTax(r.tax);
         setRates(r.rates || rates);
-        setF({ registered: r.tax.registered, gstin: r.tax.gstin || '', legalName: r.tax.legalName || '', state: r.tax.stateCode || '', sac: r.tax.sac || '', ratePercent: r.tax.ratePercent });
+        setF(formValues(r.tax));
       })
       .catch((e) => setError(errorWords(e, 'load the tax settings')));
-  const saved = tax ? { registered: tax.registered, gstin: tax.gstin || '', legalName: tax.legalName || '', state: tax.stateCode || '', sac: tax.sac || '', ratePercent: tax.ratePercent } : null;
+  const saved = tax && formValues(tax);
+  const change = saved && f && taxChangeWords(saved, f);
+  useUnsavedChanges(Boolean(change));
   useEffect(() => {
     load();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -51,8 +59,7 @@ export function Settings({ role }) {
   };
   const save = async (e) => {
     e.preventDefault();
-    if (busy) return;
-    const change = taxChangeWords(saved, f);
+    if (busy || !mayChange) return;
     if (!change) {
       notify.info('Nothing changed.');
       return;
@@ -67,9 +74,10 @@ export function Settings({ role }) {
     setBusy(true);
     setProblems([]);
     try {
-      await opsSaveTax({ registered: f.registered, gstin: f.gstin || null, legalName: f.legalName || null, state: f.state || null, sac: f.sac || null, ratePercent: Number(f.ratePercent) });
+      const result = await opsSaveTax({ registered: f.registered, gstin: f.gstin || null, legalName: f.legalName || null, state: f.state || null, sac: f.sac || null, ratePercent: Number(f.ratePercent) });
       notify.success(f.registered ? `Saved. Quotes now add GST at ${f.ratePercent}%.` : 'Saved. No GST is charged.');
-      load();
+      setTax(result.tax);
+      setF(formValues(result.tax));
     } catch (err) {
       setProblems(err?.data?.problems || [errorWords(err, 'save the tax settings')]);
     } finally {
@@ -85,7 +93,7 @@ export function Settings({ role }) {
         counts={tax.registered ? `GST registered · ${tax.gstin}` : 'Not GST registered'}
         actions={
           mayChange ? (
-            <Button plain className="ws-btn ws-btn--primary" loading={busy} type="submit" form="ops-tax">
+            <Button plain className="ws-btn ws-btn--primary" loading={busy} disabled={!change} type="submit" form="ops-tax">
               Save tax settings
             </Button>
           ) : null
@@ -94,8 +102,13 @@ export function Settings({ role }) {
       <Panel title="GST registration">
         <p className="ws-card-blurb">{tax.note}</p>
         <form id="ops-tax" className="grid gap-5" onSubmit={save} style={{ maxWidth: 560 }}>
+          {change && <div className="ops-change-preview">
+            <strong>Unsaved changes</strong>
+            <ul>{change.changes.map(line => <li key={line}>{line}</li>)}</ul>
+            <button type="button" className="ws-name-link" disabled={busy} onClick={() => { setF(saved); setProblems([]); }}>Discard changes</button>
+          </div>}
           <label className="flex gap-2 items-start">
-            <input type="checkbox" checked={f.registered} disabled={!mayChange} onChange={set('registered')} />
+            <input type="checkbox" checked={f.registered} disabled={!mayChange || busy} onChange={set('registered')} />
             <span>
               <span className="font-semibold">CLOR is GST registered</span>
               <span className="ws-card-blurb" style={{ display: 'block' }}>
@@ -107,21 +120,21 @@ export function Settings({ role }) {
             <label htmlFor="ops-tax-gstin" className="text-sm font-semibold">
               GSTIN
             </label>
-            <input id="ops-tax-gstin" className="ui-input ui-mono" maxLength={15} value={f.gstin} disabled={!mayChange} onChange={onGstin} placeholder="29AAAAA0000A1Z5" />
+            <input id="ops-tax-gstin" className="ui-input ui-mono" maxLength={15} value={f.gstin} disabled={!mayChange || busy} onChange={onGstin} placeholder="29AAAAA0000A1Z5" />
             <span className="ws-card-blurb">The 15 characters on CLOR’s GST registration certificate (form GST REG-06).</span>
           </div>
           <div className="grid gap-1">
             <label htmlFor="ops-tax-name" className="text-sm font-semibold">
               Legal name
             </label>
-            <input id="ops-tax-name" className="ui-input" maxLength={160} value={f.legalName} disabled={!mayChange} onChange={set('legalName')} placeholder="CLOR Applications Private Limited" />
+            <input id="ops-tax-name" className="ui-input" maxLength={160} value={f.legalName} disabled={!mayChange || busy} onChange={set('legalName')} placeholder="CLOR Applications Private Limited" />
             <span className="ws-card-blurb">Exactly as it is on the registration certificate. It is printed on CLOR’s invoices.</span>
           </div>
           <div className="grid gap-1">
             <label htmlFor="ops-tax-state" className="text-sm font-semibold">
               State
             </label>
-            <SelectField id="ops-tax-state" className="ui-select" value={f.state} disabled={!mayChange} onChange={set('state')}>
+            <SelectField id="ops-tax-state" className="ui-select" value={f.state} disabled={!mayChange || busy} onChange={set('state')}>
               <option value="">Choose</option>
               {STATES.map(([code, name]) => (
                 <option key={code} value={code}>
@@ -136,21 +149,21 @@ export function Settings({ role }) {
               <label htmlFor="ops-tax-sac" className="text-sm font-semibold">
                 SAC code
               </label>
-              <input id="ops-tax-sac" className="ui-input tabular-nums" maxLength={8} inputMode="numeric" value={f.sac} disabled={!mayChange} onChange={set('sac')} placeholder="998314" />
+              <input id="ops-tax-sac" className="ui-input tabular-nums" maxLength={8} inputMode="numeric" value={f.sac} disabled={!mayChange || busy} onChange={set('sac')} placeholder="998314" />
               <span className="ws-card-blurb">The service code your accountant chose for CLOR’s subscriptions.</span>
             </div>
             <div className="grid gap-1">
               <label htmlFor="ops-tax-rate" className="text-sm font-semibold">
                 Rate
               </label>
-              <select id="ops-tax-rate" className="ui-select" value={f.ratePercent} disabled={!mayChange} onChange={set('ratePercent')}>
+              <select id="ops-tax-rate" className="ui-select" value={f.ratePercent} disabled={!mayChange || busy} onChange={set('ratePercent')}>
                 {rates.map((r) => (
                   <option key={r} value={r}>
                     {r}%
                   </option>
                 ))}
               </select>
-              <span className="ws-card-blurb">18% for software subscriptions.</span>
+
             </div>
           </div>
           <ErrorSummary errors={Object.fromEntries(problems.map((p, i) => [`p${i}`, p]))} />

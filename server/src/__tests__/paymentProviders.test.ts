@@ -234,7 +234,13 @@ describe('a payment recorded by hand', () => {
     const pay = { accountId, amount: 50000, reference: 'utr412345678901', paidOn: '2026-11-09', months: 1 };
     expect((await request(app).post('/api/ops/payments/manual').set(h).send({ ...pay, reference: 'x' }).expect(400)).body.error).toBe('Enter the UTR or bank reference: 6 to 40 letters and digits.');
     const before = Date.now();
+    const tomorrow = new Date(Date.now() + 330 * 60_000 + 86_400_000).toISOString().slice(0, 10);
+    for (const paidOn of ['2025-02-30', tomorrow]) {
+      await request(app).post('/api/ops/payments/manual').set(h).send({ ...pay, paidOn }).expect(400);
+    }
     const r = await request(app).post('/api/ops/payments/manual').set(h).send(pay).expect(200);
+    const event = await db(() => platformPrisma.paymentEvent.findUniqueOrThrow({ where: { id: r.body.id } }));
+    expect(JSON.parse(event.payload).paidOn).toBe(pay.paidOn);
     expect(r.body.status).toBe('APPLIED');
     const sub = await db(() => getSubscription(accountId));
     expect(sub!.status).toBe('active');

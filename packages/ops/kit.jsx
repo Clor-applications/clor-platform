@@ -144,6 +144,7 @@ export function ReasonDrawer({ open, title, what, confirmLabel, cancelLabel = 'C
   const submit = async (e) => {
     e.preventDefault();
     if (busy) return;
+    if (!ready) return;
     if (!okReason) {
       setTried(true);
       return;

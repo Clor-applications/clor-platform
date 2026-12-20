@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 
 import { PageHead, Panel, ago } from '../../apps/admin/src/screens/wsKit';
-import { Err, Loading, day, when, errorWords } from './kit';
+import { Err, Loading, may, day, when, errorWords } from './kit';
 import { opsBooksCheck, opsHealth, opsParkedEvents, opsRequestLookup, opsRetryEvent } from './api';
 
 /**
@@ -28,7 +28,7 @@ export const workerName = (w) =>
 
 const gapWords = (m) => (m == null ? 'not enough runs yet' : m < 1 ? 'several times a minute' : m >= 1440 ? `about every ${Math.round(m / 1440)} ${Math.round(m / 1440) === 1 ? 'day' : 'days'}` : m >= 60 ? `about every ${Math.round(m / 60)} ${Math.round(m / 60) === 1 ? 'hour' : 'hours'}` : `about every ${m} min`);
 
-export function Health({ go, request = '' }) {
+export function Health({ go, role, request = '' }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
   const load = useCallback(() => {
@@ -37,8 +37,13 @@ export function Health({ go, request = '' }) {
   useEffect(load, [load]);
 
   const [word, cls, says] = OVERALL[d?.overall] || [];
-  const troubled = d ? d.workers.filter((w) => w.state !== 'ok') : [];
-  const fine = d ? d.workers.filter((w) => w.state === 'ok') : [];
+  const [search, setSearch] = useState('');
+  const [failuresOnly, setFailuresOnly] = useState(false);
+  const needle = search.trim().toLowerCase();
+  const matching = (d?.workers || []).filter(w =>
+    (!failuresOnly || w.failedToday > 0) && (workerName(w.worker) + ' ' + w.worker).toLowerCase().includes(needle));
+  const troubled = matching.filter(w => w.state !== 'ok');
+  const fine = matching.filter(w => w.state === 'ok');
   return (
     <>
       <PageHead
@@ -63,8 +68,15 @@ export function Health({ go, request = '' }) {
             <h2 id="ops-queues" className="ops-h2">Background jobs</h2>
             {d.workers.length ? (
               <>
-                {troubled.length ? <WorkerList workers={troubled} /> : <p className="ws-card-blurb">Every background job ran on time.</p>}
-                {fine.length ? (
+                <div className="ops-job-filter" role="search">
+                  <input className="ui-input" type="search" value={search} onChange={e => setSearch(e.target.value)} aria-label="Find a background job" placeholder="Find a background job" />
+                  <label><input type="checkbox" checked={failuresOnly} onChange={e => setFailuresOnly(e.target.checked)} /> Failed in the last 24 hours</label>
+                  <span role="status">{matching.length} of {d.workers.length} jobs</span>
+                </div>
+                {!matching.length ? <p className="ws-card-blurb">No matching jobs.</p> :
+                  needle || failuresOnly ? <WorkerList workers={[...troubled, ...fine]} /> :
+                  troubled.length ? <WorkerList workers={troubled} /> : <p className="ws-card-blurb">Every background job ran on time.</p>}
+                {fine.length && !needle && !failuresOnly ? (
                   <details className="ops-more">
                     <summary>{troubled.length ? `Show the ${fine.length} on time` : `Show all ${fine.length}`}</summary>
                     <WorkerList workers={fine} />
@@ -76,9 +88,9 @@ export function Health({ go, request = '' }) {
             )}
           </section>
           <section className="ops-section" aria-labelledby="ops-signals">
-            <h2 id="ops-signals" className="ops-h2">Failed in the last day</h2>
+            <h2 id="ops-signals" className="ops-h2">Delivery and connection issues</h2>
             <div className="ws-table-wrap">
-              <table className="ws-table">
+              <table className="ws-table ops-stack ops-queue-table">
                 <caption className="sr-only">What failed in the last day</caption>
                 <thead>
                   <tr>
@@ -90,16 +102,16 @@ export function Health({ go, request = '' }) {
                 <tbody>
                   {d.signals.map((s) => (
                     <tr key={s.key}>
-                      <td style={{ whiteSpace: 'normal' }}>{s.label}</td>
-                      <td className={`num ops-count${s.count ? ' ops-count--bad' : ''}`}>{s.count}</td>
-                      <td className="num">
+                      <td data-label="Issue" style={{ whiteSpace: 'normal' }}>{s.label}</td>
+                      <td data-label="Count" className={`num ops-count${s.count ? ' ops-count--bad' : ''}`}>{s.count}</td>
+                      <td data-label="Open" className="num">
                         {s.screen === 'connections' && s.count ? (
-                          <button type="button" className="ops-link" onClick={() => go('connections')}>
+                          <button type="button" className="ops-link" onClick={() => s.key === 'readers-offline' ? go('connections', { view: s.key }) : go('connections')}>
                             See which customers
                           </button>
                         ) : s.screen && s.count ? (
-                          <button type="button" className="ops-link" onClick={() => go('emailLog', { status: 'FAILED' })}>
-                            See failed emails
+                          <button type="button" className="ops-link" onClick={() => go('emailLog', { status: s.key === 'emails-stuck' ? 'queued-stuck' : 'failed-day' })}>
+                            {s.key === 'emails-stuck' ? 'See waiting emails' : 'See failed emails'}
                           </button>
                         ) : null}
                       </td>
@@ -109,7 +121,7 @@ export function Health({ go, request = '' }) {
               </table>
             </div>
           </section>
-          {d.signals.some((s) => s.key === 'events-parked' && s.count) ? <ParkedEvents onChange={load} /> : null}
+          {d.signals.some((s) => s.key === 'events-parked' && s.count) ? <ParkedEvents role={role} onChange={load} /> : null}
         </>
       )}
       <BooksCheck openAccount={(id) => go('customers', {}, id)} />
@@ -119,7 +131,8 @@ export function Health({ go, request = '' }) {
 }
 
 /** Platform events whose handlers failed every retry (server: services/events/bus.ts). Retry puts one back in the queue. */
-export function ParkedEvents({ onChange }) {
+export function ParkedEvents({ role, onChange }) {
+  const canRetry = may(role, 'SUPPORT');
   const [events, setEvents] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -128,6 +141,8 @@ export function ParkedEvents({ onChange }) {
   }, []);
   useEffect(load, [load]);
   const retry = (id) => {
+    if (!canRetry || busy) return;
+    setError('');
     setBusy(id);
     opsRetryEvent(id)
       .then(() => (setEvents((list) => (list || []).filter((e) => e.id !== id)), onChange?.()))
@@ -143,27 +158,27 @@ export function ParkedEvents({ onChange }) {
         error ? null : <Loading />
       ) : events.length ? (
         <div className="ws-table-wrap">
-          <table className="ws-table">
+          <table className="ws-table ops-stack ops-queue-table">
             <caption className="sr-only">Parked events</caption>
             <thead>
               <tr>
                 <th>Event</th>
                 <th>Error</th>
                 <th>Parked</th>
-                <th><span className="sr-only">Retry</span></th>
+                {canRetry && <th><span className="sr-only">Retry</span></th>}
               </tr>
             </thead>
             <tbody>
               {events.map((e) => (
                 <tr key={e.id}>
-                  <td><code>{e.name}</code></td>
-                  <td style={{ whiteSpace: 'normal' }}>{e.lastError || 'No error recorded'}</td>
-                  <td>{when(e.parkedAt)}</td>
-                  <td className="num">
-                    <button type="button" className="ws-btn ws-btn--quiet" disabled={busy === e.id} onClick={() => retry(e.id)}>
+                  <td data-label="Event"><code>{e.name}</code></td>
+                  <td data-label="Error" style={{ whiteSpace: 'normal' }}>{e.lastError || 'No error recorded'}</td>
+                  <td data-label="Parked">{when(e.parkedAt)}</td>
+                  {canRetry && <td className="ops-stack-actions num">
+                    <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy)} onClick={() => retry(e.id)}>
                       {busy === e.id ? 'Retrying' : 'Retry'}
                     </button>
-                  </td>
+                  </td>}
                 </tr>
               ))}
             </tbody>
@@ -179,7 +194,7 @@ export function ParkedEvents({ onChange }) {
 function WorkerList({ workers }) {
   return (
     <div className="ws-table-wrap">
-      <table className="ws-table">
+      <table className="ws-table ops-stack ops-queue-table">
         <caption className="sr-only">Background jobs</caption>
         <thead>
           <tr>
@@ -193,7 +208,7 @@ function WorkerList({ workers }) {
             const [ww, wc] = WORKER_STATE[w.state];
             return (
               <tr key={w.worker}>
-                <td style={{ whiteSpace: 'normal' }}>
+                <td data-label="Job" style={{ whiteSpace: 'normal' }}>
                   <span className="ops-strong">{workerName(w.worker)}</span>
                   <div className="ws-item-sub">
                     Last ran {ago(w.lastStartedAt)}, {gapWords(w.usualGapMinutes)}
@@ -201,10 +216,10 @@ function WorkerList({ workers }) {
                     {w.state === 'failing' && w.lastError ? ` · ${w.lastError}` : ''}
                   </div>
                 </td>
-                <td>
+                <td data-label="State">
                   <span className={`ws-pill ${wc}`}>{ww}</span>
                 </td>
-                <td className={`num${w.failedToday ? ' ops-count--bad' : ''}`}>{w.failedToday}</td>
+                <td data-label="Failed in 24h" className={`num${w.failedToday ? ' ops-count--bad' : ''}`}>{w.failedToday}</td>
               </tr>
             );
           })}

@@ -32,6 +32,31 @@ describe('Staff and roles', () => {
     expect(screen.getByText('Sees what the others see. Changes nothing.')).toBeInTheDocument();
   });
 
+  it('lets owners pause access with a reason and review paused accounts', async () => {
+    api.opsChangeOperator.mockResolvedValue({});
+    api.opsOperators.mockResolvedValueOnce(list).mockResolvedValue({ ...list, operators: [{ ...list.operators[0], active: false }] });
+    render(<Staff me={me} />);
+    fireEvent.click(await screen.findByText('Pause access'));
+    reason('Seasonal staff');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Pause access' }).at(-1));
+    await screen.findByText('Restore access');
+    expect(api.opsChangeOperator).toHaveBeenCalledWith('u2', { active: false, reason: 'Seasonal staff' });
+    fireEvent.change(screen.getByLabelText('Access filter'), { target: { value: 'paused' } });
+    expect(screen.queryByText('Ravi')).toBeNull();
+    expect(screen.queryByLabelText('Role of meena@clor.in')).toBeNull();
+  });
+
+  it('blocks invitations to current staff and pending invitations', async () => {
+    render(<Staff me={me} />);
+    await screen.findByText('Meena');
+    fireEvent.click(screen.getByRole('button', { name: 'Invite staff' }));
+    reason('New invitation');
+    for (const value of ['MEENA@clor.in', 'new@clor.in']) {
+      fireEvent.change(screen.getByLabelText('Email'), { target: { value } });
+      expect(screen.getByRole('button', { name: 'Send invitation' })).toBeDisabled();
+    }
+  });
+
   it('invites by email with a role and a reason', async () => {
     api.opsAddOperator.mockResolvedValue({ invite: { id: 'i2' } });
     render(<Staff me={me} />);

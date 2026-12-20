@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ChevronRight, Search } from '@ui/components/ui/lineIcons';
 
 import { notify } from '@ui/components/ui/notify';
+import { useQueueView } from './useQueue';
 import { exceptionsFirst } from '@ui/components/ui/ExceptionTag';
 import { PageHead, Panel, ago } from '../../apps/admin/src/screens/wsKit';
 import { InvoiceStatus } from '../../apps/admin/src/screens/InvoiceDocument';
@@ -139,8 +140,8 @@ function HealthPanel({ health }) {
   );
 }
 
-export function Customers({ initialStatus = 'all', initialTag = '', openCustomer }) {
-  const [view, setView] = useState({ q: '', status: initialStatus, tag: initialTag, page: 0, sort: 'created' });
+export function Customers({ initialStatus = 'all', initialTag = '', openCustomer, views }) {
+  const [view, setView] = useQueueView(views, 'customers', JSON.stringify([initialStatus, initialTag]), { q: '', status: FILTERS.some(([key]) => key === initialStatus) ? initialStatus : 'all', tag: initialTag, page: 0, sort: 'created' });
   const [response, setResponse] = useState(null);
   const [tags, setTags] = useState([]);
   const [tick, setTick] = useState(0);
@@ -708,6 +709,8 @@ function Subscription({ d, name, plan, role, reload, openInvoice }) {
   const [days, setDays] = useState(14);
   const [apps, setApps] = useState(new Set());
   const [trialDays, setTrialDays] = useState(30);
+  const validExtension = /^\d+$/.test(days) && Number(days) >= 1 && Number(days) <= 90;
+  const validTrial = /^\d+$/.test(trialDays) && Number(trialDays) >= 1 && Number(trialDays) <= 365;
   const [status, setStatus] = useState('trialing');
   const [dealOpen, setDealOpen] = useState(false);
   /* Any field in the panel changed since it opened: closing it then asks first. */
@@ -837,7 +840,7 @@ function Subscription({ d, name, plan, role, reload, openInvoice }) {
         confirmLabel={action ? ACTIONS[action].confirm : ''}
         cancelLabel={action === 'cancel' ? 'Keep subscription' : 'Cancel'}
         tone={action ? ACTIONS[action].tone : 'primary'}
-        ready={((action !== 'apps' && action !== 'plan') || apps.size > 0) && (action !== 'trial' || (Number(days) >= 1 && Number(days) <= 90)) && (action !== 'plan' || status !== 'trialing' || (Number(trialDays) >= 1 && Number(trialDays) <= 365))}
+        ready={((action !== 'apps' && action !== 'plan') || apps.size > 0) && (action !== 'trial' || validExtension) && (action !== 'plan' || status !== 'trialing' || validTrial)}
         dirty={touched}
         onClose={() => setAction(null)}
         onConfirm={run}
@@ -846,14 +849,14 @@ function Subscription({ d, name, plan, role, reload, openInvoice }) {
           <label className="grid gap-1">
             <span className="text-sm font-semibold">Extra days</span>
             <span className="flex flex-wrap items-center gap-2">
-              <input className="ui-input tabular-nums" type="text" inputMode="numeric" aria-describedby="ops-trial-days-hint" value={days} onChange={touch((e) => setDays(e.target.value.replace(/\D/g, '').slice(0, 2)))} style={{ maxWidth: 140 }} />
+              <input className="ui-input tabular-nums" type="text" inputMode="numeric" aria-describedby="ops-trial-days-hint" value={days} onChange={touch((e) => setDays(e.target.value))} aria-invalid={!validExtension} style={{ maxWidth: 140 }} />
               <span className="ui-quick-days" role="group" aria-label="Quick picks">
                 {[7, 14, 30].map((n) => (
                   <button key={n} type="button" className="ui-quick-day" aria-pressed={Number(days) === n} onClick={touch(() => setDays(n))}>+{n} days</button>
                 ))}
               </span>
             </span>
-            <span id="ops-trial-days-hint" className="ws-card-blurb">1 to 90 days.</span>
+            <span id="ops-trial-days-hint" className="ws-card-blurb" role={validExtension ? undefined : "alert"}>Enter 1 to 90 whole days.</span>
           </label>
         ) : null}
         {action === 'apps' || action === 'plan' ? (
@@ -892,8 +895,8 @@ function Subscription({ d, name, plan, role, reload, openInvoice }) {
             {status === 'trialing' ? (
               <label className="grid gap-1">
                 <span className="text-sm font-semibold">Trial length in days</span>
-                <input className="ui-input tabular-nums" type="text" inputMode="numeric" aria-describedby="ops-plan-days-hint" value={trialDays} onChange={touch((e) => setTrialDays(e.target.value.replace(/\D/g, '').slice(0, 3)))} style={{ maxWidth: 140 }} />
-                <span id="ops-plan-days-hint" className="ws-card-blurb">1 to 365 days.</span>
+                <input className="ui-input tabular-nums" type="text" inputMode="numeric" aria-describedby="ops-plan-days-hint" value={trialDays} onChange={touch((e) => setTrialDays(e.target.value))} aria-invalid={!validTrial} style={{ maxWidth: 140 }} />
+                <span id="ops-plan-days-hint" className="ws-card-blurb" role={validTrial ? undefined : "alert"}>Enter 1 to 365 whole days.</span>
               </label>
             ) : null}
           </>

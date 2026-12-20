@@ -142,6 +142,7 @@ function Console({ onForgot }) {
   const [grantState, setGrantState] = useState(consoleGrantState);
   const [reload, setReload] = useState(0);
   const [counts, setCounts] = useState({});
+  const [views] = useState(() => new Map());
 
   /* The Ops portal theme (forest, R&D 14 Nov 2026): rnd.css keys it off <html data-portal="ops">. */
   useEffect(() => {
@@ -246,6 +247,9 @@ function Console({ onForgot }) {
   const go = useCallback((page, params = {}, id = '', tab = '', replace = false) => {
     const move = () => {
       const hash = routeHash({ page, id, tab, params });
+      // A dashboard count or service alert opens its own results. Back from a record restores the list.
+      const from = parseRoute(window.location.hash);
+      if (!id && !from.id && (params.status || params.tag || from.page === 'home')) views.delete(page);
       if (menu.current?.contains(document.activeElement)) mainRef.current?.focus({ preventScroll: true });
       if (replace || hash === window.location.hash) window.history.replaceState(null, '', hash);
       else window.history.pushState(null, '', hash);
@@ -256,7 +260,7 @@ function Console({ onForgot }) {
     /* Over unsaved edits (a price-book draft) the menu, search and links ask first. */
     if (!hasUnsaved()) return move();
     return confirmLeave(askLeave).then((ok) => (ok ? move() : undefined));
-  }, []);
+  }, [views]);
 
   if (refused) {
     const needsCode = refused.code === 'TWO_FACTOR_SETUP_REQUIRED';
@@ -309,7 +313,7 @@ function Console({ onForgot }) {
       {/* Always drawn, never closable: whoever is looking knows this is the staff console and that every change is on the record. */}
       <div className="ops-staffbar" role="note" aria-label="Staff console">
         <span className="ops-staffbar-pill">Staff</span>
-        <span>CLOR Ops · internal · every action is logged with your name and a reason</span>
+        <span>CLOR Ops · <span className="ops-wide-note">internal · </span>every action is logged<span className="ops-wide-note"> with your name and a reason</span></span>
       </div>
       {/* The bar runs the full width with the CLOR logo at its head; the rail and the panel start under it (owner, 17 Nov 2026). */}
       <header className="ops-bar-top">
@@ -360,7 +364,7 @@ function Console({ onForgot }) {
         <main id="ops-main" ref={mainRef} tabIndex={-1} className="ws ops-main">
           <div className="ws-inner">
             <PageIconContext.Provider value={pageIcon}>
-              <Screen key={`${page}/${route.id}`} route={page === route.page ? route : { page, id: '', tab: '', params: {} }} go={go} has={has} me={me} />
+              <Screen key={`${page}/${route.id}`} route={page === route.page ? route : { page, id: '', tab: '', params: {} }} go={go} has={has} me={me} views={views} />
             </PageIconContext.Provider>
           </div>
         </main>

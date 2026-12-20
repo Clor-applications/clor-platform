@@ -575,10 +575,10 @@ const auditQuery = z.object({
   operatorId: z.string().trim().max(64).optional(),
   action: z.string().trim().max(64).optional(),
   accountId: z.string().trim().max(64).optional(),
-  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  from: z.string().date().optional(),
+  to: z.string().date().optional(),
   page: z.coerce.number().int().min(0).max(10_000).optional(),
-});
+}).refine(({ from, to }) => !from || !to || from <= to);
 
 /** The audit log's filters, as a where clause. Dates are whole days, India time. */
 function auditWhere(q: z.infer<typeof auditQuery>) {
@@ -644,7 +644,7 @@ opsRouter.get('/ops/audit', (req, res) =>
     const parsed = auditQuery.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: 'Those filters are not right.' });
     const page = parsed.data.page || 0;
-    const rows = await platformPrisma.operatorAuditEvent.findMany({ where: auditWhere(parsed.data), orderBy: { at: 'desc' }, skip: page * 50, take: 51 });
+    const rows = await platformPrisma.operatorAuditEvent.findMany({ where: auditWhere(parsed.data), orderBy: [{ at: 'desc' }, { id: 'desc' }], skip: page * 50, take: 51 });
     const { who, acct } = await auditNames(rows);
     res.json({
       hasMore: rows.length > 50,
@@ -688,7 +688,8 @@ opsRouter.get('/ops/audit/export', (req, res) =>
   outsideTenant('ops: audit export', async () => {
     const parsed = auditQuery.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: 'Those filters are not right.' });
-    const rows = await platformPrisma.operatorAuditEvent.findMany({ where: auditWhere(parsed.data), orderBy: { at: 'desc' }, take: 10_000 });
+    const rows = await platformPrisma.operatorAuditEvent.findMany({ where: auditWhere(parsed.data), orderBy: [{ at: 'desc' }, { id: 'desc' }], take: 10_001 });
+    if (rows.length > 10_000) return res.status(400).json({ error: 'More than 10,000 events match. Choose a shorter date range before exporting.' });
     const { who, acct } = await auditNames(rows);
     const lines = [['When (UTC)', 'Staff member', 'Staff email', 'What they did', 'Action code', 'Customer', 'Customer ID', 'Person', 'Why', 'Details', 'IP address'].join(',')];
     for (const r of rows) {
@@ -751,7 +752,7 @@ opsRouter.get('/ops/home', (req, res) =>
       platformPrisma.demoRequest.count({ where: { followUpAt: { lt: endOfDay }, status: { in: ['NEW', 'CONTACTED', 'DEMO_DONE'] } } }),
       platformPrisma.subscription.count({ where: { status: 'trialing', trialEndsAt: { gte: new Date(now), lte: new Date(now + 7 * DAY) } } }),
       /* A payment the gateway told us about that could not be applied, this week. */
-      platformPrisma.paymentEvent.count({ where: { processed: false, receivedAt: { gte: weekAgo } } }),
+      platformPrisma.paymentEvent.count({ where: { status: 'FAILED', receivedAt: { gte: weekAgo } } }),
       platformPrisma.emailOutbox.count({ where: { status: 'FAILED', createdAt: { gte: weekAgo } } }),
       platformPrisma.account.count({ where: { suspendedAt: { not: null } } }),
       platformPrisma.subscription.count({ where: { OR: [{ status: 'past_due' }, { status: 'trialing', trialEndsAt: { lt: new Date(now) } }] } }),
@@ -1028,21 +1029,31 @@ opsRouter.post('/ops/operators', requireOperatorRole(), requireOperatorStepUp, (
       }).catch(() => null);
     if (users.length === 1) {
       const userId = users[0].id;
-      const row = await platformPrisma.platformOperator.upsert({
-        where: { userId },
-        create: { userId, role: parsed.data.role, note: parsed.data.note, createdByUserId: req.auth!.userId },
-        update: { role: parsed.data.role, active: true, note: parsed.data.note },
+      if (userId === req.auth!.userId || operatorUserIds().has(userId)) return res.status(409).json({ error: 'This owner already has access.' });
+      const pending = await platformPrisma.operatorInvite.findFirst({ where: { email, claimedAt: null, revokedAt: null } });
+      if (pending) return res.status(409).json({ error: 'An invitation is pending. Withdraw it before inviting this address again.' });
+      const role = parsed.data.role;
+      // Inviting someone must never change a role or restore paused access.
+      const added = await platformPrisma.platformOperator.createMany({
+        data: [{ userId, role, note: parsed.data.note, createdByUserId: req.auth!.userId }],
+        skipDuplicates: true,
       });
+      if (!added.count) return res.status(409).json({ error: 'Already on staff. Manage their access from the staff list.' });
       await platformPrisma.operatorInvite.updateMany({ where: { email, claimedAt: null, revokedAt: null }, data: { claimedAt: new Date(), claimedByUserId: userId } });
-      await audit(req, 'OPERATOR_ADDED', { userId }, { email, role: row.role, reason: parsed.data.reason || undefined });
+      await audit(req, 'OPERATOR_ADDED', { userId }, { email, role, reason: parsed.data.reason || undefined });
       await mail(false);
-      return res.status(201).json({ operator: { userId, role: row.role, active: row.active } });
+      return res.status(201).json({ operator: { userId, role, active: true } });
     }
-    const invite = await platformPrisma.operatorInvite.upsert({
-      where: { email },
-      create: { email, role: parsed.data.role, note: parsed.data.note, invitedByUserId: req.auth!.userId },
-      update: { role: parsed.data.role, note: parsed.data.note, invitedByUserId: req.auth!.userId, claimedAt: null, claimedByUserId: null, revokedAt: null },
-    });
+    const data = { email, role: parsed.data.role, note: parsed.data.note ?? null, invitedByUserId: req.auth!.userId };
+    const created = await platformPrisma.operatorInvite.createMany({ data: [data], skipDuplicates: true });
+    if (!created.count) {
+      const reopened = await platformPrisma.operatorInvite.updateMany({
+        where: { email, OR: [{ claimedAt: { not: null } }, { revokedAt: { not: null } }] },
+        data: { ...data, claimedAt: null, claimedByUserId: null, revokedAt: null, createdAt: new Date() },
+      });
+      if (!reopened.count) return res.status(409).json({ error: 'An invitation is pending. Withdraw it before inviting this address again.' });
+    }
+    const invite = await platformPrisma.operatorInvite.findUniqueOrThrow({ where: { email } });
     await audit(req, 'OPERATOR_INVITED', {}, { email, role: invite.role, reason: parsed.data.reason || undefined });
     await mail(true);
     res.status(201).json({ invite: { id: invite.id, email, role: invite.role } });
@@ -1067,6 +1078,7 @@ opsRouter.patch('/ops/operators/:userId', requireOperatorRole(), requireOperator
   outsideTenant('ops: change operator', async () => {
     const userId = String(req.params.userId);
     if (userId === req.auth!.userId) return res.status(409).json({ error: 'Another owner changes your own access.' });
+    if (operatorUserIds().has(userId)) return res.status(409).json({ error: 'Engineering manages this owner in server settings.' });
     const parsed = changeOperator.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Choose the new role or the switch to change, and say why.' });
     const before = await platformPrisma.platformOperator.findUnique({ where: { userId } });

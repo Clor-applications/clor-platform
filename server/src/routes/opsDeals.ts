@@ -1,3 +1,4 @@
+import { currentPrice, monthlyPaise } from '../services/ops/recurringRevenue.js';
 import { Router } from 'express';
 import { z } from 'zod';
 
@@ -8,6 +9,7 @@ import { outsideTenant } from '../utils/tenantScope.js';
 import { clearAccessCache } from '../utils/accessCache.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
 import { getSubscription, setSubscription } from '../services/subscriptions.js';
+import { samplePlans } from '../services/pricing/seed.js';
 import { publishedBook } from '../services/pricing/books.js';
 import { taxSetting } from '../services/pricing/settings.js';
 import { PRICE_PERIODS, PRICE_UNITS, PRICEABLE_APPS, appName, rupees, type PricePeriod } from '../services/pricing/engine.js';
@@ -36,7 +38,7 @@ import { audit, customerTitle } from './ops.js';
  * customer's security log.
  */
 export const opsDealsRouter = Router();
-opsDealsRouter.use(['/ops/offers', '/ops/custom-plans', '/ops/subscriptions', '/ops/accounts/:id/deal-options', '/ops/accounts/:id/deal'], requireAuth, requireOperator);
+opsDealsRouter.use(['/ops/demo-pricing', '/ops/offers', '/ops/custom-plans', '/ops/subscriptions', '/ops/accounts/:id/deal-options', '/ops/accounts/:id/deal'], requireAuth, requireOperator);
 const BILLING = [requireOperatorRole('BILLING'), requireOperatorStepUp] as const;
 
 const SAY_WHY = 'Say why, in a sentence.';
@@ -46,6 +48,10 @@ const paise = z.number().int().min(0).max(1_000_000_000);
 const day = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a date.')
+  .refine((s) => {
+    const date = new Date(`${s}T00:00:00.000Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === s;
+  }, 'Pick a valid calendar date.')
   .transform((s) => new Date(`${s}T00:00:00.000Z`));
 const fail = (res: any, e: unknown) => {
   if (e instanceof DealError) return res.status(e.status).json({ error: e.message });
@@ -379,6 +385,53 @@ async function dealOffer(code: string | null | undefined) {
   return o as DealOffer;
 }
 
+// A demonstration has no customer, private plan, held discount or invoice.
+// Only server-owned price books and currently redeemable offers are eligible.
+const demoQuote = dealFields.pick({ ref: true, period: true, quantity: true, offerCode: true }).extend({
+  sample: z.boolean(),
+  version: z.number().int().nullable(),
+}).strict();
+const demoPlans = (plans: ReturnType<typeof samplePlans>) =>
+  plans.filter((p) => p.apps.every((a) => SELLABLE_APP_CODES.includes(a))).map(fromBookPlan);
+
+opsDealsRouter.get('/ops/demo-pricing', (_req, res) =>
+  outsideTenant('ops: demo price options', async () => {
+    const [book, offers] = await Promise.all([
+      publishedBook(),
+      platformPrisma.offer.findMany({ where: { archivedAt: null, pausedAt: null }, orderBy: { code: 'asc' } }),
+    ]);
+    const now = new Date();
+    res.json({
+      version: book?.version ?? null,
+      plans: demoPlans(book?.plans || []),
+      samples: demoPlans(samplePlans()),
+      offers: offers.filter((o) => offerStatus(o as DealOffer, now) === 'active')
+        .map((o) => ({ code: o.code, words: offerWords(o), planCodes: o.planCodes, periods: o.periods })),
+    });
+  }),
+);
+
+opsDealsRouter.post('/ops/demo-pricing/quote', (req, res) =>
+  outsideTenant('ops: preview demo price', async () => {
+    const parsed = demoQuote.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Choose a plan, billing period and a quantity from 1 to 100,000.' });
+    const { sample, version, ref, period, quantity, offerCode } = parsed.data;
+    if (sample && (offerCode || version !== null)) return res.status(400).json({ error: 'Sample prices cannot use live offers or a published version.' });
+    const book = sample ? null : await publishedBook();
+    if (!sample && (!book || version !== book.version)) return res.status(409).json({ error: 'The price list changed. Refresh prices before quoting.' });
+    const plan = demoPlans(sample ? samplePlans() : book?.plans || []).find((p) => p.ref === ref);
+    if (!plan) return res.status(404).json({ error: 'Choose a plan from this price list.' });
+    try {
+      const [offer, gst, settings] = await Promise.all([dealOffer(offerCode), taxSetting(), approvalSettings()]);
+      const deal = priceDeal({ plan, period, quantity, offer, gst });
+      const renewal = deal.offer?.periodsLeft != null ? priceDeal({ plan, period, quantity, gst }).total : null;
+      res.json({ deal, renewal, sample, version, needsApproval: overLimit(deal, settings.discountPercent) });
+    } catch (e) {
+      return fail(res, e);
+    }
+  }),
+);
+
 export async function quoteFor(accountId: string, body: z.infer<typeof dealFields>) {
   const [plan, offer, gst, buyer, sub] = await Promise.all([
     dealPlan(accountId, body.source, body.ref),
@@ -413,7 +466,7 @@ opsDealsRouter.get('/ops/accounts/:id/deal-options', (req, res) =>
     res.json({
       plans: plans.map((p) => ({ ...p, appNames: p.apps.map(appName), forThisCustomer: p.source === 'custom' && custom.find((c) => c.id === p.ref)?.accountId === id })),
       offers: offers.filter((o) => offerStatus(o as DealOffer, now) === 'active').map((o) => ({ code: o.code, name: o.name, words: offerWords(o), planCodes: o.planCodes, periods: o.periods })),
-      current: sub ? { status: sub.status, apps: sub.items.map((i) => i.appCode), planSource: (sub as any).planSource ?? null, planRef: (sub as any).planRef ?? null } : null,
+      current: sub ? { status: sub.status, apps: sub.items.map((i) => i.appCode), planSource: sub.planSource, planRef: sub.planRef, quantity: sub.quantity, interval: sub.billingInterval } : null,
       priceListPublished: Boolean(book),
     });
   }),
@@ -614,12 +667,36 @@ opsDealsRouter.post('/ops/accounts/:id/deal', ...BILLING, (req, res) =>
 /** Every customer with a plan, what they pay and when it renews; the monthly total of what active ones pay (before GST). */
 opsDealsRouter.get('/ops/subscriptions', (req, res) =>
   outsideTenant('ops: subscriptions', async () => {
-    const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined;
-    const rows = await platformPrisma.subscription.findMany({ where: status ? { status } : {}, orderBy: { updatedAt: 'desc' }, take: 500, include: { items: { select: { appCode: true } } } });
+    const filter = z.object({
+      status: z.enum(['active', 'trialing', 'past_due', 'paused', 'cancelled', 'renewing', 'ending', '']).optional(),
+      page: z.coerce.number().int().min(0).max(10000).optional(),
+      q: z.string().trim().max(120).optional(),
+    }).safeParse(req.query);
+    if (!filter.success) return res.status(400).json({ error: 'Check the subscription filters.' });
+    const { status, q, page } = filter.data;
+    const now = new Date();
+    const upcoming = (days: number) => ({ gte: now, lte: new Date(now.getTime() + days * 86_400_000) });
+    const match = { contains: q, mode: 'insensitive' as const };
+    const accounts = q ? await platformPrisma.account.findMany({
+      where: { OR: [{ name: match }, { code: match }, { orgs: { some: { name: match } } }] }, select: { id: true },
+    }) : [];
+    const where = {
+      ...(status === 'renewing' ? { status: 'active', cancelAtPeriodEnd: false, currentPeriodEnd: upcoming(30) }
+        : status === 'ending' ? { status: 'trialing', trialEndsAt: upcoming(7) } : status ? { status } : {}),
+      ...(q ? { OR: [{ accountId: { in: accounts.map(a => a.id) } }, { planName: match }] } : {}),
+    };
+    const pageSize = page == null ? 500 : 50;
+    const [rows, total] = await Promise.all([
+      platformPrisma.subscription.findMany({
+        where, skip: (page ?? 0) * pageSize, take: pageSize,
+        orderBy: [status === 'renewing' ? { currentPeriodEnd: 'asc' } : status === 'ending' ? { trialEndsAt: 'asc' } : { updatedAt: 'desc' }, { accountId: 'asc' }],
+        include: { items: { select: { appCode: true } } },
+      }),
+      platformPrisma.subscription.count({ where }),
+    ]);
     const [codes, titles] = await Promise.all([platformPrisma.account.findMany({ where: { id: { in: rows.map((r) => r.accountId) } }, select: { id: true, code: true } }), accountNames(rows.map((r) => r.accountId))]);
     const byId = new Map(codes.map((n) => [n.id, { code: n.code, name: titles.get(n.id) }]));
-    const now = new Date();
-    const charged = (r: (typeof rows)[number]) => (r.periodAmount == null ? null : r.offerEndsAt && r.offerEndsAt <= now ? r.listAmount : r.periodAmount);
+    const charged = (r: (typeof rows)[number]) => currentPrice(r, now);
     let monthly = 0;
     for (const r of rows) {
       const c = charged(r);
@@ -627,6 +704,7 @@ opsDealsRouter.get('/ops/subscriptions', (req, res) =>
       monthly += r.billingInterval === 'year' ? Math.round(c / 12) : c;
     }
     res.json({
+      total, page: page ?? 0, pageSize,
       subscriptions: rows.map((r) => ({
         accountId: r.accountId,
         name: byId.get(r.accountId)?.name || 'A customer',
@@ -644,6 +722,7 @@ opsDealsRouter.get('/ops/subscriptions', (req, res) =>
         offerEndsAt: r.offerEndsAt,
         trialEndsAt: r.trialEndsAt,
         renewsAt: r.currentPeriodEnd,
+        cancelAtPeriodEnd: r.cancelAtPeriodEnd,
         byHand: !r.gatewayName,
       })),
       monthly,
@@ -666,11 +745,8 @@ async function subscriptionSummary(now: Date) {
     platformPrisma.subscription.count({ where: { status: 'trialing', trialEndsAt: { gte: now, lte: week } } }),
     platformPrisma.account.findMany({ where: { legacyUnrestrictedAt: { not: null }, suspendedAt: null }, select: { id: true } }),
   ]);
-  const charged = (r: { periodAmount: number | null; listAmount: number | null; offerEndsAt: Date | null }) => (r.periodAmount == null ? null : r.offerEndsAt && r.offerEndsAt <= now ? r.listAmount : r.periodAmount);
-  const perMonth = (r: (typeof active)[number]) => {
-    const c = charged(r);
-    return c == null ? 0 : r.billingInterval === 'year' ? Math.round(c / 12) : c;
-  };
+  const charged = (r: (typeof active)[number]) => currentPrice(r, now);
+  const perMonth = (r: (typeof active)[number]) => monthlyPaise({ periodAmount: charged(r), billingInterval: r.billingInterval });
   const legacyWithPlan = legacy.length ? await platformPrisma.subscription.count({ where: { accountId: { in: legacy.map((a) => a.id) } } }) : 0;
   return {
     mrr: active.reduce((n, r) => n + perMonth(r), 0),

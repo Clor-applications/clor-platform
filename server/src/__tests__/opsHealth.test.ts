@@ -158,6 +158,9 @@ describe('system health', () => {
     /* Background jobs now says where its counts can be opened. */
     const h = (await request(app).get('/api/ops/health').set(ro.h).expect(200)).body;
     expect(h.signals.find((s: any) => s.key === 'hr-errors').screen).toBe('connections');
+    const offline = (await request(app).get('/api/ops/connections/broken?view=readers-offline').set(ro.h).expect(200)).body;
+    expect(offline.total).toBe(h.signals.find((s: any) => s.key === 'readers-offline').count);
+    expect(offline.items.filter((r: any) => r.name.startsWith(tag)).map((r: any) => r.name).sort()).toEqual([`${tag} dock`, `${tag} gate`, `${tag} lunch`]);
     /* Staff only. */
     await request(app).get('/api/ops/connections/broken').set(at(c)).expect(403);
   }, 90_000);

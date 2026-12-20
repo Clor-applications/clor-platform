@@ -64,10 +64,38 @@ describe('operator console: offers', () => {
     await waitFor(() => expect(api.opsOfferSave).toHaveBeenCalledWith('o1', { name: 'Diwali 2026', description: null, endsOn: null, maxRedemptions: 10 }));
   });
 
+  it('keeps scheduled offers out of active totals and previews only an active code', async () => {
+    const active = { id: 'one', code: 'NOW', name: 'Summer', kind: 'PERCENT', value: 20, status: 'active', periods: [], planCodes: [], redemptions: 0 };
+    const future = { ...active, id: 'two', code: 'LATER', name: 'Winter', status: 'scheduled', startsAt: '2028-12-10', endsAt: '2028-12-31T23:59:59.999Z' };
+    api.opsOffers.mockResolvedValue({ offers: [active, future], plans: [] });
+    const quote = vi.fn();
+    render(<Offers role="SALES" quote={quote} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview price with NOW' }));
+    expect(quote).toHaveBeenCalledWith('NOW');
+    expect(screen.getByText('In force (1)')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Scheduled (1)'));
+    expect(screen.getByText(/last day 31 Dec 2028/)).toBeInTheDocument();
+    expect(screen.queryByText('Preview price')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Search offers'), { target: { value: 'summer' } });
+    fireEvent.click(screen.getByText('Clear search'));
+    expect(screen.getByText(/LATER/)).toBeInTheDocument();
+  });
+
+  it('blocks reversed offer dates before submitting', async () => {
+    api.opsOffers.mockResolvedValue({ offers: [], plans: [] });
+    render(<Offers role="BILLING" />);
+    fireEvent.click(await screen.findByText('New offer'));
+    fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2028-12-20' } });
+    fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2028-12-19' } });
+    fireEvent.click(screen.getByText('Make offer'));
+    expect(screen.getByLabelText('Last day')).toHaveAttribute('aria-invalid', 'true');
+    expect(api.opsOfferSave).not.toHaveBeenCalled();
+  });
+
   it('read-only staff see offers but cannot make or change them', async () => {
     api.opsOffers.mockResolvedValue({ offers: [], counts: {}, plans: [] });
     render(<Offers role="READ_ONLY" />);
-    expect(await screen.findByText(/No offers in force\. Make one/)).toBeInTheDocument();
+    expect(await screen.findByText('No offers in force.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New offer' })).toBeNull();
   });
 });
@@ -96,6 +124,20 @@ describe('operator console: a subscription deal', () => {
     { source: 'custom', ref: 'cp1', name: 'Meridian special', apps: ['people'], appNames: ['People'], unit: 'EMPLOYEE', includedUnits: 25, monthly: { basePrice: 250000, extraUnitPrice: 8000 }, yearly: { basePrice: 2500000, extraUnitPrice: 80000 }, forThisCustomer: true },
   ];
   const deal = { plan: { name: 'Meridian special' }, period: 'MONTHLY', quantity: 30, listAmount: 290000, discount: 29000, periodAmount: 261000, tax: { charged: false, amount: 0 }, total: 261000, offer: { code: 'TEN', words: '10% off for 3 months' } };
+
+  it('keeps the existing yearly seats and rejects malformed quantities and trials', async () => {
+    api.opsDealOptions.mockResolvedValue({ plans, offers: [], current: { planSource: 'custom', planRef: 'cp1', interval: 'year', quantity: 54, apps: ['people'] } });
+    api.opsDealQuote.mockResolvedValue({ deal });
+    render(<DealDrawer open account={{ id: 'acc', name: 'Meridian' }} onClose={() => {}} />);
+    const quantity = await screen.findByLabelText('How many employees');
+    await waitFor(() => expect(api.opsDealQuote).toHaveBeenCalledWith('acc', expect.objectContaining({ period: 'YEARLY', quantity: 54 })));
+    fireEvent.change(quantity, { target: { value: '-25' } });
+    expect(quantity).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.click(screen.getByLabelText(/Free trial first/));
+    fireEvent.change(screen.getByLabelText('Trial days'), { target: { value: '366' } });
+    expect(screen.getByLabelText('Trial days')).toHaveAttribute('aria-invalid', 'true');
+    expect(api.opsSetDeal).not.toHaveBeenCalled();
+  });
 
   it('starts on the plan made for them, prices it live with the offer, and sets it with a reason', async () => {
     api.opsDealOptions.mockResolvedValue({ plans, offers: [{ code: 'TEN', words: '10% off for 3 billing periods', planCodes: [], periods: [] }, { code: 'GROWTHONLY', words: '5% off', planCodes: ['books-growth'], periods: [] }], current: null });
@@ -155,6 +197,17 @@ describe('operator console: a subscription deal', () => {
 });
 
 describe('operator console: subscriptions', () => {
+  it('pages upcoming renewals and resets the page for a new search', async () => {
+    api.opsSubscriptions.mockResolvedValue({ subscriptions: [], total: 51, pageSize: 50 });
+    render(<Subscriptions initialStatus="renewing" />);
+    fireEvent.click(await screen.findByText('Next'));
+    await screen.findByText('Page 2 of 2');
+    expect(api.opsSubscriptions).toHaveBeenLastCalledWith({ status: 'renewing', q: '', page: 1 });
+    fireEvent.change(screen.getByLabelText('Search subscriptions'), { target: { value: 'Rao' } });
+    await screen.findByText('Page 1 of 2');
+    expect(api.opsSubscriptions).toHaveBeenLastCalledWith({ status: 'renewing', q: 'Rao', page: 0 });
+  });
+
   it('lists what each customer pays and the monthly total', async () => {
     api.opsSubscriptions.mockResolvedValue({
       monthly: 361000,

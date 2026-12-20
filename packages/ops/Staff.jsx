@@ -11,7 +11,14 @@ import { opsAddOperator, opsChangeOperator, opsOperators, opsRemoveOperator, ops
  * invites by email, changes roles and removes people. The server enforces the
  * roles; this screen only shows what each one may do.
  */
-export function Staff({ me }) {
+export function Staff({ me, go }) {
+  if (me?.role !== 'SUPER_ADMIN') return <p role="alert">Only owners can manage staff.</p>;
+  return <StaffDirectory me={me} go={go} />;
+}
+
+function StaffDirectory({ me, go }) {
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('all');
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
   const [act, setAct] = useState(null); // { kind: 'invite' | 'role' | 'remove' | 'withdraw', row, role }
@@ -25,6 +32,7 @@ export function Staff({ me }) {
 
   const run = async (reason) => {
     if (act.kind === 'invite') {
+      if (duplicate || !emailOk) return;
       const r = await opsAddOperator({ email: form.email.trim(), role: form.role, reason });
       notify.success(r.invite ? `Invitation sent to ${form.email.trim()}. They become staff when they sign in with that address.` : `${form.email.trim()} is now ${ROLE[form.role]}. They set up an authenticator on first visit.`);
       setForm({ email: '', role: 'SUPPORT' });
@@ -32,6 +40,10 @@ export function Staff({ me }) {
     if (act.kind === 'role') {
       await opsChangeOperator(act.row.userId, { role: act.role, reason });
       notify.success(`${act.row.name || act.row.email} is now ${ROLE[act.role]}.`);
+    }
+    if (act.kind === 'access') {
+      await opsChangeOperator(act.row.userId, { active: !act.row.active, reason });
+      notify.success(act.row.active ? 'Console access paused.' : 'Console access restored.');
     }
     if (act.kind === 'remove') {
       await opsRemoveOperator(act.row.userId, reason);
@@ -46,6 +58,12 @@ export function Staff({ me }) {
   };
 
   const rows = d ? [...d.bootstrap.map((b) => ({ ...b, bootstrap: true, active: true })), ...d.operators] : [];
+  const active = rows.filter(r => r.active);
+  const query = search.trim().toLowerCase();
+  const matches = r => [r.name, r.email, ROLE[r.role]].some(v => v?.toLowerCase().includes(query));
+  const visible = rows.filter(r => matches(r) && (filter === 'all' || (filter === 'paused' ? !r.active : r.active && !r.authenticator)));
+  const invites = filter === 'all' ? d?.invites.filter(matches) : [];
+  const duplicate = [...rows, ...(d?.invites || [])].some(r => r.email.toLowerCase() === form.email.trim().toLowerCase());
   const name = act?.row ? act.row.name || act.row.email : '';
   const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim());
   const emailBad = Boolean(form.email.trim()) && !emailOk;
@@ -54,27 +72,35 @@ export function Staff({ me }) {
       <PageHead
         crumbs={['Trust']}
         title="Staff and roles"
-        counts={d ? `${rows.length} on the console${d.invites.length ? ` · ${d.invites.length} invited` : ''}` : null}
-        actions={<button type="button" className="ws-btn ws-btn--primary" onClick={() => setAct({ kind: 'invite' })}>Invite staff</button>}
+        counts={d ? `${active.length} active · ${rows.length - active.length} paused${d.invites.length ? ` · ${d.invites.length} invited` : ''}` : null}
+        actions={<button type="button" className="ws-btn ws-btn--primary" disabled={!d} onClick={() => { setForm({ email: '', role: 'SUPPORT' }); setAct({ kind: 'invite' }); }}>Invite staff</button>}
       />
+      <div className="ops-report-controls" role="search">
+        <input className="ui-input" type="search" aria-label="Search staff" placeholder="Name, email or role" value={search} onChange={e => setSearch(e.target.value)} />
+        <select className="ui-select" aria-label="Access filter" value={filter} onChange={e => setFilter(e.target.value)}>
+          <option value="all">Everyone</option>
+          <option value="setup">Needs authenticator</option>
+          <option value="paused">Paused access</option>
+        </select>
+      </div>
       <Err onRetry={load}>{error}</Err>
       {!d ? (
         error ? null : <Loading />
-      ) : (
+      ) : !visible.length ? (invites?.length ? null : <p role="status">No matching staff.</p>) : (
         <div className="ws-table-wrap">
-          <table className="ws-table ops-stack">
+          <table className="ws-table ops-stack ops-queue-table">
             <caption className="sr-only">CLOR staff on the console</caption>
             <thead>
               <tr>
                 <th>Name</th>
                 <th>Role</th>
-                <th className="hidden sm:table-cell">Authenticator</th>
-                <th className="hidden md:table-cell">Last sign-in</th>
+                <th>Authenticator</th>
+                <th>Last sign-in</th>
                 <th><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => {
+              {visible.map((r) => {
                 const fixed = r.bootstrap || r.userId === me.user.id;
                 return (
                   <tr key={r.userId}>
@@ -84,9 +110,10 @@ export function Staff({ me }) {
                       <div className="ws-item-sub">{r.email}</div>
                     </td>
                     <td data-label="Role">
-                      {fixed ? (
+                      {fixed || !r.active ? (
                         <span>
                           {ROLE[r.role] || r.role}
+                          {!r.active && <span className="ws-pill ws-pill--warn" style={{ marginInlineStart: 6 }}>Paused</span>}
                           {r.bootstrap ? <span className="ws-item-sub" style={{ display: 'block' }}>set by engineering</span> : null}
                         </span>
                       ) : (
@@ -103,12 +130,14 @@ export function Staff({ me }) {
                         </select>
                       )}
                     </td>
-                    <td className="hidden sm:table-cell" data-label="Authenticator">{r.authenticator ? <span className="ws-pill ws-pill--ok">Set up</span> : <span className="ws-pill ws-pill--warn">Not yet</span>}</td>
-                    <td className="hidden md:table-cell" data-label="Last sign-in">{r.lastLoginAt ? ago(r.lastLoginAt) : 'Never'}</td>
+                    <td data-label="Authenticator">{r.authenticator ? <span className="ws-pill ws-pill--ok">Set up</span> : <span className="ws-pill ws-pill--warn">Not yet</span>}</td>
+                    <td data-label="Last sign-in">{r.lastLoginAt ? ago(r.lastLoginAt) : 'Never'}</td>
                     <td className="num ops-stack-actions">
-                      {!fixed ? (
-                        <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setAct({ kind: 'remove', row: r })}>Remove</button>
-                      ) : null}
+                      <span className="ops-staff-actions">
+                        {go && <button type="button" className="ws-name-link" onClick={() => go('audit', { operator: r.userId })}>View activity</button>}
+                        {!fixed && <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setAct({ kind: 'access', row: r })}>{r.active ? 'Pause access' : 'Restore access'}</button>}
+                        {!fixed && <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setAct({ kind: 'remove', row: r })}>Remove</button>}
+                      </span>
                     </td>
                   </tr>
                 );
@@ -118,10 +147,10 @@ export function Staff({ me }) {
         </div>
       )}
 
-      {d?.invites?.length ? (
+      {invites?.length ? (
         <Panel title="Invited, not signed in yet">
           <ul className="ws-list">
-            {d.invites.map((i) => (
+            {invites.map((i) => (
               <li key={i.id}>
                 <div className="ws-item">
                   <span className="ws-item-text">
@@ -148,11 +177,13 @@ export function Staff({ me }) {
         <p className="ws-card-blurb" style={{ marginTop: 12 }}>Everybody signs in with an authenticator app, and is asked for a fresh code before any change.</p>
       </Panel>
 
-      <ReasonDrawer
-        open={Boolean(act)}
-        title={{ invite: 'Invite staff', role: 'Change role', remove: 'Remove from the console', withdraw: 'Withdraw the invitation' }[act?.kind] || ''}
+      {act && <ReasonDrawer
+        open
+        title={{ access: act?.row?.active ? 'Pause access' : 'Restore access', invite: 'Invite staff', role: 'Change role', remove: 'Remove from the console', withdraw: 'Withdraw the invitation' }[act?.kind] || ''}
         what={
-          act?.kind === 'invite'
+          act?.kind === 'access'
+            ? act.row.active ? act.row.email + ' will lose console access until an owner restores it.' : act.row.email + ' will regain console access as ' + ROLE[act.row.role] + '.'
+            : act?.kind === 'invite'
             ? 'They get an email. With a CLOR login on this address they are staff at once; without one, they make a login first and confirm the address. Either way they set up an authenticator before the console opens.'
             : act?.kind === 'role'
               ? `${name} becomes ${ROLE[act.role]}: ${ROLE_CAN[act.role]}`
@@ -162,9 +193,9 @@ export function Staff({ me }) {
                   ? `The invitation to ${act.row.email} stops working.`
                   : ''
         }
-        confirmLabel={{ invite: 'Send invitation', role: 'Change role', remove: 'Remove', withdraw: 'Withdraw' }[act?.kind] || ''}
+        confirmLabel={{ access: act?.row?.active ? 'Pause access' : 'Restore access', invite: 'Send invitation', role: 'Change role', remove: 'Remove', withdraw: 'Withdraw' }[act?.kind] || ''}
         tone={act?.kind === 'remove' || act?.kind === 'withdraw' ? 'danger' : 'primary'}
-        ready={act?.kind !== 'invite' || emailOk}
+        ready={act?.kind !== 'invite' || (emailOk && !duplicate)}
         dirty={act?.kind === 'invite' && (Boolean(form.email.trim()) || form.role !== 'SUPPORT')}
         onClose={() => setAct(null)}
         onConfirm={run}
@@ -179,11 +210,12 @@ export function Staff({ me }) {
                 autoComplete="off"
                 value={form.email}
                 onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                aria-invalid={emailBad || undefined}
+                aria-invalid={emailBad || duplicate || undefined}
                 aria-describedby={emailBad ? 'ops-staff-email-err' : undefined}
               />
               {emailBad ? <span id="ops-staff-email-err" className="text-xs" style={{ color: 'rgb(var(--ws-danger))' }}>Write a whole email address, such as name@clor.in.</span> : null}
             </label>
+            {duplicate && <p role="alert">This address is already on staff or has a pending invitation.</p>}
             <fieldset className="grid gap-2">
               <legend className="text-sm font-semibold" style={{ marginBottom: 6 }}>Role</legend>
               {ROLE_ORDER.map((k) => (
@@ -198,7 +230,7 @@ export function Staff({ me }) {
             </fieldset>
           </>
         ) : null}
-      </ReasonDrawer>
+      </ReasonDrawer>}
     </>
   );
 }

@@ -88,6 +88,28 @@ describe('Email templates', () => {
 });
 
 describe('Email log', () => {
+  it.each([
+    ['failed-hour', 'FAILED', 'hour'],
+    ['failed-day', 'FAILED', 'day'],
+    ['failed-week', 'FAILED', 'week'],
+    ['queued-stuck', 'QUEUED', 'stuck'],
+  ])('opens the %s alert with its exact time window', async (initialStatus, status, window) => {
+    api.opsEmailLog.mockResolvedValue({ total: 0, page: 0, pageSize: 50, messages: [] });
+    render(<EmailLog role="SUPPORT" initialStatus={initialStatus} />);
+    await screen.findByText('No messages match.');
+    expect(api.opsEmailLog).toHaveBeenCalledWith({ status, window, q: '', page: 0 });
+  });
+
+  it('identifies the company on each digest even when the same address receives both', async () => {
+    const base = { to: 'demo@example.test', template: 'people.task_digest', templateLabel: 'Digest', subject: 'Tasks', status: 'SENT', at: '2026-12-18T05:00:00Z' };
+    api.opsEmailLog.mockResolvedValue({ total: 2, page: 0, pageSize: 50, messages: [
+      { ...base, id: 'first', company: { name: 'West', code: '0011223344' } }, { ...base, id: 'second', company: null },
+    ] });
+    render(<EmailLog role="READ_ONLY" />);
+    expect(await screen.findByText('Company · West · 0011223344')).toBeInTheDocument();
+    expect(screen.getByText('Company unavailable')).toBeInTheDocument();
+  });
+
   it('shows each message with a plain reason, filters failed ones, and resends with a reason', async () => {
     api.opsEmailLog.mockResolvedValue({
       total: 1, page: 0, pageSize: 50, failedThisWeek: 1,

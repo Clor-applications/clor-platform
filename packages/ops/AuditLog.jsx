@@ -1,4 +1,5 @@
-import React, { useEffect, useId, useState } from 'react';
+import { useQueue, useQueueView } from './useQueue';
+import React, { useCallback, useEffect, useId, useState } from 'react';
 
 import { notify } from '@ui/components/ui/notify';
 import { PageHead } from '../../apps/admin/src/screens/wsKit';
@@ -11,29 +12,27 @@ import { Button } from '@ui/components/ui/Primitives';
  * by staff member, action, customer and date, and the same as a CSV file.
  * The record cannot be changed or deleted, by anybody (server trigger).
  */
-export function AuditLog({ initialAccount = null, openCustomer }) {
-  const [f, setF] = useState({ operatorId: '', action: '', accountId: initialAccount?.id || '', from: '', to: '', page: 0 });
-  const [account, setAccount] = useState(initialAccount);
-  const [choices, setChoices] = useState({ operators: [], actions: [] });
-  const [d, setD] = useState(null);
-  const [error, setError] = useState('');
+const cleanFilters = { operatorId: '', action: '', accountId: '', from: '', to: '', page: 0 };
+
+export function AuditLog({ initialAccount = null, initialOperator = '', openCustomer, views }) {
+  const [{ f, account }, setView] = useQueueView(views, 'audit', JSON.stringify([initialOperator, initialAccount?.id]), {
+    f: { ...cleanFilters, operatorId: initialOperator, accountId: initialAccount?.id || '' }, account: initialAccount,
+  });
   const [busy, setBusy] = useState(false);
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    opsAuditFilters().then(setChoices).catch(() => {});
-  }, []);
-  useEffect(() => {
-    let live = true;
-    opsAudit(f)
-      .then((r) => live && (setD(r), setError('')))
-      .catch((e) => live && setError(errorWords(e, 'load the Staff audit log')));
-    return () => {
-      live = false;
-    };
-  }, [f, tick]);
-  const set = (k) => (e) => setF((v) => ({ ...v, [k]: e.target.value, page: 0 }));
+  const invalid = Boolean(f.from && f.to && f.from > f.to);
+  const load = useCallback(() => invalid ? Promise.resolve(null) : opsAudit(f), [invalid, f]);
+  const { data: d, error, reload } = useQueue(load, 'load the Staff audit log');
+  const { data: choices = { operators: [], actions: [] }, error: filterError, reload: retryFilters } = useQueue(opsAuditFilters, 'load the audit filters');
+  const patch = (fields) => setView(v => ({ ...v, f: { ...v.f, page: 0, ...fields } }));
+  const set = key => e => patch({ [key]: e.target.value });
+  const recent = days => {
+    const end = new Date(Date.now() + 330 * 60_000);
+    const start = new Date(end.getTime() - (days - 1) * 86_400_000);
+    patch({ from: start.toISOString().slice(0, 10), to: end.toISOString().slice(0, 10) });
+  };
 
   const download = async () => {
+    if (busy || invalid || !d?.events?.length) return;
     setBusy(true);
     try {
       const { page: _page, ...filters } = f;
@@ -65,11 +64,19 @@ export function AuditLog({ initialAccount = null, openCustomer }) {
           </Button>
         }
       />
+      <div className="ops-inline-actions">
+        <button type="button" className="ws-btn ws-btn--quiet" onClick={() => recent(1)}>Today</button>
+        <button type="button" className="ws-btn ws-btn--quiet" onClick={() => recent(7)}>Last 7 days</button>
+        <button type="button" className="ws-name-link" onClick={() => setView({ f: cleanFilters, account: null })}>Reset filters</button>
+        <span className="ws-card-blurb">India dates · CSV times in UTC · Up to 10,000 events</span>
+      </div>
+      <Err onRetry={retryFilters}>{filterError}</Err>
       <div className="ops-filters" role="search">
         <label className="grid gap-1">
           <span className="text-sm font-semibold">Staff member</span>
           <select className="ui-select" value={f.operatorId} onChange={set('operatorId')}>
             <option value="">Everybody</option>
+            {f.operatorId && !choices.operators.some(o => o.id === f.operatorId) && <option value={f.operatorId}>Selected staff member</option>}
             {choices.operators.map((o) => (
               <option key={o.id} value={o.id}>{o.name}</option>
             ))}
@@ -84,32 +91,32 @@ export function AuditLog({ initialAccount = null, openCustomer }) {
             ))}
           </select>
         </label>
-        <CustomerPicker value={account} onChange={(a) => { setAccount(a); setF((v) => ({ ...v, accountId: a?.id || '', page: 0 })); }} />
+        <CustomerPicker value={account} onChange={account => setView({ account, f: { ...f, accountId: account?.id || '', page: 0 } })} />
         <label className="grid gap-1">
           <span className="text-sm font-semibold">From</span>
           <input className="ui-input tabular-nums" type="date" value={f.from} onChange={set('from')} />
         </label>
         <label className="grid gap-1">
           <span className="text-sm font-semibold">To</span>
-          <input className="ui-input tabular-nums" type="date" value={f.to} onChange={set('to')} />
+          <input className="ui-input tabular-nums" type="date" min={f.from} aria-invalid={invalid} value={f.to} onChange={set('to')} />
         </label>
       </div>
-      <Err onRetry={() => setTick((n) => n + 1)}>{error}</Err>
-      {!d ? (
+      <Err onRetry={reload}>{error}</Err>
+      {invalid ? <p role="alert">Choose an end date on or after the start date.</p> : !d ? (
         error ? null : <Loading />
       ) : d.events.length === 0 ? (
         <Empty>Nothing recorded for these filters.</Empty>
       ) : (
         <div className="ws-table-wrap">
-          <table className="ws-table ops-stack">
+          <table className="ws-table ops-stack ops-queue-table">
             <caption className="sr-only">Everything CLOR staff did, newest first</caption>
             <thead>
               <tr>
                 <th>When</th>
                 <th>Staff member</th>
                 <th>What they did</th>
-                <th className="hidden md:table-cell">Customer</th>
-                <th className="hidden sm:table-cell">Why, or what changed</th>
+                <th>Customer</th>
+                <th>Why, or what changed</th>
               </tr>
             </thead>
             <tbody>
@@ -121,14 +128,14 @@ export function AuditLog({ initialAccount = null, openCustomer }) {
                     {e.label}
                     {e.targetUser ? <div className="ws-item-sub">{e.targetUser.email}</div> : null}
                   </td>
-                  <td className="hidden md:table-cell" data-label="Customer">
+                  <td data-label="Customer">
                     {e.targetAccountId ? (
                       <button type="button" className="ws-name-link" onClick={() => openCustomer(e.targetAccountId)}>{e.accountName || 'Customer'}</button>
                     ) : (
                       '—'
                     )}
                   </td>
-                  <td className="hidden sm:table-cell" data-label="Why" style={{ whiteSpace: 'normal', maxWidth: 420 }}>
+                  <td data-label="Why" style={{ whiteSpace: 'normal', maxWidth: 420 }}>
                     {e.summary || '—'}
                     {e.details ? <div className="ws-item-sub">{e.details}</div> : null}
                   </td>
@@ -138,7 +145,7 @@ export function AuditLog({ initialAccount = null, openCustomer }) {
           </table>
         </div>
       )}
-      {d ? <Pager page={f.page} hasMore={d.hasMore} onPage={(page) => setF((v) => ({ ...v, page }))} /> : null}
+      {d ? <Pager page={f.page} hasMore={d.hasMore} onPage={page => patch({ page })} /> : null}
     </>
   );
 }

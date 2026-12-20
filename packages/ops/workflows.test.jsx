@@ -14,7 +14,7 @@ afterEach(() => {
 
 it('opens the workflow behind each card and follows portal visibility', () => {
   const go = vi.fn();
-  render(<Workflows go={go} has={(route) => route !== 'pricing'} />);
+  render(<Workflows me={{ role: 'BILLING' }} go={go} has={(route) => route !== 'pricing'} />);
   expect(screen.queryByRole('button', { name: /Create prices/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /Create offers/ }));
   fireEvent.click(screen.getByRole('button', { name: /Manage subscription credits/ }));

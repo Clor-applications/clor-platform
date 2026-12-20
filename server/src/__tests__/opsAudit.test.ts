@@ -32,6 +32,10 @@ describe('the audit log and home', () => {
     expect((await request(app).get('/api/ops/audit').query({ operatorId: fin.userId, to: '2020-01-01' }).set(reader.h).expect(200)).body.events).toHaveLength(0);
     await request(app).get('/api/ops/audit').query({ from: 'yesterday' }).set(reader.h).expect(400);
 
+    for (const route of ['/api/ops/audit', '/api/ops/audit/export']) {
+      await request(app).get(route).query({ from: '2026-02-30' }).set(reader.h).expect(400);
+      await request(app).get(route).query({ from: today, to: '2020-01-01' }).set(reader.h).expect(400);
+    }
     const filters = (await request(app).get('/api/ops/audit/filters').set(reader.h).expect(200)).body;
     expect(filters.operators.map((o: any) => o.id)).toContain(fin.userId);
     expect(filters.actions).toEqual(expect.arrayContaining([{ action: 'ACCOUNT_SUSPENDED', label: 'Suspended a customer' }]));

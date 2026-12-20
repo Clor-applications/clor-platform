@@ -18,6 +18,8 @@ const { prisma } = await import('../utils/prisma.js');
 const { outsideTenant, runInTenant } = await import('../utils/tenantScope.js');
 const { setSubscription, getSubscription } = await import('../services/subscriptions.js');
 const { clearProviderCache } = await import('../billing/providers.js');
+const { istDate } = await import('../utils/istDate.js');
+const { collectedInvoiceRows } = await import('../billing/invoices.js');
 const { financialYear } = await import('../billing/invoicing.js');
 
 const app = buildApp().listen(0, '127.0.0.1');
@@ -145,6 +147,23 @@ describe('invoices to customers', () => {
     expect((log.at(-1)?.detail as any)?.shortBy).toBe(48000);
   });
 
+  it('includes receipts from midnight IST through the last millisecond of the day', async () => {
+    const cust = await company();
+    const accountId = await accountOf(cust);
+    const start = new Date('2025-02-01T00:00:00+05:30');
+    const end = new Date('2025-02-02T00:00:00+05:30');
+    const times = [+start - 1, +start, +start + 1, +end - 1, +end];
+    await db(() => platformPrisma.billingInvoice.createMany({ data: times.map((ms, i) => ({
+      accountId, status: 'PAID', paidAt: new Date(ms), paidAmount: 1200 + i, total: 1500,
+    })) }));
+    try {
+      const rows = await db(() => collectedInvoiceRows(start, end));
+      expect(rows.map(r => r.paidAmount).sort()).toEqual([1201, 1202, 1203]);
+    } finally {
+      await db(() => platformPrisma.billingInvoice.deleteMany({ where: { accountId } }));
+    }
+  });
+
   it('grants credits once and settles at most one competing subscription invoice', async () => {
     const { op, h } = await operator();
     const cust = await company();
@@ -178,7 +197,7 @@ describe('invoices to customers', () => {
     expect((await getSubscription(accountId))?.status).toBe('active');
 
     const yesterday = new Date(Date.now() - 86_400_000);
-    const month = yesterday.toISOString().slice(0, 7);
+    const month = istDate(yesterday).slice(0, 7);
     const home = async () => (await request(app).get('/api/ops/home').set(h).expect(200)).body.yesterday;
     const monthly = async () => (await request(app).get('/api/ops/insights').set(h).expect(200)).body.months.find((row: { month: string }) => row.month === month).collected;
     const [beforeHome, beforeMonth] = await Promise.all([home(), monthly()]);

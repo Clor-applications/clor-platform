@@ -59,6 +59,31 @@ describe('Demo requests in the operator console', () => {
     await waitFor(() => expect(api.create).toHaveBeenCalledWith('d1', { state: 'Karnataka', apps: ['accounting', 'people'], trialDays: 30 }));
   });
 
+  it('lets Sales open a demo and rejects an invalid trial length without truncating it', async () => {
+    api.one.mockResolvedValue({ request: asha, account: null, history: [] });
+    const quote = vi.fn();
+    render(<DemoRequestDetail id="d1" role="SALES" quote={quote} />);
+    fireEvent.click(await screen.findByText('Preview price'));
+    expect(quote).toHaveBeenCalledWith({ app: 'people', users: 3 });
+    fireEvent.click(screen.getByText('Create account'));
+    await pickOption(await screen.findByLabelText('State of the head office'), 'Karnataka');
+    const days = screen.getByLabelText(/Trial length/);
+    fireEvent.change(days, { target: { value: '100' } });
+    expect(days).toHaveValue('100');
+    expect(screen.getAllByRole('button', { name: 'Create account' }).at(-1)).toBeDisabled();
+    expect(api.create).not.toHaveBeenCalled();
+  });
+
+  it('restores lead filters and returns to the first page after a filter change', async () => {
+    api.list.mockResolvedValue({ total: 26, pageSize: 25, requests: [asha] });
+    const onFilters = vi.fn();
+    render(<DemoRequests initial={{ page: '1', view: 'mine', source: 'Website' }} onFilters={onFilters} />);
+    await screen.findByText('Rao Textiles');
+    expect(api.list).toHaveBeenCalledWith({ page: 1, view: 'mine', source: 'Website', status: 'all' });
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'NEW' } });
+    expect(onFilters).toHaveBeenCalledWith({ page: 0, view: 'mine', source: 'Website', status: 'NEW' });
+  });
+
   it('shows a made account instead of Create account, and support cannot create one', async () => {
     api.one.mockResolvedValue({ request: { ...asha, status: 'ACCOUNT_CREATED', accountId: 'a1' }, account: { id: 'a1', name: 'Rao Textiles', code: '4831920657' }, history: [] });
     const openAccount = vi.fn();

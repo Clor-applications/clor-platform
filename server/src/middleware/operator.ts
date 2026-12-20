@@ -52,13 +52,14 @@ async function claimOperatorInvite(userId: string): Promise<OperatorRole | null>
     if (!user?.isActive || !user.emailVerifiedAt) return null;
     const invite = await platformPrisma.operatorInvite.findUnique({ where: { email: user.email.toLowerCase() } });
     if (!invite || invite.claimedAt || invite.revokedAt || !OPERATOR_ROLES.includes(invite.role as OperatorRole)) return null;
-    const claimed = await platformPrisma.operatorInvite.updateMany({ where: { id: invite.id, claimedAt: null, revokedAt: null }, data: { claimedAt: new Date(), claimedByUserId: userId } });
+    const claimed = await platformPrisma.operatorInvite.updateMany({ where: { id: invite.id, updatedAt: invite.updatedAt, claimedAt: null, revokedAt: null }, data: { claimedAt: new Date(), claimedByUserId: userId } });
     if (!claimed.count) return null;
-    await platformPrisma.platformOperator.upsert({
-      where: { userId },
-      create: { userId, role: invite.role, note: invite.note, createdByUserId: invite.invitedByUserId },
-      update: { role: invite.role, active: true },
+    // A pending invitation cannot replace an existing role or undo a later pause.
+    const added = await platformPrisma.platformOperator.createMany({
+      data: [{ userId, role: invite.role, note: invite.note, createdByUserId: invite.invitedByUserId }],
+      skipDuplicates: true,
     });
+    if (!added.count) return null;
     await platformPrisma.operatorAuditEvent.create({ data: { operatorUserId: userId, action: 'OPERATOR_INVITE_ACCEPTED', targetUserId: userId, detail: { email: user.email, role: invite.role, invitedBy: invite.invitedByUserId } } });
     return invite.role as OperatorRole;
   });

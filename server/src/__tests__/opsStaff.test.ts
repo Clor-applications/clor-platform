@@ -18,6 +18,20 @@ afterAll(async () => {
 const { company, staff } = opsKit(app);
 
 describe('staff and roles', () => {
+  it('prevents invitations from changing existing roles or restoring paused access', async () => {
+    const owner = await staff('SUPER_ADMIN');
+    const member = await staff('SUPPORT');
+    const invite = (email: string) => request(app).post('/api/ops/operators').set(owner.h).send({ email, role: 'BILLING' });
+    await invite(owner.email).expect(409);
+    await invite(member.email).expect(409);
+    await request(app).patch('/api/ops/operators/' + member.userId).set(owner.h).send({ active: false }).expect(200);
+    await invite(member.email).expect(409);
+    await platformPrisma.user.update({ where: { id: member.userId }, data: { emailVerifiedAt: new Date() } });
+    await platformPrisma.operatorInvite.create({ data: { email: member.email, role: 'BILLING', invitedByUserId: owner.userId } });
+    await request(app).get('/api/ops/me').set(member.h).expect(403);
+    expect(await platformPrisma.platformOperator.findUnique({ where: { userId: member.userId } })).toMatchObject({ active: false, role: 'SUPPORT' });
+  });
+
   it('lets only the owner see and change staff', async () => {
     for (const role of ['SALES', 'SUPPORT', 'BILLING'] as const) {
       const s = await staff(role);
@@ -71,7 +85,8 @@ describe('staff and roles', () => {
     const owner = await staff('SUPER_ADMIN');
     const email = `maybe.${Date.now()}@example.com`;
     const { invite } = (await request(app).post('/api/ops/operators').set(owner.h).send({ email, role: 'SUPPORT', reason: 'Trial week' }).expect(201)).body;
-    await request(app).delete(`/api/ops/operators/invites/${invite.id}`).set(owner.h).send({ reason: 'Did not join' }).expect(200);
+    await request(app).post('/api/ops/operators').set(owner.h).send({ email, role: 'BILLING' }).expect(409);
+    await request(app).delete('/api/ops/operators/invites/' + invite.id).set(owner.h).send({ reason: 'Did not join' }).expect(200);
     await request(app).delete(`/api/ops/operators/invites/${invite.id}`).set(owner.h).send({ reason: 'Again' }).expect(404);
     expect(await lastAudit(owner.userId, 'OPERATOR_INVITE_REVOKED')).not.toBeNull();
   }, 60_000);

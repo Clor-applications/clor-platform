@@ -158,10 +158,26 @@ describe('operator console: insights', () => {
     const months = within(screen.getByRole('table', { name: /last twelve months/ })).getAllByRole('row');
     expect(months[1]).toHaveTextContent('Nov 2026');
     expect(months[1]).toHaveTextContent('₹9,000');
+    expect(screen.getByText('Collected · ₹14,000')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Chart measure'), { target: { value: 'signups' } });
+    expect(screen.getByText('New accounts · 10')).toBeInTheDocument();
   });
 });
 
 describe('operator console: forms on clor.in', () => {
+  it('updates a paused notice without reopening the form', async () => {
+    const paused = { name: 'signups', label: 'Free trials', open: false, message: 'Back tomorrow.' };
+    api.opsSwitches.mockResolvedValue({ switches: [paused] });
+    api.opsSetSwitch.mockResolvedValue({ switches: [{ ...paused, message: 'Back Friday.' }] });
+    ask.confirm.mockResolvedValueOnce(true);
+    render(<Switches me={{ role: 'SUPER_ADMIN' }} />);
+    fireEvent.change(await screen.findByLabelText(/Message while paused/), { target: { value: 'Back Friday.' } });
+    expect(screen.getByRole('button', { name: 'Open again' })).toBeDisabled();
+    fireEvent.click(screen.getByText('Update message'));
+    await waitFor(() => expect(api.opsSetSwitch).toHaveBeenCalledWith('signups', { open: false, message: 'Back Friday.' }));
+    expect(await screen.findByText(/Visitors read: “Back Friday.”/)).toBeInTheDocument();
+  });
+
   it('the owner pauses trials with a message; others only read', async () => {
     const open = { name: 'signups', label: 'Free trials from clor.in', help: 'Visitors can start a trial.', open: true, message: 'New trials are paused.', updatedAt: null };
     api.opsSwitches.mockResolvedValue({ switches: [open] });

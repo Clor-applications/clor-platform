@@ -54,16 +54,42 @@ export function workerLines(runs: Run[], now = Date.now()) {
   return lines.sort((a, b) => rank[a.state] - rank[b.state] || a.worker.localeCompare(b.worker));
 }
 
+// Keep the 30-minute reader signal distinct from the day-long outage queue.
+// Count and drill-down use the same active-account filter.
+async function offlineReaderWhere(now: number) {
+  const suspended = await platformPrisma.account.findMany({ where: { suspendedAt: { not: null } }, select: { id: true } });
+  return { isActive: true, lastSeenAt: { lt: new Date(now - READER_OFFLINE_MS) }, accountId: { notIn: suspended.map((a) => a.id) } };
+}
+
+export async function offlineReaders(now = Date.now()) {
+  const where = await offlineReaderWhere(now);
+  const [total, rows] = await Promise.all([
+    peoplePrisma.attendanceDevice.count({ where }),
+    peoplePrisma.attendanceDevice.findMany({
+      where, orderBy: [{ lastSeenAt: 'asc' }, { id: 'asc' }], take: BROKEN_SHOWN,
+      select: { id: true, accountId: true, name: true, lastSeenAt: true, lastError: true },
+    }),
+  ]);
+  const accounts = await platformPrisma.account.findMany({
+    where: { id: { in: [...new Set(rows.map((r) => r.accountId))] }, suspendedAt: null }, select: { id: true, name: true },
+  });
+  const names = new Map(accounts.map((a) => [a.id, a.name]));
+  const items = rows.filter((r) => names.has(r.accountId)).map((r) => ({
+    kind: 'Attendance reader', id: r.id, name: r.name, accountId: r.accountId, customer: names.get(r.accountId),
+    state: 'offline', since: r.lastSeenAt, error: r.lastError?.slice(0, 200) || null,
+  }));
+  return { at: new Date(now), total, items, customers: new Set(items.map((r) => r.accountId)).size, kinds: {} };
+}
+
 /** Everything the System health page shows. */
 export async function systemHealth(now = Date.now()) {
   const since = new Date(now - DAY);
-  const offlineBefore = new Date(now - READER_OFFLINE_MS);
   const [runs, emailsFailed, emailsStuck, webhooksFailed, readersOffline, readerAlerts, einvoiceErrors, closuresStuck, hrErrors, ssoErrors, eventsParked] = await Promise.all([
     platformPrisma.jobRun.findMany({ where: { startedAt: { gt: new Date(now - 7 * DAY) } }, orderBy: { startedAt: 'desc' }, take: 2000, select: { worker: true, startedAt: true, finishedAt: true, outcome: true, error: true } }),
     platformPrisma.emailOutbox.count({ where: { status: 'FAILED', createdAt: { gt: since } } }),
     platformPrisma.emailOutbox.count({ where: { status: 'QUEUED', createdAt: { lt: new Date(now - HOUR) } } }),
     peoplePrisma.webhookDelivery.count({ where: { status: { in: ['FAILED', 'DEAD'] }, createdAt: { gt: since } } }),
-    peoplePrisma.attendanceDevice.count({ where: { isActive: true, lastSeenAt: { lt: offlineBefore } } }),
+    offlineReaderWhere(now).then((where) => peoplePrisma.attendanceDevice.count({ where })),
     peoplePrisma.readerAlert.count({ where: { resolvedAt: null } }),
     prisma.eInvoiceSetting.count({ where: { lastError: { not: null } } }),
     platformPrisma.orgClosure.count({ where: { purgeError: { not: null }, deletedAt: null } }),

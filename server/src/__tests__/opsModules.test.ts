@@ -192,6 +192,7 @@ describe('saved replies', () => {
 
 describe('insights', () => {
   it('counts recurring revenue from priced subscriptions, a yearly price spread over twelve', async () => {
+    expect(lastMonths(new Date('2026-12-31T18:30:00Z'), 2)).toEqual(['2026-12', '2027-01']);
     expect(lastMonths(new Date('2026-11-14T00:00:00Z'), 3)).toEqual(['2026-09', '2026-10', '2026-11']);
     expect(monthlyPaise({ periodAmount: 120_000, billingInterval: 'year' })).toBe(10_000);
     expect(monthlyPaise({ periodAmount: 50_000, billingInterval: 'month' })).toBe(50_000);
@@ -208,6 +209,16 @@ describe('insights', () => {
     expect(after.mrr - before.mrr).toBe(100_000);
     expect(after.paying - before.paying).toBe(1);
     expect(after.arr).toBe(after.mrr * 12);
+    await db(() => platformPrisma.subscription.update({ where: { accountId: c.accountId },
+      data: { listAmount: 1_200_012, offerEndsAt: new Date(Date.now() - 60_000) } }));
+    const expired = (await request(app).get('/api/ops/insights').set(viewer.h).expect(200)).body;
+    expect(expired.mrr - before.mrr).toBe(100_001);
+    const appSum = (data: typeof expired) => data.byApp.reduce((sum: number, r: { mrr: number }) => sum + r.mrr, 0);
+    expect(appSum(expired) - appSum(before)).toBe(100_001);
+    await db(() => platformPrisma.subscription.update({ where: { accountId: c.accountId }, data: { status: 'past_due' } }));
+    const overdue = (await request(app).get('/api/ops/insights').set(viewer.h).expect(200)).body;
+    expect(overdue.mrr).toBe(before.mrr);
+    expect(overdue.paying).toBe(before.paying);
     expect(after.months).toHaveLength(12);
     expect(after.months.at(-1).signups).toBeGreaterThan(0);
     await request(app).get('/api/ops/insights').set(bearer(c)).expect(403);

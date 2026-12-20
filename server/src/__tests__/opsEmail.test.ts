@@ -64,6 +64,36 @@ describe('email in the operator console', () => {
     expect(await lastAudit(owner.userId, 'EMAIL_TEMPLATE_RESET')).not.toBeNull();
   }, 90_000);
 
+  it('distinguishes digests sent to one recipient and rejects a mismatched company link', async () => {
+    const user = await staff('READ_ONLY');
+    const other = await staff('SUPPORT');
+    const second = await platformPrisma.org.create({ data: { name: 'Second branch', accountId: user.accountId, createdByUserId: user.userId } });
+    const base = { accountId: user.accountId, templateKey: 'people.task_digest', toEmail: user.email, bodyText: 'private', status: 'SENT' };
+    await platformPrisma.emailOutbox.createMany({ data: [user.orgId, second.id, other.orgId, null].map((orgId, i) => ({ ...base, orgId, subject: 'Digest ' + i })) });
+    const log = (await request(app).get('/api/ops/email/log').query({ q: user.email }).set(user.h).expect(200)).body;
+    const digest = (i: number) => log.messages.find((m: { subject: string }) => m.subject === 'Digest ' + i);
+    expect(digest(0).company.name).toBeTruthy();
+    expect(digest(0).company.name).not.toBe(second.name);
+    expect(digest(1).company.name).toBe(second.name);
+    expect(digest(2).company).toBeNull();
+    expect(digest(3).company).toBeNull();
+    expect(digest(0)).not.toHaveProperty('bodyText');
+  });
+
+  it('separates hour-old queued mail from failed mail in the day and week windows', async () => {
+    const op = await staff('SUPPORT');
+    const toEmail = 'window-' + op.email;
+    const times = [2, 0, 4, 48, 200];
+    await platformPrisma.emailOutbox.createMany({ data: times.map((hours, i) => ({
+      templateKey: 'people.task_digest', toEmail, subject: 'Mail ' + i, bodyText: 'x',
+      status: i < 2 ? 'QUEUED' : 'FAILED', createdAt: new Date(Date.now() - hours * 3600000),
+    })) });
+    const mail = async (window: string) => (await request(app).get('/api/ops/email/log').query({ q: toEmail, window }).set(op.h).expect(200)).body.messages.map((m: any) => m.subject);
+    expect(await mail('stuck')).toEqual(['Mail 0']);
+    expect(await mail('day')).toEqual(['Mail 2']);
+    expect(await mail('week')).toEqual(['Mail 2', 'Mail 3']);
+  });
+
   it('logs every message with a plain failure reason, and resends a failed one', async () => {
     const sup = await staff('SUPPORT');
     const sales = await staff('SALES');

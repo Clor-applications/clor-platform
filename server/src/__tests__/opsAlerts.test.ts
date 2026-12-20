@@ -26,11 +26,15 @@ const db = <T>(fn: () => Promise<T>) => outsideTenant('test: alerts', fn);
 const HOUR = 3_600_000;
 
 describe('what the alerts job finds', () => {
-  it('an overdue CLOR invoice, an urgent ticket left unanswered, readers offline and a trial about to end', async () => {
+  it('an overdue CLOR invoice, an urgent ticket left unanswered, readers offline and a trial about to end', async ({ onTestFinished }) => {
     const c = await company('alrt');
     const now = Date.now();
     const inv = await db(() => platformPrisma.billingInvoice.create({ data: { number: `CLOR/T/${rnd()}`, accountId: c.accountId, status: 'ISSUED', issueDate: new Date(now - 30 * 86_400_000), dueDate: new Date(now - 20 * 86_400_000), total: 118000, booksStatus: 'OFF' } as any }));
     const t = (await request(app).post('/api/support/tickets').set(at(c)).send({ subject: 'Payroll will not run', body: 'The run stops at step two every time.', urgent: true }).expect(201)).body.ticket;
+    // Keep this urgent ticket out of other tests' shared Ops home queue.
+    onTestFinished(async () => {
+      await db(() => platformPrisma.supportTicket.delete({ where: { id: t.id } }));
+    });
     await db(() => platformPrisma.supportTicket.update({ where: { id: t.id }, data: { lastCustomerAt: new Date(now - 2 * HOUR) } }));
     await db(() => peoplePrisma.attendanceDevice.create({ data: { accountId: c.accountId, orgId: c.orgId, serialNumber: `SN-${rnd()}-${Date.now()}`, name: 'Main gate', createdByUserId: c.userId, lastSeenAt: new Date(now - 3 * HOUR) } as any }));
     await db(() => platformPrisma.subscription.upsert({ where: { accountId: c.accountId }, create: { accountId: c.accountId, status: 'trialing', trialEndsAt: new Date(now + 2 * 86_400_000) } as any, update: { status: 'trialing', trialEndsAt: new Date(now + 2 * 86_400_000) } }));
@@ -128,6 +132,11 @@ describe('the Alerts page', () => {
     await request(app).post(`/api/ops/alerts/${a.id}/acknowledge`).set(ro.h).expect(403);
     expect((await request(app).post(`/api/ops/alerts/${a.id}/acknowledge`).set(sup.h).expect(403)).body.error).toMatch(/another team/);
     await request(app).post(`/api/ops/alerts/${a.id}/acknowledge`).set(fin.h).expect(200);
+    await request(app).post('/api/ops/alerts/' + a.id + '/acknowledge').set(fin.h).expect(409);
+    const filtered = (view: string) => request(app).get('/api/ops/alerts').query({ view, q: 'Test overdue', page: 0 }).set(fin.h).expect(200);
+    expect((await filtered('mine')).body.open.map((row: any) => row.id)).toContain(a.id);
+    for (const view of ['urgent', 'new']) expect((await filtered(view)).body.open.map((row: any) => row.id)).not.toContain(a.id);
+    await request(app).get('/api/ops/alerts?page=-1').set(fin.h).expect(400);
     const after = (await request(app).get('/api/ops/alerts').set(fin.h).expect(200)).body.open.find((x: any) => x.key === key);
     expect(after).toMatchObject({ forMe: true, acknowledgedBy: { id: fin.userId } });
     await db(() => platformPrisma.opsAlert.updateMany({ where: { key }, data: { resolvedAt: new Date() } }));

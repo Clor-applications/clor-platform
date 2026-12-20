@@ -335,6 +335,10 @@ describe('Demo requests as a pipeline (platform audit, 11 Nov 2026)', () => {
     /* Not a fit: off the follow-up list. */
     const closed = (await request(app).patch(`/api/ops/demo-requests/${id}`).set(h).send({ status: 'NOT_A_FIT', note: 'Wants Tally only' }).expect(200)).body.request;
     expect(closed.followUpAt).toBeNull();
+    const mineAfter = (await request(app).get('/api/ops/demo-requests').query({ view: 'mine' }).set(bearer(op)).expect(200)).body;
+    expect(mineAfter.requests.map((r: any) => r.id)).not.toContain(id);
+    const nextDay = new Date(Date.now() + 330 * 60_000 + 86_400_000).toISOString().slice(0, 10);
+    await request(app).patch(`/api/ops/demo-requests/${id}`).set(h).send({ status: 'CONTACTED', followUpAt: nextDay + 'T00:00:00+05:30' }).expect(200);
     const after = (await request(app).get('/api/ops/demo-requests').query({ view: 'due' }).set(bearer(op)).expect(200)).body;
     expect(after.requests.map((r: any) => r.id)).not.toContain(id);
   }, 90_000);

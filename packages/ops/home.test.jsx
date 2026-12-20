@@ -61,13 +61,21 @@ describe('Overview', () => {
     expect(screen.queryByText(/could not be applied/)).toBeNull();
     expect(await screen.findByText(/Reason: #4821/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open Failed emails' }));
-    expect(go).toHaveBeenCalledWith('emailLog', { status: 'FAILED' });
+    expect(go).toHaveBeenCalledWith('emailLog', { status: 'failed-week' });
     fireEvent.click(screen.getByRole('button', { name: 'Open Trials ending this week' }));
     expect(go).toHaveBeenCalledWith('customers', { status: 'trialing' });
     fireEvent.click(screen.getByRole('button', { name: 'Open Demo requests' }));
-    expect(go).toHaveBeenCalledWith('demos');
+    expect(go).toHaveBeenCalledWith('demos', { status: 'NEW' });
     fireEvent.click(screen.getByRole('button', { name: /Paying/ }));
     expect(go).toHaveBeenCalledWith('customers', { status: 'active' });
+  });
+
+  it('opens the matching queue when the demo reminder is about due calls', async () => {
+    api.opsHome.mockResolvedValue({ ...quiet, followUpsDue: 2 });
+    const go = vi.fn();
+    render(<Home go={go} has={() => true} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Demo requests' }));
+    expect(go).toHaveBeenCalledWith('demos', { view: 'due' });
   });
 
   it('opens Trials and Payments once the console has them, and says when nothing needs action', async () => {
@@ -75,7 +83,7 @@ describe('Overview', () => {
     const go = vi.fn();
     render(<Home go={go} has={() => true} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Open Failed payments' }));
-    expect(go).toHaveBeenCalledWith('payments');
+    expect(go).toHaveBeenCalledWith('payments', { status: 'failed-week' });
     fireEvent.click(screen.getByRole('button', { name: /Trials ending in 7 days/ }));
     expect(go).toHaveBeenCalledWith('trials');
     fireEvent.click(screen.getByRole('button', { name: 'Post an announcement' }));
@@ -135,7 +143,7 @@ describe('Overview', () => {
     fireEvent.click(tickets.getByRole('button', { name: 'Payroll will not run' }));
     expect(go).toHaveBeenLastCalledWith('tickets', {}, 't1');
     fireEvent.click(screen.getByRole('button', { name: 'All tickets: Tickets: urgent or not taken' }));
-    expect(go).toHaveBeenLastCalledWith('tickets');
+    expect(go).toHaveBeenLastCalledWith('tickets', { status: 'attention' });
 
     /* One approval, all of it shown: no "See all". */
     const approvals = within(screen.getByRole('list', { name: 'Approvals waiting' }));
@@ -148,7 +156,7 @@ describe('Overview', () => {
     const payments = within(screen.getByRole('list', { name: 'Failed payments' }));
     expect(payments.getByText('₹590')).toBeInTheDocument();
     fireEvent.click(payments.getByRole('button', { name: 'Payment received' }));
-    expect(go).toHaveBeenLastCalledWith('payments');
+    expect(go).toHaveBeenLastCalledWith('payments', { status: 'failed-week' });
 
     /* What is listed is not counted a second time underneath. */
     expect(screen.queryByRole('button', { name: 'Open Tickets' })).toBeNull();
@@ -198,7 +206,7 @@ describe('Overview', () => {
     expect(screen.queryByRole('button', { name: /^See all/ })).toBeNull();
     /* Four open tickets, all taken and none urgent: still said, as a number that opens Tickets. */
     fireEvent.click(screen.getByRole('button', { name: 'Open Tickets' }));
-    expect(go).toHaveBeenLastCalledWith('tickets');
+    expect(go).toHaveBeenLastCalledWith('tickets', { status: 'OPEN' });
   });
 
   it('still shows the rest when one part cannot load', async () => {

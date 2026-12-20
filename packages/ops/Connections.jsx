@@ -12,27 +12,34 @@ import { Empty, Err, Loading, errorWords } from './kit';
  */
 const STATE = { error: ['Failing', 'danger'], offline: ['Silent', 'warn'] };
 
-export function BrokenConnections({ openCustomer }) {
+export function BrokenConnections({ openCustomer, readers = false, go }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
   const [kind, setKind] = useState('');
   const [tick, setTick] = useState(0);
+  const refresh = () => { setError(''); setD(null); setKind(''); setTick(n => n + 1); };
   useEffect(() => {
     let live = true;
-    opsBrokenConnections()
+    opsBrokenConnections(readers ? 'readers-offline' : undefined)
       .then((r) => live && (setD(r), setError('')))
       .catch((e) => live && setError(errorWords(e, 'load the broken connections')));
     return () => {
       live = false;
     };
-  }, [tick]);
+  }, [tick, readers]);
 
   const kinds = Object.entries(d?.kinds || {}).sort((a, b) => b[1] - a[1]);
   const rows = (d?.items || []).filter((r) => !kind || r.kind === kind);
   return (
     <div className="ws">
       <div className="ws-inner">
-        <PageHead crumbs={['Platform']} title="Broken connections" description="Every customer’s reader, agent, HR connection, sign-on or e-invoice link that is not working. Longest broken first." />
+        <PageHead crumbs={['Platform']} title={readers ? 'Offline readers' : 'Broken connections'}
+          description={readers ? 'Active readers last seen more than 30 minutes ago, oldest first.' : 'Connection errors and outages lasting more than a day, oldest first.'}
+          actions={<div className="ops-inline-actions">
+            {go && <button className="ws-name-link" onClick={() => go('connections', readers ? {} : { view: 'readers-offline' })}>{readers ? 'All broken connections' : 'Offline readers'}</button>}
+            <button className="ws-btn ws-btn--quiet" onClick={refresh}>Refresh</button>
+          </div>} />
+        {d?.total > d?.items?.length && <p role="status">Showing the oldest {d.items.length} of {d.total} offline readers.</p>}
         {d?.items?.length ? (
           <CountLine
             label="Broken connection figures"
@@ -43,14 +50,14 @@ export function BrokenConnections({ openCustomer }) {
             ]}
           />
         ) : null}
-        <Err onRetry={() => setTick((n) => n + 1)}>{error}</Err>
+        <Err onRetry={refresh}>{error}</Err>
         {!d ? (
           error ? null : <Loading />
         ) : !d.items.length ? (
-          <Empty>Every connection that is switched on is working.</Empty>
+          <Empty>{readers ? 'No active readers have been silent for more than 30 minutes.' : 'No connection errors or day-long outages reported.'}</Empty>
         ) : (
           <div className="ws-table-wrap">
-            <table className="ws-table">
+            <table className="ws-table ops-stack">
               <caption className="sr-only">Connections that are not working, by customer</caption>
               <thead>
                 <tr>
@@ -66,16 +73,16 @@ export function BrokenConnections({ openCustomer }) {
                   const [word, tone] = STATE[r.state] || [r.state, 'off'];
                   return (
                     <tr key={`${r.kind}:${r.id}`}>
-                      <td>
+                      <td data-label="Customer">
                         <button type="button" className="ws-name-link" onClick={() => openCustomer(r.accountId)}>{r.customer || 'A customer'}</button>
                       </td>
-                      <td>
+                      <td data-label="Connection">
                         {r.name}
                         <div className="ws-item-sub">{r.kind}</div>
                       </td>
-                      <td><span className={`ws-pill ws-pill--${tone}`}>{word}</span></td>
-                      <td style={{ whiteSpace: 'normal' }}>{r.error || (r.state === 'offline' ? 'Has not called in for a day or more' : '')}</td>
-                      <td>{r.since ? ago(r.since) : 'Never'}</td>
+                      <td data-label="State"><span className={`ws-pill ws-pill--${tone}`}>{word}</span></td>
+                      <td data-label="Details" style={{ whiteSpace: 'normal' }}>{r.error || (r.state === 'offline' ? readers ? 'No contact for over 30 minutes' : 'Has not called in for a day or more' : '')}</td>
+                      <td data-label="Last worked">{r.since ? ago(r.since) : 'Never'}</td>
                     </tr>
                   );
                 })}

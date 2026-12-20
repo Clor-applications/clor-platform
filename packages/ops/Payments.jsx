@@ -1,3 +1,4 @@
+import { useQueueView } from './useQueue';
 import { activateWords } from './paymentText';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -87,8 +88,9 @@ function LastTest({ t }) {
 }
 
 /* --------------------------------------------------------------- the page */
-export function Payments({ role, openCustomer }) {
-  const [tab, setTab] = useState('providers');
+export function Payments({ role, openCustomer, initialStatus = 'providers', views }) {
+  const [{ tab, filter }, setView] = useQueueView(views, 'payments', initialStatus,
+    initialStatus === 'failed-week' ? { tab: 'log', filter: 'failed-week' } : { tab: 'providers', filter: '' });
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null);
@@ -119,7 +121,7 @@ export function Payments({ role, openCustomer }) {
           ) : null
         }
       />
-      <Tabs label="Payments" tabs={[['providers', 'Providers'], ['log', 'Payments log']]} value={tab} onChange={setTab} />
+      <Tabs label="Payments" tabs={[['providers', 'Providers'], ['log', 'Payments log']]} value={tab} onChange={tab => setView(v => ({ ...v, tab }))} />
       {tab === 'providers' ? (
         <>
           <p className="ws-notice">When Cashfree or Razorpay is the active provider, customers can pay each invoice online on its page (card, UPI or netbanking), and its webhook marks the invoice paid. Nothing is charged on its own: there is no saved card and no automatic charge.</p>
@@ -165,7 +167,7 @@ export function Payments({ role, openCustomer }) {
           </div>
         </>
       ) : (
-        <PaymentsLog key={logKey} mayChange={mayChange} openCustomer={openCustomer} />
+        <PaymentsLog key={logKey + ':' + filter} status={filter} setStatus={filter => setView({ tab: 'log', filter })} mayChange={mayChange} openCustomer={openCustomer} />
       )}
       {open ? <ProviderDrawer key={open.code} p={open} current={active} mayChange={mayChange} onClose={() => setEditing(null)} onChanged={(r) => (r?.providers ? setData((d) => ({ ...d, providers: r.providers })) : load())} /> : null}
       {recording ? (
@@ -173,7 +175,7 @@ export function Payments({ role, openCustomer }) {
           onClose={() => setRecording(false)}
           onDone={() => {
             setRecording(false);
-            setTab('log');
+            setView({ tab: 'log', filter: '' });
             setLogKey((k) => k + 1);
           }}
         />
@@ -531,38 +533,43 @@ function EventStatus({ status }) {
   return status === 'APPLIED' ? <span className="sr-only">{word}</span> : <span className={pill}>{word}</span>;
 }
 
-function PaymentsLog({ mayChange, openCustomer }) {
-  const [status, setStatus] = useState('');
+function PaymentsLog({ mayChange, openCustomer, status, setStatus }) {
+  const eventStatus = status === 'failed-week' ? 'FAILED' : status;
   const [rows, setRows] = useState(null);
   const [next, setNext] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
   const [again, setAgain] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
-  const fetchPage = useCallback((before) => opsPaymentEvents({ status, before }), [status]);
+  const fetchPage = useCallback(cursor => opsPaymentEvents({
+    status: eventStatus, ...(status === 'failed-week' ? { window: 'week' } : {}), ...cursor,
+  }), [eventStatus, status]);
   useEffect(() => {
     let live = true;
     fetchPage()
-      .then((r) => live && (setRows(r.events), setNext(r.next), setError('')))
+      .then((r) => live && (setRows(r.events), setNext(r.next ? { before: r.next, beforeId: r.nextId } : null), setError('')))
       .catch((e) => live && setError(errorWords(e, 'load the payments log')));
     return () => {
       live = false;
     };
   }, [fetchPage, again]);
   const more = () => {
+    if (loadingMore || !next) return;
     setLoadingMore(true);
     return fetchPage(next)
-      .then((r) => (setRows((x) => [...x, ...r.events]), setNext(r.next), setError('')))
+      .then((r) => (setRows((x) => [...x, ...r.events]), setNext(r.next ? { before: r.next, beforeId: r.nextId } : null), setError('')))
       .catch((e) => setError(errorWords(e, 'load older payments')))
       .finally(() => setLoadingMore(false));
   };
   const retry = async (ev) => {
+    if (busy) return;
     setBusy(ev.id);
     try {
       const r = await opsRetryPaymentEvent(ev.id);
       if (r.status === 'APPLIED') notify.success('Applied to the account.');
       else notify.error(r.detail || 'Still not applied: it could not be matched to an account. Record it by hand with Record a payment.');
-      setRows((x) => x.map((e) => (e.id === ev.id ? { ...e, status: r.status, detail: r.detail, canRetry: r.status !== 'APPLIED' } : e)));
+      setRows((x) => x.map((e) => (e.id === ev.id ? { ...e, status: r.status, detail: r.detail, canRetry: r.status !== 'APPLIED' } : e))
+        .filter(row => !eventStatus || row.status === eventStatus));
     } catch (e) {
       notify.error(errorWords(e, 'retry the payment event'));
     } finally {
@@ -574,11 +581,12 @@ function PaymentsLog({ mayChange, openCustomer }) {
     <div className="grid gap-4">
       <div className="flex flex-wrap items-end gap-3">
         <Field id="pay-log-status" label="Show">
-          <select id="pay-log-status" className="ui-input" value={status} onChange={(e) => (setRows(null), setStatus(e.target.value))}>
+          <select id="pay-log-status" className="ui-input" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">Everything</option>
             <option value="APPLIED">Applied</option>
             <option value="RECORDED">Recorded, nothing changed</option>
             <option value="FAILED">Failed</option>
+            <option value="failed-week">Failed in the last 7 days</option>
             <option value="REJECTED">Refused</option>
           </select>
         </Field>
@@ -592,15 +600,15 @@ function PaymentsLog({ mayChange, openCustomer }) {
         </div>
       ) : (
         <div className="ws-table-wrap">
-          <table className="ws-table">
+          <table className="ws-table ops-stack ops-queue-table">
             <caption className="sr-only">Payment events, newest first</caption>
             <thead>
               <tr>
                 <th>When</th>
                 <th>What</th>
-                <th className="hidden sm:table-cell">Account</th>
-                <th className="num hidden sm:table-cell">Amount</th>
-                <th className="hidden sm:table-cell">Status</th>
+                <th>Account</th>
+                <th className="num">Amount</th>
+                <th>Status</th>
                 <th>
                   <span className="sr-only">Retry</span>
                 </th>
@@ -609,22 +617,16 @@ function PaymentsLog({ mayChange, openCustomer }) {
             <tbody>
               {rows.map((e) => (
                 <tr key={e.id}>
-                  <td className="tabular-nums">
+                  <td data-label="When" className="tabular-nums">
                     {when(e.at)}
                     <div className="ws-item-sub">{GATEWAY[e.gateway] || e.gateway}</div>
                   </td>
-                  <td style={{ whiteSpace: 'normal', minWidth: 220 }}>
+                  <td data-label="What" style={{ whiteSpace: 'normal' }}>
                     {e.what}
                     {e.reference ? <div className="ws-item-sub ui-mono">{e.reference}</div> : null}
                     {e.detail ? <div className="ws-item-sub">{e.detail}</div> : null}
-                    {/* On a phone the three columns after this one fold in here. */}
-                    <div className="sm:hidden flex flex-wrap items-center gap-2" style={{ marginTop: 6 }}>
-                      <EventStatus status={e.status} />
-                      {e.amount != null ? <span className="tabular-nums">{inr(e.amount)}</span> : null}
-                      {e.accountName ? <span className="ws-item-sub">{e.accountName}</span> : null}
-                    </div>
                   </td>
-                  <td className="hidden sm:table-cell" style={{ whiteSpace: 'normal' }}>
+                  <td data-label="Account" style={{ whiteSpace: 'normal' }}>
                     {/* An event tied to an account opens that account, as every other list does; one the provider could not match stays plain text. */}
                     {e.accountId && openCustomer ? (
                       <button type="button" className="ws-name-link" onClick={() => openCustomer(e.accountId)}>{e.accountName || <span className="ui-mono">{e.accountId}</span>}</button>
@@ -632,13 +634,13 @@ function PaymentsLog({ mayChange, openCustomer }) {
                       e.accountName || (e.accountId ? <span className="ui-mono">{e.accountId}</span> : '—')
                     )}
                   </td>
-                  <td className="num hidden sm:table-cell">{e.amount != null ? inr(e.amount) : '—'}</td>
-                  <td className="hidden sm:table-cell">
+                  <td data-label="Amount" className="num">{e.amount != null ? inr(e.amount) : '—'}</td>
+                  <td data-label="Status">
                     <EventStatus status={e.status} />
                   </td>
-                  <td>
+                  <td className="ops-stack-actions">
                     {mayChange && e.canRetry ? (
-                      <Button plain className="ws-btn ws-btn--quiet ws-btn--small" loading={busy === e.id} onClick={() => retry(e)}>
+                      <Button plain className="ws-btn ws-btn--quiet ws-btn--small" disabled={Boolean(busy)} loading={busy === e.id} onClick={() => retry(e)}>
                         Retry
                       </Button>
                     ) : null}
@@ -705,7 +707,7 @@ function RecordPayment({ onClose, onDone }) {
     if (!account) wrong.account = 'Choose the customer account.';
     if (!amount || amount <= 0) wrong.amount = 'Enter the amount received, in rupees, like 11800 or 11800.50.';
     if (!/^[A-Za-z0-9/-]{6,40}$/.test(f.reference.trim())) wrong.reference = 'Enter the UTR or bank reference: 6 to 40 letters and digits.';
-    if (!f.paidOn) wrong.paidOn = 'Enter the date the money arrived.';
+    if (!f.paidOn || f.paidOn > today()) wrong.paidOn = 'Enter the date the money arrived, up to today.';
     setProblems(wrong);
     if (Object.keys(wrong).length) return;
     const months = Number(f.months);
@@ -771,7 +773,7 @@ function RecordPayment({ onClose, onDone }) {
             <FieldMsg errors={problems} k="account" idBase="pay-rec" />
             {lookError ? (
               <Err onRetry={() => setLookAgain((n) => n + 1)}>{lookError}</Err>
-            ) : lookedFor !== search.trim() && !found.length ? (
+            ) : lookedFor !== search.trim() ? (
               search.trim() ? <span className="ws-item-sub" role="status">Looking…</span> : null
             ) : found.length ? (
               <ul className="grid gap-1" aria-label="Matching accounts">
