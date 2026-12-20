@@ -7,6 +7,7 @@ import { PeopleWeb } from '../pages/people';
 import { signUpForPeople } from '../pages/signUp';
 import { dmy, shortDate, weekday } from '../support/dates';
 import { allowNoise, expect, test } from '../support/fixtures';
+import { showLeavePeriod } from '../support/leave';
 import { choose } from '../support/ui';
 
 
@@ -172,6 +173,7 @@ test.describe('Suresh owns the account', () => {
     await ask.getByRole('button', { name: 'Send' }).click();
     await expect(ask).toBeHidden();
 
+    await showLeavePeriod(people.main, from);
     /* (A phone's list shows the date, not the reason.) */
     const mine = people.row(people.isPhone ? shortDate(from) : 'Supplier visit in Surat');
     await expect(mine).toContainText('Waiting');
@@ -188,6 +190,7 @@ test.describe('Suresh owns the account', () => {
     await expect(people.main.getByRole('tab', { name: /^To approve/ })).toHaveAttribute('aria-selected', 'true');
     await expect(people.main).toContainText('Nothing waiting for you');
     await people.openMine('My leave');
+    await showLeavePeriod(people.main, from);
     await expect(mine).toContainText('Approved');
   });
 });
