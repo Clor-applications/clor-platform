@@ -81,6 +81,38 @@ describe('Trials in the operator console', () => {
     expect(api.signups).toHaveBeenCalledTimes(1);
   });
 
+  it('searches and pages sign-ups independently and restores the view after opening a customer', async () => {
+    const views = new Map();
+    api.signups.mockImplementation(async ({ page, q }) => ({
+      ...signups, total: q ? 1 : 26, counts: { EXPIRED: q ? 1 : 26 },
+      signups: [{ ...signups.signups[0], status: 'EXPIRED', email: q || `page${page}@example.com` }],
+    }));
+    const { unmount } = render(<Trials views={views} role="SALES" />);
+    fireEvent.change(await screen.findByLabelText('Sign-up status'), { target: { value: 'EXPIRED' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    await screen.findByText('page1@example.com');
+    expect(screen.queryByRole('button', { name: 'Send link again' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Search sign-ups'), { target: { value: 'rao@example.com' } });
+    expect(screen.queryByText('page1@example.com')).not.toBeInTheDocument();
+    await screen.findByText('rao@example.com');
+    expect(api.signups).toHaveBeenLastCalledWith({ status: 'EXPIRED', page: 0, q: 'rao@example.com' });
+    expect(api.accounts).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<Trials views={views} role="SALES" />);
+    expect(screen.getByLabelText('Search sign-ups')).toHaveValue('rao@example.com');
+    expect(screen.getByLabelText('Sign-up status')).toHaveValue('EXPIRED');
+  });
+
+  it('keeps trials usable while sign-ups need a retry', async () => {
+    api.signups.mockRejectedValueOnce(new Error('Temporary failure'));
+    render(<Trials role="SUPPORT" />);
+    await screen.findByRole('alert');
+    expect(screen.getByRole('button', { name: 'Rao Textiles' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText('new@one.in');
+    expect(api.accounts).toHaveBeenCalledTimes(1);
+  });
+
   it('has no pager when every trial fits on one page', async () => {
     render(<Trials role="SUPPORT" openAccount={() => {}} />);
     await screen.findAllByRole('button', { name: 'Rao Textiles' });

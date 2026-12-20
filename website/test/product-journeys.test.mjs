@@ -120,3 +120,10 @@ test('available products have illustrated walkthroughs, planned products stay se
     assert.ok(!(await page(`products/${slug}`)).includes('aria-label="Example workflow"'));
   }
 });
+
+test('demo visitors can also start their own trial without submitting a request', async () => {
+  const html = await page('demo');
+  assert.deepEqual(links(html, 'Start a free trial'), [`${app}/start`]);
+  assert.match(html, /Set up your own company/);
+  assert.doesNotMatch(await page('pricing'), /New accounts include a 30-day free trial by default/);
+});

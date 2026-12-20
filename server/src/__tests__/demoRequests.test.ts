@@ -208,6 +208,19 @@ describe('Demo requests in the operator console', () => {
     expect(one.history[0]).toMatchObject({ action: 'DEMO_REQUEST_STATUS', detail: { from: 'NEW', to: 'CONTACTED', note: 'Called, demo Thursday 11am' } });
   }, 90_000);
 
+  it('includes Attendance on an assisted People trial and keeps the staff-selected duration', async () => {
+    const { h } = await operator();
+    const body = good({ apps: ['people'] });
+    await submit(body).expect(201);
+    const { id } = await platformPrisma.demoRequest.findFirstOrThrow({ where: { email: body.email } });
+    const path = '/api/ops/demo-requests/' + id;
+    expect((await request(app).get(path).set(h).expect(200)).body.daysBySelection.people).toBe(30);
+    const made = await request(app).post(path + '/create-account').set(h).send({ state: 'Karnataka', trialDays: 12 }).expect(201);
+    const sub = await platformPrisma.subscription.findUniqueOrThrow({ where: { accountId: made.body.account.id }, include: { items: true } });
+    expect(sub.items.map(item => item.appCode).sort()).toEqual(['attendance', 'people']);
+    expect(Math.round((sub.trialEndsAt!.getTime() - Date.now()) / 86_400_000)).toBe(12);
+  }, 90_000);
+
   it('creates the account once: owner, company, apps on a trial, set-password email; a second click returns it', async () => {
     const { op, h } = await operator();
     const body = good({ apps: ['payroll', 'attendance'] });

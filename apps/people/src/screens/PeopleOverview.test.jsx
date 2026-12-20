@@ -224,6 +224,24 @@ it('leaves out the figures that stand at zero, but never Headcount', async () =>
   await waitFor(() => expect(screen.queryByText('On notice')).toBeNull());
 });
 
+it('keeps a new owner focused on adding employees without hiding personal links for future joiners', async () => {
+  const { getOverview } = await import('@ui/personnel/api');
+  const overview = { headcount: 0, byDepartment: [], byStatus: { ACTIVE: 0, LEFT: 0 }, joinedThisMonth: [], leftThisMonth: 0 };
+  const home = <PermissionContext.Provider value={{ loading: false, isAdmin: true, permissions: new Set() }}>
+    <PeopleOverview openScreen={vi.fn()} />
+  </PermissionContext.Provider>;
+  getOverview.mockResolvedValueOnce(overview);
+  const { unmount } = render(home);
+  expect(await screen.findByRole('button', { name: 'Add employee' })).toBeInTheDocument();
+  expect(screen.queryByText('My time today')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'My leave' })).not.toBeInTheDocument();
+  unmount();
+  getOverview.mockResolvedValueOnce({ ...overview, byStatus: { ACTIVE: 1, LEFT: 0 } });
+  render(home);
+  expect(await screen.findByText('My time today')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'My leave' })).toBeInTheDocument();
+});
+
 /* QA, Team Manager (1 Nov 2026): Home offered Announce, Post one, HR cases and Add an employee, which his role refuses. */
 it('offers only the actions this reader may use', async () => {
   const as = (permissions, isAdmin = false) => (

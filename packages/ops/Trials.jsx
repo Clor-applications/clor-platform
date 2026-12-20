@@ -1,6 +1,8 @@
 import { daysLeft } from './trialDays';
 import React, { useCallback, useEffect, useState } from 'react';
 
+import { Search } from 'lucide-react';
+import { useQueue, useQueueView } from './useQueue';
 import { notify } from '@ui/components/ui/notify';
 import { PageHead, Panel, WsDrawer, ago } from '../../apps/admin/src/screens/wsKit';
 import { Err, Loading, Pager, errorWords } from './kit';
@@ -34,41 +36,28 @@ const appName = (code) => APPS.find(([k]) => k === code)?.[1] || code;
 const appsText = (codes = []) => APPS.filter(([k]) => codes.includes(k)).map(([, n]) => n).join(', ') || '—';
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 const may = (role, ...roles) => role === 'SUPER_ADMIN' || roles.includes(role);
-const SIGNUP_STATE = { PENDING: ['Link sent', 'ws-pill ws-pill--warn'], CONFIRMED: ['Account made', 'ws-pill ws-pill--ok'], EXPIRED: ['Link ran out', 'ws-pill ws-pill--off'] };
-export function Trials({ role, openAccount, openSubscription = openAccount, ending = '' }) {
-  const [accounts, setAccounts] = useState(null);
-  const [signups, setSignups] = useState(null);
-  const [error, setError] = useState('');
-  const [action, setAction] = useState(null); // { kind: 'extend', account }
-  const [page, setPage] = useState(0);
-  const [within, setWithin] = useState(() => Number(ending) || 0);
-  /* The moment the page opened: the days left are counted from it, not from each render. */
+const SIGNUP_STATE = { PENDING: ['Link sent', 'ws-pill ws-pill--warn'], CONFIRMED: ['Account made', 'ws-pill ws-pill--ok'], EXPIRED: ['Expired', 'ws-pill ws-pill--off'] };
+const FILTERS = { all: 'All sign-ups', PENDING: 'Pending', CONFIRMED: 'Activated', EXPIRED: 'Expired' };
+export function Trials({ role, openAccount, openSubscription = openAccount, ending = '', views, go }) {
+  const [action, setAction] = useState(null);
+  const [view, setView] = useQueueView(views, 'trials', ending, { page: 0, within: Number(ending) || 0, q: '', status: 'all', signupPage: 0 });
+  const { page, within, q, status, signupPage } = view;
+  const change = useCallback(patch => setView(current => ({ ...current, ...patch })), [setView]);
   const [now] = useState(() => Date.now());
-  const loadAccounts = useCallback(
-    () =>
-      opsAccounts({ status: 'trialing', sort: 'trialEnd', page, endingWithin: within || undefined })
-        .then((a) => {
-          /* The last row of a later page was dealt with: step back rather than show an empty page. */
-          if (page > 0 && !a.accounts.length) setPage(page - 1);
-          else setAccounts(a);
-          setError('');
-        })
-        .catch((e) => setError(errorWords(e, 'load the trials'))),
-    [page, within],
+  const { data: accounts, error: accountError, reload: loadAccounts } = useQueue(
+    useCallback(() => opsAccounts({ status: 'trialing', sort: 'trialEnd', page, endingWithin: within || undefined }), [page, within]),
+    'load the trials',
   );
-  const loadSignups = useCallback(
-    () =>
-      opsSignups({})
-        .then((r) => (setSignups(r), setError('')))
-        .catch((e) => setError(errorWords(e, 'load the sign-ups'))),
-    [],
+  const { data: signups, error: signupError, reload: loadSignups } = useQueue(
+    useCallback(() => opsSignups({ q: q.trim() || undefined, status, page: signupPage }), [q, status, signupPage]),
+    'load the sign-ups', q.trim() ? 250 : 0,
   );
   useEffect(() => {
-    loadAccounts();
-  }, [loadAccounts]);
-  useEffect(() => {
-    loadSignups();
-  }, [loadSignups]);
+    if (page && accounts && !accounts.accounts.length) change({ page: page - 1 });
+    if (signupPage && signups && !signups.signups.length) change({ signupPage: signupPage - 1 });
+  }, [page, accounts, signupPage, signups, change]);
+  const counts = signups?.counts;
+  const count = key => key === 'all' ? Object.values(counts).reduce((sum, value) => sum + value, 0) : counts[key] || 0;
   const billing = may(role, 'BILLING');
   const support = may(role, 'SUPPORT', 'BILLING');
   const offer = signups?.offer;
@@ -79,35 +68,31 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
 
   return (
     <>
-      <PageHead crumbs={['Customers and sales']} title="Trials" counts={meta} />
-      <Err onRetry={() => { setError(''); loadAccounts(); loadSignups(); }}>{error}</Err>
-      {offer ? (
-        <p className="ws-card-blurb">
-          A trial from clor.in runs {offer.trialDays} days with {offer.apps.map((a) => a.name).join(', ')}
-          {offer.source === 'published' ? ', from the published prices.' : '. No prices are published yet, so this is the default until Pricing publishes a book.'}
-        </p>
-      ) : null}
-
+      <PageHead crumbs={['Customers and sales']} title="Trials" counts={meta} actions={go && (
+        <div className="ops-inline-actions">
+          <button className="ws-btn ws-btn--quiet" type="button" onClick={() => go('demos')}>Demo requests</button>
+          <button className="ws-btn ws-btn--quiet" type="button" onClick={() => go('demoPricing')}>Demo pricing</button>
+        </div>
+      )} />
       <Panel title="Accounts on trial">
         {within ? (
           <p className="ws-card-blurb">
             Only the trials that end in the next {within} days.{' '}
-            <button type="button" className="ops-link" onClick={() => { setPage(0); setWithin(0); }}>Show every trial</button>
+            <button type="button" className="ops-link" onClick={() => change({ page: 0, within: 0 })}>Show every trial</button>
           </p>
         ) : null}
-        {!accounts ? (
+        {accountError ? <Err onRetry={loadAccounts}>{accountError}</Err> : !accounts ? (
           <Loading />
         ) : accounts.accounts.length === 0 ? (
           <div className="ws-empty"><p>{within ? `No trial ends in the next ${within} days.` : 'Nobody is on a trial right now.'}</p></div>
         ) : (
           <div className="ws-table-wrap">
-            <table className="ws-table ops-stack">
+            <table className="ws-table ops-stack ops-queue-table ops-trial-table">
               <caption className="sr-only">Accounts on a free trial, soonest to end first</caption>
               <thead>
                 <tr>
                   <th>Account</th>
                   <th>Owner</th>
-                  <th>Apps</th>
                   <th>Trial ends</th>
                   <th>Last active</th>
                   <th><span className="sr-only">Actions</span></th>
@@ -118,13 +103,13 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
                   <tr key={a.id}>
                     <td className="ops-primary">
                       <button type="button" className="ws-name-link" onClick={() => openAccount(a.id)}>{a.name}</button>
+                      <div className="ws-item-sub">{appsText(a.apps)}</div>
                       <div className="ws-item-sub ui-mono">{a.code || '—'}</div>
                     </td>
                     <td data-label="Owner">
                       <div>{a.owner?.name || '—'}</div>
                       <div className="ws-item-sub">{a.owner?.email || ''}</div>
                     </td>
-                    <td data-label="Apps">{appsText(a.apps)}</td>
                     <td data-label="Trial ends">
                       {day(a.trialEndsAt)}
                       <div className="ws-item-sub">{daysLeft(a.trialEndsAt, now)}</div>
@@ -132,7 +117,7 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
                     <td data-label="Last active">{a.lastActiveAt ? ago(a.lastActiveAt) : 'Never'}</td>
                     <td className="ops-stack-actions num">
                       {billing ? (
-                        <span className="inline-flex gap-2">
+                        <span className="ops-trial-actions">
                           <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setAction({ kind: 'extend', account: a })}>Extend trial</button>
                           <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => openSubscription(a.id)}>Set up paid plan</button>
                         </span>
@@ -144,23 +129,37 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
             </table>
           </div>
         )}
-        {accounts ? <Pager page={page} pages={pages} onPage={setPage} /> : null}
+        {accounts ? <Pager page={page} pages={pages} onPage={page => change({ page })} /> : null}
       </Panel>
 
       <Panel title="Sign-ups from clor.in">
-        {!signups ? (
+        <div className="ops-task-tools mb-4" role="search" aria-label="Filter sign-ups">
+          <label>
+            <Search size={17} aria-hidden="true" />
+            <input className="ui-input" type="search" aria-label="Search sign-ups" placeholder="Email or company" maxLength={100} value={q} onChange={e => change({ q: e.target.value, signupPage: 0 })} />
+          </label>
+          <select className="ui-select" aria-label="Sign-up status" value={status} onChange={e => change({ status: e.target.value, signupPage: 0 })}>
+            {Object.entries(FILTERS).map(([key, label]) => <option key={key} value={key}>{label}{counts ? ` (${count(key)})` : ''}</option>)}
+          </select>
+        </div>
+        {offer && <p className="ws-card-blurb">
+          {offer.source === 'published'
+            ? 'Trial length depends on the selected products and published plan.'
+            : `A trial from clor.in runs ${offer.trialDays} days with ${offer.apps.map(a => a.name).join(', ')}. No prices are published yet.`}
+        </p>}
+        {signupError ? <Err onRetry={loadSignups}>{signupError}</Err> : !signups ? (
           <Loading />
         ) : signups.signups.length === 0 ? (
-          <div className="ws-empty"><p>Nobody has started a trial from clor.in yet. The pricing page’s Start free trial lands here.</p></div>
+          <div className="ws-empty" role="status">{q || status !== 'all' ? <>No matching sign-ups. <button type="button" className="ws-name-link" onClick={() => change({ q: '', status: 'all', signupPage: 0 })}>Clear filters</button></> : 'No trial sign-ups yet.'}</div>
         ) : (
           <div className="ws-table-wrap">
-            <table className="ws-table ops-stack">
+            <table className="ws-table ops-stack ops-queue-table ops-trial-table">
               <caption className="sr-only">Trial sign-ups, newest first</caption>
               <thead>
                 <tr>
-                  <th>Date</th>
+                  <th className="ops-trial-date">Date</th>
                   <th>Email</th>
-                  <th>Asked for</th>
+                  <th className="ops-trial-product">Asked for</th>
                   <th>Company</th>
                   <th>Status</th>
                   <th><span className="sr-only">Actions</span></th>
@@ -176,7 +175,7 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
                         <div className="ws-item-sub">{ago(s.createdAt)}</div>
                       </td>
                       <td className="ops-primary">{s.email}</td>
-                      <td data-label="Asked for">{s.app ? appName(s.app) : '—'}</td>
+                      <td data-label="Asked for">{s.app ? appName(s.app) : 'Choose at setup'}{s.planCode && <div className="ws-item-sub">{s.planCode}</div>}</td>
                       <td data-label="Company">
                         {s.status === 'CONFIRMED' && s.accountId ? (
                           <button type="button" className="ws-name-link" onClick={() => openAccount(s.accountId)}>{s.companyName || 'Open'}</button>
@@ -187,7 +186,8 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
                       </td>
                       <td data-label="Status">
                         <span className={tone}>{label}</span>
-                        {s.status === 'PENDING' ? <div className="ws-item-sub">sent {s.sendCount} time{s.sendCount === 1 ? '' : 's'}</div> : null}
+                        {s.status !== 'CONFIRMED' && s.expiresAt && <div className="ws-item-sub">{s.status === 'PENDING' ? 'Expires ' : ''}{new Date(s.expiresAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</div>}
+                        {s.sendCount > 1 && <div className="ws-item-sub">Sent {s.sendCount} times</div>}
                       </td>
                       <td className="ops-stack-actions num">
                         {support && s.status !== 'CONFIRMED' ? <ResendButton id={s.id} onDone={loadSignups} /> : null}
@@ -199,6 +199,7 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
             </table>
           </div>
         )}
+        {signups && <Pager page={signupPage} pages={Math.ceil(signups.total / (signups.pageSize || 25))} onPage={signupPage => change({ signupPage })} />}
       </Panel>
 
       <TrialDrawer action={action} onClose={() => setAction(null)} onDone={() => { setAction(null); loadAccounts(); }} />

@@ -46,6 +46,10 @@ const WHAT = {
   attendance: 'Punches, shifts, leave and the month’s payable days.',
   payroll: 'Salaries with PF, ESI, PT and TDS, and payslips.',
 };
+function demoFor(url, app) {
+  const slug = app === 'accounting' ? 'books' : app;
+  return slug ? `${url}?app=${encodeURIComponent(slug)}` : url;
+}
 const onDay = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'long' });
 
 const Err = ({ children }) => (children ? <p role="alert" className="text-sm" style={{ color: 'rgb(var(--neg))' }}>{children}</p> : null);
@@ -53,7 +57,12 @@ const Err = ({ children }) => (children ? <p role="alert" className="text-sm" st
 /* One exchange per token, however many times the effect runs (React's strict mode runs it twice). */
 const pendings = new Map();
 const pendingOnce = (token) => {
-  if (!pendings.has(token)) pendings.set(token, signupPending(token));
+  if (!pendings.has(token)) {
+    pendings.set(token, signupPending(token).catch(error => {
+      pendings.delete(token);
+      throw error;
+    }));
+  }
   return pendings.get(token);
 };
 
@@ -61,7 +70,7 @@ const pendingOnce = (token) => {
  * `signedIn`: `{ name }` when somebody is signed in to a real company in this
  * browser; confirming signs them out of it first, and the page says so.
  */
-export default function Start({ onHome, onSignIn, signedIn = null, signOut = null }) {
+export default function Start({ onHome, onSignIn, demoUrl = 'https://clor.in/demo', signedIn = null, signOut = null }) {
   const [link] = useState(readStartLinkOnce);
   const [step, setStep] = useState(link.token ? 'setup' : 'email');
   const [options, setOptions] = useState(null);
@@ -69,46 +78,58 @@ export default function Start({ onHome, onSignIn, signedIn = null, signOut = nul
   const [sentTo, setSentTo] = useState('');
   const [pending, setPending] = useState(null);
 
-  /* What the offer is, before anybody types: the apps, the days. */
+  const [firstApp, setFirstApp] = useState(link.app);
+  const plan = firstApp === link.app ? link.plan : '';
+  const [retry, setRetry] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [hours, setHours] = useState(null);
+  const again = () => { setFailed(false); setRetry(n => n + 1); };
+
   useEffect(() => {
+    if (step !== 'email' && step !== 'setup') return undefined;
     let live = true;
-    signupOptions(link.app || undefined)
-      .then((o) => live && setOptions(o))
-      .catch(() => live && setOptions({ apps: SITE_ORDER.map((code) => ({ code, name: NAMES[code] })), trialDays: null }));
-    return () => {
-      live = false;
-    };
-  }, [link.app]);
+    const request = step === 'setup' ? pendingOnce(link.token) : signupOptions(firstApp || undefined, plan || undefined);
+    request.then(result => {
+      if (!live) return;
+      if (step === 'setup') setPending(result);
+      else setOptions({ ...result, requested: firstApp });
+    }).catch(error => {
+      if (!live) return;
+      if (step === 'setup' && (error?.code === 'LINK_ENDED' || error?.status === 410)) setStep('ended');
+      else setFailed(true);
+    });
+    return () => { live = false; };
+  }, [firstApp, plan, link.token, step, retry]);
 
-  /* The link from the mail: what it is for, or that it ended. */
-  useEffect(() => {
-    if (!link.token) return undefined;
-    let off = false;
-    pendingOnce(link.token)
-      .then((p) => !off && setPending(p))
-      .catch(() => !off && setStep('ended'));
-    return () => {
-      off = true;
-    };
-  }, [link.token]);
-
-  const days = pending?.trialDays ?? options?.trialDays ?? null;
+  const ready = !failed && options?.requested === firstApp;
+  const days = pending?.trialDays ?? (ready ? options.trialDays : null);
   const apps = useMemo(() => {
     const list = pending?.apps || options?.apps || SITE_ORDER.map((code) => ({ code, name: NAMES[code] }));
     return [...list].sort((a, b) => SITE_ORDER.indexOf(a.code) - SITE_ORDER.indexOf(b.code));
   }, [pending, options]);
-  const firstApp = link.app && apps.some((a) => a.code === link.app) ? link.app : '';
   const appName = (code) => apps.find((a) => a.code === code)?.name || NAMES[code] || code;
 
   if (step === 'ended') {
     return (
       /* On the gate frame like every other stop (DESIGN.md: every gate page on GatePage). */
-      <GatePage icon={Clock} title="This link has ended" subtitle="A link works for 24 hours and once. Start again and we will send a new one.">
+      <GatePage icon={Clock} title="This link has ended" subtitle="This link has expired or was already used. Start again to get a new one.">
         <button type="button" className="ui-btn ui-btn-brand ui-btn-lg w-full" onClick={() => setStep('email')}>
           Start again <ArrowRight size={16} aria-hidden="true" />
         </button>
       </GatePage>
     );
+  }
+
+  if (failed) {
+    return (
+      <AuthLayout scene="start" title={step === 'setup' ? 'We couldn’t check your link' : 'We couldn’t load trial options'} subtitle="Check your connection and try again." onHome={onHome}>
+        <button type="button" className="ui-btn ui-btn-brand ui-btn-lg w-full" onClick={again}>Try again</button>
+      </AuthLayout>
+    );
+  }
+
+  if (step === 'email' && !options) {
+    return <AuthLayout scene="start" title="Checking trial options…" onHome={onHome}><p role="status">Loading products and trial length.</p></AuthLayout>;
   }
 
   if (step === 'setup' && !pending) {
@@ -122,6 +143,7 @@ export default function Start({ onHome, onSignIn, signedIn = null, signOut = nul
   if (step === 'setup') {
     return (
       <SetupStep
+        demoUrl={demoUrl}
         link={link}
         pending={pending}
         apps={apps}
@@ -140,7 +162,7 @@ export default function Start({ onHome, onSignIn, signedIn = null, signOut = nul
       <AuthLayout
       scene="start"
         title="Check your email"
-        subtitle={`We sent a link to ${sentTo}. Open it to set up your company. It works for 24 hours.`}
+        subtitle={`We sent a link to ${sentTo}. Follow the instructions in the email.${hours ? ` A new setup link works for ${hours} hours.` : ''}`}
         onHome={onHome}
         footer={
           <span className="ui-muted">
@@ -151,23 +173,28 @@ export default function Start({ onHome, onSignIn, signedIn = null, signOut = nul
           </span>
         }
       >
-        <ResendLine email={sentTo} app={firstApp} plan={link.plan} />
+        <ResendLine email={sentTo} app={firstApp} plan={plan} setHours={setHours} />
       </AuthLayout>
     );
   }
 
   return (
     <EmailStep
+      demo={demoFor(demoUrl, firstApp)}
       email={email}
       setEmail={setEmail}
       firstApp={firstApp}
       appName={appName}
-      plan={link.plan}
+      plan={plan}
+      apps={apps}
+      ready={ready}
+      setFirstApp={setFirstApp}
       days={days}
       onHome={onHome}
       onSignIn={onSignIn}
       signedInPayroll={firstApp === 'payroll' ? signedIn : null}
-      onSent={(to) => {
+      onSent={(to, linkHours) => {
+        setHours(linkHours ?? options.linkHours);
         setSentTo(to);
         setStep('sent');
       }}
@@ -175,13 +202,15 @@ export default function Start({ onHome, onSignIn, signedIn = null, signOut = nul
   );
 }
 
-function EmailStep({ email, setEmail, firstApp, appName, plan, days, onHome, onSignIn, onSent, signedInPayroll }) {
+function EmailStep({ demo, email, setEmail, firstApp, setFirstApp, apps, ready, appName, plan, days, onHome, onSignIn, onSent, signedInPayroll }) {
+  const unavailable = !apps.length || (firstApp && !apps.some(a => a.code === firstApp)) || days === 0;
   const [website, setWebsite] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const v = useFieldErrors('start', { email: () => (email.trim() ? '' : 'Enter your email.') });
   const submit = async (e) => {
     e.preventDefault();
+    if (!ready || unavailable || busy) return;
     const to = email.trim().toLowerCase();
     v.reset();
     v.require('email', to, 'Enter your email.');
@@ -189,8 +218,8 @@ function EmailStep({ email, setEmail, firstApp, appName, plan, days, onHome, onS
     setBusy(true);
     setError('');
     try {
-      await signupStart({ email: to, app: firstApp || undefined, plan: plan || undefined, website: website || undefined });
-      onSent(to);
+      const result = await signupStart({ email: to, app: firstApp || undefined, plan: plan || undefined, website: website || undefined });
+      onSent(to, result?.linkHours);
     } catch (err) {
       setError(String(err?.message || 'Could not send the link. Try again in a minute.'));
     } finally {
@@ -201,7 +230,7 @@ function EmailStep({ email, setEmail, firstApp, appName, plan, days, onHome, onS
     <AuthLayout
       scene="start"
       title={firstApp ? `Sign up for ${appName(firstApp)}` : 'Sign up for CLOR'}
-      subtitle={`${days ? `${days} days free, ` : 'Free, '}no card. We send you a link to check your email, then you set up your company.`}
+      subtitle={!ready ? 'Checking trial length…' : unavailable ? 'Choose another product or request a guided demo.' : `${days} days free, no card. Verify your email, then set up your own company.`}
       onHome={onHome}
       footer={
         <span className="ui-muted">
@@ -213,6 +242,15 @@ function EmailStep({ email, setEmail, firstApp, appName, plan, days, onHome, onS
       }
     >
       <form onSubmit={submit} className="space-y-5">
+        <div>
+          <label className="ui-label" htmlFor="start-app">Product to try first</label>
+          <SelectField id="start-app" className="ui-select h-11 w-full" disabled={busy} value={firstApp} onChange={e => { setFirstApp(e.target.value); setError(''); }}>
+            <option value="">Choose during setup</option>
+            {firstApp && !apps.some(a => a.code === firstApp) && <option value={firstApp} disabled>{appName(firstApp)} (demo only)</option>}
+            {apps.map(a => <option key={a.code} value={a.code}>{a.name}</option>)}
+          </SelectField>
+          <p className="ui-caption mt-1" role="status">{ready && unavailable ? 'A free trial is unavailable for this selection.' : firstApp === 'people' ? 'Includes Attendance. You can add more products during setup.' : 'You can choose more products during setup.'}</p>
+        </div>
         <div>
           <label className="ui-label" htmlFor="start-email">Work email</label>
           <input
@@ -241,20 +279,22 @@ function EmailStep({ email, setEmail, firstApp, appName, plan, days, onHome, onS
           By signing up you agree to the <a className="ui-link" href={legalHref('terms')} target="_blank" rel="noopener">terms of service</a> and confirm you have read the{' '}
           <a className="ui-link" href={legalHref('privacy')} target="_blank" rel="noopener">privacy notice</a>.
         </p>
-        <button type="submit" className="ui-btn ui-btn-brand ui-btn-lg w-full" disabled={busy}>
+        <button type="submit" className="ui-btn ui-btn-brand ui-btn-lg w-full" disabled={busy || !ready || unavailable}>
           {busy ? 'Sending…' : 'Send me the link'} <ArrowRight size={16} aria-hidden="true" />
         </button>
       </form>
+      <p className="ui-caption text-center mt-5">Prefer a walkthrough? <a href={demo} className="ui-link font-medium" target="_blank" rel="noopener noreferrer">Request a guided demo</a></p>
     </AuthLayout>
   );
 }
 
-function ResendLine({ email, app, plan }) {
+function ResendLine({ email, app, plan, setHours }) {
   const [state, setState] = useState('');
   const again = async () => {
     setState('busy');
     try {
-      await signupStart({ email, app: app || undefined, plan: plan || undefined });
+      const result = await signupStart({ email, app: app || undefined, plan: plan || undefined });
+      if (result?.linkHours) setHours(result.linkHours);
       setState('sent');
     } catch (err) {
       setState(String(err?.message || 'Could not send it again. Try again in a minute.'));
@@ -271,7 +311,7 @@ function ResendLine({ email, app, plan }) {
   );
 }
 
-function SetupStep({ link, pending, apps, appName, days, signedIn, signOut, onHome, onEnded }) {
+function SetupStep({ demoUrl, link, pending, apps, appName, days: initialDays, signedIn, signOut, onHome, onEnded }) {
   const [form, setForm] = useState({ ownerName: '', companyName: '', gstin: '', password: '', state: '' });
   /* The app the pricing button named (kept with the link) is ticked first. */
   const [chosen, setChosen] = useState(() => new Set([pending.app || link.app].filter(Boolean)));
@@ -305,6 +345,7 @@ function SetupStep({ link, pending, apps, appName, days, signedIn, signOut, onHo
   const fromGstin = gstin ? getGstStateFromGstin(gstin) : '';
   const askState = withBooks || Boolean(gstin);
   const picked = apps.map((a) => a.code).filter((code) => chosen.has(code));
+  const days = picked.length ? pending.daysBySelection?.[[...picked].sort().join(',')] ?? initialDays : null;
   const landing = landingAfterSetup(picked);
 
   /* Each rule's words go under its own field; the line above the button is for the server's answer. */
@@ -324,6 +365,7 @@ function SetupStep({ link, pending, apps, appName, days, signedIn, signOut, onHo
   const v = useFieldErrors('start-setup', rules);
   const submit = async (e) => {
     e.preventDefault();
+    if (days === 0 || busy) return;
     v.reset();
     for (const [field, rule] of Object.entries(rules)) {
       const message = rule();
@@ -441,10 +483,12 @@ function SetupStep({ link, pending, apps, appName, days, signedIn, signOut, onHo
 
         <FieldErrorAnnounce errors={v.errors} />
         <Err>{error}</Err>
-        <button type="submit" className="ui-btn ui-btn-brand ui-btn-lg w-full" disabled={busy}>
+        <button type="submit" className="ui-btn ui-btn-brand ui-btn-lg w-full" disabled={busy || days === 0}>
           {busy ? 'Opening…' : (landing === 'admin' ? 'Open Admin Centre' : landing ? `Open ${appName(landing)}` : 'Create account')} <ArrowRight size={16} aria-hidden="true" />
         </button>
-        {days && pending ? <p className="ui-caption text-center">Trial ends {onDay(now + days * 86_400_000)}. No card is taken.</p> : null}
+        <p role="status" className="ui-caption text-center">
+          {days === 0 ? <>This selection has no free trial. Change products or <a className="ui-link" href={demoFor(demoUrl, picked[0])} target="_blank" rel="noopener noreferrer">request a guided demo</a>.</> : days ? `Trial ends ${onDay(now + days * 86_400_000)}. No card is taken.` : 'Choose a product to see your trial length.'}
+        </p>
       </form>
     </AuthLayout>
   );
