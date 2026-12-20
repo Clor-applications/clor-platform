@@ -89,7 +89,7 @@ describe('Demo requests in the operator console', () => {
     const quote = vi.fn();
     render(<DemoRequestDetail id="d1" role="SALES" quote={quote} />);
     fireEvent.click(await screen.findByText('Preview price'));
-    expect(quote).toHaveBeenCalledWith({ app: 'people', users: 3 });
+    expect(quote).toHaveBeenCalledWith({ request: 'd1', app: 'people', users: 3 });
     fireEvent.click(screen.getByText('Create account'));
     await pickOption(await screen.findByLabelText('State of the head office'), 'Karnataka');
     const days = screen.getByLabelText(/Trial length/);

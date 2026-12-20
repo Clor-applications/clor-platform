@@ -182,7 +182,7 @@ opsApprovalsRouter.post('/ops/approvals/:id/approve', requireOperatorRole('BILLI
         return res.json({ status: 'APPROVED', apps: (r.after?.items || []).map((i) => i.appCode).sort() });
       }
       const body = dealBody.parse(a.payload);
-      const r = await applyDeal(a.accountId, body, me, { basedOn });
+      const r = await applyDeal(a.accountId, body, me, { basedOn, reviewedPrice: (a.payload as { reviewedPrice?: unknown }).reviewedPrice });
       await platformPrisma.opsApproval.update({ where: { id: a.id }, data: { result: { invoiceId: r.invoiceId, ...(r.invoiceProblem ? { invoiceProblem: r.invoiceProblem } : {}) } } });
       await audit(req, 'APPROVAL_GRANTED', { accountId: a.accountId }, { approvalId: a.id, what: a.summary, askedBy, note: p.data.note || undefined }, { customerLog: false });
       await audit(req, 'SUBSCRIPTION_DEAL_SET', { accountId: a.accountId }, { ...r.record, askedBy, approvedAfterRequest: a.id });

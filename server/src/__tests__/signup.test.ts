@@ -390,6 +390,14 @@ describe('Trials in the operator console', () => {
     expect((await details()).body).toMatchObject({ account: null, trialAccount: { id: result.signups[0].accountId }, request: { accountId: null } });
     await platformPrisma.demoRequest.update({ where: { id: demo.id }, data: { email: a.email } });
     expect((await details()).body.trialAccount).toBeNull();
+    const link = (accountId: string) => request(app).post('/api/ops/demo-requests/' + demo.id + '/link-trial').set(h).send({ accountId, reason: 'Confirmed company with owner' });
+    const accountId = result.signups[0].accountId;
+    await link(accountId).expect(409);
+    await platformPrisma.demoRequest.update({ where: { id: demo.id }, data: { email: b.email } });
+    await link('unrelated').expect(409);
+    await link(accountId).expect(200);
+    await link(accountId).expect(200);
+    expect((await details()).body).toMatchObject({ trialAccount: null, account: { id: accountId }, trialLinkedAt: expect.any(String) });
     expect((await request(app).post(`/api/ops/signups/${b.row.id}/resend`).set(h).expect(409)).body.code).toBe('CONFIRMED');
     const confirmed = (await request(app).get('/api/ops/signups').query({ status: 'CONFIRMED' }).set(bearer(op.token)).expect(200)).body.signups;
     expect(confirmed.find((s: any) => s.email === b.email)).toMatchObject({ status: 'CONFIRMED', apps: ['accounting'] });

@@ -1,26 +1,28 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
-import { opsDemoPricing, opsDemoQuote } from './api';
+import { opsDemoPricing, opsDemoQuote, opsDemoRequest, opsSaveDemoQuote } from './api';
 import { Err, Loading, PageFeedback, appsText, errorWords } from './kit';
 import { inr } from './money';
 
-export function DemoPricing({ go, initial = {} }) {
+export function DemoPricing({ go, role, initial = {} }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [revision, refresh] = useState(0);
   useEffect(() => {
     let live = true;
-    opsDemoPricing().then((r) => { if (live) setData(r); })
+    Promise.all([opsDemoPricing(), initial.request ? opsDemoRequest(initial.request) : null])
+      .then(([r, lead]) => { if (live) setData({ ...r, lead }); })
       .catch((e) => { if (live) setError(errorWords(e, 'load demo prices')); });
     return () => { live = false; };
-  }, [revision]);
+  }, [revision, initial.request]);
   const reload = () => { setError(''); setData(null); refresh(x => x + 1); };
   if (!data) return <PageFeedback title="Demo pricing" error={error} onRetry={reload} />;
   return <>
     <PageHead crumbs={['Sales']} title="Demo pricing" description="Estimate one subscription without creating an account, reserving an offer or sending an invoice."
       actions={<button className="ws-btn ws-btn--quiet" onClick={reload}><RefreshCw size={15} aria-hidden="true" /> Refresh prices</button>} />
-    <Calculator data={data} initial={initial} go={go} />
+    {data.lead && <button className="ws-name-link" onClick={() => go('demos', {}, initial.request)}>Return to {data.lead.request.company}</button>}
+    <Calculator data={data} initial={initial} go={go} role={role} />
   </>;
 }
 
@@ -28,17 +30,24 @@ const units = { USER: 'Users', EMPLOYEE: 'Employees', COMPANY: 'Companies' };
 const firstPeriod = p => p?.monthly ? 'MONTHLY' : 'YEARLY';
 const applies = (o, plan, period) => (!o.planCodes.length || o.planCodes.includes(plan?.ref)) && (!o.periods.length || o.periods.includes(period));
 
-function Calculator({ data, initial, go }) {
+function Calculator({ data, initial, go, role }) {
+  const previous = data.lead?.quote;
+  const saved = previous?.deal;
+  const [validThrough, setValidThrough] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
   const [sample, setSample] = useState(!data.plans.length);
   const plans = sample ? data.samples : data.plans;
-  const requested = data.offers.find(o => o.code === initial.offer);
-  const start = plans.find(p => requested
+  const wanted = saved?.offer?.code || initial.offer;
+  const requested = data.offers.find(o => o.code === wanted);
+  const preset = !sample && plans.find(p => p.ref === saved?.plan.ref);
+  const start = preset || plans.find(p => requested
     ? (p.monthly && applies(requested, p, 'MONTHLY')) || (p.yearly && applies(requested, p, 'YEARLY'))
     : p.apps.includes(initial.app)) || plans[0];
   const [ref, setRef] = useState(start?.ref);
   const plan = plans.find(p => p.ref === ref);
-  const [period, setPeriod] = useState(requested && start?.yearly && !applies(requested, start, 'MONTHLY') ? 'YEARLY' : firstPeriod(start));
-  const [quantity, setQuantity] = useState(start?.unit === 'USER' && initial.users ? initial.users : '1');
+  const [period, setPeriod] = useState(preset && start[saved.period.toLowerCase()] ? saved.period : requested && start?.yearly && !applies(requested, start, 'MONTHLY') ? 'YEARLY' : firstPeriod(start));
+  const [quantity, setQuantity] = useState(preset ? String(saved.quantity) : start?.unit === 'USER' && initial.users ? initial.users : '1');
   const [code, setCode] = useState(requested?.code || '');
   const offers = sample ? [] : data.offers.filter(o => applies(o, plan, period));
   const offerCode = offers.find(o => o.code === code)?.code || null;
@@ -52,12 +61,12 @@ function Calculator({ data, initial, go }) {
     if (!valid) return;
     let live = true;
     const timer = setTimeout(() => {
-      opsDemoQuote({ sample, version, ref, period, quantity: Number(quantity), offerCode })
+      opsDemoQuote({ ...(initial.request && !sample ? { requestId: initial.request } : {}), sample, version, ref, period, quantity: Number(quantity), offerCode })
         .then(r => { if (live) setAnswer({ key, ...r }); })
         .catch(e => { if (live) setAnswer({ key, error: errorWords(e, 'calculate this price') }); });
     }, 250);
     return () => { live = false; clearTimeout(timer); };
-  }, [key, valid, sample, version, ref, period, quantity, offerCode]);
+  }, [key, valid, sample, version, ref, period, quantity, offerCode, initial.request]);
   function choose(p) {
     setRef(p?.ref);
     setPeriod(firstPeriod(p));
@@ -65,20 +74,33 @@ function Calculator({ data, initial, go }) {
     if (p?.unit !== plan?.unit) setQuantity('1');
   }
   const deal = current?.deal;
+  async function save() {
+    if (saving || !deal || sample || !validThrough) return;
+    setSaving(true);
+    try {
+      await opsSaveDemoQuote(initial.request, { version, sample, ref, period, quantity: Number(quantity), offerCode,
+        previousId: previous?.id || null, validThrough, reviewed: deal, reviewedRenewal: current.renewal });
+      go('demos', {}, initial.request);
+    } catch (e) {
+      setSaveError({ key, text: errorWords(e, 'save this quote') });
+    } finally {
+      setSaving(false);
+    }
+  }
   const per = period === 'MONTHLY' ? 'month' : 'year';
   return <>
     <div className="ops-price-actions">
       <div className="ops-segment" role="group" aria-label="Price source">
-        <button disabled={!data.plans.length} aria-pressed={!sample} onClick={() => { if (sample) { setSample(false); choose(data.plans[0]); } }}>Published prices</button>
-        <button aria-pressed={sample} onClick={() => { if (!sample) { setSample(true); choose(data.samples[0]); } }}>Sample prices</button>
+        <button disabled={saving || !data.plans.length} aria-pressed={!sample} onClick={() => { if (sample) { setSample(false); choose(data.plans[0]); } }}>Published prices</button>
+        <button disabled={saving} aria-pressed={sample} onClick={() => { if (!sample) { setSample(true); choose(data.samples[0]); } }}>Sample prices</button>
       </div>
       <button className="ws-name-link" onClick={() => go('pricing')}>Open price books</button>
     </div>
     {sample && <p className="ws-notice" role="status">{!data.plans.length && 'There is no published price list. '}Sample prices are for practice only. Live offers are disabled.</p>}
-    {initial.offer && !offerCode && !sample && <p role="status" className="ws-notice">No offer applied. Check the selected plan, billing period and offer availability.</p>}
+    {wanted && !offerCode && !sample && <p role="status" className="ws-notice">No offer applied. Check the selected plan, billing period and offer availability.</p>}
     <div className="ops-quote-grid">
       <Panel title="Plan details">
-        <div className="ops-quote-fields">
+        <fieldset disabled={saving} className="ops-quote-fields">
           <label>Plan<select className="ui-select" value={ref || ''} onChange={e => choose(plans.find(p => p.ref === e.target.value))}>
             {plans.map(p => <option key={p.ref} value={p.ref}>{p.name}</option>)}
           </select></label>
@@ -92,7 +114,7 @@ function Calculator({ data, initial, go }) {
             <option value="">No offer</option>{offers.map(o => <option key={o.code} value={o.code}>{o.code} · {o.words}</option>)}
           </select></label>}
           {!sample && <button className="ws-name-link" onClick={() => go('offers')}>View all offers</button>}
-        </div>
+        </fieldset>
       </Panel>
       <Panel title={sample ? 'Sample estimate' : 'Price estimate'}>
         <div className="ops-quote-summary" aria-live="polite">
@@ -110,6 +132,17 @@ function Calculator({ data, initial, go }) {
               {current.needsApproval && <p className="ws-notice">This discount needs a second person’s approval before sale.</p>}
             </>}
         </div>
+        {previous?.pending && <p className="ws-notice">A decision is pending. Check Approvals before replacing the quote.</p>}
+        {data.lead && !sample && !previous?.convertedAt && !previous?.pending && data.lead.request.status !== 'NOT_A_FIT' &&
+          ['SALES', 'BILLING', 'SUPER_ADMIN'].includes(role) && (
+          <div className="ops-quote-fields mt-4">
+            {saved && <p className="ws-notice">Replacing {saved.plan.name} · {saved.quantity} × {saved.plan.unit.toLowerCase()} · {inr(saved.total)} {saved.period.toLowerCase()} · {saved.offer?.code || 'No offer'}. Confirm any changes with the client.</p>}
+            <label>Valid through (India)<input className="ui-input" type="date" disabled={saving} value={validThrough} onChange={e => setValidThrough(e.target.value)} /></label>
+            <p className="ws-card-blurb">Only staff can see this quote for {data.lead.request.company}. Prices and offer availability are checked again before sale.</p>
+            {saveError?.key === key && <Err>{saveError.text}</Err>}
+            <button className="ws-btn ws-btn--primary" disabled={saving || !deal || !validThrough} onClick={save}>{saving ? 'Saving…' : saved ? 'Replace quote' : 'Save quote'}</button>
+          </div>
+        )}
       </Panel>
     </div>
   </>;
