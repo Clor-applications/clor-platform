@@ -64,6 +64,19 @@ describe('Audit log', () => {
     expect(await screen.findByText('Unpaid')).toBeInTheDocument();
   });
 
+  it('hides old rows and export while loading and rejects reversed dates', async () => {
+    render(<AuditLog initialOperator="u1" />);
+    await screen.findByText('Unpaid');
+    expect(api.opsAudit).toHaveBeenCalledWith(expect.objectContaining({ operatorId: 'u1' }));
+    api.opsAudit.mockReturnValueOnce(new Promise(() => {}));
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-10' } });
+    expect(screen.queryByText('Unpaid')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Download CSV' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-09' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose an end date');
+    expect(api.opsAuditExport).not.toHaveBeenCalled();
+  });
+
   it('downloads what is shown as CSV', async () => {
     api.opsAuditExport.mockResolvedValue('When (UTC),Staff member\r\n');
     URL.createObjectURL = vi.fn(() => 'blob:x');

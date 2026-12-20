@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ opsAlerts: vi.fn(), opsAcknowledgeAlert: vi.fn() }));
-vi.mock('./api', () => ({ opsAlerts: (...a) => api.opsAlerts(...a), opsAcknowledgeAlert: (...a) => api.opsAcknowledgeAlert(...a) }));
+const api = vi.hoisted(() => ({ opsAlerts: vi.fn(), opsAcknowledgeAlert: vi.fn(), opsSaveAlertRules: vi.fn() }));
+vi.mock('./api', () => api);
 
 import { Alerts } from './Alerts';
 
@@ -29,7 +29,23 @@ describe('operator console: alerts', () => {
     fireEvent.click(within(first).getByRole('button', { name: 'I am on it' }));
     await waitFor(() => expect(api.opsAcknowledgeAlert).toHaveBeenCalledWith('a1'));
     fireEvent.click(screen.getByRole('tab', { name: 'For my team' }));
-    expect(within(screen.getByRole('list', { name: 'Alerts' })).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(await screen.findByRole('list', { name: 'Alerts' })).getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('loads the urgent queue and keeps unsaved rule edits while changing views', async () => {
+    const rules = { ...RULES, lateJobsMeansStopped: 3, apiErrorsPerQuarterHour: 5 };
+    api.opsAlerts.mockResolvedValue({ open: [A()], closed: [], counts: { open: 1, critical: 1, unacknowledged: 1 }, rules, total: 1, pageSize: 50 });
+    render(<Alerts go={() => {}} me={{ role: 'SUPER_ADMIN', user: { id: 'owner' } }} />);
+    fireEvent.click(await screen.findByText('Configure alert thresholds'));
+    const field = screen.getByLabelText('Failed emails in one hour');
+    fireEvent.change(field, { target: { value: '101' } });
+    expect(screen.getByText('Save alert thresholds')).toBeDisabled();
+    fireEvent.click(screen.getByRole('tab', { name: 'Urgent' }));
+    await waitFor(() => expect(api.opsAlerts).toHaveBeenLastCalledWith({ view: 'urgent', page: 0, q: '' }));
+    expect(field).toHaveValue('101');
+    fireEvent.change(field, { target: { value: '8' } });
+    fireEvent.click(screen.getByText('Save alert thresholds'));
+    await waitFor(() => expect(api.opsSaveAlertRules).toHaveBeenCalledWith({ ...rules, emailsFailingPerHour: 8 }));
   });
 
   it('says plainly when nothing is wrong, and lists the rules', async () => {

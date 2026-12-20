@@ -1,3 +1,4 @@
+import { currentPrice, monthlyPaise } from '../services/ops/recurringRevenue.js';
 import { Router } from 'express';
 import { z } from 'zod';
 
@@ -695,7 +696,7 @@ opsDealsRouter.get('/ops/subscriptions', (req, res) =>
     ]);
     const [codes, titles] = await Promise.all([platformPrisma.account.findMany({ where: { id: { in: rows.map((r) => r.accountId) } }, select: { id: true, code: true } }), accountNames(rows.map((r) => r.accountId))]);
     const byId = new Map(codes.map((n) => [n.id, { code: n.code, name: titles.get(n.id) }]));
-    const charged = (r: (typeof rows)[number]) => (r.periodAmount == null ? null : r.offerEndsAt && r.offerEndsAt <= now ? r.listAmount : r.periodAmount);
+    const charged = (r: (typeof rows)[number]) => currentPrice(r, now);
     let monthly = 0;
     for (const r of rows) {
       const c = charged(r);
@@ -744,11 +745,8 @@ async function subscriptionSummary(now: Date) {
     platformPrisma.subscription.count({ where: { status: 'trialing', trialEndsAt: { gte: now, lte: week } } }),
     platformPrisma.account.findMany({ where: { legacyUnrestrictedAt: { not: null }, suspendedAt: null }, select: { id: true } }),
   ]);
-  const charged = (r: { periodAmount: number | null; listAmount: number | null; offerEndsAt: Date | null }) => (r.periodAmount == null ? null : r.offerEndsAt && r.offerEndsAt <= now ? r.listAmount : r.periodAmount);
-  const perMonth = (r: (typeof active)[number]) => {
-    const c = charged(r);
-    return c == null ? 0 : r.billingInterval === 'year' ? Math.round(c / 12) : c;
-  };
+  const charged = (r: (typeof active)[number]) => currentPrice(r, now);
+  const perMonth = (r: (typeof active)[number]) => monthlyPaise({ periodAmount: charged(r), billingInterval: r.billingInterval });
   const legacyWithPlan = legacy.length ? await platformPrisma.subscription.count({ where: { accountId: { in: legacy.map((a) => a.id) } } }) : 0;
   return {
     mrr: active.reduce((n, r) => n + perMonth(r), 0),

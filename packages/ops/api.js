@@ -179,7 +179,7 @@ export const opsTicketChange = (id, body) => apiFetch(`/ops/tickets/${encodeURIC
 
 /* Alerts (Ops plan P1; server: routes/opsHealth.ts). */
 export const opsSaveAlertRules = (body) => apiFetch('/ops/alerts/rules', { ...o, method: 'PUT', body });
-export const opsAlerts = () => apiFetch('/ops/alerts', o);
+export const opsAlerts = params => apiFetch(`/ops/alerts${q(params)}`, o);
 export const opsAcknowledgeAlert = (id) => apiFetch(`/ops/alerts/${encodeURIComponent(id)}/acknowledge`, { ...o, method: 'POST', body: {} });
 
 /* Announcements (Ops plan P1; server: routes/opsAnnouncements.ts). */

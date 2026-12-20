@@ -189,24 +189,53 @@ opsHealthRouter.get('/ops/request-lookup', (req, res) => {
  * closed in the last week. Everyone on the console sees all of them; `mine`
  * keeps the ones meant for the reader's role.
  */
+const alertQuery = z.object({
+  view: z.enum(['open', 'mine', 'closed', 'new', 'urgent']).optional(),
+  page: z.coerce.number().int().min(0).max(10_000).default(0),
+  q: z.string().trim().max(120).optional(),
+});
+
 opsHealthRouter.get('/ops/alerts', (req, res) =>
   outsideTenant('ops: alerts', async () => {
     const role = res.locals.operatorRole as string;
-    const [rules, open, closed] = await Promise.all([
+    const parsed = alertQuery.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ error: 'Check the alert filters.' });
+    const { view, page, q } = parsed.data;
+    const pageSize = 50;
+    const search = { contains: q, mode: 'insensitive' as const };
+    const where = {
+      ...(q ? { OR: [{ title: search }, { detail: search }] } : {}),
+      ...(view === 'mine' && role !== 'SUPER_ADMIN' ? { audience: role } : {}),
+      ...(view === 'new' ? { acknowledgedAt: null } : {}),
+      ...(view === 'urgent' ? { severity: 'critical' } : {}),
+    };
+    const openWhere = { ...where, resolvedAt: null };
+    const closedWhere = { ...where, resolvedAt: { gt: new Date(Date.now() - 7 * 86_400_000) } };
+    // Older clients request both lists in one call. New clients page just the selected view.
+    const [rules, open, closed, total, active, critical, unacknowledged] = await Promise.all([
       opsAlertRules(),
-      platformPrisma.opsAlert.findMany({ where: { resolvedAt: null }, orderBy: [{ firstSeenAt: 'asc' }], take: 500 }),
-      platformPrisma.opsAlert.findMany({ where: { resolvedAt: { gt: new Date(Date.now() - 7 * 86_400_000) } }, orderBy: { resolvedAt: 'desc' }, take: 200 }),
+      view === 'closed' ? [] : platformPrisma.opsAlert.findMany({
+        where: openWhere, orderBy: [{ severity: 'asc' }, { firstSeenAt: 'asc' }, { id: 'asc' }],
+        skip: page * pageSize, take: view ? pageSize : 500,
+      }),
+      view && view !== 'closed' ? [] : platformPrisma.opsAlert.findMany({
+        where: closedWhere, orderBy: [{ resolvedAt: 'desc' }, { id: 'desc' }],
+        skip: page * pageSize, take: view ? pageSize : 200,
+      }),
+      platformPrisma.opsAlert.count({ where: view === 'closed' ? closedWhere : openWhere }),
+      platformPrisma.opsAlert.count({ where: { resolvedAt: null } }),
+      platformPrisma.opsAlert.count({ where: { resolvedAt: null, severity: 'critical' } }),
+      platformPrisma.opsAlert.count({ where: { resolvedAt: null, acknowledgedAt: null } }),
     ]);
-    const rank = (a: { severity: string }) => (a.severity === 'critical' ? 0 : 1);
-    open.sort((a, b) => rank(a) - rank(b) || a.firstSeenAt.getTime() - b.firstSeenAt.getTime());
-    const ackIds = [...new Set(open.map((a) => a.acknowledgedBy).filter(Boolean) as string[])];
+    const ackIds = [...new Set([...open, ...closed].map(a => a.acknowledgedBy).filter(Boolean) as string[])];
     const ackers = ackIds.length ? await platformPrisma.user.findMany({ where: { id: { in: ackIds } }, select: { id: true, fullName: true, email: true } }) : [];
     const name = new Map(ackers.map((u) => [u.id, u.fullName || u.email]));
     const shape = (a: any) => ({ ...a, acknowledgedBy: a.acknowledgedBy ? { id: a.acknowledgedBy, name: name.get(a.acknowledgedBy) || 'Staff' } : null, forMe: role === 'SUPER_ADMIN' || a.audience === role });
     res.json({
       open: open.map(shape),
       closed: closed.map(shape),
-      counts: { open: open.length, critical: open.filter((a) => a.severity === 'critical').length, unacknowledged: open.filter((a) => !a.acknowledgedAt).length },
+      counts: { open: active, critical, unacknowledged },
+      total, page, pageSize,
       rules,
     });
   }),
@@ -235,7 +264,12 @@ opsHealthRouter.post('/ops/alerts/:id/acknowledge', requireOperatorRole('SUPPORT
     if (a.resolvedAt) return res.status(409).json({ error: 'This alert has already cleared.' });
     const role = res.locals.operatorRole as string;
     if (role !== 'SUPER_ADMIN' && a.audience !== role) return res.status(403).json({ error: 'This alert is for another team.' });
-    const updated = await platformPrisma.opsAlert.update({ where: { id: a.id }, data: { acknowledgedAt: new Date(), acknowledgedBy: req.auth!.userId } });
+    const claimed = await platformPrisma.opsAlert.updateMany({
+      where: { id: a.id, audience: a.audience, severity: a.severity, resolvedAt: null, acknowledgedAt: null },
+      data: { acknowledgedAt: new Date(), acknowledgedBy: req.auth!.userId },
+    });
+    if (!claimed.count) return res.status(409).json({ error: 'The alert changed or someone has already taken it. Refresh the list.' });
+    const updated = await platformPrisma.opsAlert.findUniqueOrThrow({ where: { id: a.id } });
     await audit(req, 'ALERT_ACKNOWLEDGED', { accountId: a.accountId }, { alert: a.key, title: a.title }, { customerLog: false });
     res.json({ alert: updated });
   }),

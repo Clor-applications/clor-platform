@@ -1411,3 +1411,72 @@ html[data-portal='ops'] #ops-main nav[aria-label='Pages'] { flex-wrap: wrap; }
     max-height: none;
   }
 }
+
+/* Reporting, access review and alert controls */
+.ops-report-controls, .ops-staff-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.ops-staff-actions { justify-content: flex-end; }
+html[data-portal='ops'] #ops-main .ops-report-controls > :is(input, select) {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+html[data-portal='ops'] #ops-main .ops-report-controls > input { flex: 1 1 16rem; max-width: 28rem; }
+.ops-trend, .ops-change-preview {
+  padding: 16px;
+  background: rgb(var(--accent) / .055);
+  border: 1px solid rgb(var(--border));
+  border-radius: 12px;
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+}
+.ops-change-preview { display: grid; gap: 10px; justify-items: start; }
+.ops-trend .ops-price-actions span { font-size: 14px; color: rgb(var(--fg-muted)); }
+.ops-trend-bars { display: flex; gap: clamp(4px, 1.5vw, 22px); padding: 20px 0 26px; }
+.ops-trend-bars > div { height: 110px; position: relative; flex: 1 1 0; min-width: 0; border-bottom: 1px solid rgb(var(--border)); }
+.ops-trend-bars span {
+  position: absolute;
+  bottom: 0;
+  inset-inline: 0;
+  margin: auto;
+  max-width: 62px;
+  border-radius: 6px 6px 0 0;
+  background: #267876;
+  transition: height 180ms ease-out;
+}
+.ops-trend-bars > div:last-child span { background: #134b4b; }
+.ops-trend-bars small { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); font-size: 13px; font-weight: 600; }
+.ops-rule-form, .ops-rule-grid, .ops-rule-grid > div { display: grid; gap: 12px; min-width: 0; }
+.ops-rule-form { padding-block: 16px; }
+.ops-rule-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+.ops-rule-grid > div { gap: 6px; align-content: end; }
+.ops-rule-grid [role='alert'] { color: rgb(var(--ws-danger)); }
+html[data-portal='ops'] #ops-main .ops-filters > * { min-width: 0; max-width: 100%; }
+@media (max-width: 849px) {
+  .ops-staff-actions { justify-content: flex-start; }
+  html[data-portal='ops'] #ops-main .ops-queue-table td.num[data-label] { text-align: start !important; }
+}
+@media (max-width: 560px) {
+  html[data-portal='ops'] #ops-main .ops-report-controls > :is(select,input,button),
+  html[data-portal='ops'] #ops-main .ops-filters > * { width: 100%; max-width: 100%; min-height: 44px; }
+  .ops-trend-bars:has(> div:nth-child(7)) > div:nth-child(odd) small { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ops-trend-bars span { transition: none; }
+}
+/* The shared fixed-height cards otherwise truncate report amounts on phones. */
+html[data-portal='ops'] #ops-main .ops-revenue-stats { grid-auto-rows: minmax(6.5rem, auto) !important; }
+html[data-portal='ops'] #ops-main .ops-revenue-stats :is(.ws-stat-label, .ws-stat-value, .ws-stat-note) {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  height: auto !important;
+  text-overflow: clip;
+}
+html[data-portal='ops'] #ops-main .ops-revenue-stats .ws-stat { height: auto !important; }
+@media (max-width: 760px) {
+  html[data-portal='ops'] #ops-main .ops-alerts-list button { min-height: 44px; height: auto !important; }
+}

@@ -302,7 +302,7 @@ export const SCREENS = {
   emailTemplates: ({ me }) => <EmailTemplates role={me.role} />,
   emailLog: ({ route, go, me, views }) => <EmailLog views={views} key={route.params.status || 'all'} role={me.role} initialStatus={route.params.status || 'all'} openCustomer={(id) => go('customers', {}, id)} />,
   textMessages: ({ me }) => <TextMessages role={me.role} />,
-  staff: ({ me }) => <Staff me={me} />,
+  staff: ({ me, go }) => <Staff me={me} go={go} />,
   tickets: ({ route, go, me, views }) =>
     route.id === 'new' && ['SUPER_ADMIN', 'SUPPORT'].includes(me.role) ? (
       <NewOpsTicket key={route.params.account || 'choose'} accountId={route.params.account} go={go} />
@@ -311,16 +311,16 @@ export const SCREENS = {
     ) : (
       <Tickets views={views} key={route.params.status || 'active'} me={me} initialStatus={route.params.status || 'active'} newTicket={() => go('tickets', {}, 'new')} openTicket={(id) => go('tickets', route.params, id)} />
     ),
-  alerts: ({ go, me }) => <Alerts go={go} me={me} />,
+  alerts: ({ go, me, views }) => <Alerts go={go} me={me} views={views} />,
   announcements: ({ me }) => <Announcements me={me} />,
-  insights: () => <Insights />,
+  insights: ({ views, go }) => <Insights views={views} go={go} />,
   savedReplies: ({ me }) => <SavedReplies me={me} />,
   status: ({ me, go }) => <StatusPage me={me} openCustomer={(id) => go('customers', {}, id)} />,
   forms: ({ me }) => <Switches me={me} />,
   connections: ({ go, route }) => <BrokenConnections key={route.params.view || 'all'} readers={route.params.view === 'readers-offline'} go={go} openCustomer={(id) => go('customers', {}, id, 'connections')} />,
   'platform-checks': ({ me }) => <PlatformChecks me={me} />,
   health: ({ route, go, me }) => <Health role={me.role} key={route.params.request || ''} go={go} request={route.params.request || ''} />,
-  audit: ({ go }) => <AuditLog openCustomer={(id) => go('customers', {}, id)} />,
+  audit: ({ go, route, views }) => <AuditLog views={views} key={route.params.operator || 'all'} initialOperator={route.params.operator} openCustomer={(id) => go('customers', {}, id)} />,
   access: ({ go }) => <AccessRequests openCustomer={(id) => go('customers', {}, id, 'access')} />,
 };
 

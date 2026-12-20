@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
+import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
+import { useQueueView } from './useQueue';
 import { PageHead, ago } from '../../apps/admin/src/screens/wsKit';
-import { Err, Loading, Tabs, when, errorWords, may, countLine, countsChanged } from './kit';
+import { Err, Loading, Pager, Tabs, when, errorWords, may, countLine, countsChanged } from './kit';
 import { opsAcknowledgeAlert, opsAlerts, opsSaveAlertRules } from './api';
 
 /**
@@ -24,19 +26,27 @@ const RULE_FIELDS = [
 ];
 
 function AlertRules({ rules, onSaved }) {
-  const [draft, setDraft] = useState(rules);
+  const [edits, setEdits] = useState({});
+  const draft = { ...rules, ...edits };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
+  const dirty = RULE_FIELDS.some(([key]) => String(draft[key]) !== String(rules[key]));
+  useUnsavedChanges(dirty);
+  const valid = ([key, , min, max]) => /^\d+$/.test(draft[key]) && Number(draft[key]) >= min && Number(draft[key]) <= max;
+  const ready = !busy && dirty && RULE_FIELDS.every(valid);
   async function save(event) {
     event.preventDefault();
+    if (!ready) return;
     setBusy(true);
     setError('');
     setFeedback('');
     try {
-      await opsSaveAlertRules(Object.fromEntries(RULE_FIELDS.map(([key]) => [key, Number(draft[key])])));
+      const changes = Object.fromEntries(RULE_FIELDS.map(([key]) => [key, Number(draft[key])]));
+      await opsSaveAlertRules(changes);
       setFeedback('Saved. The new thresholds apply on the next alert check.');
-      onSaved();
+      setEdits({});
+      onSaved(changes);
     } catch (failure) {
       setError(errorWords(failure, 'save the alert rules'));
     } finally {
@@ -45,43 +55,72 @@ function AlertRules({ rules, onSaved }) {
   }
   return <details className="ops-more">
     <summary>Configure alert thresholds</summary>
-    <form className="grid gap-3" onSubmit={save}>
-      {RULE_FIELDS.map(([key, label, min, max]) => <label key={key} className="grid gap-1">
-        {label}<input className="ui-input" type="number" required step="1" min={min} max={max}
-          value={draft[key] ?? ''} onChange={(event) => setDraft({ ...draft, [key]: event.target.value })} />
-      </label>)}
+    <form className="ops-rule-form" onSubmit={save}>
+      <div className="ops-rule-grid">
+        {RULE_FIELDS.map(field => {
+          const [key, label, min, max] = field;
+          const invalid = !valid(field);
+          return <div key={key}>
+            <label htmlFor={key}>{label}</label>
+            <input id={key} className="ui-input" type="text" inputMode="numeric" disabled={busy}
+              aria-invalid={invalid} aria-describedby={key + '-range'} value={draft[key] ?? ''}
+              onChange={event => { setFeedback(''); setError(''); setEdits({ ...edits, [key]: event.target.value }); }} />
+            <span id={key + '-range'} role={invalid ? 'alert' : undefined} className="ws-card-blurb">
+              {invalid ? 'Enter a whole number from ' : ''}{min} to {max}
+            </span>
+          </div>;
+        })}
+      </div>
       <Err>{error}</Err>
       {feedback ? <p role="status">{feedback}</p> : null}
-      <div><button type="submit" className="ws-btn ws-btn--primary" disabled={busy}>Save alert thresholds</button></div>
+      <div><button type="submit" className="ws-btn ws-btn--primary" disabled={!ready}>Save alert thresholds</button>
+        {dirty && <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={() => { setEdits({}); setError(''); }}>Discard changes</button>}
+      </div>
     </form>
   </details>;
 }
 
-export function Alerts({ go, me }) {
-  const [d, setD] = useState(null);
-  const [tab, setTab] = useState('open');
-  const [error, setError] = useState('');
+export function Alerts({ go, me, views }) {
+  const [view, setView] = useQueueView(views, 'alerts', 'all', { tab: 'open', page: 0, q: '' });
+  const { tab, q, page } = view;
+  const [answer, setAnswer] = useState(null);
+  const [rules, setRules] = useState(null);
   const [busy, setBusy] = useState('');
-  const load = useCallback(() => {
-    opsAlerts().then((r) => (setD(r), setError(''))).catch((e) => setError(errorWords(e, 'load the alerts')));
-  }, []);
-  useEffect(load, [load]);
+  const [actionError, setActionError] = useState('');
+  const load = () => setView(v => ({ ...v }));
+  const d = answer?.view === view ? answer.data : null;
+  const error = answer?.view === view ? answer.error : '';
+  useEffect(() => {
+    let live = true;
+    const timer = setTimeout(() => {
+      opsAlerts({ view: tab, q: q.trim(), page })
+        .then(data => {
+          if (!live) return;
+          setAnswer({ view, data });
+          setRules(data.rules);
+        })
+        .catch(e => { if (live) setAnswer({ view, error: errorWords(e, 'load the alerts') }); });
+    }, q.trim() ? 200 : 0);
+    return () => { live = false; clearTimeout(timer); };
+  }, [view, q, page, tab]);
 
   const ack = async (a) => {
+    if (busy) return;
     setBusy(a.id);
-    setError('');
+    setActionError('');
     try {
       await opsAcknowledgeAlert(a.id);
       countsChanged();
       load();
     } catch (e) {
-      setError(errorWords(e, 'mark the alert'));
+      setActionError(errorWords(e, 'mark the alert'));
+      if (e?.status === 409) load();
     } finally {
       setBusy('');
     }
   };
   const open = (link) => link && go(link.page, link.params || {}, link.id || '', link.tab || '');
-  const rows = d ? (tab === 'open' ? d.open : tab === 'mine' ? d.open.filter((a) => a.forMe) : d.closed) : [];
+  const rows = d ? (tab === 'closed' ? d.closed : tab === 'mine' ? d.open.filter(a => a.forMe) : d.open) : [];
 
   return (
     <div className="ws">
@@ -95,22 +134,30 @@ export function Alerts({ go, me }) {
         <Tabs
           label="Which alerts"
           value={tab}
-          onChange={setTab}
+          onChange={tab => { setActionError(''); setView({ tab, q, page: 0 }); }}
           tabs={[
             ['open', `Open${d ? ` (${d.counts.open})` : ''}`],
+            ['new', 'Unacknowledged'],
+            ['urgent', 'Urgent'],
             ['mine', 'For my team'],
             ['closed', 'Closed'],
           ]}
         />
-        <Err onRetry={d ? null : load}>{error}</Err>
+        <div className="ops-report-controls">
+          <input type="search" className="ui-input" aria-label="Search alerts" placeholder="Search title or details" maxLength={120} value={q} onChange={e => setView({ tab, q: e.target.value, page: 0 })} />
+          <button type="button" className="ws-btn ws-btn--quiet" onClick={() => { setActionError(''); load(); }}>Refresh</button>
+          {d && <span role="status">{d.total ?? rows.length} matching</span>}
+        </div>
+        <Err onRetry={load}>{error}</Err>
+        <Err>{actionError}</Err>
         {!d && !error ? (
           <Loading />
         ) : d && rows.length === 0 ? (
           <div className="ws-empty">
-            <p>{tab === 'closed' ? 'Nothing closed in the last 7 days.' : 'Nothing needs CLOR staff right now.'}</p>
+            <p>{q || page || !['open', 'closed'].includes(tab) ? 'No matching alerts.' : tab === 'closed' ? 'Nothing closed in the last 7 days.' : 'Nothing needs CLOR staff right now.'}</p>
           </div>
         ) : d ? (
-          <ul className="ws-list ws-list--ground" aria-label="Alerts">
+          <ul className="ws-list ws-list--ground ops-alerts-list" aria-label="Alerts">
             {rows.map((a) => (
               <li key={a.id}>
                 <div className="ws-item ws-item--wrap" style={{ alignItems: 'flex-start' }}>
@@ -139,7 +186,7 @@ export function Alerts({ go, me }) {
                       <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => go('tickets', { account: a.accountId }, 'new')}>New customer ticket</button>
                     ) : null}
                     {!a.resolvedAt && !a.acknowledgedAt && a.forMe && me?.role !== 'READ_ONLY' ? (
-                      <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={busy === a.id} onClick={() => ack(a)}>
+                      <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={Boolean(busy)} onClick={() => ack(a)}>
                         I am on it
                       </button>
                     ) : null}
@@ -149,11 +196,12 @@ export function Alerts({ go, me }) {
             ))}
           </ul>
         ) : null}
-        {d && me?.role === 'SUPER_ADMIN' ? <AlertRules rules={d.rules} onSaved={load} /> : null}
+        {d && <Pager page={page} pages={Math.ceil(d.total / d.pageSize)} onPage={page => setView({ tab, page, q })} />}
+        {rules && me?.role === 'SUPER_ADMIN' ? <AlertRules rules={rules} onSaved={saved => { setRules(saved); load(); }} /> : null}
         {d ? (
-          <p className="ws-item-sub">
-            Raised when: a background job fails or runs late; {d.rules.emailsFailingPerHour} or more emails fail in an hour, or any waits over an hour; {d.rules.webhooksFailingPerDay} or more webhooks fail in a day; a customer’s reader is offline over 30 minutes; a company deletion stops; a CLOR invoice is past due; an urgent ticket has no answer after {d.rules.urgentTicketMinutes} minutes, or any ticket waits over {d.rules.ticketWaitHours} hours; a trial ends within {d.rules.trialEndingDays} days.
-          </p>
+          <details className="ops-more"><summary>When alerts are raised</summary><p className="ws-card-blurb">
+            Alerts cover a background job fails or runs late; {d.rules.emailsFailingPerHour} or more emails fail in an hour, or any waits over an hour; {d.rules.webhooksFailingPerDay} or more webhooks fail in a day; a customer’s reader is offline over 30 minutes; a company deletion stops; a CLOR invoice is past due; an urgent ticket has no answer after {d.rules.urgentTicketMinutes} minutes, or any ticket waits over {d.rules.ticketWaitHours} hours; a trial ends within {d.rules.trialEndingDays} days.
+          </p></details>
         ) : null}
       </div>
     </div>

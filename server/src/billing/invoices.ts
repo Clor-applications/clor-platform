@@ -319,11 +319,13 @@ export async function getInvoice(id: string) {
 
 /** Receipts against invoices. A credit-wallet settlement closes the invoice without collecting money. */
 export async function collectedInvoiceRows(from: Date, before?: Date) {
-  const end = before ? Prisma.sql`AND invoice."paidAt" < ${before}` : Prisma.empty;
+  // Prisma stores paidAt as a UTC timestamp without a time zone. Comparing it to
+  // a timestamptz would shift the boundary by the PostgreSQL session offset.
+  const end = before ? Prisma.sql`AND invoice."paidAt" < ${before.toISOString()}::timestamp` : Prisma.empty;
   return platformPrisma.$queryRaw<{ paidAt: Date; paidAmount: number | null; total: number }[]>`
     SELECT invoice."paidAt", invoice."paidAmount", invoice.total
     FROM "BillingInvoice" invoice
-    WHERE invoice."paidAt" >= ${from} ${end} AND invoice."voidedAt" IS NULL
+    WHERE invoice."paidAt" >= ${from.toISOString()}::timestamp ${end} AND invoice."voidedAt" IS NULL
       AND NOT EXISTS (SELECT 1 FROM "BillingCreditEntry" credit WHERE credit."invoiceId" = invoice.id)
   `;
 }
