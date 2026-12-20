@@ -1,4 +1,5 @@
-import { postJournalEntry, reverseJournalEntry, createLedgerAccount } from '../api/ledger';
+import { postedLedgerUpdates } from '../../../../packages/ui/src/utils/journalLedgerCodes';
+import { getLedgerAccounts, postJournalEntry, reverseJournalEntry, createLedgerAccount } from '../api/ledger';
 import { hasApiSession } from '../api/purchaseDocs';
 import { notify } from '../components/ui/notify';
 
@@ -118,7 +119,8 @@ export const saveManualJournal = async ({ chartRows, entry }) => {
       return { pendingApprovalDocId: String(result.docId), number: result.number };
     }
     if (result?.entry?.id && result.entry.entryNo) {
-      return { backendEntryId: String(result.entry.id), number: result.entry.entryNo, status: result.entry.status };
+      const ledgerUpdates = await postedLedgerUpdates(entry, lines, result.entry, getLedgerAccounts, notify);
+      return { backendEntryId: String(result.entry.id), number: result.entry.entryNo, status: result.entry.status, ledgerUpdates };
     }
     return { error: 'Books could not confirm this journal. Try saving it again.' };
   } catch (error) {

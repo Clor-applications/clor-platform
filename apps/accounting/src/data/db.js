@@ -1406,12 +1406,15 @@ export const normalizeDB = (db) => {
     next.chartOfAccounts = safeArray(next.chartOfAccounts).map((a) => {
       const codeLower = lower(a?.code);
       const isGst = codeLower.startsWith('gst-');
+      const legacyOutstanding = a?.isSystem && !a.serverLedgerAccountId && !a.backendLedgerId
+        && codeLower === '2050' && lower(a.name) === 'outstanding expenses';
       const currentBalance = Number(a?.balance ?? 0);
       const existingOpening = a?.openingBalance;
       const opening = existingOpening !== undefined && existingOpening !== null ? Number(existingOpening) : currentBalance;
 
       return {
         ...a,
+        ...(legacyOutstanding ? { code: '' } : {}),
         openingBalance: isGst ? 0 : Number.isFinite(opening) ? opening : 0,
         balance: Number.isFinite(currentBalance) ? currentBalance : 0,
       };
@@ -1457,9 +1460,10 @@ export const normalizeDB = (db) => {
           groupId: creditorsGroupId,
         });
 
-        // Used when an expense/payment has no vendor.
+        // The shared ledger reserves 2050 for TDS Payable. Outstanding
+        // Expenses gets its own code when the server first resolves it.
         ensureControlAccount(companyId, {
-          code: '2050',
+          code: '',
           name: 'Outstanding Expenses',
           type: 'Liability',
           subType: 'Current Liabilities',
@@ -1712,7 +1716,7 @@ export const normalizeDB = (db) => {
         findAccountIdByCode('9999') ||
         findAccountIdByName('suspense / uncategorised') ||
         findAccountIdByName('suspense');
-      const outstandingExpensesId = findAccountIdByName('outstanding expenses') || findAccountIdByCode('2050') || suspenseAccountId;
+      const outstandingExpensesId = findAccountIdByName('outstanding expenses') || suspenseAccountId;
 
       const gstOutCgstId = findAccountIdByCode('gst-out-cgst') || findAccountIdByName('output cgst');
       const gstOutSgstId = findAccountIdByCode('gst-out-sgst') || findAccountIdByName('output sgst');

@@ -24,6 +24,7 @@ import BranchField from './components/BranchField';
 import { listCustomers, listVendors, listOrgMasters, createOrgMaster, updateOrgMaster } from './api/masters';
 import { reconcilePartyCodes } from './utils/partyCodeSync';
 import { patchMaster, pushMaster, removeMaster, saveMaster } from './utils/masterSync';
+import { applyJournalLedgers } from '../../../packages/ui/src/utils/journalLedgerCodes';
 import { saveManualJournal } from './utils/journalSync';
 import { listDimensions } from './api/dimensions';
 import DimensionLineAllocation from './components/DimensionLineAllocation';
@@ -4701,16 +4702,17 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
       return;
     }
     jvNumber = ledgerPatch.number;
+    const { journalFields, postedLines, updatedChart } = applyJournalLedgers(ledgerPatch, resolveLines, currentCompany.id);
 
     if (isEdit) {
       const updated = {
         ...initialData,
-        ...ledgerPatch,
+        ...journalFields,
         number: jvNumber,
         branchId: journalBranchId,
         date: formData.date,
         narration: formData.narration,
-        lines: resolveLines,
+        lines: postedLines,
         totalDebit: debitSum,
         totalCredit: creditSum,
         updatedAt: new Date().toISOString(),
@@ -4768,13 +4770,14 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
           }
         : null;
 
-      setDb({
-        ...db,
+      setDb(previous => ({
+        ...previous,
+        chartOfAccounts: updatedChart(previous.chartOfAccounts),
         tdsTransactions: nextTdsEvent ? [...remainingTdsEvents, nextTdsEvent] : remainingTdsEvents,
-        journalEntries: (Array.isArray(db.journalEntries) ? db.journalEntries : []).map((j) =>
+        journalEntries: (previous.journalEntries || []).map((j) =>
           j.companyId === currentCompany.id && String(j.id) === String(initialData.id) ? updated : j
         ),
-      });
+      }));
 
       onClose?.();
       return;
@@ -4791,11 +4794,11 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
         number: jvNumber,
         date: formData.date,
         narration: formData.narration,
-        lines: resolveLines,
+        lines: postedLines,
         totalDebit: debitSum,
         totalCredit: creditSum,
         createdAt: new Date().toISOString(),
-        ...ledgerPatch,
+        ...journalFields,
       };
 
       /*
@@ -4843,6 +4846,7 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
 
       return {
         ...previous,
+        chartOfAccounts: updatedChart(previous.chartOfAccounts),
         tdsTransactions: tdsEvent ? [...tdsEventRows, tdsEvent] : previous.tdsTransactions,
         journalEntries: [...(Array.isArray(previous.journalEntries) ? previous.journalEntries : []), newJv],
         companies: bumpCompanyNextNumber({ db: previous, companyId: currentCompany.id, voucherKey: 'journalEntry', usedNumber: jvNumber, branchId: journalBranchId }),
