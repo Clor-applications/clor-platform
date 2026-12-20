@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-dbdb268 - 2026-12-21
+
+API revision `aws:dbdb268`. Previous release `rel-b3a32a7` (roll back there).
+
+- #656 Check leave requests and balance changes in the correct calendar period
+- #655 Upgrade Ops workflows, pricing previews, staff controls and reports
+- #654 Keep Books journal ledger codes consistent before and after reload
+- #653 Confirm Books reconciliation saves, improve mobile rows and correct People balance labels
+
 ## rel-c5f4968 - 2026-12-09
 
 API revision `aws:c5f4968`. Previous release `rel-d81ea87` (roll back there).
