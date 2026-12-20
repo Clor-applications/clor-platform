@@ -294,19 +294,19 @@ opsDemoRequestsRouter.get('/ops/demo-requests', (req, res) =>
     const me = req.auth!.userId;
     const dueBy = endOfTodayIst();
     const where = {
-      ...(status === 'all' ? {} : { status }),
+      ...(status !== 'all' ? { status } : view === 'all' ? {} : { status: { in: OPEN_STATUSES } }),
       ...(source ? { source } : {}),
       ...(view === 'mine' ? { assignedToUserId: me } : {}),
-      ...(view === 'unassigned' ? { assignedToUserId: null, status: status === 'all' ? { in: OPEN_STATUSES } : status } : {}),
-      ...(view === 'due' ? { followUpAt: { lte: dueBy }, status: status === 'all' ? { in: OPEN_STATUSES } : status } : {}),
+      ...(view === 'unassigned' ? { assignedToUserId: null } : {}),
+      ...(view === 'due' ? { followUpAt: { lt: dueBy } } : {}),
     };
     /* Due follow-ups come first, the most overdue at the top; otherwise newest first. */
-    const orderBy = view === 'due' ? [{ followUpAt: 'asc' as const }] : [{ createdAt: 'desc' as const }];
+    const orderBy = view === 'due' ? [{ followUpAt: 'asc' as const }, { id: 'asc' as const }] : [{ createdAt: 'desc' as const }, { id: 'asc' as const }];
     const [total, rows, counts, due, mine, unassigned, sources] = await Promise.all([
       platformPrisma.demoRequest.count({ where }),
       platformPrisma.demoRequest.findMany({ where, orderBy, skip: page * PAGE, take: PAGE }),
       platformPrisma.demoRequest.groupBy({ by: ['status'], _count: true }),
-      platformPrisma.demoRequest.count({ where: { followUpAt: { lte: dueBy }, status: { in: OPEN_STATUSES } } }),
+      platformPrisma.demoRequest.count({ where: { followUpAt: { lt: dueBy }, status: { in: OPEN_STATUSES } } }),
       platformPrisma.demoRequest.count({ where: { assignedToUserId: me, status: { in: OPEN_STATUSES } } }),
       platformPrisma.demoRequest.count({ where: { assignedToUserId: null, status: { in: OPEN_STATUSES } } }),
       platformPrisma.demoRequest.groupBy({ by: ['source'], _count: true, where: { source: { not: null } } }),

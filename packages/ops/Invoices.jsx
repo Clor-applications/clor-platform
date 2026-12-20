@@ -357,7 +357,7 @@ export function InvoiceForm({ invoice = null, onClose, onSaved }) {
     const q = Number(l.quantity);
     return p != null && Number.isInteger(q) && q > 0 ? p * q : null;
   });
-  const subtotal = amounts.reduce((s, a) => s + (a || 0), 0);
+  const subtotal = amounts.includes(null) ? null : amounts.reduce((s, a) => s + a, 0);
 
   const save = async () => {
     /* Every problem at once, each on its field. */
@@ -480,7 +480,7 @@ export function InvoiceForm({ invoice = null, onClose, onSaved }) {
                   Add a line
                 </button>
                 <span className="ui-num">
-                  Before tax <strong>{inr(subtotal)}</strong>
+                  Before tax <strong aria-live="polite">{subtotal == null ? 'Check line amounts' : inr(subtotal)}</strong>
                 </span>
               </div>
               <span className="ws-card-blurb">{gstOn === false ? 'No GST is added: CLOR is not registered yet (Billing and setup, Tax).' : 'GST is added when the draft is saved, by CLOR’s registration and the customer’s state.'}</span>

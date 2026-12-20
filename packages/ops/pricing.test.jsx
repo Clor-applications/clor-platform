@@ -76,6 +76,25 @@ describe('Pricing in the operator console', () => {
     await waitFor(() => expect(api.make).toHaveBeenCalledWith({ empty: true }));
   });
 
+  it('removes the old total while recalculating, when counts are invalid and when the last plan is unchecked', async () => {
+    api.list.mockResolvedValue({ books: [draft], tax, apps });
+    api.one.mockResolvedValue({ book: draft });
+    api.preview.mockImplementation(async ({ quote }) => ({ cards: [], quote: quote && { lines: [], total: quote.period === 'YEARLY' ? 900000 : 90000 } }));
+    render(<Pricing role="BILLING" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open the draft' }));
+    await screen.findByText('Total a month');
+    fireEvent.click(within(screen.getByRole('group', { name: 'Period' })).getByText('Yearly'));
+    expect(screen.queryByText('₹900')).toBeNull();
+    await screen.findByText('Total a year');
+    fireEvent.change(screen.getByLabelText('Users'), { target: { value: '-3' } });
+    expect(screen.queryByText('Total a year')).toBeNull();
+    expect(screen.getByText(/Use whole numbers/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Users'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Books Starter' }));
+    expect(screen.getByText(/Select a plan for a sample quote/)).toBeInTheDocument();
+    await waitFor(() => expect(api.preview.mock.calls.at(-1)[0].quote).toBeUndefined());
+  });
+
   it('edits a plan in rupees, saves paise, and publishes only once saved', async () => {
     api.list.mockResolvedValue({ books: [draft], tax, apps });
     api.one.mockResolvedValue({ book: draft });

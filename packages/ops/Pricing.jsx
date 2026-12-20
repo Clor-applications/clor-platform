@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { PageFeedback, Err, ErrorSummary, FieldMsg, HoldOpen, Loading, errorWords, fieldErr } from './kit';
 import { ArrowLeft } from '@ui/components/ui/lineIcons';
 
@@ -942,24 +942,27 @@ function Preview({ plans, catalogue }) {
   const [period, setPeriod] = useState('MONTHLY');
   const [users, setUsers] = useState(3);
   const [employees, setEmployees] = useState(15);
-  const [picked, setPicked] = useState([]);
-  const [r, setR] = useState(null);
-  const codes = useMemo(() => plans.map((p) => p.code), [plans]);
-  /* By default the first plan of each app family, so a quote never carries an app twice. */
-  const chosen = picked.filter((c) => codes.includes(c));
+  const [picked, setPicked] = useState(null);
+  const [answer, setAnswer] = useState(null);
+  const codes = plans.map(p => p.code);
+  const chosen = (picked ?? codes.slice(0, 1)).filter(c => codes.includes(c));
+  const validCount = value => /^\d+$/.test(value) && Number(value) <= 1_000_000;
+  const ready = chosen.length > 0 && validCount(users) && validCount(employees);
+  const payload = JSON.stringify({ plans, quote: ready ? { plans: chosen, period, users: Number(users), employees: Number(employees) } : undefined });
+  const r = answer?.payload === payload ? answer.result : null;
   useEffect(() => {
     if (!plans.length) return undefined;
     let live = true;
     const t = setTimeout(() => {
-      opsPricePreview({ plans, quote: { plans: chosen.length ? chosen : undefined, period, users: Number(users) || 0, employees: Number(employees) || 0 } })
-        .then((x) => live && setR(x))
-        .catch((e) => live && setR({ problems: [errorWords(e, 'show the preview')], cards: [] }));
+      opsPricePreview(JSON.parse(payload))
+        .then(result => { if (live) setAnswer({ payload, result }); })
+        .catch(e => { if (live) setAnswer({ payload, result: { problems: [errorWords(e, 'show the preview')], cards: [] } }); });
     }, 300);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [plans, chosen.join(','), period, users, employees]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [payload, plans.length]);
 
   if (!plans.length)
     return (
@@ -1024,13 +1027,8 @@ function Preview({ plans, catalogue }) {
             <label key={p.code} className="flex gap-2 text-sm">
               <input
                 type="checkbox"
-                checked={chosen.includes(p.code) || (!chosen.length && p.code === codes[0])}
-                onChange={() =>
-                  setPicked((s) => {
-                    const base = s.length ? s : [codes[0]];
-                    return base.includes(p.code) ? base.filter((x) => x !== p.code) : [...base, p.code];
-                  })
-                }
+                checked={chosen.includes(p.code)}
+                onChange={() => setPicked(chosen.includes(p.code) ? chosen.filter(c => c !== p.code) : [...chosen, p.code])}
               />{' '}
               {p.name || p.code}
             </label>
@@ -1039,15 +1037,18 @@ function Preview({ plans, catalogue }) {
         <div className="flex gap-3">
           <label className="grid gap-1 text-sm">
             Users
-            <input className="ui-input ui-num" style={{ width: 88 }} type="text" inputMode="numeric" value={users} onChange={(e) => setUsers(e.target.value.replace(/\D/g, ''))} />
+            <input className="ui-input ui-num" style={{ width: 88 }} type="text" inputMode="numeric" value={users} aria-invalid={!validCount(users)} onChange={(e) => setUsers(e.target.value)} />
           </label>
           <label className="grid gap-1 text-sm">
             Employees
-            <input className="ui-input ui-num" style={{ width: 88 }} type="text" inputMode="numeric" value={employees} onChange={(e) => setEmployees(e.target.value.replace(/\D/g, ''))} />
+            <input className="ui-input ui-num" style={{ width: 88 }} type="text" inputMode="numeric" value={employees} aria-invalid={!validCount(employees)} onChange={(e) => setEmployees(e.target.value)} />
           </label>
         </div>
-        {r?.quoteError ? <p className="ws-card-blurb">{r.quoteError}</p> : null}
-        {r?.quote ? (
+        {!chosen.length ? <p role="status">Select a plan for a sample quote.</p> :
+          !ready ? <p role="alert">Use whole numbers from 0 to 1,000,000.</p> :
+          !r ? <p role="status">Calculating quote…</p> : null}
+        {ready && r?.quoteError ? <p className="ws-card-blurb">{r.quoteError}</p> : null}
+        {ready && r?.quote ? (
           <table className="ws-table" style={{ fontSize: '0.8125rem' }}>
             <caption className="sr-only">Sample quote</caption>
             <tbody>

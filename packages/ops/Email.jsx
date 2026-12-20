@@ -318,18 +318,20 @@ const mailTone = (s) => (s === 'SENT' ? 'ws-pill ws-pill--ok' : s === 'FAILED' ?
 
 export function EmailLog({ role, initialStatus = 'all', openCustomer }) {
   const [view, setView] = useState({ status: initialStatus, q: '', page: 0 });
-  const [d, setD] = useState(null);
-  const [error, setError] = useState('');
+  const [answer, setAnswer] = useState(null);
   const [resend, setResend] = useState(null);
-  const load = useCallback(() => {
-    opsEmailLog(view)
-      .then((r) => (setD(r), setError('')))
-      .catch((e) => setError(errorWords(e, 'load the email log')));
-  }, [view]);
+  const load = () => setView(current => ({ ...current }));
+  const d = answer?.view === view ? answer.data : null;
+  const error = answer?.view === view ? answer.error : '';
   useEffect(() => {
-    const t = setTimeout(load, 200);
-    return () => clearTimeout(t);
-  }, [load]);
+    let live = true;
+    const t = setTimeout(() => {
+      opsEmailLog(view)
+        .then(data => { if (live) setAnswer({ view, data }); })
+        .catch(e => { if (live) setAnswer({ view, error: errorWords(e, 'load the email log') }); });
+    }, 200);
+    return () => { live = false; clearTimeout(t); };
+  }, [view]);
   const canResend = may(role, 'SUPPORT', 'BILLING');
   const pages = d ? Math.max(1, Math.ceil(d.total / d.pageSize)) : 1;
 
@@ -383,6 +385,9 @@ export function EmailLog({ role, initialStatus = 'all', openCustomer }) {
                   <td className="tabular-nums" data-label="When">{when(m.at)}</td>
                   <td className="ops-primary" style={{ whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 160 }}>
                     {m.to}
+                    {m.company ? (
+                      <div className="ws-item-sub">Company · {m.company.name}{m.company.code ? ' · ' + m.company.code : ''}</div>
+                    ) : m.template === 'people.task_digest' ? <div className="ws-item-sub">Company unavailable</div> : null}
                     {m.accountName ? (
                       <div className="ws-item-sub">
                         <button type="button" className="ws-name-link" onClick={() => openCustomer(m.accountId)}>{m.accountName}</button>
@@ -412,7 +417,7 @@ export function EmailLog({ role, initialStatus = 'all', openCustomer }) {
       <ReasonDrawer
         open={Boolean(resend)}
         title="Resend this email"
-        what={resend ? `“${resend.subject}” goes to ${resend.to} again, exactly as it was.${resend.reason ? ` Last time: ${resend.reason}` : ''}` : ''}
+        what={resend ? `“${resend.subject}” goes to ${resend.to} again${resend.company ? ' for ' + resend.company.name : ''}, exactly as it was.${resend.reason ? ` Last time: ${resend.reason}` : ''}` : ''}
         confirmLabel="Resend"
         onClose={() => setResend(null)}
         onConfirm={run}

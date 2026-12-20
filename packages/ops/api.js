@@ -44,6 +44,8 @@ export const opsOperators = () => apiFetch('/ops/operators', o);
 export const opsAddOperator = (body) => apiFetch('/ops/operators', { ...o, method: 'POST', body });
 export const opsChangeOperator = (userId, body) => apiFetch(`/ops/operators/${encodeURIComponent(userId)}`, { ...o, method: 'PATCH', body });
 /* Demo requests from clor.in (server: routes/demoRequests.ts). */
+export const opsDemoPricing = () => apiFetch('/ops/demo-pricing', o);
+export const opsDemoQuote = (body) => apiFetch('/ops/demo-pricing/quote', { ...o, method: 'POST', body });
 export const opsDemoRequests = (params) => apiFetch(`/ops/demo-requests${q(params)}`, o);
 export const opsDemoTeam = () => apiFetch('/ops/demo-requests/team', o);
 export const opsDemoRequest = (id) => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}`, o);
@@ -108,7 +110,7 @@ export const opsRunPlatformChecks = () => apiFetch('/ops/platform-checks', { ...
 export const opsBooksCheck = () => apiFetch('/ops/books-check', o);
 export const opsParkedEvents = () => apiFetch('/ops/events/parked', o);
 export const opsRetryEvent = (id) => apiFetch(`/ops/events/${encodeURIComponent(id)}/retry`, { ...o, method: 'POST', body: {} });
-export const opsBrokenConnections = () => apiFetch('/ops/connections/broken', o);
+export const opsBrokenConnections = (view) => apiFetch(`/ops/connections/broken${q({ view })}`, o);
 export const opsSearch = (q) => apiFetch(`/ops/search?q=${encodeURIComponent(q)}`, o);
 export const opsRequestLookup = (id) => apiFetch(`/ops/request-lookup?id=${encodeURIComponent(id)}`, o);
 /* Home, the audit log and staff (server: routes/ops.ts). */

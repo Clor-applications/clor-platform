@@ -46,9 +46,19 @@ describe('Broken connections', () => {
     expect(within(screen.getByRole('table', { name: /not working/ })).getAllByRole('row')).toHaveLength(4);
   });
 
-  it('says so when everything works', async () => {
+  it('requests only offline readers and keeps the general outage view accessible', async () => {
+    api.opsBrokenConnections.mockResolvedValue({ items: [], kinds: {}, customers: 0 });
+    const go = vi.fn();
+    render(<BrokenConnections readers go={go} />);
+    expect(await screen.findByText(/No active readers/)).toBeInTheDocument();
+    expect(api.opsBrokenConnections).toHaveBeenCalledWith('readers-offline');
+    fireEvent.click(screen.getByText('All broken connections'));
+    expect(go).toHaveBeenCalledWith('connections', {});
+  });
+
+  it('describes the time window of an empty outage list', async () => {
     api.opsBrokenConnections.mockResolvedValue({ items: [], kinds: {}, customers: 0 });
     render(<BrokenConnections openCustomer={() => {}} />);
-    expect(await screen.findByText('Every connection that is switched on is working.')).toBeInTheDocument();
+    expect(await screen.findByText('No connection errors or day-long outages reported.')).toBeInTheDocument();
   });
 });

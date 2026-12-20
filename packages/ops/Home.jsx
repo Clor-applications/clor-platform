@@ -408,7 +408,7 @@ function countRows(d, go, has) {
           ]
             .filter(Boolean)
             .join(' · '),
-          open: () => go('demos'),
+          open: () => go('demos', d.newDemos ? { status: 'NEW' } : { view: 'due' }),
         }
       : null,
     d.trialsEnding && !listed('trials')

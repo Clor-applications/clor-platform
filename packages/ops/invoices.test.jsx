@@ -103,6 +103,8 @@ describe('Invoices list', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Kaveri Traders' }));
     expect(await screen.findByDisplayValue('CLOR People, 25 users')).toBeTruthy();
     expect(screen.getByText(/No GST is added/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Price, ₹'), { target: { value: '-12' } });
+    expect(screen.getByText('Check line amounts')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Price, ₹'), { target: { value: '120.50' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     await waitFor(() => expect(api.create).toHaveBeenCalled());

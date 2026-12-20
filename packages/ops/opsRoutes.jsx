@@ -75,6 +75,8 @@ import { Approvals } from './Approvals';
 import { AccessRequests } from './AccessRequests';
 import { Denials, FeatureSwitches, Organisations, Users } from './Lists';
 import { PlatformChecks } from './PlatformChecks';
+import { Integrations } from './Integrations';
+import { DemoPricing } from './DemoPricing';
 import { Workflows } from './Workflows';
 
 /* ------------------------------------------------------------- navigation */
@@ -166,6 +168,7 @@ export const NAV = [
     items: [
       ['trials', 'Trials', NI.trials],
       ['demos', 'Demo requests', NI.demos],
+      ['demoPricing', 'Demo pricing', NI.pricing],
       ['links', 'Explore links', NI.links],
     ],
   },
@@ -175,6 +178,7 @@ export const NAV = [
     items: [
       ['platform-checks', 'Platform checks', NI.jobs],
       ['health', 'Background jobs', NI.jobs],
+      ['integrations', 'Plugins and integrations', NI.catalogue],
       ['connections', 'Broken connections', NI.connections],
       ['denials', 'Access refused', NI.denials],
       ['switches', 'Feature switches', NI.switches],
@@ -237,7 +241,9 @@ export const NAV = [
  * (#/page/id/tab?filters); `go(page, params, id, tab)` moves to another.
  */
 export const SCREENS = {
-  workflows: ({ go, has }) => <Workflows go={go} has={has} />,
+  workflows: ({ go, has, me }) => <Workflows go={go} has={has} me={me} />,
+  integrations: ({ go, has }) => <Integrations go={go} has={has} />,
+  demoPricing: ({ go, route }) => <DemoPricing key={JSON.stringify(route.params)} go={go} initial={route.params} />,
   home: ({ go, has, me }) => <Home go={go} has={has} me={me} />,
   customers: ({ route, go, me }) =>
     route.id ? (
@@ -257,16 +263,17 @@ export const SCREENS = {
     ),
   demos: ({ route, go, me }) =>
     route.id ? (
-      <DemoRequestDetail id={route.id} role={me.role} back={() => go('demos')} openAccount={(id) => go('customers', {}, id)} />
+      <DemoRequestDetail id={route.id} role={me.role} back={() => go('demos', route.params)} quote={(params) => go('demoPricing', params)} openAccount={(id) => go('customers', {}, id)} />
     ) : (
-      <DemoRequests openRequest={(id) => go('demos', {}, id)} />
+      <DemoRequests initial={route.params} onFilters={(params) => go('demos', params, '', '', true)}
+        openRequest={(id) => go('demos', route.params, id)} />
     ),
   /* `ending`: Overview's "See all" opens the trials ending within that many days, not the whole list. */
   trials: ({ route, go, me }) => <Trials key={route.params.ending || 'all'} role={me.role} ending={route.params.ending || ''} openAccount={(id) => go('customers', {}, id)} openSubscription={(id) => go('customers', {}, id, 'subscription')} />,
   links: ({ go, me }) => <ExploreLinks role={me.role} openRequest={(id) => go('demos', {}, id)} />,
   pricing: ({ me }) => <Pricing role={me.role} />,
   customPlans: ({ go, me }) => <CustomPlans role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
-  offers: ({ me }) => <Offers role={me.role} />,
+  offers: ({ me, go }) => <Offers role={me.role} quote={(offer) => go('demoPricing', { offer })} />,
   subscriptions: ({ go }) => <Subscriptions openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
   /* Lists across every account (R&D OPS-05, 06, 08, 09): read-only; changes stay on the account's own page. */
   orgs: ({ route, go }) => <Organisations account={route.params.account || ''} openAccount={(id) => go('customers', {}, id)} clearAccount={() => go('orgs', {}, '', '', true)} />,
@@ -310,7 +317,7 @@ export const SCREENS = {
   savedReplies: ({ me }) => <SavedReplies me={me} />,
   status: ({ me, go }) => <StatusPage me={me} openCustomer={(id) => go('customers', {}, id)} />,
   forms: ({ me }) => <Switches me={me} />,
-  connections: ({ go }) => <BrokenConnections openCustomer={(id) => go('customers', {}, id, 'connections')} />,
+  connections: ({ go, route }) => <BrokenConnections key={route.params.view || 'all'} readers={route.params.view === 'readers-offline'} go={go} openCustomer={(id) => go('customers', {}, id, 'connections')} />,
   'platform-checks': ({ me }) => <PlatformChecks me={me} />,
   health: ({ route, go }) => <Health key={route.params.request || ''} go={go} request={route.params.request || ''} />,
   audit: ({ go }) => <AuditLog openCustomer={(id) => go('customers', {}, id)} />,
@@ -320,7 +327,10 @@ export const SCREENS = {
 /* The address is the place: #/customers/<id>/users. Back and reload keep it. */
 export function parseRoute(hash) {
   const [path, query = ''] = String(hash || '').replace(/^#\/?/, '').split('?');
-  const [page, id, tab] = path.split('/').map((s) => decodeURIComponent(s || ''));
+  let parts;
+  try { parts = path.split('/').map(decodeURIComponent); }
+  catch { return { page: 'home', id: '', tab: '', params: {} }; }
+  const [page, id, tab] = parts;
   return { page: page || 'home', id: id || '', tab: tab || '', params: Object.fromEntries(new URLSearchParams(query)) };
 }
 export function routeHash({ page, id, tab, params }) {

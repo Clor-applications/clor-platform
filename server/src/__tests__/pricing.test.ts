@@ -74,6 +74,8 @@ describe('with nothing published', () => {
 describe('the operator console', () => {
   it('is for CLOR operators only, and changes need a fresh authenticator code', async () => {
     const c = await company();
+    await request(app).get('/api/ops/demo-pricing').set(bearer(c)).expect(403);
+    await request(app).post('/api/ops/demo-pricing/quote').set(bearer(c)).send({}).expect(403);
     expect((await request(app).get('/api/ops/pricing').set(bearer(c)).expect(403)).body.code).toBe('OPERATOR_ONLY');
     expect((await request(app).put('/api/ops/settings/tax').set(bearer(c)).send({ registered: false }).expect(403)).body.code).toBe('OPERATOR_ONLY');
     const { op } = await operator();
@@ -108,6 +110,30 @@ describe('the operator console', () => {
     await publicList().expect(404);
     const v1 = (await request(app).post(`/api/ops/pricing/books/${empty.id}/publish`).set(h).send({}).expect(200)).body;
     expect(v1).toMatchObject({ previousVersion: null, book: { version: 1, status: 'PUBLISHED' } });
+    const code = 'DEMO' + rnd().toUpperCase();
+    const offer = { code, name: 'Sales demo', kind: 'PERCENT', value: 20, planCodes: ['books-starter'], periods: ['MONTHLY'], durationPeriods: 2, maxRedemptions: 1 };
+    await request(app).post('/api/ops/offers').set(h).send({ ...offer, endsOn: '2027-02-30' }).expect(400);
+    const made = (await request(app).post('/api/ops/offers').set(h).send(offer).expect(201)).body.offer;
+    const options = (await request(app).get('/api/ops/demo-pricing').set(bearer(op)).expect(200)).body;
+    expect(options.version).toBe(1);
+    expect(options.offers.some((o: any) => o.code === code)).toBe(true);
+    const price = (body: object) => request(app).post('/api/ops/demo-pricing/quote').set(bearer(op)).send(body);
+    const ask = { sample: false, version: 1, ref: 'books-starter', period: 'MONTHLY', quantity: 3, offerCode: code };
+    for (let i = 0; i < 2; i++) {
+      expect((await price(ask).expect(200)).body).toMatchObject({ deal: { listAmount: 90000, discount: 18000, total: 72000 }, renewal: 90000 });
+    }
+    expect((await db(() => platformPrisma.offer.findUniqueOrThrow({ where: { id: made.id } }))).redemptions).toBe(0);
+    await price({ ...ask, period: 'YEARLY' }).expect(409);
+    await price({ ...ask, ref: 'books-growth' }).expect(409);
+    await price({ ...ask, version: 2 }).expect(409);
+    await price({ ...ask, quantity: 0 }).expect(400);
+    await price({ ...ask, quantity: 100001 }).expect(400);
+    await price({ ...ask, quantity: '3' }).expect(400);
+    await price({ ...ask, listAmount: 0 }).expect(400);
+    await price({ ...ask, sample: true, version: null }).expect(400);
+    expect((await price({ ...ask, sample: true, version: null, offerCode: null }).expect(200)).body).toMatchObject({ sample: true, deal: { total: 90000 } });
+    await request(app).post(`/api/ops/offers/${made.id}/pause`).set(h).send({ reason: 'End demo' }).expect(200);
+    await price(ask).expect(409);
 
     const site = (await publicList().expect(200)).body;
     expect(site).toMatchObject({ version: 1, note: 'Sample prices: not final', gst: { charged: false, ratePercent: 0 } });

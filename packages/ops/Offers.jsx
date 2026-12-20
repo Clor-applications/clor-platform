@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { notify } from '@ui/components/ui/notify';
 
 import { PageHead, WsDrawer } from '../../apps/admin/src/screens/wsKit';
-import { Empty, Err, ErrorSummary, FieldMsg, Loading, ReasonDrawer, Tabs, day, may, errorWords, countLine, fieldErr } from './kit';
+import { Empty, Err, ErrorSummary, FieldMsg, Loading, ReasonDrawer, Tabs, may, errorWords, countLine, fieldErr } from './kit';
 import { inr, rupeesText, toPaise } from './money';
 import { opsOfferSave, opsOfferStep, opsOffers } from './api';
 import { Button } from '@ui/components/ui/Primitives';
@@ -21,10 +21,11 @@ const STATUS = {
   ended: ['Ended', 'ws-pill ws-pill--off'],
   archived: ['Archived', 'ws-pill ws-pill--off'],
 };
-const TAB_OF = { active: 'active', scheduled: 'active', paused: 'paused', 'used-up': 'over', ended: 'over', archived: 'over' };
+const TAB_OF = { active: 'active', scheduled: 'scheduled', paused: 'paused', 'used-up': 'over', ended: 'over', archived: 'over' };
 
 const off = (o) => (o.kind === 'PERCENT' ? `${o.value}% off` : `${inr(o.value)} off`);
 const lasts = (o) => (o.durationPeriods == null ? 'for as long as they subscribe' : `for the first ${o.durationPeriods} ${o.durationPeriods === 1 ? 'billing period' : 'billing periods'}`);
+const day = (date) => new Date(date).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
 const isoDay = (d) => (d ? new Date(d).toISOString().slice(0, 10) : '');
 
 function Field({ id, label, hint, errors, k, children }) {
@@ -70,16 +71,17 @@ function Editor({ editing, plans, onClose, onSaved }) {
   const set = (k) => (ev) => setF((x) => ({ ...x, [k]: ev.target.value }));
   const toggle = (k, v) => setF((x) => ({ ...x, [k]: x[k].includes(v) ? x[k].filter((y) => y !== v) : [...x[k], v] }));
   const value = f.kind === 'AMOUNT' ? toPaise(f.value) : Number(f.value);
-  const valueOk = f.kind === 'AMOUNT' ? value != null && value > 0 : Number.isInteger(value) && value >= 1 && value <= 100;
   const whole = (v) => /^\d+$/.test(String(v).trim());
+  const valueOk = f.kind === 'AMOUNT' ? value != null && value > 0 && value <= 1_000_000_000 : whole(f.value) && value >= 1 && value <= 100;
   /* Every problem at once, each on its field. */
   const problems = () => {
     const bad = {};
     if (!taken && !/^[A-Za-z0-9][A-Za-z0-9-]{2,23}$/.test(f.code.trim())) bad.code = 'The code is 3 to 24 letters, numbers or dashes, like DIWALI25.';
     if (f.name.trim().length < 3) bad.name = 'Give the offer a name of 3 characters or more.';
-    if (!taken && !valueOk) bad.value = f.kind === 'AMOUNT' ? 'The amount off is in rupees, more than 0, like 500 or 499.50.' : 'The percent off is a whole number from 1 to 100.';
+    if (!taken && !valueOk) bad.value = f.kind === 'AMOUNT' ? 'Enter a discount between ₹0.01 and ₹1,00,00,000.' : 'The percent off is a whole number from 1 to 100.';
     if (!taken && f.duration && !(whole(f.duration) && Number(f.duration) >= 1 && Number(f.duration) <= 60)) bad.duration = 'Billing periods is a whole number from 1 to 60, or empty.';
-    if (f.max && !(whole(f.max) && Number(f.max) >= Math.max(1, e.redemptions || 0))) bad.max = `How many is a whole number, at least ${Math.max(1, e.redemptions || 0)}, or empty.`;
+    if (f.max && !(whole(f.max) && Number(f.max) <= 100000 && Number(f.max) >= Math.max(1, e.redemptions || 0))) bad.max = `Enter a whole number from ${Math.max(1, e.redemptions || 0)} to 100,000 or leave it empty.`;
+    if (f.endsOn && f.endsOn < (f.startsOn || isoDay(new Date()))) bad.end = 'The last day must be on or after the first day.';
     return bad;
   };
 
@@ -105,7 +107,7 @@ function Editor({ editing, plans, onClose, onSaved }) {
             planCodes: f.planCodes,
             periods: f.periods,
             durationPeriods: f.duration ? Number(f.duration) : null,
-            startsOn: f.startsOn || null,
+            ...(isNew || f.startsOn !== isoDay(e.startsAt) ? { startsOn: f.startsOn || null } : {}),
           }),
     };
     try {
@@ -121,12 +123,12 @@ function Editor({ editing, plans, onClose, onSaved }) {
   return (
     <WsDrawer
       open
-      onClose={onClose}
+      onClose={() => { if (!busy) onClose(); }}
       dirty={dirty || busy}
       title={isNew ? 'New offer' : `Change ${e.code}`}
       actions={
         <>
-          <button type="button" className="ws-btn ws-btn--quiet" onClick={onClose}>
+          <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={onClose}>
             Cancel
           </button>
           <Button plain className="ws-btn ws-btn--primary" loading={busy} type="submit" form="ops-offer">
@@ -214,8 +216,8 @@ function Editor({ editing, plans, onClose, onSaved }) {
           <Field id="offer-start" label="First day" hint="Empty: from today.">
             <input id="offer-start" className="ui-input" type="date" value={f.startsOn} onChange={set('startsOn')} disabled={taken} aria-describedby="offer-start-hint" />
           </Field>
-          <Field id="offer-end" label="Last day" hint="Empty: until you end it.">
-            <input id="offer-end" className="ui-input" type="date" value={f.endsOn} onChange={set('endsOn')} aria-describedby="offer-end-hint" />
+          <Field id="offer-end" label="Last day" hint="Leave empty for no end date. Offer dates use UTC." errors={errors} k="end">
+            <input id="offer-end" className="ui-input" type="date" value={f.endsOn} onChange={set('endsOn')} {...described(errors, 'end', 'offer-end-hint')} />
           </Field>
         </div>
         <Err>{error}</Err>
@@ -224,9 +226,10 @@ function Editor({ editing, plans, onClose, onSaved }) {
   );
 }
 
-export function Offers({ role }) {
+export function Offers({ role, quote }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
   const [tab, setTab] = useState('active');
   const [editing, setEditing] = useState(null);
   const [step, setStep] = useState(null);
@@ -239,28 +242,37 @@ export function Offers({ role }) {
   useEffect(load, [load]);
 
   const planName = (code) => d?.plans.find((p) => p.code === code)?.name || code;
-  const rows = d ? d.offers.filter((o) => TAB_OF[o.status] === tab) : [];
+  const term = search.trim().toLowerCase();
+  const rows = d ? d.offers.filter((o) => TAB_OF[o.status] === tab && [o.code, o.name].some(s => s.toLowerCase().includes(term))) : [];
   const n = (t) => (d ? d.offers.filter((o) => TAB_OF[o.status] === t).length : 0);
+  const empty = {
+    active: mayChange ? 'No offers in force. Make one for a festival, a launch or a sales push.' : 'No offers in force.',
+    scheduled: 'No offers scheduled.',
+    paused: 'Nothing is paused.',
+    over: 'No offer has ended yet.',
+  };
   const STEP = {
     pause: ['Pause', 'No new customer can be given it until you resume it. Customers who have it keep it.'],
-    resume: ['Resume', 'Staff can give it to customers again.'],
+    resume: ['Resume', 'The start date, end date and redemption limit will still apply.'],
     archive: ['Archive', 'It goes for good: nobody new can take it, and it cannot be changed. Customers who have it keep it.'],
   };
   const doStep = async (reason) => {
-    await opsOfferStep(step.o.id, step.k, reason);
-    notify.success(`${step.o.code}: ${{ pause: 'paused', resume: 'can be used again', archive: 'archived' }[step.k]}.`);
+    const result = await opsOfferStep(step.o.id, step.k, reason);
+    setSearch('');
+    setTab(TAB_OF[result?.offer?.status] || tab);
+    notify.success(`${step.o.code}: ${{ pause: 'paused', resume: 'resumed', archive: 'archived' }[step.k]}.`);
     setStep(null);
     load();
   };
 
   return (
-    <div className="ws">
+    <div className="ws ops-offers">
       <div className="ws-inner">
         <PageHead
           crumbs={['Billing and setup']}
           title="Offers"
           description="Codes that take a percent or an amount off a plan. Finance gives one to a customer when setting their subscription."
-          counts={d ? countLine([[n('active'), 'can be used'], [n('paused'), 'paused']], 'No offers in force') : null}
+          counts={d ? countLine([[n('active'), 'can be used'], [n('scheduled'), 'scheduled'], [n('paused'), 'paused']], 'No offers in force') : null}
           actions={
             mayChange ? (
               <button type="button" className="ws-btn ws-btn--primary" onClick={() => setEditing('new')}>
@@ -275,15 +287,19 @@ export function Offers({ role }) {
           onChange={setTab}
           tabs={[
             ['active', `In force${d ? ` (${n('active')})` : ''}`],
+            ['scheduled', `Scheduled${d ? ` (${n('scheduled')})` : ''}`],
             ['paused', `Paused${d && n('paused') ? ` (${n('paused')})` : ''}`],
             ['over', 'Over'],
           ]}
         />
+        <input className="ui-input ops-offer-search" type="search" aria-label="Search offers" placeholder="Search this list by code or name" value={search} onChange={e => setSearch(e.target.value)} />
         <Err onRetry={load}>{error}</Err>
         {!d && !error ? (
           <Loading />
         ) : d && !rows.length ? (
-          <Empty>{tab === 'active' ? 'No offers in force. Make one for a festival, a launch or a sales push.' : tab === 'paused' ? 'Nothing is paused.' : 'No offer has ended yet.'}</Empty>
+          <Empty>
+            {term ? <>No offers match. <button className="ws-name-link" onClick={() => setSearch('')}>Clear search</button></> : empty[tab]}
+          </Empty>
         ) : d ? (
           <ul className="ws-list ws-list--ground" aria-label="Offers">
             {rows.map((o) => (
@@ -305,6 +321,7 @@ export function Offers({ role }) {
                       {o.endsAt ? ` · last day ${day(o.endsAt)}` : ''}
                     </span>
                   </span>
+                  {quote && o.status === 'active' && <button type="button" className="ws-btn ws-btn--quiet" onClick={() => quote(o.code)} aria-label={`Preview price with ${o.code}`}>Preview price</button>}
                   {mayChange && o.status !== 'archived' ? (
                     <span className="ws-item-actions inline-flex flex-wrap gap-2">
                       <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setEditing(o)} aria-label={`Change ${o.code}`}>
@@ -336,7 +353,9 @@ export function Offers({ role }) {
           plans={d?.plans || []}
           onClose={() => setEditing(null)}
           onSaved={(o, made) => {
-            notify.success(made ? `${o.code} is ready to use.` : `${o.code} saved.`);
+            setSearch('');
+            setTab(TAB_OF[o.status] || 'active');
+            notify.success(made && o.status === 'active' ? `${o.code} is ready to use.` : `${o.code} saved.`);
             setEditing(null);
             load();
           }}

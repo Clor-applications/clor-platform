@@ -29,7 +29,7 @@ export function OpsSearch({ go }) {
     const t = setTimeout(() => {
       opsSearch(term)
         .then((res) => live && (setR(res), setActive(0)))
-        .catch(() => live && setR({ customers: [], people: [], invoices: [], requestId: null }));
+        .catch(() => live && setR({ failed: true }));
     }, 220);
     return () => {
       live = false;
@@ -63,7 +63,7 @@ export function OpsSearch({ go }) {
   }, []);
 
   const short = q.trim().length < 2;
-  const options = short || !r
+  const options = short || !r || r.failed
     ? []
     : [
         ...r.customers.map((c) => ({ key: `c-${c.id}`, group: 'Accounts', title: c.title, sub: [c.code, c.suspended ? 'suspended' : ''].filter(Boolean).join(' · '), open: () => go('customers', {}, c.id) })),
@@ -106,7 +106,7 @@ export function OpsSearch({ go }) {
         ref={input}
         type="search"
         className="ui-input ops-search-input"
-        placeholder="Company, GSTIN, phone, email, ID or invoice"
+        placeholder="Search" title="Company, GSTIN, phone, email, ID or invoice"
         aria-label="Search the console"
         role="combobox"
         aria-expanded={showList}
@@ -117,9 +117,11 @@ export function OpsSearch({ go }) {
         onChange={(e) => {
           setQ(e.target.value);
           setOpen(true);
-          if (e.target.value.trim().length < 2) setR(null);
+          setR(null);
+          setActive(0);
         }}
         onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
         onKeyDown={onKeyDown}
       />
       <kbd className="ops-search-kbd" aria-hidden="true">⌘K</kbd>
@@ -127,6 +129,8 @@ export function OpsSearch({ go }) {
         <ul className="ops-search-list" id={listId} role="listbox" aria-label="Results">
           {!r ? (
             <li className="ops-search-note" role="presentation">Searching…</li>
+          ) : r.failed ? (
+            <li className="ops-search-note" role="alert">Search is unavailable. Edit your search to try again.</li>
           ) : options.length ? (
             options.map((o, i) => {
               const head = o.group !== lastGroup ? o.group : null;

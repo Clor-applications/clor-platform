@@ -8,6 +8,7 @@ import { outsideTenant } from '../utils/tenantScope.js';
 import { clearAccessCache } from '../utils/accessCache.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
 import { getSubscription, setSubscription } from '../services/subscriptions.js';
+import { samplePlans } from '../services/pricing/seed.js';
 import { publishedBook } from '../services/pricing/books.js';
 import { taxSetting } from '../services/pricing/settings.js';
 import { PRICE_PERIODS, PRICE_UNITS, PRICEABLE_APPS, appName, rupees, type PricePeriod } from '../services/pricing/engine.js';
@@ -36,7 +37,7 @@ import { audit, customerTitle } from './ops.js';
  * customer's security log.
  */
 export const opsDealsRouter = Router();
-opsDealsRouter.use(['/ops/offers', '/ops/custom-plans', '/ops/subscriptions', '/ops/accounts/:id/deal-options', '/ops/accounts/:id/deal'], requireAuth, requireOperator);
+opsDealsRouter.use(['/ops/demo-pricing', '/ops/offers', '/ops/custom-plans', '/ops/subscriptions', '/ops/accounts/:id/deal-options', '/ops/accounts/:id/deal'], requireAuth, requireOperator);
 const BILLING = [requireOperatorRole('BILLING'), requireOperatorStepUp] as const;
 
 const SAY_WHY = 'Say why, in a sentence.';
@@ -46,6 +47,10 @@ const paise = z.number().int().min(0).max(1_000_000_000);
 const day = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a date.')
+  .refine((s) => {
+    const date = new Date(`${s}T00:00:00.000Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === s;
+  }, 'Pick a valid calendar date.')
   .transform((s) => new Date(`${s}T00:00:00.000Z`));
 const fail = (res: any, e: unknown) => {
   if (e instanceof DealError) return res.status(e.status).json({ error: e.message });
@@ -378,6 +383,53 @@ async function dealOffer(code: string | null | undefined) {
   if (!o) throw new DealError(`There is no offer ${code}.`, 404);
   return o as DealOffer;
 }
+
+// A demonstration has no customer, private plan, held discount or invoice.
+// Only server-owned price books and currently redeemable offers are eligible.
+const demoQuote = dealFields.pick({ ref: true, period: true, quantity: true, offerCode: true }).extend({
+  sample: z.boolean(),
+  version: z.number().int().nullable(),
+}).strict();
+const demoPlans = (plans: ReturnType<typeof samplePlans>) =>
+  plans.filter((p) => p.apps.every((a) => SELLABLE_APP_CODES.includes(a))).map(fromBookPlan);
+
+opsDealsRouter.get('/ops/demo-pricing', (_req, res) =>
+  outsideTenant('ops: demo price options', async () => {
+    const [book, offers] = await Promise.all([
+      publishedBook(),
+      platformPrisma.offer.findMany({ where: { archivedAt: null, pausedAt: null }, orderBy: { code: 'asc' } }),
+    ]);
+    const now = new Date();
+    res.json({
+      version: book?.version ?? null,
+      plans: demoPlans(book?.plans || []),
+      samples: demoPlans(samplePlans()),
+      offers: offers.filter((o) => offerStatus(o as DealOffer, now) === 'active')
+        .map((o) => ({ code: o.code, words: offerWords(o), planCodes: o.planCodes, periods: o.periods })),
+    });
+  }),
+);
+
+opsDealsRouter.post('/ops/demo-pricing/quote', (req, res) =>
+  outsideTenant('ops: preview demo price', async () => {
+    const parsed = demoQuote.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Choose a plan, billing period and a quantity from 1 to 100,000.' });
+    const { sample, version, ref, period, quantity, offerCode } = parsed.data;
+    if (sample && (offerCode || version !== null)) return res.status(400).json({ error: 'Sample prices cannot use live offers or a published version.' });
+    const book = sample ? null : await publishedBook();
+    if (!sample && (!book || version !== book.version)) return res.status(409).json({ error: 'The price list changed. Refresh prices before quoting.' });
+    const plan = demoPlans(sample ? samplePlans() : book?.plans || []).find((p) => p.ref === ref);
+    if (!plan) return res.status(404).json({ error: 'Choose a plan from this price list.' });
+    try {
+      const [offer, gst, settings] = await Promise.all([dealOffer(offerCode), taxSetting(), approvalSettings()]);
+      const deal = priceDeal({ plan, period, quantity, offer, gst });
+      const renewal = deal.offer?.periodsLeft != null ? priceDeal({ plan, period, quantity, gst }).total : null;
+      res.json({ deal, renewal, sample, version, needsApproval: overLimit(deal, settings.discountPercent) });
+    } catch (e) {
+      return fail(res, e);
+    }
+  }),
+);
 
 export async function quoteFor(accountId: string, body: z.infer<typeof dealFields>) {
   const [plan, offer, gst, buyer, sub] = await Promise.all([

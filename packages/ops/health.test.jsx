@@ -51,6 +51,14 @@ describe('Books to check', () => {
 });
 
 describe('System health', () => {
+  it('opens the 30-minute reader queue from the offline count', async () => {
+    api.opsHealth.mockResolvedValue({ ...health, signals: [{ key: 'readers-offline', label: 'Attendance readers offline', count: 1, screen: 'connections' }] });
+    const go = vi.fn();
+    render(<Health go={go} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'See which customers' }));
+    expect(go).toHaveBeenCalledWith('connections', { view: 'readers-offline' });
+  });
+
   it('says plainly what is wrong, lists jobs worst first, and opens failed email', async () => {
     api.opsHealth.mockResolvedValue(health);
     const go = vi.fn();

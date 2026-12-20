@@ -309,7 +309,7 @@ function Console({ onForgot }) {
       {/* Always drawn, never closable: whoever is looking knows this is the staff console and that every change is on the record. */}
       <div className="ops-staffbar" role="note" aria-label="Staff console">
         <span className="ops-staffbar-pill">Staff</span>
-        <span>CLOR Ops · internal · every action is logged with your name and a reason</span>
+        <span>CLOR Ops · <span className="ops-wide-note">internal · </span>every action is logged<span className="ops-wide-note"> with your name and a reason</span></span>
       </div>
       {/* The bar runs the full width with the CLOR logo at its head; the rail and the panel start under it (owner, 17 Nov 2026). */}
       <header className="ops-bar-top">

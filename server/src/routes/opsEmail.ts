@@ -242,14 +242,23 @@ opsEmailRouter.get('/ops/email/log', (req, res) =>
       platformPrisma.emailOutbox.count({ where }),
       platformPrisma.emailOutbox.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: page * LOG_PAGE,
         take: LOG_PAGE,
-        select: { id: true, accountId: true, templateKey: true, toEmail: true, subject: true, status: true, attempts: true, lastError: true, sentAt: true, createdAt: true },
+        select: { id: true, accountId: true, orgId: true, templateKey: true, toEmail: true, subject: true, status: true, attempts: true, lastError: true, sentAt: true, createdAt: true },
       }),
       platformPrisma.emailOutbox.count({ where: { status: 'FAILED', createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) } } }),
     ]);
-    const accounts = await platformPrisma.account.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.accountId).filter(Boolean) as string[])] } }, select: { id: true, name: true } });
+    const [accounts, companies] = await Promise.all([
+      platformPrisma.account.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.accountId).filter(Boolean) as string[])] } }, select: { id: true, name: true } }),
+      platformPrisma.org.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.orgId).filter(Boolean) as string[])] } }, select: { id: true, accountId: true, name: true, code: true } }),
+    ]);
+    const orgs = new Map(companies.map((o) => [o.id, o]));
+    // A shared recipient may receive digests from several companies. Never infer one from the recipient.
+    const sourceCompany = (row: { orgId: string | null; accountId: string | null }) => {
+      const org = row.orgId && orgs.get(row.orgId);
+      return org && org.accountId === row.accountId ? { name: org.name, code: org.code } : null;
+    };
     const acct = new Map(accounts.map((a) => [a.id, a.name]));
     res.json({
       total,
@@ -266,6 +275,7 @@ opsEmailRouter.get('/ops/email/log', (req, res) =>
         attempts: r.attempts,
         reason: plainMailFailure(r.lastError, r.status),
         accountId: r.accountId,
+        company: sourceCompany(r),
         accountName: r.accountId ? acct.get(r.accountId) || null : null,
         at: r.createdAt,
         sentAt: r.sentAt,

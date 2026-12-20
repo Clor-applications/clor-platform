@@ -94,7 +94,7 @@ export function Health({ go, request = '' }) {
                       <td className={`num ops-count${s.count ? ' ops-count--bad' : ''}`}>{s.count}</td>
                       <td className="num">
                         {s.screen === 'connections' && s.count ? (
-                          <button type="button" className="ops-link" onClick={() => go('connections')}>
+                          <button type="button" className="ops-link" onClick={() => s.key === 'readers-offline' ? go('connections', { view: s.key }) : go('connections')}>
                             See which customers
                           </button>
                         ) : s.screen && s.count ? (

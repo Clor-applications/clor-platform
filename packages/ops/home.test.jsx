@@ -65,9 +65,17 @@ describe('Overview', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open Trials ending this week' }));
     expect(go).toHaveBeenCalledWith('customers', { status: 'trialing' });
     fireEvent.click(screen.getByRole('button', { name: 'Open Demo requests' }));
-    expect(go).toHaveBeenCalledWith('demos');
+    expect(go).toHaveBeenCalledWith('demos', { status: 'NEW' });
     fireEvent.click(screen.getByRole('button', { name: /Paying/ }));
     expect(go).toHaveBeenCalledWith('customers', { status: 'active' });
+  });
+
+  it('opens the matching queue when the demo reminder is about due calls', async () => {
+    api.opsHome.mockResolvedValue({ ...quiet, followUpsDue: 2 });
+    const go = vi.fn();
+    render(<Home go={go} has={() => true} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Demo requests' }));
+    expect(go).toHaveBeenCalledWith('demos', { view: 'due' });
   });
 
   it('opens Trials and Payments once the console has them, and says when nothing needs action', async () => {

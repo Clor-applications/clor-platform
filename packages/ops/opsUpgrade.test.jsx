@@ -1,0 +1,94 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import * as api from './api';
+import { DemoPricing } from './DemoPricing';
+import { OpsSearch } from './OpsSearch';
+import { Integrations } from './Integrations';
+import { Workflows } from './Workflows';
+
+afterEach(() => vi.restoreAllMocks());
+
+const plan = { name: 'Books Starter', ref: 'books', unit: 'USER', apps: ['accounting'], includedUnits: 1, monthly: {}, yearly: {} };
+const offer = { code: 'START20', words: '20% off', periods: ['MONTHLY'], planCodes: ['books'] };
+const prices = { version: 4, plans: [plan], samples: [plan], offers: [offer] };
+const deal = { plan, total: 72000, listAmount: 90000, discount: 18000, periodAmount: 72000, tax: { charged: false, amount: 0 }, offer };
+
+it('selects the requested offer, clears old totals immediately and never applies live discounts to practice prices', async () => {
+  vi.spyOn(api, 'opsDemoPricing').mockResolvedValue(prices);
+  const calculate = vi.spyOn(api, 'opsDemoQuote').mockResolvedValueOnce({ deal, renewal: 90000, needsApproval: true })
+    .mockResolvedValue({ deal: { ...deal, offer: null, total: 90000 } });
+  render(<DemoPricing initial={{ users: '3', offer: 'START20' }} />);
+  expect(await screen.findByText(/After the offer ends/)).toHaveTextContent('₹900');
+  expect(screen.getByText(/second person/)).toBeInTheDocument();
+  expect(calculate).toHaveBeenCalledWith({ ref: 'books', sample: false, version: 4, period: 'MONTHLY', quantity: 3, offerCode: 'START20' });
+  fireEvent.change(screen.getByLabelText('Users'), { target: { value: '-3' } });
+  expect(screen.queryByText('₹720')).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('whole number');
+  fireEvent.change(screen.getByLabelText('Users'), { target: { value: '4' } });
+  fireEvent.change(screen.getByLabelText('Billing period'), { target: { value: 'YEARLY' } });
+  expect(screen.queryByText(/After the offer ends/)).toBeNull();
+  expect(screen.getByLabelText('Offer')).toHaveValue('');
+  await waitFor(() => expect(calculate).toHaveBeenLastCalledWith(expect.objectContaining({ quantity: 4, period: 'YEARLY', offerCode: null })));
+  fireEvent.click(screen.getByRole('button', { name: 'Sample prices' }));
+  expect(screen.queryByLabelText('Offer')).toBeNull();
+  await waitFor(() => expect(calculate).toHaveBeenLastCalledWith(expect.objectContaining({ sample: true, version: null, offerCode: null })));
+});
+
+it('clearly labels the fallback when no prices are published and allows a failed quote to be retried', async () => {
+  vi.spyOn(api, 'opsDemoPricing').mockResolvedValue({ ...prices, version: null, plans: [] });
+  vi.spyOn(api, 'opsDemoQuote').mockRejectedValueOnce(new Error('Offline')).mockResolvedValue({ deal: { ...deal, offer: null } });
+  render(<DemoPricing />);
+  expect(await screen.findByText(/no published price list/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Published prices' })).toBeDisabled();
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText(/Practice only/)).toBeInTheDocument();
+});
+
+it('keeps working services visible when a check fails and retries only that check', async () => {
+  const go = vi.fn();
+  const sms = vi.spyOn(api, 'opsSms').mockRejectedValueOnce(new Error('Offline')).mockResolvedValue({ sms: { ready: true } });
+  const payments = vi.spyOn(api, 'opsPayments').mockResolvedValue({ providers: [{ code: 'manual', active: true }] });
+  vi.spyOn(api, 'opsEmailSenders').mockResolvedValue({ sending: false, senders: [] });
+  vi.spyOn(api, 'opsBrokenConnections').mockResolvedValue({ items: [{}] });
+  render(<Integrations go={go} has={() => true} />);
+  expect(await screen.findByText('Manual payments')).toBeInTheDocument();
+  expect(screen.getByText('Delivery off')).toBeInTheDocument();
+  expect(screen.getByText('1 to review')).toBeInTheDocument();
+  expect(screen.getByText('Compliance')).toBeInTheDocument();
+  expect(screen.getByText('Analytics')).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Try again'));
+  expect(await screen.findByText('Ready')).toBeInTheDocument();
+  expect(sms).toHaveBeenCalledTimes(2);
+  expect(payments).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByText('Offline readers'));
+  expect(go).toHaveBeenCalledWith('connections', { view: 'readers-offline' });
+  fireEvent.click(screen.getByText('Failed emails'));
+  expect(go).toHaveBeenCalledWith('emailLog', { status: 'FAILED' });
+});
+
+it('filters workflows by role and group and opens the chosen task', () => {
+  const go = vi.fn();
+  render(<Workflows me={{ role: 'SALES' }} go={go} has={path => ['offers', 'demos'].includes(path)} />);
+  expect(screen.queryByText('Create offers')).toBeNull();
+  expect(screen.queryByText('Demo pricing')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Workflow group'), { target: { value: 'Sales and trials' } });
+  fireEvent.change(screen.getByLabelText('Search workflows'), { target: { value: 'OFFER' } });
+  fireEvent.click(screen.getByText('Clear filters'));
+  fireEvent.click(screen.getByText('Review offers'));
+  expect(go).toHaveBeenCalledWith('offers');
+});
+
+it('cannot open an old customer while searching for another, and distinguishes a failure from no matches', async () => {
+  vi.spyOn(api, 'opsSearch').mockResolvedValueOnce({ customers: [{ id: 'one', title: 'First company' }], people: [], invoices: [] })
+    .mockRejectedValueOnce(new Error('Network unavailable'));
+  const go = vi.fn();
+  render(<OpsSearch go={go} />);
+  const search = screen.getByLabelText('Search the console');
+  fireEvent.change(search, { target: { value: 'first' } });
+  await screen.findByText('First company');
+  fireEvent.change(search, { target: { value: 'second' } });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(go).not.toHaveBeenCalled();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Search is unavailable');
+  expect(screen.queryByText(/Nothing matches/)).toBeNull();
+});

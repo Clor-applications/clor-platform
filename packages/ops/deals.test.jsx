@@ -64,10 +64,38 @@ describe('operator console: offers', () => {
     await waitFor(() => expect(api.opsOfferSave).toHaveBeenCalledWith('o1', { name: 'Diwali 2026', description: null, endsOn: null, maxRedemptions: 10 }));
   });
 
+  it('keeps scheduled offers out of active totals and previews only an active code', async () => {
+    const active = { id: 'one', code: 'NOW', name: 'Summer', kind: 'PERCENT', value: 20, status: 'active', periods: [], planCodes: [], redemptions: 0 };
+    const future = { ...active, id: 'two', code: 'LATER', name: 'Winter', status: 'scheduled', startsAt: '2028-12-10', endsAt: '2028-12-31T23:59:59.999Z' };
+    api.opsOffers.mockResolvedValue({ offers: [active, future], plans: [] });
+    const quote = vi.fn();
+    render(<Offers role="SALES" quote={quote} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview price with NOW' }));
+    expect(quote).toHaveBeenCalledWith('NOW');
+    expect(screen.getByText('In force (1)')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Scheduled (1)'));
+    expect(screen.getByText(/last day 31 Dec 2028/)).toBeInTheDocument();
+    expect(screen.queryByText('Preview price')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Search offers'), { target: { value: 'summer' } });
+    fireEvent.click(screen.getByText('Clear search'));
+    expect(screen.getByText(/LATER/)).toBeInTheDocument();
+  });
+
+  it('blocks reversed offer dates before submitting', async () => {
+    api.opsOffers.mockResolvedValue({ offers: [], plans: [] });
+    render(<Offers role="BILLING" />);
+    fireEvent.click(await screen.findByText('New offer'));
+    fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2028-12-20' } });
+    fireEvent.change(screen.getByLabelText('Last day'), { target: { value: '2028-12-19' } });
+    fireEvent.click(screen.getByText('Make offer'));
+    expect(screen.getByLabelText('Last day')).toHaveAttribute('aria-invalid', 'true');
+    expect(api.opsOfferSave).not.toHaveBeenCalled();
+  });
+
   it('read-only staff see offers but cannot make or change them', async () => {
     api.opsOffers.mockResolvedValue({ offers: [], counts: {}, plans: [] });
     render(<Offers role="READ_ONLY" />);
-    expect(await screen.findByText(/No offers in force\. Make one/)).toBeInTheDocument();
+    expect(await screen.findByText('No offers in force.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New offer' })).toBeNull();
   });
 });
