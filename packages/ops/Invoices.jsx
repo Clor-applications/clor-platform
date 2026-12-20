@@ -543,7 +543,7 @@ export function InvoiceForm({ invoice = null, onClose, onSaved }) {
 }
 
 /* --------------------------------------------------------- one invoice */
-export function InvoicePage({ id, role, back, openCustomer }) {
+export function InvoicePage({ id, role, back, backLabel = 'All invoices', openCustomer }) {
   const [inv, setInv] = useState(null);
   const [error, setError] = useState('');
   const [doing, setDoing] = useState(null);
@@ -634,7 +634,7 @@ export function InvoicePage({ id, role, back, openCustomer }) {
         actions={
           <>
             <button type="button" className="ws-btn ws-btn--quiet" onClick={back}>
-              All invoices
+              {backLabel}
             </button>
             {primary ? (
               <button type="button" className="ws-btn ws-btn--primary" onClick={() => (setEmailIt(true), setDoing(primary[0]))}>
