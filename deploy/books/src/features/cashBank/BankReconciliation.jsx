@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import './BankReconciliation.css';
 import { CalendarCheck, Upload, Wand2 } from 'lucide-react';
 
 import { PageHeader, EmptyState, StatusPill } from '../../components/ui/Primitives';
@@ -6,6 +7,9 @@ import Popover from '../../components/ui/Popover';
 import PopupSelect from '../../components/pickers/PopupSelect';
 import { LIST_PERIODS, usePeriodFilter } from '../../components/ListControls';
 import { notify } from '../../components/ui/notify';
+import { reconcileBankBookEntry } from '../../api/bankBook';
+import { reconcileJournalEntry } from '../../api/ledger';
+import { useFeatures } from '../../permissions/useFeatures';
 import { reconcilePayment } from '../../api/payments';
 import { formatDateIn } from '../../utils/dates';
 import { formatMoney, round2 } from '../../utils/money';
@@ -38,8 +42,17 @@ const TYPE_STYLE = {
   Contra: 'text-[rgb(var(--ov-blue))]',
 };
 
+const sources = {
+  payment: ['payments', 'backendPaymentId', reconcilePayment],
+  statement: ['bankTransactions', 'backendBankEntryId', reconcileBankBookEntry],
+  contra: ['journalEntries', 'backendEntryId', reconcileJournalEntry],
+};
+
 export default function BankReconciliation({ db, setDb, currentCompany, onImportStatement = null }) {
   const companyId = currentCompany?.id;
+  const { isEnabled } = useFeatures();
+  const enabled = isEnabled('bankReconciliation');
+  const [saveError, setSaveError] = useState('');
   const { accounts } = useMemo(() => cashBankIndex(db, companyId), [db, companyId]);
   const period = usePeriodFilter();
   const periodRef = useRef(null);
@@ -64,6 +77,7 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
   const validRange = Boolean(rangeDraft?.from && rangeDraft.to && rangeDraft.from <= rangeDraft.to);
   const applyCustomRange = () => {
     if (!validRange) return;
+    setSaveError('');
     period.setDateFrom(rangeDraft.from);
     period.setDateTo(rangeDraft.to);
     period.setPeriod('custom');
@@ -162,7 +176,7 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
   /* Submit is the one write. Everything before it was a draft. */
   const submit = async () => {
     const targets = unreconciled.filter((r) => selected.has(String(r.id)));
-    if (!targets.length || saving) return;
+    if (!targets.length || saving || !enabled) return;
 
     /* The confirmation boundary validates what it confirms: every row needs
        a real bank date — "the bank saw it on no date" is not a fact a
@@ -174,23 +188,40 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
     }
     setSaving(true);
 
-    /* Best-effort server sync for movements the server knows. A refusal on
-       one must not take the rest down; the local book is marked regardless,
-       and the row names the statement date it was confirmed against. */
+    setSaveError('');
+    const org = currentCompany?.profile?.backendCompanyId || localStorage.getItem('activeOrgId');
+    const sameCompany = (row) => String(row.companyId) === String(companyId);
+    const confirmed = [];
+    const failed = [];
+    let localCount = 0;
     for (const r of targets) {
-      if (r.kind !== 'payment') continue;
-      const payment = (db.payments || []).find((p) => String(p.id) === String(r.sourceId));
-      const serverId = String(payment?.backendPaymentId || '').trim();
-      if (!serverId) continue;
+      const [collection, key, save] = sources[r.kind];
+      const source = db[collection]?.find((item) => sameCompany(item) && String(item.id) === String(r.sourceId));
+      const id = String(source?.[key] || '').trim();
+      const bankDate = bankDateOf(r);
       try {
-        await reconcilePayment(serverId, { reconciled: true, bankDate: bankDateOf(r) });
-      } catch {
-        /* Offline or refused — the local mark still stands; sync owns catch-up. */
+        if (!source || localStorage.getItem('activeOrgId') !== org) {
+          throw new Error('The active book changed. Refresh before trying again.');
+        }
+        if (id) {
+          const response = await save(id, { reconciled: true, bankDate });
+          const saved = r.kind === 'payment' ? response : response?.entry;
+          if (String(saved?.id) !== id || saved?.reconciled !== true || saved.bankDate?.slice(0, 10) !== bankDate) {
+            throw new Error('The server did not confirm this bank date. Refresh to check the record.');
+          }
+        } else if (org) {
+          throw new Error('This transaction has not synced yet. Refresh before trying again.');
+        } else {
+          localCount++;
+        }
+        confirmed.push(r);
+      } catch (error) {
+        failed.push({ row: r, reason: error?.message || 'Check your connection and retry.' });
       }
     }
 
     const byKind = { payment: new Map(), contra: new Map(), statement: new Map() };
-    for (const r of targets) byKind[r.kind]?.set(String(r.sourceId), bankDateOf(r));
+    for (const r of confirmed) byKind[r.kind]?.set(String(r.sourceId), bankDateOf(r));
 
     /*
      * The audit trail of the one thing this screen is allowed to change.
@@ -203,7 +234,7 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
      */
     const stamp = new Date().toISOString();
     const who = String(localStorage.getItem('userEmail') || '').trim() || 'User';
-    const auditRows = targets.map((r) => ({
+    const auditRows = confirmed.map((r) => ({
       companyId,
       kind: r.kind,
       sourceId: r.sourceId,
@@ -217,45 +248,61 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
       at: stamp,
     }));
 
-    setDb((prev) => {
+    if (confirmed.length) setDb((prev) => {
       let nextAuditId = (prev.bankDateAudit || []).reduce((m, a) => Math.max(m, Number(a?.id || 0)), 0);
       return {
         ...prev,
         payments: (prev.payments || []).map((p) =>
-          byKind.payment.has(String(p.id)) ? { ...p, reconciled: true, bankDate: byKind.payment.get(String(p.id)) } : p
+          sameCompany(p) && byKind.payment.has(String(p.id)) ? { ...p, reconciled: true, bankDate: byKind.payment.get(String(p.id)) } : p
         ),
         journalEntries: (prev.journalEntries || []).map((j) =>
-          byKind.contra.has(String(j.id)) ? { ...j, reconciled: true, bankDate: byKind.contra.get(String(j.id)) } : j
+          sameCompany(j) && byKind.contra.has(String(j.id)) ? { ...j, reconciled: true, bankDate: byKind.contra.get(String(j.id)) } : j
         ),
         bankTransactions: (prev.bankTransactions || []).map((t) =>
-          byKind.statement.has(String(t.id)) ? { ...t, reconciled: true, bankDate: byKind.statement.get(String(t.id)) } : t
+          sameCompany(t) && byKind.statement.has(String(t.id)) ? { ...t, reconciled: true, bankDate: byKind.statement.get(String(t.id)) } : t
         ),
         bankDateAudit: [...(prev.bankDateAudit || []), ...auditRows.map((a) => ({ ...a, id: ++nextAuditId }))],
       };
     });
 
-    setSelected(new Set());
-    setDraftDates({});
+    setSelected(new Set(failed.map(({ row }) => String(row.id))));
+    setDraftDates((dates) => {
+      const next = { ...dates };
+      for (const row of confirmed) delete next[row.id];
+      return next;
+    });
     setSaving(false);
-    notify.success(`${targets.length} transaction(s) reconciled.`);
+    if (failed.length) {
+      const { row, reason } = failed[0];
+      setSaveError(`${failed.length} of ${targets.length} still unreconciled. ${row.number || row.ledgerName} — ${reason}`);
+    } else if (localCount) {
+      notify.info(`${localCount} saved on this device only. ${confirmed.length - localCount} confirmed by the server.`);
+    } else {
+      notify.success(`${confirmed.length} ${confirmed.length === 1 ? 'transaction' : 'transactions'} reconciled.`);
+    }
   };
 
   return (
-    <div className="space-y-6">
+    <div className="bank-reconciliation space-y-6" inert={saving ? true : undefined} aria-busy={saving}>
       <PageHeader
         entity="bank"
         title="Bank Reconciliation"
       />
 
+      {!enabled && (
+        <p role="status" className="text-sm">To submit, turn on bank and cash reconciliation in Settings → Features → Cash &amp; Bank.</p>
+      )}
+
       {/* Account first, Period second, Import Statement third — one line,
           the specification's order. */}
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0 sm:w-72">
+        <div className="w-full min-w-0 sm:w-72">
           <PopupSelect
             label="Account"
       title="accounts"
             value={String(accountInList || '')}
             onChange={(next) => {
+              setSaveError('');
               setAccountId(String(next || ''));
               setSelected(new Set());
               setDraftDates({});
@@ -265,7 +312,7 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
             showValueSubtext={false}
           />
         </div>
-        <div className="min-w-0 sm:w-56" ref={periodRef}>
+        <div className="w-full min-w-0 sm:w-56" ref={periodRef}>
           <PopupSelect
             label="Period"
             title="periods"
@@ -273,6 +320,7 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
             onChange={(next) => {
               if (next === 'custom') openCustomRange();
               else {
+                setSaveError('');
                 period.setPeriod(String(next || 'all'));
                 setSelected(new Set());
               }
@@ -328,17 +376,17 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
             </p>
           ) : null}
           {/* Book, bank, difference, and how many rows stand between them. */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="ui-card p-4">
+          <div className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">
+            <div className="ui-card min-w-0 p-3 sm:p-4 [overflow-wrap:anywhere]">
               <div className="ui-caption">Book balance{period.dateTo ? ` (as on ${formatDateIn(period.dateTo, currentCompany)})` : ''}</div>
               <div className="ui-money-lg mt-1">{formatMoney(summary.book, currentCompany)}</div>
             </div>
-            <div className="ui-card p-4">
+            <div className="ui-card min-w-0 p-3 sm:p-4 [overflow-wrap:anywhere]">
               <div className="ui-caption">Bank statement balance</div>
               <div className="ui-money-lg mt-1">{formatMoney(summary.bank, currentCompany)}</div>
             </div>
             <div
-              className="ui-card p-4"
+              className="ui-card min-w-0 p-3 sm:p-4 [overflow-wrap:anywhere]"
               style={Math.abs(summary.difference) > 0.005 ? { borderColor: 'rgb(var(--neg))' } : undefined}
             >
               <div className="ui-caption">Difference</div>
@@ -348,7 +396,7 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
                 {formatMoney(summary.difference, currentCompany)}
               </div>
             </div>
-            <div className="ui-card p-4">
+            <div className="ui-card min-w-0 p-3 sm:p-4 [overflow-wrap:anywhere]">
               <div className="ui-caption">Unreconciled transactions</div>
               <div className="ui-money-lg mt-1">
                 {summary.unreconciledCount} of {summary.total}
@@ -389,23 +437,26 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
 
           <div className="ui-card overflow-hidden">
             <div className="ui-table-scroll">
-              <table className="ui-table ui-table-wide">
+              <table className="ui-table ui-table-wide ui-fact-rows">
                 <thead>
                   <tr>
                     <th scope="col" className="w-10">
-                      <input
-                        type="checkbox"
-                        className="ui-checkbox"
-                        aria-label="Select every unreconciled row shown"
-                        checked={allShownSelected && shown.some((r) => !r.reconciled)}
-                        onChange={(e) =>
-                          setSelected(
-                            e.target.checked
-                              ? new Set(shown.filter((r) => !r.reconciled).map((r) => String(r.id)))
-                              : new Set()
-                          )
-                        }
-                      />
+                      <label className="inline-flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          className="ui-checkbox"
+                          aria-label="Select every unreconciled row shown"
+                          checked={allShownSelected && shown.some((r) => !r.reconciled)}
+                          onChange={(e) =>
+                            setSelected(
+                              e.target.checked
+                                ? new Set(shown.filter((r) => !r.reconciled).map((r) => String(r.id)))
+                                : new Set()
+                            )
+                          }
+                        />
+                        <span className="sm:hidden">Select all unreconciled</span>
+                      </label>
                     </th>
                     <th scope="col">Date</th>
                     <th scope="col">Description</th>
@@ -432,7 +483,7 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
                       const done = r.reconciled;
                       return (
                         <tr key={r.id}>
-                          <td>
+                          <td data-caption={done ? undefined : "Select"} className={done ? "hidden sm:table-cell" : undefined}>
                             {done ? null : (
                               <input
                                 type="checkbox"
@@ -443,19 +494,19 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
                               />
                             )}
                           </td>
-                          <td>{formatDateIn(r.date, currentCompany)}</td>
-                          <td className="truncate">{r.ledgerName}</td>
-                          <td className="ui-mono">{r.number || '—'}</td>
-                          <td>
+                          <td className="hidden sm:table-cell">{formatDateIn(r.date, currentCompany)}</td>
+                          <td className="sm:truncate font-semibold">{r.ledgerName}</td>
+                          <td data-caption="Voucher" className="ui-mono">{r.number || '—'}</td>
+                          <td data-caption="Type">
                             <span className={TYPE_STYLE[r.type] || ''}>{r.type}</span>
                           </td>
-                          <td className={`ui-money ${TYPE_STYLE[r.type] || ''}`}>
+                          <td data-caption="Amount" className={`ui-money ${TYPE_STYLE[r.type] || ''}`}>
                             {r.type === 'Payment' ? '−' : ''}
                             {formatMoney(r.amount, currentCompany)}
                           </td>
                           {/* The book's date. Never overwritten — §8. */}
-                          <td>{formatDateIn(r.date, currentCompany)}</td>
-                          <td>
+                          <td data-caption="Transaction date">{formatDateIn(r.date, currentCompany)}</td>
+                          <td data-caption="Bank date">
                             {done ? (
                               (() => {
                                 const audit = auditByRow.get(`${r.kind}:${r.sourceId}`);
@@ -483,7 +534,7 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
                               />
                             )}
                           </td>
-                          <td>
+                          <td data-caption="Status">
                             <StatusPill status={done ? 'Reconciled' : 'Unreconciled'} />
                           </td>
                         </tr>
@@ -499,7 +550,8 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
               Submit is the only thing on the page that writes. */}
           {selected.size > 0 ? (
             <div className="ui-card sticky bottom-4 flex flex-wrap items-center gap-3 p-3 shadow-lg">
-              <span className="text-sm font-medium">{selected.size} transaction(s) selected</span>
+              {saveError && <p role="alert" className="w-full break-words text-sm text-[rgb(var(--neg-ink))]">{saveError}</p>}
+              <span className="text-sm font-medium">{selected.size} {selected.size === 1 ? 'transaction' : 'transactions'} selected</span>
               <button
                 type="button"
                 className="ui-btn ui-btn-secondary"
@@ -511,20 +563,21 @@ export default function BankReconciliation({ db, setDb, currentCompany, onImport
                   })
                 }
               >
-                <CalendarCheck size={16} aria-hidden="true" /> Bulk Reconcile — Bank Date = Transaction Date
+                <CalendarCheck size={16} aria-hidden="true" /> Use transaction dates for selected rows
               </button>
               <div className="ms-auto flex items-center gap-2">
                 <button
                   type="button"
                   className="ui-btn ui-btn-secondary"
                   onClick={() => {
+                    setSaveError('');
                     setSelected(new Set());
                     setDraftDates({});
                   }}
                 >
                   Cancel
                 </button>
-                <button type="button" className="ui-btn ui-btn-primary" disabled={saving} onClick={submit}>
+                <button type="button" className="ui-btn ui-btn-primary" disabled={saving || !enabled} onClick={submit}>
                   {saving ? 'Submitting…' : `Submit ${selected.size} as reconciled`}
                 </button>
               </div>

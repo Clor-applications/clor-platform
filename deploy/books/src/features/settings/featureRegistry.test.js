@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 
-import { FEATURE_GROUPS, groupForFeature, settingsLinkFor, groupMeta } from './featureRegistry';
+import { DISPLAY_FEATURE_KEYS, FEATURE_LABELS, FEATURE_GROUPS, groupForFeature, settingsLinkFor, groupMeta } from './featureRegistry';
 
 /**
  * The Features screen groups the way the business thinks.
@@ -20,6 +20,12 @@ const catalogKeys = () => {
 };
 
 describe('the groups', () => {
+  it('offers the reconciliation switch in Cash & Bank', () => {
+    expect(DISPLAY_FEATURE_KEYS.has('bankReconciliation')).toBe(true);
+    expect(groupForFeature('bankReconciliation')).toBe('cashbank');
+    expect(FEATURE_LABELS.bankReconciliation).toMatch(/reconciliation/i);
+  });
+
   it('are the ones the setting-up conversation actually has', () => {
     /* Wider than the six on the original list, because the catalogue holds
        capabilities that list never mentioned — reconciliation, period lock,
