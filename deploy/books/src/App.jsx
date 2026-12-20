@@ -4701,16 +4701,27 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
       return;
     }
     jvNumber = ledgerPatch.number;
+    const { ledgerUpdates = new Map(), ...journalFields } = ledgerPatch;
+    const postedLines = resolveLines.map(line => {
+      const saved = ledgerUpdates.get(String(line.accountId));
+      return saved ? { ...line, accountCode: saved.code, serverLedgerAccountId: saved.serverLedgerAccountId } : line;
+    });
+    const updatedChart = (rows) => rows.map(account => {
+      const saved = ledgerUpdates.get(String(account.id));
+      if (!saved || account.companyId !== currentCompany.id) return account;
+      const linked = account.serverLedgerAccountId || account.backendLedgerId;
+      return linked && linked !== saved.serverLedgerAccountId ? account : { ...account, ...saved };
+    });
 
     if (isEdit) {
       const updated = {
         ...initialData,
-        ...ledgerPatch,
+        ...journalFields,
         number: jvNumber,
         branchId: journalBranchId,
         date: formData.date,
         narration: formData.narration,
-        lines: resolveLines,
+        lines: postedLines,
         totalDebit: debitSum,
         totalCredit: creditSum,
         updatedAt: new Date().toISOString(),
@@ -4768,13 +4779,14 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
           }
         : null;
 
-      setDb({
-        ...db,
+      setDb(previous => ({
+        ...previous,
+        chartOfAccounts: updatedChart(previous.chartOfAccounts),
         tdsTransactions: nextTdsEvent ? [...remainingTdsEvents, nextTdsEvent] : remainingTdsEvents,
-        journalEntries: (Array.isArray(db.journalEntries) ? db.journalEntries : []).map((j) =>
+        journalEntries: (previous.journalEntries || []).map((j) =>
           j.companyId === currentCompany.id && String(j.id) === String(initialData.id) ? updated : j
         ),
-      });
+      }));
 
       onClose?.();
       return;
@@ -4791,11 +4803,11 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
         number: jvNumber,
         date: formData.date,
         narration: formData.narration,
-        lines: resolveLines,
+        lines: postedLines,
         totalDebit: debitSum,
         totalCredit: creditSum,
         createdAt: new Date().toISOString(),
-        ...ledgerPatch,
+        ...journalFields,
       };
 
       /*
@@ -4843,6 +4855,7 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
 
       return {
         ...previous,
+        chartOfAccounts: updatedChart(previous.chartOfAccounts),
         tdsTransactions: tdsEvent ? [...tdsEventRows, tdsEvent] : previous.tdsTransactions,
         journalEntries: [...(Array.isArray(previous.journalEntries) ? previous.journalEntries : []), newJv],
         companies: bumpCompanyNextNumber({ db: previous, companyId: currentCompany.id, voucherKey: 'journalEntry', usedNumber: jvNumber, branchId: journalBranchId }),

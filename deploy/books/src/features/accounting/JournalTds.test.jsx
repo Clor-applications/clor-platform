@@ -119,6 +119,23 @@ describe('a journal that touches a TDS ledger', () => {
     expect(onSaved.mock.calls[0][0].journalEntries).toEqual([expect.objectContaining({ backendEntryId: 'journal-1', number: 'JV-000001', totalDebit: 500, totalCredit: 500 })]);
   });
 
+  it('shows the assigned ledger code in the local chart and voucher on the first save', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    saveJournal.mockResolvedValueOnce({
+      backendEntryId: 'posted', number: 'JV-000001', status: 'POSTED',
+      ledgerUpdates: new Map([['201', { code: '1907', serverLedgerAccountId: 'rounding', backendLedgerId: 'rounding' }]]),
+    });
+    render(<Host onSaved={onSaved} />);
+    await fillLines(user);
+    await user.click(screen.getByRole('button', { name: /Create Entry/ }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    const saved = onSaved.mock.calls[0][0];
+    expect(saved.chartOfAccounts.find(a => a.id === 201)).toMatchObject({ code: '1907', backendLedgerId: 'rounding' });
+    expect(saved.journalEntries[0].lines.find(l => String(l.accountId) === '201')).toMatchObject({ accountCode: '1907', serverLedgerAccountId: 'rounding' });
+    expect(saved.journalEntries[0]).not.toHaveProperty('ledgerUpdates');
+  });
+
   it('asks who the adjustment belongs to, and only then', async () => {
     const user = userEvent.setup();
     render(<Host />);

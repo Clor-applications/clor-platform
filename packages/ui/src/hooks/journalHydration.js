@@ -75,6 +75,8 @@ const isOperatingExpenseLedger = (row) => ledgerName(row) === 'operating expense
 const ledgerIdentity = (row, account) => ({
   active: account.active,
   isActive: account.isActive,
+  // Older local charts also used TDS Payable's code for this liability.
+  ...(ledgerName(row) === 'outstanding expenses' && account.code ? { code: account.code } : {}),
   ...(account.controlKind === 'EXPENSES' || isOperatingExpenseLedger(row)
     ? { code: account.code, controlKind: account.controlKind } : {}),
 });
