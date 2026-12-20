@@ -101,10 +101,10 @@ function WaitingNotes({ item }) {
   );
 }
 
-function WaitingAge({ item }) {
+function WaitingAge({ item, compact }) {
   return (
     <span className="inbox-waiting-age">
-      <span className="inbox-age" data-tone={item.overdue ? 'late' : waitedDays(item.since) > 2 ? 'aging' : 'normal'}>{waitedText(item.since)}</span>
+      <span className="inbox-age" data-tone={item.overdue ? 'late' : waitedDays(item.since) > 2 ? 'aging' : 'normal'}>{compact && item.since ? 'Submitted ' : ''}{compact ? waitedText(item.since).toLowerCase() : waitedText(item.since)}</span>
       {item.overdue ? <ExceptionTag label="Overdue" tone="neg" /> : item.managerApproved ? (
         <small className="ui-caption">Manager approved</small>
       ) : item.step > 1 ? <small className="ui-caption">Step {item.step}</small> : null}
@@ -216,16 +216,28 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
     { key: 'reply', label: 'Needs reply', match: (r) => r.status === 'MORE_INFO' },
     { key: 'pending', label: 'Awaiting decision', match: (r) => r.status === 'WAITING' },
     { key: 'closed', label: 'Closed', match: (r) => ['APPROVED', 'REJECTED', 'WITHDRAWN'].includes(r.status) },
-  ] : [];
+  ] : [
+    { key: 'overdue', label: 'Overdue', match: (i) => i.overdue },
+    { key: 'soon', label: 'Leave within 7 days', match: (i) => i.kind === 'LEAVE' && i.fromDate >= today && i.fromDate <= weekEnd },
+    { key: 'cancellations', label: 'Cancellations', match: (i) => i.cancelAsked },
+  ].filter(({ key, match }) => p.focus === key || shown.some(match));
   const rows = tab === 'waiting' ? shown : tab === 'tasks' ? taskRows : mineRows;
   const scope = scopes.find((item) => item.key === p.focus);
   const list = scope ? rows.filter(scope.match) : rows;
-  const chosen = shown.filter((i) => selected.has(i.key) && i.bulk);
+  // A note and its recipients belong to the current view, including after Back.
+  useEffect(() => {
+    setSelected(new Set());
+    setBulkNote('');
+  }, [tab, kind, needle, p.focus]);
+  const chosen = tab === 'waiting' ? list.filter((i) => selected.has(i.key) && i.bulk) : [];
+  useEffect(() => { if (!chosen.length) setBulkNote(''); }, [chosen.length]);
+  const [rowBusy, setRowBusy] = useState(() => new Set());
+  const blocked = !online || bulkBusy || chosen.some((i) => rowBusy.has(i.key));
   const reload = () => { inbox.reload(); if (personalQueue) mine.reload(); };
 
   const [outcome, setOutcome] = useState(null);
   const decideMany = async (approve) => {
-    if (!chosen.length || bulkBusy) return;
+    if (!chosen.length || blocked) return;
     const note = bulkNote.trim();
     if (!approve && !note) { notify.error('Say why. They see this with the decision.'); return; }
     setBulkBusy(true);
@@ -265,13 +277,12 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
   /* Approve one request from its row, as on Home (owner, 28 Oct 2026 audit): one inbox, decided in place. Rejecting still opens it, for the reason. */
   /* Busy per row, not one flag for the page: approving Asha's leave must not
      block approving Ravi's while the first is still on its way. */
-  const [rowBusy, setRowBusy] = useState(() => new Set());
   const rowBusyRef = useRef(new Set());
   const jkRef = useRef(null);
   useJkList(jkRef);
   const approveOne = async (i) => {
     const fn = BULK[i.kind];
-    if (!fn || rowBusyRef.current.has(i.key)) return;
+    if (!online || bulkBusy || !fn || rowBusyRef.current.has(i.key)) return;
     rowBusyRef.current.add(i.key);
     setRowBusy(new Set(rowBusyRef.current));
     try {
@@ -334,7 +345,7 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
     item.bulk || OWN_NOTE[item.own] ? (
       <ApproveActions
         what={`${whatOf(item)}${item.employeeName ? ` for ${item.employeeName}` : ''}`}
-        busy={rowBusy.has(item.key)}
+        busy={bulkBusy || rowBusy.has(item.key)}
         onApprove={() => approveOne(item)}
         onReject={() => openItem(item)}
         rejectTitle="Reject (asks for a reason)"
@@ -437,7 +448,7 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
           </div>
 
           {scopes.length > 0 && !req.loading && !req.error && (rows.length > 0 || scope) && (
-            <div className="inbox-scope" role="group" aria-label={tab === 'tasks' ? 'Filter by deadline' : 'Filter by progress'}>
+            <div className="inbox-scope" role="group" aria-label={tab === 'waiting' ? 'Filter approvals' : tab === 'tasks' ? 'Filter by deadline' : 'Filter by progress'}>
               <button type="button" aria-pressed={!scope} onClick={() => set({ focus: null })}>All <b>{rows.length}</b></button>
               {scopes.map(({ key, label, match }) => (
                 <button key={key} type="button" aria-pressed={scope?.key === key} onClick={() => set({ focus: key })}>{label} <b>{rows.filter(match).length}</b></button>
@@ -449,9 +460,9 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
             <div className="ui-bulkbar" role="region" aria-label="Decide the chosen requests">
               <span className="text-sm"><strong className="tabular-nums">{chosen.length}</strong> chosen</span>
               <input className="ui-input w-full sm:w-72" aria-label="Note to them" placeholder="Note to them (needed to reject)" maxLength={500} value={bulkNote} onChange={(e) => setBulkNote(e.target.value)} />
-              <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={bulkBusy} onClick={() => decideMany(true)}><Check size={14} aria-hidden="true" /> Approve</button>
-              <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={bulkBusy || !bulkNote.trim()} onClick={() => decideMany(false)}><X size={14} aria-hidden="true" /> Reject</button>
-              <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => setSelected(new Set())}>Clear</button>
+              <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={blocked} onClick={() => decideMany(true)}><Check size={14} aria-hidden="true" /> Approve</button>
+              <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={blocked || !bulkNote.trim()} onClick={() => decideMany(false)}><X size={14} aria-hidden="true" /> Reject</button>
+              <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => { setSelected(new Set()); setBulkNote(''); }}>Clear</button>
             </div>
           ) : null}
 
@@ -465,10 +476,13 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
             rows={list}
             prefs={{ density: 'compact' }}
             rowKey={tab === 'waiting' ? (i) => i.key : (r) => r.id}
-            selectable={tab === 'waiting' && shown.some((i) => i.bulk)}
+            selectable={tab === 'waiting' && list.some((i) => i.bulk)}
             selected={selected}
             canSelect={(i) => Boolean(i.bulk)}
-            onSelect={(next) => setSelected(new Set([...next].filter((key) => items.find((i) => i.key === key)?.bulk)))}
+            onSelect={(next) => {
+              const picked = new Set(list.filter((i) => i.bulk && next.has(i.key)).map((i) => i.key));
+              setSelected(picked);
+            }}
             onRowClick={tab === 'waiting' ? openItem : tab === 'tasks' ? (t) => (t.employee?.id ? openScreen?.('employee', { id: t.employee.id }) : undefined) : openMine}
             loading={req.loading}
             refreshing={req.refreshing}
@@ -479,9 +493,10 @@ export default function Approvals({ params = {}, updateParams, openScreen }) {
                 <span className="inbox-mobile-record">
                   <strong className="inbox-record-name">{i.employeeName || '—'}</strong>
                   <span>{whatOf(i)}</span>
-                  {kindText(i) !== whatOf(i) ? <small className="ui-caption">{kindText(i)}</small> : null}
+                  {kindText(i) !== whatOf(i) && !(i.kind === 'LEAVE' && /\bleave\b/i.test(whatOf(i))) ? <small className="ui-caption">{kindText(i)}</small> : null}
                   {i.fromDate ? <small className="ui-caption tabular-nums">{range(i.fromDate, i.toDate)}{i.halfDay ? `, ${halfText(i.halfDay).toLowerCase()}` : i.fromTime && i.toTime ? `, ${i.fromTime}–${i.toTime}` : ''}</small> : null}
-                  <WaitingAge item={i} />
+                  {durationOf(i) && <small className="ui-caption">{durationOf(i)}</small>}
+                  <WaitingAge item={i} compact />
                   <WaitingNotes item={i} />
                 </span>
               </span>

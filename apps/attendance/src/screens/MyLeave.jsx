@@ -1,7 +1,7 @@
 import DateNotes from '@ui/timeOff/DateNotes';
 import LongLeaveSpan from '@ui/timeOff/LongLeaveSpan';
 import { ForWhom, UnpaidNote, reasonFor } from '@ui/timeOff/round42';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus } from '@ui/components/ui/lineIcons';
 
 import { apiFetch } from '@platform/http';
@@ -97,6 +97,8 @@ export default function MyLeave({ params, updateParams }) {
   /* Restricted holidays go by the calendar year of today, not the leave period. */
   const [restricted, setRestricted] = useState(null);
   const shownYear = year ?? me?.year;
+  const changingPeriod = year != null && me?.year !== year;
+  const latestLoad = useRef(null);
   const [upcoming, setUpcoming] = useState(null);
   const today = me?.today;
   useEffect(() => {
@@ -108,19 +110,24 @@ export default function MyLeave({ params, updateParams }) {
   const explainLoad = useCallback(() => explainMyLeave(explaining, shownYear), [explaining, shownYear]);
 
   const load = useCallback(() => {
+    const id = Symbol();
+    latestLoad.current = id;
     getMyLeave(year ?? undefined)
       .then((d) => {
+        if (latestLoad.current !== id) return;
         setMe(d);
         setError('');
         setUnlinked(false);
       })
       .catch((e) => {
+        if (latestLoad.current !== id) return;
         if (e?.status === 404) { setUnlinked(true); return; }
         setError(errorWords(e, 'load your leave'));
       });
   }, [year]);
   useEffect(() => {
     load();
+    return () => { latestLoad.current = null; };
   }, [load]);
   const loadRestricted = useCallback(() => {
     getMyRestrictedHolidays().then(setRestricted).catch(() => setRestricted(null));
@@ -183,21 +190,21 @@ export default function MyLeave({ params, updateParams }) {
   const header = (
     <PageHeader
       title="My leave"
-      description={me?.employee?.name ? `${me.employee.name} · leave period ${shownYear}` : undefined}
+      description={me?.employee?.name && !changingPeriod ? `${me.employee.name} · ${me.period?.label || shownYear}` : undefined}
       actions={me ? <>
         <div className="inline-flex items-center gap-1" role="group" aria-label="Leave period">
-          <button type="button" className="ui-icon-btn" onClick={() => setYear(shownYear - 1)} aria-label="Previous leave period"><ChevronLeft size={16} aria-hidden="true" /></button>
+          <button type="button" className="ui-icon-btn" onClick={() => { setError(''); setYear(shownYear - 1); }} aria-label="Previous leave period"><ChevronLeft size={16} aria-hidden="true" /></button>
           <span className="min-w-[4ch] text-center tabular-nums">{shownYear}</span>
-          <button type="button" className="ui-icon-btn" onClick={() => setYear(shownYear + 1)} aria-label="Next leave period"><ChevronRight size={16} aria-hidden="true" /></button>
+          <button type="button" className="ui-icon-btn" onClick={() => { setError(''); setYear(shownYear + 1); }} aria-label="Next leave period"><ChevronRight size={16} aria-hidden="true" /></button>
         </div>
-        {me.types.length && canAct ? <button type="button" className="ui-btn ui-btn-primary" onClick={() => setAsking(true)}><Plus size={16} aria-hidden="true" /> Ask for leave</button> : null}
+        {!changingPeriod && me.types.length > 0 && canAct ? <button type="button" className="ui-btn ui-btn-primary" onClick={() => setAsking(true)}><Plus size={16} aria-hidden="true" /> Ask for leave</button> : null}
       </> : null}
     />
   );
 
   if (unlinked) return <div className="space-y-6">{header}<EmptyState title="No employee file is linked to your sign-in" description="Ask HR to put your email on your employee file; your leave then shows here." /></div>;
-  if (error && !me) return <div className="space-y-6">{header}<LoadFailed message={error} onRetry={load} /></div>;
-  if (!me) return <div className="space-y-6" aria-busy="true">{header}<SkeletonCard lines={6} /></div>;
+  if (error && (!me || changingPeriod)) return <div className="space-y-6">{header}<LoadFailed message={error} onRetry={load} /></div>;
+  if (!me || changingPeriod) return <div className="space-y-6" aria-busy="true">{header}<SkeletonCard lines={6} /></div>;
 
   const cancellable = (r) => r.status === 'PENDING' || (r.status === 'APPROVED' && r.fromDate > me.today && !r.cancelAskedAt);
   const shortenable = (r) => r.status === 'APPROVED' && !r.halfDay && !r.minutes && r.fromDate <= me.today && r.toDate > me.today;
@@ -238,6 +245,7 @@ export default function MyLeave({ params, updateParams }) {
   return (
     <div className="ml-page">
       {header}
+      {error && <LoadFailed message={error} onRetry={load} />}
       {me.types.length ? (
         <div className="ml-balances" role="list" aria-label="Balances">
           {me.types.map((t) => {

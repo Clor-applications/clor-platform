@@ -7,6 +7,8 @@ import { SETTING_WORDS } from '../settingWords';
 /* People → Settings: the groups the panel beside it lists too (src/settingsGroups.js). */
 export const GROUPS = SETTINGS_GROUPS;
 
+const shortcuts = ['leaveTypes', 'holidays', 'attendanceRules', 'approvalRules', 'journeySteps', 'selfService'];
+
 export default function PeopleSettings(props) {
-  return <SettingsHub {...props} groups={GROUPS} words={SETTING_WORDS} description={null} showNotes={false} browseCategories />;
+  return <SettingsHub {...props} groups={GROUPS} shortcuts={shortcuts} words={SETTING_WORDS} description={null} showNotes={false} browseCategories />;
 }

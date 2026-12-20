@@ -38,15 +38,16 @@ const sum = (xs) => Math.round(xs.reduce((a, x) => a + (Number(x) || 0), 0) * 10
 const fmt = (n) => Number(n).toLocaleString('en-IN', { maximumFractionDigits: 1 });
 const signed = (n) => `${n > 0 ? '+' : ''}${n}`;
 
-export default function LeaveBalances({ openScreen, peopleTimePage }) {
+export default function LeaveBalances({ openScreen, peopleTimePage, params }) {
   const perms = usePermissions();
   const canChange = can(perms, 'ATTENDANCE::Leave Requests::EDIT');
   const setUpTypes = can(perms, 'ATTENDANCE::Leave Types::EDIT') && openScreen ? () => openScreen('leaveTypes') : null;
-  const settings = useRequest(() => getLeaveSettings().catch(() => null), []);
+  const settings = useRequest(() => getLeaveSettings(), []);
   const [picked, setPicked] = useState(null);
-  const year = picked ?? settings.data?.current?.year ?? (settings.loading ? null : thisYear());
-  const req = useRequest(() => (year ? getLeaveBalances(year) : Promise.resolve(undefined)), [year]);
-  const data = req.data;
+  const requested = settings.data && periodChoices(settings.data).find((period) => period.year === Number(params?.year));
+  const year = picked ?? requested?.year ?? settings.data?.current?.year ?? (settings.loading || settings.error ? null : thisYear());
+  const req = useRequest(async () => year ? { year, result: await getLeaveBalances(year) } : undefined, [year]);
+  const data = req.data?.year === year ? req.data?.result : undefined;
   const [open, setOpen] = useState(null);
   const [compOff, setCompOff] = useState(null);
   const [granting, setGranting] = useState(false);
@@ -141,8 +142,8 @@ export default function LeaveBalances({ openScreen, peopleTimePage }) {
         description={peopleTimePage ? undefined : "Everyone's days for the leave period, and the ledger behind each number."}
         primary={data && !types.length ? (setUpTypes ? { label: 'Set up leave types', onClick: setUpTypes } : null)
           : canChange && types.length ? { label: 'Grant leave to many', onClick: () => setGranting(true) } : null}
-        toolbar={data && types.length ? <>
-          {searchField}
+        toolbar={settings.data || (data && types.length) ? <>
+          {data && types.length > 0 ? searchField : null}
           {choices.length > 1 ? (
             <div className="w-full sm:w-48">
               <PopupSelect showValueSubtext={false} ariaLabel="Leave period" value={String(year || '')} onChange={(v) => v && setPicked(Number(v))} options={choices.map((c) => ({ value: String(c.year), label: c.label }))} />
@@ -159,7 +160,7 @@ export default function LeaveBalances({ openScreen, peopleTimePage }) {
       {!peopleTimePage && insights}
       <div className={peopleTimePage ? 'leave-balance-layout' : undefined}>
         <div className="min-w-0">
-          {req.error && !data ? <ErrorState error={req.error} onRetry={req.reload} /> : !data ? <SkeletonCard lines={6} /> : !types.length ? (
+          {settings.error ? <ErrorState error={settings.error} onRetry={settings.reload} /> : req.error && !data ? <ErrorState error={req.error} onRetry={req.reload} /> : !data ? <SkeletonCard lines={6} /> : !types.length ? (
             <EmptyState title="No paid leave types yet" description={<>Leave balances need at least one paid leave type. Set them up under {setUpTypes ? <button type="button" className="ui-link" onClick={setUpTypes}>Settings › Leave policy</button> : 'Settings › Leave policy'}.</>} />
           ) : (
             <ListTable key={JSON.stringify([year, search.query])} mobileSelectAll={peopleTimePage}

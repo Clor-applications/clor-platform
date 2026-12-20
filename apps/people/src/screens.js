@@ -74,7 +74,7 @@ export { default as HrReport } from './screens/HrReport';
 export { default as Registers, LeaveSummaryReport } from './screens/Registers';
 export { default as PeopleDocuments } from './screens/PeopleDocuments';
 export { default as Holidays } from '../../attendance/src/screens/Holidays';
-export { default as PortalAccess } from '../../attendance/src/screens/PortalAccess';
+export { default as PortalAccess } from './screens/PeoplePortalAccess';
 /* Payroll's screen for Payroll's people; HR reads a read-only list when the owner allows it (Company choices). */
 export { default as SalaryRevisions } from './money/SalaryRevisionsRead';
 export { default as CompanyChoices } from './screens/CompanyChoices';
@@ -83,7 +83,7 @@ export { default as LeaveRequests } from '@ui/timeOff/LeaveRequests';
 export { default as TimeOverview } from '@ui/timeOff/TimeOverview';
 export { default as WorkingWeek } from '@ui/timeOff/WorkingWeek';
 export { default as LeaveBalances } from '@ui/timeOff/LeaveBalances';
-export { default as LeaveTypes } from '@ui/timeOff/LeavePolicy';
+export { default as LeaveTypes, LeavePeriod } from '@ui/timeOff/LeavePolicy';
 export { default as LeaveRegister } from '@ui/timeOff/LeaveRegister';
 export { default as TeamAttendance } from '@ui/timeOff/TeamAttendance';
 export { default as LeaveYearEnd } from '@ui/timeOff/YearEnd';
@@ -99,7 +99,7 @@ export { default as MyLeave } from '../../attendance/src/screens/MyLeave';
    screens over the same records, so a company on People never has to switch apps to run its time. */
 export { default as AttendanceRecords } from '../../attendance/src/screens/AttendanceRecords';
 export { default as Exceptions } from '../../attendance/src/screens/Exceptions';
-export { default as ScheduleCalendar } from '../../attendance/src/screens/ScheduleCalendar';
+export { default as ScheduleCalendar } from './time/PeopleSchedule';
 export { default as Shifts } from '../../attendance/src/screens/Shifts';
 export { default as ShiftAssignments } from '../../attendance/src/screens/ShiftAssignments';
 export { default as DepartmentSchedule } from '../../attendance/src/screens/DepartmentSchedule';

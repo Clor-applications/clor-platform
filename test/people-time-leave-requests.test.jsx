@@ -47,6 +47,16 @@ describe('Leave requests', () => {
     expect(screen.getByRole('tab', { name: /Approved/ })).toHaveTextContent('4');
   });
 
+  it('removes the old period’s requests while the new period loads', async () => {
+    const { default: LeaveRequests } = await import('../packages/ui/src/timeOff/LeaveRequests');
+    const view = render(<LeaveRequests params={{ year: '2026' }} />);
+    await screen.findAllByText('Rekha Nair');
+    api.pageLeaveRequests.mockImplementationOnce(() => new Promise(() => {}));
+    view.rerender(<LeaveRequests params={{ year: '2027' }} />);
+    await waitFor(() => expect(api.pageLeaveRequests).toHaveBeenCalledWith(expect.objectContaining({ year: 2027 })));
+    expect(screen.queryAllByText('Rekha Nair')).toHaveLength(0);
+  });
+
   it('a rejection needs a reason; the skipped dates say why; the balance shows with and without', async () => {
     const { default: LeaveRequests } = await import('../packages/ui/src/timeOff/LeaveRequests');
     const user = userEvent.setup();

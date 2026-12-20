@@ -124,9 +124,12 @@ export default function AttendanceRequests({ params = {}, updateParams, statusFr
   const openId = picked || p.id || null;
 
   const query = { status: tab === 'all' ? undefined : tab, kind: p.kind, month: p.month, q: p.q, limit: size, offset: (page - 1) * size };
-  const list = useRequest(() => pageRequests(query), [JSON.stringify(query)]);
-  const rows = list.data?.requests || [];
-  const counts = list.data?.counts || {};
+  // Keep decisions tied to the visible query, including month, search and page.
+  const queryKey = JSON.stringify(query);
+  const list = useRequest(async () => ({ key: queryKey, page: await pageRequests(query) }), [queryKey]);
+  const current = list.data?.key === queryKey ? list.data.page : null;
+  const rows = current?.requests || [];
+  const counts = current?.counts || {};
   const [adding, setAdding] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtered = Boolean(p.q || p.kind || p.month);
@@ -136,8 +139,12 @@ export default function AttendanceRequests({ params = {}, updateParams, statusFr
   const [selected, setSelected] = useState(() => new Set());
   const [bulkNote, setBulkNote] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
-  const [seenTab, setSeenTab] = useState(tab);
-  if (seenTab !== tab) { setSeenTab(tab); setSelected(new Set()); }
+  const [selectionKey, setSelectionKey] = useState(queryKey);
+  if (selectionKey !== queryKey) {
+    setSelectionKey(queryKey);
+    setSelected(new Set());
+    setBulkNote('');
+  }
   const chosen = rows.filter((r) => selected.has(r.id) && r.status === 'PENDING');
   const [outcome, setOutcome] = useState(null);
   const decideMany = async (approve) => {
@@ -182,6 +189,10 @@ export default function AttendanceRequests({ params = {}, updateParams, statusFr
   const oneStatus = statusFromTab && tab !== 'all' && rows.length > 0 && rows.every((r) => r.status === rows[0].status && !(r.status === 'PENDING' && r.managerApprovedAt));
   const shownColumns = oneStatus ? columns.filter((c) => c.key !== 'status') : columns;
 
+  const filters = [
+    p.kind && { key: 'kind', label: KIND_NAME[p.kind] || p.kind },
+    p.month && { key: 'month', label: months.find((month) => month.value === p.month)?.label || p.month },
+  ].filter(Boolean);
   const ListTable = peopleTimePage && !(tab === 'PENDING' && canDecide) ? ReviewTable : DataTable;
   return (
     <div className={peopleTimePage ? "people-corrections space-y-3" : "space-y-6"}>
@@ -204,6 +215,16 @@ export default function AttendanceRequests({ params = {}, updateParams, statusFr
         onTab={(k) => set({ tab: k === 'PENDING' ? null : k, page: null }, true)}
       />
 
+      {peopleTimePage && filters.length > 0 && (
+        <div className="people-correction-applied" role="group" aria-label="Active correction filters">
+          {filters.map(({ key, label }) => (
+            <button type="button" key={key} className="ui-btn ui-btn-secondary" aria-label={`Remove ${label}`} onClick={() => set({ [key]: null, page: null })}>
+              {label}<X size={15} aria-hidden="true" />
+            </button>
+          ))}
+          {filters.length > 1 && <button type="button" className="ui-link" onClick={() => set({ kind: null, month: null, page: null })}>Clear filters</button>}
+        </div>
+      )}
       <BulkOutcome outcome={outcome} verb={outcome?.verb} onClose={() => setOutcome(null)} />
       {chosen.length ? (
         <div className="ui-bulkbar" role="region" aria-label="Decide the chosen requests">
@@ -211,7 +232,7 @@ export default function AttendanceRequests({ params = {}, updateParams, statusFr
           <input className="ui-input w-full sm:w-72" aria-label="Note to them" placeholder="Note to them (needed to reject)" maxLength={500} value={bulkNote} onChange={(e) => setBulkNote(e.target.value)} />
           <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={bulkBusy} onClick={() => decideMany(true)}><Check size={14} aria-hidden="true" /> Approve</button>
           <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={bulkBusy || !bulkNote.trim()} onClick={() => decideMany(false)}><X size={14} aria-hidden="true" /> Reject</button>
-          <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => setSelected(new Set())}>Clear</button>
+          <button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" onClick={() => { setSelected(new Set()); setBulkNote(''); }}>Clear</button>
         </div>
       ) : null}
 
@@ -219,7 +240,7 @@ export default function AttendanceRequests({ params = {}, updateParams, statusFr
         label="Attendance requests"
         columns={shownColumns}
         rows={rows}
-        total={Number(list.data?.total || 0)}
+        total={Number(current?.total || 0)}
         page={page}
         pageSize={size}
         noun="requests"
@@ -229,8 +250,8 @@ export default function AttendanceRequests({ params = {}, updateParams, statusFr
         onPage={(n) => set({ page: n > 1 ? n : null }, true)}
         onPageSize={(n) => set({ size: n === 25 ? null : n, page: null })}
         onRowClick={(r) => setOpenId(r.id)}
-        loading={list.loading}
-        refreshing={list.refreshing}
+        loading={list.loading || (!current && list.refreshing)}
+        refreshing={!!current && list.refreshing}
         card={(r) => (
           <span className="flex items-center gap-3 min-w-0">
             <Avatar person={{ name: r.employeeName, photoUrl: r.photoUrl }} size={40} />
@@ -246,13 +267,16 @@ export default function AttendanceRequests({ params = {}, updateParams, statusFr
         ) : filtered ? (
           <EmptyState kind="filtered" title="No requests match" onClearFilters={() => set({ q: null, kind: null, month: null, page: null })} />
         ) : tab === 'PENDING' ? (
-          <EmptyState title="Nothing waiting" description={peopleTimePage ? undefined : "A missed punch, work from home, on duty or permission asked for in the employee app, or entered here, waits here for a decision."} />
+          <EmptyState title="Nothing waiting" description={peopleTimePage ? 'Missed punches, shift changes and other requests will appear here for review.' : "A missed punch, work from home, on duty or permission asked for in the employee app, or entered here, waits here for a decision."} />
         ) : (
           <EmptyState title={`No ${tab === 'all' ? '' : `${STATUS_LABEL[tab].toLowerCase()} `}requests`} />
         )}
       />
 
-      {openId ? <RequestDrawer id={openId} allowed={allowed} onClose={() => { setOpenId(null); if (p.id) set({ id: null }); }} onDone={() => { setOpenId(null); if (p.id) set({ id: null }); list.reload(); }} /> : null}
+      {peopleTimePage && tab === 'PENDING' && current && !rows.length && !filtered && !list.error && (
+        <div className="text-center"><button type="button" className="ui-btn ui-btn-secondary" onClick={() => set({ tab: 'all', page: null }, true)}>View all corrections</button></div>
+      )}
+      {openId ? <RequestDrawer key={openId} id={openId} allowed={allowed} onClose={() => { setOpenId(null); if (p.id) set({ id: null }); }} onDone={() => { setOpenId(null); if (p.id) set({ id: null }); list.reload(); }} /> : null}
       {adding ? <EnterRequest onClose={() => setAdding(false)} onDone={() => { setAdding(false); set({ tab: null, page: null }); list.reload(); }} /> : null}
     </div>
   );

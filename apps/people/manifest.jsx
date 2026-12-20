@@ -218,6 +218,7 @@ const AttendanceRequests = screen('AttendanceRequests');
 const RequestRules = screen('RequestRules');
 const LeaveBalances = screen('LeaveBalances');
 const LeaveTypes = screen('LeaveTypes');
+const LeavePeriod = screen('LeavePeriod');
 const MyLeave = screen('MyLeave');
 const LeaveCalendar = React.lazy(() => import('@ui/timeOff/LeaveCalendar'));
 const LeaveRegister = screen('LeaveRegister');
@@ -461,7 +462,7 @@ export const peopleApp = {
   /* No palette: one accent for every app (frontend-redesign-2026-11-15.md §6.3).
      People's identity is its glyph hue, --app-people, and nothing else. */
   /* The phone's tab bar (spec v1 §6): what employees and managers reach for; the rest is behind Menu. */
-  mobileTabs: ['overview', 'employees', 'approvals', 'leaveRequests'],
+  mobileTabs: ['overview', 'employees', 'approvals', 'timeWorkspace'],
   /* A person's own pages, opened from My profile rather than the admin menu (owner, 28 Oct 2026 audit). */
   profileLinks: ['myLeave', 'myDays', 'myRequests'],
   /* Grant- and membership-based access the shell merges with the person's permissions (src/api/access.js). */
@@ -493,30 +494,30 @@ export const peopleApp = {
   /* Places plugins may add to (@platform/plugins). */
   slots: ['rail'],
   modules: [
-    { key: 'overview', label: 'Home', icon: M.home, groups: [
+    { key: 'overview', label: 'Home', icon: M.home, opensHome: true, groups: [
       { label: '', items: ['overview', 'approvals'] },
       /* A person's own pages (also under My profile). */
       { label: 'Me', items: ['myLeave', 'myDays', 'myRequests'] },
     ] },
-    { key: 'employees', label: 'Employees', icon: M.employees, shortcuts: [
+    { key: 'employees', label: 'Employees', icon: M.employees, opensHome: true, shortcuts: [
       { key: 'checklists', label: 'Chase overdue tasks', params: { view: 'late' }, keywords: ['late task', 'overdue onboarding'] },
       { key: 'lifecycleChanges', label: 'Review ending probation', params: { view: 'probation' }, keywords: ['confirm probation', 'probation review'] },
       { key: 'documents', label: 'Renew expired documents', params: { tab: 'expired' }, keywords: ['expired certificate', 'renew ID'] },
     ], groups: [
-      { label: '', items: ['employeeWorkspace'] },
-      { label: 'Directory', items: ['employees', 'orgChart', 'documents'] },
+      { label: '', items: ['employees', 'employeeWorkspace'] },
+      { label: 'Directory', items: ['orgChart', 'documents'] },
       /* `checklists` keeps its key (old links); it is Tasks. */
       { label: 'Joining & leaving', items: ['joiners', 'offers', 'lifecycleChanges', 'leavers', 'checklists', 'assets'] },
       { label: 'Pay & benefits', items: ['compensation', 'benefits', 'expenses'] },
     ] },
     /* Leave and attendance in one section; shifts, readers and the month's close live here too (owner, 11 Nov 2026). */
-    { key: 'leave', label: 'Leave & attendance', short: 'Time', icon: M.time, shortcuts: [
+    { key: 'leave', label: 'Leave & attendance', short: 'Time', icon: M.time, opensHome: true, shortcuts: [
       { key: 'exceptions', label: 'Fix attendance exceptions', keywords: ['missing punch', 'forgot to clock out', 'missed check out', 'incomplete day'] },
       { key: 'unmatched', label: 'Match unknown punches', keywords: ['unmapped fingerprint', 'unknown reader ID', 'unlinked punch'] },
       { key: 'payrollReadiness', label: 'Find payroll blockers', keywords: ['blocked payroll', 'cannot close month', 'payroll issue'] },
     ], groups: [
       { label: '', items: ['timeWorkspace'] },
-      { label: 'Leave', items: ['leaveRequests', 'leaveCalendar', 'leaveBalances', 'leaveRegister', 'timeOverview'] },
+      { label: 'Leave', items: ['leaveRequests', 'leaveCalendar', 'leaveBalances', 'leavePeriod', 'leaveRegister', 'timeOverview'] },
       { label: 'Attendance', items: ['attendance', 'records', 'exceptions', 'attendanceRequests', 'overtime', 'lateMarks', 'absences', 'nightWork'] },
       { label: 'Shifts', items: ['scheduleCalendar', 'shifts', 'shiftAssignments', 'temporarySchedule', 'shiftSwaps'] },
       { label: 'Readers', items: ['readers', 'readerHealth', 'transactions', 'unmatched'] },
@@ -554,7 +555,8 @@ export const peopleApp = {
      the People audit (30 Oct 2026, gap 4) simple mode trims organisation-structure detail only: year end,
      delegates, policies, compliance, privacy and the like are always shown, as a small business needs them. */
   nav: [
-    { key: 'overview', label: 'Home', icon: I.home, permission: 'PEOPLE::Employees::VIEW' },
+    /* Home combines personal time and team decisions. Each action checks its own grant. */
+    { key: 'overview', label: 'Home', icon: I.home, permission: 'PEOPLE::Employees::VIEW', writeGuard: false },
     { key: 'approvals', label: 'Inbox', keywords: ['approve', 'pending', 'waiting', 'requests'], icon: I.approve, permission: 'PEOPLE::Requests::VIEW' },
     { key: 'employeeWorkspace', label: 'Employees overview', overviewOf: 'employees', keywords: ['workforce overview', 'employee overview', 'employee dashboard'], icon: M.employees },
     { key: 'employees', label: 'Employees', keywords: ['staff', 'employee', 'directory', 'team', 'worker'], icon: I.people, permission: 'PEOPLE::Employees::VIEW' },
@@ -628,10 +630,11 @@ export const peopleApp = {
     { key: 'automations', label: 'Automations', icon: I.automation, permission: 'PEOPLE::Employees::VIEW', parent: 'settings' },
     { key: 'exitQuestions', label: 'Exit interview', icon: I.exit, permission: 'PEOPLE::Employees::VIEW', parent: 'settings' },
     { key: 'myRequests', label: 'My requests', icon: I.requests, permission: 'ATTENDANCE::My Attendance::VIEW' },
-    { key: 'timeWorkspace', label: 'Time overview', overviewOf: 'leave', keywords: ['attendance overview', 'waiting for review', 'resolve an issue'], icon: M.time },
+    { key: 'timeWorkspace', label: 'Time overview', short: 'Leave', overviewOf: 'leave', keywords: ['attendance overview', 'waiting for review', 'resolve an issue'], icon: M.time },
     { key: 'timeOverview', label: "Who's away", keywords: ['who is away', 'on leave today', 'absent today'], icon: I.away, permission: 'ATTENDANCE::Leave Requests::VIEW' },
-    { key: 'leaveRequests', label: 'Leave requests', keywords: ['pending leave', 'holiday approval', 'leave', 'time off', 'approve leave', 'absence request'], short: 'Leave', icon: I.leave, permission: 'ATTENDANCE::Leave Requests::VIEW' },
+    { key: 'leaveRequests', label: 'Leave requests', keywords: ['leave applications', 'team leave', 'pending leave', 'holiday approval', 'leave', 'time off', 'approve leave', 'absence request'], short: 'Leave', icon: I.leave, permission: 'ATTENDANCE::Leave Requests::VIEW' },
     { key: 'leaveBalances', label: 'Leave balances', keywords: ['leave entitlement', 'days remaining', 'leave balance', 'remaining leave'], icon: I.balance, permission: 'ATTENDANCE::Leave Requests::VIEW' },
+    { key: 'leavePeriod', label: 'Leave period', keywords: ['leave year', 'leave cycle', 'annual leave dates', 'leave start date', 'financial year'], icon: CalendarCog, permission: ['ATTENDANCE::Leave Requests::VIEW', 'ATTENDANCE::Leave Types::VIEW'] },
     { key: 'leaveRegister', label: 'Leave register', breadcrumbSection: { key: 'reportsHome', label: 'Reports' }, icon: I.register, permission: 'ATTENDANCE::Leave Requests::VIEW' },
     { key: 'leaveCalendar', label: 'Leave calendar', icon: I.calendar, permission: 'ATTENDANCE::Leave Requests::VIEW' },
     /* Who decides for an absent approver: set up once, so Settings › Requests & approvals (People plan, 8 Nov 2026). */
@@ -639,8 +642,8 @@ export const peopleApp = {
     { key: 'attendanceRequests', label: 'Attendance corrections', keywords: ['attendance requests', 'attendance fixes', 'punch', 'missed punch', 'regularise', 'regularize', 'fix punch'], short: 'Corrections', icon: I.attRequest, permission: 'ATTENDANCE::Attendance Requests::VIEW' },
     { key: 'attendance', label: 'Daily attendance', keywords: ['who is in', 'absent', 'present', 'late', 'today'], icon: I.attendance, permission: 'ATTENDANCE::Attendance Records::VIEW' },
     { key: 'myDays', label: 'My attendance', keywords: ['my missing punch', 'clock in'], icon: I.myDays, permission: 'ATTENDANCE::My Attendance::VIEW' },
-    { key: 'myLeave', label: 'My leave', keywords: ['apply for leave', 'my balance'], icon: I.myLeave, permission: 'ATTENDANCE::My Attendance::VIEW' },
-    { key: 'leaveTypes', label: 'Leave policy', icon: I.leavePolicy, permission: 'ATTENDANCE::Leave Types::VIEW', parent: 'settings' },
+    { key: 'myLeave', label: 'My leave', keywords: ['apply for leave', 'leave application', 'request leave', 'my balance', 'withdraw leave', 'cancel leave'], icon: I.myLeave, permission: 'ATTENDANCE::My Attendance::VIEW' },
+    { key: 'leaveTypes', label: 'Leave policy', keywords: ['leave types', 'leave rules', 'carry forward', 'leave credits', 'leave accrual'], icon: I.leavePolicy, permission: 'ATTENDANCE::Leave Types::VIEW', parent: 'settings' },
     { key: 'holidays', label: 'Holidays', keywords: ['holiday list', 'festival'], icon: I.holiday, permission: 'ATTENDANCE::Holidays::VIEW', parent: 'settings' },
     { key: 'leaveBlocks', label: 'Leave block dates', icon: I.blockDates, permission: 'ATTENDANCE::Leave Types::VIEW', parent: 'settings' },
     { key: 'workingWeek', label: 'Working week', icon: I.workingWeek, permission: 'ATTENDANCE::Leave Types::VIEW', parent: 'settings' },
@@ -810,6 +813,7 @@ export const peopleApp = {
     leaveBalances: LeaveBalances,
     myLeave: MyLeave,
     leaveTypes: LeaveTypes,
+    leavePeriod: LeavePeriod,
     holidays: Holidays,
     leaveCalendar: LeaveCalendar,
     leaveRegister: LeaveRegister,

@@ -361,7 +361,9 @@ it('shows the waiting number the server counts for the inbox, the one the rail b
 /* Owner, 8 Nov 2026: approvals live in the Inbox. Home says how many wait and opens it; it lists and approves none. */
 it('shows one line for the Inbox, no request list and no Approve button', async () => {
   const openScreen = vi.fn();
-  render(<PeopleOverview openScreen={openScreen} />);
+  render(<PermissionContext.Provider value={{ permissions: new Set(['PEOPLE::Requests::VIEW']) }}>
+    <PeopleOverview openScreen={openScreen} />
+  </PermissionContext.Provider>);
   const line = await screen.findByRole('button', { name: 'Review requests' });
   expect(within(line.closest('li')).getByText('4')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();
@@ -373,3 +375,13 @@ it('shows one line for the Inbox, no request list and no Approve button', async 
   expect(openScreen).toHaveBeenCalledWith('approvals', { tab: 'waiting' });
 });
 
+
+it('does not offer inbox actions when only employee viewing is granted', async () => {
+  render(<PermissionContext.Provider value={{ permissions: new Set(['PEOPLE::Employees::VIEW']) }}>
+    <PeopleOverview openScreen={vi.fn()} />
+  </PermissionContext.Provider>);
+  await screen.findByText('Requests to review');
+  expect(screen.queryByRole('button', { name: 'Review requests' })).toBeNull();
+  expect(screen.queryByRole('link', { name: /Inbox/ })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Leave calendar' })).toBeNull();
+});

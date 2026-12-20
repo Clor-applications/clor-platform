@@ -201,3 +201,15 @@ describe('connection', () => {
     expect(screen.getByRole('status').textContent).toContain('Back online');
   });
 });
+
+it('keeps separate applications made by the same employee in the same minute', () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const event = { kind: 'leaveApplied', at: '10:20', employeeId: 'e1', name: 'Neha', text: 'applied for leave', from: '2026-12-22', to: '2026-12-22' };
+    render(<TodayFeed today={{ feed: [event, { ...event }, { ...event, to: '2026-12-23' }] }} openPerson={() => vi.fn()} />);
+    expect(screen.getAllByText('Neha')).toHaveLength(3);
+    expect(error).not.toHaveBeenCalled();
+  } finally {
+    error.mockRestore();
+  }
+});

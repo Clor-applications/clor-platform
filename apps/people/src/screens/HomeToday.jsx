@@ -232,7 +232,14 @@ export function TodayFeed({ today, openPerson }) {
   const feed = today?.feed || [];
   if (!feed.length) return null;
   const kinds = new Set(feed.map((e) => FEED_KIND[e.kind]));
-  const rows = feed.filter((e) => filter === 'all' || FEED_KIND[e.kind] === filter);
+  // Feed times have minute precision. Two applications can share both employee and time.
+  const occurrences = new Map();
+  const rows = feed.filter((e) => filter === 'all' || FEED_KIND[e.kind] === filter).map((event) => {
+    const signature = JSON.stringify([event.kind, event.employeeId, event.at, event.from, event.to]);
+    const count = occurrences.get(signature) || 0;
+    occurrences.set(signature, count + 1);
+    return { event, key: `${signature}-${count}` };
+  });
   return (
     <section className="people-today-block" aria-labelledby="feed-h">
       <header className="people-block-head">
@@ -249,8 +256,8 @@ export function TodayFeed({ today, openPerson }) {
         </div>
       ) : null}
       <ul className="people-list people-feed">
-        {rows.map((e) => (
-          <li key={`${e.kind}-${e.employeeId}-${e.at}`}>
+        {rows.map(({ event: e, key }) => (
+          <li key={key}>
             <button type="button" className="people-row people-row-action" onClick={openPerson(e.employeeId)}>
               <span className="people-feed-time tabular-nums">{e.at === '00:00' ? 'Today' : e.at}</span>
               <span className="min-w-0 flex-1"><b>{e.name}</b> <span className="people-feed-what">{e.text}{e.from ? `, ${spanWords({ fromDate: e.from, toDate: e.to || e.from })}` : ''}</span></span>

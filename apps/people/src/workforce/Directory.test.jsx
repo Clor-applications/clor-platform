@@ -152,3 +152,42 @@ it('lets Viewers apply the Left directory filter through the drawer', async () =
   fireEvent.click(within(screen.getByRole('dialog', { name: 'Filters' })).getByRole('button', { name: 'Apply filters' }));
   expect(updateParams).toHaveBeenCalledWith(expect.objectContaining({ status: 'LEFT' }), { push: true });
 });
+
+it('opens a work preview without fetching the full roster or filter lists', async () => {
+  const { listAllEmployees, structure } = await import('./api');
+  const { getOverview, getPeopleHome } = await import('@ui/personnel/api');
+  vi.clearAllMocks();
+  mount();
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Quick preview' }))[0]);
+  const preview = within(screen.getByRole('dialog', { name: 'Employee preview' }));
+  expect(preview.getByText('Asha Rao')).toBeTruthy();
+  expect(preview.getByRole('link', { name: 'asha@meridian.test' }).getAttribute('href')).toBe('mailto:asha@meridian.test');
+  for (const read of [listAllEmployees, structure, getOverview, getPeopleHome]) expect(read).not.toHaveBeenCalled();
+});
+
+it('loads filter choices when requested and lets the user retry missing choices', async () => {
+  const { listAllEmployees, structure } = await import('./api');
+  vi.clearAllMocks();
+  listAllEmployees.mockRejectedValueOnce(new Error('Unavailable'));
+  mount();
+  await screen.findAllByText('Asha Rao');
+  expect(listAllEmployees).not.toHaveBeenCalled();
+  expect(structure).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Filters' }));
+  fireEvent.click(await dialog.findByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(dialog.queryByText('Some options could not be loaded')).toBeNull());
+  expect(listAllEmployees).toHaveBeenCalledTimes(2);
+  expect(structure).toHaveBeenCalledWith('departments');
+});
+
+it('removes old results when the next search fails', async () => {
+  const { listEmployees } = await import('./api');
+  const { rerender } = mount();
+  await screen.findAllByText('Asha Rao');
+  listEmployees.mockRejectedValueOnce(new Error('Network unavailable'));
+  rerender(<PermissionContext.Provider value={admin}><Directory params={{ q: 'Ravi' }} /></PermissionContext.Provider>);
+  await waitFor(() => expect(screen.queryAllByText('Asha Rao')).toHaveLength(0));
+  expect(await screen.findAllByRole('button', { name: /retry|try again/i })).not.toHaveLength(0);
+  expect(screen.queryAllByRole('button', { name: 'Quick preview' })).toHaveLength(0);
+});

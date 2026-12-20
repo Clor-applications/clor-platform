@@ -1,5 +1,7 @@
 import { errorWords, enumWords } from '@ui/utils/errorWords';
 import React, { useState } from 'react';
+import { ArrowRight, CalendarDays, Clock } from 'lucide-react';
+import SearchField from '@ui/components/ui/SearchField';
 import { Plus } from '@ui/components/ui/lineIcons';
 
 import { EmptyState, PageHeader, Button } from '@ui/components/ui/Primitives';
@@ -29,12 +31,25 @@ function RequestStatus({ status }) {
 const day = (iso) => (iso ? formatDate(String(iso).slice(0, 10)) : '');
 const newKey = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
-export default function MyRequests() {
+export default function MyRequests({ navItems = [], openScreen }) {
   const req = useRequest(() => myForms(), []);
-  const forms = req.data?.forms || [];
-  const requests = req.data?.requests || [];
+  const forms = req.error ? [] : req.data?.forms || [];
+  const requests = req.error ? [] : req.data?.requests || [];
   const [asking, setAsking] = useState(null);
   const [open, setOpen] = useState(null);
+
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('');
+  const clear = () => { setQuery(''); setStatus(''); };
+  const needle = query.trim().toLowerCase();
+  const visible = requests.filter((r) =>
+    (!status || r.status === status) &&
+    [r.formName, REQUEST_STATUS[r.status], ...r.lines.map((l) => l.value)].some((value) => String(value).toLowerCase().includes(needle))
+  ).sort((a, b) => Number(b.status === 'MORE_INFO') - Number(a.status === 'MORE_INFO'));
+  const shortcuts = [
+    ['myLeave', 'My leave', 'Applications and balances', CalendarDays],
+    ['myDays', 'My attendance', 'Punches and corrections', Clock],
+  ].filter(([key]) => openScreen && navItems.some((item) => item.key === key) && req.error?.code !== 'NO_EMPLOYEE_LINK');
 
   const columns = [
     { key: 'form', label: 'Request', width: '28%', always: true, render: (r) => <span>{r.formName}</span> },
@@ -53,32 +68,52 @@ export default function MyRequests() {
           </div>
         ) : null}
       />
-      <DataTable
-        label="My requests"
-        columns={columns}
-        rows={requests}
-        rowKey={(r) => r.id}
-        total={requests.length}
-        page={1}
-        pageSize={100}
-        noun="requests"
-        loading={req.loading}
-        refreshing={req.refreshing}
-        onRowClick={(r) => setOpen(r)}
-        card={(r) => (
-          <span className="min-w-0 flex-1">
-            <span className="flex items-center justify-between gap-2"><span className="truncate">{r.formName}</span><RequestStatus status={r.status} /></span>
-            <span className="block truncate ui-caption">{day(r.askedAt)} · {r.lines.map((l) => l.value).join(' · ')}</span>
-          </span>
-        )}
-        empty={req.error?.code === 'NO_EMPLOYEE_LINK' ? (
-          /* An owner or HR user with no employee file of their own: said plainly, not "not found". */
-          <EmptyState title="No employee file is linked to your sign-in" description="Ask HR to put your email on your employee file; your requests then show here." />
-        ) : req.error ? <ErrorState error={req.error} onRetry={req.reload} /> : (
-          <EmptyState describe title="No submitted requests" description={forms.length ? 'Choose a request above. HR sees it in their Inbox.' : 'HR has not set up any requests yet.'} action={forms.length ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setAsking(forms[0])}><Plus size={14} aria-hidden="true" /> {forms[0].name}</button> : null} />
-        )}
-      />
-      {asking ? <AskDrawer form={asking} onClose={() => setAsking(null)} onSent={() => { setAsking(null); req.reload(); }} /> : null}
+      {shortcuts.length > 0 && <nav className="people-self-links" aria-label="Employee self-service">
+        {shortcuts.map(([key, title, detail, Icon]) => (
+          <button key={key} className="people-row people-row-action" type="button" onClick={() => openScreen(key)}>
+            <Icon size={19} aria-hidden="true" />
+            <span className="flex-1 text-left"><span className="people-row-title">{title}</span><span className="block ui-caption">{detail}</span></span>
+            <ArrowRight size={16} aria-hidden="true" />
+          </button>
+        ))}
+      </nav>}
+      {requests.length > 0 && <div className="people-find">
+        <SearchField value={query} onSearch={setQuery} label="Search HR requests" placeholder="Search HR requests" className="w-full sm:w-72" />
+        <PopupSelect ariaLabel="Request status" placeholder="All statuses" value={status} onChange={setStatus} showValueSubtext={false}
+          options={[{ value: '', label: 'All statuses' }, ...Object.entries(REQUEST_STATUS).map(([value, label]) => ({ value, label }))]} />
+      </div>}
+      {req.error?.code === 'NO_EMPLOYEE_LINK' ? (
+        <EmptyState title="No employee file is linked to your sign-in" description="Ask HR to put your email on your employee file to see your requests here." />
+      ) : req.error ? (
+        <ErrorState error={req.error} onRetry={req.reload} />
+      ) : !req.loading && !requests.length ? (
+        <EmptyState describe title="No submitted requests"
+          description={forms.length ? 'Choose a request above. HR sees it in their Inbox.' : 'HR has not set up any requests yet.'}
+          action={forms.length ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setAsking(forms[0])}><Plus size={14} aria-hidden="true" /> {forms[0].name}</button> : null}
+        />
+      ) : (
+        <DataTable
+          label="My requests"
+          columns={columns}
+          rows={visible}
+          rowKey={(r) => r.id}
+          total={visible.length}
+          page={1}
+          pageSize={100}
+          noun="requests"
+          loading={req.loading}
+          refreshing={req.refreshing}
+          onRowClick={(r) => setOpen(r)}
+          card={(r) => (
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center justify-between gap-2"><span className="truncate">{r.formName}</span><RequestStatus status={r.status} /></span>
+              <span className="block truncate ui-caption">{day(r.askedAt)} · {r.lines.map((l) => l.value).join(' · ')}</span>
+            </span>
+          )}
+          empty={<EmptyState title="No matching requests" action={<button type="button" className="ui-link" onClick={clear}>Clear filters</button>} />}
+        />
+      )}
+      {asking ? <AskDrawer form={asking} onClose={() => setAsking(null)} onSent={() => { setAsking(null); clear(); req.reload(); }} /> : null}
       {open ? <RequestDrawer request={open} onClose={() => setOpen(null)} onDone={() => { setOpen(null); req.reload(); }} /> : null}
     </div>
   );

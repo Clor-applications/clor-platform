@@ -275,6 +275,7 @@ export default function RosterGrid({ days, rows, shifts, coverage = [], closedMo
                 {row.cells.map((cell, c) => {
                   const on = selected(r, c);
                   const here = a.r === r && a.c === c;
+                  const code = cellLabel(cell);
                   const tone = cell.kind === 'WORK' && cell.shiftId ? tones.get(cell.shiftId) : 0;
                   return (
                     <td
@@ -283,7 +284,7 @@ export default function RosterGrid({ days, rows, shifts, coverage = [], closedMo
                       data-cell={`${r}:${c}`}
                       tabIndex={here ? 0 : -1}
                       aria-selected={on}
-                      aria-label={`${row.name}, ${dayWords(cell.date)}: ${cellTitle(cell)}`}
+                      aria-label={`${code} · ${row.name}, ${dayWords(cell.date)}: ${cellTitle(cell)}`}
                       title={cellTitle(cell)}
                       aria-haspopup={canEdit ? 'listbox' : undefined}
                       aria-expanded={canEdit && here ? menu : undefined}
@@ -300,7 +301,7 @@ export default function RosterGrid({ days, rows, shifts, coverage = [], closedMo
                         style={{ ...(tone ? shiftChip(tone) : {}), ...(cell.draft ? { outline: '1px dashed rgb(var(--fg-muted))' } : {}) }}
                         data-draft={cell.draft ? 'true' : undefined}
                       >
-                        {cellLabel(cell)}
+                        {code}
                       </span>
                       {menu && here ? (
                         <div

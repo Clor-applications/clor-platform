@@ -48,6 +48,7 @@ export const MENU: Record<string, string> = {
   'Leave calendar': 'Time',
   'Leave balances': 'Time',
   'Leave register': 'Time',
+  'Leave period': 'Time',
   'Daily attendance': 'Time',
   'Attendance fixes': 'Time',
   'Shift swaps': 'Time',

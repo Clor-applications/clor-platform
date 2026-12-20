@@ -145,3 +145,26 @@ it('keeps Employment open for an invalid probation date and allows an intentiona
   fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
   expect(await screen.findByRole('form', { name: 'Organisation' })).toBeTruthy();
 });
+
+it('returns directly to an earlier step and never skips forward past validation', async () => {
+  api.nextEmployeeCode.mockResolvedValue('AT-001');
+  render(<Wizard start="personal" />);
+  const first = await screen.findByLabelText(/First name/);
+  expect(api.listAllEmployees).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: /Return to/ })).toBeNull();
+  fireEvent.change(first, { target: { value: 'Ravi' } });
+  fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Return to Personal' }));
+  expect((await screen.findByLabelText(/First name/)).value).toBe('Ravi');
+  expect(screen.queryByRole('button', { name: /Return to Review/ })).toBeNull();
+});
+
+it('loads managers on Organisation and can recover when their list fails', async () => {
+  api.nextEmployeeCode.mockResolvedValue('AT-002');
+  api.listAllEmployees.mockRejectedValueOnce(new Error('Offline'));
+  render(<Wizard start="organization" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+  await act(async () => {});
+  expect(api.listAllEmployees).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText('Couldn’t load managers')).toBeNull();
+});

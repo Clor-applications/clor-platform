@@ -15,7 +15,7 @@ import { settingHits } from '../picks/round64';
  * group's identity colour (--cat-N), which a portal's stylesheet may use behind each tile's icon (People, PEOPLE-28).
  */
 /* `menuLabel` is the menu's name for this page (Shell passes it); the title follows it, so People's "All settings" reads the same in the menu and on the page. */
-export default function SettingsHub({ groups: GROUPS, openScreen, navItems = [], words = null, showNotes = true, description = 'What you set up once and rarely change.', menuLabel = '', browseCategories = false, params, updateParams, openApp, apps }) {
+export default function SettingsHub({ groups: GROUPS, shortcuts = [], openScreen, navItems = [], words = null, showNotes = true, description = 'What you set up once and rarely change.', menuLabel = '', browseCategories = false, params, updateParams, openApp, apps }) {
   const [localQuery, setLocalQuery] = useState('');
   const [localCategory, setLocalCategory] = useState('');
   const q = browseCategories && updateParams ? params?.q || '' : localQuery;
@@ -38,6 +38,7 @@ export default function SettingsHub({ groups: GROUPS, openScreen, navItems = [],
 
   const activeGroup = !q && browseCategories && groups.find(group => group.title === category);
   const showIndex = browseCategories && !q && !activeGroup;
+  const quick = showIndex ? shortcuts.map(key => byKey.get(key)).filter(Boolean) : [];
   return (
     <div className="ui-settings-hub space-y-6 pb-8">
       {/* The search is a toolbar under the title (People plan 8 Nov 2026, step 3), not a right-hand column. */}
@@ -57,7 +58,12 @@ export default function SettingsHub({ groups: GROUPS, openScreen, navItems = [],
           </label>
         </div>
       </header>}
-      {!groups.length ? <p className="ui-muted text-sm">No setting matches “{q}”.</p> : null}
+      {!groups.length && (browseCategories ? (
+        <div className="space-y-2">
+          <p className="ui-caption" role="status">{q ? `No settings found for “${q}”.` : 'No settings are available for your role.'}</p>
+          {q && <button type="button" className="ui-btn ui-btn-secondary" onClick={() => chooseCategory('')}>Show all settings</button>}
+        </div>
+      ) : <p className="ui-muted text-sm">No setting matches “{q}”.</p>)}
       {!browseCategories && hits.length ? (
         <section aria-label="Settings that hold this word" className="ui-settings-hits">
           <p className="ui-caption">Found inside</p>
@@ -72,6 +78,15 @@ export default function SettingsHub({ groups: GROUPS, openScreen, navItems = [],
           </ul>
         </section>
       ) : null}
+      {quick.length > 0 && (
+        <nav className="people-settings-quick" aria-label="Common settings">
+          {quick.map(({ key, label, icon: Icon }) => (
+            <button key={key} type="button" onClick={() => openScreen?.(key)}>
+              {Icon && <Icon size={18} aria-hidden="true" />}<span>{label}</span>
+            </button>
+          ))}
+        </nav>
+      )}
       {showIndex ? <nav className="people-settings-index" aria-label="Settings categories">
         {groups.map(group => {
           const labels = [...group.cards.map(card => card.item.label), ...group.apps.map(([, label]) => label)];

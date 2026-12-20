@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import ReportsHome from './ReportsHome';
@@ -100,4 +100,12 @@ it('a failed load says so with a retry, never "No report is open to your role"',
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(await screen.findByText('Headcount over time')).toBeTruthy();
   expect(hr.listHrReports).toHaveBeenCalledTimes(2);
+});
+
+it('matches report names and categories even when words are reversed', async () => {
+  render(<ReportsHome openScreen={vi.fn()} navItems={NAV} />);
+  await screen.findByText('Headcount over time');
+  fireEvent.change(screen.getByLabelText('Search reports'), { target: { value: 'attendance monthly' } });
+  await waitFor(() => expect(groupsShown()).toEqual(['Time and attendance']));
+  expect(rowsUnder('Time and attendance')).toEqual(['Monthly attendance']);
 });

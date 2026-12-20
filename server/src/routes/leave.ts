@@ -596,10 +596,15 @@ leaveRouter.get(`${base}/balances`, can(PermissionAction.VIEW, R.leave), async (
   const { types, balances } = await balancesFor(accountId, orgId, people.map((p) => p.id), year);
   /* A private type (maternity, sick) is not shown at all to those who may not read private leave. */
   const reads = await readsPrivateLeave(req);
+  const visibleTypes = types.filter((t) => t.isActive && (reads || !t.isPrivate));
+  const visibleIds = new Set(visibleTypes.map((t) => t.id));
   res.json({
     year,
-    types: types.filter((t) => t.isActive && (reads || !t.isPrivate)),
-    rows: people.map((p) => ({ employeeId: p.id, name: p.name, code: p.code, department: p.department, balances: Object.fromEntries(balances.get(p.id)!) })),
+    types: visibleTypes,
+    rows: people.map((p) => ({
+      employeeId: p.id, name: p.name, code: p.code, department: p.department,
+      balances: Object.fromEntries([...balances.get(p.id)!].filter(([id]) => visibleIds.has(id))),
+    })),
   });
 });
 
@@ -2651,12 +2656,25 @@ leaveRouter.get(`${base}/ledger`, can(PermissionAction.VIEW, R.leave), async (re
 // The leave period, and the register (People → Leave)
 // ---------------------------------------------------------------------------
 
-leaveRouter.get(`${base}/settings`, can(PermissionAction.VIEW, R.leave), async (req, res) => {
+async function periodInUse(orgId: string) {
+  const rows = await Promise.all([
+    peoplePrisma.leaveRequest.findFirst({ where: { orgId }, select: { id: true } }),
+    peoplePrisma.leaveAllocation.findFirst({ where: { orgId }, select: { id: true } }),
+    peoplePrisma.leaveAdjustment.findFirst({ where: { orgId, reversedAt: null }, select: { id: true } }),
+  ]);
+  return rows.some(Boolean);
+}
+
+leaveRouter.get(`${base}/settings`, requireAnyPermission([ATTENDANCE_MODULE, PermissionAction.VIEW, R.leaveTypes], [ATTENDANCE_MODULE, PermissionAction.VIEW, R.leave]), async (req, res) => {
   if (!(await hrOrAttendanceRouteOk(req, res))) return;
   const { orgId } = req.tenant!;
   const period = await leavePeriodOf(orgId);
   const year = periodOf(period, today());
-  res.json({ ...period, current: periodBounds(period, year), next: periodBounds(period, year + 1), previous: periodBounds(period, year - 1) });
+  // Only company-wide policy editors may learn whether other employees have recorded leave.
+  const editing = req.query.editing === '1';
+  const companyEditor = editing && !(await authorize(req, ATTENDANCE_MODULE, PermissionAction.EDIT, R.leaveTypes)) && (await leaveScope(req)).all;
+  const access = companyEditor ? { canEditPeriod: true, locked: await periodInUse(orgId) } : editing ? { canEditPeriod: false } : {};
+  res.json({ ...access, ...period, current: periodBounds(period, year), next: periodBounds(period, year + 1), previous: periodBounds(period, year - 1) });
 });
 
 leaveRouter.put(`${base}/settings`, can(PermissionAction.EDIT, R.leaveTypes), async (req, res) => {
@@ -2674,12 +2692,7 @@ leaveRouter.put(`${base}/settings`, can(PermissionAction.EDIT, R.leaveTypes), as
   const old = await peopleWrite(orgId, async () => {
     const old = await leavePeriodOf(orgId);
     if (old.startMonth !== data.leavePeriodStartMonth || old.startDay !== data.leavePeriodStartDay) {
-      const counts = await Promise.all([
-        peoplePrisma.leaveRequest.count({ where: { orgId } }),
-        peoplePrisma.leaveAllocation.count({ where: { orgId } }),
-        peoplePrisma.leaveAdjustment.count({ where: { orgId, reversedAt: null } }),
-      ]);
-      if (counts.some(Boolean)) throw fail(409, 'Leave periods cannot change after balances or requests have been recorded. Migrate the existing balances before changing the period.', 'LEAVE_PERIOD_IN_USE');
+      if (await periodInUse(orgId)) throw fail(409, 'Leave periods cannot change after balances or requests have been recorded. Migrate the existing balances before changing the period.', 'LEAVE_PERIOD_IN_USE');
     }
     await peoplePrisma.attendanceSettings.upsert({ where: { orgId }, update: data, create: { accountId, orgId, ...data, updatedByUserId: req.auth!.userId } as any });
     return old;
@@ -3785,17 +3798,19 @@ leaveRouter.get('/orgs/:orgId/attendance/me/leave', can(PermissionAction.VIEW, R
   try {
     const me = await myEmployee(accountId, orgId, req.auth!.userId);
     const year = await yearParam(orgId, req.query.year);
+    const period = periodBounds(await leavePeriodOf(orgId), year);
     const { types, balances } = await balancesFor(accountId, orgId, [me.id], year);
     const mine = balances.get(me.id)!;
     /* Comp-off days that expire, soonest first, for the balance's "expires on" (compOff.ts). */
     const grants = (await compOffGrants(orgId, [me.id])).get(me.id);
     const requests = await peoplePrisma.leaveRequest.findMany({
-      where: { accountId, orgId, employeeId: me.id, fromDate: { gte: periodStart(await leavePeriodOf(orgId), year), lte: periodEnd(await leavePeriodOf(orgId), year) } },
+      where: { accountId, orgId, employeeId: me.id, fromDate: { gte: period.from, lte: period.to } },
       orderBy: [{ fromDate: 'desc' }, { createdAt: 'desc' }],
     });
     res.json({
       employee: { id: me.id, name: me.name },
       year,
+      period,
       today: today(),
       types: types.filter((t) => t.isActive && (eligibleFor(t as any, me as any) || requests.some((r) => r.leaveTypeId === t.id))).map((t) => { const b = mine.get(t.id)!; return { id: t.id, name: t.name, code: t.code, isPaid: t.isPaid, isPrivate: t.isPrivate, allowHalfDay: t.allowHalfDay, unit: t.unit, hoursPerDay: t.hoursPerDay ?? null, ...b, projectedAvailable: t.isPaid && b.fullYear != null ? round(b.fullYear - b.used - b.pending) : null, expiring: expiringOf(grants?.get(t.id), b.available, today()) }; }),
       /* A waiting request's open question (round 27) and whether "Remind" works today (rounds 18, 47). */

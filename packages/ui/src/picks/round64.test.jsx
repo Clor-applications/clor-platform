@@ -120,6 +120,6 @@ describe('round 64: leavetypesetup A', () => {
 describe('round 64: settingslocked A', () => {
   it('says the leave period is locked, why, and what to do', () => {
     render(<PeriodLocked />);
-    expect(screen.getByRole('note').textContent).toMatch(/locked.*leave is already recorded.*balances move first/);
+    expect(screen.getByRole('note').textContent).toMatch(/locked.*leave or balances are already recorded.*move existing balances/);
   });
 });

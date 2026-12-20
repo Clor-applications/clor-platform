@@ -29,3 +29,21 @@ it('shows only accessible categories and finds a setting outside the current cat
   expect(screen.getByRole('button', { name: 'holidays' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'tags' })).toBeNull();
 });
+
+it('offers direct links only to permitted settings and finds onboarding by task', () => {
+  const openScreen = vi.fn();
+  render(<PeopleSettings openScreen={openScreen} navItems={navItems.filter(item => ['holidays', 'journeySteps'].includes(item.key))} apps={[]} />);
+  expect(screen.queryByRole('button', { name: 'leaveTypes' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'holidays' }));
+  expect(openScreen).toHaveBeenCalledWith('holidays');
+  const search = screen.getByRole('searchbox');
+  fireEvent.change(search, { target: { value: 'onboarding' } });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(screen.queryByRole('navigation', { name: 'Common settings' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'journeySteps' }));
+  expect(openScreen).toHaveBeenLastCalledWith('journeySteps');
+  fireEvent.change(search, { target: { value: 'nothing like this' } });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  fireEvent.click(screen.getByRole('button', { name: 'Show all settings' }));
+  expect(screen.getByRole('navigation', { name: 'Settings categories' })).toBeTruthy();
+});

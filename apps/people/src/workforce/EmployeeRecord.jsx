@@ -114,7 +114,12 @@ function Section({ title, count = null, onEdit, children, action = null }) {
 /* Actions in the address that open one of the record's own forms rather than the operation drawer. */
 const RECORD_FORMS = ['leave', 'offer'];
 
-export default function EmployeeRecord({ params = {}, updateParams, openScreen }) {
+export default function EmployeeRecord(props) {
+  // A new person needs fresh record data, edit state and action dialogs, even when the request fails.
+  return <EmployeeProfile key={props.params?.id} {...props} />;
+}
+
+function EmployeeProfile({ params = {}, updateParams, openScreen }) {
   const perms = usePermissions();
   /* A team lead's own record is changed through the employee app (the server says so as ownRecordLocked), so its edit actions are not offered. */
   const allowed = (k) => can(perms, k) && !(k === 'PEOPLE::Employees::EDIT' && rec.data?.employee?.ownRecordLocked);
@@ -243,7 +248,7 @@ export default function EmployeeRecord({ params = {}, updateParams, openScreen }
   const probation = probationState(person, todayIst());
 
   return (
-    <div className="space-y-6 r62-print-area">
+    <div className="space-y-6 r62-print-area people-profile">
       <div className="pc-head">
         <div className="r62-back-row"><BackLink label="Employees" onClick={backToDirectory} /><RecordStepper id={person.id} openScreen={openScreen} /></div>
         <PageHeader
@@ -308,8 +313,8 @@ export default function EmployeeRecord({ params = {}, updateParams, openScreen }
         <dl className="pc-summary-facts">
           <div><dt>Reports to</dt><dd>{person.reportingManagerName ? (person.managerOpens === false ? person.reportingManagerName : <button type="button" className="ui-link" onClick={() => openScreen?.('employee', { id: person.reportingManagerId })}>{person.reportingManagerName}</button>) : <span className="ui-muted">No manager</span>}</dd></div>
           <div><dt>Joined</dt><dd>{person.dateOfJoining ? <>{formatDate(String(person.dateOfJoining).slice(0, 10))}{tenure(person.dateOfJoining) ? ` · ${tenure(person.dateOfJoining)}` : ''}</> : <span className="ui-muted">Not set</span>}</dd></div>
-          <div><dt>Location</dt><dd>{person.branchName || person.areaName || person.workLocation || <span className="ui-muted">Not set</span>}</dd></div>
-          <div><dt>Phone</dt><dd><PhoneFact phone={person.phone || person.workPhone} name={person.name} />{person.officeExtension ? <span className="tabular-nums"> · Ext. {person.officeExtension}</span> : null}</dd></div>
+          <div className="profile-location"><dt>Location</dt><dd>{person.branchName || person.areaName || person.workLocation || <span className="ui-muted">Not set</span>}</dd></div>
+          <div className="profile-phone"><dt>Phone</dt><dd><PhoneFact phone={person.phone || person.workPhone} name={person.name} />{person.officeExtension ? <span className="tabular-nums"> · Ext. {person.officeExtension}</span> : null}</dd></div>
         </dl>
       </section>
       {/* Round 59 quickadd A: what is still missing on a record added in a hurry. */}
@@ -583,15 +588,15 @@ function Overview({ person, data, lists, allowed, openScreen, goTo, go }) {
     <div className="ui-record-overview">
       <div className="space-y-4 min-w-0">
         {person.status !== 'LEFT' ? <ReadinessSection person={person} go={go} /> : null}
-        <Section title="Personal information" action={<button type="button" className="ui-link text-sm" onClick={() => goTo('personal')}>Open</button>}>
+        <Section title="Personal information" action={<button type="button" className="ui-link text-sm" onClick={() => goTo('personal')}>Open<span className="sr-only"> personal information</span></button>}>
           <dl className="ui-field-grid">
             <Field label="Full name" value={person.name} />
             <Field label="Preferred name" value={person.preferredName} />
-            <Field label="Work email" value={person.workEmail} />
+            <Field label="Work email" value={person.workEmail ? <EmailLink email={person.workEmail} /> : null} />
             <Field label="Phone" value={person.phone ? <CallButtons phone={person.phone} name={person.name} /> : null} />
           </dl>
         </Section>
-        <Section title="Job details" action={<button type="button" className="ui-link text-sm" onClick={() => goTo('employment')}>Open</button>}>
+        <Section title="Job details" action={<button type="button" className="ui-link text-sm" onClick={() => goTo('employment')}>Open<span className="sr-only"> job details</span></button>}>
           <dl className="ui-field-grid">
             <Field label="Employee ID" value={person.code} mono />
             <Field label="Joining date" value={person.dateOfJoining ? formatDate(String(person.dateOfJoining).slice(0, 10)) : null} num />
@@ -601,7 +606,7 @@ function Overview({ person, data, lists, allowed, openScreen, goTo, go }) {
             <Field label="Works at" value={person.branchName || person.areaName || person.workLocation} />
           </dl>
         </Section>
-        <Section title="Relationships" action={<button type="button" className="ui-link text-sm" onClick={() => goTo('organization')}>Open</button>}>
+        <Section title="Relationships" action={<button type="button" className="ui-link text-sm" onClick={() => goTo('organization')}>Open<span className="sr-only"> relationships</span></button>}>
           <dl className="ui-field-grid">
             <Field label="Manager" value={person.reportingManagerName} />
             <Field label="Secondary manager" value={person.dottedManagerName} />

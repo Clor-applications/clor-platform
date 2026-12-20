@@ -1,7 +1,7 @@
 import { PartsRing } from '@ui/components/ui/FigureViews';
 import { topParts } from '@ui/components/ui/topParts';
 import { errorWords, enumWords } from '@ui/utils/errorWords';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { saveRecordList } from '@ui/picks/round62';
 import { CalendarClock, Smartphone } from 'lucide-react';
 import { CalendarDays, Download, Filter, Pencil, Plus, Trash2, Upload, UserPlus, Users, X } from '@ui/components/ui/lineIcons';
@@ -86,28 +86,29 @@ export default function Directory({ params = {}, updateParams, openScreen }) {
   useEffect(() => { try { sessionStorage.setItem('people.workforce.lastDirectory', directoryAddress); } catch { /* convenience */ } }, [directoryAddress]);
   const filtersOn = FILTER_KEYS.filter((k) => p[k]).length;
 
-  /* The list: one request per query; the last good page stays while the next loads. */
+  const isList = tab === 'directory' || tab === 'team';
+  const [figuresOpen, setFiguresOpen] = useState(false);
+  const showFigures = tab === 'directory' && figuresOpen;
   const listKey = JSON.stringify([apiParams(p), page, size, tab]);
-  const list = useRequest(() => listEmployees({ ...apiParams(p), ...(tab === 'team' ? { team: 'mine' } : {}), limit: size, offset: (page - 1) * size }), [listKey]);
+  // Only a refresh of the same query may keep its previous rows actionable.
+  const list = useRequest(async () => ({
+    key: listKey,
+    page: await listEmployees({ ...apiParams(p), ...(tab === 'team' ? { team: 'mine' } : {}), limit: size, offset: (page - 1) * size }),
+  }), [listKey], { enabled: isList });
+  const resultPage = list.data?.key === listKey ? list.data.page : null;
   const counts = useRequest(() => employeeCounts(), []);
   const pending = useRequest(() => workforcePending(), []);
-  const showActivity = tab === 'directory' || tab === 'activity';
-  const overview = useRequest(getOverview, [], { enabled: showActivity });
+  const showActivity = tab === 'activity';
+  const overview = useRequest(getOverview, [], { enabled: showActivity || showFigures });
   const daily = useRequest(() => getPeopleHome(), [], { enabled: showActivity });
   usePeopleUpdates(() => {
     const reads = [
       ...(['directory', 'team'].includes(tab) ? [list, counts] : []),
-      ...(showActivity ? [daily, overview] : []),
+      ...(showActivity ? [daily, overview] : showFigures ? [overview] : []),
     ];
     for (const read of reads) if (!read.loading && !read.refreshing) read.reload();
   });
   const pendingCount = pending.data ? pending.data.requests.length + pending.data.scheduled.length + pending.data.invites.length + pending.data.drafts.length : 0;
-  const [lists, setLists] = useState({ branches: [], departments: [], positions: [], types: [], workTypes: [], areas: [], establishments: [], units: [], grades: [], centres: [], teams: [], contractors: [], tags: [] });
-  useEffect(() => {
-    Promise.all([...['departments', 'job-positions', 'employee-types', 'work-types', 'areas', 'establishments', 'business-units', 'grades', 'cost-centres', 'teams'].map((k) => structure(k).catch(() => [])), listTags().catch(() => []), listBranches().catch(() => []), hasApp('attendance') ? listContractors() : Promise.resolve([])])
-      .then(([departments, positions, types, workTypes, areas, establishments, units, grades, centres, teams, tags, branchRows, contractors]) => setLists({ departments, positions, types, workTypes, areas, establishments, units, grades, centres, teams, contractors, tags , branches: branchRows.filter((b) => b.isActive !== false).map((b) => ({ id: b.id, name: b.branchName, isActive: true })) }));
-  }, []);
-
   /* Choosing people: this page, reset whenever the query changes (spec §4.2). */
   const [selected, setSelected] = useState(() => new Set());
   const [selKey, setSelKey] = useState(listKey);
@@ -128,16 +129,47 @@ export default function Directory({ params = {}, updateParams, openScreen }) {
   const [exporting, setExporting] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
 
-  const rows = list.data?.employees || [];
+  const rows = resultPage?.employees || [];
+  const [previewId, setPreviewId] = useState(null);
+  const preview = rows.find((row) => row.id === previewId);
+  const selectionJob = useRef(null);
+  const [selectingAll, setSelectingAll] = useState(false);
+  useEffect(() => {
+    setPreviewId(null);
+    setSelectingAll(false);
+    return () => { selectionJob.current = null; };
+  }, [listKey]);
   /* Round 62 "nextprevrecord" A: the order of this page, so a record opened from it can step to the next person. */
   const rowIds = rows.map((r) => r.id).join(',');
   useEffect(() => { if (rowIds) saveRecordList(rowIds.split(',')); }, [rowIds]);
-  const total = Number(list.data?.total || 0);
-  /* Managers to filter and move people to: everyone still here, by name (500 at most for the picker). */
-  const [managers, setManagers] = useState([]);
-  /* The same read also counts people by employment type for the chart (up to 500 people; past that the chart says so). */
-  const [everyone, setEveryone] = useState(null);
-  useEffect(() => { listAllEmployees({ sort: 'name' }).then((r) => { const here = (r?.employees || []).filter((e) => e.status !== 'LEFT'); setEveryone({ rows: here, total: Number(r?.total || here.length) }); setManagers(here.map((e) => ({ id: e.id, name: e.code ? `${e.name} (${e.code})` : e.name }))); }).catch(() => {}); }, []);
+  const total = Number(resultPage?.total || 0);
+  // Opening a directory page should cost one page of people, even in a large company.
+  const picking = filtersOpen || !!bulk;
+  const needLabels = ['dept', 'pos', 'type', 'wtype', 'area', 'est', 'branch', 'unit', 'grade', 'centre', 'tag'].some((k) => p[k] && p[k] !== 'none');
+  const options = useRequest(async () => {
+    const keys = ['departments', 'job-positions', 'employee-types', 'work-types', 'areas', 'establishments', 'business-units', 'grades', 'cost-centres', 'teams'];
+    const reads = [...keys.map((key) => structure(key)), listTags(), listBranches(), hasApp('attendance') ? listContractors() : []];
+    const results = await Promise.allSettled(reads);
+    const [departments, positions, types, workTypes, areas, establishments, units, grades, centres, teams, tags, branchRows, contractors] =
+      results.map((read) => read.status === 'fulfilled' ? read.value : []);
+    const branches = branchRows.filter((row) => row.isActive !== false).map((row) => ({ id: row.id, name: row.branchName, isActive: true }));
+    return { departments, positions, types, workTypes, areas, establishments, units, grades, centres, teams, tags, branches, contractors,
+      incomplete: results.some((read) => read.status === 'rejected') };
+  }, [], { enabled: isList && (picking || showFigures || needLabels || !(prefs.hidden || []).includes('type')) });
+  const lists = options.data || { branches: [], departments: [], positions: [], types: [], workTypes: [], areas: [], establishments: [], units: [], grades: [], centres: [], teams: [], contractors: [], tags: [] };
+  const roster = useRequest(async () => {
+    const result = await listAllEmployees({ sort: 'name' });
+    const current = result.employees.filter((e) => e.status !== 'LEFT');
+    return { rows: current, total: Number(result.total ?? current.length) };
+  }, [], { enabled: isList && (picking || showFigures || Boolean(p.mgr && p.mgr !== 'none')) });
+  const everyone = roster.data;
+  const managers = picking || p.mgr ? (everyone?.rows || []).map((e) => ({ id: e.id, name: e.code ? `${e.name} (${e.code})` : e.name })) : [];
+  const optionStatus = options.error || lists.incomplete || roster.error ? (
+    <Alert tone="warn" title="Some options could not be loaded" action={<button type="button" className="ui-link" onClick={() => {
+      if (options.error || lists.incomplete) options.reload();
+      if (roster.error) roster.reload();
+    }}>Retry</button>} />
+  ) : (options.loading || roster.loading) && <p className="ui-caption" role="status">Loading options…</p>;
 
   const openRecord = (r, recordTab = 'overview') => openScreen?.('employee', { id: r.id, tab: recordTab });
   /* Under the name: the email when the Employee ID has its own column (DESIGN.md "secondary"), else the ID. */
@@ -169,6 +201,7 @@ export default function Directory({ params = {}, updateParams, openScreen }) {
   ];
 
   const rowActions = (r) => [
+    { key: 'preview', label: 'Quick preview', onSelect: () => setPreviewId(r.id) },
     { key: 'view', label: 'View profile', onSelect: () => openRecord(r) },
     allowed('PEOPLE::Employees::EDIT') ? { key: 'edit', label: 'Edit', onSelect: () => openScreen?.('employee', { id: r.id, tab: 'personal', edit: 'personal' }) } : null,
     allowed('PEOPLE::Employees::EDIT') && r.status !== 'LEFT' ? { key: 'manager', label: 'Change manager', onSelect: () => openScreen?.('employee', { id: r.id, tab: 'organization', action: 'manager' }) } : null,
@@ -179,17 +212,19 @@ export default function Directory({ params = {}, updateParams, openScreen }) {
   ];
 
   /* Every person the filters match, not only this page: ids from the server under the same filters and scope. */
-  const [selectingAll, setSelectingAll] = useState(false);
   const selectAllMatching = async () => {
+    const job = Symbol();
+    selectionJob.current = job;
     setSelectingAll(true);
     try {
       const r = await employeeIds({ ...apiParams(p), ...(tab === 'team' ? { team: 'mine' } : {}) });
+      if (selectionJob.current !== job) return;
       setSelected(new Set(r.ids || []));
       if (r.capped) notify.info(`The first ${r.ids.length} are selected; a bulk change takes at most that many.`);
     } catch (e) {
-      notify.error(errorWords(e, 'select them'));
+      if (selectionJob.current === job) notify.error(errorWords(e, 'select them'));
     } finally {
-      setSelectingAll(false);
+      if (selectionJob.current === job) setSelectingAll(false);
     }
   };
   const doExport = async (scope, columns) => {
@@ -268,7 +303,7 @@ export default function Directory({ params = {}, updateParams, openScreen }) {
         title="Employees"
         secondary={firstRun ? null : <>
           {allowed('PEOPLE::Employees::CREATE') ? <button type="button" className="ui-btn ui-btn-secondary" onClick={() => openScreen?.('employeeImport')}><Upload size={16} aria-hidden="true" /> Import</button> : null}
-          {allowed('PEOPLE::Employees::EXPORT') ? <button type="button" className="ui-btn ui-btn-secondary" disabled={exporting} onClick={() => setExportOpen(true)}><Download size={16} aria-hidden="true" /> Export</button> : null}
+          {isList && allowed('PEOPLE::Employees::EXPORT') ? <button type="button" className="ui-btn ui-btn-secondary" disabled={exporting || !resultPage} onClick={() => setExportOpen(true)}><Download size={16} aria-hidden="true" /> Export</button> : null}
         </>}
         primary={allowed('PEOPLE::Employees::CREATE') ? { label: 'Add employee', icon: Plus, onClick: () => openScreen?.('employeeNew', {}) } : null}
         toolbar={!firstRun && (tab === 'directory' || tab === 'team') ? <>
@@ -284,9 +319,9 @@ export default function Directory({ params = {}, updateParams, openScreen }) {
         toolbarEnd={!firstRun && (tab === 'directory' || tab === 'team') ? <ColumnSettings columns={columns} prefs={prefs} onPrefs={setPrefs} defaults={{ hidden: DEFAULT_HIDDEN }} /> : null}
         tabs={firstRun ? [] : [{ key: 'directory', label: 'Directory' }, counts.data?.myTeam ? { key: 'team', label: 'My team', count: counts.data.myTeam } : null, { key: 'activity', label: 'Activity' }, { key: 'views', label: 'Saved views' }, pendingCount ? { key: 'pending', label: 'Pending actions', count: pendingCount } : null]}
         tab={tab}
-        onTab={(k) => set({ tab: k === 'directory' ? null : k }, true)}
+        onTab={(k) => set({ tab: k === 'directory' ? null : k, page: null }, true)}
       />
-      <Banners openScreen={openScreen} />
+      {tab === 'directory' && !firstRun && <Banners openScreen={openScreen} />}
       {tab === 'team' && !firstRun ? <MyTeamPanel onFilter={(f) => set({ ...f, page: null }, true)} openScreen={openScreen} /> : null}
       {/* The filters in force sit above the list they narrow, so they are seen without scrolling past it (24 Nov 2026; they were under the table). */}
       {['directory', 'team'].includes(tab) && visibleChips.length ? (
@@ -312,7 +347,7 @@ export default function Directory({ params = {}, updateParams, openScreen }) {
         </div>
       ) : null}
 
-      {firstRun ? <FirstRun openScreen={openScreen} mayAdd={allowed('PEOPLE::Employees::CREATE')} /> : tab === 'pending' ? <PendingActions data={pending.data} error={pending.error} reload={pending.reload} openScreen={openScreen} /> : tab === 'views' ? <SavedViews params={params || {}} prefs={prefs} onApply={(v) => { const f = v.filters || {}; set({ ...Object.fromEntries([...FILTER_KEYS, 'q', 'sort', 'dir'].map((k) => [k, f[k] || null])), view: v.id, tab: null, page: null }, true); if (f.hidden || f.order || f.density) setPrefs({ hidden: f.hidden ? String(f.hidden).split(',').filter(Boolean) : [], order: f.order ? String(f.order).split(',').filter(Boolean) : [], density: f.density || undefined }); }} canShare={allowed('PEOPLE::Employees::EDIT')} /> : tab === 'activity' ? null : (
+      {firstRun ? <FirstRun openScreen={openScreen} mayAdd={allowed('PEOPLE::Employees::CREATE')} /> : tab === 'pending' ? <PendingActions data={pending.data} error={pending.error} reload={pending.reload} openScreen={openScreen} /> : tab === 'views' ? <SavedViews params={params || {}} prefs={prefs} onApply={(v) => { setPrivateQ(''); const f = v.filters || {}; set({ ...Object.fromEntries([...FILTER_KEYS, 'q', 'sort', 'dir'].map((k) => [k, f[k] || null])), view: v.id, tab: null, page: null }, true); if (f.hidden || f.order || f.density) setPrefs({ hidden: f.hidden ? String(f.hidden).split(',').filter(Boolean) : [], order: f.order ? String(f.order).split(',').filter(Boolean) : [], density: f.density || undefined }); }} canShare={allowed('PEOPLE::Employees::EDIT')} /> : tab === 'activity' ? null : (
         <DataTable
           label="Employees"
           recordColumn="name" showSortHint mobileSelectAll
@@ -332,8 +367,8 @@ export default function Directory({ params = {}, updateParams, openScreen }) {
           onRowClick={(r) => openRecord(r)}
           rowHref={(r) => screenHref('employee', { id: r.id, tab: 'overview' })}
           rowActions={rowActions}
-          loading={list.loading}
-          refreshing={list.refreshing}
+          loading={list.loading || (list.refreshing && !resultPage)}
+          refreshing={list.refreshing && !!resultPage}
           card={(r) => (
             <span className="directory-record">
               <span className="directory-record-meta"><span>{r.code}</span><StatusBadge employee={r} quiet /></span>
@@ -357,20 +392,23 @@ export default function Directory({ params = {}, updateParams, openScreen }) {
 
       {['directory', 'team'].includes(tab) && list.error && rows.length ? <Alert tone="neg" title="Could not refresh the list" action={<button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={list.reload}>Retry</button>}>Showing the last list loaded. {list.error.message}</Alert> : null}
       {['directory', 'team'].includes(tab) && list.slow ? <Alert tone="info" title="Still loading employee records…" action={<button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={list.cancel}>Cancel</button>} /> : null}
-      {!firstRun && showActivity ? <DirectoryActivity overview={overview} daily={daily} expanded={tab === 'activity'} onExpand={() => set({ tab: 'activity' }, true)} openRecord={openRecord} /> : null}
+      {!firstRun && showActivity ? <DirectoryActivity overview={overview} daily={daily} openRecord={openRecord} /> : null}
       {!firstRun && tab === 'directory' ? (
-        <details className="ui-phone-filters ui-figures-fold">
+        <details className="ui-phone-filters ui-figures-fold" open={figuresOpen} onToggle={(event) => setFiguresOpen(event.currentTarget.open)}>
           <summary>Workforce figures</summary>
+          {showFigures && optionStatus}
+          {showFigures && overview.error && <ErrorState compact error={overview.error} onRetry={overview.reload} />}
           <MetricStrip counts={counts.data} onPick={(patch) => set({ ...Object.fromEntries(FILTER_KEYS.map((k) => [k, null])), page: null, ...patch }, true)} />
           <div className="pc-directory-top">
-            <Breakdown overview={overview} counts={counts.data} everyone={everyone} types={lists.types} onPick={(patch) => set({ ...Object.fromEntries(FILTER_KEYS.map((k) => [k, null])), page: null, ...patch }, true)} />
+            <Breakdown overview={overview} counts={counts.data} everyone={options.data && !lists.incomplete ? everyone : null} types={lists.types} onPick={(patch) => set({ ...Object.fromEntries(FILTER_KEYS.map((k) => [k, null])), page: null, ...patch }, true)} />
           </div>
         </details>
       ) : null}
 
-      {filtersOpen ? <FiltersDrawer params={p} lists={lists} managers={managers} noticeHidden={Boolean(counts.data?.leavingsHidden)} onClose={() => setFiltersOpen(false)} onApply={(f) => { set({ ...f, page: null }, true); setFiltersOpen(false); }} /> : null}
+      {preview && <EmployeePreview person={preview} onClose={() => setPreviewId(null)} onOpen={() => openRecord(preview)} />}
+      {filtersOpen ? <FiltersDrawer optionStatus={optionStatus} params={p} lists={lists} managers={managers} noticeHidden={Boolean(counts.data?.leavingsHidden)} onClose={() => setFiltersOpen(false)} onApply={(f) => { set({ ...f, page: null }, true); setFiltersOpen(false); }} /> : null}
       {exportOpen ? <ExportDrawer counts={{ view: total, all: counts.data?.directoryCurrent ?? null, selected: selected.size }} filtered={Boolean(p.q || filtersOn || tab === 'team')} onClose={() => setExportOpen(false)} onExport={doExport} /> : null}
-      {bulk ? <BulkDrawer count={selected.size} ids={[...selected]} lists={lists} managers={managers} value={bulk} onChange={setBulk} onClose={() => setBulk(null)}
+      {bulk ? <BulkDrawer optionStatus={optionStatus} count={selected.size} ids={[...selected]} lists={lists} managers={managers} value={bulk} onChange={setBulk} onClose={() => setBulk(null)}
         onSend={async () => {
           try {
             const r = await bulkUpdate({ ids: [...selected], set: { [bulk.field]: bulk.value === '__clear' ? null : bulk.value }, reason: bulk.reason, ...(bulk.field !== 'hours' && bulk.effectiveFrom && bulk.effectiveFrom !== todayIst() ? { effectiveFrom: bulk.effectiveFrom } : {}) });
@@ -388,7 +426,34 @@ export default function Directory({ params = {}, updateParams, openScreen }) {
   );
 }
 
-function DirectoryActivity({ daily, overview, expanded, onExpand, openRecord }) {
+function EmployeePreview({ person, onClose, onOpen }) {
+  const fields = [
+    ['Department', person.department],
+    ['Manager', person.reportingManagerName],
+    ['Works at', person.branchName],
+    ['Location', person.areaName || person.workLocation],
+    ['Joining date', person.dateOfJoining && formatDate(String(person.dateOfJoining).slice(0, 10))],
+    ['Work email', person.workEmail && <a className="ui-link" href={`mailto:${person.workEmail}`}>{person.workEmail}</a>],
+  ].filter(([, value]) => value);
+  return (
+    <Drawer open onClose={onClose} title="Employee preview" widthClass="w-[min(28rem,96vw)] ui-drawer-sheet"
+      footer={<button type="button" className="ui-btn ui-btn-primary" data-write-allowed="" onClick={onOpen}>View profile</button>}>
+      <div className="flex items-center gap-3 pb-5">
+        <Avatar person={person} size={48} />
+        <div className="min-w-0 break-words">
+          <h2 className="ui-t-sec">{person.name}</h2>
+          <p className="ui-caption mb-2">{[person.designation, person.code].filter(Boolean).join(' · ')}</p>
+          <StatusBadge employee={person} quiet />
+        </div>
+      </div>
+      <dl className="space-y-4">{fields.map(([label, value]) => (
+        <div key={label}><dt className="ui-caption">{label}</dt><dd className="break-words font-medium">{value}</dd></div>
+      ))}</dl>
+    </Drawer>
+  );
+}
+
+function DirectoryActivity({ daily, overview, openRecord }) {
   const today = daily.data?.today;
   const day = today?.date || todayIst();
   const feed = today?.feed || [];
@@ -409,11 +474,10 @@ function DirectoryActivity({ daily, overview, expanded, onExpand, openRecord }) 
   return (
     <section className="directory-activity" aria-labelledby="directory-activity-title">
       <header><h2 id="directory-activity-title" className="ui-t-sec">Employee activity</h2>
-        {!expanded ? <button type="button" className="ui-link text-sm" onClick={onExpand}>View activity ↗</button> : null}
       </header>
       {failed ? <ErrorState compact error={failed.error} onRetry={failed.reload} /> : null}
       {events.length ? <ol>
-        {(expanded ? events : events.slice(0, 3)).map((event, i) => (
+        {events.map((event, i) => (
           <li key={`${event.id}-${event.kind}-${event.day}-${i}`}>
             <time dateTime={event.day}>{event.day === day ? 'Today' : formatDate(event.day)}{event.time && event.time !== '00:00' ? ` · ${event.time}` : ''}</time>
             <div><button type="button" className="directory-activity-person" onClick={() => openRecord({ id: event.id }, 'activity')}>{event.name}</button>
@@ -571,7 +635,7 @@ function Banners({ openScreen }) {
 }
 
 /* Draft vs applied (WF-03 filter contract): nothing changes until Apply; closing with a changed draft asks first. */
-function FiltersDrawer({ params, lists, managers, noticeHidden = false, onClose, onApply }) {
+function FiltersDrawer({ optionStatus, params, lists, managers, noticeHidden = false, onClose, onApply }) {
   const initial = Object.fromEntries(FILTER_KEYS.map((k) => [k, params[k] || '']));
   const [draft, setDraft] = useState(initial);
   const [fromValid, setFromValid] = useState(true);
@@ -592,6 +656,7 @@ function FiltersDrawer({ params, lists, managers, noticeHidden = false, onClose,
         <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button>
         <button type="button" className="ui-btn ui-btn-primary" data-write-allowed="" disabled={!datesValid} onClick={() => onApply(Object.fromEntries(FILTER_KEYS.map((k) => [k, draft[k] || null])))}>Apply filters</button>
       </>}>
+      {optionStatus}
       {/* Grouped by what a person asks: who they are in the job, where they sit, who they report to, when they joined. */}
       <div className="ui-filter-groups">
         <section aria-label="Job">
@@ -704,7 +769,7 @@ function BulkImpact({ ids, field, value }) {
   );
 }
 
-function BulkDrawer({ count, ids = [], lists, managers, value, onChange, onClose, onSend }) {
+function BulkDrawer({ optionStatus, count, ids = [], lists, managers, value, onChange, onClose, onSend }) {
   const [busy, setBusy] = useState(false);
   const reasonHints = useSuggestions('reason');
   /* Only lists the company has set up are offered (a branch once there is more than one to move between). */
@@ -717,6 +782,7 @@ function BulkDrawer({ count, ids = [], lists, managers, value, onChange, onClose
         <button type="button" className="ui-btn ui-btn-secondary" onClick={onClose}>Cancel</button>
         <Button variant="primary" loading={busy} disabled={!value.value} onClick={async () => { setBusy(true); try { await onSend(); } finally { setBusy(false); } }}>{`Change ${count}`}</Button>
       </>}>
+      {optionStatus}
       <div className="grid gap-4">
         <div><PopupSelect showValueSubtext={false} label="What" value={f[0]} onChange={(v) => onChange({ ...value, field: v, value: '' })} alwaysSearch={fields.length > 8} options={fields.map(([k, l]) => ({ value: k, label: l }))} /></div>
         <div><PopupSelect showValueSubtext={false} label="To" value={value.value} onChange={(v) => onChange({ ...value, value: v })} placeholder="Choose…" alwaysSearch options={[...(NO_CLEAR.has(f[0]) ? [] : [{ value: '__clear', label: 'None' }]), ...options.map((o) => ({ value: o.id, label: o.name }))]} /></div>

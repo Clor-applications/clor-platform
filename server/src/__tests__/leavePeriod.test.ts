@@ -79,6 +79,7 @@ describe('an April–March company', () => {
     await request(app).put(`/api/orgs/${c.orgId}/features`).set(at(c)).send({ features: { people: true } }).expect(200);
 
     await att(c, 'put', '/leave/settings', { startMonth: 4, startDay: 29 }).expect(400);
+    expect((await att(c, 'get', '/leave/settings?editing=1').expect(200)).body).toMatchObject({ canEditPeriod: true, locked: false });
     const set = (await att(c, 'put', '/leave/settings', { startMonth: 4, startDay: 1 }).expect(200)).body;
     /* The April–March period today is in, in India (a fixed 2026 one stopped being current on 1 Apr 2027). */
     const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
@@ -97,6 +98,9 @@ describe('an April–March company', () => {
 
     /* Today is in period P, which runs to 31 March of the next year; leave across that day is refused. */
     const sep = (await att(c, 'post', '/leave/requests', { employeeId: p.id, leaveTypeId: t.id, fromDate: d1, toDate: d2, reason: 'Family' }).expect(201)).body.request;
+    expect((await att(c, 'get', '/leave/settings?editing=1').expect(200)).body.locked).toBe(true);
+    expect((await att(c, 'get', '/leave/settings').expect(200)).body).not.toHaveProperty('locked');
+    await att(c, 'put', '/leave/settings', { startMonth: 1, startDay: 1 }).expect(409);
     await att(c, 'post', `/leave/requests/${sep.id}/approve`).expect(200);
     expect((await att(c, 'post', '/leave/requests', { employeeId: p.id, leaveTypeId: t.id, fromDate: `${P + 1}-03-31`, toDate: `${P + 1}-04-01`, reason: 'Across' }).expect(400)).body.error).toMatch(new RegExp(`${P + 1}-03-31`));
 
