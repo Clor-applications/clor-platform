@@ -9,8 +9,8 @@ vi.mock('@platform/admin/account', () => ({
   revokeInvitation: (...a) => api.revokeInvitation(...a),
 }));
 
-const roles = { listRoles: vi.fn() };
-vi.mock('@platform/admin/admin', () => ({ listRoles: (...a) => roles.listRoles(...a) }));
+const roles = { listRoles: vi.fn(), listBranches: vi.fn() };
+vi.mock('@platform/admin/admin', () => ({ listRoles: (...a) => roles.listRoles(...a), listBranches: (...a) => roles.listBranches(...a) }));
 
 const ask = vi.hoisted(() => ({ confirmDialog: vi.fn(async () => true) }));
 vi.mock('@ui/components/ui/notify', () => ({ confirmDialog: (...a) => ask.confirmDialog(...a), notify: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
@@ -27,11 +27,37 @@ beforeEach(() => {
   api.createInvitation.mockResolvedValue({ invitation: { id: 'i1' }, seatWarning: null });
   ask.confirmDialog.mockReset().mockResolvedValue(true);
   roles.listRoles.mockReset();
+  roles.listBranches.mockReset();
   roles.listRoles.mockResolvedValue({ roles: [{ id: 'r1', name: 'Accountant' }, { id: 'r2', name: 'Store keeper' }] });
 });
 
 /* W-3: the inviter reads what the person will get before sending (the spec's access preview). */
 describe('Workspace → Invitations', () => {
+  it('retries a failed branch check and previews only active branches for the open company', async () => {
+    roles.listBranches.mockRejectedValueOnce(Error()).mockResolvedValue({ branches: [
+      { id: 'main', branchName: 'Head office' }, { id: 'east', branchName: 'East office' }, { id: 'closed', branchName: 'Retired', isActive: false },
+    ] });
+    api.createInvitation.mockResolvedValue({ alreadyPending: true });
+    render(<Invitations tenant={tenant} companies={companies} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Invite people/ }));
+    fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'meera@example.test' } });
+    fireEvent.click(screen.getByLabelText('Anand Exports'));
+    fireEvent.click(screen.getByLabelText('Choose specific branches'));
+    const submit = screen.getByRole('button', { name: /Send invitation/ });
+    expect(submit).toBeDisabled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    const east = await screen.findByLabelText('East office');
+    expect(screen.queryByLabelText('Retired')).toBeNull();
+    expect(submit).toBeDisabled();
+    fireEvent.click(east);
+    expect(screen.getByText(/Branches in Anand Traders: East office/)).toBeVisible();
+    fireEvent.click(submit);
+    expect(await screen.findByText(/already pending/)).toBeVisible();
+    expect(api.createInvitation).toHaveBeenCalledWith({
+      email: 'meera@example.test', accountRole: 'MEMBER', grants: [{ orgId: 'c1', branchIds: ['east'] }, { orgId: 'c2' }],
+    });
+  });
+
   it('says in plain words what the person will get', () => {
     expect(accessPreview({ role: 'MEMBER', companyNames: ['Anand Traders'] })).toBe('Joins as member in Anand Traders. App access comes from roles.');
   });

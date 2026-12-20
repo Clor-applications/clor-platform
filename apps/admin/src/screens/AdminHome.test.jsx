@@ -1,3 +1,4 @@
+import SetupGuide from './SetupGuide';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BookOpen, Briefcase, Users, Wallet } from 'lucide-react';
@@ -359,4 +360,35 @@ it('reports an unavailable invitation check and retries just that source', async
   expect(await screen.findByText('No pending invitations')).toBeInTheDocument();
   expect(api.getAccountMe).toHaveBeenCalledTimes(1);
   expect(api.listInvitations).toHaveBeenCalledTimes(2);
+});
+
+it('resumes only a permitted company setup task on a Books-only account', async () => {
+  const openScreen = vi.fn();
+  api.getAccountMe.mockResolvedValue({ role: 'OWNER', apps: ['accounting'] });
+  api.listInvitations.mockResolvedValue({ invitations: [{ status: 'PENDING', grants: [{ orgId: 'c2' }] }] });
+  render(<AdminHome tenant={{ ...tenant, subscriptions: ['accounting'] }} catalog={CATALOG}
+    navItems={[{ key: 'home' }, { key: 'members' }]} openScreen={openScreen} />);
+  const panel = await screen.findByRole('region', { name: 'Workspace setup' });
+  fireEvent.click(within(panel).getByRole('button', { name: 'Invite your team' }));
+  expect(openScreen).toHaveBeenCalledWith('members', { add: 'people' });
+  fireEvent.click(screen.getByRole('button', { name: /Company setup/ }));
+  const drawer = within(await screen.findByRole('dialog'));
+  expect(drawer.queryByRole('button', { name: /Add company details/ })).toBeNull();
+  expect(drawer.queryByText(/Attendance/i)).toBeNull();
+  expect(drawer.getByRole('button', { name: /Continue · Invite your team/ })).toBeEnabled();
+});
+
+it('does not treat a failed setup check as an invitation to add members again', async () => {
+  http.apiFetch.mockResolvedValue({ company: { pan: 'ABCDX1234A', addressLine: 'Main Road' } });
+  api.listInvitations.mockRejectedValueOnce(Error()).mockResolvedValue({ invitations: [{ status: 'PENDING', grants: [{ orgId: 'c1' }] }] });
+  const view = render(<SetupGuide tenant={tenant} screen="members" navItems={[{ key: 'members' }]} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry setup check' }));
+  fireEvent.click(await screen.findByRole('button', { name: /Setup.*of.*done/ }));
+  const drawer = within(await screen.findByRole('dialog'));
+  expect(drawer.getByText(/Invitation sent. Check Invitations/)).toBeVisible();
+  expect(drawer.queryByRole('button', { name: /Invite your team/ })).toBeNull();
+  api.getAccountMe.mockResolvedValue({ role: 'MEMBER' });
+  view.rerender(<SetupGuide tenant={{ ...tenant, id: 'c2' }} screen="members" navItems={[]} />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: /Setup.*of.*done/ })).toBeNull();
 });

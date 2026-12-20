@@ -298,7 +298,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   };
 
   /* The setup card opens the first unfinished step. */
-  const nextStep = steps ? steps.find((x) => !x.done) : null;
+  const nextStep = steps ? steps.find((x) => !x.done && may.has(x.screen)) : null;
   const priority = { danger: 0, warn: 1 };
   const actions = attention
     .map((a) => ({ ...a, area: areaOf(a.key) }))
@@ -381,7 +381,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
         </div>
 
         {steps && checklistOpen && <SetupChecklist steps={steps} open onClose={() => setChecklistOpen(false)}
-          goTo={openScreen} canOpen={key => may.has(key)} />}
+          goTo={openScreen} companyName={tenant?.name} canOpen={key => may.has(key)} />}
 
         <div className="wsh-workboard">
           <div className="wsh-dashboard-main">
@@ -458,7 +458,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
           </div>
           {showReports ? <div className="wsh-dashboard-aside">
             {showSignIns && <SignIns key={tenant?.id} />}
-            {steps?.length > 0 && <HomeSetupGauge done={stepsDone} total={steps.length} onContinue={nextStep && go(nextStep.screen, nextStep.params)} />}
+            {steps?.length > 0 && <HomeSetupGauge done={stepsDone} total={steps.length} nextStep={nextStep?.title} onContinue={nextStep && go(nextStep.screen, nextStep.params)} />}
             {showMembers && <MembersByCompany companies={overview?.companies || []} directory={directory || []} />}
             {companySnapshot.length ? (
               <section aria-labelledby="ws-company-snapshot" className="wsh-snapshot wsh-panel">
