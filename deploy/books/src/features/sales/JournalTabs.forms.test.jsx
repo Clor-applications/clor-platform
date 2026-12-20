@@ -101,15 +101,19 @@ describe('journal tabs on transaction forms', () => {
 
     fireEvent.click(journal);
     const preview = () => within(screen.getByRole('tabpanel', { name: 'Journal Items' }));
-    const purchaseRow = preview().getByRole('row', { name: /Purchase Accounts.*100/ });
-    expect(within(purchaseRow).getAllByRole('cell')[0]).toHaveTextContent(/^Purchase Accounts$/);
-    expect(preview().getAllByRole('cell', { name: /100/ }).length).toBeGreaterThan(1);
+    const expectPosting = (amount) => {
+      const purchase = preview().getByRole('row', { name: /^Purchase Accounts Purchases / });
+      const payable = preview().getByRole('row', { name: /^Accounts Payable Purchase Accounts / });
+      expect(Array.from(purchase.cells, cell => cell.textContent.trim()).slice(-2)).toEqual([amount, '—']);
+      expect(Array.from(payable.cells, cell => cell.textContent.trim()).slice(-2)).toEqual(['—', amount]);
+    };
+    expectPosting('₹100.00');
 
     fireEvent.click(lines);
     expect(rate).toHaveValue(100);
     fireEvent.change(rate, { target: { value: '125' } });
     fireEvent.click(journal);
-    expect(preview().getAllByRole('cell', { name: /125/ }).length).toBeGreaterThan(1);
+    expectPosting('₹125.00');
   });
 
   it('shows the named IGST ledgers on an interstate transfer', () => {

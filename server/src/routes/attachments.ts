@@ -28,6 +28,8 @@ const resources: Record<string, [string, string]> = {
   itemCategory: ['MASTERS', 'Masters'], priceList: ['MASTERS', 'Masters'],
   fixedAsset: ['ACCOUNTING', 'Ledger'],
 };
+const activityEntity = (type: string) => ({ creditNote: 'CREDIT_NOTE', debitNote: 'DEBIT_NOTE', salesOrder: 'SALES_ORDER', purchaseOrder: 'PURCHASE_ORDER', deliveryChallan: 'DELIVERY_CHALLAN', branchTransfer: 'STOCK_TRANSFER', warehouseTransfer: 'STOCK_TRANSFER', stockAdjustment: 'STOCK_ADJUSTMENT' } as Record<string, string>)[type] || type.toUpperCase();
+
 const querySchema = z.object({
   entityType: z.string().refine((value) => Object.hasOwn(resources, value)),
   entityId: z.string().min(1).max(160),
