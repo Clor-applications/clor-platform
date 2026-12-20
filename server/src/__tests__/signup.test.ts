@@ -11,8 +11,8 @@ const { buildApp } = await import('../app.js');
 const { codeAt, stepNow } = await import('../services/totp.js');
 const { clearOfStepEdge } = await import('./totpTiming.js');
 const { platformPrisma } = await import('../utils/platformPrisma.js');
-const { withImplied, SIGNUP_LINK_HOURS } = await import('../routes/signup.js');
-const { offerFrom, DEFAULT_TRIAL_DAYS } = await import('../services/trialPlan.js');
+const { SIGNUP_LINK_HOURS } = await import('../routes/signup.js');
+const { selectionOffer, trialLengths, withImplied, offerFrom, DEFAULT_TRIAL_DAYS } = await import('../services/trialPlan.js');
 
 const app = buildApp().listen(0, '127.0.0.1');
 afterAll(async () => {
@@ -96,12 +96,13 @@ describe('the email step', () => {
   }, 60_000);
 
   it('asking again replaces the link: one pending row per email, and the old link stops working', async () => {
-    const a = await started();
+    const a = await started({ plan: 'books-monthly' });
     const b = await started({ email: a.email, app: 'people' });
+    expect(b.row.planCode).toBeNull();
     expect(b.row.id).toBe(a.row.id);
     expect(b.row).toMatchObject({ app: 'people', sendCount: 2 });
     await request(app).get('/api/public/signup/pending').query({ t: a.token }).expect(410);
-    expect((await request(app).get('/api/public/signup/pending').query({ t: b.token }).expect(200)).body).toMatchObject({ email: a.email, app: 'people', trialDays: DEFAULT_TRIAL_DAYS });
+    expect((await request(app).get('/api/public/signup/pending').query({ t: b.token }).expect(200)).body).toMatchObject({ email: a.email, app: 'people', trialDays: DEFAULT_TRIAL_DAYS, daysBySelection: { people: 30, 'accounting,people': 30 } });
   });
 
   it('limits one email address, then one address on the network', async () => {
@@ -258,6 +259,10 @@ describe('the trial itself', () => {
     ];
     /* Only plans on the site whose apps are sold are self-serve: Payroll is off the site, Projects is not sold yet. */
     expect(offerFrom(plans).apps.map((a) => a.code)).toEqual(['accounting', 'people', 'attendance']);
+    const longer = [...plans, { ...plans[1], code: 'hr-plus', trialDays: 45 }];
+    expect(trialLengths(longer, 'hr-plus')).toMatchObject({ people: 45, 'accounting,people': 14, accounting: 30 });
+    expect(selectionOffer(longer, ['people'], 'hr-plus')).toMatchObject({ apps: ['people', 'attendance'], offer: { trialDays: 45 } });
+    expect(selectionOffer(longer, ['people', 'accounting'], 'hr-plus').offer.trialDays).toBe(14);
     expect(offerFrom(plans, ['books'])).toMatchObject({ trialDays: 30, planCode: 'books-starter', source: 'published' });
     expect(offerFrom(plans, ['people', 'attendance'])).toMatchObject({ trialDays: 14, planCode: 'hr' });
     expect(offerFrom(plans, ['accounting', 'people'])).toMatchObject({ trialDays: 14, planCode: null });
@@ -357,8 +362,18 @@ describe('Trials in the operator console', () => {
     expect(list.signups.find((s: any) => s.email === a.email)).toMatchObject({ status: 'PENDING', app: 'accounting', sendCount: 1 });
 
     expect((await request(app).post(`/api/ops/signups/${a.row.id}/resend`).set(bearer(op.token)).expect(403)).body.code).toBe('STEP_UP_REQUIRED');
+    const search = (status: string, q: string) => request(app).get('/api/ops/signups').query({ status, q }).set(bearer(op.token)).expect(200);
+    await platformPrisma.trialSignup.update({ where: { id: a.row.id }, data: { expiresAt: new Date(Date.now() - 1000), provisioningAt: new Date() } });
+    const expired = (await search('EXPIRED', a.email.toUpperCase())).body;
+    expect(expired).toMatchObject({ total: 1, counts: { PENDING: 0, EXPIRED: 1, CONFIRMED: 0 }, signups: [{ id: a.row.id, status: 'EXPIRED' }] });
+    expect(expired.signups[0]).not.toHaveProperty('tokenHash');
+    expect((await search('PENDING', a.email)).body.total).toBe(0);
+    await request(app).post(`/api/ops/signups/${a.row.id}/resend`).set(h).expect(409);
+    expect((await platformPrisma.trialSignup.findUniqueOrThrow({ where: { id: a.row.id } })).tokenHash).toBe(a.row.tokenHash);
+    await platformPrisma.trialSignup.update({ where: { id: a.row.id }, data: { provisioningAt: null } });
     const sent = (await request(app).post(`/api/ops/signups/${a.row.id}/resend`).set(h).expect(200)).body.signup;
     expect(sent.sendCount).toBe(2);
+    expect((await search('PENDING', a.email)).body.counts).toMatchObject({ PENDING: 1, EXPIRED: 0 });
     await request(app).get('/api/public/signup/pending').query({ t: a.token }).expect(410);
     const mails = await platformPrisma.emailOutbox.findMany({ where: { templateKey: 'signup.confirm', relatedId: a.row.id } });
     expect(mails).toHaveLength(2);
@@ -366,7 +381,15 @@ describe('Trials in the operator console', () => {
     expect((audit?.detail as any)?.trialSignupId).toBe(a.row.id);
 
     /* A confirmed one has nothing to send. */
-    await setup(b.token).expect(201);
+    const name = `Example Textiles ${rnd()}`;
+    await setup(b.token, { companyName: name }).expect(201);
+    const result = (await search('CONFIRMED', name.toUpperCase())).body;
+    expect(result.total).toBe(1);
+    const demo = await platformPrisma.demoRequest.create({ data: { name: 'Asha Rao', company: name, apps: ['accounting'], email: b.email } });
+    const details = () => request(app).get('/api/ops/demo-requests/' + demo.id).set(bearer(op.token)).expect(200);
+    expect((await details()).body).toMatchObject({ account: null, trialAccount: { id: result.signups[0].accountId }, request: { accountId: null } });
+    await platformPrisma.demoRequest.update({ where: { id: demo.id }, data: { email: a.email } });
+    expect((await details()).body.trialAccount).toBeNull();
     expect((await request(app).post(`/api/ops/signups/${b.row.id}/resend`).set(h).expect(409)).body.code).toBe('CONFIRMED');
     const confirmed = (await request(app).get('/api/ops/signups').query({ status: 'CONFIRMED' }).set(bearer(op.token)).expect(200)).body.signups;
     expect(confirmed.find((s: any) => s.email === b.email)).toMatchObject({ status: 'CONFIRMED', apps: ['accounting'] });

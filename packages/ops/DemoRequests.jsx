@@ -268,12 +268,19 @@ export function DemoRequestDetail({ id, role, back, openAccount, quote }) {
             {quote && <button className="ws-btn ws-btn--quiet" onClick={() => quote({ app: r.apps?.[0], users: r.users })}>Preview price</button>}
             {closed && d.account ? (
               <button type="button" className="ws-btn ws-btn--quiet" onClick={() => openAccount(d.account.id)}>Open the account</button>
+            ) : d.trialAccount ? (
+              <button type="button" className="ws-btn ws-btn--primary" onClick={() => openAccount(d.trialAccount.id)}>Review existing account</button>
             ) : mayCreate && !closed ? (
               <button type="button" className="ws-btn ws-btn--primary" onClick={() => setCreating(true)}>Create account</button>
             ) : null}
           </div>
         }
       />
+      {d.trialAccount && (
+        <p className="ws-notice" role="status">
+          This email started a trial for <strong>{d.trialAccount.name}</strong>. Check the company with the client before discussing account details. The demo request is still separate.
+        </p>
+      )}
       {closed && d.account ? (
         <p className="ws-notice" role="status">
           Account made: {d.account.name} (<span className="ui-mono">{d.account.code || '—'}</span>). The owner was emailed a link to set their password.
@@ -383,7 +390,7 @@ export function DemoRequestDetail({ id, role, back, openAccount, quote }) {
         </aside>
       </div>
 
-      <CreateAccount open={creating} request={r} onClose={() => setCreating(false)} onDone={() => { setCreating(false); load(); }} />
+      <CreateAccount open={creating} request={r} daysBySelection={d.daysBySelection} onClose={() => setCreating(false)} onDone={() => { setCreating(false); load(); }} />
     </>
   );
 }
@@ -454,24 +461,26 @@ function ExplorePanel({ id, pass, mayAct, onChange }) {
   );
 }
 
-function CreateAccount({ open, request, onClose, onDone }) {
+function CreateAccount({ open, request, daysBySelection, onClose, onDone }) {
   const [ownerEmail, setOwnerEmail] = useState('');
   const [state, setState] = useState('');
   const [apps, setApps] = useState(() => new Set(request.apps));
-  const [trialDays, setTrialDays] = useState(30);
+  const [customDays, setCustomDays] = useState(null);
+  const suggestedDays = daysBySelection?.[[...apps].sort().join(',')] ?? (daysBySelection ? 0 : 30);
+  const trialDays = customDays ?? (suggestedDays || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     if (!open) return;
     setOwnerEmail('');
     setState('');
-    setTrialDays(30);
+    setCustomDays(null);
     setApps(new Set(request.apps));
     setError('');
   }, [open, request.apps]);
   const days = Number(trialDays);
   const daysOk = /^\d+$/.test(String(trialDays)) && Number.isInteger(days) && days >= 1 && days <= 90;
-  const dirty = Boolean(state || ownerEmail) || String(trialDays) !== '30' || apps.size !== request.apps.length || request.apps.some((k) => !apps.has(k));
+  const dirty = Boolean(state || ownerEmail) || customDays !== null || apps.size !== request.apps.length || request.apps.some((k) => !apps.has(k));
   const close = () => { if (!busy) onClose(); };
   const submit = async (e) => {
     e.preventDefault();
@@ -519,8 +528,8 @@ function CreateAccount({ open, request, onClose, onDone }) {
           <legend className="text-sm font-semibold" style={{ marginBottom: 6 }}>Apps</legend>
           {APPS.map(([k, label]) => (
             <label key={k}>
-              <input type="checkbox" checked={apps.has(k)} onChange={() => setApps((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; })} /> {label}
-              {request.apps.includes(k) ? <span className="ws-item-sub"> · asked for</span> : null}
+              <input type="checkbox" checked={apps.has(k) || (k === 'attendance' && apps.has('people'))} disabled={k === 'attendance' && apps.has('people')} onChange={() => setApps((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; })} /> {label}
+              {k === 'attendance' && apps.has('people') ? <span className="ws-item-sub"> · included with People</span> : request.apps.includes(k) ? <span className="ws-item-sub"> · asked for</span> : null}
             </label>
           ))}
         </fieldset>
@@ -532,11 +541,11 @@ function CreateAccount({ open, request, onClose, onDone }) {
             type="text"
             inputMode="numeric"
             value={trialDays}
-            onChange={(e) => setTrialDays(e.target.value)}
+            onChange={(e) => setCustomDays(e.target.value)}
             aria-invalid={!daysOk || undefined}
             aria-describedby="ops-demo-days-hint"
           />
-          <span id="ops-demo-days-hint" className="text-xs" style={{ color: daysOk ? 'rgb(var(--fg-muted))' : 'rgb(var(--ws-danger))' }}>1 to 90 days.</span>
+          <span id="ops-demo-days-hint" className="text-xs" style={{ color: daysOk ? 'rgb(var(--fg-muted))' : 'rgb(var(--ws-danger))' }}>{suggestedDays ? `Standard trial is ${suggestedDays} days. ` : 'No standard trial for this selection. '}Enter 1 to 90 days.</span>
         </label>
         <p className="ws-card-blurb">
           {apps.size ? `They will open ${appName(request.apps.find((k) => apps.has(k)) || APPS.map(([k]) => k).find((k) => apps.has(k)))} first. ` : 'Tick at least one app. '}

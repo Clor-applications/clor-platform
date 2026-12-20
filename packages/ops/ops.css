@@ -1468,6 +1468,35 @@ html[data-portal='ops'] #ops-main .ops-filters > * { min-width: 0; max-width: 10
 @media (prefers-reduced-motion: reduce) {
   .ops-trend-bars span { transition: none; }
 }
+
+html[data-portal='ops'] #ops-main .ops-trial-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+html[data-portal='ops'] #ops-main .ops-trial-actions .ws-btn { margin: 0 !important; }
+
+/* Let long owner addresses wrap before they push the trial actions off the sheet. */
+@media (min-width: 850px) {
+  html[data-portal='ops'] #ops-main .ops-trial-table { table-layout: fixed; }
+  html[data-portal='ops'] #ops-main .ops-trial-table :is(th, td) { padding-inline: 10px; white-space: normal; }
+  html[data-portal='ops'] #ops-main .ops-trial-table :is(th, td):last-child { width: 10rem; }
+  html[data-portal='ops'] #ops-main .ops-trial-table .ws-btn { max-width: 100%; white-space: normal; height: auto; }
+  html[data-portal='ops'] #ops-main .ops-trial-table .ws-pill {
+    max-width: 100%;
+    white-space: normal !important;
+    height: auto !important;
+    line-height: 1.4;
+    padding-block: 4px;
+  }
+  html[data-portal='ops'] #ops-main .ops-trial-table :is(th, td):nth-last-child(2) { width: 9rem; }
+  html[data-portal='ops'] #ops-main .ops-trial-actions { flex-direction: column; align-items: stretch; }
+}
+@media (min-width: 1220px) {
+  html[data-portal='ops'] #ops-main .ops-trial-table .ops-trial-date { width: 8rem; }
+  html[data-portal='ops'] #ops-main .ops-trial-table .ops-trial-product { width: 7rem; }
+}
+
 /* The shared fixed-height cards otherwise truncate report amounts on phones. */
 html[data-portal='ops'] #ops-main .ops-revenue-stats { grid-auto-rows: minmax(6.5rem, auto) !important; }
 html[data-portal='ops'] #ops-main .ops-revenue-stats :is(.ws-stat-label, .ws-stat-value, .ws-stat-note) {

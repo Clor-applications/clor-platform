@@ -135,7 +135,7 @@ export default function Pricing() {
 
   return (
     <>
-      <PageHead eyebrow="Pricing" title="Pay for the products you use." intro="New accounts include a 30-day free trial by default. Choose a subscription for each product you use and add others when you need them." />
+      <PageHead eyebrow="Pricing" title="Pay for the products you use." intro="Compare plans and free trial lengths. You can add more products when you need them." />
       {plans.length ? (
         <section className="section section--tight">
           <div className="wrap stack" style={{ '--stack': 'var(--s-6)' }}>

@@ -41,6 +41,17 @@ describe('Demo requests in the operator console', () => {
     expect(open).toHaveBeenCalledWith('d1');
   });
 
+  it('offers staff an account check for a matching trial and keeps the enquiry separate', async () => {
+    api.one.mockResolvedValue({ request: asha, trialAccount: { id: 'trial1', name: 'Rao Retail' }, history: [] });
+    const openAccount = vi.fn();
+    render(<DemoRequestDetail id="d1" role="SALES" openAccount={openAccount} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Review existing account' }));
+    expect(openAccount).toHaveBeenCalledWith('trial1');
+    expect(screen.queryByRole('button', { name: 'Create account' })).not.toBeInTheDocument();
+    expect(api.set).not.toHaveBeenCalled();
+    expect(api.create).not.toHaveBeenCalled();
+  });
+
   it('saves a status with a note, and creates the account with the state chosen', async () => {
     api.one.mockResolvedValue({ request: asha, account: null, history: [] });
     api.set.mockResolvedValue({});
@@ -57,6 +68,20 @@ describe('Demo requests in the operator console', () => {
     const buttons = screen.getAllByRole('button', { name: 'Create account' });
     fireEvent.click(buttons[buttons.length - 1]);
     await waitFor(() => expect(api.create).toHaveBeenCalledWith('d1', { state: 'Karnataka', apps: ['accounting', 'people'], trialDays: 30 }));
+  });
+
+  it('updates suggested trial days as products change and preserves an explicit staff override', async () => {
+    api.one.mockResolvedValue({ request: asha, daysBySelection: { 'accounting,people': 14, people: 21 }, history: [] });
+    render(<DemoRequestDetail id="d1" role="SALES" />);
+    fireEvent.click(await screen.findByText('Create account'));
+    const days = screen.getByLabelText(/Trial length/);
+    expect(days).toHaveValue('14');
+    expect(screen.getByRole('checkbox', { name: /Attendance/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Books/ }));
+    expect(days).toHaveValue('21');
+    fireEvent.change(days, { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Books/ }));
+    expect(days).toHaveValue('10');
   });
 
   it('lets Sales open a demo and rejects an invalid trial length without truncating it', async () => {

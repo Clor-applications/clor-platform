@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { firstVisit } from '../firstVisit.js';
 import { Link, useLeaveGuard, useSearch } from '../router.jsx';
-import { SITE } from '../site.js';
+import { SITE, signUpFor } from '../site.js';
 import { useProducts } from '../catalogue.js';
 import { PageHead } from './Pages.jsx';
 
@@ -67,6 +67,8 @@ export default function Demo() {
   const available = useProducts().filter((p) => p.status === 'available');
   const cameFor = available.find((p) => p.slug === params.get('app'))?.slug;
   const apps = new Set(available.filter((p) => chosenApps ? chosenApps.has(p.slug) : p.slug === cameFor).map((p) => p.slug));
+  const primary = apps.has(cameFor) ? cameFor : [...apps][0];
+  const trialUrl = signUpFor(primary);
   const firm = params.get('audience') === 'firm';
   const [method, setMethod] = useState('email');
 
@@ -141,7 +143,7 @@ export default function Demo() {
       if (r.ok) {
         /* Explore (roadmap item 6): a 14-day link to a sample company, also mailed to them. Only a link to the app itself is followed. */
         const explore = typeof body.explore?.url === 'string' && body.explore.url.startsWith(`${SITE.appUrl}/explore?`) ? body.explore.url : '';
-        setDone({ name: form.name.trim().split(/\s+/)[0], contact: form[method].trim(), method, explore });
+        setDone({ name: form.name.trim().split(/\s+/)[0], contact: form[method].trim(), method, explore, trialUrl });
         return undefined;
       }
       if (r.status === 400 && body.fields) {
@@ -181,6 +183,9 @@ export default function Demo() {
                 </a>
               </>
             ) : null}
+            <p className="body">
+              Ready to work with your own company? <a href={done.trialUrl}>Start a free trial</a>. Your demo request stays open.
+            </p>
             <p className="body">
               Anything to add? Write to <a href={`mailto:${SITE.salesEmail}`}>{SITE.salesEmail}</a>.
             </p>
@@ -270,8 +275,11 @@ export default function Demo() {
             <ol className="demo-steps body">
               <li>We agree on a time by your preferred contact method.</li>
               <li>We show you CLOR doing work like yours, on a video call.</li>
-              <li>If you decide to go ahead, we set up your chosen products and email you a link to set your password. New accounts include a 30-day free trial by default.</li>
+              <li>If you’ve already started a trial, tell us what you want to set up in your account.</li>
             </ol>
+            <h2 className="h-3">Prefer to try it yourself?</h2>
+            <p className="body">Set up your own company without waiting for a call. You can choose more products during setup.</p>
+            <a className="btn btn--trial" href={trialUrl} target="_blank" rel="noopener noreferrer">Start a free trial</a>
             <h2 className="h-3">Rather write?</h2>
             <p className="body">
               <a href={`mailto:${SITE.salesEmail}`}>{SITE.salesEmail}</a>

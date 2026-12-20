@@ -17,7 +17,7 @@ import { sendTemplate } from '../services/mailer.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
 import { ProvisionError, provisionAccount } from '../services/accountProvisioning.js';
 import { QuotaBusyError } from '../services/quotaLock.js';
-import { APP_OF, trialOffer } from '../services/trialPlan.js';
+import { APP_OF, publishedPlans, selectionOffer, trialOffer, trialLengths } from '../services/trialPlan.js';
 import { DEFAULT_POLICY, validatePassword } from '../services/policy.js';
 import { audit } from './ops.js';
 
@@ -62,14 +62,20 @@ const appUrl = () => (process.env.APP_URL || 'http://localhost:5173').replace(/\
 export const startUrl = (token: string) => `${appUrl()}/start?t=${encodeURIComponent(token)}`;
 
 const APP_NAMES: Record<string, string> = { accounting: 'Books', people: 'People', attendance: 'Attendance', payroll: 'Payroll' };
-const appCode = (v: unknown) => APP_OF[String(v || '').toLowerCase()] || null;
-
-/** People includes Attendance (owner, 9 Nov 2026): a company that takes People has Attendance too. */
-export const withImplied = (codes: string[]) => {
-  const out = [...new Set(codes)];
-  if (out.includes('people') && !out.includes('attendance')) out.push('attendance');
-  return out;
+const appCode = (v: unknown) => {
+  const key = String(v || '').toLowerCase();
+  return Object.hasOwn(APP_OF, key) ? APP_OF[key] : null;
 };
+
+async function initialOffer(app: string | null, plan: string | null) {
+  return selectionOffer(await publishedPlans(), app ? [app] : [], plan).offer;
+}
+
+// A new link must never replace a link being claimed, or reopen an account.
+const availableLink = (row: { id: string; tokenHash: string; status: string }) => ({
+  id: row.id, tokenHash: row.tokenHash, accountId: null, status: row.status,
+  OR: [{ provisioningAt: null }, { provisioningAt: { lt: new Date(Date.now() - 10 * 60_000) } }],
+});
 
 export class LinkEnded extends Error {
   status = 410;
@@ -85,14 +91,14 @@ async function pendingFor(token: string) {
   const row = t.length >= 20 ? await platformPrisma.trialSignup.findUnique({ where: { tokenHash: sha256(t) } }) : null;
   if (!row || row.status !== 'PENDING') throw new LinkEnded();
   if (row.expiresAt.getTime() <= Date.now()) {
-    await platformPrisma.trialSignup.update({ where: { id: row.id }, data: { status: 'EXPIRED' } });
+    await platformPrisma.trialSignup.updateMany({ where: availableLink(row), data: { status: 'EXPIRED' } });
     throw new LinkEnded();
   }
   return row;
 }
 
 async function mailLink(row: { id: string; email: string; app: string | null; planCode: string | null }, token: string) {
-  const offer = await trialOffer(row.app ? [row.app] : [], row.planCode);
+  const offer = await initialOffer(row.app, row.planCode);
   await sendTemplate({
     templateKey: 'signup.confirm',
     to: row.email,
@@ -115,7 +121,7 @@ async function mailLink(row: { id: string; email: string; app: string | null; pl
 signupRouter.get('/public/signup/options', (req, res) =>
   outsideTenant('trial: the offer', async () => {
     const app = appCode(req.query.app);
-    const offer = await trialOffer(app ? [app] : [], req.query.plan ? String(req.query.plan) : null);
+    const offer = await initialOffer(app, req.query.plan ? String(req.query.plan) : null);
     res.set('Cache-Control', 'public, max-age=60');
     res.json({ apps: offer.apps, trialDays: offer.trialDays, planCode: offer.planCode, linkHours: SIGNUP_LINK_HOURS });
   }),
@@ -140,8 +146,10 @@ signupRouter.post('/public/signup/start', ...signupStartLimiter, (req, res) =>
     const { email } = parsed.data;
     const app = appCode(parsed.data.app);
     const planCode = parsed.data.plan ? String(parsed.data.plan).toLowerCase() : null;
-    const offer = await trialOffer(app ? [app] : [], planCode);
+    const offer = await initialOffer(app, planCode);
     if (app && !offer.apps.some((a) => a.code === app)) return res.status(400).json({ error: `${APP_NAMES[app] || app} cannot be started on its own yet. Ask us for a demo.`, code: 'NOT_SELF_SERVE' });
+
+    if (!offer.apps.length || offer.trialDays <= 0) return res.status(400).json({ error: 'Choose a product with a free trial or request a demo.', code: 'NOT_SELF_SERVE' });
 
     const taken = await platformPrisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } }, select: { id: true } });
     if (taken) {
@@ -157,9 +165,12 @@ signupRouter.post('/public/signup/start', ...signupStartLimiter, (req, res) =>
     const expiresAt = new Date(Date.now() + SIGNUP_LINK_HOURS * 3_600_000);
     /* Asking again replaces the earlier link for this address: one pending signup per email, the newest link the only one that works. */
     const open = await platformPrisma.trialSignup.findFirst({ where: { email, status: 'PENDING' }, orderBy: { createdAt: 'desc' } });
-    const row = open
-      ? await platformPrisma.trialSignup.update({ where: { id: open.id }, data: { tokenHash: sha256(token), app: app ?? open.app, planCode: planCode ?? open.planCode, expiresAt, ip: ip ?? null, userAgent } })
-      : await platformPrisma.trialSignup.create({ data: { email, tokenHash: sha256(token), app, planCode, expiresAt, ip: ip ?? null, userAgent } });
+    const data = { email, tokenHash: sha256(token), app, planCode, expiresAt, ip: ip ?? null, userAgent, provisioningAt: null };
+    if (open) {
+      const changed = await platformPrisma.trialSignup.updateMany({ where: availableLink(open), data });
+      if (!changed.count) return res.status(201).json({ ok: true, email, linkHours: SIGNUP_LINK_HOURS, trialDays: offer.trialDays });
+    }
+    const row = open ? { ...open, ...data } : await platformPrisma.trialSignup.create({ data });
     await mailLink(row, token);
     await recordAuthEvent({ email, eventType: 'TRIAL_STARTED', ip, userAgent: userAgent ?? undefined, detail: JSON.stringify({ trialSignupId: row.id, app, resent: Boolean(open) }) });
     res.status(201).json({ ok: true, email, linkHours: SIGNUP_LINK_HOURS, trialDays: offer.trialDays, ...(isDevOrTest() ? { devStartToken: token } : {}) });
@@ -171,9 +182,11 @@ signupRouter.get('/public/signup/pending', ...signupLinkLimiter, (req, res) =>
   outsideTenant('trial: the setup page opening a link', async () => {
     try {
       const row = await pendingFor(String(req.query.t || ''));
-      const offer = await trialOffer(row.app ? [row.app] : [], row.planCode);
+      const plans = await publishedPlans();
+      const { offer } = selectionOffer(plans, row.app ? [row.app] : [], row.planCode);
+      const daysBySelection = trialLengths(plans, row.planCode);
       res.set('Cache-Control', 'no-store');
-      res.json({ email: row.email, app: row.app, apps: offer.apps, trialDays: offer.trialDays, planCode: offer.planCode, expiresAt: row.expiresAt });
+      res.json({ email: row.email, app: row.app, daysBySelection, apps: offer.apps, trialDays: offer.trialDays, planCode: offer.planCode, expiresAt: row.expiresAt });
     } catch (e) {
       if (e instanceof LinkEnded) return res.status(e.status).json({ error: e.message, code: e.code });
       throw e;
@@ -216,10 +229,8 @@ signupRouter.post('/public/signup/confirm', ...signupLinkLimiter, (req: Request,
       throw e;
     }
 
-    const offer = await trialOffer([], row.planCode);
-    const allowed = new Set(offer.apps.map((a) => a.code));
     const asked = d.apps.map(appCode).filter((a): a is string => Boolean(a));
-    const apps = withImplied(asked).filter((a) => allowed.has(a));
+    const { apps, offer: trial } = selectionOffer(await publishedPlans(), asked, row.planCode);
     if (!apps.length) return res.status(400).json({ error: 'Choose at least one app.', code: 'NO_APPS' });
     const state = String(d.state || '').trim();
     if (apps.includes('accounting') && !deriveStateCodeFromInput(state)) return res.status(400).json({ error: 'Choose the state of your head office. It decides CGST and SGST or IGST on every invoice.', code: 'STATE_REQUIRED' });
@@ -235,13 +246,12 @@ signupRouter.post('/public/signup/confirm', ...signupLinkLimiter, (req: Request,
     }
 
     /* The trial's length comes from the plan that carries these apps, the shortest among them as a quote does. */
-    const trial = await trialOffer(apps, row.planCode);
+    if (trial.trialDays <= 0) return res.status(400).json({ error: 'This selection has no free trial. Change products or request a demo.', code: 'NOT_SELF_SERVE' });
     const trialEndsAt = new Date(Date.now() + trial.trialDays * DAY);
 
     /* The claim, taken with a conditional update: a double click, or two tabs, cannot both start. Stale after ten minutes. */
-    const stale = new Date(Date.now() - 10 * 60_000);
     const claim = await platformPrisma.trialSignup.updateMany({
-      where: { id: row.id, accountId: null, status: 'PENDING', OR: [{ provisioningAt: null }, { provisioningAt: { lt: stale } }] },
+      where: { ...availableLink(row), expiresAt: { gt: new Date() } },
       data: { provisioningAt: new Date() },
     });
     if (!claim.count) return res.status(409).json({ error: 'This account is being made right now. Give it a minute, then sign in.', code: 'IN_PROGRESS' });
@@ -315,6 +325,7 @@ const shape = (r: any) => ({
 });
 
 const listQuery = z.object({
+  q: z.string().trim().max(100).optional(),
   status: z.enum(['all', 'PENDING', 'CONFIRMED', 'EXPIRED']).optional(),
   page: z.coerce.number().int().min(0).max(10_000).optional(),
 });
@@ -325,18 +336,27 @@ opsSignupsRouter.get('/ops/signups', (req, res) =>
   outsideTenant('ops: trial sign-ups', async () => {
     const parsed = listQuery.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: 'Those filters are not right. Clear them and try again.' });
-    const { status = 'all', page = 0 } = parsed.data;
-    const where = status === 'all' ? {} : { status };
-    const [total, rows, counts, offer] = await Promise.all([
-      platformPrisma.trialSignup.count({ where }),
-      platformPrisma.trialSignup.findMany({ where, orderBy: { createdAt: 'desc' }, skip: page * PAGE, take: PAGE }),
-      platformPrisma.trialSignup.groupBy({ by: ['status'], _count: true }),
+    const { status = 'all', q, page = 0 } = parsed.data;
+    const now = new Date();
+    const matches = { contains: q, mode: 'insensitive' as const };
+    const search = q ? { OR: [{ email: matches }, { companyName: matches }] } : {};
+    const filters = {
+      all: search,
+      PENDING: { ...search, status: 'PENDING', expiresAt: { gt: now } },
+      CONFIRMED: { ...search, status: 'CONFIRMED' },
+      EXPIRED: { AND: [search, { OR: [{ status: 'EXPIRED' }, { status: 'PENDING', expiresAt: { lte: now } }] }] },
+    };
+    const [rows, PENDING, CONFIRMED, EXPIRED, offer] = await Promise.all([
+      platformPrisma.trialSignup.findMany({ where: filters[status], orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: page * PAGE, take: PAGE }),
+      platformPrisma.trialSignup.count({ where: filters.PENDING }),
+      platformPrisma.trialSignup.count({ where: filters.CONFIRMED }),
+      platformPrisma.trialSignup.count({ where: filters.EXPIRED }),
       trialOffer(),
     ]);
-    /* A pending link that ran out reads as such without waiting for somebody to click it. */
-    const now = Date.now();
-    const signups = rows.map((r) => shape(r.status === 'PENDING' && r.expiresAt.getTime() <= now ? { ...r, status: 'EXPIRED' } : r));
-    res.json({ total, page, pageSize: PAGE, counts: Object.fromEntries(counts.map((c) => [c.status, Number(c._count) || 0])), signups, offer });
+    const counts = { PENDING, CONFIRMED, EXPIRED };
+    const total = status === 'all' ? PENDING + CONFIRMED + EXPIRED : counts[status];
+    const signups = rows.map(r => shape(r.status === 'PENDING' && r.expiresAt <= now ? { ...r, status: 'EXPIRED' } : r));
+    res.json({ total, page, pageSize: PAGE, counts, signups, offer });
   }),
 );
 
@@ -348,7 +368,10 @@ opsSignupsRouter.post('/ops/signups/:id/resend', requireOperatorRole('SUPPORT', 
     if (!r) return res.status(404).json({ error: 'No such sign-up' });
     if (r.status === 'CONFIRMED') return res.status(409).json({ error: 'This account is made; there is nothing to send.', code: 'CONFIRMED' });
     const token = newToken();
-    const row = await platformPrisma.trialSignup.update({ where: { id }, data: { tokenHash: sha256(token), status: 'PENDING', expiresAt: new Date(Date.now() + SIGNUP_LINK_HOURS * 3_600_000), provisioningAt: null } });
+    const data = { tokenHash: sha256(token), status: 'PENDING', expiresAt: new Date(Date.now() + SIGNUP_LINK_HOURS * 3_600_000), provisioningAt: null };
+    const changed = await platformPrisma.trialSignup.updateMany({ where: availableLink(r), data });
+    if (!changed.count) return res.status(409).json({ error: 'This sign-up changed. Refresh the list before sending another link.', code: 'IN_PROGRESS' });
+    const row = { ...r, ...data };
     await mailLink(row, token);
     await audit(req, 'TRIAL_LINK_RESENT', {}, { trialSignupId: id, email: r.email });
     res.json({ signup: shape({ ...row, sendCount: row.sendCount + 1 }) });

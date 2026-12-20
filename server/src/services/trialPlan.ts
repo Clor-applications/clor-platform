@@ -83,3 +83,29 @@ export function offerFrom(plans: PublishedPlan[] | null, wanted: string[] = [], 
 export async function trialOffer(wanted: string[] = [], planCode?: string | null): Promise<TrialOffer> {
   return offerFrom(await publishedPlans(), wanted, planCode);
 }
+
+/** People includes Attendance (owner, 9 Nov 2026): a company that takes People has Attendance too. */
+export const withImplied = (codes: string[]) => {
+  const out = [...new Set(codes)];
+  if (out.includes('people') && !out.includes('attendance')) out.push('attendance');
+  return out;
+};
+
+// Use the same published book and included products for the preview and activation.
+export function selectionOffer(plans: PublishedPlan[] | null, codes: string[], plan?: string | null) {
+  const allowed = new Set(offerFrom(plans).apps.map(a => a.code));
+  const apps = withImplied(codes).filter(code => allowed.has(code));
+  return { apps, offer: offerFrom(plans, apps, plan) };
+}
+
+// Four selectable products give at most 15 combinations. No network round trip per checkbox.
+export function trialLengths(plans: PublishedPlan[] | null, plan?: string | null) {
+  const allowed = new Set(offerFrom(plans).apps.map(app => app.code));
+  const codes = SITE_ORDER.filter(code => allowed.has(code)).sort();
+  const days: Record<string, number> = {};
+  for (let mask = 1; mask < 2 ** codes.length; mask++) {
+    const picked = codes.filter((_, i) => mask & (1 << i));
+    days[picked.join(',')] = selectionOffer(plans, picked, plan).offer.trialDays;
+  }
+  return days;
+}
