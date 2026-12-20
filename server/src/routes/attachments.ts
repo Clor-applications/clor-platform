@@ -1,3 +1,4 @@
+import { recordAudit } from '../services/auditTrail.js';
 import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -155,14 +156,14 @@ attachmentsRouter.post('/orgs/:orgId/attachments', async (req, res) => {
   const storageKey = store ? keyFor(orgId, 'books-attachments', randomUUID()) : null;
   if (store && storageKey && fileData) await store.put(orgId, storageKey, fileData, mimeType!);
   try {
-    const row = await prisma.$transaction(async tx => {
-      const row = await tx.entryAttachment.create({
+    const row = await prisma.entryAttachment.create({
       data: { accountId, orgId, branchId: body.branchId, entityType: body.entityType, entityId: body.entityId,
         kind: body.kind, name: body.name, particulars: body.particulars, mimeType, sizeBytes, storageKey,
         fileData: storageKey ? null : fileData, linkUrl, createdByUserId: req.auth!.userId },
     });
-      await tx.auditLog.create({ data: { accountId: row.accountId, orgId: row.orgId, branchId: row.branchId, entity: activityEntity(row.entityType), entityId: row.entityId, action: 'ATTACHMENT_UPLOADED', message: 'Document attached: ' + row.name, metadata: JSON.stringify({ attachmentId: row.id }), createdByUserId: req.auth!.userId } });
-      return row;
+    await recordAudit(req, {
+      entity: activityEntity(row.entityType), entityId: row.entityId, action: 'ATTACHMENT_UPLOADED',
+      message: 'Document attached: ' + row.name, metadata: { attachmentId: row.id },
     });
     res.status(201).json({ attachment: metadata(row) });
   } catch (error) {
