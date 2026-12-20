@@ -832,3 +832,121 @@
   [data-workspace-list] :is(.ui-card-sort .ui-select, .ui-btn.ui-card-direction) { min-height: 44px !important; }
   [data-workspace-list] .ui-card-sort .ui-select { width: auto; max-width: 11rem; }
 }
+
+/* Keep the identity and direct contact actions together above the profile sections. */
+:root[data-app='people'] #main-content .people-profile .pc-summary {
+  padding: 16px;
+  gap: 16px;
+  background: linear-gradient(110deg, rgb(var(--act) / .055), rgb(var(--surface)) 78%);
+}
+:root[data-app='people'] #main-content .people-profile .pc-summary-facts { gap: 12px 16px; }
+:root[data-app='people'] #main-content .people-profile .r62-contact { min-width: 0; overflow-wrap: anywhere; }
+:root[data-app='people'] #main-content .people-profile .r62-contact a.ui-link::after { content: none !important; }
+:root[data-app='people'] #main-content .people-profile .r62-contact a { max-width: 100%; overflow-wrap: anywhere; }
+:root[data-app='people'] #main-content :is(.people-profile, .people-add-employee) .ui-record-section > header {
+  border-bottom: 1px solid rgb(var(--people-rule)) !important;
+  padding-bottom: 8px;
+}
+:root[data-app='people'] #main-content .people-add-employee .ui-form-part-head > h2 {
+  border-bottom: 0 !important;
+  padding-bottom: 0 !important;
+}
+:root[data-app='people'] #main-content :is(.people-add-employee, .people-profile) .pc-section-title {
+  border-bottom: 1px solid rgb(var(--people-rule)) !important;
+}
+@media (max-width: 1023px) {
+  :root[data-app='people'] #main-content .people-profile .pc-summary { grid-template-columns: auto minmax(0, 1fr); }
+  :root[data-app='people'] #main-content .people-profile .pc-summary-facts { grid-column: 1 / -1; border-inline-start: 0; padding-inline-start: 0; }
+  :root[data-app='people'] #main-content .people-profile .ui-record-tablist {
+    flex-wrap: wrap;
+    overflow: visible;
+    gap: 4px;
+  }
+  :root[data-app='people'] #main-content .people-profile .ui-record-tablist .ui-tab {
+    padding-inline: 9px;
+    min-height: 44px;
+  }
+}
+@media (max-width: 639px) {
+  :root[data-app='people'] #main-content .people-profile .pc-summary { padding: 12px; gap: 12px; }
+  :root[data-app='people'] #main-content .people-profile .pc-summary-facts { gap: 8px; }
+  .people-profile .profile-location { display: none; }
+  .people-profile .profile-phone { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .people-profile .profile-phone dd { min-width: 0; margin: 0; }
+  .people-profile .profile-phone .r62-contact { gap: 12px; }
+}
+
+.people-hire-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-inline: 0;
+  padding: 0;
+  list-style: none;
+}
+.people-hire-steps li { min-width: 0; }
+.people-hire-steps li > * {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  font-size: .875rem;
+  font-weight: 600;
+  color: rgb(var(--fg-muted));
+  background: rgb(var(--surface-sunken));
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+.people-hire-steps b { font-variant-numeric: tabular-nums; }
+.people-hire-steps [aria-current] > span { background: rgb(var(--tint)); color: rgb(var(--act-hover)); box-shadow: inset 0 0 0 1px rgb(var(--act) / .28); }
+.people-hire-steps li button { color: rgb(var(--act-hover)); background: rgb(var(--act) / .045); }
+.people-hire-steps button:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 760px) {
+  .people-hire-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+}
+.people-joining-card {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  justify-items: start;
+  gap: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.people-joining-card .ui-pill { white-space: normal; max-width: 100%; }
+.people-joining-next { display: grid; width: 100%; gap: 2px; padding-top: 8px; margin-top: 4px; border-top: 1px solid rgb(var(--people-rule)); }
+.people-joining-next > span:first-child { font-size: .8125rem; font-weight: 600; color: rgb(var(--act-hover)); }
+.people-joining-next .truncate { white-space: normal; overflow: visible; }
+.people-correction-applied { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.people-correction-applied button { min-height: 44px; }
+.people-settings-quick {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 6px;
+}
+.people-settings-quick button {
+  display: flex;
+  align-items: center;
+  text-align: start;
+  gap: 9px;
+  padding: 10px 12px;
+  min-height: 46px;
+  border-radius: 9px;
+  color: rgb(var(--act-hover));
+  background: rgb(var(--tint));
+  font-size: .875rem;
+  line-height: 1.4;
+  font-weight: 600;
+  transition: background-color .16s ease-out;
+}
+.people-settings-quick button svg { flex: none; }
+.people-settings-quick button span { min-width: 0; overflow-wrap: anywhere; }
+.people-settings-quick button:hover { background: rgb(var(--act) / .12); }
+:is(.people-settings-quick, .people-hire-steps) button:focus-visible { outline: 2px solid rgb(var(--act)); outline-offset: 2px; }
+@media (max-width: 639px) {
+  .people-settings-quick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .people-settings-quick button { padding: 8px; gap: 6px; }
+  .people-settings-tools, .people-settings-tools .ui-search-field { width: 100%; }
+}

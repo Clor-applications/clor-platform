@@ -11,6 +11,7 @@ import ErrorState from '@ui/components/ui/ErrorState';
 import DatePicker, { formatDate } from '@ui/components/ui/DatePicker';
 import PopupSelect from '@ui/components/pickers/PopupSelect';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
+import useRequest from '@ui/components/ui/useRequest';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { usePermissions } from '@ui/permissions/usePermissions';
 import { Avatar, GENDER_WORDS, shrinkPhoto } from '@ui/personnel/Employees';
@@ -115,10 +116,14 @@ export default function AddEmployee({ params = {}, updateParams, openScreen }) {
     filledProbation.current = suggestedProbation;
     if (form.probationEndDate !== suggestedProbation) setForm((f) => ({ ...f, probationEndDate: suggestedProbation }));
   }, [suggestedProbation]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [people, setPeople] = useState([]);
   const [more, setMore] = useState({});
   const stepKey = STEPS.some(([k]) => k === params.step) ? params.step : 'personal';
   const stepIndex = STEPS.findIndex(([k]) => k === stepKey);
+  const managers = useRequest(async () => {
+    const result = await listAllEmployees({ sort: 'name' });
+    return (result?.employees || []).filter((employee) => employee.status !== 'LEFT');
+  }, [], { enabled: stepKey === 'organization' || stepKey === 'review' || !!form.reportingManagerId || !!form.dottedManagerId });
+  const people = managers.data || [];
   const bodyRef = useRef(null);
   /* The suggested employee ID while it is on its way, and a Continue waiting for it (one at a time). */
   const suggestedCode = useRef(null);
@@ -138,7 +143,6 @@ export default function AddEmployee({ params = {}, updateParams, openScreen }) {
   useEffect(() => {
     Promise.all([...['departments', 'job-positions', 'employee-types', 'work-types', 'areas', 'establishments', 'teams', 'cost-centres', 'grades', 'business-units', 'seats', 'job-roles'].map((k) => structure(k).catch(() => [])), hasApp('attendance') ? listContractors() : Promise.resolve([]), listTags().catch(() => []), listBranches().catch(() => [])])
       .then(([departments, positions, types, workTypes, areas, establishments, teams, centres, grades, units, seats, roles, contractors, tags, branchRows]) => setLists({ departments, positions, types, workTypes, areas, establishments, teams, centres, grades, units, seats, roles, contractors, tags , branches: branchRows.filter((b) => b.isActive !== false).map((b) => ({ id: b.id, name: b.branchName, isActive: true })) }));
-    listAllEmployees({ sort: 'name' }).then((r) => setPeople((r?.employees || []).filter((e) => e.status !== 'LEFT'))).catch(() => {});
   }, []);
   /* A draft named in the address opens as it was left; otherwise the next ID is suggested. */
   useEffect(() => {
@@ -351,7 +355,7 @@ export default function AddEmployee({ params = {}, updateParams, openScreen }) {
   };
 
   return (
-    <div className="space-y-6 ui-wizard">
+    <div className="space-y-6 ui-wizard people-add-employee">
       <div className="pc-head">
         <BackLink label="Employees" onClick={cancel} />
         <PageHeader title="Add employee" description={`Step ${stepIndex + 1} of ${STEPS.length}`}
@@ -360,10 +364,14 @@ export default function AddEmployee({ params = {}, updateParams, openScreen }) {
             <button type="button" className="ui-btn ui-btn-secondary" disabled={busy} onClick={saveAsDraft}>Save draft</button>
           </>} />
       </div>
-      <ol className="pc-steps" aria-label="Steps" style={{ '--pc-steps': STEPS.length }}>
+      <ol className="people-hire-steps" aria-label="Steps">
         {STEPS.map(([k, label], i) => (
-          <li key={k} className={`pc-step ${i === stepIndex ? 'is-current' : ''} ${i < stepIndex ? 'is-done' : ''}`} aria-current={i === stepIndex ? 'step' : undefined}>
-            <span>{i + 1}. {label}{i < stepIndex ? <><Check size={14} aria-hidden="true" /><span className="sr-only"> (done)</span></> : null}</span>
+          <li key={k} aria-current={i === stepIndex ? 'step' : undefined}>
+            {i < stepIndex ? (
+              <button type="button" disabled={busy} onClick={() => goStep(k)} aria-label={`Return to ${label}`}>
+                <Check size={16} aria-hidden="true" /> {label}
+              </button>
+            ) : <span><b>{i + 1}</b> {label}</span>}
           </li>
         ))}
       </ol>
@@ -429,6 +437,8 @@ export default function AddEmployee({ params = {}, updateParams, openScreen }) {
             {(lists.branches || []).length > 1 ? <SelectField id="branchId" label="Works at" optional options={opts(lists.branches)} {...field('branchId')} /> : null}
             <SelectField id="departmentId" label="Department" optional options={opts(lists.departments)} {...field('departmentId')} onCreate={canAddDepartment ? addDepartment : null} />
             <SelectField id="jobPositionId" label="Designation" optional options={opts(within(lists.positions, 'departmentId', form.departmentId, form.jobPositionId))} {...field('jobPositionId')} />
+            {managers.error && <Alert tone="warn" title="Couldn’t load managers" action={<button type="button" className="ui-link" onClick={managers.reload}>Retry</button>} />}
+            {managers.loading && <p className="ui-caption" role="status">Loading managers…</p>}
             <SelectField id="reportingManagerId" label="Manager" optional options={[{ value: '', label: 'Not set' }, ...people.map((e) => ({ value: e.id, label: e.code ? `${e.name} (${e.code})` : e.name }))]} {...field('reportingManagerId')} />
             {moreToggle('organization')}
             {opened('organization') ? <>
@@ -490,7 +500,7 @@ export default function AddEmployee({ params = {}, updateParams, openScreen }) {
             {stepKey === 'review' ? <button type="button" className="ui-btn ui-btn-secondary" disabled={busy || (duplicates?.length && !duplicateReason.trim())} onClick={() => create(true)}>Create and add another</button> : null}
             {stepKey === 'review'
               ? <Button variant="primary" loading={busy} disabled={(duplicates?.length && !duplicateReason.trim())} type="submit">Create employee</Button>
-              : <button type="submit" className="ui-btn ui-btn-primary">Continue <ArrowRight size={16} aria-hidden="true" /></button>}
+              : <button type="submit" className="ui-btn ui-btn-primary" disabled={busy}>Continue <ArrowRight size={16} aria-hidden="true" /></button>}
           </span>
         </div>
       </form>

@@ -336,6 +336,15 @@ describe('Joining forms not back, and held details to Payroll (gaps 15, 22)', ()
     { id: 'i3', employeeId: 'e3', employeeName: 'Came Back', channel: 'EMAIL', sentTo: 'back@example.test', status: 'CHECKED', expiresAt: later, createdAt: '2026-10-20T05:00:00Z', statutory: { status: 'HELD' } },
   ];
 
+  it('keeps the form register out of the joining list without lifecycle access', async () => {
+    perms.current = { isAdmin: false, permissions: new Set(['PEOPLE::Employees::VIEW']) };
+    personnel.listInvites.mockClear();
+    render(<Joining params={{ view: 'forms' }} />);
+    await waitFor(() => expect(life.pageJoiners).toHaveBeenCalledWith(expect.objectContaining({ view: 'preparing' })));
+    expect(screen.queryByRole('tab', { name: /Pending forms/ })).toBeNull();
+    expect(personnel.listInvites).not.toHaveBeenCalled();
+  });
+
   it('lists only forms not back, with the link that ran out said so; Payroll on offers to send held details', async () => {
     ctx.apps = ['people', 'payroll'];
     personnel.listInvites.mockResolvedValue(invites);

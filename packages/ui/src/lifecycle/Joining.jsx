@@ -45,14 +45,17 @@ export const STAGE_PILL = { CHECK: 'ui-pill-warn', PREPARING: 'ui-pill-neutral',
 export default function Joining({ params = {}, updateParams, openScreen }) {
   const perms = usePermissions();
   const p = params || {};
-  const view = VIEWS.some(([k]) => k === p.view) ? p.view : 'preparing';
+  const canForms = can(perms, 'PEOPLE::Lifecycle::VIEW');
+  const views = VIEWS.filter(([key]) => key !== 'forms' || canForms);
+  const view = views.some(([k]) => k === p.view) ? p.view : 'preparing';
   const page = Math.max(1, Number(p.page || 1));
   const size = [25, 50, 100].includes(Number(p.size)) ? Number(p.size) : 25;
   const set = (patch, push = false) => updateParams?.(patch, { push });
   const query = { view, q: p.q, limit: size, offset: (page - 1) * size };
-  const list = useRequest(() => (view === 'forms' ? Promise.resolve(null) : pageJoiners(query)), [JSON.stringify(query)]);
+  const queryKey = JSON.stringify(query);
+  const list = useRequest(async () => ({ key: queryKey, page: await pageJoiners(query) }), [queryKey], { enabled: view !== 'forms' });
+  const current = list.data?.key === queryKey ? list.data.page : null;
   /* Joining forms: for the Forms not back view, and for the details held for Payroll (gap 15). */
-  const canForms = can(perms, 'PEOPLE::Lifecycle::VIEW');
   const invites = useRequest(() => (canForms ? listInvites() : Promise.resolve([])), [canForms]);
   const forms = notBack(invites.data || []);
   const formQuery = String(p.q || '').trim().toLowerCase();
@@ -74,7 +77,7 @@ export default function Joining({ params = {}, updateParams, openScreen }) {
     }
   };
   const [open, setOpen] = useState(null);
-  const counts = { ...(list.data?.counts || {}), forms: forms.length };
+  const counts = { ...(list.data?.page?.counts || {}), forms: forms.length };
   const canAdd = can(perms, 'PEOPLE::Employees::CREATE');
   /* Joining steps past their date, across every joiner (the task queue's own count); a refusal leaves the tile out. */
   const lateSteps = useRequest(() => pageTasks({ view: 'late', kind: 'JOINING', limit: 1 }).catch(() => null), []);
@@ -84,10 +87,10 @@ export default function Joining({ params = {}, updateParams, openScreen }) {
   /* Opened without a view: the first tab that has rows, not an empty "Before day one" beside a tab with forty (People plan 8 Nov 2026, step 2). Once. */
   const steered = useRef(false);
   useEffect(() => {
-    if (steered.current || p.view || !list.data?.counts) return;
+    if (steered.current || p.view || !current?.counts) return;
     steered.current = true;
     if (Number(counts.preparing) > 0) return;
-    const first = VIEWS.find(([k]) => k !== 'done' && k !== 'all' && Number(counts[k]) > 0);
+    const first = views.find(([k]) => k !== 'done' && k !== 'all' && Number(counts[k]) > 0);
     if (first) set({ view: first[0] });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the first answer only
   }, [list.data]);
@@ -101,7 +104,7 @@ export default function Joining({ params = {}, updateParams, openScreen }) {
   ];
 
   return (
-    <div className="people-register" data-column-sizing="content">
+    <div className="people-register people-joining" data-column-sizing="content">
       <ListHeader
         breadcrumb={crumbs()}
         title="Joining"
@@ -109,11 +112,11 @@ export default function Joining({ params = {}, updateParams, openScreen }) {
         primary={canAdd ? { label: 'Add employee', icon: UserPlus, onClick: () => openScreen?.('employeeNew') } : null}
         strip={<CountLine label="Joining figures" items={[overdue]} />}
         toolbar={<SearchField value={p.q || ''} onSearch={(q) => set({ q: q || null, page: null })} placeholder={view === 'forms' ? 'Search name or ID' : 'Search joiners'} label="Search joiners" className="w-full sm:w-72" />}
-        tabs={VIEWS.map(([k, l]) => ({ key: k, label: l, count: k !== 'all' && k !== 'done' ? counts[k] : 0 }))}
+        tabs={views.map(([k, l]) => ({ key: k, label: l, count: k !== 'all' && k !== 'done' ? counts[k] : 0 }))}
         tab={view}
-        onTab={(k) => set({ view: k === 'preparing' ? null : k, page: null }, true)}
+        onTab={(k) => { steered.current = true; set({ view: k, page: null }, true); }}
       />
-      {view === 'forms' ? null : <LateNotice rows={list.data?.rows} />}
+      {view === 'forms' ? null : <LateNotice rows={current?.rows} />}
       {canSendHeld ? (
         <Alert tone="info" title={`${held.length === 1 ? 'One joiner’s' : `${held.length} joiners’`} PAN, PF, ESI and bank details are kept in People`} action={<Button variant="secondary" size="sm" loading={sending} onClick={sendHeld}>Send to Payroll</Button>}>
           They were approved before Payroll was switched on.
@@ -123,21 +126,24 @@ export default function Joining({ params = {}, updateParams, openScreen }) {
       <ReviewTable key={JSON.stringify([view, p.q, page, size])} compactActions
         label="Joining"
         columns={columns}
-        rows={list.data?.rows || []}
-        total={Number(list.data?.total || 0)}
+        rows={current?.rows || []}
+        total={Number(current?.total || 0)}
         page={page}
         pageSize={size}
         noun="people"
         onPage={(n) => set({ page: n > 1 ? n : null }, true)}
         onPageSize={(n) => set({ size: n === 25 ? null : n, page: null })}
         onRowClick={(r) => setOpen(r)}
-        loading={list.loading}
-        refreshing={list.refreshing}
+        loading={list.loading || (!current && list.refreshing)}
+        refreshing={!!current && list.refreshing}
         rowActions={(r) => [{ key: 'plan', label: 'Open plan', onSelect: () => setOpen(r) }, { key: 'record', label: 'Open their record', onSelect: () => openScreen?.('employee', { id: r.id }) }]}
         card={(r) => (
-          <span className="min-w-0 flex-1">
-            <span className="flex items-center justify-between gap-2"><span className="truncate">{r.name}</span><span className={`ui-pill ${STAGE_PILL[r.stage] || 'ui-pill-neutral'}`}>{r.stageLabel}</span></span>
-            <span className="block truncate ui-caption tabular-nums">Joins {formatDate(r.dateOfJoining)} · {r.total ? `${r.done} of ${r.total} steps` : 'no plan'}{r.late ? `, ${r.late} late` : ''}</span>
+          <span className="people-joining-card">
+            <strong>{r.name}</strong>
+            <span className="ui-caption">{[r.code, r.designation].filter(Boolean).join(' · ')}</span>
+            <span className={`ui-pill ${STAGE_PILL[r.stage] || 'ui-pill-neutral'}`}>{r.stageLabel}</span>
+            <span className="ui-caption tabular-nums">{['JOINED', 'DONE'].includes(r.stage) ? 'Joined' : 'Joins'} {formatDate(r.dateOfJoining)} · {r.total ? `${r.done} of ${r.total} steps` : 'No plan'}{r.late ? `, ${r.late} late` : ''}</span>
+            {r.next && <span className="people-joining-next"><span>Next step</span><NextTask next={r.next} /></span>}
           </span>
         )}
         empty={list.error ? <ErrorState error={list.error} onRetry={list.reload} />
@@ -173,9 +179,10 @@ function FormsNotBack({ rows, query, clear, loading, error, reload, openScreen }
       card={(i) => {
         const [label, pill] = formState(i);
         return (
-          <span className="min-w-0 flex-1">
-            <span className="flex items-center justify-between gap-2"><span className="truncate">{i.employeeName}</span><span className={`ui-pill ${pill}`}>{label}</span></span>
-            <span className="block truncate ui-caption tabular-nums">Sent {formatDate(istDay(i.createdAt))} · works until {formatDate(istDay(i.expiresAt))}</span>
+          <span className="people-joining-card">
+            <strong>{i.employeeName}</strong>
+            <span className={`ui-pill ${pill}`}>{label}</span>
+            <span className="ui-caption tabular-nums">Sent {formatDate(istDay(i.createdAt))} · works until {formatDate(istDay(i.expiresAt))}</span>
           </span>
         );
       }}

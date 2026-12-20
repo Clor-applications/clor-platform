@@ -59,6 +59,33 @@ describe('Attendance requests', () => {
     api.getRequestRules.mockResolvedValue({ rules: RULES, kinds: Object.keys(RULES), chains: ['HR', 'MANAGER', 'MANAGER_THEN_HR'], defaults: RULES });
   });
 
+  it('keeps active filters removable even when the filter panel is closed', async () => {
+    const update = vi.fn();
+    render(<AttendanceRequests peopleTimePage params={{ kind: 'WFH', month: '2026-12', page: 3 }} updateParams={update} />);
+    await screen.findAllByText('Rekha Nair');
+    const chips = within(screen.getByRole('group', { name: 'Active correction filters' }));
+    fireEvent.click(chips.getByRole('button', { name: 'Remove Work from home' }));
+    expect(update).toHaveBeenLastCalledWith({ kind: null, page: null }, { push: false });
+    fireEvent.click(chips.getByRole('button', { name: 'Clear filters' }));
+    expect(update).toHaveBeenLastCalledWith({ kind: null, month: null, page: null }, { push: false });
+  });
+
+  it('clears decisions and notes on a filter change, including failed searches', async () => {
+    const { rerender } = render(<AttendanceRequests peopleTimePage params={{}} />);
+    await screen.findAllByText('Rekha Nair');
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Choose Rekha Nair' })[0]);
+    fireEvent.change(screen.getByLabelText('Note to them'), { target: { value: 'Office day' } });
+    api.pageRequests.mockRejectedValueOnce(new Error('Network unavailable'));
+    rerender(<AttendanceRequests peopleTimePage params={{ q: 'Meena' }} />);
+    expect(screen.queryByLabelText('Note to them')).toBeNull();
+    await waitFor(() => expect(screen.queryAllByText('Rekha Nair')).toHaveLength(0));
+    rerender(<AttendanceRequests peopleTimePage params={{}} />);
+    await screen.findAllByText('Rekha Nair');
+    expect(screen.queryByLabelText('Note to them')).toBeNull();
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Choose Rekha Nair' })[0]);
+    expect(screen.getByLabelText('Note to them')).toHaveValue('');
+  });
+
   it('asks the server for one page of the Waiting tab, with the kind filter, and shows the tab counts', async () => {
     render(<AttendanceRequests params={{ kind: 'ON_DUTY' }} updateParams={() => {}} />);
     await screen.findAllByText('Rekha Nair');

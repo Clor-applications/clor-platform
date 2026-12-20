@@ -36,6 +36,17 @@ describe('Workforce record edits', () => {
     api.updateEmployee.mockReset();
   });
 
+  it('drops the previous employee when opening an unavailable record', async () => {
+    const { default: EmployeeRecord } = await import('../apps/people/src/workforce/EmployeeRecord');
+    const { rerender } = render(<EmployeeRecord params={{ id: 'e1', tab: 'personal' }} />);
+    await screen.findByRole('heading', { name: 'Sara Khan' });
+    api.getEmployee.mockRejectedValueOnce(Object.assign(new Error('Not found'), { status: 404 }));
+    rerender(<EmployeeRecord params={{ id: 'e2', tab: 'personal' }} />);
+    expect(screen.queryByRole('heading', { name: 'Sara Khan' })).toBeNull();
+    expect(await screen.findByText('This employee record is not available')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit profile' })).toBeNull();
+  });
+
   it('a network failure keeps the edit, and Try again saves it once, with the loaded version', async () => {
     const { default: EmployeeRecord } = await import('../apps/people/src/workforce/EmployeeRecord');
     const user = userEvent.setup();
