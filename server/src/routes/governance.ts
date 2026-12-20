@@ -531,7 +531,7 @@ governanceRouter.get('/orgs/:orgId/approvals', async (req, res) => {
     const payload = JSON.parse(journal.dataJson);
     const accounts = await prisma.ledgerAccount.findMany({ where: { accountId, orgId, id: { in: (payload.lines || []).map((line: any) => line.ledgerAccountId).filter(Boolean) } }, select: { id: true, name: true } });
     const names = new Map(accounts.map(row => [row.id, row.name]));
-    otherDocuments.set(`JOURNAL:${journal.id}`, { number: payload.entryNo, date: payload.date, narration: payload.narration, status: journal.status,
+    otherDocuments.set(`JOURNAL:${journal.id}`, { number: payload.entryNo, date: payload.date, narration: payload.narration, refNo: payload.refNo, refDate: payload.refDate, status: journal.status,
       lines: (payload.lines || []).map((line: any) => ({ ...line, accountName: names.get(line.ledgerAccountId) || line.accountName })) });
   }
   const requesters = await companyUserNames({ accountId, orgId }, [...new Set(requests.map(r => r.requestedByUserId))]);

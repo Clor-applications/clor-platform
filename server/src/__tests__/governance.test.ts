@@ -614,3 +614,28 @@ describe('user permissions (document restrictions)', () => {
     await request(app).post(url).set(auth(owner)).send({ entityType: 'VENDOR', entityId: V1 }).expect(409);
   });
 });
+
+
+describe('journal reference approval persistence', () => {
+  it('keeps references from submission through approval and journal reload', async () => {
+    const org = await makeOwner();
+    const role = await makeRole('Journal reference approver', ['ACCOUNTING::Ledger::VIEW'], undefined, org);
+    const approver = await makeUser(org);
+    await request(app).post(`/api/orgs/${org.orgId}/users/${approver.id}/roles`).set(auth(org)).send({ roleId: role, branchId: null }).expect(201);
+    await request(app).post(`/api/orgs/${org.orgId}/approval-rules`).set(auth(org))
+      .send({ docType: 'JOURNAL', name: 'Journal references', minAmount: 1, approverRoleId: role }).expect(201);
+    const accounts = await request(app).get(`/api/orgs/${org.orgId}/ledger/accounts`).set(auth(org)).expect(200);
+    const ar = accounts.body.accounts.find((row: any) => row.controlKind === 'AR');
+    const sales = accounts.body.accounts.find((row: any) => row.controlKind === 'SALES');
+    const created = await request(app).post(`/api/orgs/${org.orgId}/ledger/entries`).set(auth(org)).send({
+      date: '2026-08-16', journalCode: 'JV', refNo: 'APPROVAL-REF-42', refDate: '2026-08-10',
+      lines: [{ ledgerAccountId: ar.id, debit: 50 }, { ledgerAccountId: sales.id, credit: 50 }],
+    }).expect(202);
+    const assigned = await request(app).get(`/api/orgs/${org.orgId}/approvals?scope=mine`).set(auth(ctxFor(approver.token, org))).expect(200);
+    const pending = assigned.body.requests.find((row: any) => row.docId === created.body.docId);
+    expect(pending.document).toMatchObject({ refNo: 'APPROVAL-REF-42', refDate: '2026-08-10' });
+    await request(app).post(`/api/orgs/${org.orgId}/approvals/${pending.id}/decide`).set(auth(ctxFor(approver.token, org))).send({ approve: true }).expect(200);
+    const posted = await prisma.journalEntry.findFirst({ where: { orgId: org.orgId, sourceDocId: created.body.docId } });
+    expect(posted).toMatchObject({ refNo: 'APPROVAL-REF-42', refDate: '2026-08-10', entryNo: created.body.number });
+  });
+});

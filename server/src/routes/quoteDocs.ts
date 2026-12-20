@@ -68,6 +68,13 @@ const CONFIG: Record<
   },
 };
 
+// Older clients can still send allocations on non-posting documents.
+const withoutAllocations = (value: any) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const { dimensions: _legacyAllocation, ...fields } = value;
+  return fields;
+};
+
 const bodySchema = z.object({
   number: z.string().min(1).optional(),
   date: z.string().min(1),
@@ -82,7 +89,7 @@ const bodySchema = z.object({
   total: z.number().optional(),
   status: z.string().optional(),
   notes: z.string().optional().nullable(),
-  items: z.array(z.any()).default([]),
+  items: z.array(z.any().transform(withoutAllocations)).default([]),
   /* Challan only. */
   purpose: z.string().max(30).optional().nullable(),
   ewayBillNo: z.string().max(40).optional().nullable(),
@@ -94,7 +101,7 @@ const num = (v: any) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-const KNOWN_BODY_KEYS = Object.keys(bodySchema.shape);
+const KNOWN_BODY_KEYS = [...Object.keys(bodySchema.shape), 'dimensions'];
 
 /**
  * Fields an entry form collects that the document has no column for.
@@ -116,7 +123,7 @@ const extrasOf = (body: any) => {
 const spreadExtras = (row: any) => {
   try {
     const parsed = JSON.parse(String(row?.extrasJson || 'null'));
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    return parsed && typeof parsed === 'object' ? withoutAllocations(parsed) : {};
   } catch {
     return {};
   }
@@ -158,7 +165,7 @@ const normalize = (row: any) => ({
   items: (() => {
     try {
       const parsed = JSON.parse(String(row.itemsJson || '[]'));
-      return Array.isArray(parsed) ? parsed : [];
+      return Array.isArray(parsed) ? parsed.map(withoutAllocations) : [];
     } catch {
       return [];
     }

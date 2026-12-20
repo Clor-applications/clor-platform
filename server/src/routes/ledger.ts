@@ -34,6 +34,8 @@ const manualEntrySchema = z.object({
   date: z.string().min(1),
   journalCode: z.string().min(1).default('JV'),
   narration: z.string().max(500).optional().nullable(),
+  refNo: z.string().trim().max(200).optional().nullable(),
+  refDate: z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).optional().nullable(),
   replacesEntryId: z.string().min(1).optional(),
   requestId: z.string().uuid().optional(),
   entryNo: z.string().trim().min(1).max(80).optional(),
@@ -329,6 +331,7 @@ ledgerRouter.get('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permis
   /* ?limit (default 50, most 500) and ?offset page through every entry. */
   const take = Math.min(500, Math.max(1, Number(req.query.limit || 50)));
   const skip = Math.max(0, Number(req.query.offset) || 0);
+  const cursor = String(req.query.cursor || "").trim();
   const entries = await prisma.journalEntry.findMany({
     where: {
       accountId: req.tenant!.accountId,
@@ -338,8 +341,9 @@ ledgerRouter.get('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permis
       ...(req.query.docId ? { sourceDocId: String(req.query.docId) } : {}),
     },
     orderBy: [{ date: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
-    take,
-    skip,
+    take: take + 1,
+    skip: cursor ? 1 : skip,
+    ...(cursor ? { cursor: { id: cursor } } : {}),
     include: {
       lines: {
         select: {
@@ -347,6 +351,8 @@ ledgerRouter.get('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permis
           // The browser keeps this against its own chart row, so a journal it
           // hydrated can later be edited against the same server account.
           ledgerAccountId: true,
+          partyId: true,
+          partyType: true,
           debit: true,
           credit: true,
           description: true,
@@ -357,9 +363,24 @@ ledgerRouter.get('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permis
     },
   });
 
+  const page = entries.slice(0, take);
+  const sourceIds = (type: string) => page.filter(entry => entry.sourceDocType === type).map(entry => entry.sourceDocId).filter((id): id is string => Boolean(id));
+  const scope = { accountId: req.tenant!.accountId, orgId: req.tenant!.orgId, branchId: { in: req.tenant!.allowedBranchIds } };
+  const [invoices, bills, expenses, credits, debits] = await Promise.all([
+    prisma.invoice.findMany({ where: { ...scope, id: { in: sourceIds('INVOICE') } }, select: { id: true, number: true, customerName: true, customerId: true } }),
+    prisma.bill.findMany({ where: { ...scope, id: { in: sourceIds('BILL') } }, select: { id: true, number: true, partyName: true, partyId: true } }),
+    prisma.expense.findMany({ where: { ...scope, id: { in: sourceIds('EXPENSE') } }, select: { id: true, number: true, partyName: true, partyId: true } }),
+    prisma.creditNote.findMany({ where: { ...scope, id: { in: sourceIds('CREDIT_NOTE') } }, select: { id: true, number: true, partyName: true, partyId: true } }),
+    prisma.debitNote.findMany({ where: { ...scope, id: { in: sourceIds('DEBIT_NOTE') } }, select: { id: true, number: true, partyName: true, partyId: true } }),
+  ]);
+  const parties = new Map<string, { name: string; id: string | null; number: string }>([...invoices.map(doc => [doc.id, { name: doc.customerName, id: doc.customerId, number: doc.number }] as const), ...[...bills, ...expenses, ...credits, ...debits].map(doc => [doc.id, { name: doc.partyName, id: doc.partyId, number: doc.number }] as const)]);
   res.json({
-    entries: entries.map((e) => ({
+    nextCursor: entries.length > take ? page[page.length - 1]?.id : null,
+    entries: page.map((e) => ({
       ...e,
+      sourcePartyName: parties.get(e.sourceDocId || '')?.name || null,
+      sourcePartyId: parties.get(e.sourceDocId || '')?.id || null,
+      sourceNumber: parties.get(e.sourceDocId || '')?.number || null,
       lines: e.lines.map(({ dimensionAllocations, ...l }) => ({ ...l, debit: Number(l.debit), credit: Number(l.credit),
         dimensions: (['COST_CENTRE', 'PROFIT_CENTRE'] as const).flatMap(kind => {
           const allocations = dimensionAllocations.filter(row => row.dimension.kind === kind);
@@ -413,6 +434,8 @@ ledgerRouter.post('/orgs/:orgId/ledger/entries', requirePermission(MODULE, Permi
     date: body.date,
     journalCode: body.journalCode,
     narration: body.narration ?? null,
+    refNo: body.refNo,
+    refDate: body.refDate,
     sourceDocType: 'MANUAL',
     sourceDocId: body.requestId ? `manual:${userId}:${body.requestId}` : undefined,
     entryNo: body.entryNo,

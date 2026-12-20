@@ -88,6 +88,8 @@ export type PostingRequest = {
   journalCode: string;
   entryNo?: string;
   narration?: string | null;
+  refNo?: string | null;
+  refDate?: string | null;
   sourceDocType?: string | null;
   sourceDocId?: string | null;
   /** On a contra posted by reverseEntry: the entry it reverses. */
@@ -592,6 +594,8 @@ export async function postEntry(req: PostingRequest, tx?: DbClient) {
         entryNo,
         date,
         narration: req.narration ?? null,
+        refNo: req.refNo?.trim() || null,
+        refDate: req.refDate || null,
         status: 'POSTED',
         postedAt: new Date(),
         postedByUserId: userId,
@@ -716,6 +720,8 @@ export async function reverseEntry(opts: {
       sourceDocType: original.sourceDocType,
       sourceDocId: original.sourceDocId,
       reversesId: original.id,
+      refNo: original.refNo,
+      refDate: original.refDate,
       lines: original.lines.map((l) => ({
         ledgerAccountId: l.ledgerAccountId,
         debit: Number(l.credit),
@@ -768,7 +774,7 @@ export function invoicePostingLines(invoice: {
   warehouseId?: string | null;
   salespersonId?: string | null;
   dimensions?: PostingLine['dimensions'];
-  items?: Array<{ itemId?: string | null; description?: string | null; taxableAmount?: number | null; amount?: number | null; quantity?: number | null; rate?: number | null; dimensions?: PostingLine['dimensions'] }>;
+  items?: Array<{ ledgerAccountId?: string | null; itemId?: string | null; description?: string | null; taxableAmount?: number | null; amount?: number | null; quantity?: number | null; rate?: number | null; dimensions?: PostingLine['dimensions'] }>;
 }): PostingLine[] {
   const subtotal = Number(invoice.subtotal ?? 0);
   const rcm = Boolean(invoice.reverseCharge);
@@ -828,7 +834,7 @@ type ClassifiedDocument = {
   dimensions?: PostingLine['dimensions'];
   partyId?: string | null;
   warehouseId?: string | null;
-  items?: Array<{ itemId?: string | null; description?: string | null; taxableAmount?: number | null; amount?: number | null; quantity?: number | null; rate?: number | null; dimensions?: PostingLine['dimensions'] }>;
+  items?: Array<{ ledgerAccountId?: string | null; itemId?: string | null; description?: string | null; taxableAmount?: number | null; amount?: number | null; quantity?: number | null; rate?: number | null; dimensions?: PostingLine['dimensions'] }>;
 };
 
 function classifiedSubtotalLines(controlKind: ControlKind, side: 'debit' | 'credit', subtotal: number, label: string, doc: ClassifiedDocument): PostingLine[] {
@@ -838,7 +844,7 @@ function classifiedSubtotalLines(controlKind: ControlKind, side: 'debit' | 'cred
   const items = doc.items || [];
   const amounts = items.map((item) => Number(item.taxableAmount ?? item.amount ?? (Number(item.quantity || 0) * Number(item.rate || 0))));
   const totalPaise = amounts.reduce((sum, amount) => sum + toPaise(amount), 0);
-  if (items.some((item) => item.dimensions?.length) && (amounts.some((amount) => !Number.isFinite(amount) || amount < 0) || totalPaise > toPaise(subtotal))) {
+  if (items.some((item) => item.dimensions?.length || item.ledgerAccountId) && (amounts.some((amount) => !Number.isFinite(amount) || amount < 0) || totalPaise > toPaise(subtotal))) {
     throw new PostingError('Item allocations cannot be posted because item amounts exceed the document subtotal');
   }
   if (!items.length || amounts.some((amount) => !Number.isFinite(amount) || amount < 0) || totalPaise > toPaise(subtotal)) {
@@ -848,7 +854,7 @@ function classifiedSubtotalLines(controlKind: ControlKind, side: 'debit' | 'cred
     const amount = fromPaise(toPaise(amounts[index]));
     if (!amount) return [];
     const dimensions = (item.dimensions?.length ? item.dimensions : doc.dimensions)?.map((group) => ({ ...group, sourceLineKey: group.sourceLineKey ?? String(index) }));
-    return [{ controlKind, [side]: amount, ...party, itemId: item.itemId || null, warehouseId: doc.warehouseId || null, description: item.description || label, dimensions }];
+    return [{ ...(item.ledgerAccountId ? { ledgerAccountId: item.ledgerAccountId } : { controlKind }), [side]: amount, ...party, itemId: item.itemId || null, warehouseId: doc.warehouseId || null, description: item.description || label, dimensions }];
   });
   const remainder = fromPaise(toPaise(subtotal) - totalPaise);
   if (remainder) lines.push({ controlKind, [side]: remainder, ...party, warehouseId: doc.warehouseId || null, description: `${label} adjustment`, dimensions: doc.dimensions });
@@ -871,6 +877,7 @@ export function billPostingLines(bill: ClassifiedDocument & {
   igstTotal?: number | null;
   total?: number | null;
   tdsAmount?: number | null;
+  tdsLedgerAccountId?: string | null;
 }): PostingLine[] {
   const subtotal = Number(bill.subtotal ?? 0);
   const cgst = Number(bill.cgstTotal ?? 0);
@@ -896,7 +903,7 @@ export function billPostingLines(bill: ClassifiedDocument & {
      TDS Payable and the vendor's payable is smaller by exactly that much.
      One entry, still balanced: debits unchanged, the credit side split. */
   if (tds) {
-    lines.push({ controlKind: 'TDS_PAYABLE', credit: tds, description: 'TDS deducted at source' });
+    lines.push({ ...(bill.tdsLedgerAccountId ? { ledgerAccountId: bill.tdsLedgerAccountId } : { controlKind: 'TDS_PAYABLE' as const }), credit: tds, description: 'TDS deducted at source' });
   }
 
   lines.push({
@@ -928,6 +935,7 @@ export function expensePostingLines(expense: ClassifiedDocument & {
   igstTotal?: number | null;
   total?: number | null;
   tdsAmount?: number | null;
+  tdsLedgerAccountId?: string | null;
 }): PostingLine[] {
   const subtotal = Number(expense.subtotal ?? 0);
   const cgst = Number(expense.cgstTotal ?? 0);
@@ -950,7 +958,7 @@ export function expensePostingLines(expense: ClassifiedDocument & {
   /* Same split as the bill: the deduction to TDS Payable, the vendor
      credited net. */
   if (tds) {
-    lines.push({ controlKind: 'TDS_PAYABLE', credit: tds, description: 'TDS deducted at source' });
+    lines.push({ ...(expense.tdsLedgerAccountId ? { ledgerAccountId: expense.tdsLedgerAccountId } : { controlKind: 'TDS_PAYABLE' as const }), credit: tds, description: 'TDS deducted at source' });
   }
 
   lines.push({
