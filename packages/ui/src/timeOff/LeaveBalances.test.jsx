@@ -37,6 +37,18 @@ const pick = async (drawer, current, option) => {
 };
 beforeEach(() => vi.clearAllMocks());
 
+it('uses singular units for a single day and one employee in the balance summary', async () => {
+  getLeaveBalances.mockResolvedValueOnce({
+    types: [{ id: 't1', name: 'Earned', isPaid: true }],
+    rows: [{ employeeId: 'e1', name: 'Asha', balances: { t1: { used: 1, allocated: 2, available: 1 } } }],
+  });
+  mount();
+  const summary = await screen.findByLabelText('Leave balance figures');
+  expect(summary).toHaveTextContent('1 day taken');
+  expect(summary).toHaveTextContent('1 day still unused');
+  expect(summary).toHaveTextContent(/1 person\b/);
+});
+
 it("sets one person's days for the period, and puts them back on the policy", async () => {
   setAllocation.mockResolvedValue({});
   mount();

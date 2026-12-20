@@ -151,10 +151,10 @@ export default function LeaveBalances({ openScreen, peopleTimePage, params }) {
           ) : null}
         </> : null}
         strip={figures ? <CountLine label="Leave balance figures" items={[
-          { key: 'taken', label: `Days taken, ${label}`, value: fmt(figures.taken), accent: 1, Icon: TILE_ICON.away, sub: figures.people ? `${fmt(figures.taken / figures.people)} per person` : null },
-          { key: 'unused', label: 'Days still unused', value: fmt(figures.unused), accent: 2, Icon: TILE_ICON.gift, sub: `Across ${types.length} paid type${types.length === 1 ? '' : 's'}` },
+          { key: 'taken', label: `${figures.taken === 1 ? 'Day' : 'Days'} taken, ${label}`, value: fmt(figures.taken), accent: 1, Icon: TILE_ICON.away, sub: figures.people ? `${fmt(figures.taken / figures.people)} per person` : null },
+          { key: 'unused', label: figures.unused === 1 ? 'Day still unused' : 'Days still unused', value: fmt(figures.unused), accent: 2, Icon: TILE_ICON.gift, sub: `Across ${types.length} paid type${types.length === 1 ? '' : 's'}` },
           { key: 'low', label: 'With low balances', value: fmt(figures.low), accent: 'warn', tone: figures.low ? 'warn' : null, Icon: TILE_ICON.low, sub: '15% or less left' },
-          { key: 'people', label: 'People', value: fmt(figures.people), accent: 4, Icon: TILE_ICON.team, sub: 'With a balance this period' },
+          { key: 'people', label: figures.people === 1 ? 'Person' : 'People', value: fmt(figures.people), accent: 4, Icon: TILE_ICON.team, sub: 'With a balance this period' },
         ]} /> : null}
       />
       {!peopleTimePage && insights}

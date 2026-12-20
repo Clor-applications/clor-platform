@@ -124,3 +124,10 @@ export const lockFiscalYear = (name, lockedThrough) =>
     body: { lockedThrough: lockedThrough || null },
     ...opts,
   });
+
+export const reconcileJournalEntry = (entryId, { reconciled, bankDate, statementRef } = {}) =>
+  apiFetch(`${base()}/entries/${encodeURIComponent(entryId)}/reconcile`, {
+    method: 'PATCH',
+    body: { reconciled: Boolean(reconciled), bankDate: bankDate ?? null, statementRef: statementRef ?? null },
+    ...opts,
+  });

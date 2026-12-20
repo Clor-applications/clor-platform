@@ -1,0 +1,71 @@
+@media screen and (max-width: 639px) {
+  .bank-reconciliation .ui-segmented {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .bank-reconciliation .ui-segment {
+    padding-inline: 2px;
+    justify-content: center;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+
+  .bank-reconciliation .ui-table-scroll {
+    height: auto;
+    max-height: none;
+  }
+
+  .bank-reconciliation .ui-fact-rows tbody tr + tr {
+    border-top: 1px solid rgb(var(--border));
+  }
+
+  .bank-reconciliation .ui-fact-rows thead label {
+    min-height: 44px;
+  }
+
+  .bank-reconciliation .ui-money-lg { white-space: normal; }
+
+  .bank-reconciliation .sticky > div {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .bank-reconciliation .ui-segment,
+  .bank-reconciliation .ui-btn {
+    white-space: normal;
+    height: auto;
+    min-height: 44px;
+  }
+
+  /* Keep the one select-all control available above the labelled rows. */
+  .bank-reconciliation .ui-table-scroll table.ui-fact-rows thead {
+    display: block;
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    overflow: visible;
+  }
+
+  .bank-reconciliation .ui-fact-rows thead tr,
+  .bank-reconciliation .ui-fact-rows thead th:first-child {
+    display: block;
+    width: 100%;
+  }
+
+  .bank-reconciliation .ui-fact-rows thead th:not(:first-child) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+
+  .bank-reconciliation .ui-fact-rows input[type="date"] {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+  }
+}

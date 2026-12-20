@@ -3,8 +3,12 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: () => true }) }));
-const reconcilePayment = vi.fn(async () => ({}));
+const isEnabled = vi.fn(() => true);
+vi.mock('../../permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled }) }));
+const reconcilePayment = vi.fn(async (id, body) => ({ id, ...body }));
+const reconcileEntry = vi.fn(async (id, body) => ({ entry: { id, ...body, bankDate: body.bankDate + 'T00:00:00Z' } }));
+vi.mock('../../api/bankBook', () => ({ reconcileBankBookEntry: (...a) => reconcileEntry(...a) }));
+vi.mock('../../api/ledger', () => ({ reconcileJournalEntry: (...a) => reconcileEntry(...a) }));
 vi.mock('../../api/payments', () => ({ reconcilePayment: (...a) => reconcilePayment(...a) }));
 
 import BankReconciliation from './BankReconciliation';
@@ -40,8 +44,8 @@ const db0 = {
 };
 
 const latest = { db: db0 };
-const Host = ({ onImportStatement = () => {} } = {}) => {
-  const [db, setDb] = useState(db0);
+const Host = ({ initial = db0, onImportStatement = () => {} } = {}) => {
+  const [db, setDb] = useState(initial);
   useEffect(() => {
     latest.db = db;
   }, [db]);
@@ -64,6 +68,24 @@ describe('the shape of the screen', () => {
   beforeEach(() => {
     reconcilePayment.mockClear();
     localStorage.clear();
+  });
+
+  it('labels mobile amounts, dates and statuses without duplicating editable controls', async () => {
+    const user = userEvent.setup();
+    render(<Host />);
+    await pickAccount(user);
+    const input = screen.getByLabelText('Bank date for PAY-0012');
+    expect(input.closest('td')).toHaveAttribute('data-caption', 'Bank date');
+    const row = input.closest('tr');
+    expect(row.closest('table')).toHaveClass('ui-fact-rows');
+    expect(row.querySelector('[data-caption="Transaction date"]')).toHaveTextContent('2026');
+    expect(row.querySelector('[data-caption="Amount"]')).toHaveTextContent('₹');
+    expect(row.querySelector('[data-caption="Status"]')).toHaveTextContent('Unreconciled');
+    expect(screen.queryByTitle(/Unregistered status/)).toBeNull();
+    await user.click(screen.getByText('Select all unreconciled'));
+    expect(screen.getByLabelText('Select PAY-0012')).toBeChecked();
+    expect(screen.getByLabelText('Select RCPT-0045')).toBeChecked();
+    expect(reconcilePayment).not.toHaveBeenCalled();
   });
 
   it('asks for the account first and shows the four figures', async () => {
@@ -98,7 +120,7 @@ describe('the shape of the screen', () => {
 
     await pickAccount(user);
     const heads = screen.getAllByRole('columnheader').map((th) => th.textContent.trim());
-    expect(heads).toEqual(['', 'Date', 'Description', 'Voucher No.', 'Type', 'Amount (₹)', 'Transaction Date', 'Bank Date', 'Status']);
+    expect(heads).toEqual(['Select all unreconciled', 'Date', 'Description', 'Voucher No.', 'Type', 'Amount (₹)', 'Transaction Date', 'Bank Date', 'Status']);
   });
 
   it('imports for the selected account and requires a selection before opening the importer', async () => {
@@ -207,6 +229,109 @@ describe('staging and submitting', () => {
     localStorage.clear();
   });
 
+  it('keeps a refused row selected with its edited date, then records just one successful retry', async () => {
+    const user = userEvent.setup();
+    reconcilePayment.mockRejectedValueOnce(new Error('Period is locked'));
+    render(<Host />);
+    await pickAccount(user);
+    await user.click(screen.getByLabelText('Select PAY-0012'));
+    fireEvent.change(screen.getByLabelText('Bank date for PAY-0012'), { target: { value: '2026-09-03' } });
+    await user.click(screen.getByRole('button', { name: /Submit 1 as reconciled/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/PAY-0012.*Period is locked/);
+    expect(latest.db.bankDateAudit).toBeUndefined();
+    expect(latest.db.payments[0].reconciled).toBeUndefined();
+    expect(screen.getByLabelText('Select PAY-0012')).toBeChecked();
+    expect(screen.getByLabelText('Bank date for PAY-0012')).toHaveValue('2026-09-03');
+    await user.click(screen.getByRole('button', { name: /Submit 1 as reconciled/ }));
+    await waitFor(() => expect(latest.db.bankDateAudit).toHaveLength(1));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([
+    null,
+    { id: 'srv-pay-1', reconciled: false, bankDate: '2026-09-01' },
+    { id: 'srv-pay-1', reconciled: true, bankDate: '2026-09-02' },
+    { id: 'different', reconciled: true, bankDate: '2026-09-01' },
+  ])('does not mark a missing or mismatched confirmation (%j)', async (response) => {
+    const user = userEvent.setup();
+    reconcilePayment.mockResolvedValueOnce(response);
+    render(<Host />);
+    await pickAccount(user);
+    await user.click(screen.getByLabelText('Select PAY-0012'));
+    await user.click(screen.getByRole('button', { name: /Submit 1 as reconciled/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/did not confirm/);
+    expect(latest.db.bankDateAudit).toBeUndefined();
+    expect(latest.db.payments[0].reconciled).toBeUndefined();
+  });
+
+  it('only confirms synced rows in the selected company and keeps the rest for retry', async () => {
+    localStorage.setItem('activeOrgId', 'test');
+    const user = userEvent.setup();
+    const other = { ...db0.payments[0], companyId: 2, backendPaymentId: 'other' };
+    render(<Host initial={{ ...db0, payments: [other, ...db0.payments] }} />);
+    await pickAccount(user);
+    await user.click(screen.getByText('Select all unreconciled'));
+    await user.click(screen.getByRole('button', { name: /Submit 2 as reconciled/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/1 of 2.*RCPT-0045/);
+    expect(screen.getByLabelText('Select RCPT-0045')).toBeChecked();
+    expect(reconcilePayment).toHaveBeenCalledWith('srv-pay-1', expect.anything());
+    expect(latest.db.payments[0].reconciled).toBeUndefined();
+    expect(latest.db.payments[1].reconciled).toBe(true);
+    expect(latest.db.payments[2].reconciled).toBeUndefined();
+    expect(latest.db.bankDateAudit.map((a) => a.sourceId)).toEqual([1]);
+  });
+
+  it('stops a bulk submission when the active company changes between saves', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('activeOrgId', 'first');
+    reconcilePayment.mockImplementationOnce(async (id, body) => {
+      localStorage.setItem('activeOrgId', 'second');
+      return { id, ...body };
+    });
+    const payments = db0.payments.map((p) => ({ ...p, backendPaymentId: 'srv-pay-' + p.id }));
+    render(<Host initial={{ ...db0, payments }} />);
+    await pickAccount(user);
+    await user.click(screen.getByText('Select all unreconciled'));
+    await user.click(screen.getByRole('button', { name: /Submit 2 as reconciled/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/active book changed/);
+    expect(reconcilePayment).toHaveBeenCalledTimes(1);
+    expect(latest.db.bankDateAudit).toHaveLength(1);
+  });
+
+  it('checks confirmations for allocated bank rows and contra entries separately', async () => {
+    const user = userEvent.setup();
+    render(<Host initial={{ ...db0, payments: [],
+      chartOfAccounts: [...db0.chartOfAccounts, { id: 503, companyId: 1, name: 'Cash desk', groupId: 21 }],
+      journalEntries: [{ id: 7, companyId: 1, backendEntryId: 'je7', date: '2026-09-01', number: 'J7',
+        lines: [{ accountId: 502, credit: 30 }, { accountId: 503, debit: 30 }] }],
+      bankTransactions: [{ id: 8, companyId: 1, cashBankAccountId: 502, backendBankEntryId: 'bk8',
+        ledgerId: 501, date: '2026-09-03', refNo: 'B8', direction: 'IN', amount: 30 }],
+    }} />);
+    await pickAccount(user);
+    await user.click(screen.getByText('Select all unreconciled'));
+    await user.click(screen.getByRole('button', { name: /Submit 2 as reconciled/ }));
+    await waitFor(() => expect(latest.db.bankDateAudit).toHaveLength(2));
+    expect(reconcileEntry).toHaveBeenCalledWith('je7', { reconciled: true, bankDate: '2026-09-01' });
+    expect(reconcileEntry).toHaveBeenCalledWith('bk8', { reconciled: true, bankDate: '2026-09-03' });
+    expect(latest.db.journalEntries[0].reconciled).toBe(true);
+    expect(latest.db.bankTransactions[0].reconciled).toBe(true);
+  });
+
+  it('explains how to enable reconciliation without submitting to a disabled company', async () => {
+    const user = userEvent.setup();
+    isEnabled.mockImplementation((key) => key !== 'bankReconciliation');
+    try {
+      render(<Host />);
+      await pickAccount(user);
+      expect(screen.getByText(/Settings → Features/)).toBeInTheDocument();
+      await user.click(screen.getByLabelText('Select PAY-0012'));
+      expect(screen.getByRole('button', { name: /Submit 1 as reconciled/ })).toBeDisabled();
+      expect(reconcilePayment).not.toHaveBeenCalled();
+    } finally {
+      isEnabled.mockImplementation(() => true);
+    }
+  });
+
   it('marks nothing until Submit', async () => {
     const user = userEvent.setup();
     render(<Host />);
@@ -265,7 +390,7 @@ describe('staging and submitting', () => {
        row's draft was not touched. */
     expect(screen.getByLabelText('Bank date for RCPT-0045')).toHaveValue('2026-09-02');
     expect(screen.getByLabelText('Bank date for PAY-0012')).toHaveValue('2026-09-20');
-    expect(screen.getByText('1 transaction(s) selected')).toBeInTheDocument();
+    expect(screen.getByText('1 transaction selected')).toBeInTheDocument();
     expect(latest.db.payments.find((p) => p.id === 2).reconciled).toBeUndefined();
 
     /* Review: the staged date can still be changed before Submit... */
@@ -302,7 +427,7 @@ describe('staging and submitting', () => {
     await user.click(screen.getByRole('button', { name: /Auto Reconcile \(Same Date\)/ }));
 
     /* Staged: both rows selected, nothing written. */
-    expect(screen.getByText('2 transaction(s) selected')).toBeInTheDocument();
+    expect(screen.getByText('2 transactions selected')).toBeInTheDocument();
     expect(latest.db.payments.find((p) => p.id === 1).reconciled).toBeUndefined();
 
     await user.click(screen.getByRole('button', { name: /Submit 2 as reconciled/ }));
@@ -355,7 +480,7 @@ describe('staging and submitting', () => {
 
     fireEvent.change(screen.getByLabelText('Bank date for PAY-0012'), { target: { value: '2026-09-09' } });
     await user.click(screen.getByLabelText('Select PAY-0012'));
-    await user.click(screen.getByRole('button', { name: /Bulk Reconcile/ }));
+    await user.click(screen.getByRole('button', { name: /Use transaction dates for selected rows/ }));
 
     expect(screen.getByLabelText('Bank date for PAY-0012')).toHaveValue('2026-09-01');
   });

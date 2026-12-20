@@ -82,6 +82,10 @@ const REGISTRY = [
   { key: 'returned', label: 'Returned', statusTone: 'refund', tone: 'warn', aliases: ['returned'] },
 
   // --- reconciliation ------------------------------------------------------
+  { key: 'duplicate', label: 'Duplicate', statusTone: 'outstanding', tone: 'warn', aliases: ['duplicate'] },
+  { key: 'possibleDuplicate', label: 'Possible duplicate', statusTone: 'outstanding', tone: 'warn', aliases: ['possible duplicate'] },
+  { key: 'reconciled', label: 'Reconciled', statusTone: 'paid', tone: 'pos', aliases: ['reconciled'] },
+  { key: 'unreconciled', label: 'Unreconciled', statusTone: 'outstanding', tone: 'warn', aliases: ['unreconciled'] },
   { key: 'recorded', label: 'Recorded', statusTone: 'paid', tone: 'pos', aliases: ['recorded'] },
   { key: 'categorised', label: 'Categorised', statusTone: 'paid', tone: 'pos', aliases: ['categorised', 'categorized'] },
   { key: 'uncategorised', label: 'Uncategorised', statusTone: 'outstanding', tone: 'warn', aliases: ['uncategorised', 'uncategorized'] },
