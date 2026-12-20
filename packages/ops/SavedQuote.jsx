@@ -41,7 +41,7 @@ function Comparison({ saved, current }) {
   </div>;
 }
 
-export function SavedQuote({ data, billing, reload, approvals }) {
+export function SavedQuote({ data, billing, reload }) {
   const { quote, account, request } = data;
   const { deal, renewal, expired, pending, convertedAt } = quote;
   const [review, setReview] = useState(null);
@@ -81,7 +81,7 @@ export function SavedQuote({ data, billing, reload, approvals }) {
       <dl className="ops-saved-terms">{describe(deal).slice(0, -1).map(([label, value]) =>
         <React.Fragment key={label}><dt>{label}</dt><dd>{value}</dd></React.Fragment>)}</dl>
       {convertedAt ? <p role="status">Subscription started on {day(convertedAt)}. Open the account to check access and billing.</p>
-        : pending ? <p role="status">Another decision is pending on this account. <button className="ws-name-link" onClick={approvals}>Check approvals</button></p>
+        : pending ? <p role="status">Another decision is pending on this account. <a className="ws-name-link" href="#/approvals">Check approvals</a></p>
         : submitted ? <p role="status">{submitted}</p>
         : expired ? <p role="status">Quote expired. Use Preview price and agree a new end date with the client.</p>
         : request.status === 'NOT_A_FIT' ? <p>This request is closed.</p>

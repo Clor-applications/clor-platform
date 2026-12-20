@@ -263,7 +263,7 @@ export const SCREENS = {
     ),
   demos: ({ route, go, me }) =>
     route.id ? (
-      <DemoRequestDetail key={route.id} approvals={() => go('approvals')} id={route.id} role={me.role} back={() => go('demos', route.params)} quote={(params) => go('demoPricing', params)} openAccount={(id) => go('customers', {}, id)} />
+      <DemoRequestDetail id={route.id} role={me.role} back={() => go('demos', route.params)} quote={(params) => go('demoPricing', params)} openAccount={(id) => go('customers', {}, id)} />
     ) : (
       <DemoRequests initial={route.params} onFilters={(params) => go('demos', params, '', '', true)}
         openRequest={(id) => go('demos', route.params, id)} />

@@ -191,7 +191,7 @@ export function DemoRequests({ openRequest, initial = {}, onFilters }) {
 }
 
 /* ------------------------------------------------------------ one request */
-export function DemoRequestDetail({ id, role, back, openAccount, quote, approvals }) {
+export function DemoRequestDetail({ id, role, back, openAccount, quote }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('NEW');
@@ -292,7 +292,7 @@ export function DemoRequestDetail({ id, role, back, openAccount, quote, approval
       <div className="ws-layout">
         <div className="ws-main">
           {error && <Err onRetry={load}>{error}</Err>}
-          {d.quote && <SavedQuote key={d.quote.id} data={d} billing={may(role, 'BILLING')} reload={load} approvals={approvals} />}
+          {d.quote && <SavedQuote key={d.quote.id} data={d} billing={may(role, 'BILLING')} reload={load} />}
           <Panel title="What they asked for">
             <dl className="ops-facts">
               {r.sourceDetail?.audience === 'firm' && <><dt>Walkthrough</dt><dd>Accounting firm</dd></>}

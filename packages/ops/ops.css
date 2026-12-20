@@ -1269,6 +1269,8 @@ html[data-portal='ops'] #ops-main .ws-tabs {
 .ops-quote-summary { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .ops-quote-summary strong { font-size: clamp(24px, 3vw, 32px); letter-spacing: -.03em; }
 .ops-quote-summary dl { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) minmax(0, auto); border-block: 1px solid rgb(var(--border)); padding-block: 18px; }
+.ops-quote-summary dl.ops-facts,
+.ops-quote-summary dl.ops-saved-terms { grid-template-columns: minmax(5rem, 1fr) minmax(0, 2fr); gap: 10px 16px; }
 .ops-quote-summary dd { font-weight: 600; text-align: end; }
 .ops-services { margin-bottom: 16px; }
 .ops-service { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, auto) auto; gap: 12px; align-items: center; padding: 16px 0; border-bottom: 1px solid rgb(var(--border)); overflow-wrap: anywhere; }
@@ -1509,6 +1511,3 @@ html[data-portal='ops'] #ops-main .ops-revenue-stats .ws-stat { height: auto !im
 @media (max-width: 760px) {
   html[data-portal='ops'] #ops-main .ops-alerts-list button { min-height: 44px; height: auto !important; }
 }
-
-.ops-quote-summary dl.ops-facts,
-.ops-quote-summary dl.ops-saved-terms { grid-template-columns: minmax(5rem, 1fr) minmax(0, 2fr); gap: 10px 16px; }
