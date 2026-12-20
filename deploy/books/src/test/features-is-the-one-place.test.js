@@ -30,10 +30,12 @@ const RETIRED = [
   'settingsDocuments',
 ];
 
-describe('Features in the Settings sidebar', () => {
-  it('has its own entry under Configuration', () => {
-    const settings = APP.slice(APP.indexOf("type: 'group', key: 'settings'"), APP.indexOf('What a screen is called'));
-    expect(settings).toMatch(/label: 'Configuration'[^\n]*\n\s*\{ key: 'features', label: 'Features', icon: SlidersHorizontal,/);
+describe('Features is a module, not a settings page', () => {
+  it('sits in the sidebar beside Settings rather than inside it', () => {
+    expect(APP).toMatch(/key: 'features',\s*\n\s*label: 'Features'/);
+    /* Its own icon: the gear belongs to Settings, and two gears in one rail
+       is the ambiguity this whole change removes. */
+    expect(APP).toMatch(/key: 'features'[\s\S]{0,200}icon: SlidersHorizontal/);
   });
 
   it('keeps the permission the capability screens always had', () => {
@@ -119,7 +121,7 @@ describe('dependencies', () => {
      * This asserts the reason is still recorded at the site. Someone will
      * add the line back; they should read why it was removed first.
      */
-    const catalog = readFileSync(new URL('../../../../server/src/constants/featureCatalog.ts', import.meta.url), 'utf8');
+    const catalog = readFileSync('server/src/constants/featureCatalog.ts', 'utf8');
     const block = catalog.slice(catalog.indexOf("key: 'batchExpiry'"), catalog.indexOf("key: 'batchExpiry'") + 900);
     expect(block).not.toContain("dependsOn: 'batchSerial'");
     expect(block).toContain('cmthj0b3v000avnsd50hkmtt5');

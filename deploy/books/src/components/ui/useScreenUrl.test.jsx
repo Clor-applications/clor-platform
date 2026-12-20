@@ -14,9 +14,9 @@ import { useScreenUrl } from './useScreenUrl';
 
 const KNOWN = new Set(['dashboard', 'invoices', 'bills', 'settingsTax']);
 
-const App = ({ start = 'dashboard', ready = true, known = KNOWN }) => {
+const App = ({ start = 'dashboard' }) => {
   const [active, setActive] = useState(start);
-  useScreenUrl({ active, setActive, isKnown: (k) => known.has(k), ready });
+  useScreenUrl({ active, setActive, isKnown: (k) => KNOWN.has(k) });
   return (
     <div>
       <span data-testid="screen">{active}</span>
@@ -39,17 +39,6 @@ describe('opening a link', () => {
     window.history.replaceState(null, '', '#/invoices');
     render(<App />);
     expect(screen.getByTestId('screen').textContent).toBe('invoices');
-  });
-
-  it('preserves a permission-gated link until access is known', () => {
-    window.history.replaceState(null, '', '#/settingsTax');
-    const { rerender } = render(<App ready={false} known={new Set(['dashboard'])} />);
-    expect(screen.getByTestId('screen')).toHaveTextContent('dashboard');
-    expect(window.location.hash).toBe('#/settingsTax');
-
-    rerender(<App />);
-    expect(screen.getByTestId('screen')).toHaveTextContent('settingsTax');
-    expect(window.location.hash).toBe('#/settingsTax');
   });
 
   it('ignores a screen that does not exist', () => {

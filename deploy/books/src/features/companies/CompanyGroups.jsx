@@ -28,7 +28,7 @@ const num = (v) => {
   return Number.isFinite(n) ? n : 0;
 };
 
-export default function CompanyGroups({ db, setDb, currentCompany, onSwitched, canCreateCompany = false, initialAction = null, onActionConsumed = null }) {
+export default function CompanyGroups({ db, setDb, currentCompany, onSwitched, initialAction = null, onActionConsumed = null }) {
   const companies = useMemo(
     () => (Array.isArray(db?.companies) ? db.companies : []),
     [db]
@@ -157,7 +157,6 @@ export default function CompanyGroups({ db, setDb, currentCompany, onSwitched, c
    * only one you could ever have was the one signup made.
    */
   const openCreate = () => {
-    if (!canCreateCompany) return;
     setViewingId(null);
     setEditing({});
     setForm({ name: '', gstin: '', state: '', parentCompanyId: '' });
@@ -184,7 +183,6 @@ export default function CompanyGroups({ db, setDb, currentCompany, onSwitched, c
   };
 
   const save = () => {
-    if (editing?.id == null && !canCreateCompany) return;
     const name = form.name.trim();
     if (!name) {
       notify.error('The company needs a name.');
@@ -432,7 +430,7 @@ export default function CompanyGroups({ db, setDb, currentCompany, onSwitched, c
           company button, and two controls with the same name doing different
           things is the one-primary-action rule broken twice over.
         */
-        editing || !canCreateCompany ? null : (
+        editing ? null : (
           <button type="button" onClick={openCreate} className="ui-btn ui-btn-primary">
             <Plus size={16} aria-hidden="true" /> Add company
           </button>
@@ -502,7 +500,7 @@ export default function CompanyGroups({ db, setDb, currentCompany, onSwitched, c
         </section>
       ) : null}
 
-      {editing && (editing.id != null || canCreateCompany) ? (
+      {editing ? (
         <div className="ui-card ui-in p-5">
           <h3 className="ui-t-sec mb-3">{editing.id != null ? 'Edit company' : 'New company'}</h3>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -560,10 +558,10 @@ export default function CompanyGroups({ db, setDb, currentCompany, onSwitched, c
             description={
               companies.length
                 ? 'Nothing in the group matches that search — try the name, the GSTIN or the state.'
-                : 'A company is a set of books with its own documents, ledger and GST returns.'
+                : 'A company is a set of books: its own documents, its own ledger, its own GST returns. Add the first to start the group.'
             }
             routes={
-              companies.length || !canCreateCompany
+              companies.length
                 ? undefined
                 : [
                     {

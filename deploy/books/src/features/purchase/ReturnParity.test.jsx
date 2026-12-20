@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: (key) => ['branches', 'warehouses'].includes(key) }) }));
+vi.mock('../../permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: () => false }) }));
 vi.mock('../../api/purchaseDocs', () => ({
   createDocApi: vi.fn(async () => ({})),
   hasApiSession: () => false,
@@ -27,7 +27,6 @@ const BRANCHES = [
 ];
 const WAREHOUSES = [
   { id: 'w-blr', companyId: 1, name: 'Bengaluru Store', branchId: 'b-blr' },
-  { id: 'w-blr-backup', companyId: 1, name: 'Bengaluru Backup', branchId: 'b-blr' },
   { id: 'w-hyd', companyId: 1, name: 'Hyderabad Store', branchId: 'b-hyd' },
 ];
 
@@ -62,19 +61,19 @@ describe('the purchase return asks what the bill asks', () => {
 
   it('asks which branch', () => {
     render(<Host />);
-    expect(field('Location')).toBeInTheDocument();
+    expect(field('Branch')).toBeInTheDocument();
   });
 
   it('narrows the warehouses to that branch', async () => {
     const user = userEvent.setup();
     render(<Host />);
-    await user.click(field('Location'));
-    await user.click(screen.getByRole('option', { name: /Bengaluru/ }));
+    await user.click(field('Branch'));
+    await user.click(screen.getByRole('option', { name: 'Bengaluru' }));
     await user.click(field('Warehouse *'));
     /* The bill list on this form is a plain <select>, so scope the check to the
        panel that just opened rather than every option on the screen. */
     const panel = screen.getByRole('listbox');
-    expect(within(panel).getAllByRole('option').map((o) => o.textContent.trim())).toEqual(['Bengaluru Backup', 'Bengaluru Store']);
+    expect(within(panel).getAllByRole('option').map((o) => o.textContent.trim())).toEqual(['Bengaluru Store']);
   });
 
   it('carries the series control on the number field', async () => {
@@ -93,8 +92,8 @@ describe('the purchase return asks what the bill asks', () => {
     const panel = screen.getByRole('dialog');
     await user.clear(within(panel).getByLabelText('Prefix'));
     await user.type(within(panel).getByLabelText('Prefix'), 'PR-');
-    await user.clear(within(panel).getByLabelText('Starting Number'));
-    await user.type(within(panel).getByLabelText('Starting Number'), '4');
+    await user.clear(within(panel).getByLabelText('Next number'));
+    await user.type(within(panel).getByLabelText('Next number'), '4');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
 
     /* The purchase return's own series, not the invoice's. */

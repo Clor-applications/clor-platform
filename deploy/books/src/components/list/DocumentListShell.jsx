@@ -1,4 +1,3 @@
-import ColumnViews from '@ui/components/list/ColumnViews';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -34,7 +33,6 @@ export default function DocumentListShell({
   entity = '',
   search = null,
   headerExtras = null,
-  savedView = null,
   moreItems = null,
   onMoreSelect = null,
   primary = null,
@@ -95,7 +93,7 @@ export default function DocumentListShell({
             >
               {tabs.map((tab) => (
                 <option key={tab.value || 'all'} value={tab.value}>
-                  {tab.label}{statusCounts[tab.value] != null ? ` (${statusCounts[tab.value]})` : ''}
+                  {tab.label} ({statusCounts[tab.value] ?? 0})
                 </option>
               ))}
             </select>
@@ -109,8 +107,6 @@ export default function DocumentListShell({
               label={search.label || search.placeholder}
             />
           ) : null}
-          {savedView && <ColumnViews scope={entity || title} tabs={tabs} status={statusValue}
-            onStatus={onStatusChange} {...savedView} />}
           {headerExtras}
           {moreItems?.length ? <MoreButton items={moreItems} onSelect={onMoreSelect} /> : null}
           {primary}

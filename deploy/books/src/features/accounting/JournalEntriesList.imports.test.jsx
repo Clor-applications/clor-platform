@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../api/ledger', () => ({
-  getDocumentPostings: vi.fn(),
   getJournalEntries: vi.fn(async () => ({ entries: [{
     id: 'server-import-1', entryNo: 'JE-0042', date: '2026-10-31',
     narration: 'Imported cash receipt', sourceDocType: 'IMPORT_JOURNAL', status: 'POSTED',
@@ -15,7 +14,7 @@ vi.mock('../../api/ledger', () => ({
 }));
 vi.mock('../../utils/journalSync', () => ({ reverseJournalOnLedger: vi.fn(async () => ({ reversed: true })) }));
 
-import { getDocumentPostings, getJournalEntries } from '../../api/ledger';
+import { getJournalEntries } from '../../api/ledger';
 import JournalEntriesList from './JournalEntriesList';
 
 const company = { id: 1, name: 'Test Company', profile: { companySettings: { dateFormat: 'DD-MM-YYYY' } } };
@@ -25,37 +24,6 @@ const db = {
 };
 
 describe('Manual Journals', () => {
-  it('shows the same read-only behavior on both new-journal entry points', async () => {
-    const onNewJournal = vi.fn();
-    vi.mocked(getJournalEntries).mockResolvedValueOnce({ entries: [] });
-    const { rerender } = render(<JournalEntriesList db={{ journalEntries: [], chartOfAccounts: [] }} setDb={vi.fn()} currentCompany={company} onNewJournal={onNewJournal} canCreate={false} canEdit={false} canDelete={false} />);
-    await screen.findByText('No journal entries yet');
-    expect(screen.getByRole('button', { name: 'New Entry' })).toBeDisabled();
-    expect(screen.queryByText('Post one now')).toBeNull();
-    expect(onNewJournal).not.toHaveBeenCalled();
-
-    rerender(<JournalEntriesList db={{ journalEntries: [], chartOfAccounts: [] }} setDb={vi.fn()} currentCompany={company} onNewJournal={onNewJournal} />);
-    await userEvent.click(screen.getByText('Post one now'));
-    expect(onNewJournal).toHaveBeenCalledOnce();
-  });
-
-  it('opens the exact posted voucher linked from a payroll run', async () => {
-    const previous = window.location.href;
-    try {
-      window.history.replaceState(null, '', '?open=journalEntries&drawer=pay-post&payrollRun=run-11');
-      vi.mocked(getDocumentPostings).mockResolvedValueOnce([
-        { id: 'another-post', entryNo: 'JV-900', lines: [] },
-        { id: 'pay-post', entryNo: 'JV-901', date: '2026-11-26', narration: 'November salaries', lines: [] },
-      ]);
-      render(<JournalEntriesList db={db} setDb={vi.fn()} currentCompany={company} />);
-      expect(await screen.findByText('November salaries')).toBeInTheDocument();
-      expect(getDocumentPostings).toHaveBeenCalledWith('PAYROLL_RUN', 'run-11', { includeReversals: true });
-      expect(screen.queryByText('JV-900')).not.toBeInTheDocument();
-    } finally {
-      window.history.replaceState(null, '', previous);
-    }
-  });
-
   it('shows only effective imported vouchers after a duplicate is reversed', async () => {
     vi.mocked(getJournalEntries).mockResolvedValueOnce({ entries: [
       { id: 'original', entryNo: 'JE-0001', date: '2026-10-31', status: 'POSTED', lines: [] },

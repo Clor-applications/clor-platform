@@ -83,7 +83,7 @@ describe('the quotation wears the invoice layout', () => {
   it('adds lines with the invoice\'s control and hint', () => {
     renderQuote();
     expect(screen.getByRole('button', { name: /Add Item/i })).toBeInTheDocument();
-    expect(screen.getByText(/press Tab in the last field of the last row/i)).toBeInTheDocument();
+    expect(screen.getByText(/press Tab after completing the last line/i)).toBeInTheDocument();
   });
 
   it('keeps a running total on screen', () => {
@@ -147,19 +147,19 @@ describe('the receipt wears the invoice layout', () => {
     expect(screen.getByRole('button', { name: /Record Receipt/i })).toBeInTheDocument();
   });
 
-  it('marks its mandatory fields and says what the marker means', () => {
+  it('marks its mandatory fields', () => {
     renderReceipt();
     expect(screen.getByLabelText(/^Receipt Date \*$/)).toBeInTheDocument();
     /* "Amount Received" is gone: the receipt is worth what the allocation
        comes to, so the required figure is the ledger and amount on a row. */
     expect(screen.getByLabelText(/Account, allocation row 1/i)).toBeInTheDocument();
-    expect(screen.getByText(/Indicates mandatory fields/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Receipt Date \*$/)).toBeRequired();
   });
 
   it('keeps the figure that must match the bank on screen', () => {
     renderReceipt();
-    expect(screen.getAllByText('Net into the account').length).toBeGreaterThan(0);
-    expect(screen.getByRole('region', { name: 'Receipt summary' })).toHaveTextContent('Against documents');
+    expect(screen.getByText('Total', { exact: true })).toBeVisible();
+    expect(screen.getByText('Against documents')).toBeVisible();
   });
 });
 
@@ -176,7 +176,7 @@ describe('the sales return wears the invoice layout', () => {
   it('adds lines with the invoice\'s control and hint, and keeps a running total', () => {
     renderNote();
     expect(screen.getByRole('button', { name: /Add Item/i })).toBeInTheDocument();
-    expect(screen.getByText(/press Tab in the last field of the last row/i)).toBeInTheDocument();
+    expect(screen.getByText(/press Tab after completing the last line/i)).toBeInTheDocument();
     expect(screen.getByText(/line\(s\)/)).toBeInTheDocument();
   });
 
@@ -198,8 +198,10 @@ describe('the delivery challan wears the invoice layout', () => {
 
   it('names its add control as the invoice does and hints the same', async () => {
     await openChallan();
+    expect(screen.getByRole('button', { name: 'Import' })).toBeVisible();
+    expect(screen.getByLabelText('Ref No.')).toBeVisible();
     expect(screen.getByRole('button', { name: /Add Item/i })).toBeInTheDocument();
-    expect(screen.getByText(/press Tab in the last field of the last row/i)).toBeInTheDocument();
+    expect(screen.getByText(/press Tab after completing the last line/i)).toBeInTheDocument();
   });
 
   /* A challan states the value of the goods for insurance and the e-way bill,

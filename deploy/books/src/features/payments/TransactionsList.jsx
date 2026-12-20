@@ -212,7 +212,7 @@ export const TransactionView = ({ title, payload, actionsRef, setDb }) => {
 
   return (
     <div className="space-y-6">
-      {payload?.id ? <AttachmentControl target={{ entityType: payload?.receiptView ? 'receipt' : 'payment', entityId: payload.backendPaymentId || payload.id, branchId: payload?.branchId || localStorage.getItem('activeBranchId') }} /> : null}
+      {payload?.id ? <AttachmentControl target={{ entityType: payload?.receiptView ? 'receipt' : 'payment', entityId: payload.id, branchId: payload?.branchId || localStorage.getItem('activeBranchId') }} /> : null}
       {!payload?.receiptView ? <div className="flex items-center justify-between gap-3">
         <div>
           <div className="text-sm ui-muted">{title}</div>
@@ -489,7 +489,6 @@ const TransactionsTable = ({ title, rows, currentCompany, rightActions, onView, 
         { label: 'This month', value: headline.thisMonth, tone: 'paid', Icon: CreditCard },
         ...(isCashList ? [{ label: 'On account', value: headline.onAccount, tone: 'outstanding', Icon: CreditCard }] : []),
       ]}
-      savedView={{ filters: colFilters, scope: isReceiptList ? 'receipts' : 'payments' }}
       tabs={TX_STATUS_TABS}
       tabsLabel={`${title} filter`}
       statusInHeader

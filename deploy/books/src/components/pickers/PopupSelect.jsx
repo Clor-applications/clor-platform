@@ -23,7 +23,6 @@ const SEARCH_THRESHOLD = 0;
  * leave the keyboard to answer a question this small.
  */
 const PopupSelect = ({
-  id,
   label,
   value,
   onChange,
@@ -33,7 +32,6 @@ const PopupSelect = ({
   /* For a picker inside a table, where the column header is the only label
      and no <label> element can point at the trigger. */
   ariaLabel = '',
-  required = false,
   allowCustom = false,
   alwaysSearch = false,
   customActionText = 'Use',
@@ -65,8 +63,7 @@ const PopupSelect = ({
   const leading = LeadingIcon === undefined ? fieldIconFor(label || ariaLabel) : LeadingIcon;
   const [open, setOpen] = useState(false);
   // Stable per instance: several of these sit on one form.
-  const generatedId = useId();
-  const listId = id || generatedId;
+  const listId = useId();
   const [query, setQuery] = useState('');
   const triggerRef = useRef(null);
   const fieldRef = useRef(null);
@@ -250,10 +247,9 @@ const PopupSelect = ({
           value={open ? query : displayLabel}
           placeholder={placeholder}
           disabled={controlDisabled}
-          className="ui-input-content flex-1"
+          className="min-w-0 w-full flex-1 border-0 bg-transparent p-0 shadow-none outline-none"
           role="combobox"
           aria-label={ariaLabel || (typeof label === 'string' && label ? label : undefined)}
-          aria-required={required || undefined}
           aria-autocomplete="list"
           aria-expanded={open}
           aria-controls={open ? `${listId}-options` : undefined}

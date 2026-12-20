@@ -1,9 +1,8 @@
 import { apiFetch } from './http';
 
-export async function getMyAuthContext(orgId) {
+export async function getMyAuthContext() {
   return apiFetch('/auth/me', {
     method: 'GET',
-    headers: orgId ? { 'x-org-id': orgId } : undefined,
     skipBranchHeader: true,
     skipWarehouseHeader: true,
   });

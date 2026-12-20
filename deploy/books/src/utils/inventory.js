@@ -1,5 +1,7 @@
 import { round2 } from './money';
 
+export const roundStockQty = (value) => Math.round(value * 1_000_000) / 1_000_000;
+
 const safeArray = (v) => (Array.isArray(v) ? v : []);
 
 const safeNum = (v) => {
@@ -33,10 +35,10 @@ export const getItemOpeningWarehouseId = (item) => String(item?.openingWarehouse
 
 export const getItemOpeningQty = (item) => {
   if (item?.openingQty !== undefined && item?.openingQty !== null && item?.openingQty !== '') {
-    return round2(Math.max(0, safeNum(item.openingQty)));
+    return roundStockQty(Math.max(0, safeNum(item.openingQty)));
   }
   // Back-compat: older DB uses `stock` field
-  return round2(Math.max(0, safeNum(item?.stock ?? 0)));
+  return roundStockQty(Math.max(0, safeNum(item?.stock ?? 0)));
 };
 
 const shouldAffectStock = (voucherType, doc) => {
@@ -57,8 +59,8 @@ const shouldAffectStock = (voucherType, doc) => {
 };
 
 const normalizeMovement = (m) => {
-  const qtyIn = round2(Math.max(0, safeNum(m.qtyIn)));
-  const qtyOut = round2(Math.max(0, safeNum(m.qtyOut)));
+  const qtyIn = roundStockQty(Math.max(0, safeNum(m.qtyIn)));
+  const qtyOut = roundStockQty(Math.max(0, safeNum(m.qtyOut)));
   return {
     ...m,
     date: String(m.date || '').trim(),
@@ -127,7 +129,7 @@ export const buildStockMovements = ({ db, companyId, warehouseId = '', warehouse
         if (!item) continue;
         if (!isStockItem(item)) continue;
 
-        const qty = round2(Math.max(0, safeNum(l?.quantity ?? 0)));
+        const qty = roundStockQty(Math.max(0, safeNum(l?.quantity ?? 0)));
         if (qty <= 0) continue;
 
         movements.push(
@@ -138,6 +140,9 @@ export const buildStockMovements = ({ db, companyId, warehouseId = '', warehouse
             voucherId,
             voucherNumber,
             warehouseId: docWarehouseId,
+            amount: l.lineTotal ?? l.amount ?? (l.taxableAmount != null ? safeNum(l.taxableAmount) + safeNum(l.gstAmount) : (l.rate != null ? round2(qty * safeNum(l.rate)) : null)),
+            rate: l.rate,
+            unit: l.unit || item.unit,
             itemId,
             qtyIn: direction === 'IN' ? qty : 0,
             qtyOut: direction === 'OUT' ? qty : 0,
@@ -164,8 +169,32 @@ export const buildStockMovements = ({ db, companyId, warehouseId = '', warehouse
    * A positive qtyDelta is stock found, a negative one is stock gone.
    */
   for (const a of safeArray(db?.stockAdjustments)) {
-    if (Number(a?.companyId) !== Number(companyId)) continue;
+    if (String(a?.companyId) !== String(companyId)) continue;
     const itemId = a?.itemId !== undefined && a?.itemId !== null && a?.itemId !== '' ? String(a.itemId) : '';
+    if (a.kind === 'inventoryJournal') {
+      if (a.status === 'Draft') continue;
+      const journalWarehouse = String(a.warehouseId || '').trim();
+      if (whFilter && journalWarehouse !== whFilter) continue;
+      for (const [lines, incoming] of [[a.consumption, false], [a.production, true]]) {
+        for (const line of safeArray(lines)) {
+          if (!isStockItem(itemsById.get(String(line.itemId)))) continue;
+          movements.push(normalizeMovement({
+            companyId,
+            date: a.date,
+            voucherType: 'inventoryJournal',
+            voucherId: a.id,
+            voucherNumber: a.number,
+            warehouseId: journalWarehouse,
+            itemId: line.itemId,
+            qtyIn: incoming ? line.quantity : 0,
+            qtyOut: incoming ? 0 : line.quantity,
+            amount: line.amount,
+            voucherNote: a.reason,
+          }));
+        }
+      }
+      continue;
+    }
     if (!itemId) continue;
     const item = itemsById.get(itemId);
     if (!item || !isStockItem(item)) continue;
@@ -187,6 +216,7 @@ export const buildStockMovements = ({ db, companyId, warehouseId = '', warehouse
         itemId,
         qtyIn: delta > 0 ? delta : 0,
         qtyOut: delta < 0 ? Math.abs(delta) : 0,
+        amount: a.valueDelta == null ? null : Math.abs(safeNum(a.valueDelta)),
         voucherNote: String(a?.reason || '').trim(),
       })
     );
@@ -242,9 +272,9 @@ export const buildStockMovements = ({ db, companyId, warehouseId = '', warehouse
       if (!item) continue;
       if (!isStockItem(item)) continue;
 
-      const sentQty = round2(Math.max(0, safeNum(l?.qty ?? l?.quantity ?? 0)));
+      const sentQty = roundStockQty(Math.max(0, safeNum(l?.qty ?? l?.quantity ?? 0)));
       const receivedQty = landed
-        ? round2(Math.max(0, safeNum(l?.receivedQty ?? l?.qty ?? l?.quantity ?? 0)))
+        ? roundStockQty(Math.max(0, safeNum(l?.receivedQty ?? l?.qty ?? l?.quantity ?? 0)))
         : 0;
       // Unreceived units either vanish (loss) or never left (return to source).
       const outQty = returnedToSource && landed ? receivedQty : sentQty;
@@ -263,6 +293,8 @@ export const buildStockMovements = ({ db, companyId, warehouseId = '', warehouse
               itemId,
               qtyIn: 0,
               qtyOut: outQty,
+              rate: l.rate,
+              amount: l.rate == null ? null : round2(outQty * safeNum(l.rate)),
               voucherNote: targetLabel ? `To: ${targetLabel}` : 'To: -',
             })
           );
@@ -279,6 +311,8 @@ export const buildStockMovements = ({ db, companyId, warehouseId = '', warehouse
               warehouseId: targetWarehouseId,
               itemId,
               qtyIn: receivedQty,
+              rate: l.rate,
+              amount: l.rate == null ? null : round2(receivedQty * safeNum(l.rate)),
               qtyOut: 0,
               voucherNote: sourceLabel ? `From: ${sourceLabel}` : 'From: -',
             })
@@ -298,6 +332,8 @@ export const buildStockMovements = ({ db, companyId, warehouseId = '', warehouse
               itemId,
               qtyIn: 0,
               qtyOut: outQty,
+              rate: l.rate,
+              amount: l.rate == null ? null : round2(outQty * safeNum(l.rate)),
               voucherNote: targetLabel ? `To: ${targetLabel}` : 'To: -',
             })
           );
@@ -313,6 +349,8 @@ export const buildStockMovements = ({ db, companyId, warehouseId = '', warehouse
               warehouseId: targetWarehouseId,
               itemId,
               qtyIn: receivedQty,
+              rate: l.rate,
+              amount: l.rate == null ? null : round2(receivedQty * safeNum(l.rate)),
               qtyOut: 0,
               voucherNote: sourceLabel ? `From: ${sourceLabel}` : 'From: -',
             })
@@ -327,6 +365,11 @@ export const buildStockMovements = ({ db, companyId, warehouseId = '', warehouse
     const da = String(a.date || '');
     const dbb = String(b.date || '');
     if (da !== dbb) return da < dbb ? -1 : 1;
+
+    const journalA = a.voucherType === 'inventoryJournal';
+    const journalB = b.voucherType === 'inventoryJournal';
+    if (journalA !== journalB) return journalA ? 1 : -1;
+    if (journalA) return a.voucherNumber.localeCompare(b.voucherNumber, undefined, { numeric: true });
 
     const va = safeNum(a.voucherId);
     const vb = safeNum(b.voucherId);
@@ -386,7 +429,7 @@ export const computeInventorySummaryByItemId = ({ db, companyId, fromDate = '', 
       if (!isBeforeDate(m.date, fromDate)) continue;
       const row = map.get(String(m.itemId));
       if (!row) continue;
-      row.openingQty = round2(row.openingQty + m.qtyIn - m.qtyOut);
+      row.openingQty = roundStockQty(row.openingQty + m.qtyIn - m.qtyOut);
       row.closingQty = row.openingQty;
     }
   }
@@ -405,23 +448,23 @@ export const computeInventorySummaryByItemId = ({ db, companyId, fromDate = '', 
       // The summary's In and Out columns include every stock movement,
       // including transfers. The voucher-specific figures remain available
       // for detailed reports.
-      row.inQty = round2(row.inQty + m.qtyIn);
-      row.outQty = round2(row.outQty + m.qtyOut);
+      row.inQty = roundStockQty(row.inQty + m.qtyIn);
+      row.outQty = roundStockQty(row.outQty + m.qtyOut);
       if (m.voucherType === 'stockTransfer') {
-        row.transferInQty = round2(row.transferInQty + m.qtyIn);
-        row.transferOutQty = round2(row.transferOutQty + m.qtyOut);
+        row.transferInQty = roundStockQty(row.transferInQty + m.qtyIn);
+        row.transferOutQty = roundStockQty(row.transferOutQty + m.qtyOut);
       }
-      if (m.voucherType === 'bill') row.purchasesQty = round2(row.purchasesQty + m.qtyIn);
-      if (m.voucherType === 'invoice') row.salesQty = round2(row.salesQty + m.qtyOut);
-      if (m.voucherType === 'debitNote') row.debitNoteQty = round2(row.debitNoteQty + m.qtyOut);
-      if (m.voucherType === 'creditNote') row.creditNoteQty = round2(row.creditNoteQty + m.qtyIn);
+      if (m.voucherType === 'bill') row.purchasesQty = roundStockQty(row.purchasesQty + m.qtyIn);
+      if (m.voucherType === 'invoice') row.salesQty = roundStockQty(row.salesQty + m.qtyOut);
+      if (m.voucherType === 'debitNote') row.debitNoteQty = roundStockQty(row.debitNoteQty + m.qtyOut);
+      if (m.voucherType === 'creditNote') row.creditNoteQty = roundStockQty(row.creditNoteQty + m.qtyIn);
       if (m.voucherType === 'stockAdjustment') {
-        row.adjustmentQty = round2(row.adjustmentQty + m.qtyIn - m.qtyOut);
+        row.adjustmentQty = roundStockQty(row.adjustmentQty + m.qtyIn - m.qtyOut);
       }
     }
 
     // Closing is opening-as-of-from plus all movements up to toDate
-    row.closingQty = round2(row.closingQty + m.qtyIn - m.qtyOut);
+    row.closingQty = roundStockQty(row.closingQty + m.qtyIn - m.qtyOut);
   }
 
   return map;
@@ -443,7 +486,7 @@ export const buildItemStockLedger = ({ db, companyId, itemId, fromDate = '', toD
     for (const m of movements) {
       if (String(m.itemId) !== String(itemId)) continue;
       if (!isBeforeDate(m.date, fromDate)) continue;
-      openingQty = round2(openingQty + m.qtyIn - m.qtyOut);
+      openingQty = roundStockQty(openingQty + m.qtyIn - m.qtyOut);
     }
   }
 
@@ -453,7 +496,7 @@ export const buildItemStockLedger = ({ db, companyId, itemId, fromDate = '', toD
     .filter((m) => String(m.itemId) === String(itemId))
     .filter((m) => isDateInRange(m.date, fromDate, toDate))
     .map((m) => {
-      running = round2(running + m.qtyIn - m.qtyOut);
+      running = roundStockQty(running + m.qtyIn - m.qtyOut);
       return {
         ...m,
         balanceQty: running,

@@ -17,7 +17,6 @@ const GROUPS = [
     items: [
       { key: 'bankCash', label: 'Chart of Accounts', icon: Building2, perm: 'ACCOUNTING::Chart of Accounts::VIEW' },
       { key: 'centres', label: 'Cost & Profit Centres', icon: Network, permAny: ['MASTERS::Cost Centers::VIEW', 'MASTERS::Profit Centers::VIEW'], feature: 'centres' },
-      { key: 'dimensionRules', label: 'Centre Rules', icon: Network, perm: 'MASTERS::Centre Rules::VIEW', feature: 'centres' },
       { key: 'gstRates', label: 'GST Rates', icon: BadgePercent, perm: 'MASTERS::GST Rates::VIEW', feature: 'gst' },
       { key: 'tdsRates', label: 'TDS', icon: BadgePercent, perm: 'MASTERS::GST Rates::VIEW', feature: 'tds' },
       { key: 'tcsRates', label: 'TCS Rates', icon: BadgePercent, perm: 'MASTERS::GST Rates::VIEW', feature: 'tcs' },
@@ -62,19 +61,6 @@ export default function MasterDataWorkspace({ activeKey, currentCompany = null, 
           )}
         </div>
       </div>
-      {groups.length ? (
-        <div className="border-b ui-border-c p-3 sm:hidden">
-          <label className="ui-label" htmlFor="mobile-master-data">Master Data navigation</label>
-          <select id="mobile-master-data" className="ui-select w-full"
-            value={groups.some((group) => group.items.some((item) => item.key === activeKey)) ? activeKey : ''}
-            onChange={(event) => onNavigate(event.target.value)}>
-            <option value="" disabled>Choose a master</option>
-            {groups.map((group) => <optgroup key={group.title} label={group.title}>
-              {group.items.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
-            </optgroup>)}
-          </select>
-        </div>
-      ) : null}
       <div className="settings-workspace flex min-h-[calc(100dvh-12rem)] overflow-hidden border ui-border-c bg-[rgb(var(--surface))]">
         <aside className="settings-catalog ui-rail hidden w-[15rem] flex-none overflow-y-auto sm:block" aria-label="Master Data navigation">
           <nav>

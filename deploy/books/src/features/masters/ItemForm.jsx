@@ -1,6 +1,8 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FileText, Info, Package } from 'lucide-react';
 
+import { getItemUsage } from '../../api/masters';
+import { hasApiSession } from '../../api/purchaseDocs';
 import FormSection from '../../components/ui/FormSection';
 import MasterFormPage from '../../components/MasterFormPage';
 import PopupSelect from '../../components/pickers/PopupSelect';
@@ -10,6 +12,7 @@ import { FormRow as PartyFormRow } from '../../components/pickers/customerFormPa
 import { notify } from '../../components/ui/notify';
 import { useFieldErrors } from '../../components/ui/useFieldErrors';
 import { useFeatures } from '../../permissions/useFeatures';
+import { quantityFitsUnit, unitDecimalPlaces, unitQuantityStep, UOM_DECIMAL_PLACES, UOM_TYPES } from '../../data/uoms';
 import { bumpItemCodeSeries, nextItemCode } from '../../utils/itemCode';
 import { saveItemToServer, updateItemOnServer } from '../../utils/itemSync';
 import { saveMaster } from '../../utils/masterSync';
@@ -36,8 +39,10 @@ const ItemForm = ({
   warehouses = [],
   branches = [],
   initialData = null,
+  priceEditedBy = '',
   onClose,
   fullPage = false,
+  readOnly = false,
   onNavigate = null,
   /* What was typed in the picker that had no match — the name is the reason
      this form was opened, so it arrives already filled in. */
@@ -51,7 +56,31 @@ const ItemForm = ({
   // capability on; nothing downstream asks for a batch otherwise.
   const batchCapable = itemFeatureEnabled('batchExpiry') || itemFeatureEnabled('batchSerial');
   const itemErrors = useFieldErrors('item');
+  const [priceRemarks, setPriceRemarks] = useState('');
   const isEdit = Boolean(initialData);
+  const remoteId = !readOnly && initialData?.backendItemId && hasApiSession() ? initialData.backendItemId : null;
+  const [usage, setUsage] = useState(null);
+  useEffect(() => {
+    if (!remoteId) return;
+    let active = true;
+    getItemUsage(remoteId).then(result => { if (active) setUsage({ id: remoteId, used: result.used }); })
+      .catch(() => { if (active) setUsage({ id: remoteId, used: true }); });
+    return () => { active = false; };
+  }, [remoteId]);
+  const localUsage = useMemo(() => {
+    if (!initialData || readOnly) return false;
+    const ids = [initialData.id, initialData.backendItemId].filter(id => id != null).map(String);
+    function referencesItem(row) {
+      if (!row || typeof row !== 'object') return false;
+      if (ids.includes(String(row.itemId)) || (initialData.code && row.itemCode === initialData.code)) return true;
+      return Object.values(row).some(referencesItem);
+    }
+    return ['invoices', 'bills', 'expenses', 'creditNotes', 'debitNotes', 'stockAdjustments', 'stockTransfers',
+      'inventoryJournals', 'estimates', 'quotations', 'salesOrders', 'purchaseOrders', 'deliveryChallans',
+      'journalEntries', 'batches', 'serialNumbers'].some(key => db[key]?.some(row =>
+        String(row.companyId) === String(currentCompany.id) && referencesItem(row)));
+  }, [db, initialData, currentCompany.id, readOnly]);
+  const coreLocked = localUsage || Boolean(remoteId && (usage?.id !== remoteId || usage.used));
   const defaultUnit = (db.uoms || []).find((u) =>
     u.companyId === currentCompany.id && ['pcs', 'pieces'].includes(String(u.code || u.name || '').trim().toLowerCase())
   )?.name || 'Pieces';
@@ -91,8 +120,7 @@ const ItemForm = ({
         trackInventory: initialData.trackInventory !== false,
         openingRate: Number.isFinite(Number(initialData.openingRate)) ? Number(initialData.openingRate) : 0,
         openingDate: String(initialData.openingDate || '').slice(0, 10),
-        openingBranchId: String(initialData.openingBranchId || warehouses.find((warehouse) =>
-          String(warehouse.id) === String(initialData.openingWarehouseId))?.branchId || '').trim(),
+        openingBranchId: String(initialData.openingBranchId || '').trim(),
       };
     }
 
@@ -124,8 +152,6 @@ const ItemForm = ({
       openingWarehouseId: String(localStorage.getItem('activeWarehouseId') || '').trim(),
     };
   });
-
-  const initialForm = useRef(formData);
 
   // Categories come from the master; an item that still carries a hand-typed
   // one keeps it, and a new one can be added without leaving this form.
@@ -194,6 +220,13 @@ const ItemForm = ({
     .filter((u) => u.companyId === currentCompany.id)
     .slice()
     .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  const quantityPrecision = unitDecimalPlaces(uoms, currentCompany.id, formData.unit) ?? 0;
+  const [editingOpeningQty, setEditingOpeningQty] = useState(false);
+  const openingQtyDisplay = !editingOpeningQty
+    && String(formData.openingQty ?? '').trim() !== ''
+    && quantityFitsUnit(formData.openingQty, quantityPrecision)
+    ? Number(formData.openingQty).toFixed(quantityPrecision)
+    : formData.openingQty;
   const uomNames = uoms.map((u) => String(u.name || '').trim()).filter(Boolean);
   const unitValue = String(formData.unit ?? '').trim();
 
@@ -201,6 +234,7 @@ const ItemForm = ({
   const [newUnitName, setNewUnitName] = useState('');
   const [newUnitCode, setNewUnitCode] = useState('');
   const [newUnitCategory, setNewUnitCategory] = useState('Count');
+  const [newUnitDecimals, setNewUnitDecimals] = useState('0');
   const [newUnitDescription, setNewUnitDescription] = useState('');
   const [savingUnit, setSavingUnit] = useState(false);
   const closeUnitDrawer = () => {
@@ -209,6 +243,7 @@ const ItemForm = ({
     setNewUnitCode('');
     setNewUnitCategory('Count');
     setNewUnitDescription('');
+    setNewUnitDecimals('0');
   };
   const saveNewUnit = async () => {
     const name = String(newUnitName || '').trim();
@@ -231,17 +266,17 @@ const ItemForm = ({
       notify.error('This unit already exists. Select it from the list.');
       return;
     }
-    const description = String(newUnitDescription || '').trim();
+    const data = { code, category: newUnitCategory, decimalPlaces: Number(newUnitDecimals), description: newUnitDescription.trim() };
     setSavingUnit(true);
     try {
-      const serverPatch = await saveMaster('uoms', name, { code, category: newUnitCategory, description });
+      const serverPatch = await saveMaster('uoms', name, data);
       setDb((prev) => {
         const nextUomId = Math.max(0, ...(prev.uoms || []).map((u) => Number(u.id) || 0)) + 1;
         return {
           ...prev,
           uoms: [
             ...(prev.uoms || []),
-            { id: nextUomId, companyId: currentCompany.id, name, code, category: newUnitCategory, description, createdAt: new Date().toISOString(), ...serverPatch },
+            { id: nextUomId, companyId: currentCompany.id, name, ...data, createdAt: new Date().toISOString(), ...serverPatch },
           ],
         };
       });
@@ -301,11 +336,11 @@ const ItemForm = ({
       formData.trackInventory !== false &&
       Number(formData.openingQty) > 0;
 
-    const openingChanged = !isEdit || [
-      'openingQty', 'openingRate', 'openingDate', 'openingBranchId', 'openingWarehouseId',
-    ].some((field) => String(formData[field] ?? '') !== String(initialForm.current[field] ?? ''));
-
-    if (wantsOpening && openingChanged) {
+    if (wantsOpening && !coreLocked) {
+      const unchangedOpening = isEdit && String(initialData?.unit || '') === unitValue
+        && Number(initialData?.openingQty ?? initialData?.stock ?? 0) === openingQty;
+      itemErrors.check('openingQty', unchangedOpening || quantityFitsUnit(formData.openingQty, quantityPrecision),
+        `This unit allows up to ${quantityPrecision} decimal places.`);
       itemErrors.require('openingBranchId', String(formData.openingBranchId || '').trim(), 'Choose the location this stock is in');
       itemErrors.require(
         'openingWarehouseId',
@@ -359,12 +394,37 @@ const ItemForm = ({
         stock: Number.isFinite(openingQty) ? Math.max(0, openingQty) : Number(existing?.stock ?? 0) || 0,
       };
 
-      await updateItemOnServer(updated, { preserveOpening: !openingChanged });
-
-      setDb({
-        ...db,
-        items: db.items.map((it) => (it.companyId === currentCompany.id && String(it.id) === String(existing.id) ? updated : it)),
-      });
+      if (coreLocked) {
+        for (const key of ['code', 'type', 'unit', 'trackInventory', 'trackingType', 'openingQty', 'openingRate',
+          'openingValue', 'openingDate', 'openingBranchId', 'openingWarehouseId', 'stock']) {
+          updated[key] = existing[key];
+        }
+      }
+      const synced = await updateItemOnServer(updated, priceRemarks.trim(), existing);
+      if (synced?.refused) return;
+      const fields = synced?.priceHistoryRecorded ? ['mrp'] : ['salePrice', 'purchasePrice', 'mrp'];
+      const at = new Date().toISOString();
+      setDb((latest) => ({
+        ...latest,
+        items: latest.items.map((item) => {
+          if (item.companyId !== currentCompany.id || String(item.id) !== String(existing.id)) return item;
+          const changes = fields.flatMap((field) => {
+            const previous = field === 'mrp' ? item[field] ?? null : Number(item[field] || 0);
+            const next = updated[field];
+            return previous === next ? [] : [{ field, previous, next, at, by: priceEditedBy, source: 'Edit Item', remarks: priceRemarks.trim() }];
+          });
+          const shared = synced?.priceHistoryRecorded;
+          const localFields = ['category', 'mrp', 'taxability', 'trackInventory', 'openingRate', 'openingDate',
+            'openingBranchId', 'openingWarehouseId', 'barcode', ...(shared ? [] : ['code', 'name', 'description',
+              'type', 'unit', 'hsnSac', 'gstRate', 'salePrice', 'purchasePrice', 'trackingType', 'openingQty', 'reorderLevel', 'isActive'])];
+          const changed = Object.fromEntries(localFields.filter(key => String(item[key] ?? '') !== String(updated[key] ?? ''))
+            .map(key => [key, { from: item[key], to: updated[key] }]));
+          const activityLog = [...(item.activityLog || [])];
+          if (Object.keys(changed).length) activityLog.push({ id: crypto.randomUUID(), at, by: { name: priceEditedBy },
+            action: 'UPDATE', metadata: { changes: changed } });
+          return { ...updated, activityLog, priceHistory: [...(item.priceHistory || []), ...changes] };
+        }),
+      }));
       onClose?.();
       notify.success('Item updated!');
       return;
@@ -414,7 +474,9 @@ const ItemForm = ({
      */
     const serverPatch = await saveItemToServer(newItem);
 
-    const created = { ...newItem, ...serverPatch };
+    const created = { ...newItem, ...serverPatch, activityLog: serverPatch.backendItemId ? [] : [{
+      id: crypto.randomUUID(), at: new Date().toISOString(), by: { name: priceEditedBy }, action: 'CREATE',
+    }] };
     setDb({
       ...db,
       items: [...db.items, created],
@@ -484,7 +546,7 @@ const ItemForm = ({
                   <label key={t} className="inline-flex cursor-pointer items-center gap-2 text-sm">
                     <input
                       type="radio"
-                      name="itemType"
+                      disabled={coreLocked} name="itemType"
                       className="ui-radio"
                       checked={String(formData.type) === t}
                       onChange={() => {
@@ -596,7 +658,7 @@ const ItemForm = ({
               <PopupSelect
                 ariaLabel="Unit of Measurement"
                 title="units"
-                value={unitValue}
+                disabled={coreLocked} value={unitValue}
                 onChange={(unit) => setFormData((prev) => ({ ...prev, unit }))}
                 options={[
                   ...(unitValue && !uomNames.includes(unitValue) ? [{ value: unitValue, label: unitValue }] : []),
@@ -696,8 +758,9 @@ const ItemForm = ({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div><label className="ui-label" htmlFor="item-new-unit-code">Code *</label><input id="item-new-unit-code" value={newUnitCode} maxLength={8} onChange={(e) => setNewUnitCode(e.target.value.toUpperCase())} className="ui-input ui-mono mt-1 w-full" placeholder="PCS" /></div>
-            <div><label className="ui-label" htmlFor="item-new-unit-type">Type</label><select id="item-new-unit-type" value={newUnitCategory} onChange={(e) => setNewUnitCategory(e.target.value)} className="ui-select mt-1 w-full">{['Count', 'Weight', 'Volume', 'Length', 'Area', 'Time', 'Packaging', 'Service', 'Other'].map((value) => <option key={value}>{value}</option>)}</select></div>
+            <div><label className="ui-label" htmlFor="item-new-unit-type">Type</label><select id="item-new-unit-type" value={newUnitCategory} onChange={(e) => setNewUnitCategory(e.target.value)} className="ui-select mt-1 w-full">{UOM_TYPES.map((value) => <option key={value}>{value}</option>)}</select></div>
           </div>
+          <div><label className="ui-label" htmlFor="item-new-unit-decimals">Decimal places</label><select id="item-new-unit-decimals" value={newUnitDecimals} onChange={(e) => setNewUnitDecimals(e.target.value)} className="ui-select mt-1 w-full">{UOM_DECIMAL_PLACES.map((value) => <option key={value} value={value}>{value}</option>)}</select></div>
           <div>
             <label className="ui-label" htmlFor="item-new-unit-description">Description</label>
             <textarea id="item-new-unit-description" rows={3} value={newUnitDescription} onChange={(e) => setNewUnitDescription(e.target.value)} className="ui-input mt-1 w-full resize-none" placeholder="Optional description" />
@@ -724,7 +787,7 @@ const ItemForm = ({
                       type="radio"
                       name="trackInventory"
                       className="ui-radio"
-                      checked={formData.trackInventory !== false === o.v}
+                      disabled={coreLocked} checked={formData.trackInventory !== false === o.v}
                       onChange={() =>
                         setFormData({
                           ...formData,
@@ -745,14 +808,20 @@ const ItemForm = ({
                   <div>
                     <label className="ui-label" htmlFor="item-open-qty">Opening Stock</label>
                     <input
-                      id="item-open-qty"
+                      disabled={coreLocked} id="item-open-qty"
                       type="number"
-                      step="0.001"
-                      value={formData.openingQty}
-                      onChange={(e) => setFormData({ ...formData, openingQty: e.target.value })}
+                      step={unitQuantityStep(quantityPrecision)}
+                      value={openingQtyDisplay}
+
+                      onBlur={() => setEditingOpeningQty(false)}
+                      onChange={(e) => {
+                        setEditingOpeningQty(true);
+                        setFormData({ ...formData, openingQty: e.target.value });
+                      }}
                       className="ui-input ui-money w-full"
                       placeholder="0.00"
                     />
+                    <FieldError error={itemErrors.error('openingQty')} id={itemErrors.errorId('openingQty')} />
                   </div>
 
                   <div>
@@ -760,7 +829,7 @@ const ItemForm = ({
                     <div className="relative">
                       <span className="ui-subtle pointer-events-none absolute inset-y-0 start-3 flex items-center text-sm">₹</span>
                       <input
-                        id="item-open-rate"
+                        disabled={coreLocked} id="item-open-rate"
                         type="number"
                         step="0.01"
                         value={formData.openingRate}
@@ -790,7 +859,7 @@ const ItemForm = ({
                   <div>
                     <label className="ui-label" htmlFor="item-open-date">Opening Stock Date</label>
                     <input
-                      id="item-open-date"
+                      disabled={coreLocked} id="item-open-date"
                       type="date"
                       value={formData.openingDate}
                       onChange={(e) => setFormData({ ...formData, openingDate: e.target.value })}
@@ -805,15 +874,13 @@ const ItemForm = ({
                       Location <span style={{ color: 'rgb(var(--neg))' }}>*</span>
                     </label>
                     <select
-                      id="item-open-branch"
+                      disabled={coreLocked} id="item-open-branch"
                       value={openingBranchId}
-                      onChange={(e) => {
-                        const branchId = e.target.value;
-                        const warehouseId = String(formData.openingWarehouseId || '');
-                        const keepWarehouse = warehouses.some((warehouse) =>
-                          String(warehouse.id) === warehouseId && String(warehouse.branchId) === branchId);
-                        setFormData({ ...formData, openingBranchId: branchId, openingWarehouseId: keepWarehouse ? warehouseId : '' });
-                      }}
+                      onChange={(e) =>
+                        /* The warehouse goes with it: one belonging to the
+                           branch you just left is not a place this stock is. */
+                        setFormData({ ...formData, openingBranchId: e.target.value, openingWarehouseId: '' })
+                      }
                       className="ui-select w-full"
                     >
                       <option value="">Select location</option>
@@ -835,7 +902,7 @@ const ItemForm = ({
                       value={String(formData.openingWarehouseId || '')}
                       onChange={(e) => setFormData({ ...formData, openingWarehouseId: e.target.value })}
                       className="ui-select w-full"
-                      disabled={!openingBranchId}
+                      disabled={coreLocked || !openingBranchId}
                     >
                       <option value="">{openingBranchId ? 'Select warehouse' : 'Choose a location first'}</option>
                       {warehousesForOpening.map((w) => (
@@ -865,7 +932,7 @@ const ItemForm = ({
                   <input
                     type="checkbox"
                     className="ui-checkbox"
-                    checked={batchEnabled}
+                    disabled={coreLocked} checked={batchEnabled}
                     onChange={(e) => setFormData({ ...formData, trackingType: e.target.checked ? 'BATCH' : 'NONE' })}
                   />
                   <span>
@@ -877,7 +944,7 @@ const ItemForm = ({
                     type="checkbox"
                     className="ui-checkbox"
                     checked={formData.trackingType === 'BATCH_EXPIRY'}
-                    disabled={!batchEnabled}
+                    disabled={coreLocked || !batchEnabled}
                     onChange={(e) => setFormData({ ...formData, trackingType: e.target.checked ? 'BATCH_EXPIRY' : 'BATCH' })}
                   />
                   <span>
@@ -893,6 +960,11 @@ const ItemForm = ({
     </>
   );
 
+  if (readOnly) return (
+    <fieldset disabled className="item-master-form m-0 min-w-0 space-y-4 border-0 p-0" aria-label="Item details">
+      {fields}
+    </fieldset>
+  );
   return (
     <form onSubmit={handleSubmit} noValidate className={`item-master-form ${fullPage ? '' : 'space-y-4'}`}>
       <MasterFormPage
@@ -918,7 +990,14 @@ const ItemForm = ({
             { key: 'customFields', label: 'Custom fields', onSelect: () => onNavigate?.('settingsCustomFields') },
           ]}
         >
+          {coreLocked && <p className="ui-muted">Item type, unit, tracking and opening stock are locked to protect transaction history.</p>}
           {fields}
+          {isEdit && ['salePrice', 'purchasePrice', 'mrp'].some((field) => Number(formData[field] || 0) !== Number(initialData[field] || 0)) && (
+            <label className="ui-label block">Price change remarks
+              <input className="ui-input mt-1 w-full" value={priceRemarks} maxLength={500}
+                placeholder="Optional reason for the price change" onChange={(event) => setPriceRemarks(event.target.value)} />
+            </label>
+          )}
       </MasterFormPage>
     </form>
   );

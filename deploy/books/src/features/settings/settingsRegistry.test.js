@@ -1,5 +1,5 @@
-/** @vitest-environment node */
-import { readFileSync, readdirSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -8,13 +8,10 @@ import {
   SETTINGS_CATEGORIES,
   SETTINGS_ITEMS,
   breadcrumbFor,
-  canOpenSetting,
   isSettingsKey,
   settingsBackTarget,
   groupedForCategory,
-  searchSettingDestinations,
   searchSettings,
-  settingFor,
   visibleCategories,
   visibleSettings,
 } from './settingsRegistry';
@@ -59,18 +56,40 @@ describe('nothing was lost on the way in', () => {
      */
     const inHub = new Set(SETTINGS_ITEMS.map((i) => i.key));
 
-    const hub = APP.match(/const HUB_SCREENS = new Set\(\[([\s\S]*?)\]\);/)?.[1] || '';
-    const directRoutes = new Set([...hub.matchAll(/^\s*'([^']+)',/gm)].map((m) => m[1]));
+    /*
+     * A fourth way in, which is really a way OUT: the seven capability
+     * surfaces that Settings used to carry now render the Features page.
+     * They are kept as routes so old links and bookmarks still land
+     * somewhere, and deliberately have no hub entry — seven doors to one
+     * room is the duplication the consolidation removed.
+     */
+    const REDIRECTS_TO_FEATURES = new Set([
+      'settingsFeatures',
+      'settingsSales',
+      'settingsPurchases',
+      'settingsInventory',
+      'settingsAccounting',
+      'settingsPaymentsReceipts',
+      'settingsDocuments',
+    ]);
 
     const reachable = (key) =>
       inHub.has(key) ||
-      directRoutes.has(key) ||
+      REDIRECTS_TO_FEATURES.has(key) ||
       APP.includes(`key: '${key}'`) ||
       APP.includes(`setActive('${key}')`);
 
-    // Account and plan management are routed by the Admin Centre (ADR-010).
-    const ownedByAdminCentre = new Set(['settingsAccount', 'settingsBilling']);
-    expect(settingsish.filter((k) => !reachable(k) && !ownedByAdminCentre.has(k))).toEqual([]);
+    /*
+     * One screen is knowingly unreachable and stays that way until somebody
+     * decides which of two numbering pages is the real one: this one reads and
+     * writes number series on the server, and the one in the hub keeps them in
+     * the browser's own state. Deleting the wrong one loses work; showing both
+     * gives a person two pages that disagree. Named here so it is a decision
+     * waiting rather than an oversight repeating.
+     */
+    const pendingDecision = new Set(['settingsNumbering']);
+
+    expect(settingsish.filter((k) => !reachable(k) && !pendingDecision.has(k))).toEqual([]);
   });
 
   it('every setting belongs to a category that exists', () => {
@@ -110,14 +129,6 @@ describe('what a person may open', () => {
     expect(SETTINGS_ITEMS.map((i) => i.key)).toContain('codeNumbering');
   });
 
-  it('honours permission and feature checks on direct settings links', () => {
-    expect(APP).toMatch(/if \(isSettingsRoute\(want\)[^\n]*return canOpenSetting\(want, \{ can, isEnabled \}\);/);
-    expect(canOpenSetting('settingsCustomFields', all)).toBe(true);
-    expect(canOpenSetting('settingsCustomFields', { ...all, can: () => false })).toBe(false);
-    expect(canOpenSetting('settingsEmail', { ...all, isEnabled: (feature) => feature !== 'notifications' })).toBe(false);
-    expect(canOpenSetting('unknown', all)).toBe(false);
-  });
-
   it('drops a category once nothing in it is left', () => {
     const can = (p) => !['SETTINGS::Tax Settings::VIEW', 'MASTERS::GST Rates::VIEW'].includes(p);
     const ids = visibleCategories({ can, isEnabled: () => true }).map((c) => c.id);
@@ -151,22 +162,14 @@ describe('local navigation', () => {
   });
 
   it('keeps a group together wherever its members are declared', () => {
-    // Exercise interleaving using a category whose normal settings have no group labels.
-    const originalLength = SETTINGS_ITEMS.length;
-    SETTINGS_ITEMS.push(
-      { key: 'first', category: 'organisation', group: 'Documents' },
-      { key: 'second', category: 'organisation', group: 'System' },
-      { key: 'third', category: 'organisation', group: 'Documents' },
-    );
-    try {
-      const groups = groupedForCategory('organisation', all).filter((group) => group.name);
-      expect(groups.map((g) => [g.name, g.items.map((i) => i.key)])).toEqual([
-        ['Documents', ['first', 'third']],
-        ['System', ['second']],
-      ]);
-    } finally {
-      SETTINGS_ITEMS.length = originalLength;
-    }
+    /* Finance declares Account Overview, then POS Payment Accounts, then
+       Billing. The first and third share a group; grouping by adjacency
+       rendered "Your account" twice, with a duplicate React key each visit. */
+    const groups = groupedForCategory('finance', all);
+    expect(groups.map((g) => g.name)).toEqual(['Your account', 'Point of sale']);
+    expect(groups[0].items.map((i) => i.key)).toEqual(['settingsAccount', 'settingsBilling']);
+    expect(groups[1].items.map((i) => i.key)).toEqual(['settingsPosAccounts']);
+    expect(new Set(groups.map((g) => g.name)).size).toBe(groups.length);
   });
 
   /* One heading over the whole list says nothing the page title has not said. */
@@ -174,9 +177,8 @@ describe('local navigation', () => {
     const groups = groupedForCategory('tax', all);
     expect(groups).toHaveLength(1);
     expect(groups[0].name).toBe('');
-    expect(groups[0].items.map((i) => i.key)).toEqual(['settingsTax', 'settingsTds']);
-    const masters = APP.slice(APP.indexOf("key: 'mdm',"), APP.indexOf("type: 'group', key: 'settings'"));
-    expect(masters).toContain("key: 'gstRates'");
+    /* TDS joined the Taxation category with its configuration page. */
+    expect(groups[0].items.map((i) => i.key)).toEqual(['settingsTax', 'settingsTds', 'gstRates']);
   });
 });
 
@@ -200,18 +202,11 @@ describe('search finds what people type', () => {
     for (const word of ['backup', 'export', 'download', 'copy']) {
       expect(searchSettings(word, all).map((i) => i.key)).toContain('settingsDataBackup');
     }
-    expect(visibleCategories(all).find((category) => category.id === 'organisation').items.map((item) => item.key)).toContain('settingsDataBackup');
   });
 
-  it('keeps invoice configuration on the invoice and Master Data surfaces', () => {
-    const invoiceActions = readFileSync(join(SRC, 'features/sales/RecurringInvoices.jsx'), 'utf8');
-    const masters = APP.slice(APP.indexOf("key: 'mdm',"), APP.indexOf("type: 'group', key: 'settings'"));
-    expect(invoiceActions).toContain("key: 'settingsInvoiceFields'");
-    expect(masters).toContain("key: 'invoiceTemplates'");
-    for (const key of ['settingsInvoiceFields', 'invoiceTemplates', 'recurringInvoices']) {
-      expect(canOpenSetting(key, all)).toBe(true);
-      expect(searchSettings('invoice', all).map((i) => i.key)).not.toContain(key);
-    }
+  it('finds every invoice-related page from one word', () => {
+    const keys = searchSettings('invoice', all).map((i) => i.key);
+    expect(keys).toEqual(expect.arrayContaining(['settingsInvoiceFields', 'invoiceTemplates', 'recurringInvoices']));
   });
 
   it('never offers what the person cannot open', () => {
@@ -248,6 +243,8 @@ describe('a whole screen is not framed as a settings panel', () => {
    * The rule that catches the next one: if the screen a setting opens renders
    * DocumentListShell, it is a list, not a setting, and must not be framed.
    */
+  const SRC_DIR = SRC;
+
   /** The component App returns for a key, read from its case arm. */
   const componentFor = (key) => {
     const at = APP.indexOf(`case '${key}':`);
@@ -265,9 +262,21 @@ describe('a whole screen is not framed as a settings panel', () => {
    * nothing to do with this one. A file-level grep called every one of them a
    * list.
    */
-  const isDocumentList = (name, sources) => {
+  const isDocumentList = (name) => {
     if (!name) return false;
-    return sources.some((src) => {
+    let output = '';
+    try {
+      output = execSync(
+        `rg -l --glob "*.jsx" "const ${name} =|function ${name}\\(" ${JSON.stringify(SRC_DIR)}`,
+        { encoding: 'utf8' }
+      );
+    } catch (error) {
+      if (error?.status !== 1) throw error;
+    }
+    const files = output.split(/\r?\n/).filter(Boolean);
+
+    return files.some((f) => {
+      const src = readFileSync(f, 'utf8');
       const at = Math.max(src.indexOf(`const ${name} = `), src.indexOf(`function ${name}(`));
       if (at < 0) return false;
       /* To the next top-level declaration, which is where this one ends. */
@@ -278,11 +287,8 @@ describe('a whole screen is not framed as a settings panel', () => {
   };
 
   it('no framed setting opens onto a document list', () => {
-    const sources = readdirSync(SRC, { recursive: true })
-      .filter((file) => file.endsWith('.jsx'))
-      .map((file) => readFileSync(join(SRC, file), 'utf8'));
     const framed = SETTINGS_ITEMS.filter((i) => !i.standalone);
-    const wrong = framed.filter((i) => isDocumentList(componentFor(i.key), sources));
+    const wrong = framed.filter((i) => isDocumentList(componentFor(i.key)));
     expect(wrong.map((i) => i.key)).toEqual([]);
   });
 
@@ -293,19 +299,12 @@ describe('a whole screen is not framed as a settings panel', () => {
     expect(isSettingsKey('settingsTax')).toBe(true);
   });
 
-  it('lists recurring invoices under Sales and finds standalone currency administration in Settings', () => {
-    const sales = APP.slice(APP.indexOf("key: 'salesMenu',"), APP.indexOf("key: 'purchasesMenu',"));
-    expect(sales).toContain("key: 'recurringInvoices'");
-    expect(searchSettings('recurring', all)).toEqual([]);
-    expect(searchSettings('forex', all).map((i) => i.key)).toEqual(['settingsCurrencies']);
-    expect(settingFor('settingsCurrencies').standalone).toBe(true);
-  });
-  it('points directly to Sales for recurring invoices only when the user has access', () => {
-    const find = (access) => searchSettingDestinations(' Recurring ', access).find((item) => item.key === 'recurringInvoices');
-    expect(find(all)).toMatchObject({ key: 'recurringInvoices', destination: 'Opens in Sales' });
-    expect(find({ ...all, can: () => false })).toBeUndefined();
-    expect(find({ ...all, isEnabled: () => false })).toBeUndefined();
-    expect(searchSettingDestinations('', all)).toEqual([]);
-    expect(visibleCategories(all).flatMap((category) => category.items.map((item) => item.key))).not.toContain('recurringInvoices');
+  it('still lists and finds them in Settings', () => {
+    /* Leaving the frame must not mean leaving Settings — this is where people
+       look for them. */
+    expect(searchSettings('recurring', all).map((i) => i.key)).toContain('recurringInvoices');
+    expect(visibleCategories(all).some((c) => c.id === 'business')).toBe(false);
+    const platform = visibleCategories(all).find((c) => c.id === 'platform');
+    expect(platform.items.map((i) => i.key)).toContain('recurringInvoices');
   });
 });

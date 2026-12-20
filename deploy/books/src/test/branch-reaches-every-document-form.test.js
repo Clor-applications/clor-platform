@@ -73,7 +73,6 @@ describe('the branch list reaches every document form', () => {
   it('the bill form renders a branch field', () => {
     const src = readFileSync(join(SRC, 'features/purchase/index.jsx'), 'utf8');
     expect(src).toContain('id="bill-branch-field"');
-    expect(src).toContain('<BranchField value={branchIdInList} onChange={onBranchChange} options={branchOptions}');
-    expect(readFileSync(join(SRC, 'components/BranchField.jsx'), 'utf8')).toContain("label = 'Location'");
+    expect(src).toContain('label="Branch"');
   });
 });

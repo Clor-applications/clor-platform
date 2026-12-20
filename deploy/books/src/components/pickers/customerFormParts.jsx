@@ -18,6 +18,7 @@ export const CUSTOMER_TABS = [
   { key: 'contacts', label: 'Contacts' },
   { key: 'credit', label: 'Credit Details' },
   { key: 'statutory', label: 'Statutory Details' },
+  { key: 'attachment', label: 'Attachment' },
   { key: 'others', label: 'Others' },
 ];
 
@@ -54,7 +55,7 @@ const citiesForState = (api, countryName, stateName) => {
    a flexible gutter wider than a half-width row does, and the controls end up
    starting at two different x positions on one card. */
 export const FormRow = ({ label, hint = '', required = false, htmlFor = '', className = '', compact = false, children }) => (
-  <div className={`grid grid-cols-1 gap-1.5 ${compact ? 'sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-3' : 'sm:grid-cols-[11rem_minmax(16rem,1fr)] sm:gap-5'} sm:items-start ${className}`}>
+  <div className={`party-field-row grid grid-cols-1 gap-1.5 ${compact ? 'sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-3' : 'sm:grid-cols-[11rem_minmax(16rem,1fr)] sm:gap-5'} sm:items-start ${className}`}>
     <div className="flex items-center gap-1.5 sm:pt-2">
       {/* A real <label> where the control has an id: a bare <span> beside a
           field names it for a sighted reader and for nobody else. */}
@@ -257,7 +258,7 @@ const CustomerAddressTable = ({ rows, states, onChange, onAdd, onRemove, sameAsB
   const locationApi = useCustomerAddressLocations();
   const addressCountries = countriesFrom(locationApi);
   return (
-  <section className="customer-address-table space-y-2">
+  <section className="party-master-table space-y-2">
     <div className="overflow-visible rounded border border-[rgb(var(--border))]">
       <table className="w-full table-fixed border-collapse text-sm">
         <colgroup>
@@ -543,120 +544,46 @@ export const AddressTab = ({
   )
 );
 
-export const ContactsTab = ({
-  rows,
-  onChange,
-  onAdd,
-  onRemove,
-  onSetPrimary = null,
-  heading = 'Contacts',
-  caption = 'The people at this customer. The one marked primary is who a reminder is addressed to.',
-}) => (
-  <section className="space-y-3">
-    <div>
-      <h4 className="party-section-title ui-t-sec">{heading}</h4>
-      <p className="party-section-copy ui-caption mt-0.5">{caption}</p>
-    </div>
-
-    {/*
-      A row is already there to type into. An empty state with an Add button is
-      one click before anybody can start, and the commonest case by far is a
-      customer with exactly one contact.
-    */}
-    <div className="overflow-x-auto">
-        <table className="w-full min-w-[38rem] border-collapse text-sm">
-          <thead>
-            <tr>
-              {/* Centred over the control, not aligned to the word above it:
-                  a radio under the P of PRIMARY reads as belonging to the
-                  column before it. */}
-              {onSetPrimary ? <th className="ui-t-label w-20 px-2 py-2 text-center">Primary</th> : null}
-              {['Name', 'Position', 'Email', 'Mobile'].map((c) => (
-                <th key={c} className="ui-t-label px-2 py-2 text-left">
-                  {c}
-                </th>
-              ))}
-              {/* Pinned to the right edge so the delete control is on screen
-                  however far the table is scrolled. */}
-              <th
-                className="ui-t-label sticky end-0 w-20 px-2 py-2 text-center"
-                style={{ backgroundColor: 'rgb(var(--surface))' }}
-              >
-                Actions
-              </th>
+export const ContactsTab = ({ rows, onChange, onAdd, onRemove, onSetPrimary, readOnly = false }) => {
+  const fields = [['name', 'Name'], ['position', 'Position'], ['email', 'Email'], ['mobile', 'Mobile']];
+  const showPrimary = readOnly || Boolean(onSetPrimary);
+  const primaryIndex = Math.max(0, rows.findIndex(row => row.isPrimary));
+  return (
+    <section className="party-master-table space-y-2">
+      <div className="overflow-hidden rounded border border-[rgb(var(--border))]">
+        <table className="w-full table-fixed border-collapse text-sm" aria-label="Contacts">
+          <colgroup>
+            {showPrimary && <col className="w-16" />}
+            {fields.map(([key]) => <col key={key} />)}
+            {!readOnly && <col className="w-10" />}
+          </colgroup>
+          <thead><tr>
+            {showPrimary && <th className="ui-t-label text-center">Primary</th>}
+            {fields.map(([key, label]) => <th key={key} className="ui-t-label text-left">{label}</th>)}
+            {!readOnly && <th aria-label="Actions" />}
+          </tr></thead>
+          <tbody>{rows.map((row, index) => (
+            <tr key={row.id || index}>
+              {showPrimary && <td className="text-center"><input type="radio" className="ui-radio mx-auto" name="party-primary-contact" checked={index === primaryIndex}
+                readOnly={readOnly} tabIndex={readOnly ? -1 : undefined} onChange={readOnly ? undefined : () => onSetPrimary(index)} aria-label={`Primary contact, row ${index + 1}`} /></td>}
+              {fields.map(([key, label]) => <td key={key}>{readOnly
+                ? <span className="block truncate px-1 py-1.5 text-[13px] leading-[18px]" title={row[key] || undefined}>{row[key] || '—'}</span>
+                : <input type={key === 'email' ? 'email' : 'text'} value={row[key] ?? ''} onChange={event => onChange(index, key, event.target.value)}
+                    className="ui-input w-full" aria-label={`${key === 'name' ? 'Contact name' : label}, row ${index + 1}`} />}</td>)}
+              {!readOnly && <td className="text-center"><button type="button" className="customer-address-delete ui-icon-btn mx-auto text-[rgb(var(--neg))]" onClick={() => onRemove(index)} aria-label={`Remove contact ${index + 1}`}><Trash2 size={14} aria-hidden="true" /></button></td>}
             </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={i}>
-                {/*
-                  Which of them a reminder is addressed to. Both masters ask for
-                  it, and without it the first row typed was the one every
-                  message went to — so adding an accounts clerk above the person
-                  you actually deal with quietly redirected the correspondence.
-                */}
-                {onSetPrimary ? (
-                  <td className="px-1 py-1 text-center">
-                    <input
-                      type="radio"
-                      name="party-primary-contact"
-                      /* `.ui-radio` is display:grid, so it is a block and the
-                         cell's text-align does not move it. */
-                      className="ui-radio mx-auto"
-                      checked={Boolean(r.isPrimary) || (!rows.some((c) => c?.isPrimary) && i === 0)}
-                      onChange={() => onSetPrimary(i)}
-                      aria-label={`Primary contact, row ${i + 1}`}
-                    />
-                  </td>
-                ) : null}
-                <td className="px-1 py-1">
-                  <input value={r.name} onChange={(e) => onChange(i, 'name', e.target.value)} className="ui-input w-full min-w-[8rem]" aria-label={`Contact name, row ${i + 1}`} />
-                </td>
-                <td className="px-1 py-1">
-                  <input value={r.position} onChange={(e) => onChange(i, 'position', e.target.value)} className="ui-input w-full min-w-[7rem]" aria-label={`Position, row ${i + 1}`} />
-                </td>
-                <td className="px-1 py-1">
-                  <input type="email" value={r.email} onChange={(e) => onChange(i, 'email', e.target.value)} className="ui-input w-full min-w-[9rem]" aria-label={`Email, row ${i + 1}`} />
-                </td>
-                <td className="px-1 py-1">
-                  <input value={r.mobile} onChange={(e) => onChange(i, 'mobile', e.target.value)} className="ui-input ui-mono w-full min-w-[7rem]" aria-label={`Mobile, row ${i + 1}`} />
-                </td>
-                <td
-                  className="sticky end-0 px-1 py-1 text-center"
-                  style={{ backgroundColor: 'rgb(var(--surface))' }}
-                >
-                  {/* A target the size of the fields it sits beside. At 32px
-                      in a 36px row it was the smallest thing to hit on the
-                      tab, and the only one you cannot undo. */}
-                  <button
-                    type="button"
-                    onClick={() => onRemove(i)}
-                    aria-label={`Remove contact ${i + 1}`}
-                    className="ui-icon-btn mx-auto !h-9 !w-9"
-                  >
-                    {/* The same red every other delete in the product carries.
-                        Grey, it read as one more field control. */}
-                    <Trash2 size={18} aria-hidden="true" className="text-[rgb(var(--neg))]" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
+          ))}</tbody>
         </table>
-    </div>
-
-    <div>
-      <button type="button" onClick={onAdd} className="ui-btn ui-btn-secondary">
-        <Plus size={16} aria-hidden="true" /> Add Contact
-      </button>
-    </div>
-  </section>
-);
+      </div>
+      {!readOnly && <button type="button" onClick={onAdd} className="ui-btn ui-btn-ghost ui-btn-sm px-1"><Plus size={14} aria-hidden="true" /> Add Contact</button>}
+    </section>
+  );
+};
 
 /** Read-only counterpart of the customer master's multiple-address table. */
 export const CustomerAddressTableView = ({ rows, label = 'Customer addresses' }) => (
   <div className="customer-create-form">
-    <section className="customer-address-table">
+    <section className="party-master-table">
       <div className="overflow-hidden rounded border border-[rgb(var(--border))]">
         <table className="w-full table-fixed border-collapse text-sm" aria-label={label}>
           <colgroup><col style={{ width: '12.5%' }} /><col style={{ width: '22.916666666666664%' }} /><col style={{ width: '22.916666666666664%' }} /><col style={{ width: '10.416666666666668%' }} /><col style={{ width: '12.5%' }} /><col style={{ width: '10.416666666666668%' }} /><col style={{ width: '8.333333333333332%' }} /></colgroup>

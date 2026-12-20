@@ -1,4 +1,3 @@
-import { csvCell } from '../../utils/csv';
 import React, { useMemo, useState } from 'react';
 import { ArrowLeft, ChevronDown, Download, Printer } from 'lucide-react';
 import { buildCatalogReport } from './reportCatalogModel';
@@ -83,7 +82,8 @@ export default function InventoryRegisterReport({ db, currentCompany, onBack }) 
     setExportOpen(false);
   };
   const exportCsv = () => {
-    const csv = [columns.map(column => column.label), ...rows.map(row => columns.map(column => row[column.key]))].map(line => line.map(csvCell).join(',')).join('\r\n');
+    const escape = value => `"${String(value ?? '').replace(/"/g, '""')}"`;
+    const csv = [columns.map(column => column.label), ...rows.map(row => columns.map(column => row[column.key]))].map(line => line.map(escape).join(',')).join('\r\n');
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' }));
     link.download = 'inventory-register.csv';

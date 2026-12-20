@@ -1,4 +1,3 @@
-import { PermissionContext } from '../../permissions/context';
 import React, { useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -32,9 +31,7 @@ vi.mock('../settings/featureRegistry', () => ({
   DISPLAY_FEATURE_KEYS: new Set(['salesOrders', 'quotations']),
   TAX_FEATURES: [],
   groupForFeature: () => 'sales',
-  labelForFeature: (_key, label) => label,
   iconForFeature: () => null,
-  labelForFeature: (_key, fallback) => fallback,
   settingsLinkFor: (k) => (k === 'salesOrders' ? { key: 'settingsSalesOrders', label: 'Configure' } : null),
 }));
 
@@ -207,7 +204,7 @@ describe('FeaturesPanel', () => {
     render(<Shell />);
     await openPanel();
     expect(screen.queryByRole('button', { name: 'Sales' })).toBeNull();
-    expect(await screen.findByText('Sales')).toBeInTheDocument();
+    expect(screen.getByText('Sales')).toBeInTheDocument();
   });
 
   it('hands Configure to the shell and does not navigate itself', async () => {
@@ -320,17 +317,4 @@ describe('panelWidthFor', () => {
     expect(panelWidthFor(700)).toBe(700); // tablet: all of it
     expect(panelWidthFor(375)).toBe(375); // phone: all of it
   });
-});
-
-
-it.each([false, true])('shows editable company feature controls only with edit permission (%s)', async (mayEdit) => {
-  const state = {
-    permissions: new Set(['SETTINGS::Company Profile::VIEW']),
-    can: (key) => key !== 'SETTINGS::Company Profile::EDIT' || mayEdit,
-  };
-  render(<PermissionContext.Provider value={state}><Shell /></PermissionContext.Provider>);
-  await openPanel();
-  await screen.findByText('Sales Orders');
-  if (mayEdit) expect(screen.getByRole('combobox', { name: 'Sales Orders' })).toBeEnabled();
-  else expect(screen.queryByRole('combobox', { name: 'Sales Orders' })).toBeNull();
 });

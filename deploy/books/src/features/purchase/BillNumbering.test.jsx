@@ -11,7 +11,6 @@ vi.mock('../../api/purchaseDocs', () => ({
 }));
 
 import { BillForm } from './index';
-import { subscribeConfirms } from '../../components/ui/notify';
 
 /**
  * The purchase series, changed on the bill that is using it.
@@ -79,8 +78,8 @@ describe('the bill number carries its series', () => {
 
     await user.clear(within(panel()).getByLabelText('Prefix'));
     await user.type(within(panel()).getByLabelText('Prefix'), 'PB/25-26/');
-    await user.clear(within(panel()).getByLabelText('Starting Number'));
-    await user.type(within(panel()).getByLabelText('Starting Number'), '41');
+    await user.clear(within(panel()).getByLabelText('Next number'));
+    await user.type(within(panel()).getByLabelText('Next number'), '41');
 
     expect(within(panel()).getByText('PB/25-26/41')).toBeInTheDocument();
   });
@@ -93,8 +92,8 @@ describe('the bill number carries its series', () => {
 
     await user.clear(within(panel()).getByLabelText('Prefix'));
     await user.type(within(panel()).getByLabelText('Prefix'), 'PB-');
-    await user.clear(within(panel()).getByLabelText('Starting Number'));
-    await user.type(within(panel()).getByLabelText('Starting Number'), '7');
+    await user.clear(within(panel()).getByLabelText('Next number'));
+    await user.type(within(panel()).getByLabelText('Next number'), '7');
     await user.click(within(panel()).getByRole('button', { name: 'Save' }));
 
     expect(screen.getByLabelText('Bill Number')).toHaveValue('PB-7');
@@ -117,35 +116,14 @@ describe('the bill number carries its series', () => {
     expect(screen.getByLabelText('Bill Number')).toHaveValue('PB-1');
   });
 
-  it('opens all numbering directly when the bill is empty', async () => {
+  it('asks before walking off a half-typed bill to the settings screen', async () => {
     const user = userEvent.setup();
     const opened = vi.fn();
     render(<Host onOpenBillSettings={opened} />);
     await user.click(gear());
-    await user.click(within(panel()).getByRole('button', { name: 'Open Master Data numbering' }));
+    await user.click(within(panel()).getByRole('button', { name: 'All numbering' }));
 
     /* Nothing typed yet, so it goes straight there. */
     expect(opened).toHaveBeenCalledWith('docNumbering');
-  });
-
-  it('asks before leaving a bill with a selected vendor', async () => {
-    const user = userEvent.setup();
-    const opened = vi.fn();
-    let request;
-    const unsubscribe = subscribeConfirms((pending) => { request = pending; });
-    try {
-      render(<Host onOpenBillSettings={opened} />);
-      await user.click(screen.getByPlaceholderText('Type a vendor name'));
-      await user.click(await screen.findByRole('option', { name: /Steel Supply Co/ }));
-      await user.click(gear());
-      await user.click(within(panel()).getByRole('button', { name: 'Open Master Data numbering' }));
-
-      expect(request).toMatchObject({ title: 'Leave this bill?' });
-      expect(opened).not.toHaveBeenCalled();
-      request.resolve(false);
-      expect(screen.getByPlaceholderText('Type a vendor name')).toHaveValue('Steel Supply Co');
-    } finally {
-      unsubscribe();
-    }
   });
 });

@@ -13,7 +13,12 @@ export function stageAttachmentFiles(key, target, files) {
 }
 
 export const pendingAttachmentFiles = (key) => drafts.get(key)?.files || [];
-export const markAttachmentSave = (key) => { const draft = drafts.get(key); if (draft) draft.saving = true; };
+export const markAttachmentSave = (key, entityId) => {
+  const draft = drafts.get(key);
+  if (!draft) return;
+  draft.saving = true;
+  if (entityId != null) draft.expectedEntityId = String(entityId);
+};
 export const discardAttachmentDraft = (key) => { if (!drafts.get(key)?.saving) drafts.delete(key); };
 export function removePendingAttachmentFile(key, index) {
   const draft = drafts.get(key);
@@ -46,20 +51,20 @@ export async function attachDraftsForNewRecords(previous, next, orgId) {
     if (!collection) continue;
     const before = new Set((previous?.[collection] || []).map((row) => String(row.id)));
     const added = (next?.[collection] || []).filter((row) => !before.has(String(row.id)) && row.id != null);
-    const matching = added.filter((row) => !draft.branchId || !row.branchId || String(row.branchId) === draft.branchId);
+    const matching = added.filter((row) => draft.expectedEntityId
+      ? String(row.id) === draft.expectedEntityId
+      : !draft.branchId || !row.branchId || String(row.branchId) === draft.branchId);
     if (matching.length !== 1) continue;
     const row = matching[0];
     draft.uploading = true;
     drafts.delete(key);
-    const savedId = row.backendInvoiceId || row.backendDocId || row.backendEntryId || row.backendPaymentId
-      || row.backendPartyId || row.backendItemId || row.backendLedgerId || row.id;
-    const target = { entityType: draft.entityType, entityId: String(savedId), branchId: String(draft.branchId === '*' ? '*' : row.branchId || draft.branchId || '*') };
+    const target = { entityType: draft.entityType, entityId: String(row.id), branchId: String(row.branchId || draft.branchId || '*') };
     try {
       while (draft.files.length) {
         const file = draft.files[0];
         await addAttachment(file.kind === 'link'
-          ? { ...target, kind: 'link', name: file.name, url: file.url }
-          : { ...target, kind: 'file', name: file.name, mimeType: file.type, data: await asBase64(file) });
+          ? { ...target, kind: 'link', name: file.name, ...(file.particulars ? { particulars: file.particulars } : {}), url: file.url }
+          : { ...target, kind: 'file', name: file.name, ...(file.particulars ? { particulars: file.particulars } : {}), mimeType: file.type, data: await asBase64(file) });
         draft.files.shift();
         attached += 1;
       }
@@ -78,7 +83,7 @@ export async function retryPendingAttachments(target) {
     if (draft.orgId !== orgId || draft.entityType !== target.entityType || draft.entityId !== String(target.entityId)) continue;
     drafts.delete(key);
     for (const file of draft.files) await addAttachment(file.kind === 'link'
-      ? { ...target, kind: 'link', name: file.name, url: file.url }
-      : { ...target, kind: 'file', name: file.name, mimeType: file.type, data: await asBase64(file) });
+      ? { ...target, kind: 'link', name: file.name, ...(file.particulars ? { particulars: file.particulars } : {}), url: file.url }
+      : { ...target, kind: 'file', name: file.name, ...(file.particulars ? { particulars: file.particulars } : {}), mimeType: file.type, data: await asBase64(file) });
   }
 }

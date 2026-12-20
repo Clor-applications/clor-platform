@@ -16,7 +16,7 @@ import {
  * stored server-side, encrypted; this form never sees them back — the
  * placeholders just say whether a secret is on file.
  */
-export default function EInvoiceSettings() {
+export default function EInvoiceSettings({ currentCompany }) {
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -227,7 +227,7 @@ export default function EInvoiceSettings() {
       {meta.lastError ? (
         <div className="mt-3 text-xs text-[rgb(var(--neg))]">Last gateway error: {meta.lastError}</div>
       ) : meta.verifiedAt ? (
-        <div className="mt-3 text-xs ui-muted">Gateway last verified {formatDateTimeIn(meta.verifiedAt)}.</div>
+        <div className="mt-3 text-xs ui-muted">Gateway last verified {formatDateTimeIn(meta.verifiedAt, currentCompany)}.</div>
       ) : null}
     </div>
   );

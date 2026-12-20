@@ -139,38 +139,6 @@ describe('a receipt started from an invoice row', () => {
     expect(within(partyRow).getByRole('combobox').value).toBe('Acme Traders');
   });
 
-  it('preallocates a synced invoice by server party ID without picking up another company or a same-name customer', async () => {
-    const { default: RecordReceiptForm } = await import('./RecordReceiptForm');
-    const invoice = { id: 44, companyId: 1, number: 'INV-2', partyId: 'server-party-7', customerId: 'server-party-7',
-      customerName: 'Acme Traders', date: '2026-09-20', total: 106, paidAmount: 0, status: 'Posted' };
-    const invoices = [invoice, { ...invoice, id: 45, number: 'OTHER-CO', companyId: 2 },
-      { ...invoice, id: 46, number: 'OTHER-PARTY', partyId: 'another-party' },
-      { ...invoice, id: 47, number: 'DRAFT-1', status: 'DRAFT' }];
-    render(<RecordReceiptForm db={{ ...db, customers: [{ ...db.customers[0], backendPartyId: 'server-party-7' }], invoices }}
-      setDb={() => {}} currentCompany={company} onClose={() => {}}
-      initialData={{ customerId: 'server-party-7', amount: 106, allocateInvoiceId: 44 }} />);
-    const button = await screen.findByRole('button', { name: /View Bills/i });
-    expect(within(button.closest('tr')).getByText(/Against 1 invoice/i)).toBeInTheDocument();
-    fireEvent.click(button);
-    expect(await screen.findByText('INV-2')).toBeInTheDocument();
-    for (const number of ['OTHER-CO', 'OTHER-PARTY', 'DRAFT-1']) expect(screen.queryByText(number)).toBeNull();
-  });
-
-  it('shows only the excess over the selected ₹106 invoice on account', async () => {
-    const { default: RecordReceiptForm } = await import('./RecordReceiptForm');
-    const invoice = { id: 44, companyId: 1, customerId: 7, number: 'INV-106', customerName: 'Acme Traders',
-      date: '2026-09-20', total: 106, paidAmount: 0, status: 'Posted' };
-    render(<RecordReceiptForm db={{ ...db, invoices: [invoice] }} setDb={() => {}} currentCompany={company}
-      onClose={() => {}} initialData={{ customerId: 7, amount: 106, allocateInvoiceId: 44 }} />);
-    const amount = await screen.findByLabelText('Amount, allocation row 1');
-    const summary = (label) => screen.getByText(label, { selector: 'span' }).parentElement;
-    expect(summary('Against documents')).toHaveTextContent('106.00');
-    expect(summary('On account')).toHaveTextContent('₹0.00');
-    fireEvent.change(amount, { target: { value: '120' } });
-    expect(summary('Against documents')).toHaveTextContent('106.00');
-    expect(summary('On account')).toHaveTextContent('₹14.00');
-  });
-
   it('prefills the customer ledger, amount and selected invoice from the routed sales invoice', async () => {
     const { default: RecordReceiptForm } = await import('./RecordReceiptForm');
     const invoice = {

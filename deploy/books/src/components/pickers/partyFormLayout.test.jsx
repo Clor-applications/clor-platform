@@ -20,7 +20,7 @@ import { VendorForm } from './VendorPicker';
  *
  * The form was one column of eight labelled rows and a table of addresses eight
  * columns wide. It is three cards now — the bar, the identity, the tabs — with
- * the identity in two columns and each address on one table row.
+ * the identity in two columns and each address in the shape of an address.
  * These hold the parts of that which are contract rather than styling.
  */
 
@@ -37,7 +37,7 @@ const db = {
   ],
   accountTypes: [],
 };
-const company = { id: 1, name: 'Test Co', state: 'Karnataka', gstEnabled: true };
+const company = { id: 1, name: 'Test Co', state: 'Karnataka' };
 
 const renderCustomer = () =>
   render(<CustomerForm db={db} setDb={() => {}} currentCompany={company} onClose={() => {}} />);
@@ -69,23 +69,22 @@ describe('the form is three cards, not one', () => {
 describe('an address reads as an address', () => {
   it('names the two built-in places and what each is for', () => {
     renderCustomer();
-    const billing = screen.getByDisplayValue('Billing').closest('tr');
-    const shipping = screen.getByDisplayValue('Shipping').closest('tr');
-    expect(billing).not.toBe(shipping);
-    expect(within(billing).getByRole('button', { name: 'Delete Billing' })).toBeDisabled();
-    expect(within(shipping).getByRole('checkbox', { name: 'Same as billing' })).toBeChecked();
+    expect(screen.getByText('Primary address for invoices and accounting.')).toBeInTheDocument();
+    expect(screen.getByText('Used for delivery and correspondence.')).toBeInTheDocument();
+    /* Which one a document is addressed to, said on the card rather than
+       inferred from its position in a table. */
+    expect(screen.getByText('Primary')).toBeInTheDocument();
   });
 
   it('keeps the fields of a place together', () => {
     renderCustomer();
-    for (const [address, name] of [[1, 'Billing'], [2, 'Shipping']]) {
-      const row = within(screen.getByDisplayValue(name).closest('tr'));
-      for (const label of ['Address Line 1', 'Address Line 2', 'Pincode', `City, address ${address}`]) {
-        expect(row.getByLabelText(label)).toBeInTheDocument();
-      }
-      expect(row.getByLabelText(`Country, address ${address}`)).toBeInTheDocument();
-      expect(row.getByLabelText(`State, address ${address}`)).toBeInTheDocument();
+    for (const label of ['Address Line 1', 'Address Line 2', 'City', 'Pincode']) {
+      expect(screen.getAllByLabelText(label).length).toBeGreaterThanOrEqual(2);
     }
+    /* The two pickers say which card they belong to, so a screen reader does
+       not hear "Country" twice with nothing to tell them apart. */
+    expect(screen.getByLabelText('Country, address 1')).toBeInTheDocument();
+    expect(screen.getByLabelText('State, address 2')).toBeInTheDocument();
   });
 });
 
@@ -121,9 +120,9 @@ describe('the two columns of Basic Details', () => {
   it('keeps the balance and its side together', () => {
     renderCustomer();
     const balance = screen.getByLabelText('Opening Balance');
-    const row = within(balance.closest('div.grid'));
-    expect(row.getByRole('radio', { name: 'Dr' })).toBeChecked();
-    expect(row.getByRole('radio', { name: 'Cr' })).toBeInTheDocument();
+    const row = balance.closest('div.grid');
+    /* The same column, not the same card: both are FormRows in the left half. */
+    expect(row.parentElement.textContent).toContain('Balance Type');
   });
 
   it('keeps the right column on the left column\'s rows', () => {
@@ -151,21 +150,8 @@ describe('the two columns of Basic Details', () => {
     /* And both columns' controls are the one width — they differed by
        thirty-seven pixels, the left taking what the label gutter left it and
        the right taking its own cap. */
-    expect(screen.getByLabelText('Customer Group').closest('.ui-input').parentElement.className).toContain('max-w-[25rem]');
+    expect(screen.getByLabelText('Customer Group').closest('div').className).toContain('max-w-[25rem]');
     expect(screen.getByLabelText(/^Customer Name/).parentElement.className).toContain('max-w-[25rem]');
-  });
-
-  it('keeps the opening location, conversion rate and vendor code on separate rows', async () => {
-    const user = userEvent.setup();
-    const branches = [{ id: 10, companyId: 1, name: 'Head Office' }, { id: 20, companyId: 1, name: 'South Branch' }];
-    render(<VendorForm db={{ ...db, branches }} setDb={() => {}} currentCompany={company}
-      seedData={{ displayName: 'Vendor', groupId: '2', currency: 'USD' }} onClose={() => {}} />);
-    await user.type(screen.getByLabelText('Opening Balance'), '750');
-
-    const rowOf = (field) => field.closest('[class*="lg:row-start-"]');
-    expect(rowOf(screen.getByRole('combobox', { name: 'Opening Balance Location' }))).toHaveClass('lg:row-start-4');
-    expect(rowOf(screen.getByLabelText(/^Conversion rate to INR/))).toHaveClass('lg:row-start-5');
-    expect(rowOf(screen.getByLabelText('Vendor Code'))).toHaveClass('lg:row-start-6');
   });
 });
 
@@ -197,7 +183,7 @@ describe('the GSTIN sits beside the question that asks for it', () => {
 
   it('puts it in the right half of the first row, beside the registration type', () => {
     renderCustomer();
-    const gstin = screen.getByLabelText('GSTIN').closest('[class*="lg:row-start-"]');
+    const gstin = screen.getByPlaceholderText('Enter 15 digit GSTIN').closest('div.grid');
     expect(rowOf(gstin)).toBe('1');
     expect(gstin.className).toMatch(/lg:col-start-2\b/);
     expect(rowOf(screen.getByLabelText(/^Customer Name/).closest('div.grid'))).toBe('2');
@@ -226,12 +212,12 @@ describe('a delete looks like a delete', () => {
     expect(icon.getAttribute('class')).toContain('--neg');
   });
 
-  it('carries it on an extra address row too', async () => {
+  it('carries it on an address card too', async () => {
     const user = userEvent.setup();
     renderCustomer();
     await user.click(screen.getByRole('button', { name: /Add Address/i }));
-    const remove = screen.getByRole('button', { name: 'Delete Shipping 2' });
-    expect(remove).toHaveClass('text-[rgb(var(--neg))]');
+    const icon = screen.getByRole('button', { name: /Remove Shipping 2/i }).querySelector('svg');
+    expect(icon.getAttribute('class')).toContain('--neg');
   });
 });
 
@@ -247,7 +233,7 @@ describe('the statutory tab', () => {
   });
 });
 
-describe('the address table', () => {
+describe('the address cards', () => {
   /*
    * A row of four controls read as two pairs: Country and State were a
    * picker's own padding and inherited 16px type, two pixels taller and a size
@@ -256,23 +242,25 @@ describe('the address table', () => {
   it('gives the pickers the metrics of the fields they stand with', () => {
     renderCustomer();
     const country = screen.getByLabelText('Country, address 1');
-    const city = screen.getByLabelText('City, address 1');
-    expect(country.parentElement).toHaveClass('ui-input');
-    expect(city.parentElement).toHaveClass('ui-input');
-    expect(screen.getAllByLabelText('Address Line 1')[0]).toHaveClass('ui-input');
+    const city = screen.getAllByLabelText('City')[0];
+    expect(country.className).toContain('ui-input');
+    expect(city.className).toContain('ui-input');
   });
 
-  it('identifies each built-in location through its row label', () => {
+  it('marks the two built-in places apart by colour', () => {
     renderCustomer();
-    expect(screen.getByRole('textbox', { name: 'Location name, address 1' })).toHaveValue('Billing');
-    expect(screen.getByRole('textbox', { name: 'Location name, address 2' })).toHaveValue('Shipping');
+    const [billing, shipping] = screen
+      .getAllByText(/^(Billing|Shipping) Address$/)
+      .map((el) => el.parentElement.parentElement.querySelector('span'));
+    expect(billing.getAttribute('style')).toContain('--brand');
+    /* Blue on the one goods go to — a token, so it holds in dark mode too. */
+    expect(shipping.getAttribute('style')).toContain('--ov-blue');
   });
 
-  it('sets the field names apart as column headings', () => {
+  it('names each card a shade heavier than the fields under it', () => {
     renderCustomer();
-    const table = within(screen.getByRole('table'));
-    expect(table.getByRole('columnheader', { name: 'Location name' })).toHaveClass('ui-t-label');
-    expect(table.getByRole('columnheader', { name: 'Address Line 1' })).toHaveClass('ui-t-label');
+    expect(screen.getByText('Billing Address').className).toContain('font-semibold');
+    expect(screen.getByText('Shipping Address').className).toContain('font-semibold');
   });
 });
 

@@ -299,3 +299,13 @@ describe('the exception engine names every rule the specification lists', () => 
     expect(tdsExceptions(prepared, 1, {}).find((x) => x.code === 'RETURN_NOT_PREPARED')).toBeUndefined();
   });
 });
+
+
+it('can sort monthly legacy records with an absent side without losing amounts', () => {
+  const result = monthWise({ tdsTransactions: [
+    event({ id: 901, side: undefined }),
+    event({ id: 902, side: 'PAYABLE' }),
+  ] }, 1);
+  expect(result).toHaveLength(2);
+  expect(result.reduce((total, row) => total + row.tdsAmount, 0)).toBe(4000);
+});

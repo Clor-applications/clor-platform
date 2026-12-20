@@ -1,4 +1,3 @@
-import BooksLogo from '../../components/BooksLogo';
 import React from 'react';
 import {
   ArrowRight,
@@ -70,7 +69,7 @@ const STEPS = [
   ['Read the books', 'Trial balance, ledgers and returns come from posted lines, never from a cache.'],
 ];
 
-export default function LandingPage({ onSignIn, signupUrl, productUrl, demoUrl, sharedSignInUrl, hostingText }) {
+export default function LandingPage({ onSignIn, onGetStarted }) {
   const { ref: specimenRef, onPointerMove: specimenMove, onPointerLeave: specimenLeave } = useTilt({ maxDeg: 4, scale: 1.01 });
 
   return (
@@ -84,8 +83,8 @@ export default function LandingPage({ onSignIn, signupUrl, productUrl, demoUrl, 
         }}
       >
         <div className="ui-container flex h-16 items-center justify-between gap-4">
-          <a href={productUrl} className="flex items-center" aria-label="CLOR Books product page">
-            <BooksLogo className="h-10 w-auto object-contain" />
+          <a href="#top" className="flex items-center" aria-label="CLOR home">
+            <img src="/clor-wordmark-transparent.png" alt="CLOR" className="clor-wordmark h-9 w-auto object-contain" />
           </a>
 
           <nav className="hidden md:flex items-center gap-7 text-sm" aria-label="Primary">
@@ -101,12 +100,12 @@ export default function LandingPage({ onSignIn, signupUrl, productUrl, demoUrl, 
           </nav>
 
           <div className="flex items-center gap-2">
-            {sharedSignInUrl
-              ? <a href={sharedSignInUrl} className="ui-btn ui-btn-ghost">Sign in</a>
-              : <button type="button" onClick={onSignIn} className="ui-btn ui-btn-ghost">Sign in</button>}
-            <a href={signupUrl} className="ui-btn ui-btn-brand">
-              Sign up
-            </a>
+            <button type="button" onClick={onSignIn} className="ui-btn ui-btn-ghost">
+              Sign in
+            </button>
+            <button type="button" onClick={onGetStarted} className="ui-btn ui-btn-brand">
+              Get started
+            </button>
           </div>
         </div>
       </header>
@@ -131,15 +130,17 @@ export default function LandingPage({ onSignIn, signupUrl, productUrl, demoUrl, 
             </p>
 
             <div className="mt-9 flex flex-wrap items-center gap-3">
-              <a href={signupUrl} className="ui-btn ui-btn-brand ui-btn-lg">
-                Sign up for Books
+              <button type="button" onClick={onGetStarted} className="ui-btn ui-btn-brand ui-btn-lg">
+                Start a company
                 <ArrowRight size={16} aria-hidden="true" />
-              </a>
-              <a href={demoUrl} className="ui-btn ui-btn-secondary ui-btn-lg">Request a Books demo</a>
+              </button>
+              <button type="button" onClick={onSignIn} className="ui-btn ui-btn-secondary ui-btn-lg">
+                Sign in
+              </button>
             </div>
 
             <p className="mt-5 text-sm ui-subtle">
-              {hostingText}
+              Runs on your own server. Your books never leave it.
             </p>
           </div>
 
@@ -306,14 +307,15 @@ export default function LandingPage({ onSignIn, signupUrl, productUrl, demoUrl, 
               Create a company, add your chart of accounts, and raise an invoice. The ledger is
               already keeping score.
             </p>
-            <a
-              href={signupUrl}
+            <button
+              type="button"
+              onClick={onGetStarted}
               className="ui-btn ui-btn-lg mt-8"
               style={{ backgroundColor: '#fff', color: 'rgb(var(--brand-panel))' }}
             >
-              Sign up
+              Get started
               <ArrowRight size={16} aria-hidden="true" />
-            </a>
+            </button>
           </div>
         </div>
       </section>
@@ -321,7 +323,7 @@ export default function LandingPage({ onSignIn, signupUrl, productUrl, demoUrl, 
       <footer className="border-t" style={{ borderColor: 'rgb(var(--border))' }}>
         <div className="ui-container flex flex-wrap items-center justify-between gap-3 py-7 text-sm ui-subtle">
           <span>© 2026 CLOR</span>
-          <a className="ui-link" href={productUrl}>About CLOR Books</a>
+          <span>Business accounting by CLOR</span>
         </div>
       </footer>
     </div>

@@ -71,8 +71,9 @@ describe('journal tabs on transaction forms', () => {
     ['TDS challan', ChallanForm],
   ])('opens a read-only journal and preserves entry fields on the %s form', (_, Form) => {
     render(<Form {...props} />);
+    const journalLabel = Form === InvoiceForm ? 'Journal' : 'Journal Items';
     const lines = screen.getByRole('tab', { name: 'Line Items' });
-    const journal = screen.getByRole('tab', { name: 'Journal Items' });
+    const journal = screen.getByRole('tab', { name: journalLabel });
     expect(lines).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tabpanel', { name: 'Line Items' })).toBeVisible();
 
@@ -80,14 +81,14 @@ describe('journal tabs on transaction forms', () => {
     expect(journal).toHaveAttribute('aria-selected', 'true');
     expect(journal).toHaveFocus();
     expect(screen.queryByRole('tabpanel', { name: 'Line Items' })).toBeNull();
-    const preview = screen.getByRole('tabpanel', { name: 'Journal Items' });
+    const preview = screen.getByRole('tabpanel', { name: journalLabel });
     expect(preview).toBeVisible();
     expect(within(preview).queryByRole('textbox')).toBeNull();
     expect(within(preview).queryByRole('spinbutton')).toBeNull();
 
     fireEvent.click(lines);
     expect(screen.getByRole('tabpanel', { name: 'Line Items' })).toBeVisible();
-    expect(screen.queryByRole('tabpanel', { name: 'Journal Items' })).toBeNull();
+    expect(screen.queryByRole('tabpanel', { name: journalLabel })).toBeNull();
   });
 
   it('updates a purchase journal from edited lines without clearing those lines', () => {

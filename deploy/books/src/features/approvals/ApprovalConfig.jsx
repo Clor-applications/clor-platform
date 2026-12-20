@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react';
 
 /* Borderless table-cell input — no box, no spinners, inherits row padding */
-const cellMoney = `tabular-nums text-right [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`;
+const cellInput = 'w-full bg-transparent border-0 outline-none focus:outline-none text-sm';
+const cellMoney = `${cellInput} tabular-nums text-right [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`;
 import {
   createApprovalRule,
   deleteApprovalRule,
@@ -350,7 +351,7 @@ function ApprovalRuleDrawer({ open, editingRule, roles, branches, users, onClose
                     <input
                       type="number"
                       step="1"
-                      className={`ui-input ui-ctl-compact w-full ${cellMoney}`}
+                      className={cellMoney}
                       placeholder="0"
                       value={r.fromAmount}
                       style={{ color: 'rgb(var(--fg))' }}
@@ -363,7 +364,7 @@ function ApprovalRuleDrawer({ open, editingRule, roles, branches, users, onClose
                     <input
                       type="number"
                       step="1"
-                      className={`ui-input ui-ctl-compact w-full ${cellMoney}`}
+                      className={cellMoney}
                       placeholder="∞"
                       value={r.toAmount}
                       style={{ color: 'rgb(var(--fg))' }}
@@ -374,7 +375,7 @@ function ApprovalRuleDrawer({ open, editingRule, roles, branches, users, onClose
                   {/* Approver Role */}
                   <td>
                     <select
-                      className="ui-select ui-ctl-compact w-full cursor-pointer"
+                      className={`${cellInput} cursor-pointer`}
                       style={{ color: 'rgb(var(--fg))' }}
                       value={r.approverRoleId}
                       onChange={(e) => updateRange(idx, 'approverRoleId', e.target.value)}
@@ -389,7 +390,7 @@ function ApprovalRuleDrawer({ open, editingRule, roles, branches, users, onClose
                   {/* Approval Mode */}
                   <td>
                     <select
-                      className="ui-select ui-ctl-compact w-full cursor-pointer"
+                      className={`${cellInput} cursor-pointer`}
                       style={{ color: 'rgb(var(--fg))' }}
                       value={r.approvalMode}
                       onChange={(e) => updateRange(idx, 'approvalMode', e.target.value)}
@@ -413,7 +414,7 @@ function ApprovalRuleDrawer({ open, editingRule, roles, branches, users, onClose
                   <td>
                     <input
                       type="text"
-                      className="ui-input ui-ctl-compact w-full"
+                      className={cellInput}
                       placeholder="Note"
                       value={r.remarks}
                       style={{ color: 'rgb(var(--fg))' }}
@@ -434,7 +435,7 @@ function ApprovalRuleDrawer({ open, editingRule, roles, branches, users, onClose
    LIST PAGE
 ══════════════════════════════════════════════════════════════════════════════ */
 
-function ApprovalRulesList({ rules, loading, roles, canEdit, onCreateNew, onEdit, onDelete }) {
+function ApprovalRulesList({ rules, loading, roles, onCreateNew, onEdit, onDelete }) {
   const roleName = (id) => roles.find((r) => r.id === id)?.name || id || '—';
 
   return (
@@ -443,7 +444,7 @@ function ApprovalRulesList({ rules, loading, roles, canEdit, onCreateNew, onEdit
         entity="settings"
         title="Approval Rules"
         actions={
-          <button type="button" className="ui-btn ui-btn-primary" disabled={!canEdit} onClick={onCreateNew}>
+          <button type="button" className="ui-btn ui-btn-primary" onClick={onCreateNew}>
             <Plus size={16} /> Create Rule
           </button>
         }
@@ -458,7 +459,7 @@ function ApprovalRulesList({ rules, loading, roles, canEdit, onCreateNew, onEdit
               title="No approval rules"
               description="Create a rule to require a second sign-off before a transaction is posted."
               action={
-                <button type="button" className="ui-btn ui-btn-primary" disabled={!canEdit} onClick={onCreateNew}>
+                <button type="button" className="ui-btn ui-btn-primary" onClick={onCreateNew}>
                   <Plus size={16} /> Create Rule
                 </button>
               }
@@ -495,7 +496,6 @@ function ApprovalRulesList({ rules, loading, roles, canEdit, onCreateNew, onEdit
                           type="button"
                           className="ui-icon-btn"
                           aria-label={`Edit ${rule.name}`}
-                          disabled={!canEdit}
                           onClick={() => onEdit(rule)}
                         >
                           <Pencil size={14} />
@@ -504,7 +504,6 @@ function ApprovalRulesList({ rules, loading, roles, canEdit, onCreateNew, onEdit
                           type="button"
                           className="ui-icon-btn"
                           aria-label={`Delete ${rule.name}`}
-                          disabled={!canEdit}
                           onClick={() => onDelete(rule)}
                         >
                           <Trash2 size={14} />
@@ -526,7 +525,7 @@ function ApprovalRulesList({ rules, loading, roles, canEdit, onCreateNew, onEdit
    ROOT
 ══════════════════════════════════════════════════════════════════════════════ */
 
-export default function ApprovalConfig({ canEdit = true }) {
+export default function ApprovalConfig() {
   const [drawerOpen,  setDrawerOpen]  = useState(false);
   const [editingRule, setEditingRule] = useState(null);
 
@@ -562,14 +561,10 @@ export default function ApprovalConfig({ canEdit = true }) {
     return () => { live = false; };
   }, [orgId]);
 
-  const openEdit = (rule = null) => {
-    if (!canEdit) return;
-    setEditingRule(rule);
-    setDrawerOpen(true);
-  };
+  const openCreate = () => { setEditingRule(null); setDrawerOpen(true); };
+  const openEdit   = (rule) => { setEditingRule(rule); setDrawerOpen(true); };
 
   const handleDelete = async (rule) => {
-    if (!canEdit) return;
     const ok = await confirmDialog({
       title:        'Delete approval rule?',
       message:      `"${rule.name}" will be removed. This cannot be undone.`,
@@ -593,7 +588,6 @@ export default function ApprovalConfig({ canEdit = true }) {
   };
 
   const handleSavePolicy = async () => {
-    if (!canEdit) return;
     setSavingPolicy(true);
     try {
       await saveApprovalSettings(policy);
@@ -612,8 +606,7 @@ export default function ApprovalConfig({ canEdit = true }) {
           rules={rules}
           loading={loading}
           roles={roles}
-          canEdit={canEdit}
-          onCreateNew={() => openEdit()}
+          onCreateNew={openCreate}
           onEdit={openEdit}
           onDelete={handleDelete}
         />
@@ -626,7 +619,6 @@ export default function ApprovalConfig({ canEdit = true }) {
             <input
               type="checkbox"
               className="mt-0.5 shrink-0"
-              disabled={!canEdit}
               checked={policy.allowSelfApproval}
               onChange={(e) =>
                 setPolicy((p) => ({ ...p, allowSelfApproval: e.target.checked }))
@@ -644,7 +636,6 @@ export default function ApprovalConfig({ canEdit = true }) {
             <input
               type="checkbox"
               className="mt-0.5 shrink-0"
-              disabled={!canEdit}
               checked={policy.requireApprovalRemarks}
               onChange={(e) =>
                 setPolicy((p) => ({ ...p, requireApprovalRemarks: e.target.checked }))
@@ -662,7 +653,7 @@ export default function ApprovalConfig({ canEdit = true }) {
             <button
               type="button"
               className="ui-btn ui-btn-primary"
-              disabled={!canEdit || savingPolicy}
+              disabled={savingPolicy}
               onClick={handleSavePolicy}
             >
               {savingPolicy && <Spinner />}
@@ -673,7 +664,7 @@ export default function ApprovalConfig({ canEdit = true }) {
       </div>
 
       <ApprovalRuleDrawer
-        open={canEdit && drawerOpen}
+        open={drawerOpen}
         editingRule={editingRule}
         roles={roles}
         branches={branches}

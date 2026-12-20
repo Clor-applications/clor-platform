@@ -1,14 +1,11 @@
-import SalesTeamTable from '@ui/components/list/SalesTeamTable';
-import Drawer from '../../components/ui/Drawer';
-import { useColumnFilters } from '../../components/ColumnFilters';
-import { ActionGuard, PermissionButton } from '../../permissions/ActionGuard';
 import React, { useMemo, useRef, useState } from 'react';
-import { BadgeIndianRupee, FileText, Plus, Receipt, UserCheck, Users } from 'lucide-react';
+import { BadgeIndianRupee, Download, FileText, Plus, Receipt, Trash2, UserCheck, Users } from 'lucide-react';
 import { EmptyState, TableTotals } from '../../components/ui/Primitives';
 import DocumentListShell from '../../components/list/DocumentListShell';
 import { useListSearch } from '../../components/ListToolbar';
 import { notify, confirmDialog } from '../../components/ui/notify';
 import { createSalesman, deactivateSalesman } from '../../api/masters';
+import { MoneyValue } from '../../components/docs';
 import { formatMoney } from '../../utils/money';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '../../components/list/exportMenu';
 
@@ -122,14 +119,7 @@ export default function Salesmen({ db, setDb, currentCompany }) {
     if (tab === 'Commission') return Number(r.commission || 0) > 0.0001;
     return true;
   };
-  const smFilters = useColumnFilters();
-  const shownPerf = smFilters.applyFilters(
-    smStatus ? smSearch.filtered.filter(r => smMatches(r, smStatus)) : smSearch.filtered,
-    {
-      name: r => r.salesman.name, rate: r => Number(r.salesman.commissionPct || 0),
-      invoices: r => r.invoices, sales: r => r.sales, commission: r => r.commission,
-    }
-  );
+  const shownPerf = smStatus ? smSearch.filtered.filter((r) => smMatches(r, smStatus)) : smSearch.filtered;
 
   /*
    * Sales are pre-GST on purpose: commission on tax collected for the
@@ -161,10 +151,9 @@ export default function Salesmen({ db, setDb, currentCompany }) {
   return (
     <DocumentListShell
       entity="salesperson"
-      className="sales-list-page sales-team-page"
+      className="sales-list-page"
       title="Salesmen"
       company={currentCompany}
-      savedView={{ filters: smFilters, tabs: SM_STATUS_TABS, status: smStatus, onStatus: setSmStatus }}
       search={{
         before: <select value={smStatus} onChange={(event) => setSmStatus(event.target.value)} className="ui-select ui-ctl-compact w-40" aria-label="Salesman filter">{SM_STATUS_TABS.map((item) => <option key={item.value || 'all'} value={item.value}>{item.label}</option>)}</select>,
         value: smSearch.query,
@@ -172,7 +161,7 @@ export default function Salesmen({ db, setDb, currentCompany }) {
         placeholder: 'Search salesmen…',
         label: 'Search salesmen',
       }}
-      moreItems={shownPerf.length ? [exportMenuItem('Export salesmen')] : null}
+      moreItems={[exportMenuItem('Export salesmen')]}
       onMoreSelect={(k) => {
         const format = exportFormatFromKey(k);
         if (!format) return;
@@ -185,22 +174,28 @@ export default function Salesmen({ db, setDb, currentCompany }) {
           rows: shownPerf,
         });
       }}
-      surface={shownPerf.length ? undefined : 'plain'}
-      cards={shownPerf.length ? [
+      primary={
+        /* The header button puts the cursor in the form rather than
+           submitting it: pressed with the fields empty it only ever produced
+           "name is required", which is a button that exists to scold you. */
+        <button type="button" onClick={() => nameRef.current?.focus()} className="ui-btn ui-btn-primary">
+          <Plus size={16} aria-hidden="true" /> Add salesman
+        </button>
+      }
+      cards={[
         { label: 'Team size', value: smHeadline.count, count: true, tone: 'draft', Icon: Users },
         { label: 'Selling', value: smHeadline.selling, count: true, tone: 'paid', Icon: UserCheck },
         { label: 'Invoices credited', value: smHeadline.invoices, count: true, tone: 'sent', Icon: FileText },
         { label: 'Sales (pre-GST)', value: smHeadline.sales, tone: 'partial', Icon: Receipt },
         { label: 'Commission due', value: smHeadline.commission, tone: 'outstanding', Icon: BadgeIndianRupee },
-      ] : null}
+      ]}
       denseCards
       above={
-        <ActionGuard permission="MASTERS::Salesmen::CREATE">
-          {(allowed, reason) => (
-            <fieldset disabled={!allowed} title={reason || undefined} className="ui-card min-w-0 p-4 flex flex-wrap items-end gap-3">
+        <div className="ui-card p-4">
+        <div className="flex flex-wrap items-end gap-3">
           <div>
-            <label className="ui-label" htmlFor="salesmen-name">Name</label>
-            <input id="salesmen-name"
+            <label className="ui-label">Name</label>
+            <input
               ref={nameRef}
               type="text"
               value={form.name}
@@ -209,12 +204,12 @@ export default function Salesmen({ db, setDb, currentCompany }) {
             />
           </div>
           <div>
-            <label className="ui-label" htmlFor="salesmen-phone">Phone</label>
-            <input id="salesmen-phone" type="tel" value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} className="ui-input w-36" />
+            <label className="ui-label">Phone</label>
+            <input type="tel" value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} className="ui-input w-36" />
           </div>
           <div>
-            <label className="ui-label" htmlFor="salesmen-commission">Commission %</label>
-            <input id="salesmen-commission"
+            <label className="ui-label">Commission %</label>
+            <input
               type="number"
               min="0"
               max="100"
@@ -225,31 +220,84 @@ export default function Salesmen({ db, setDb, currentCompany }) {
               placeholder="0"
             />
           </div>
-          <PermissionButton permission="MASTERS::Salesmen::CREATE" type="button" onClick={add} className="ui-btn ui-btn-primary">
+          <button type="button" onClick={add} className="ui-btn ui-btn-primary">
             <Plus size={16} aria-hidden="true" /> Add salesman
-          </PermissionButton>
-            </fieldset>
-          )}
-        </ActionGuard>
+          </button>
+        </div>
+        </div>
       }
     >
-      {!shownPerf.length ? (
-        salesmen.length ? (
-          <EmptyState kind="filtered" title="Nobody matches" description="Try another name, phone number or sales filter."
-            onClearFilters={() => { setSmStatus(''); smSearch.setQuery(''); }} />
-        ) : (
-          <EmptyState title="No salesmen yet" routes={[{ label: 'Add the first', onSelect: () => nameRef.current?.focus() }]} />
-        )
-      ) : (
-        <SalesTeamTable key={JSON.stringify([companyId, smStatus, smSearch.query])} rows={shownPerf}
-          filters={smFilters} Drawer={Drawer} RemoveButton={PermissionButton} onRemove={remove} money={value => formatMoney(value, currentCompany)} />
-      )}
-      {shownPerf.length > 0 && <TableTotals
+      <div className="overflow-x-auto ui-table-scroll" style={{ '--table-scroll-h': 'calc(100dvh - 12rem)' }}>
+          <table className="ui-table ui-table-wide ui-table-sticky sales-auto-table">
+            <thead>
+              <tr>
+                <th scope="col">Salesman</th>
+                <th scope="col">Phone</th>
+                <th scope="col">Commission %</th>
+                <th scope="col" className="ui-num">Invoices</th>
+                <th scope="col" className="ui-num">Sales (pre-GST)</th>
+                <th scope="col" className="ui-num">Commission due</th>
+                {/* Narrow and pinned, so the one control on the row does not
+                    ride off the end of a wide table. */}
+                <th scope="col" className="sticky end-0 w-12" style={{ backgroundColor: 'rgb(var(--surface))' }}>
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="ui-rows">
+              {shownPerf.length === 0 ? (
+                <tr>
+                  <td colSpan="7">
+                    <EmptyState
+                      icon={UserCheck}
+                      kind="new"
+      title={smStatus ? 'Nobody matches' : 'No salesmen yet'}
+                      description={
+                        smStatus
+                          ? 'Nobody on the team matches that filter.'
+                          : 'Name the people who sell, and every invoice can say who won it — commission follows on its own.'
+                      }
+                      routes={
+                        smStatus
+                          ? undefined
+                          : [
+                              {
+                                label: 'Add the first',
+                                description: 'Name, phone, and the percentage they earn.',
+                                onSelect: () => nameRef.current?.focus(),
+                              },
+                            ]
+                      }
+                    />
+                  </td>
+                </tr>
+              ) : (
+              shownPerf.map(({ salesman: s, invoices, sales, commission }) => (
+                <tr key={s.id}>
+                  <td className="ui-col-entity">{s.name}</td>
+                  <td className="ui-col-meta">{s.phone || '—'}</td>
+                  <td className="ui-col-meta">{Number(s.commissionPct || 0)}%</td>
+                  <td className="ui-col-amount ui-mono">{invoices}</td>
+                  <td className="ui-col-amount"><MoneyValue value={sales} company={currentCompany} /></td>
+                  {/* Commission is money the business owes out, not revenue. */}
+                  <td className="ui-col-amount"><MoneyValue value={commission} company={currentCompany} kind="outstanding" /></td>
+                  <td className="sticky end-0 px-2 text-right" style={{ backgroundColor: 'rgb(var(--surface))' }}>
+                    <button type="button" onClick={() => remove(s)} className="ui-icon-btn !h-8 !w-8" aria-label={`Remove ${s.name}`}>
+                      <Trash2 size={14} />
+                    </button>
+                  </td>
+                </tr>
+              ))
+              )}
+            </tbody>
+          </table>
+      </div>
+      <TableTotals
         count={shownPerf.length}
         totalCount={salesmen.length}
         noun="salesmen"
-        figures={[{ label: 'Commission due', value: formatMoney(shownPerf.reduce((sum, row) => sum + row.commission, 0), currentCompany) }]}
-      />}
+        figures={[{ label: 'Commission due', value: formatMoney(smHeadline.commission, currentCompany) }]}
+      />
     </DocumentListShell>
   );
 }

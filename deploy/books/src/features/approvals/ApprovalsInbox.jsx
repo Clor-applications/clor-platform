@@ -96,11 +96,15 @@ export const ApprovalsInbox = ({ currentCompany, view = 'approvals' }) => {
           <button className="ui-btn ui-btn-secondary" disabled={busy || !comment.trim()} onClick={() => decide(false)}><X size={15}/> Reject</button>
           <button className="ui-btn ui-btn-primary" disabled={busy} onClick={() => decide(true)}><Check size={15}/> Approve</button>
         </>}</>} />
-    {error && <div className="ui-card p-3 text-[rgb(var(--neg))]" role="alert">{error}</div>}
+    {error && <div className="ui-card p-3 text-red-600" role="alert">{error}</div>}
     <div className="ui-card p-5 space-y-5">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-sm">
         <div><div className="ui-muted">Document No.</div><strong>{document?.number || selected.docId}</strong></div>
         <div><div className="ui-muted">Date</div><strong>{formatDateIn(document?.date, currentCompany) || '—'}</strong></div>
+        {selected.docType === 'JOURNAL' && <>
+          <div><div className="ui-muted">Ref No.</div><strong>{document?.refNo || '—'}</strong></div>
+          <div><div className="ui-muted">Ref Date</div><strong>{formatDateIn(document?.refDate, currentCompany) || '—'}</strong></div>
+        </>}
         <div><div className="ui-muted">Amount</div><strong>{formatMoney(selected.amount, currentCompany)}</strong></div>
         <div><div className="ui-muted">Party</div><strong>{document?.customerName || document?.partyName || '—'}</strong></div>
       </div>
@@ -116,7 +120,7 @@ export const ApprovalsInbox = ({ currentCompany, view = 'approvals' }) => {
 
   return <div className="space-y-3">
     <PageHeader entity="report" title={config.title} />
-    {error && <div className="ui-card p-3 text-sm text-[rgb(var(--neg))]" role="alert">{error}</div>}
+    {error && <div className="ui-card p-3 text-sm text-red-600" role="alert">{error}</div>}
     {notice && <div className="ui-pill ui-pill-pos" role="status">{notice}</div>}
     {view === 'approvalsOverview' && <div className="grid grid-cols-3 gap-2">
       {[['Pending', counts.pending], ['Approved', counts.approved], ['Rejected', counts.rejected]].map(([label, count]) =>

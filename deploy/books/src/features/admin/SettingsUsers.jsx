@@ -1,10 +1,8 @@
-import { PermissionButton } from '../../permissions/ActionGuard';
-import { usePermissions } from '../../permissions/usePermissions';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Plus, Search } from 'lucide-react';
 import { TableSkeleton } from '../../components/ui/Primitives';
-import { exportFormatFromKey, exportMenuItem, runListExport } from '../../components/list/exportMenu';
+import { exportRows } from '../../components/ListToolbar';
 import { MoreButton } from '../../components/list/ListPageParts';
 import { confirmDialog } from '../../components/ui/notify';
 import { listUsers,
@@ -41,7 +39,6 @@ const getBranchLabel = (b) => {
 
 export function SettingsUsers({ orgId }) {
   const { isEnabled } = useFeatures();
-  const { can } = usePermissions();
   const branchesEnabled = isEnabled('branches');
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
@@ -155,7 +152,6 @@ export function SettingsUsers({ orgId }) {
   }, []);
 
   const openCreate = () => {
-    if (!can('SETTINGS::Users::CREATE')) return;
     // default selection for branch mode
     const firstBranchId = branchesSorted?.[0]?.id != null ? String(branchesSorted[0].id) : '';
     const fallback = activeBranchId || firstBranchId;
@@ -189,7 +185,6 @@ export function SettingsUsers({ orgId }) {
 
   const onSubmit = async (e) => {
     e.preventDefault();
-    if (!can('SETTINGS::Users::CREATE')) return;
     if (!createAccess.branches.length || createAccess.branches.some((row) => !row.roleId)) { setError('Select at least one location and a role for each selected location.'); return; }
     setSaving(true);
     setError('');
@@ -232,7 +227,6 @@ export function SettingsUsers({ orgId }) {
    * clients on an intern made ten trips and had no way to check the result.
    */
   const openCompanies = async (u) => {
-    if (!can('SETTINGS::Users::EDIT')) return;
     if (!u?.id) return;
     setOpenMenuForUserId(null);
     setCompaniesModalUser(u);
@@ -262,7 +256,6 @@ export function SettingsUsers({ orgId }) {
 
   const saveCompanies = async (e) => {
     e.preventDefault();
-    if (!can('SETTINGS::Users::EDIT')) return;
     if (!companiesModalUser?.id) return;
     setCompaniesSaving(true);
     setError('');
@@ -277,7 +270,6 @@ export function SettingsUsers({ orgId }) {
   };
 
   const openAssignBranches = async (u) => {
-    if (!can('SETTINGS::Users::EDIT')) return;
     if (!u?.id) return;
     setOpenMenuForUserId(null);
     setAssignBranchesUser(u);
@@ -311,7 +303,6 @@ export function SettingsUsers({ orgId }) {
 
   const saveAssignBranches = async (e) => {
     e.preventDefault();
-    if (!can('SETTINGS::Users::EDIT')) return;
     if (!assignBranchesUser?.id) return;
 
     setAssignBranchesSaving(true);
@@ -332,7 +323,6 @@ export function SettingsUsers({ orgId }) {
   };
 
   const removeUser = async (id) => {
-    if (!can('SETTINGS::Users::DELETE')) return;
     if (!await confirmDialog({ title: 'Please confirm', message: 'Remove this user?', confirmLabel: 'Yes, continue' })) return;
     try {
       await deleteUser(orgId, id);
@@ -343,7 +333,6 @@ export function SettingsUsers({ orgId }) {
   };
 
   const toggleUserActive = async (user) => {
-    if (!can('SETTINGS::Users::EDIT')) return;
     setOpenMenuForUserId(null);
     setError('');
     try {
@@ -365,7 +354,6 @@ export function SettingsUsers({ orgId }) {
   };
 
   const beginEdit = async (u) => {
-    if (!can('SETTINGS::Users::EDIT')) return;
     setViewUserId(null);
     setEditingUserId(u.id);
     setEditForm({
@@ -391,7 +379,6 @@ export function SettingsUsers({ orgId }) {
 
   const saveEdit = async (e) => {
     e.preventDefault();
-    if (!can('SETTINGS::Users::EDIT')) return;
     if (!editingUserId) return;
     if (!editAccess.branches.length || editAccess.branches.some((row) => !row.roleId)) { setError('Select at least one location and a role for each selected location.'); return; }
 
@@ -457,31 +444,26 @@ export function SettingsUsers({ orgId }) {
         />
       </label>
       <MoreButton
-        items={[exportMenuItem('Export users')]}
-        onSelect={(key) => {
-          const format = exportFormatFromKey(key);
-          if (!format) return;
-          runListExport({
-            format,
-            fileName: 'Users',
-            label: 'user(s)',
-            columns: [
-              { key: 'fullName', label: 'Name' },
-              { key: 'email', label: 'Email' },
-              { key: 'username', label: 'Username' },
-              { key: 'status', label: 'Status', value: (r) => (r.isActive === false ? 'Inactive' : 'Active') },
-            ],
-            rows: filteredUsers,
-          });
-        }}
+        items={[{ key: 'export', label: 'Export users' }]}
+        onSelect={() => exportRows({
+          fileName: 'Users',
+          label: 'user(s)',
+          columns: [
+            { key: 'fullName', label: 'Name' },
+            { key: 'email', label: 'Email' },
+            { key: 'username', label: 'Username' },
+            { key: 'status', label: 'Status', value: (r) => (r.isActive === false ? 'Inactive' : 'Active') },
+          ],
+          rows: filteredUsers,
+        })}
       />
-      <PermissionButton permission="SETTINGS::Users::CREATE" disabled={!can('SETTINGS::Users::CREATE')} type="button" onClick={openCreate} className="ui-btn ui-btn-primary">
+      <button type="button" onClick={openCreate} className="ui-btn ui-btn-primary">
         <Plus size={16} aria-hidden="true" /> Create User
-      </PermissionButton>
+      </button>
     </div>
   );
 
-  if ((showForm && can('SETTINGS::Users::CREATE')) || (editingUserId && can('SETTINGS::Users::EDIT'))) {
+  if (showForm || editingUserId) {
     const editing = Boolean(editingUserId);
     const currentForm = editing ? editForm : form;
     const setCurrentForm = editing ? setEditForm : setForm;
@@ -526,13 +508,13 @@ export function SettingsUsers({ orgId }) {
               <div className="text-xs ui-muted">{selectedUser.fullName || selectedUser.name || selectedUser.email || ''}</div>
             </div>
             <div className="flex gap-2">
-              <PermissionButton permission="SETTINGS::Users::EDIT" disabled={!can('SETTINGS::Users::EDIT')}
+              <button
                 type="button"
                 onClick={() => beginEdit(selectedUser)}
                 className="px-4 py-2 rounded-lg border ui-surface ui-hover-sunken"
               >
                 Edit
-              </PermissionButton>
+              </button>
               <button type="button" onClick={closeView} className="px-4 py-2 rounded-lg border ui-surface ui-hover-sunken">
                 Close
               </button>
@@ -750,27 +732,27 @@ export function SettingsUsers({ orgId }) {
                           minWidth={200}
                           maxWidth={260}
                         >
-                          <PermissionButton permission="SETTINGS::Users::EDIT" disabled={!can('SETTINGS::Users::EDIT')}
+                          <button
                             type="button"
                             onClick={() => beginEdit(u)}
                             className="w-full text-left px-3 py-2 text-sm ui-hover-sunken"
                           >
                             Edit
-                          </PermissionButton>
-                          <PermissionButton permission="SETTINGS::Users::EDIT" disabled={!can('SETTINGS::Users::EDIT')}
+                          </button>
+                          <button
                             type="button"
                             onClick={() => toggleUserActive(u)}
                             className="w-full text-left px-3 py-2 text-sm ui-hover-sunken"
                           >
                             {u.isActive === false ? 'Activate' : 'Deactivate'}
-                          </PermissionButton>
-                          <PermissionButton permission="SETTINGS::Users::DELETE" disabled={!can('SETTINGS::Users::DELETE')}
+                          </button>
+                          <button
                             type="button"
                             onClick={() => removeUser(u.id)}
                             className="w-full text-left px-3 py-2 text-sm text-[rgb(var(--neg))] hover:bg-[rgb(var(--neg-soft))]"
                           >
                             Delete
-                          </PermissionButton>
+                          </button>
                         </Popover>
                       ) : null}
                     </div>

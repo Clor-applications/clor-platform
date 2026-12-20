@@ -1,4 +1,3 @@
-import { openPartyDocument } from '../../utils/partyStanding';
 import { buildLedgerStatement } from '../../data/db';
 import { buildTrialBalance } from './trialBalanceModel';
 import { buildStockMovements, computeInventorySummaryByItemId, getItemOpeningQty, getItemOpeningWarehouseId } from '../../utils/inventory';
@@ -25,7 +24,7 @@ const group = (rows, keyOf, seedOf, add) => {
   return [...map.values()].sort((a, b) => text(a.name || a.party || a.month || a.section || a.category || a.branch || a.ledger).localeCompare(text(b.name || b.party || b.month || b.section || b.category || b.branch || b.ledger)));
 };
 const sum = (rows, key) => round(rows.reduce((total, row) => total + num(row[key]), 0));
-const active = row => !['draft', 'cancelled', 'void', 'reversed', 'pending approval', 'pending_approval', 'rejected'].includes(lower(row?.status));
+const active = row => !['draft', 'cancelled', 'void'].includes(lower(row?.status));
 
 const documentRows = (db, docs, partyCollection, partyKey) => docs.filter(active).map(doc => ({
   id: doc.id, date: dateOf(doc), number: numberOf(doc), party: text(doc.customerName || doc.vendorName || doc.partyName) || masterName(db, partyCollection, doc[partyKey], 'Unassigned'),
@@ -47,21 +46,12 @@ const outstandingRows = (db, source, companyId, range) => {
   const docs = inScope(db, purchase ? 'bills' : 'invoices', companyId, { start: '', end: range.end }).filter(active);
   const parties = purchase ? 'vendors' : 'customers';
   const key = purchase ? 'vendorId' : 'customerId';
-  const payments = list(db?.payments).filter(row => String(row.companyId) === String(companyId) && active(row));
+  const payments = list(db?.payments).filter(row => String(row.companyId) === String(companyId));
   const today = range.end || new Date().toISOString().slice(0,10);
   return documentRows(db, docs, parties, key).map(row => {
-    const documentIds = new Set([row.id, row.raw?.backendInvoiceId, row.raw?.backendDocId].filter(Boolean).map(String));
-    const allocations = payments.reduce((totals, payment) => {
-      const amount = list(payment.allocations).filter((allocation) =>
-        documentIds.has(String(allocation.voucherId || allocation.docId)) && lower(allocation.voucherType || allocation.docType) === (purchase ? 'bill' : 'invoice'))
-        .reduce((part, allocation) => part + num(allocation.amount), 0);
-      if (dateOf(payment) && dateOf(payment) > today) totals.after += amount;
-      else totals.through += amount;
-      return totals;
-    }, { through: 0, after: 0 });
-    const paid = Math.max(allocations.through, num(row.raw?.paidAmount) - allocations.after, 0);
-    const notes = inScope(db, purchase ? 'debitNotes' : 'creditNotes', companyId, { start: '', end: today }).filter(active);
-    const outstanding = openPartyDocument({ ...row.raw, total: row.amount, paidAmount: paid }, notes, key);
+    const allocated = payments.reduce((total, payment) => total + list(payment.allocations).filter(allocation => String(allocation.voucherId) === String(row.id) && lower(allocation.voucherType) === (purchase ? 'bill' : 'invoice')).reduce((part, allocation) => part + num(allocation.amount), 0), 0);
+    const paid = Math.max(num(row.raw?.paidAmount), allocated);
+    const outstanding = round(Math.max(0, row.amount - paid));
     const age = row.dueDate && row.dueDate < today ? Math.max(0, Math.floor((new Date(`${today}T12:00:00Z`) - new Date(`${row.dueDate}T12:00:00Z`)) / 86400000)) : 0;
     return { ...row, paid: round(paid), outstanding, overdueDays: age, bucket: age === 0 ? 'Not due' : age <= 30 ? '1–30 days' : age <= 60 ? '31–60 days' : age <= 90 ? '61–90 days' : '90+ days' };
   }).filter(row => row.outstanding > 0.005);
@@ -125,21 +115,7 @@ export function buildCatalogReport(db, companyId, title, range = {}, options = {
 }
 
 function buildMoneyReport(db, source, title, kind) {
-  const accountName = (payment) => {
-    const id = text(payment.ledgerAccountId || payment.cashBankAccountId || payment.bankAccountId);
-    const account = [...list(db?.chartOfAccounts), ...list(db?.cashBankAccounts)].find((row) =>
-      id && String(row.companyId) === String(payment.companyId)
-      && [row.id, row.serverLedgerAccountId, row.backendLedgerId].some((key) => text(key) === id)
-    );
-    return text(account?.name || payment.ledgerAccountName || payment.bankName || payment.mode) || 'Unassigned';
-  };
-  let rows = source.filter(row => lower(row.status) !== 'reversed').map(row => ({
-    id: row.id, date: dateOf(row), number: numberOf(row),
-    party: text(row.partyName || row.customerName || row.vendorName || row.ledgerName)
-      || masterName(db, kind === 'receipt' ? 'customers' : 'vendors', kind === 'receipt' ? row.customerId : row.vendorId),
-    account: accountName(row), mode: text(row.mode), amount: round(row.netCashAmount ?? row.amount),
-    tds: round(row.tdsAmount), allocations: list(row.allocations), raw: row,
-  }));
+  let rows = source.map(row => ({ id: row.id, date: dateOf(row), number: numberOf(row), party: text(row.partyName || row.customerName || row.vendorName || row.ledgerName) || masterName(db,kind === 'receipt' ? 'customers' : 'vendors',kind === 'receipt' ? row.customerId : row.vendorId), account: masterName(db,'chartOfAccounts',row.cashBankAccountId || row.bankAccountId, text(row.mode || row.bankName) || 'Unassigned'), mode: text(row.mode), amount: round(row.amount), tds: round(row.tdsAmount), allocations: list(row.allocations), raw: row }));
   if (/^Cash /.test(title)) rows = rows.filter(row => /cash/i.test(row.mode || row.account));
   if (/^Bank-wise/.test(title)) rows = rows.filter(row => !/cash/i.test(row.mode || row.account));
   if (/^Advance /.test(title)) rows = rows.filter(row => row.raw.isAdvance || !row.allocations.length);
@@ -161,9 +137,9 @@ function buildLedgerReport(db, companyId, title, range, options) {
   if (title === 'Ledger Summary' || title === 'Group-wise Ledger Report') return report(balanceColumns,accountRows);
   if (title === 'Ledger Group Summary') return report([col('name','Group'),col('count','Ledgers',true),col('opening','Opening (₹)',true),col('debit','Debit (₹)',true),col('credit','Credit (₹)',true),col('closing','Closing (₹)',true)],group(accountRows,row=>row.group,name=>({name,count:0,opening:0,debit:0,credit:0,closing:0}),(out,row)=>{out.count++;for(const key of ['opening','debit','credit','closing'])out[key]=round(out[key]+row[key]);}));
   const selected = text(options.ledgerId);
-  const postings = accounts.filter(account=>!selected||String(account.id)===selected).flatMap(account=>buildLedgerStatement(db,companyId,account.id).rows.filter(row=>(!range.start||day(row.date)>=range.start)&&(!range.end||day(row.date)<=range.end)).map(row=>({date:day(row.date),number:text(row.voucherNo),type:text(row.voucherType),ledger:account.name,particulars:text(row.particulars),narration:text(row.narration),debit:round(row.debit),credit:round(row.credit),balance:round(row.runningBalance)}))).sort((a,b)=>a.date.localeCompare(b.date)||a.ledger.localeCompare(b.ledger));
-  if (title === 'Ledger Monthly Summary') return report([col('month','Month'),col('ledger','Ledger'),col('debit','Debit (₹)',true),col('credit','Credit (₹)',true)],group(postings,row=>`${row.date.slice(0,7)}|${row.ledger}`,(_,row)=>({month:row.date.slice(0,7),ledger:row.ledger,debit:0,credit:0}),(out,row)=>{out.debit=round(out.debit+row.debit);out.credit=round(out.credit+row.credit);}));
-  return report([col('date','Date'),col('number','Voucher No.'),col('type','Type'),col('ledger','Ledger'),col('particulars','Particulars'),col('debit','Debit (₹)',true),col('credit','Credit (₹)',true),col('balance','Running Balance (₹)',true)],postings);
+  const postings = accounts.filter(account=>!selected||String(account.id)===selected).flatMap(account=>buildLedgerStatement(db,companyId,account.id).rows.filter(row=>(!range.start||day(row.date)>=range.start)&&(!range.end||day(row.date)<=range.end)).map(row=>({date:day(row.date),number:text(row.voucherNo),type:text(row.voucherType),ledger:text(row.primaryLedger || row.particulars),account:account.name,particulars:text(row.particulars),narration:text(row.narration),debit:round(row.debit),credit:round(row.credit),balance:round(row.runningBalance)}))).sort((a,b)=>a.date.localeCompare(b.date)||a.ledger.localeCompare(b.ledger));
+  if (title === 'Ledger Monthly Summary') return report([col('month','Month'),col('ledger','Ledger'),col('debit','Debit (₹)',true),col('credit','Credit (₹)',true)],group(postings,row=>`${row.date.slice(0,7)}|${row.account}`,(_,row)=>({month:row.date.slice(0,7),ledger:row.account,debit:0,credit:0}),(out,row)=>{out.debit=round(out.debit+row.debit);out.credit=round(out.credit+row.credit);}));
+  return report([col('date','Date'),col('number','Voucher No.'),col('type','Type'),col('account','Account'),col('ledger','Ledger'),col('debit','Debit (₹)',true),col('credit','Credit (₹)',true),col('balance','Running Balance (₹)',true)],postings);
 }
 
 function buildVoucherReport(db, companyId, title, range) {
@@ -228,10 +204,10 @@ function buildInventoryReport(db, companyId, title, range, options) {
   }
   const stock=buildStockMovements({db,companyId,warehouseId}).movements;
   const itemById=new Map(items.map(item=>[String(item.id),item]));
-  const documents={bill:db?.bills,invoice:db?.invoices,debitNote:db?.debitNotes,creditNote:db?.creditNotes,stockAdjustment:db?.stockAdjustments,stockTransfer:db?.stockTransfers};
+  const documents={bill:db?.bills,invoice:db?.invoices,debitNote:db?.debitNotes,creditNote:db?.creditNotes,stockAdjustment:db?.stockAdjustments,inventoryJournal:db?.stockAdjustments,stockTransfer:db?.stockTransfers};
   const documentByType=Object.fromEntries(Object.entries(documents).map(([type,collection])=>[type,new Map(list(collection).filter(document=>String(document.companyId)===String(companyId)).map(document=>[String(document.id),document]))]));
   const warehouseById=new Map(list(db?.warehouses).map(warehouse=>[String(warehouse.id),warehouse]));
-  const movementLabels={bill:'Purchase Bill',invoice:'Sales Invoice',debitNote:'Purchase Return',creditNote:'Sales Return',stockAdjustment:'Stock Adjustment',stockTransfer:'Stock Transfer'};
+  const movementLabels={bill:'Purchase Bill',invoice:'Sales Invoice',debitNote:'Purchase Return',creditNote:'Sales Return',stockAdjustment:'Stock Adjustment',inventoryJournal:'Inventory Journal',stockTransfer:'Stock Transfer'};
   const balances=new Map(items.map(item=>[String(item.id),warehouseId&&getItemOpeningWarehouseId(item)&&getItemOpeningWarehouseId(item)!==warehouseId?0:getItemOpeningQty(item)]));
   const movements=stock.map(row=>{
     const itemId=String(row.itemId);
@@ -245,12 +221,9 @@ function buildInventoryReport(db, companyId, title, range, options) {
     const lineQty=lines.reduce((total,line)=>total+num(line.quantity??line.qty),0);
     const lineAmount=lines.reduce((total,line)=>{const qty=num(line.quantity??line.qty);const rate=num(line.rate??line.unitPrice??line.price??item.purchasePrice??item.costPrice);return total+num(line.taxableAmount??line.amount??line.lineTotal??line.netAmount??qty*rate);},0);
     const fallbackRate=num(type==='invoice'||type==='creditNote'?item.salesPrice??item.sellingPrice??item.purchasePrice:item.purchasePrice??item.costPrice);
-    const amount=round(type==='stockAdjustment'&&document?.valueDelta!=null?Math.abs(num(document.valueDelta)):(lineQty>0?lineAmount/lineQty:fallbackRate)*Math.abs(quantity));
-    const transferBranch = type === 'stockTransfer' && (num(row.qtyIn) > 0
-      ? { id: document?.targetBranchId, name: document?.targetBranchName }
-      : { id: document?.sourceBranchId, name: document?.sourceBranchName });
-    const branchId=transferBranch?.id||document?.branchId||warehouseById.get(String(row.warehouseId))?.branchId||item.branchId;
-    return{date:day(row.date),number:text(row.voucherNumber),type:movementLabels[type]||type,branch:masterName(db,'branches',branchId,text(transferBranch?.name)||'Unassigned'),warehouse:masterName(db,'warehouses',row.warehouseId),code:text(item.code),name:text(item.name),quantity,amount,in:round(row.qtyIn),out:round(row.qtyOut),balance};
+    const amount=round(type==='inventoryJournal'?num(row.amount):type==='stockAdjustment'&&document?.valueDelta!=null?Math.abs(num(document.valueDelta)):(lineQty>0?lineAmount/lineQty:fallbackRate)*Math.abs(quantity));
+    const branchId=document?.branchId||warehouseById.get(String(row.warehouseId))?.branchId||item.branchId;
+    return{date:day(row.date),number:text(row.voucherNumber),type:movementLabels[type]||type,branch:masterName(db,'branches',branchId),warehouse:masterName(db,'warehouses',row.warehouseId),code:text(item.code),name:text(item.name),quantity,amount,in:round(row.qtyIn),out:round(row.qtyOut),balance};
   }).filter(row=>(!range.start||row.date>=range.start)&&(!range.end||row.date<=range.end));
   if(title==='Item Movement')return report([col('code','Item Code'),col('name','Item Name'),col('unit','UOM'),col('purchases','Purchased',true),col('creditNotes','Sales Returns',true),col('sales','Sold',true),col('debitNotes','Purchase Returns',true),col('adjustment','Adjustments',true),col('closing','Closing Qty',true)],rows);
   if(title==='Inventory Register')return report([col('date','Date'),col('number','Voucher No.'),col('type','Movement Type'),col('branch','Location'),col('warehouse','Warehouse'),col('code','Item Code'),col('name','Item Name'),col('quantity','Quantity',true),col('amount','Amount',true)],movements);

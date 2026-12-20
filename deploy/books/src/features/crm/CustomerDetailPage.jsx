@@ -1,26 +1,23 @@
-import { isPostedPartyDocument, matchesPartyDocument, openPartyDocument } from '../../utils/partyStanding';
 import { useRef } from 'react';
 import Popover from '../../components/ui/Popover';
 import { rowActionProps } from '../../components/table/rowActionProps';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownRight, ArrowLeft, ArrowUpRight, CalendarDays, CreditCard,
-  FileText, MapPin, MoreVertical, Paperclip, Pencil, Printer, Search, UserRound, Wallet,
+  FileText, Search, Wallet,
 } from 'lucide-react';
 
-import { formatMoney } from '../../utils/money';
+import { formatMoney, getCurrencyCode } from '../../utils/money';
 import { getCustomerDisplayName, partyEmail, partyMobile } from '../../utils/contacts';
 import { DocDate, MoneyValue } from '../../components/docs';
 import { EmptyState } from '../../components/ui/Primitives';
-import { FormRow, CustomerAddressTableView } from '../../components/pickers/customerFormParts';
+import { FormRow, ContactsTab, CustomerAddressTableView } from '../../components/pickers/customerFormParts';
 import { isValidCustomerCode, nextCustomerCode } from '../../utils/masterCodes';
 import { formatDateIn, localDateIso } from '../../utils/dates';
-import Modal from '../../components/ui/Modal';
+import TransactionDetailPage from '../../components/TransactionDetailPage';
 import { ExportButton } from '../../components/list/ListPageParts';
-import InvoicePreview from '../sales/InvoicePreview';
-import BillPreview from '../purchase/BillPreview';
+import InvoiceDetailPage from '../sales/InvoiceDetailPage';
 import EntryAttachments from '../../components/EntryAttachments';
-import useAttachmentStatus from '../../components/useAttachmentStatus';
 
 const num = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
 const text = (value) => String(value ?? '').trim();
@@ -47,46 +44,18 @@ const savedCustomerCode = (customer) => text(customer?.code || customer?.custome
 const monthKey = (value) => String(value || '').slice(0, 7);
 const deltaPercent = (current, previous) => previous > 0 ? ((current - previous) / previous) * 100 : current > 0 ? 100 : 0;
 
-const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-}[character]));
-
-const printAccountingEntry = ({ voucher, lines, company }) => {
-  const popup = window.open('', '_blank', 'width=1100,height=760');
-  if (!popup) return;
-  popup.opener = null;
-  const debit = lines.reduce((sum, line) => sum + num(line.debit), 0);
-  const credit = lines.reduce((sum, line) => sum + num(line.credit), 0);
-  const rows = lines.map((line, index) => `<tr><td>${index === 0 ? escapeHtml(voucher.date || '—') : ''}</td><td>${index === 0 ? escapeHtml(voucher.number || '—') : ''}</td><td>${escapeHtml(line.account)}</td><td class="amount">${line.debit ? escapeHtml(formatMoney(line.debit, company)) : '—'}</td><td class="amount">${line.credit ? escapeHtml(formatMoney(line.credit, company)) : '—'}</td></tr>`).join('');
-  popup.document.write(`<!doctype html><html><head><title>${escapeHtml(voucher.number || 'Accounting entry')}</title><style>body{font-family:Inter,Arial,sans-serif;color:#0f172a;margin:32px}h1{font-size:20px;margin:0 0 6px}.meta{color:#64748b;font-size:13px;margin-bottom:22px}table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:11px 12px;border:1px solid #e2e8f0;text-align:left}th{background:#f8fafc}.amount{text-align:right}tfoot{font-weight:700}.narration{margin-top:18px;padding:14px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px}@media print{body{margin:16mm}}</style></head><body><h1>${escapeHtml(voucher.type)} · ${escapeHtml(voucher.number || 'Voucher')}</h1><div class="meta">Date: ${escapeHtml(voucher.date || '—')} &nbsp; | &nbsp; Reference: ${escapeHtml(voucher.reference || '—')}</div><table><thead><tr><th>Date</th><th>Voucher No.</th><th>Ledger Name</th><th class="amount">Debit</th><th class="amount">Credit</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td colspan="3" class="amount">Total</td><td class="amount">${escapeHtml(formatMoney(debit, company))}</td><td class="amount">${escapeHtml(formatMoney(credit, company))}</td></tr></tfoot></table><div class="narration"><strong>Narration</strong><br>${escapeHtml(voucher.raw?.narration || voucher.raw?.notes || voucher.reference || voucher.type)}</div><script>window.onload=()=>{window.print();window.close()}</script></body></html>`);
-  popup.document.close();
-};
-
-const printVoucherPreview = (number) => {
-  const previousTitle = document.title;
-  if (number) document.title = number;
-  document.body.classList.add('print-mode');
-  const cleanup = () => {
-    document.body.classList.remove('print-mode');
-    document.title = previousTitle;
-  };
-  window.addEventListener('afterprint', cleanup, { once: true });
-  window.print();
-  window.setTimeout(cleanup, 1200);
-};
-
 function Trend({ value, label = 'vs last month' }) {
   const positive = value >= 0;
   const Icon = positive ? ArrowUpRight : ArrowDownRight;
-  return <span className={`inline-flex items-center gap-1 text-xs font-semibold ${positive ? 'text-emerald-700' : 'text-[rgb(var(--neg))]'}`}><Icon size={13} />{Math.abs(value).toFixed(1)}% <span className="font-normal ui-subtle">{label}</span></span>;
+  return <span className={`inline-flex items-center gap-1 text-xs font-semibold ${positive ? 'text-emerald-700' : 'text-rose-700'}`}><Icon size={13} />{Math.abs(value).toFixed(1)}% <span className="font-normal ui-subtle">{label}</span></span>;
 }
 
 function SummaryMetric({ label, value, hint, trend, icon: Icon, tone }) {
   return (
-    <div className="relative overflow-hidden rounded-xl border p-3.5 ui-border-c ui-surface-raised">
+    <div className="ui-card relative overflow-hidden p-3">
       <div className={`absolute inset-x-0 top-0 h-1 ${tone}`} />
       <div className="flex items-start justify-between gap-3">
-        <div><div className="text-xs font-semibold ui-subtle">{label}</div><div className="mt-1.5 text-xl font-bold tracking-tight">{value}</div></div>
+        <div><div className="text-xs font-semibold ui-subtle">{label}</div><div className="ui-money mt-1 text-lg font-semibold">{value}</div></div>
         <span className="grid h-8 w-8 place-items-center rounded-lg bg-[rgb(var(--surface-2))]"><Icon size={16} /></span>
       </div>
       <div className="mt-1.5 min-h-5">{trend == null ? <span className="text-xs ui-subtle">{hint}</span> : <Trend value={trend} />}</div>
@@ -95,33 +64,19 @@ function SummaryMetric({ label, value, hint, trend, icon: Icon, tone }) {
   );
 }
 
-function InfoRow({ label, value }) {
-  return (
-    <div className="grid min-w-0 grid-cols-[6rem_minmax(0,1fr)] items-baseline gap-2 px-2 py-1 text-sm">
-      <dt className="ui-muted">{label} :</dt>
-      <dd className="truncate font-medium" title={value || '—'}>{value || '—'}</dd>
-    </div>
-  );
-}
-
-function HeaderFact({ label, value }) {
-  return <div className="rounded-lg bg-[rgb(var(--surface-2))] px-3 py-2"><div className="text-xs ui-subtle">{label}</div><div className="mt-1 text-sm font-semibold">{value || '—'}</div></div>;
-}
-
-function DisplayField({ label, value, wide = false }) {
+function DisplayField({ label, value, wide = false, compact = false }) {
   return (
     <FormRow label={label} className={`customer-detail-form-row ${wide ? 'lg:col-span-2' : ''}`}>
-      <div className="ui-input flex min-h-9 w-full cursor-default items-center whitespace-normal py-1.5" role="textbox" aria-readonly="true">{value || '—'}</div>
+      <div className={compact ? "ui-input party-compact-value" : "ui-input flex min-h-9 w-full cursor-default items-center whitespace-normal py-1.5"} role="textbox" aria-readonly="true">{value || '—'}</div>
     </FormRow>
   );
 }
 
 function ReadOnlyField({ label, value, mono = false, money = false }) {
   return (
-    <div className="min-w-0">
-      <label className="ui-label">{label}</label>
-      <div className={`ui-input flex min-h-10 w-full cursor-default items-center whitespace-normal py-2 ${mono ? 'ui-mono' : ''} ${money ? 'ui-money ps-7' : ''}`} role="textbox" aria-readonly="true">{value || '—'}</div>
-    </div>
+    <FormRow label={label} className="customer-detail-form-row">
+      <div className={`ui-input flex min-h-8 w-full cursor-default items-center whitespace-normal py-1 ${mono ? 'ui-mono' : ''} ${money ? 'ui-money' : ''}`} role="textbox" aria-label={label} aria-readonly="true">{value || '—'}</div>
+    </FormRow>
   );
 }
 
@@ -222,9 +177,8 @@ function DisplayChoices({ label, value, options }) {
   );
 }
 
-export default function CustomerDetailPage({ db, currentCompany, customer, onBack, onEdit, onEditTransaction, onDeleteTransaction, partyKind = 'customer' }) {
+export default function CustomerDetailPage({ db, setDb, currentCompany, customer, onBack, onEdit, onEditTransaction, onDeleteTransaction, partyKind = 'customer' }) {
   const isVendor = partyKind === 'vendor';
-  const attachmentCount = useAttachmentStatus({ entityType: isVendor ? 'vendor' : 'customer', entityId: customer?.id, branchId: '*' });
   const [tab, setTab] = useState('Details');
   const [detailsTab, setDetailsTab] = useState('Address');
   const [query, setQuery] = useState('');
@@ -235,8 +189,7 @@ export default function CustomerDetailPage({ db, currentCompany, customer, onBac
   const [customPeriodOpen, setCustomPeriodOpen] = useState(false);
   const rowMenuAnchor = useRef(null);
   const [rowMenu, setRowMenu] = useState('');
-  const [voucherPopup, setVoucherPopup] = useState(null);
-  const [entryPopup, setEntryPopup] = useState(null);
+  const [openedRowId, setOpenedRowId] = useState(null);
   const name = getCustomerDisplayName(customer) || 'Customer';
   const customerId = String(customer?.id ?? '');
   const storedCode = savedCustomerCode(customer);
@@ -246,23 +199,22 @@ export default function CustomerDetailPage({ db, currentCompany, customer, onBac
       ? storedCode
       : nextCustomerCode((db?.customers || []).filter((row) => String(row.id) !== customerId));
 
-  const partyKey = isVendor ? 'vendorId' : 'customerId';
   const invoices = useMemo(() => (isVendor ? db?.bills || [] : db?.invoices || []).filter((row) =>
-    isPostedPartyDocument(row) && matchesPartyDocument(row, customer, partyKey)
-  ), [db?.bills, db?.invoices, customer, partyKey, isVendor]);
+    row.companyId === currentCompany?.id && String(isVendor ? row.vendorId : row.customerId) === customerId
+  ), [db?.bills, db?.invoices, currentCompany?.id, customerId, isVendor]);
   const receipts = useMemo(() => (db?.payments || []).filter((row) =>
-    isPostedPartyDocument(row) && matchesPartyDocument(row, customer, partyKey) &&
+    row.companyId === currentCompany?.id && String(isVendor ? row.vendorId : row.customerId) === customerId &&
     (isVendor || ['receipt', 'receipts'].includes(String(row.type || row.voucherType || 'receipt').toLowerCase()))
-  ), [db?.payments, customer, partyKey, isVendor]);
+  ), [db?.payments, currentCompany?.id, customerId, isVendor]);
   const creditNotes = useMemo(() => (isVendor ? db?.debitNotes || [] : db?.creditNotes || []).filter((row) =>
-    isPostedPartyDocument(row) && matchesPartyDocument(row, customer, partyKey)
-  ), [db?.creditNotes, db?.debitNotes, customer, partyKey, isVendor]);
+    row.companyId === currentCompany?.id && String(isVendor ? row.vendorId : row.customerId) === customerId
+  ), [db?.creditNotes, db?.debitNotes, currentCompany?.id, customerId, isVendor]);
   const debitNotes = useMemo(() => (db?.debitNotes || []).filter((row) =>
-    isPostedPartyDocument(row) && matchesPartyDocument(row, customer)
-  ), [db?.debitNotes, customer]);
+    row.companyId === currentCompany?.id && String(row.customerId) === customerId
+  ), [db?.debitNotes, currentCompany?.id, customerId]);
   const salesReturns = useMemo(() => (db?.salesReturns || []).filter((row) =>
-    isPostedPartyDocument(row) && matchesPartyDocument(row, customer)
-  ), [db?.salesReturns, customer]);
+    row.companyId === currentCompany?.id && String(row.customerId) === customerId
+  ), [db?.salesReturns, currentCompany?.id, customerId]);
 
   const transactions = useMemo(() => {
     const invoiceRows = invoices.map((row) => ({
@@ -322,9 +274,8 @@ export default function CustomerDetailPage({ db, currentCompany, customer, onBac
     .reduce((sum, row) => sum + num(row.total), 0);
   const totalReceipts = receipts.reduce((sum, row) => sum + num(row.amount || row.total), 0);
   const totalCreditNotes = creditNotes.reduce((sum, row) => sum + num(row.total || row.amount), 0);
-  const dueOn = (row) => openPartyDocument(row, creditNotes, partyKey);
-  const outstanding = invoices.reduce((sum, row) => sum + dueOn(row), 0);
-  const openInvoices = invoices.filter((row) => dueOn(row) > 0.0001);
+  const outstanding = Math.max(0, invoices.reduce((sum, row) => sum + Math.max(0, num(row.total) - num(row.paidAmount)), 0));
+  const openInvoices = invoices.filter((row) => num(row.total) - num(row.paidAmount) > 0.0001);
   const settledInvoices = invoices.filter((row) => num(row.total) > 0 && num(row.paidAmount) >= num(row.total));
   const averagePaymentDays = settledInvoices.length
     ? Math.round(settledInvoices.reduce((sum, row) => {
@@ -419,14 +370,8 @@ export default function CustomerDetailPage({ db, currentCompany, customer, onBac
     }));
   });
 
-  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
   const billingSource = addressOf(customer, 'billing');
   const shippingSource = addressOf(customer, 'shipping');
-  const addressSource = billingSource || customer?.address;
-  const addressParts = typeof addressSource === 'string' ? addressSource.split(',').map(text).filter(Boolean) : [];
-  const city = text(customer?.city || (typeof addressSource === 'object' && addressSource?.city) || addressParts.at(-3));
-  const state = text(customer?.state || (typeof addressSource === 'object' && addressSource?.state) || addressParts.at(-2));
-  const cityState = [city, state].filter(Boolean).join(', ');
   const phone = partyMobile(customer);
   const email = partyEmail(customer);
   const contacts = Array.isArray(customer?.contacts) ? customer.contacts : [];
@@ -436,150 +381,117 @@ export default function CustomerDetailPage({ db, currentCompany, customer, onBac
   const priceListName = (db?.priceLists || []).find((item) => String(item.id) === String(customer?.priceListId || ''))?.name || customer?.priceListName || '';
   const tdsLedgerName = (db?.chartOfAccounts || []).find((item) => String(item.id) === String(customer?.tdsLedgerId || ''))?.name || '';
   const groupName = customer?.groupName || customer?.partyGroup || (db?.accountGroups || []).find((item) => String(item.id) === String(customer?.groupId || ''))?.name || '';
-  const tabs = ['Details', 'Summary', 'Statement', 'Attachments'];
-  const entryPopupLines = entryPopup ? entryLinesFor(entryPopup, db, name, displayCustomerCode) : [];
+  const registered = String(customer?.gstRegistration || customer?.gstRegistrationType || 'Unregistered').toLowerCase() !== 'unregistered';
+  const locations = (db?.branches || []).filter(branch => String(branch.companyId ?? currentCompany?.id) === String(currentCompany?.id));
+  const openingLocation = locations.find(branch => String(branch.id) === String(customer?.openingBalanceBranchId));
+  const showOpeningLocation = num(customer?.openingBalance) !== 0 && (openingLocation || locations.filter(branch => branch.isActive !== false).length > 1);
+  const tabs = ['Details', 'Summary', 'Statement'];
+  const openedRow = displayed.find(row => row.id === openedRowId);
+  if (openedRow) {
+    const common = { db, currentCompany, backLabel: 'Back to statement', onBack: () => setOpenedRowId(null),
+      onEdit: onEditTransaction ? () => onEditTransaction(openedRow) : undefined };
+    if (openedRow.type === 'Sales') return <InvoiceDetailPage invoice={openedRow.raw} status={openedRow.status} {...common} />;
+    const types = { Bill: 'bill', Payment: 'payment', Receipt: 'receipt', CN: 'creditNote', 'Sales Return': 'creditNote', 'Vendor Debit Note': 'debitNote', 'Debit Note': 'debitNote' };
+    return <TransactionDetailPage document={openedRow.raw} documentType={types[openedRow.type]} setDb={setDb} {...common} />;
+  }
 
   return (
-    <div className="space-y-2.5 pb-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-        <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 ui-subtle hover:text-[rgb(var(--fg))]">
-          <ArrowLeft size={15} aria-hidden="true" /> {isVendor ? 'Vendors' : 'Customers'}
-        </button>
-        <div className="flex items-center gap-2">
-          <button type="button" onClick={onEdit} className="ui-btn ui-btn-secondary"><Pencil size={15} /> Edit</button>
-          <button type="button" className="ui-btn ui-btn-secondary px-2.5" aria-label={`More ${isVendor ? 'vendor' : 'customer'} actions`}><MoreVertical size={16} /></button>
-        </div>
-      </div>
-
-      <section className="ui-card overflow-hidden">
-        <div className="grid items-stretch gap-2 p-2 lg:grid-cols-[minmax(20rem,1.15fr)_minmax(14rem,.85fr)_minmax(14rem,.85fr)]">
-          <div className="flex min-w-0 items-center gap-3 rounded-xl bg-[rgb(var(--surface-sunken))] p-3">
-            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[rgb(var(--fg))] text-sm font-bold text-[rgb(var(--surface))] shadow-sm">{initials || 'CU'}</div>
-            <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-bold">{name}</h1>
-              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${customer?.isActive === false ? 'bg-[rgb(var(--surface-sunken))] ui-muted' : 'bg-[rgb(var(--pos-soft))] text-[rgb(var(--pos))]'}`}>{customer?.isActive === false ? 'Inactive' : 'Active'}</span>
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm ui-subtle">
-              <span>{displayCustomerCode || '—'}</span><span>{groupName || customer?.customerType || (isVendor ? 'Regular Vendor' : 'Regular Customer')}</span>
-            </div>
-            <div className="mt-1 text-sm ui-subtle">
-              {cityState ? <span className="inline-flex items-center gap-1.5"><MapPin size={14} />{cityState}</span> : null}
-            </div>
-            <div className="mt-1 text-xs ui-subtle">GSTIN: <span className="font-medium text-[rgb(var(--fg))]">{customer?.gstin || '—'}</span></div>
-          </div>
-          </div>
-          <div className="rounded-xl border p-2 ui-border-c">
-            <div className="flex items-center gap-2 px-2 pb-1 pt-0.5 text-xs font-semibold uppercase tracking-wide ui-subtle"><UserRound size={14} /> Contact</div>
-            <dl>
-              <InfoRow label="Contact" value={customer?.contactPerson} />
-              <InfoRow label="Phone" value={phone} />
-              <InfoRow label="Email" value={email} />
-            </dl>
-          </div>
-          <div className="rounded-xl border p-2 ui-border-c">
-            <div className="flex items-center gap-2 px-2 pb-1 pt-0.5 text-xs font-semibold uppercase tracking-wide ui-subtle"><CreditCard size={14} /> Account</div>
-            <dl>
-              <InfoRow label="Group" value={groupName} />
-              <InfoRow label="Terms" value={customer?.paymentTermName || `${num(customer?.paymentTermDays ?? customer?.creditDays)} Days`} />
-              <InfoRow label="Credit limit" value={formatMoney(num(customer?.creditLimit), currentCompany)} />
-            </dl>
-          </div>
-        </div>
-      </section>
+    <div className="party-detail-page space-y-2 pb-4">
+      <header className="ui-card party-detail-header flex items-center gap-3 px-3 py-1">
+        <button type="button" onClick={onBack} aria-label={isVendor ? 'Back to vendors' : 'Back to customers'} className="ui-btn ui-btn-secondary"><ArrowLeft size={15} /></button>
+        <h1 className="party-name-heading min-w-0 flex-1">{name}</h1>
+        <button type="button" onClick={onEdit} className="ui-btn ui-btn-primary">Edit</button>
+      </header>
 
       <section className="ui-card min-w-0 overflow-hidden">
-          <div className="ui-tabs px-3" role="tablist" aria-label={`${isVendor ? 'Vendor' : 'Customer'} information`}>
-            {tabs.map((item) => <button key={item} type="button" role="tab" aria-selected={tab === item} aria-label={item === 'Attachments' ? `Attach documents${attachmentCount ? `, ${attachmentCount} attached` : ''}` : undefined} title={item === 'Attachments' ? 'Attach documents' : undefined} onClick={() => setTab(item)} className={`ui-tab ${tab === item ? 'is-active' : ''} ${item === 'Attachments' && attachmentCount ? '!text-teal-700' : ''}`}>{item === 'Attachments' ? <Paperclip size={16} /> : item}</button>)}
+          <div className="party-section-tabs" role="tablist" aria-label={`${isVendor ? 'Vendor' : 'Customer'} information`}>
+            {tabs.map((item) => <button key={item} type="button" role="tab" aria-selected={tab === item} onClick={() => setTab(item)} className={`ui-btn ${tab === item ? 'ui-btn-primary' : 'ui-btn-ghost'}`}>{item}</button>)}
           </div>
 
           {tab === 'Details' ? (
-            <div className="space-y-3 bg-[rgb(var(--surface-2))] p-3">
-              <section className="ui-card p-4">
-                <div className="mb-3">
-                  <h2 className="ui-t-sec">Basic Details</h2>
-                  <p className="ui-caption mt-1">Primary information recorded for this {isVendor ? 'vendor' : 'customer'}.</p>
-                </div>
-                <FormRow label={`${isVendor ? 'Vendor' : 'Customer'} Status`} className="customer-detail-form-row"><div className="ui-input flex min-h-9 w-full cursor-default items-center py-1.5" role="textbox" aria-readonly="true">{customer?.isActive === false ? 'Inactive' : 'Active'}</div></FormRow>
+            <div className="space-y-2">
+              <section className="ui-card p-3">
+                <FormRow label={`${isVendor ? 'Vendor' : 'Customer'} Status`} className="customer-detail-form-row"><div className="ui-input party-compact-value" role="textbox" aria-readonly="true">{customer?.isActive === false ? 'Inactive' : 'Active'}</div></FormRow>
                 <dl className="mt-2.5 grid gap-x-6 gap-y-2 lg:grid-cols-2">
-                  <DisplayChoices label="GST Registration Type" value={String(customer?.gstRegistration || customer?.gstRegistrationType || 'Unregistered').toLowerCase() === 'unregistered' ? 'Unregistered' : 'Registered'} options={[{ value: 'Registered', label: 'Registered' }, { value: 'Unregistered', label: 'Unregistered' }]} />
-                  <DisplayField label={`${isVendor ? 'Vendor' : 'Customer'} Code`} value={displayCustomerCode} />
+                  <DisplayChoices label="GST Registration Type" value={registered ? 'Registered' : 'Unregistered'} options={[{ value: 'Registered', label: 'Registered' }, { value: 'Unregistered', label: 'Unregistered' }]} />
+                  {registered ? <DisplayField label="GSTIN" value={customer?.gstin} /> : <div className="hidden lg:block" aria-hidden="true" />}
                   <DisplayField label={`${isVendor ? 'Vendor' : 'Customer'} Name`} value={name} />
                   <DisplayField label={`${isVendor ? 'Vendor' : 'Customer'} Group`} value={groupName} />
-                  <DisplayField label="Opening Balance" value={formatMoney(num(customer?.openingBalance), currentCompany)} />
-                  <DisplayField label="Currency" value={customer?.currency === 'INR' || !customer?.currency ? '₹  INR - Indian Rupee' : customer.currency} />
-                  <DisplayChoices label="Balance Type" value={String(customer?.openingBalanceType || (isVendor ? 'Cr' : 'Dr')).toLowerCase() === 'cr' ? 'Cr' : 'Dr'} options={[{ value: 'Dr', label: isVendor ? 'Dr' : 'Dr (Default)' }, { value: 'Cr', label: isVendor ? 'Cr (Default)' : 'Cr' }]} />
+                    <FormRow label="Opening Balance" className="customer-detail-form-row">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="ui-input ui-money party-compact-value justify-end" role="textbox" aria-readonly="true">{formatMoney(num(customer?.openingBalance), currentCompany)}</div>
+                        {['Dr', 'Cr'].map(side => <label key={side} className="inline-flex items-center gap-1 text-sm"><input type="radio" className="ui-radio" checked={String(customer?.openingBalanceType || (isVendor ? 'Cr' : 'Dr')).toLowerCase() === side.toLowerCase()} readOnly tabIndex={-1} />{side}</label>)}
+                      </div>
+                    </FormRow>
+                  <DisplayField compact label="Currency" value={String(customer?.currency || getCurrencyCode(currentCompany)).toUpperCase()} />
+                  <DisplayField compact label={isVendor ? "Vendor Code" : "Customer Code"} value={displayCustomerCode} />
+                  {showOpeningLocation ? <DisplayField label="Opening Balance Location" value={openingLocation?.name || openingLocation?.branchName || openingLocation?.code || openingLocation?.branchCode} /> : null}
                 </dl>
               </section>
 
-              <section className="ui-card overflow-hidden p-4">
-                <div className="ui-tabs" role="tablist" aria-label={`${isVendor ? 'Vendor' : 'Customer'} detail sections`}>
-                  {['Address', 'Contacts', 'Credit Details', 'Statutory Details', 'Others'].map((item) => (
-                    <button key={item} type="button" role="tab" aria-selected={detailsTab === item} onClick={() => setDetailsTab(item)} className={`ui-tab ${detailsTab === item ? 'is-active' : ''}`}>{item}</button>
+              <section className="ui-card overflow-hidden p-2">
+                <div className="party-section-tabs" role="tablist" aria-label={`${isVendor ? 'Vendor' : 'Customer'} detail sections`}>
+                  {['Address', 'Contacts', 'Credit Details', 'Statutory Details', 'Attachment', 'Others'].map((item) => (
+                    <button key={item} type="button" role="tab" aria-selected={detailsTab === item} onClick={() => setDetailsTab(item)} className={`ui-btn ${detailsTab === item ? 'ui-btn-primary' : 'ui-btn-ghost'}`}>{item}</button>
                   ))}
                 </div>
-                <div className="min-h-0 flex-1 pt-3">
+                <div className="min-h-0 flex-1 pt-1.5">
                   {detailsTab === 'Address' ? (
                     <CustomerAddressTableView label={isVendor ? 'Vendor addresses' : 'Customer addresses'} rows={[
                       { ...billingSource, key: 'BILLING', label: 'Billing' },
                       { ...(customer?.shippingSameAsBilling === true ? billingSource : shippingSource), key: 'SHIPPING', label: 'Shipping' },
                       ...extraAddresses.map((address, index) => ({ ...address, label: address.label || `Address ${index + 1}` })),
                     ]} />
+                  ) : detailsTab === 'Attachment' ? (
+                    <EntryAttachments namedFiles entityType={partyKind} entityId={customer?.id} branchId="*" />
                   ) : detailsTab === 'Contacts' ? (
-                    <section className="space-y-3">
-                      <div><h4 className="ui-t-sec">Contacts</h4><p className="ui-caption mt-0.5">The people at this {isVendor ? 'vendor' : 'customer'}. The one marked primary is used for correspondence.</p></div>
-                      <div className="overflow-x-auto"><table className="w-full min-w-[38rem] border-collapse text-sm"><thead><tr><th className="ui-t-label w-20 px-2 py-2 text-center">Primary</th>{['Name', 'Position', 'Email', 'Mobile'].map((column) => <th key={column} className="ui-t-label px-2 py-2 text-left">{column}</th>)}</tr></thead><tbody>{displayedContacts.map((contact, index) => <tr key={contact.id || index}><td className="px-1 py-1 text-center"><input type="radio" name="customer-view-primary-contact" className="ui-radio mx-auto" checked={Boolean(contact.isPrimary) || (!displayedContacts.some((row) => row?.isPrimary) && index === 0)} readOnly tabIndex={-1} /></td><td className="px-1 py-1"><div className="ui-input min-w-[8rem]">{contact.name || '—'}</div></td><td className="px-1 py-1"><div className="ui-input min-w-[7rem]">{contact.position || '—'}</div></td><td className="px-1 py-1"><div className="ui-input min-w-[9rem]">{contact.email || '—'}</div></td><td className="px-1 py-1"><div className="ui-input ui-mono min-w-[7rem]">{contact.mobile || '—'}</div></td></tr>)}</tbody></table></div>
-                    </section>
+                    <div className="customer-create-form"><ContactsTab rows={displayedContacts} readOnly /></div>
                   ) : detailsTab === 'Credit Details' ? (
-                    <section className="space-y-4">
-                      <div><h4 className="ui-t-sec">Credit Details</h4><p className="ui-caption mt-0.5">Payment terms and limits for this {isVendor ? 'vendor' : 'customer'}.</p></div>
-                      <div className="grid gap-x-10 gap-y-4 lg:grid-cols-2">
-                        <div className="space-y-4"><ReadOnlyField label="Credit Period (days)" value={String(customer?.paymentTermDays ?? customer?.creditDays ?? 0)} /><ReadOnlyField label={isVendor ? 'Purchase Price List' : 'Price List'} value={priceListName || '— none —'} /></div>
-                        <div className="space-y-4"><ReadOnlyField label="Credit Limit" value={formatMoney(num(customer?.creditLimit), currentCompany)} money />{isVendor ? null : <div><span className="ui-label block">Credit Notes</span><span className="mt-1.5 inline-flex items-center gap-2.5 text-sm"><input type="checkbox" className="ui-checkbox" checked={customer?.allowCreditNotes !== false} readOnly tabIndex={-1} />Allow credit notes for this customer</span><p className="ui-caption mt-1">If disabled, credit notes cannot be raised for this customer.</p></div>}</div>
+                    <section className="space-y-2">
+                      
+                      <div className="grid gap-x-6 gap-y-2 lg:grid-cols-2">
+                        <div className="space-y-2">{customer?.paymentTermName && <ReadOnlyField label="Payment Terms" value={customer.paymentTermName} />}<ReadOnlyField label="Credit Period (days)" value={String(customer?.paymentTermDays ?? customer?.creditDays ?? 0)} /><ReadOnlyField label={isVendor ? 'Purchase Price List' : 'Price List'} value={priceListName || '— none —'} /></div>
+                        <div className="space-y-2"><ReadOnlyField label="Credit Limit" value={formatMoney(num(customer?.creditLimit), currentCompany)} money />{isVendor ? null : <div><span className="ui-label block">Credit Notes</span><span className="mt-1.5 inline-flex items-center gap-2.5 text-sm"><input type="checkbox" className="ui-checkbox" checked={customer?.allowCreditNotes !== false} readOnly tabIndex={-1} />Allow credit notes for this customer</span><p className="ui-caption mt-1">If disabled, credit notes cannot be raised for this customer.</p></div>}</div>
                       </div>
                     </section>
                   ) : detailsTab === 'Statutory Details' ? (
-                    <section className="space-y-4">
-                      <div><h4 className="ui-t-sec">Statutory Details</h4><p className="ui-caption mt-0.5">Tax and regulatory information for this {isVendor ? 'vendor' : 'customer'}.</p></div>
-                      <div className="grid gap-4 sm:grid-cols-2">
+                    <section className="space-y-2">
+                      
+                      <div className="grid gap-x-6 gap-y-2 lg:grid-cols-2">
                         <ReadOnlyField label="GSTIN" value={customer?.gstin} mono /><ReadOnlyField label="PAN" value={customer?.pan} mono />
                         {isVendor ? <><ReadOnlyField label="MSME registered" value={customer?.msmeRegistered || customer?.msmeNumber ? 'Yes' : 'No'} />{customer?.msmeRegistered || customer?.msmeNumber ? <ReadOnlyField label="MSME / Udyam number" value={customer?.msmeNumber} /> : null}</> : <><ReadOnlyField label="GST Registration / Treatment" value={customer?.gstRegistration || customer?.gstRegistrationType || 'Unregistered'} />
                         <ReadOnlyField label="TDS applicable" value={customer?.tdsApplicable == null ? 'Use the company default' : customer.tdsApplicable ? 'Yes — deduct' : 'No — never deduct'} />
                         <ReadOnlyField label="TDS nature" value={customer?.tdsNatureCode || '— none —'} /><ReadOnlyField label="Deductee type" value={customer?.tdsDeducteeType || 'COMPANY'} />
                         <ReadOnlyField label="Residential status" value={customer?.tdsResidentialStatus || 'RESIDENT'} /><ReadOnlyField label="Default TDS Receivable Ledger" value={tdsLedgerName || "Follow the nature's mapping"} />
-                        <details className="sm:col-span-2 ui-sunken rounded-lg border p-3"><summary className="cursor-pointer text-sm font-medium">Lower / nil deduction certificate</summary><div className="mt-3 grid gap-4 sm:grid-cols-4"><ReadOnlyField label="Certificate number" value={customer?.tdsCertificate?.number} mono /><ReadOnlyField label="Certificate rate (%)" value={customer?.tdsCertificate?.rate} mono /><ReadOnlyField label="Valid from" value={customer?.tdsCertificate?.validFrom} /><ReadOnlyField label="Valid to" value={customer?.tdsCertificate?.validTo} /><ReadOnlyField label="15G / 15H declaration" value={customer?.tdsCertificate?.form15GH} /><ReadOnlyField label="15G / 15H period" value={customer?.tdsCertificate?.form15GHPeriod} /></div></details>
+                        <details className="lg:col-span-2 ui-sunken rounded-lg border p-3"><summary className="cursor-pointer text-sm font-medium">Lower / nil deduction certificate</summary><div className="mt-3 grid gap-x-6 gap-y-2 lg:grid-cols-2"><ReadOnlyField label="Certificate number" value={customer?.tdsCertificate?.number} mono /><ReadOnlyField label="Certificate limit" value={customer?.tdsCertificate?.limit != null && customer.tdsCertificate.limit !== '' ? formatMoney(customer.tdsCertificate.limit, currentCompany) : undefined} money /><ReadOnlyField label="Certificate rate (%)" value={customer?.tdsCertificate?.rate} mono /><ReadOnlyField label="Valid from" value={customer?.tdsCertificate?.validFrom} /><ReadOnlyField label="Valid to" value={customer?.tdsCertificate?.validTo} /><ReadOnlyField label="15G / 15H declaration" value={customer?.tdsCertificate?.form15GH} /><ReadOnlyField label="15G / 15H period" value={customer?.tdsCertificate?.form15GHPeriod} /></div></details>
                         <ReadOnlyField label="MSME / Udyam" value={customer?.msmeNumber} /><ReadOnlyField label="Others" value={customer?.statutoryOther} />
                         </>}
                       </div>
                     </section>
                   ) : (
-                    <section className="space-y-4"><div><h4 className="ui-t-sec">Others</h4><p className="ui-caption mt-0.5">Additional settings for this {isVendor ? 'vendor' : 'customer'}.</p></div><div className="grid gap-4 sm:grid-cols-2"><div className="sm:col-span-2 lg:col-span-1"><label className="ui-label">Remarks</label><div className="ui-input min-h-[5.25rem] w-full whitespace-pre-wrap py-2" role="textbox" aria-readonly="true">{customer?.notes || customer?.description || '—'}</div><p className="ui-caption mt-1">Internal notes about this {isVendor ? 'vendor' : 'customer'}.</p></div></div></section>
+                    <section className="space-y-2"><div className="grid gap-x-6 gap-y-2 sm:grid-cols-2"><div className="sm:col-span-2 lg:col-span-1"><label className="ui-label">Remarks</label><div className="ui-input min-h-[5.25rem] w-full whitespace-pre-wrap py-2" role="textbox" aria-readonly="true">{customer?.notes || customer?.description || '—'}</div><p className="ui-caption mt-1">Internal notes about this {isVendor ? 'vendor' : 'customer'}.</p></div></div></section>
                   )}
                 </div>
               </section>
             </div>
           ) : tab === 'Summary' ? (
-            <div className="space-y-5 bg-[rgb(var(--surface-2))] p-5">
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <div><h2 className="ui-t-sec">Business overview</h2><p className="ui-caption mt-0.5">{isVendor ? 'Purchases, payments, returns and payable behaviour for this vendor.' : 'Sales, collections, returns and payment behaviour for this customer.'}</p></div>
-                <div className="rounded-full border bg-[rgb(var(--surface))] px-3 py-1.5 text-xs font-semibold ui-border-c">Updated from live transactions</div>
-              </div>
+            <div className="space-y-2 p-2">
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-                <SummaryMetric label={isVendor ? 'Total purchases' : 'Total sales'} value={formatMoney(totalSales, currentCompany)} hint={`${invoices.length} ${isVendor ? 'purchase bill' : 'sales invoice'}${invoices.length === 1 ? '' : 's'}`} trend={salesMom} icon={FileText} tone="bg-[rgb(var(--brand))]" />
+                <SummaryMetric label={isVendor ? 'Total purchases' : 'Total sales'} value={formatMoney(totalSales, currentCompany)} hint={`${invoices.length} ${isVendor ? 'purchase bill' : 'sales invoice'}${invoices.length === 1 ? '' : 's'}`} trend={salesMom} icon={FileText} tone="bg-blue-500" />
                 <SummaryMetric label={isVendor ? 'Amount paid' : 'Amount received'} value={formatMoney(totalReceipts, currentCompany)} hint={`${collectionRate.toFixed(1)}% of ${isVendor ? 'purchases paid' : 'sales collected'}`} trend={receiptsMom} icon={CreditCard} tone="bg-emerald-500" />
                 <SummaryMetric label="Average payment time" value={`${averagePaymentDays} days`} hint={`${settledInvoices.length} fully settled ${isVendor ? 'bill' : 'invoice'}${settledInvoices.length === 1 ? '' : 's'}`} icon={CalendarDays} tone="bg-violet-500" />
-                <SummaryMetric label={isVendor ? 'Debit notes' : 'Credit notes'} value={formatMoney(totalCreditNotes, currentCompany)} hint={`${returnPercent.toFixed(1)}% return against ${isVendor ? 'purchases' : 'sales'}`} icon={FileText} tone="bg-[rgb(var(--warn))]" />
+                <SummaryMetric label={isVendor ? 'Debit notes' : 'Credit notes'} value={formatMoney(totalCreditNotes, currentCompany)} hint={`${returnPercent.toFixed(1)}% return against ${isVendor ? 'purchases' : 'sales'}`} icon={FileText} tone="bg-amber-500" />
                 <SummaryMetric label="Outstanding ratio" value={`${outstandingPercent.toFixed(1)}%`} hint={`${formatMoney(outstanding, currentCompany)} currently due`} icon={Wallet} tone="bg-rose-500" />
               </div>
 
-              <div className="grid gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(16rem,1fr)]">
-                <section className="rounded-2xl border bg-[rgb(var(--surface))] p-5 ui-border-c">
-                  <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold">{isVendor ? 'Purchases and payments' : 'Sales and collections'}</h3><p className="mt-1 text-sm ui-subtle">Six-month movement</p></div><div className="flex gap-4 text-xs font-medium"><span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[rgb(var(--brand))]" />{isVendor ? 'Purchases' : 'Sales'}</span><span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-emerald-500" />{isVendor ? 'Payments' : 'Receipts'}</span></div></div>
-                  <div className="mt-6 grid h-52 grid-cols-6 items-end gap-3 border-b ui-border-c">
+              <div className="grid gap-3 lg:grid-cols-[minmax(0,13fr)_minmax(0,7fr)]">
+                <section className="ui-card p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="party-detail-section-title text-sm font-semibold">{isVendor ? 'Purchases and payments' : 'Sales and collections'}</h3><p className="mt-1 text-sm ui-subtle">Six-month movement</p></div><div className="flex gap-4 text-xs font-medium"><span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-blue-500" />{isVendor ? 'Purchases' : 'Sales'}</span><span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-emerald-500" />{isVendor ? 'Payments' : 'Receipts'}</span></div></div>
+                  <div className="mt-3 grid h-32 grid-cols-6 items-end gap-1 border-b ui-border-c">
                     {monthlyActivity.map((month) => (
                       <div key={month.key} className="flex h-full min-w-0 flex-col justify-end">
-                        <div className="flex h-[10rem] items-end justify-center gap-1.5">
-                          <div title={`${isVendor ? 'Purchases' : 'Sales'}: ${formatMoney(month.sales, currentCompany)}`} className="w-3 rounded-t bg-[rgb(var(--brand)/0.85)] transition-all" style={{ height: `${Math.max(month.sales ? 6 : 1, (month.sales / chartMax) * 100)}%` }} />
+                        <div className="flex h-24 items-end justify-center gap-1">
+                          <div title={`${isVendor ? 'Purchases' : 'Sales'}: ${formatMoney(month.sales, currentCompany)}`} className="w-3 rounded-t bg-blue-500/85 transition-all" style={{ height: `${Math.max(month.sales ? 6 : 1, (month.sales / chartMax) * 100)}%` }} />
                           <div title={`${isVendor ? 'Payments' : 'Receipts'}: ${formatMoney(month.receipts, currentCompany)}`} className="w-3 rounded-t bg-emerald-500/85 transition-all" style={{ height: `${Math.max(month.receipts ? 6 : 1, (month.receipts / chartMax) * 100)}%` }} />
                         </div>
                         <div className="mt-3 text-center text-xs font-medium ui-subtle">{month.label}</div>
@@ -588,22 +500,20 @@ export default function CustomerDetailPage({ db, currentCompany, customer, onBac
                   </div>
                 </section>
 
-                <section className="rounded-2xl border bg-[rgb(var(--surface))] p-5 ui-border-c">
-                  <div className="flex items-center justify-between gap-3"><div><h3 className="font-bold">Top 5 outstanding {isVendor ? 'bills' : 'invoices'}</h3><p className="mt-1 text-sm ui-subtle">Oldest open balances</p></div><span className="rounded-full border px-3 py-1 text-xs font-semibold text-[rgb(var(--link))] ui-border-c">{openInvoices.length} open</span></div>
-                  <div className="mt-4 overflow-x-auto">
-                    <table className="w-full text-sm"><thead><tr className="border-b text-left text-xs ui-subtle ui-border-c"><th className="py-2">Invoice</th><th className="py-2">Date</th><th className="py-2 text-right">Outstanding</th></tr></thead><tbody>
-                      {[...openInvoices].sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).slice(0, 5).map((invoice) => <tr key={invoice.id} className="border-b last:border-0 ui-border-c"><td className="py-3 font-semibold text-[rgb(var(--link))]">{invoice.number || '—'}</td><td className="py-3"><DocDate company={currentCompany} value={invoice.date} /></td><td className="py-3 text-right font-semibold">{formatMoney(dueOn(invoice), currentCompany)}</td></tr>)}
+                <section className="ui-card p-3">
+                  <div className="flex items-center justify-between gap-3"><div><h3 className="party-detail-section-title text-sm font-semibold">Top 5 outstanding {isVendor ? 'bills' : 'invoices'}</h3><p className="mt-1 text-sm ui-subtle">Oldest open balances</p></div><span className="rounded-full border px-3 py-1 text-xs font-semibold text-blue-700 ui-border-c">{openInvoices.length} open</span></div>
+                  <div className="mt-2 min-w-0">
+                    <table className="party-outstanding-table w-full table-fixed border-collapse text-sm"><thead><tr className="border-b text-left text-xs ui-subtle ui-border-c"><th className="py-2">{isVendor ? 'Bill' : 'Invoice'}</th><th className="py-2">Date</th><th className="py-2 text-right">Outstanding</th></tr></thead><tbody>
+                      {[...openInvoices].sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).slice(0, 5).map((invoice) => <tr key={invoice.id} className="border-b last:border-0 ui-border-c"><td className="py-3 font-semibold text-blue-700">{invoice.number || '—'}</td><td className="py-3"><DocDate company={currentCompany} value={invoice.date} /></td><td className="py-3 text-right font-semibold">{formatMoney(Math.max(0, num(invoice.total) - num(invoice.paidAmount)), currentCompany)}</td></tr>)}
                       {!openInvoices.length ? <tr><td colSpan={3} className="py-8 text-center ui-subtle">No outstanding {isVendor ? 'bills' : 'invoices'}</td></tr> : null}
                     </tbody></table>
                   </div>
                 </section>
               </div>
             </div>
-          ) : tab === 'Attachments' ? (
-            <div className="p-3"><EntryAttachments entityType={isVendor ? 'vendor' : 'customer'} entityId={customer?.id} branchId="*" /></div>
           ) : tab === 'Statement' ? (
             <>
-              <div className="grid grid-cols-1 items-center gap-2 border-b p-3 ui-border-c md:grid-cols-[minmax(15rem,2fr)_minmax(9rem,1fr)_minmax(9rem,1fr)_auto]">
+              <div className="grid grid-cols-1 items-center gap-2 border-b p-2 ui-border-c md:grid-cols-[minmax(15rem,2fr)_minmax(9rem,1fr)_minmax(9rem,1fr)_auto]">
                 <label className="relative"><Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 ui-subtle" /><input value={query} onChange={(e) => setQuery(e.target.value)} className="ui-input w-full pl-9 text-sm" placeholder="Search transactions…" aria-label={`Search ${isVendor ? 'vendor' : 'customer'} transactions`} /></label>
                 <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className="ui-input w-full text-sm" aria-label="Transaction type"><option value="">All transactions</option>{isVendor ? <><option value="Bill">Purchase bills</option><option value="Payment">Payments</option><option value="Vendor Debit Note">Debit notes</option></> : <><option value="Sales">Sales invoices</option><option value="Receipt">Receipts</option><option value="CN">Credit notes</option><option value="Debit Note">Debit notes</option><option value="Sales Return">Sales returns</option></>}<option value="Opening Balance">Opening balance</option></select>
                 <div className="relative">
@@ -661,14 +571,14 @@ export default function CustomerDetailPage({ db, currentCompany, customer, onBac
                 />
               </div>
               {displayed.length ? (
-                <div className="overflow-x-auto ui-table-scroll">
-                  <table className="transaction-register ui-table w-full text-sm">
+                <div className="min-w-0">
+                  <table className="ui-table w-full table-fixed text-sm [overflow-wrap:anywhere]">
                     <thead><tr><th>Date</th><th>Type</th><th>Voucher No.</th><th className="ui-num">Debit</th><th className="ui-num">Credit</th><th className="ui-num">Balance</th></tr></thead>
                     <tbody className="ui-rows">{displayed.map((row) => (
-                      <tr key={row.id} className="cursor-pointer" onClick={() => setEntryPopup(row)} {...rowActionProps((anchor) => { rowMenuAnchor.current = anchor; setRowMenu(row.id); })}>
+                      <tr key={row.id} className={row.type === 'Opening Balance' ? undefined : 'cursor-pointer'} onClick={() => { if (row.type !== 'Opening Balance') setOpenedRowId(row.id); }} {...rowActionProps((anchor) => { rowMenuAnchor.current = anchor; setRowMenu(row.id); })}>
                         <td className="ui-col-date"><DocDate company={currentCompany} value={row.date || '—'} /></td>
                         <td className="font-semibold">{row.type}</td>
-                        <td className="ui-col-id"><button type="button" className="ui-cell-ref font-semibold hover:underline" onClick={(event) => { event.stopPropagation(); setVoucherPopup(row); }}>{row.number || '—'}</button></td>
+                        <td className="ui-col-id">{row.type === 'Opening Balance' ? row.number : <button type="button" className="ui-cell-ref font-semibold hover:underline" onClick={(event) => { event.stopPropagation(); setOpenedRowId(row.id); }}>{row.number || '—'}</button>}</td>
                         <td className="ui-col-amount">{row.debit ? <MoneyValue value={row.debit} company={currentCompany} /> : '—'}</td>
                         <td className="ui-col-amount">{row.credit ? <MoneyValue value={row.credit} company={currentCompany} /> : '—'}</td>
                         <td className="ui-col-amount"><MoneyValue value={row.balance} company={currentCompany} /></td>
@@ -682,53 +592,6 @@ export default function CustomerDetailPage({ db, currentCompany, customer, onBac
           ) : null}
       </section>
 
-      {voucherPopup ? <Modal
-        onClose={() => setVoucherPopup(null)}
-        title={`${voucherPopup.type === 'Sales' ? 'Invoice' : voucherPopup.type} · ${voucherPopup.number || 'Voucher'}`}
-        maxWidthClass={['Sales', 'Bill'].includes(voucherPopup.type) ? 'max-w-[96vw]' : 'max-w-4xl'}
-        showCloseIcon={false}
-        headerActions={<>
-          <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => printVoucherPreview(voucherPopup.number)}><Printer size={16} /> Print</button>
-          <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setVoucherPopup(null)}>Close</button>
-        </>}
-      >
-        {voucherPopup.type === 'Sales' && voucherPopup.raw ? (
-          <div className="overflow-x-auto"><InvoicePreview db={db} currentCompany={currentCompany} invoice={voucherPopup.raw} /></div>
-        ) : voucherPopup.type === 'Bill' && voucherPopup.raw ? (
-          <div className="overflow-x-auto"><BillPreview db={db} currentCompany={currentCompany} bill={voucherPopup.raw} /></div>
-        ) : (
-          <div className="printable space-y-4"><div className="grid gap-3 sm:grid-cols-3"><HeaderFact label="Date" value={voucherPopup.date || '—'} /><HeaderFact label="Reference" value={voucherPopup.reference} /><HeaderFact label="Status" value={voucherPopup.status} /></div><div className="grid gap-3 sm:grid-cols-3"><HeaderFact label="Taxable value" value={formatMoney(voucherPopup.taxable, currentCompany)} /><HeaderFact label="Tax / TDS" value={formatMoney(voucherPopup.tax, currentCompany)} /><HeaderFact label="Voucher amount" value={formatMoney(voucherPopup.debit || voucherPopup.credit, currentCompany)} /></div>{Array.isArray(voucherPopup.raw?.items) && voucherPopup.raw.items.length ? <div className="overflow-x-auto"><table className="ui-table w-full text-sm"><thead><tr><th>Item</th><th className="ui-num">Quantity</th><th className="ui-num">Rate</th><th className="ui-num">Amount</th></tr></thead><tbody>{voucherPopup.raw.items.map((item, index) => <tr key={item.id || index}><td>{item.name || item.itemName || item.description || 'Item'}</td><td className="ui-num">{item.quantity || item.qty || '—'}</td><td className="ui-num">{formatMoney(item.rate || item.price, currentCompany)}</td><td className="ui-num">{formatMoney(item.amount || item.total, currentCompany)}</td></tr>)}</tbody></table></div> : null}</div>
-        )}
-      </Modal> : null}
-
-      {entryPopup ? <Modal
-        onClose={() => setEntryPopup(null)}
-        title={`${entryPopup.type} · ${entryPopup.number || 'Voucher'}`}
-        maxWidthClass="max-w-[96vw]"
-        showCloseIcon={false}
-        headerActions={<>
-          <ExportButton
-            label="Export"
-            title={`${entryPopup.type} ${entryPopup.number || 'Voucher'}`}
-            fileName={`accounting-entry-${entryPopup.number || 'voucher'}`}
-            sheetName="Accounting Entry"
-            columns={[
-              { key: 'date', label: 'Date' }, { key: 'voucher', label: 'Voucher No.' },
-              { key: 'ledger', label: 'Ledger Name' }, { key: 'debit', label: 'Debit' },
-              { key: 'credit', label: 'Credit' },
-            ]}
-            rows={entryPopupLines.map((line, index) => ({
-              date: index === 0 ? entryPopup.date || '' : '',
-              voucher: index === 0 ? entryPopup.number || '' : '',
-              ledger: line.account,
-              debit: line.debit || '',
-              credit: line.credit || '',
-            }))}
-          />
-          <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => printAccountingEntry({ voucher: entryPopup, lines: entryPopupLines, company: currentCompany })}><Printer size={16} /> Print</button>
-          <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setEntryPopup(null)}>Close</button>
-        </>}
-      ><div className="space-y-4"><div className="grid gap-3 sm:grid-cols-3"><HeaderFact label="Date" value={entryPopup.date || '—'} /><HeaderFact label="Voucher type" value={entryPopup.type} /><HeaderFact label="Reference" value={entryPopup.reference} /></div><div className="overflow-hidden rounded-xl border ui-border-c"><div className="overflow-x-auto"><table className="ui-table w-full min-w-[64rem] text-sm"><thead><tr><th className="w-40">Date</th><th className="w-52">Voucher No.</th><th>Ledger Name</th><th className="ui-num w-56">Debit</th><th className="ui-num w-56">Credit</th></tr></thead><tbody>{entryPopupLines.map((line, index) => <tr key={`${line.account}-${index}`}><td>{index === 0 ? <DocDate company={currentCompany} value={entryPopup.date || '—'} /> : ''}</td><td className="font-semibold">{index === 0 ? entryPopup.number || '—' : ''}</td><td className="font-medium">{line.account}</td><td className="ui-col-amount">{line.debit ? <MoneyValue value={line.debit} company={currentCompany} /> : '—'}</td><td className="ui-col-amount">{line.credit ? <MoneyValue value={line.credit} company={currentCompany} /> : '—'}</td></tr>)}</tbody><tfoot><tr><th colSpan={3} className="text-right">Total</th><th className="ui-num">{formatMoney(entryPopupLines.reduce((sum, line) => sum + line.debit, 0), currentCompany)}</th><th className="ui-num">{formatMoney(entryPopupLines.reduce((sum, line) => sum + line.credit, 0), currentCompany)}</th></tr></tfoot></table></div></div><div className="rounded-xl border p-4 ui-border-c"><div className="ui-t-label ui-subtle">Narration</div><div className="ui-narration mt-1">{entryPopup.raw?.narration || entryPopup.raw?.notes || entryPopup.reference || entryPopup.type}</div></div></div></Modal> : null}
     </div>
   );
 }

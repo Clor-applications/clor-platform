@@ -43,6 +43,7 @@ export function invoiceJournalRows(invoice, customer, dimensions) {
       if (!amounts[index]) return;
       rows.push({
         kind: 'SALES',
+        ...(line.ledgerName ? { ledger: line.ledgerName } : {}),
         description: line.description || 'Sales',
         credit: amounts[index],
         dimensions: line.dimensions?.length ? line.dimensions : dimensions,
@@ -87,11 +88,14 @@ export function documentJournalRows(type, document, party, dimensions, tdsAmount
   const tds = Math.min(partyLine.debit, Math.max(0, cents(tdsAmount)));
   const counterparty = {
     kind: salesReturn ? 'AR' : 'AP',
-    description: label + ' · ' + (party || (salesReturn ? 'customer' : 'vendor')),
+    ledger: party || undefined,
+    description: type === 'bill'
+      ? document.notes?.trim() || document.narration?.trim() || document.description?.trim() || LEDGERS.PURCHASES
+      : label + ' · ' + (party || (salesReturn ? 'customer' : 'vendor')),
     [purchaseReturn ? 'debit' : 'credit']: partyLine.debit - tds,
   };
   if (purchaseReturn) return [counterparty, ...rows];
-  if (tds) rows.push({ kind: 'TDS_PAYABLE', credit: tds, description: 'TDS deducted at source' });
+  if (tds) rows.push({ kind: 'TDS_PAYABLE', ledger: document.tdsLedgerName || undefined, credit: tds, description: 'TDS deducted at source' });
   return [...rows, counterparty];
 }
 
@@ -102,34 +106,36 @@ export function ledgerJournalRows(lines) {
   }));
 }
 
-export function cashJournalRows({ direction, directLines, payment, bank, party }) {
+export function cashJournalRows({ direction, directLines, payment, bank, party, bankLedgerId, tdsLedgerName }) {
   const receipt = direction === 'IN';
   const bankSide = receipt ? 'debit' : 'credit';
   const partySide = receipt ? 'credit' : 'debit';
   const rows = [];
   if (payment && cents(payment.totalAmount)) {
-    rows.push({
-      kind: receipt ? 'AR' : 'AP', [partySide]: cents(payment.totalAmount),
-      description: party,
-    });
+    const counters = (directLines || []).filter(line => !bankLedgerId || String(line.accountId) !== String(bankLedgerId));
+    rows.push(...ledgerJournalRows(counters));
+    const allocated = counters.reduce((sum, line) => sum + cents(line[partySide]), 0);
+    const remainder = cents(payment.totalAmount) - allocated;
+    if (remainder > 0) rows.push({ kind: receipt ? 'AR' : 'AP', [partySide]: remainder, ledger: party, description: payment.notes || '' });
     rows.push({ ledger: bank, [bankSide]: cents(payment.netCash), description: receipt ? 'Receipt' : 'Payment' });
     for (const [kind, amount] of [
       [receipt ? 'TDS_RECEIVABLE' : 'TDS_PAYABLE', payment.tds],
       ['BANK_CHARGES', payment.bankCharges],
       ['EXPENSES', payment.otherCharges],
     ]) {
-      if (cents(amount)) rows.push({ kind, [bankSide]: cents(amount), description: LEDGERS[kind] });
+      if (cents(amount)) rows.push({ kind, ...(kind.startsWith('TDS_') && tdsLedgerName ? { ledger: tdsLedgerName } : {}), [bankSide]: cents(amount), description: LEDGERS[kind] });
     }
   }
-  return [...rows, ...ledgerJournalRows(directLines)];
+  return rows.length ? rows : ledgerJournalRows(directLines);
 }
 
-export function JournalTabs({ children, journal }) {
+export function JournalTabs({ children, journal, actions = null, journalLabel = 'Journal Items' }) {
   const id = useId();
   const [active, setActive] = useState(0);
   return <>
-    <div className="ui-segmented mb-2" role="tablist" aria-label="Transaction details">
-      {['Line Items', 'Journal Items'].map((label, index) => <button
+    <div className="ui-segmented mb-2 flex flex-wrap items-center justify-between gap-2">
+    <div className="flex items-center gap-1" role="tablist" aria-label="Transaction details">
+      {['Line Items', journalLabel].map((label, index) => <button
         key={label} type="button" role="tab" id={id + '-tab-' + index}
         aria-controls={id + '-panel-' + index} aria-selected={active === index}
         tabIndex={active === index ? 0 : -1} className="ui-segment" onClick={() => setActive(index)}
@@ -141,6 +147,8 @@ export function JournalTabs({ children, journal }) {
           document.getElementById(id + '-tab-' + next)?.focus();
         }}
       >{label}</button>)}
+    </div>
+    {typeof actions === 'function' ? actions(() => setActive(0)) : actions}
     </div>
     <div role="tabpanel" id={id + '-panel-0'} aria-labelledby={id + '-tab-0'} hidden={active !== 0}>{children}</div>
     <div role="tabpanel" id={id + '-panel-1'} aria-labelledby={id + '-tab-1'} hidden={active !== 1}>{active === 1 && journal}</div>
@@ -167,8 +175,7 @@ export default function InvoiceJournal({ invoice, number, date, branch, customer
       <DateCell value={date} company={company} />
       {branch ? <span>{branch}</span> : null}
     </div>
-    <div className="ui-table-scroll">
-      <table className="ui-table">
+      <table className="ui-table journal-preview-table">
         <thead><tr>
           <th scope="col">Ledger</th>
           <th scope="col">Description</th>
@@ -194,6 +201,5 @@ export default function InvoiceJournal({ invoice, number, date, branch, customer
           <td className="ui-col-amount font-semibold">{total('credit')}</td>
         </tr></tfoot>
       </table>
-    </div>
   </section>;
 }

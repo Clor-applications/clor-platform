@@ -20,16 +20,17 @@ import { readFileSync } from 'node:fs';
 const APP = readFileSync('src/App.jsx', 'utf8');
 const PANEL = readFileSync('src/features/features/FeaturesPanel.jsx', 'utf8');
 const CSS = readFileSync('src/index.css', 'utf8');
-const rail = APP.slice(APP.indexOf('aria-label="Modules"'), APP.indexOf('<CommandPalette'));
-const sections = rail.slice(rail.indexOf('className="app-nav-sections'));
 
 describe('the rail', () => {
   it('asks one decision function, from the current route, never the destination', () => {
-    expect(APP).toMatch(/import \{[^}]*\bfeaturesPresentationFor\b[^}]*\} from '\.\/features\/features\/featuresPresentation';/);
+    expect(APP).toContain("import { featuresPresentationFor } from './features/features/featuresPresentation';");
     expect(APP).toMatch(/if \(featuresPresentationFor\(active\) === 'page'\) \{\s*goTo\('features'\);\s*return;\s*\}\s*openFeatures\(trigger\);/);
-    expect(sections).toContain("const isFeatures = item.key === 'features';");
-    expect(sections).toMatch(/else if \(isFeatures\) handleFeaturesNavigation\(event\.currentTarget\);\s*else goTo\(item\.key\);/);
-    expect(sections).not.toContain('openFeatures(');
+    expect(APP).toContain(
+      "onClick={(e) => (isFeatures ? handleFeaturesNavigation(e.currentTarget) : goTo(entry.key))}"
+    );
+    /* Neither hard-coded answer may come back. */
+    expect(APP).not.toContain("onClick={() => goTo(entry.key)}\n");
+    expect(APP).not.toContain('openFeatures(e.currentTarget)');
   });
 
   it('puts an open panel away when its own entry is pressed again, without navigating', () => {
@@ -37,10 +38,11 @@ describe('the rail', () => {
   });
 
   it('lights the route it is on, never an overlay merely open over it', () => {
-    expect(sections).toContain('const isActive = active === item.key;');
-    expect(sections).toContain("aria-current={isActive ? 'page' : undefined}");
-    expect(sections).not.toMatch(/data-active=\{[^}]*featuresOpen/);
-    expect(sections).toContain('aria-expanded={isFeatures ? featuresOpen : undefined}');
+    expect(APP).toContain('data-active={isRoute}');
+    expect(APP).toContain('data-active={isGroupActive || undefined}');
+    expect(APP).not.toMatch(/data-active=\{[^}]*featuresOpen/);
+    /* The open panel is announced on the entry, not painted as a route. */
+    expect(APP).toContain('aria-expanded={isFeatures ? featuresOpen : undefined}');
   });
 
   it('puts the panel away on the way to anywhere, including where it already is', () => {
@@ -53,7 +55,8 @@ describe('the rail', () => {
        entry unfolds children rather than navigating. Leaving the panel over
        the page while the group unfolded beside it would take two clicks to
        reach anything. */
-    expect(rail).toMatch(/if \(entry\.type === 'group'\) \{\s*setFeaturesOpen\(false\);\s*setOpenGroups\(\{ \[entry\.key\]: true \}\);/);
+    const group = APP.slice(APP.indexOf('// Collapsed rail: a group tap re-opens') - 600, APP.indexOf('// Collapsed rail: a group tap re-opens'));
+    expect(group).toContain('setFeaturesOpen(false);');
   });
 
   it('stays operable while the panel is open', () => {
@@ -105,23 +108,41 @@ describe('the Features route', () => {
   });
 });
 
-describe('Features on a narrow screen', () => {
-  const catalogue = readFileSync('src/features/features/FeatureCatalog.jsx', 'utf8');
+describe('the category filters on a narrow screen', () => {
+  /* Ten chips wrapped onto five lines and the header stood 323px tall on an
+     812px phone. These assert the mechanism, not a pixel count: wrapping
+     where it fits, one scrolling row where it does not. */
+  const rule = (selector, from) => {
+    const at = CSS.indexOf(selector, from || 0);
+    expect(at).toBeGreaterThan(-1);
+    return CSS.slice(at, CSS.indexOf('}', at));
+  };
 
-  it('fits the search input in the panel at phone widths', () => {
-    expect(catalogue).toContain('className="ui-feature-search"');
-    expect(catalogue).toContain('className="ui-input w-full"');
-    expect(CSS).toMatch(/@media \(max-width: 720px\) \{\s*\.ui-feature-search \{ width: min\(100%, 22rem\)/);
+  it('wraps by default, so nothing changes where there is room', () => {
+    const base = rule('.ui-filter-scroll {');
+    expect(base).toContain('flex-wrap: wrap');
+    expect(base).not.toContain('overflow-x');
   });
 
-  it('stacks catalogue rows without horizontal scrolling', () => {
-    expect(catalogue).toContain('className="ui-feature-grid"');
-    expect(CSS).toMatch(/@media \(max-width: 850px\) \{\s*\.ui-feature-grid \{ grid-template-columns: minmax\(0, 1fr\)/);
-    expect(PANEL).toContain('overflow-y-auto overflow-x-hidden');
+  it('becomes one scrolling row under 640px', () => {
+    const mq = CSS.indexOf('@media (max-width: 640px) {', CSS.indexOf('.ui-filter-scroll {'));
+    expect(mq).toBeGreaterThan(-1);
+    const narrow = rule('.ui-filter-scroll {', mq);
+    expect(narrow).toContain('flex-wrap: nowrap');
+    expect(narrow).toContain('overflow-x: auto');
+    /* Its own line, and allowed to be narrower than its contents. */
+    expect(narrow).toContain('min-width: 0');
   });
 
-  it('uses CSS for responsive search and catalogue layout', () => {
-    expect(catalogue).not.toMatch(/scrollLeft|scrollIntoView|scrollBy|window\.innerWidth/);
+  it('keeps every chip at its natural width rather than squeezing labels', () => {
+    const kids = rule('.ui-filter-scroll > * {');
+    expect(kids).toContain('flex: 0 0 auto');
+  });
+
+  it('scrolls without JavaScript', () => {
+    const src = readFileSync('src/features/features/FeatureCatalog.jsx', 'utf8');
+    expect(src).toContain('ui-filter-scroll');
+    expect(src).not.toMatch(/scrollLeft|scrollIntoView|scrollBy/);
   });
 });
 

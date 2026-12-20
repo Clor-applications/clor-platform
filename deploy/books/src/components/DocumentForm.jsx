@@ -48,6 +48,7 @@ export const DocFormActions = ({
   children = null,
   title = '',
   subtitle = '',
+  titleClassName = 'ui-t-doc truncate',
   titleAddon = null,
   onBack = null,
   backLabel = 'Back',
@@ -62,12 +63,13 @@ export const DocFormActions = ({
    */
   ownCard = false,
   attachmentTarget = null,
+  inlineAttachmentDraftKey,
 }) => {
   const menuBtnRef = useRef(null);
   const shellRef = useRef(null);
   const [open, setOpen] = useState(false);
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
-  const attachmentDraftKey = useRef(crypto.randomUUID());
+  const attachmentDraftKey = useRef(inlineAttachmentDraftKey || crypto.randomUUID());
   const attachmentCount = useAttachmentStatus(attachmentTarget, attachmentDraftKey.current);
   useEffect(() => {
     const form = shellRef.current?.closest('form');
@@ -116,7 +118,7 @@ export const DocFormActions = ({
       {title ? (
         <div className="flex min-w-0 items-center gap-3">
           <div className="min-w-0">
-            <h3 className="ui-t-doc truncate">{title}</h3>
+            <h3 className={titleClassName}>{title}</h3>
             {subtitle ? <div className="text-sm ui-muted truncate">{subtitle}</div> : null}
           </div>
           {titleAddon}
@@ -166,16 +168,11 @@ export const DocFormActions = ({
                       return (
                         <button
                           key={item.key}
-                          type="button"
+                          type={item.submit ? 'submit' : 'button'}
                           role="menuitem"
-                          disabled={item.submit && disabled}
                           onClick={() => {
                             setOpen(false);
-                            // The popover is portalled outside the form.
-                            const form = item.submit ? shellRef.current?.closest('form') : null;
-                            if (item.submit && (!form || (!form.noValidate && !form.reportValidity()))) return;
                             item.onSelect?.();
-                            form?.requestSubmit();
                           }}
                           className={`w-full text-left flex items-center gap-2 px-3 py-2 text-sm hover:bg-[rgb(var(--surface-sunken))] ${
                             item.danger ? 'text-[rgb(var(--neg-ink))]' : ''
