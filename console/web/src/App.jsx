@@ -5,6 +5,7 @@ import ClorMark from '@ui/components/brand/ClorMark';
 
 import { api } from './api';
 import { GuardProvider, Loading, Notice } from './kit';
+import OperatorGuide from './OperatorGuide';
 import DeveloperHome from './DeveloperHome';
 import Enrol from './Enrol';
 import Notifications, { useNotifications } from './Notifications';
@@ -27,17 +28,17 @@ const ChangeTimeline = React.lazy(() => import('./ChangeTimeline'));
 const YourSignIn = React.lazy(() => import('./YourSignIn'));
 
 const SCREENS = [
-  { path: '/', label: 'Developer Home', icon: House, screen: DeveloperHome },
+  { path: '/', label: 'Daily overview', group: 'Daily work', icon: House, screen: DeveloperHome },
   { path: '/control', label: 'Platform control', icon: PanelsTopLeft, screen: Control },
   { path: '/notifications', label: 'Notifications', icon: Bell, screen: Notifications },
-  { path: '/explore', label: 'Explore', icon: Compass, screen: Explore },
   { path: '/monitoring', label: 'Monitoring & fixes', icon: Stethoscope, screen: Monitoring },
+  { path: '/explore', label: 'Explore', group: 'Tools and help', icon: Compass, screen: Explore },
   { path: '/integrations', label: 'Integrations', icon: Plug, screen: Integrations },
   { path: '/agent-skills', label: 'Agent skills', icon: Plug, screen: AgentSkills, hidden: true },
   { path: '/knowledge', label: 'Knowledge base', icon: BookOpen, screen: Knowledge },
-  { path: '/releases', label: 'Releases', icon: Rocket, screen: Releases },
+  { path: '/releases', label: 'Releases', group: 'Engineering', icon: Rocket, screen: Releases },
   { path: '/pulls', label: 'Pull requests', icon: GitPullRequest, screen: Pulls },
-  { path: '/log', label: 'Audit log', icon: ListChecks, screen: Audit },
+  { path: '/log', label: 'Audit log', group: 'Access and history', icon: ListChecks, screen: Audit },
   { path: '/members', label: 'Members', icon: Users, screen: Members, owner: true },
   { path: '/sign-in', label: 'Your sign-in', icon: KeyRound, screen: YourSignIn },
   { path: '/overview', label: 'Overview', icon: Activity, screen: Overview, hidden: true },
@@ -156,6 +157,7 @@ function SignedInConsole({ me, path, go, load }) {
             <ul className="con-nav">
               {screens.filter((s) => !s.hidden).map((s) => (
                 <li key={s.path}>
+                  {s.group && <div className="con-nav-group">{s.group}</div>}
                   <a href={s.path} className="con-nav-item" aria-current={s === current ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); setMobileNavOpen(false); if (s === current) main.current?.focus(); go(s.path); }}>
                     <s.icon size={16} aria-hidden="true" />
                     <span>{s.label}</span>
@@ -175,6 +177,7 @@ function SignedInConsole({ me, path, go, load }) {
         </aside>
         <main ref={main} id="con-main" className="con-main" tabIndex={-1}>
           <ScreenBoundary key={current.path} label={current.label}>
+            <OperatorGuide current={current} screens={screens} role={me.role} go={go} />
             <React.Suspense fallback={<Loading />}>
               <Screen me={me} go={go} reloadMe={load} notifications={notifications} />
             </React.Suspense>

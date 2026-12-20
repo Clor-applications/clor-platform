@@ -102,6 +102,44 @@ it('searches the audit log and filters to failed actions', async () => {
 });
 
 describe('Releases', () => {
+  it.each([['waiting', 80], ['in_progress', 81]])('hides approvals for %s with pending run %s', async (status, runId) => {
+    api.runSteps.mockResolvedValue({ steps: [] });
+    api.releases.mockResolvedValue(releases({ next: 'BUSY', runs: [{ id: 81, status }], pending: [{ runId, canApprove: true, environment: 'production' }] }));
+    show(<Releases me={{ role: 'OWNER' }} />);
+    await screen.findByText('Running now');
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+
+  it('confirms only the destinations shown to the owner', async () => {
+    const user = userEvent.setup();
+    api.runSteps.mockResolvedValue({ steps: [] });
+    api.approve.mockResolvedValue({ ok: true });
+    api.releases.mockResolvedValue(releases({ next: 'BUSY', runs: [{ id: 81, status: 'waiting' }], pending: [
+      { runId: 81, canApprove: true, environment: 'production' },
+      { runId: 81, canApprove: false, environment: 'restricted' },
+    ] }));
+    show(<Releases me={{ role: 'OWNER' }} />);
+    await user.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('production');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('restricted');
+    expect(api.approve).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Approve run' }));
+    expect(api.approve).toHaveBeenCalledWith(81, ['production']);
+  });
+
+  it('removes stale actions after an unsuccessful check and restores them after retry', async () => {
+    const user = userEvent.setup();
+    api.releases.mockResolvedValueOnce(releases()).mockRejectedValueOnce(Error('offline')).mockResolvedValue(releases());
+    show(<Releases me={{ role: 'OWNER' }} />);
+    await screen.findByRole('button', { name: 'Stage' });
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.queryByRole('button', { name: 'Stage' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Roll back to this' })).toBeNull();
+    await user.click(retry);
+    expect(await screen.findByRole('button', { name: 'Stage' })).toBeEnabled();
+  });
+
   // protects=the one primary action is the next step for this person's role; fails_when=a Viewer is offered a step, an Engineer is offered Release, or the step does not match the state; no_claim=the API enforces roles itself; this is what the page offers
   it.each([
     ['TESTS', 'ENGINEER', 'Run full tests'],
@@ -228,9 +266,9 @@ describe('signing in', () => {
     expect(menu).toHaveFocus();
     expect(menu).toHaveAttribute('aria-expanded', 'false');
     await user.click(menu);
-    await user.click(within(navigation).getByRole('link', { name: 'Developer Home' }));
+    await user.click(within(navigation).getByRole('link', { name: 'Daily overview' }));
     expect(menu).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByRole('heading', { name: 'Developer Home' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Daily overview' })).toBeTruthy();
     expect(api.stepUp).toHaveBeenCalledWith('123456');
   });
 
@@ -269,7 +307,7 @@ describe('signing in', () => {
     await screen.findByRole('heading', { name: 'Sign in to the Console' });
     await waitFor(() => expect(screen.queryAllByRole('link').map((a) => a.textContent)).toEqual(links));
     expect(Boolean(screen.queryByLabelText('Password'))).toBe(form);
-    expect(Boolean(screen.queryByText(/No way to sign in is set up/))).toBe(!form && links.length === 0);
+    expect(Boolean(screen.queryByText(/No sign-in option is available/))).toBe(!form && links.length === 0);
   });
 
   // protects=a password sign-in sends the address and password typed, and a setup sends the code too; fails_when=the wrong call is made or a field is dropped; no_claim=the API checks them

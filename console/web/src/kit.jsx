@@ -50,11 +50,14 @@ export const Loading = () => <p className="con-quiet" role="status">Loading…</
 /** Loads on mount and on `reload()`. Keeps the last answer on screen while it loads again. */
 export function useLoad(load, deps = []) {
   const [state, setState] = useState({ data: null, error: null, loading: true });
+  // A slow background poll must not overwrite the result of a newer manual check.
+  const latest = useRef(0);
   const run = useCallback(() => {
+    const request = ++latest.current;
     setState((s) => ({ ...s, loading: true }));
     return load().then(
-      (data) => setState({ data, error: null, loading: false }),
-      (error) => setState((s) => ({ data: s.data, error, loading: false })),
+      (data) => { if (request === latest.current) setState({ data, error: null, loading: false }); },
+      (error) => { if (request === latest.current) setState((s) => ({ data: s.data, error, loading: false })); },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);

@@ -15,7 +15,10 @@ function Steps({ runId }) {
   const [steps, setSteps] = useState(null);
   useEffect(() => {
     let live = true;
-    const load = () => api.runSteps(runId).then((d) => live && setSteps(d.steps), () => {});
+    const load = () => api.runSteps(runId).then(
+      (d) => live && setSteps(d.reachable === false ? null : d.steps),
+      () => live && setSteps(null),
+    );
     load();
     const t = setInterval(load, 8000);
     return () => {
@@ -52,7 +55,7 @@ export default function Releases({ me, go }) {
   useTargetFocus(target, Boolean(available || (showLive && data) || data?.history?.some(({ tag }) => tag === requestedTag)));
 
   /* While something is running, look again every ten seconds. */
-  const moving = data && ['BUSY', 'TESTS_RUNNING'].includes(data.next);
+  const moving = !error && data && ['BUSY', 'TESTS_RUNNING'].includes(data.next);
   useEffect(() => {
     if (!moving) return undefined;
     const t = setInterval(reload, 10000);
@@ -60,7 +63,7 @@ export default function Releases({ me, go }) {
   }, [moving, reload]);
 
   if (!data && loading) return <><PageHead title="Releases" /><Loading /></>;
-  if (!data) return <><PageHead title="Releases" /><Notice tone="bad">{error?.message}</Notice></>;
+  if (!data || error) return <><PageHead title="Releases" /><Notice tone="bad">Could not check the current release. Check its status before starting another run.</Notice><button type="button" className="ui-btn ui-btn-secondary" disabled={loading} onClick={reload}>Try again</button></>;
 
   const engineer = can(me, 'ENGINEER');
   const owner = can(me, 'OWNER');
@@ -69,14 +72,15 @@ export default function Releases({ me, go }) {
     : data.next === 'STAGE' && engineer ? { label: 'Stage', on: () => act.run('stage', api.stage, 'Staging has started. An owner approves it before anything is built.') }
     : data.next === 'RELEASE' && owner ? { label: 'Release', on: () => setAsk({ kind: 'release' }) }
     : null;
-  const approvable = data.pending.find((p) => p.canApprove);
+  const destinations = data.pending.filter(p => p.runId === running?.id && p.canApprove).map(p => p.environment);
+  const approvable = running?.status === 'waiting' && destinations.length > 0;
   const NEXT_NOTE = {
-    UNKNOWN: data.github === false ? 'GitHub is not connected to the Console yet, so releases cannot be started from here. Roll back and release from the Mac for now.' : 'GitHub or Google Cloud could not be reached, so no step is offered. Nothing has changed.',
-    NOTHING: 'The commit on main is the one that is live. Nothing is waiting.',
+    UNKNOWN: data.github === false ? 'GitHub is not connected. Ask the owner to check the connection before starting a release.' : 'GitHub or the hosting service could not be reached, so no step is offered. Ask the engineer on duty to check the connection.',
+    NOTHING: 'No shared service release is waiting. Verify the apps and website separately.',
     TESTS_RUNNING: 'The full tests are running on this commit.',
     TESTS: 'The full tests have not passed on this commit yet.',
-    STAGE: 'Tests have passed. Staging builds this commit and starts it with no customers on it.',
-    RELEASE: owner ? 'This commit is staged and answering. Releasing moves customers to it.' : 'This commit is staged. An owner releases it.',
+    STAGE: 'Tests passed. Stage prepares a test copy of this version. Customers stay on the current version.',
+    RELEASE: owner ? 'The test copy is responding. Release moves customers to that version after approval.' : 'The test copy is ready. An owner decides when to release it.',
     BUSY: 'A release is running.',
   };
 
@@ -93,19 +97,19 @@ export default function Releases({ me, go }) {
           event.preventDefault();
           go('/timeline?type=release');
         }}><History size={15} aria-hidden="true" /> Change timeline</a> : null}
-        {primary ? <button type="button" className="ui-btn con-btn-primary" onClick={primary.on} disabled={Boolean(act.busy)}>{primary.label}</button> : null}
+        <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={loading} onClick={reload}>Check again</button>
+        {data.reachable && primary ? <button type="button" className="ui-btn con-btn-primary" onClick={primary.on} disabled={loading || Boolean(act.busy)}>{primary.label}</button> : null}
       </PageHead>
-      {error ? <Notice tone="bad">{error.message}</Notice> : null}
       {act.error ? <Notice tone="bad">{act.error}</Notice> : null}
       {act.done ? <Notice tone="ok">{act.done}</Notice> : null}
 
       <section className="con-section" aria-labelledby="rel-main">
         <h2 id="rel-main" className="con-h2">On main</h2>
         <dl className="con-facts">
-          <div><dt>Commit</dt><dd>{data.head ? <><code className="con-key">{data.head.short}</code> {data.head.message}</> : 'Unknown'}</dd></div>
+          <div><dt>Proposed version</dt><dd>{data.head ? <><code className="con-key">{data.head.short}</code> {data.head.message}</> : 'Unknown'}</dd></div>
           <div><dt>Full tests</dt><dd>{data.tests ? <><Pill tone={data.tests.status !== 'completed' ? 'warn' : data.tests.conclusion === 'success' ? 'ok' : 'bad'}>{data.tests.status !== 'completed' ? 'Running' : data.tests.conclusion === 'success' ? 'Passed' : 'Failed'}</Pill> <a className="con-link" href={data.tests.url} target="_blank" rel="noreferrer">Open the run</a></> : <Pill tone="warn">Not run</Pill>}</dd></div>
-          <div><dt>Staged</dt><dd>{data.staged ? <><code className="con-key">{data.staged.revision}</code>, <When at={data.staged.createdAt} /></> : 'No'}</dd></div>
-          <div id="release-live" tabIndex={-1}><dt>Live now</dt><dd>{data.serving ? <code className="con-key">{data.serving}</code> : 'Unknown'}</dd></div>
+          <div><dt>Test copy</dt><dd>{data.staged ? <><code className="con-key">{data.staged.revision}</code>, <When at={data.staged.createdAt} /></> : 'No'}</dd></div>
+          <div id="release-live" tabIndex={-1}><dt>Live service</dt><dd>{data.serving ? <code className="con-key">{data.serving}</code> : 'Unknown'}</dd></div>
         </dl>
         <p className="con-quiet">{NEXT_NOTE[data.next]}</p>
       </section>
@@ -117,11 +121,11 @@ export default function Releases({ me, go }) {
             <span id={`release-run-${running.id}`} tabIndex={-1}><strong>{running.kind}</strong> started by {running.actor}, <When at={running.at} /> <Pill tone="warn">{runWord(running)}</Pill></span>
             <span className="con-row-actions">
               {running.url ? <a className="con-link" href={running.url} target="_blank" rel="noreferrer">Open on GitHub</a> : null}
-              {approvable && owner ? <button type="button" className="ui-btn con-btn-primary ui-btn-sm" disabled={Boolean(act.busy)} onClick={() => setAsk({ kind: 'approve', id: running.id, what: running.kind })}>Approve</button> : null}
+              {data.reachable && approvable && owner ? <button type="button" className="ui-btn con-btn-primary ui-btn-sm" disabled={loading || Boolean(act.busy)} onClick={() => setAsk({ kind: 'approve', id: running.id, destinations })}>Approve</button> : null}
             </span>
           </div>
-          {running.status === 'waiting' && !approvable ? <p className="con-quiet">Waiting for an owner to approve.</p> : null}
-          <Steps runId={running.id} />
+          {running.status === 'waiting' && (!approvable || !owner) ? <p className="con-quiet">Waiting for an owner to approve.</p> : null}
+          <Steps key={running.id} runId={running.id} />
         </section>
       ) : null}
 
@@ -145,7 +149,7 @@ export default function Releases({ me, go }) {
           {data.revisions.map((r) => (
             <li key={r.name} className="con-row con-row--split">
               <span><code className="con-key">{r.name}</code>{r.tag ? <span className="con-quiet"> {r.tag}</span> : null} <span className="con-quiet"><When at={r.createdAt} /></span> {r.serving ? <Pill tone="ok">Live now</Pill> : null}</span>
-              {!r.serving && engineer && data.github !== false ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={Boolean(act.busy) || Boolean(running)} onClick={() => setAsk({ kind: 'rollback', revision: r.name })}>Roll back to this</button> : null}
+              {!r.serving && engineer && data.reachable && data.serving && data.github !== false ? <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={loading || Boolean(act.busy) || Boolean(running)} onClick={() => setAsk({ kind: 'rollback', revision: r.name })}>Roll back to this</button> : null}
             </li>
           ))}
         </ul>
@@ -177,10 +181,10 @@ export default function Releases({ me, go }) {
       </section>
 
       {ask?.kind === 'release' ? (
-        <ReasonDialog title={`Release ${data.head.short}`} lede={`Customers move from ${data.serving} to ${data.staged.revision}. The web app and the website are published too. An owner approval follows on this page.`} label="What is in this release" confirm="Release" onClose={() => setAsk(null)} onConfirm={(reason) => act.through(() => api.release(reason), 'The release has started. Approve it below to let it run.')} />
+        <ReasonDialog title={`Release ${data.head.short}`} lede={`Customers move from ${data.serving} to ${data.staged.revision}. An owner must approve the run. Check the web app and website separately afterwards. They can remain on an older version.`} label="What is in this release" confirm="Release" onClose={() => setAsk(null)} onConfirm={(reason) => act.through(() => api.release(reason), 'The release has started. Approve it below to let it run.')} />
       ) : null}
-      {ask?.kind === 'approve' ? (
-        <ConfirmDialog title="Approve this run?" lede={`The ${String(ask.what || 'run').toLowerCase()} carries on now${data.staged ? `, and customers move to ${data.staged.revision}` : ''}. Once it has run it cannot be stopped from here; use Roll back to undo a release.`} confirm="Approve run" cancel="Not yet" onClose={() => setAsk(null)} onConfirm={() => act.through(() => api.approve(ask.id), 'Approved. The run is continuing.')} />
+      {ask?.kind === 'approve' && owner && data.reachable && approvable && running.id === ask.id ? (
+        <ConfirmDialog title="Approve this run?" lede={`Run #${ask.id} will continue for ${ask.destinations.join(', ')}. Check its exact steps on GitHub first. It may move customers to another version. This approval cannot be undone here.`} confirm="Approve run" cancel="Not yet" onClose={() => setAsk(null)} onConfirm={() => act.through(() => api.approve(ask.id, ask.destinations), 'Approved. The run is continuing.')} />
       ) : null}
       {ask?.kind === 'rollback' ? (
         <ReasonDialog title="Roll back the API" lede={`Every customer moves from ${data.serving} to ${ask.revision}. A database change made since then stays as it is.`} label="Why" confirm="Roll back" danger onClose={() => setAsk(null)} onConfirm={(reason) => act.through(() => api.rollback(ask.revision, reason), 'The rollback has started.')} />

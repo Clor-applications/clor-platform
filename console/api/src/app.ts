@@ -440,7 +440,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
   r.get('/me', requireMember, (_req, res) => {
     const m = me(res);
     const s = sess(res);
-    res.json({ name: m.name, role: m.role, via: s.via, authenticator: Boolean(m.totpEnabledAt), needsCode: Boolean(m.totpEnabledAt) && s.via !== 'github' && !s.stepUpAt, github: { available: ghOn, connected: Boolean(s.tok), linked: Boolean(m.githubUserId), login: m.githubLogin }, password: { available: pwOn, set: Boolean(m.passwordHash), email: m.email }, clor: { available: clorOn, linked: Boolean(m.clorUserId), email: m.clorEmail }, steppedUpUntil: s.stepUpAt ? s.stepUpAt + STEP_UP_MS : null });
+    res.json({ id: m.id, name: m.name, role: m.role, via: s.via, authenticator: Boolean(m.totpEnabledAt), needsCode: Boolean(m.totpEnabledAt) && s.via !== 'github' && !s.stepUpAt, github: { available: ghOn, connected: Boolean(s.tok), linked: Boolean(m.githubUserId), login: m.githubLogin }, password: { available: pwOn, set: Boolean(m.passwordHash), email: m.email }, clor: { available: clorOn, linked: Boolean(m.clorUserId), email: m.clorEmail }, steppedUpUntil: s.stepUpAt ? s.stepUpAt + STEP_UP_MS : null });
   });
 
   r.post('/two-factor/setup', requireMember, wrap(async (_req, res) => {
@@ -773,15 +773,15 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       })) : null,
       rows: [
         row('api', 'API', svc.ok && ready.ok ? svc : svc.ok ? ready : svc, ready.value?.ok ? 'ok' : 'bad', ready.value?.ok ? 'Working' : 'Not answering', serving ? `${relTag || serving.revision} is serving${serving.percent < 100 ? ` ${serving.percent}%` : ''}` : 'No revision is serving', gcpConsole),
-        notConnected({ ...row('web', 'Web app', web, 'ok', 'Published', web.value ? `Commit ${sha7(web.value.commit)}` : 'No deployment found'), since: ago(web.value?.createdAt) }, cfOn, 'Cloudflare'),
-        notConnected({ ...row('site', 'Website', site, 'ok', 'Published', site.value ? `Commit ${sha7(site.value.commit)}` : 'No deployment found'), since: ago(site.value?.createdAt) }, cfOn, 'Cloudflare'),
-        { ...row('backup', 'Database backup', backup, backup.value?.status === 'SUCCESSFUL' ? 'ok' : 'bad', backup.value?.status === 'SUCCESSFUL' ? 'Backed up' : 'Last backup failed', backup.value ? 'Latest backup' : 'No backup found'), since: ago(backup.value?.endedAt) },
-        { ...row('migration', 'Database changes', migration, migration.value?.ok === false ? 'bad' : 'ok', migration.value?.ok === false ? 'Last run failed' : 'Applied', migration.value ? 'Latest migration run' : 'No run yet'), since: ago(migration.value?.endedAt) },
+        notConnected({ ...row('web', 'Web app', web, web.value ? 'ok' : 'none', web.value ? 'Published' : 'Unknown', web.value?.commit ? `Commit ${sha7(web.value.commit)}` : web.value ? 'Version unknown' : 'No confirmed publication'), since: ago(web.value?.createdAt) }, cfOn, 'Cloudflare'),
+        notConnected({ ...row('site', 'Website', site, site.value ? 'ok' : 'none', site.value ? 'Published' : 'Unknown', site.value?.commit ? `Commit ${sha7(site.value.commit)}` : site.value ? 'Version unknown' : 'No confirmed publication'), since: ago(site.value?.createdAt) }, cfOn, 'Cloudflare'),
+        { ...row('backup', 'Database backup', backup, !backup.value ? 'none' : backup.value.status === 'SUCCESSFUL' ? 'ok' : 'bad', !backup.value ? 'Unknown' : backup.value.status === 'SUCCESSFUL' ? 'Backed up' : backup.value.status === 'STALE' ? 'Backup overdue' : 'Last backup failed', backup.value ? 'Latest backup' : 'No backup found'), since: ago(backup.value?.endedAt) },
+        { ...row('migration', 'Database changes', migration, !migration.value ? 'none' : migration.value.ok ? 'ok' : 'bad', !migration.value ? 'Unknown' : migration.value.ok ? 'Applied' : 'Last run failed', migration.value ? 'Latest migration run' : 'No run yet'), since: ago(migration.value?.endedAt) },
         notConnected({ ...row('tests', 'Tests', ci.ok ? h : ci, !headRun ? 'warn' : headRun.status !== 'completed' ? 'warn' : headRun.conclusion === 'success' ? 'ok' : 'bad', !headRun ? 'Not run' : headRun.status !== 'completed' ? 'Running' : headRun.conclusion === 'success' ? 'Passing' : 'Failing', `main at ${h.value ? sha7(h.value.sha) : 'unknown'}${nightly ? `; last nightly run ${nightly.conclusion === 'success' ? 'passed' : 'failed'}` : ''}`, headRun?.url || actions), since: ago(headRun?.updatedAt) }, ghOn, 'GitHub'),
         notConnected({ ...row('security', 'Security checks', security, !sec ? 'warn' : sec.conclusion === 'success' ? 'ok' : 'bad', !sec ? 'Not run' : sec.conclusion === 'success' ? 'Passing' : 'Failing', 'Dependency audit and secret scan', sec?.url || actions), since: ago(sec?.updatedAt) }, ghOn, 'GitHub'),
         notConnected(row('waiting', 'Waiting to release', wait.ok ? t : wait, pending ? 'warn' : 'ok', pending ? `${pending} waiting` : 'Nothing waiting', t.value?.[0] ? `Since ${t.value[0].name}` : 'No release recorded yet'), ghOn, 'GitHub'),
         notConnected(row('pulls', 'Open pull requests', open, red ? 'bad' : 'ok', `${open.value?.length ?? 0} open`, red ? `${red} with failing checks` : 'None failing'), ghOn, 'GitHub'),
-        ...(staging ? [{ ...row('staging', 'Staging', staging, 'ok', 'Running', staging.value?.serving[0] ? staging.value.serving[0].revision : 'No revision is serving'), since: ago(stagingRev?.createdAt) }] : []),
+        ...(staging ? [{ ...row('staging', 'Staging', staging, staging.value?.serving[0] ? 'ok' : 'none', staging.value?.serving[0] ? 'Running' : 'Unknown', staging.value?.serving[0] ? staging.value.serving[0].revision : 'No revision is serving'), since: ago(stagingRev?.createdAt) }] : []),
       ],
     });
   }));
@@ -1005,9 +1005,15 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     const runs = await releaseRuns();
     const run = (runs.value || []).find((x) => x.id === id);
     if (!run) return res.status(404).json({ error: 'That run is not a release.' });
+    if (!runs.ok || run.status !== 'waiting') return res.status(409).json({ error: 'Cannot confirm this run is waiting. Check its status again.' });
     const pending = await github.pendingDeployments(id, sess(res).tok);
     const mine = pending.filter((p) => p.canApprove);
     if (!mine.length) return res.status(409).json({ error: 'Nothing on this run is waiting for your approval.' });
+    // A later step on the same run can request another environment during code entry.
+    const reviewed = z.array(z.string().min(1)).safeParse(req.body?.environments);
+    if (!reviewed.success || reviewed.data.length !== mine.length || !mine.every(p => reviewed.data.includes(p.environment))) {
+      return res.status(409).json({ error: 'Approval details have changed. Refresh Releases and review the destinations again.' });
+    }
     if (await act(req, res, { action: 'RELEASE_APPROVED', target: `run ${id}`, detail: { title: run.title, environments: mine.map((p) => p.environment) } }, () => github.approveRun(sess(res).tok, id, mine.map((p) => p.environmentId), `Approved in the Console by ${me(res).name}.`))) {
       forget('releaseRuns');
       res.json({ ok: true });

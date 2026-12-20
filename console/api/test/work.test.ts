@@ -71,10 +71,13 @@ describe('releases', () => {
   it('approves a waiting release run and nothing else', async () => {
     const w = await world();
     const owner = await w.as('OWNER');
+    w.github.state.release[0].status = 'waiting';
     expect((await w.post(owner.agent, '/releases/runs/8000/approve')).status).toBe(409);
     expect((await w.post(owner.agent, '/releases/runs/4242/approve')).status).toBe(404);
     w.github.state.pending[8000] = [{ environmentId: 55, environment: 'production', canApprove: true }];
-    expect((await w.post(owner.agent, '/releases/runs/8000/approve')).status).toBe(200);
+    expect((await w.post(owner.agent, '/releases/runs/8000/approve', { environments: ['staging'] })).status).toBe(409);
+    expect((await w.post(owner.agent, '/releases/runs/8000/approve')).status).toBe(409);
+    expect((await w.post(owner.agent, '/releases/runs/8000/approve', { environments: ['production'] })).status).toBe(200);
     expect(w.github.calls).toEqual([{ what: 'approveRun', args: [8000, [55], 'Approved in the Console by suresh-3333.'] }]);
   });
 
@@ -115,6 +118,21 @@ describe('after a release', () => {
 });
 
 describe('overview', () => {
+  // protects=missing records are unknown; fails_when=an empty answer claims a publication or a failure; no_claim=uses fake providers
+  it('does not infer outcomes from missing records', async () => {
+    const w = await world();
+    const viewer = await w.as('VIEWER');
+    w.cloud.pages = async () => null;
+    w.cloud.lastMigration = async () => null;
+    w.cloud.lastBackup = async () => null;
+    const service = w.cloud.service.bind(w.cloud);
+    w.cloud.service = async name => name === w.config.gcp.stagingService ? { serving: [], revisions: [] } : service(name);
+    const { rows } = (await viewer.agent.get('/api/overview').expect(200)).body;
+    for (const key of ['web', 'site', 'migration', 'backup', 'staging']) {
+      expect(rows.find((row: { key: string }) => row.key === key), key).toMatchObject({ tone: 'none', state: 'Unknown' });
+    }
+  });
+
   // protects=a source that cannot be reached is shown as not checked, with the last good answer and its time, never as a fresh green; fails_when=a row keeps tone ok or loses its last answer; no_claim=last good answers live in memory and are lost on restart
   it('says "Could not check" with the last good answer when a source goes down', async () => {
     const w = await world();

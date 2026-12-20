@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Activity, Check, RefreshCw } from 'lucide-react';
 
+import IncidentBrief from './IncidentBrief';
 import { api } from './api';
 import { Loading, Notice, Pill, When, exact, useAction } from './kit';
 import useTargetFocus from './useTargetFocus';
@@ -72,14 +73,16 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
   const linkedIncident = incidentId || data?.incidents?.find((item) => item.alarmId === alarmId && item.step !== 'VERIFIED')?.id;
   const selectedId = selected === null ? linkedIncident : selected;
   useTargetFocus(linkedIncident ? `incident-trigger-${linkedIncident}` : alarmId ? `alarm-${alarmId}` : null, Boolean(data?.connected));
-  if (data?.connected === false) return null;
-  const alarms = data?.alarms || [];
+  if (data?.connected === false) return <Notice>Cloud alerts are not connected. Check app availability under Platform control and ask engineering to connect alerts.</Notice>;
+  const available = !error && !loading && data?.reachable;
+  const alarms = available ? data.alarms || [] : [];
   const incidents = data?.incidents || [];
   const byId = new Map(alarms.map((alarm) => [alarm.id, alarm]));
   const open = incidents.filter(({ step }) => step !== 'VERIFIED');
   const resolved = incidents.filter(({ step }) => step === 'VERIFIED');
   const active = alarms.filter(({ state }) => state === 'ALARM');
   const untracked = active.filter(({ id }) => !open.some(({ alarmId }) => alarmId === id));
+  const unknown = alarms.some(a => !['OK', 'ALARM'].includes(a.state));
   const other = alarms.filter(({ state }) => state !== 'ALARM');
 
   function incidentRow(incident) {
@@ -97,7 +100,8 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
           {expanded && incident.step !== 'VERIFIED' ? <p className="con-incident-current">
             <AlarmStatus state={alarm?.state} /> {alarm?.firstCheck}
           </p> : null}
-          {expanded ? <Timeline key={`${incident.id}:${incident.step}`} incident={incident} canEdit={canEdit} busy={Boolean(action.busy)}
+          {expanded && incident.step !== 'VERIFIED' && <IncidentBrief incident={incident} alarm={alarm} preview={data.preview} available={available} />}
+          {expanded ? <Timeline key={`${incident.id}:${incident.step}`} incident={incident} canEdit={canEdit && available && Boolean(alarm)} busy={Boolean(action.busy)}
             action={(next, note) => action.run(incident.id, () => api.advanceIncident(incident.id, next, note), next === 'VERIFIED' ? 'Recovery verified. Incident closed.' : 'Incident updated.')} /> : null}
         </div>
       </li>
@@ -117,17 +121,24 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
           <RefreshCw size={14} aria-hidden="true" />Refresh alerts
         </button>
       </header>
-      {error || (data && !data.reachable) ? <Notice tone="bad">Cloud alerts could not be refreshed. {data?.checkedAt ? 'Showing the last available alarm states.' : 'Try again shortly.'}</Notice> : null}
+      {error || (data && !data.reachable) ? <Notice tone="bad">Cloud alerts could not be refreshed. {data?.checkedAt ? 'Showing previous incident records only. Refresh before making changes.' : 'Try again shortly.'}</Notice> : null}
       {action.error ? <Notice tone="bad">{action.error}</Notice> : null}
       {action.done ? <Notice tone="ok">{action.done}</Notice> : null}
       {!data && loading ? <Loading /> : null}
       {data ? <>
-        <p className="con-incident-totals">{data.checkedAt ? `${active.length} firing · ` : ''}{open.length} open {open.length === 1 ? 'incident' : 'incidents'}</p>
+        <p className="con-incident-totals">{available && data.checkedAt ? `${active.length} firing · ` : ''}{open.length} open {open.length === 1 ? 'incident' : 'incidents'}</p>
+        {available && !alarms.length && <Notice>No alert readings were returned. Refresh alerts and ask engineering to confirm service health.</Notice>}
+        {available && unknown && <Notice>Some alerts have no current result. Check with the engineer on duty before reporting recovery.</Notice>}
+        {available && alarms.length > 0 && !unknown && !active.length && !open.length
+          ? <p>No active warnings or open incidents. If someone still needs help, check their original task with support.</p> : null}
+        {available && incidentId && !incidents.some(item => item.id === incidentId) && <Notice>This incident is outside the current list. Check the reference with the incident owner.</Notice>}
+        {available && alarmId && !linkedIncident && byId.get(alarmId)?.state === 'OK' && <Notice>This warning has cleared. Check the original task with support before reporting recovery.</Notice>}
         {untracked.length ? <ul className="con-incident-list" aria-label="Alerts that need attention">
           {untracked.map((alarm) => <li className="con-incident-item con-incident-alert" key={alarm.id} id={`alarm-${alarm.id}`} tabIndex={-1}>
             <div className="con-incident-heading"><h3>{alarm.title}</h3><AlarmStatus state={alarm.state} /></div>
             <small>{alarm.area}{alarm.changedAt ? <> · Started <When at={alarm.changedAt} /></> : null}</small>
-            <p>{alarm.firstCheck}</p>
+            <IncidentBrief alarm={alarm} preview={data.preview} available={available} />
+            <details className="con-handover"><summary>Engineering checks</summary><p>{alarm.firstCheck}</p></details>
             {canEdit && !error && data.reachable && alarm.changedAt ? <button type="button" className="ui-btn ui-btn-secondary con-btn-primary" disabled={Boolean(action.busy)}
               onClick={() => action.run(alarm.id, async () => {
                 const incident = await api.trackIncident(alarm.id, alarm.changedAt);

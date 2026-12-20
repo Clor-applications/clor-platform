@@ -1,0 +1,80 @@
+// Explain potential impact without assuming that an alert proves a customer outage.
+const effects = {
+  'clor-api-errors': 'More actions than usual are failing. Some clients may be unable to load or save their work.',
+  'clor-api-silent': 'The service has stopped reporting activity. Clients may still be working. Ask an engineer to check directly.',
+  'clor-server-down': 'The shared service missed a check. Several apps may have trouble signing in or saving changes.',
+  'clor-server-busy': 'The shared service is busy. Clients may see long waits or timeouts.',
+  'clor-db-busy': 'The system storing records is busy. Searches and updates may be slower than usual.',
+  'clor-db-disk-low': 'Space for new records is running low. Ask engineering to check capacity before saving is affected.',
+  'clor-db-memory-low': 'The system storing records is short of working memory. Reports and searches may slow down.',
+  'clor-db-connections-high': 'Many apps are accessing records at once. New requests may have to wait.',
+};
+
+export function alertImpact(id, state) {
+  if (state === 'OK') return 'The warning has cleared. Ask support to confirm the original task works before reporting recovery.';
+  if (state !== 'ALARM') return 'The current warning level is unknown. Check again with the incident owner before reporting recovery.';
+  return Object.hasOwn(effects, id) ? effects[id] : 'Client impact is unknown. Ask the engineer on duty to investigate.';
+}
+
+const services = {
+  api: 'The shared service loads and saves information across CLOR apps.',
+  tests: 'These checks look for problems in proposed software. A failure can delay an update even while clients work normally.',
+  backup: 'A backup is a recovery copy. A failed attempt needs investigation even when the apps are working.',
+  security: 'These checks look for risks in the software. A failed check alone does not confirm that client data was exposed.',
+  migration: 'This checks changes to how information is stored. Ask engineering to investigate a failure before publishing.',
+  web: 'This tracks publication of the platform screens. Check the version on the affected site and test after signing in.',
+  site: 'This tracks publication of the public website. Check the page a visitor actually sees.',
+  staging: 'This is the test environment. Its status is separate from the live customer service.',
+  pulls: 'These are proposed changes still under review. An engineer can investigate any failed tests.',
+  waiting: 'This shows accepted changes waiting for publication. An owner decides when to release them.',
+};
+
+export function checkMeaning(key) {
+  return Object.hasOwn(services, key) ? services[key] : 'Ask the engineer responsible for this check what it covers.';
+}
+
+export function nextCheck(row) {
+  if (!row.checkedAt || row.tone === 'none') return 'Refresh the check. If the result is still missing, ask engineering to confirm it directly.';
+  if (row.tone === 'ok') return 'This check passed. If a client still has trouble, record the failing step and time for support.';
+  if (row.key === 'api') return 'Check app availability and contact the engineer on duty now. Avoid repeating payments or other changes.';
+  if (row.tone === 'warn') return 'Review the details below. If the check is running, wait for the result before making a decision.';
+  return 'Share the check name and time with the engineer on duty. Wait for a successful repeat check before reporting recovery.';
+}
+
+export function shiftAdvice(overview, alarms, releases, role) {
+  const feed = alarms.error ? null : alarms.data;
+  const status = overview.error ? null : overview.data;
+  const release = releases.error ? null : releases.data;
+  const rows = status?.rows || [];
+  const alarm = feed?.reachable && feed.alarms?.find(a => a.state === 'ALARM');
+  const incidents = feed?.incidents?.filter(item => item.step !== 'VERIFIED') || [];
+  const api = rows.find(r => r.key === 'api');
+  const preview = Boolean(overview.data?.preview || alarms.data?.preview || releases.data?.preview);
+  const advice = (title, detail, href, action, tone = 'warn') => ({ title, detail, href, action, tone, preview });
+  if (overview.loading || alarms.loading || releases.loading) return advice('Checking for urgent work…', 'Wait for current results before making a decision.', null, null, 'none');
+  if (alarm) {
+    const incident = incidents.find(item => item.alarmId === alarm.id);
+    return advice('Check a service warning now', alertImpact(alarm.id, alarm.state) + (incident
+      ? ` Follow up with ${incident.owner || 'the incident owner'}.` : ' Contact the engineer on duty.'),
+    incident ? `/monitoring?incident=${encodeURIComponent(incident.id)}` : `/monitoring?alarm=${encodeURIComponent(alarm.id)}`, 'View warning', 'bad');
+  }
+  if (api?.tone === 'bad') return advice('Check whether clients can work', nextCheck(api), '/control?task=health', 'Check apps', 'bad');
+  if (incidents.length) return advice('Follow up on an open incident', 'Review the last update with the person investigating. Confirm recovery with support.', '/monitoring', 'Review incidents');
+  const failed = rows.find(r => r.tone === 'bad');
+  if (failed) return advice(`${failed.name} needs attention`, checkMeaning(failed.key) + ' Ask engineering to review the result.', '/overview', 'Review checks');
+  if (!feed?.reachable || !feed.alarms?.length || feed.alarms.some(a => a.state !== 'OK')) {
+    return advice('Some warnings could be missing', 'Refresh alerts. If they remain unavailable, ask engineering to check the service directly.', '/monitoring', 'Check alerts');
+  }
+  if (!['api', 'backup', 'security', 'tests'].every(key => rows.some(r => r.key === key && r.checkedAt && ['ok', 'warn'].includes(r.tone)))
+    || rows.some(r => r.tone === 'none') || !Array.isArray(status?.failedPulls)) {
+    return advice('Some results are missing', 'Open the checks and review unavailable results before reporting that everything is working.', '/overview', 'See checks');
+  }
+  if (status.failedPulls.length) return advice('Ask the change author to review failed checks', checkMeaning('tests'), '/pulls', 'See proposals');
+  if (!release?.reachable || release.next === 'UNKNOWN') return advice('Update status is unknown', 'Ask the owner to confirm the last successful publication. Avoid starting a second update.', '/releases', 'Check updates');
+  const waiting = release.runs?.find(run => run.status === 'waiting');
+  if (waiting) return advice('An update is waiting for review', role === 'OWNER'
+    ? 'Confirm the version, destination and effect on clients. Leave it waiting if anything is unclear.'
+    : 'Notify the designated owner. You can follow the decision here.', `/releases?run=${waiting.id}`, 'See decision');
+  if (rows.some(r => r.tone === 'warn')) return advice('Review pending checks', 'Some results still need review. Check their time and status before reporting completion.', '/overview', 'Review checks');
+  return advice('No urgent issue reported', 'Check new messages and client reports. These checks cannot confirm every signed-in task.', '/notifications', 'Review messages', 'ok');
+}

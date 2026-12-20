@@ -33,7 +33,7 @@ afterEach(() => {
   window.history.replaceState({}, '', '/');
 });
 
-describe('Developer Home', () => {
+describe('Daily overview', () => {
   it('prioritizes one tracked firing alarm and links to its incident, guide, check and release', async () => {
     const go = vi.fn();
     render(<DeveloperHome go={go} me={{ role: 'ENGINEER' }} />);
