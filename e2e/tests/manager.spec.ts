@@ -5,7 +5,7 @@
  */
 import { appLeave, decideLeave } from '../support/seed';
 import { appDay, dmy, iso, todayIST, webSpan, weekday, workdayFromNow } from '../support/dates';
-import { expectBalance, readBalance } from '../support/leave';
+import { expectBalance, inThisYear, readBalance, showLeavePeriod } from '../support/leave';
 import { allowNoise, expect, test } from '../support/fixtures';
 import { choose } from '../support/ui';
 
@@ -34,7 +34,7 @@ test.describe('Rahul manages his team', () => {
     /* Imran sees it approved and his balance moved from waiting to taken. */
     await imran.goto('Leave');
     await expect(imran.request(appDay(day))).toContainText('Approved');
-    await expectBalance(imran.balance('Casual leave'), { left: before.left, waiting: before.waiting - 1 });
+    await expectBalance(imran.balance('Casual leave'), { left: before.left, waiting: before.waiting - Number(inThisYear(day)) });
 
     /* Who's away shows him. */
     await rahul.open("Who's away");
@@ -71,7 +71,8 @@ test.describe('Rahul manages his team', () => {
     const mine = lakshmi.request(appDay(from));
     await expect(mine).toContainText(/Rejected|Not approved|Declined/);
     await expect(mine, 'she sees the reason').toContainText('Dyeing batch due that week');
-    await expectBalance(lakshmi.balance('Casual leave'), { left: before.left + 2, waiting: before.waiting - 2 }, 'nothing taken: the two days are back');
+    const returned = [from, to].filter(inThisYear).length;
+    await expectBalance(lakshmi.balance('Casual leave'), { left: before.left + returned, waiting: before.waiting - returned }, 'rejection restores the days in this balance year');
   });
 
   test('M3: two waiting items, approved once each even on a double tap', { tag: ['@M3'] }, async ({ asManager: rahul, app, w }, testInfo) => {
@@ -82,6 +83,7 @@ test.describe('Rahul manages his team', () => {
     await appLeave(w, 'deepak', b, b, 'Travel back');
     const deepak = await app('deepak');
     await deepak.goto('Leave');
+    for (const day of [a, b]) await expect(deepak.request(appDay(day))).toContainText('Waiting');
     const before = await readBalance(deepak.balance('Casual leave'));
 
     await rahul.goto();
@@ -95,7 +97,7 @@ test.describe('Rahul manages his team', () => {
     await expect(deepak.request(appDay(a))).toContainText('Approved');
     await expect(deepak.request(appDay(b))).toContainText('Approved');
     const after = await readBalance(deepak.balance('Casual leave'));
-    expect(after.waiting).toBe(before.waiting - 2);
+    expect(after.waiting).toBe(before.waiting - [a, b].filter(inThisYear).length);
     expect(after.left, 'two days taken once each: nothing more comes off').toBe(before.left);
   });
 
@@ -191,11 +193,7 @@ test.describe('Rahul manages his team', () => {
     await ask.getByLabel('Reason').fill('School admission for my son');
     await ask.getByRole('button', { name: 'Send' }).click();
     await expect(ask).toBeHidden();
-    // The fixture uses calendar-year leave periods, and a retry can land in the next year.
-    const period = rahul.main.getByRole('group', { name: 'Leave period' });
-    const requestYear = period.getByText(from.slice(0, 4), { exact: true });
-    if (!(await requestYear.isVisible())) await period.getByRole('button', { name: 'Next leave period' }).click();
-    await expect(requestYear).toBeVisible();
+    await showLeavePeriod(rahul.main, from);
     await expect(rahul.row('School admission for my son').or(rahul.row(webSpan(from, to)))).toContainText(/Waiting/);
 
     await rahul.open('Inbox');

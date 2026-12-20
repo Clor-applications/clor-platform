@@ -5,6 +5,17 @@ import { todayIST } from './dates';
 /** The employee app's balance cards are this year's; leave that falls next year (late December runs) moves next year's. */
 export const inThisYear = (isoDate: string) => isoDate.slice(0, 4) === String(todayIST().getFullYear());
 
+/** The seeded companies use calendar years. My leave opens on the current period. */
+export async function showLeavePeriod(main: Locator, date: string) {
+  const period = main.getByRole('group', { name: 'Leave period' });
+  await expect(period).toBeVisible();
+  const year = period.getByText(date.slice(0, 4), { exact: true });
+  if (!inThisYear(date) && !(await year.isVisible())) {
+    await period.getByRole('button', { name: 'Next leave period' }).click();
+  }
+  await expect(year).toBeVisible();
+}
+
 /** "Casual leave 10 left of 12 · 2 waiting" → { left: 10, of: 12, waiting: 2 }. */
 export async function readBalance(line: Locator) {
   const text = (await line.textContent()) || '';
