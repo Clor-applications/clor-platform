@@ -45,12 +45,16 @@ const open = (c: any, body: Record<string, unknown> = {}) =>
   request(app).post('/api/support/tickets').set(at(c)).send({ subject: 'Payslips show the wrong month', body: 'Every payslip for October says September at the top.', category: 'PROBLEM', app: 'payroll', ...body });
 
 describe('customer tickets', () => {
-  it('a member opens one; they and the owner see it, another account does not; CLOR staff hear of it', async () => {
+  it('a member opens one; they and the owner see it, another account does not; CLOR staff hear of it', async ({ onTestFinished }) => {
     const o = await company('tko');
     const m = await member(o);
     const sup = await staff('SUPPORT');
     mails.length = 0;
     const r = (await open(m, { requestId: 'req_7Hk2mQ9xLp3vT8wZ', urgent: true }).expect(201)).body.ticket;
+    // Keep this urgent ticket out of other tests' shared Ops home queue.
+    onTestFinished(async () => {
+      await db(() => platformPrisma.supportTicket.delete({ where: { id: r.id } }));
+    });
     expect(r.code).toMatch(/^T-\d+$/); /* From 1001 in a migrated database; the test schema is pushed. */
     expect(r).toMatchObject({ status: 'OPEN', app: 'payroll', requestId: 'req_7Hk2mQ9xLp3vT8wZ', openedBy: 'Meera Pillai' });
     await new Promise((x) => setTimeout(x, 300));
