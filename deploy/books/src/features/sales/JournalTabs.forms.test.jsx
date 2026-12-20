@@ -71,7 +71,7 @@ describe('journal tabs on transaction forms', () => {
     ['TDS challan', ChallanForm],
   ])('opens a read-only journal and preserves entry fields on the %s form', (_, Form) => {
     render(<Form {...props} />);
-    const journalLabel = Form === InvoiceForm ? 'Journal' : 'Journal Items';
+    const journalLabel = Form === InvoiceForm || Form === StockTransferEditor ? 'Journal' : 'Journal Items';
     const lines = screen.getByRole('tab', { name: 'Line Items' });
     const journal = screen.getByRole('tab', { name: journalLabel });
     expect(lines).toHaveAttribute('aria-selected', 'true');
@@ -101,7 +101,8 @@ describe('journal tabs on transaction forms', () => {
 
     fireEvent.click(journal);
     const preview = () => within(screen.getByRole('tabpanel', { name: 'Journal Items' }));
-    expect(preview().getByRole('cell', { name: 'Purchase Accounts' })).toBeVisible();
+    const purchaseRow = preview().getByRole('row', { name: /Purchase Accounts.*100/ });
+    expect(within(purchaseRow).getAllByRole('cell')[0]).toHaveTextContent(/^Purchase Accounts$/);
     expect(preview().getAllByRole('cell', { name: /100/ }).length).toBeGreaterThan(1);
 
     fireEvent.click(lines);
@@ -113,8 +114,8 @@ describe('journal tabs on transaction forms', () => {
 
   it('shows the named IGST ledgers on an interstate transfer', () => {
     render(<StockTransferEditor {...props} initial={transfer} />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Journal Items' }));
-    const preview = within(screen.getByRole('tabpanel', { name: 'Journal Items' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Journal' }));
+    const preview = within(screen.getByRole('tabpanel', { name: 'Journal' }));
     expect(preview.getByRole('cell', { name: 'Input IGST' })).toBeVisible();
     expect(preview.getByRole('cell', { name: 'Output IGST' })).toBeVisible();
   });
