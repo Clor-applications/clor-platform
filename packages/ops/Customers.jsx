@@ -118,7 +118,8 @@ function HealthCell({ health }) {
 }
 
 /** On the customer's page: the word, then each of the three reasons and, where there is one, what to do next. */
-function HealthPanel({ health }) {
+const HEALTH_LINKS = { payment: ['money', 'View billing'], support: ['requests', 'View requests'], usage: ['activity', 'View activity'] };
+function HealthPanel({ health, setTab }) {
   if (!health) return null;
   const [word, tone] = HEALTH[health.level];
   return (
@@ -132,7 +133,10 @@ function HealthPanel({ health }) {
           <li key={r.key}>
             <span className="ops-health-part">{HEALTH_PART[r.key] || r.key}</span>
             <span className={r.level === 'good' ? 'ws-item-sub' : 'ops-ink'}>{r.text}</span>
-            {r.action ? <span className="ops-health-action">{r.action}</span> : null}
+            {r.action && <div className="ops-health-action">
+              <span>{r.action}</span>
+              {HEALTH_LINKS[r.key] && <div><button type="button" className="ops-link" onClick={() => setTab(HEALTH_LINKS[r.key][0])}>{HEALTH_LINKS[r.key][1]}</button></div>}
+            </div>}
           </li>
         ))}
       </ul>
@@ -311,7 +315,7 @@ const TABS = [
   ['activity', 'Timeline'],
 ];
 
-export function CustomerPage({ id, tab: asked, role, back, setTab, openDemo, openLink = () => {}, openDenials, openOrgs }) {
+export function CustomerPage({ id, tab: asked, role, back, backLabel = 'Accounts', work, setTab, openDemo, openLink = () => {}, openDenials, openOrgs }) {
   /* An old or mistyped link opens the overview rather than an empty page. */
   const tab = TABS.some(([k]) => k === asked) ? asked : 'overview';
   const [d, setD] = useState(null);
@@ -356,7 +360,7 @@ export function CustomerPage({ id, tab: asked, role, back, setTab, openDemo, ope
     <>
       <div>
         <button type="button" className="ops-back" onClick={back}>
-          <ArrowLeft size={14} aria-hidden="true" /> Accounts
+          <ArrowLeft size={14} aria-hidden="true" /> {backLabel}
         </button>
       </div>
       <PageHead
@@ -385,7 +389,7 @@ export function CustomerPage({ id, tab: asked, role, back, setTab, openDemo, ope
         {cancelling ? <span className="ws-pill ws-pill--warn">Cancels at period end{s.currentPeriodEnd ? `, ${day(s.currentPeriodEnd)}` : ''}</span> : null}
         {a.legacyUnrestrictedAt && !s ? <span className="ws-pill ws-pill--warn">No plan: every app open</span> : null}
       </div>
-      <HealthPanel health={d.health} />
+      <HealthPanel health={d.health} setTab={setTab} />
       {(d.incidents || []).map((i) => (
         <p key={i.id} className="ws-notice" role="status">
           <span className="ws-pill ws-pill--warn">{i.kind === 'MAINTENANCE' ? 'Maintenance' : 'Open incident'}</span> This customer is hit by “{i.title}” ({STATE_WORD[i.state] || i.state}, since {when(i.startsAt)}). {i.owner ? `${i.owner} is handling it.` : 'Nobody is handling it yet.'}{' '}
@@ -405,6 +409,7 @@ export function CustomerPage({ id, tab: asked, role, back, setTab, openDemo, ope
       {tab !== 'notes' ? <PinnedNotes id={id} onOpen={() => setTab('notes')} /> : null}
       <Tabs label={name} tabs={TABS} value={tab} onChange={setTab} />
       <div role="tabpanel" aria-labelledby={`tab-${tab}`} className="grid gap-8">
+        {tab === 'overview' && work}
         {tab === 'overview' ? <Overview d={d} plan={plan} setTab={setTab} role={role} openDenials={openDenials} openOrgs={openOrgs} /> : null}
         {tab === 'subscription' ? <Subscription d={d} name={name} plan={plan} role={role} reload={load} openInvoice={(invoiceId) => openLink({ page: 'invoices', id: invoiceId })} /> : null}
         {tab === 'limits' ? <Limits id={id} name={name} role={role} /> : null}

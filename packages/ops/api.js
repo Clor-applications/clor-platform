@@ -36,7 +36,7 @@ export const opsDealQuote = (id, body) => apiFetch(`/ops/accounts/${enc(id)}/dea
 export const opsSetDeal = (id, body) => apiFetch(`/ops/accounts/${enc(id)}/deal`, { ...o, method: 'POST', body });
 export const opsSubscriptions = (params) => apiFetch(`/ops/subscriptions${q(params)}`, o);
 /* Two-person approval (server: routes/opsApprovals.ts). */
-export const opsApprovals = (status, page) => apiFetch(`/ops/approvals${q({ status, page })}`, o);
+export const opsApprovals = (status, page, id) => apiFetch(`/ops/approvals${q({ status, page, id })}`, o);
 export const opsApprovalStep = (id, step, note) => apiFetch(`/ops/approvals/${enc(id)}/${step}`, { ...o, method: 'POST', body: note ? { note } : {} });
 export const opsApprovalLimit = (discountPercent, reason) => apiFetch('/ops/approvals/settings', { ...o, method: 'PUT', body: { discountPercent, reason } });
 export const opsAudit = (params) => apiFetch(`/ops/audit${q(params)}`, o);
@@ -114,6 +114,7 @@ export const opsBrokenConnections = (view) => apiFetch(`/ops/connections/broken$
 export const opsSearch = (q) => apiFetch(`/ops/search?q=${encodeURIComponent(q)}`, o);
 export const opsRequestLookup = (id) => apiFetch(`/ops/request-lookup?id=${encodeURIComponent(id)}`, o);
 /* Home, the audit log and staff (server: routes/ops.ts). */
+export const opsWork = params => apiFetch(`/ops/my-work${q(params)}`, o);
 export const opsHome = () => apiFetch('/ops/home', o);
 export const opsMarkQueue = (key, kind) => apiFetch('/ops/home/marks', { ...o, method: 'POST', body: { key, kind } });
 export const opsUnmarkQueue = (key, kind) => apiFetch('/ops/home/marks', { ...o, method: 'DELETE', body: { key, kind } });
