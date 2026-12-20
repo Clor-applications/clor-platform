@@ -665,6 +665,8 @@ paymentsRouter.post('/orgs/:orgId/payments/:paymentId/reverse', async (req, res)
     return { row, settlements, reversedEntries: entries.length };
   });
   if (!updated) return res.status(409).json({ error: 'Refresh the voucher and unreconcile any bank match before reversing.' });
+  await recordAudit(req, { entity: payment.direction, entityId: payment.id, action: 'REVERSE',
+    message: 'Reversed voucher ' + payment.number });
   res.json({
     payment: normalize(updated.row),
     reversedEntries: updated.reversedEntries,
