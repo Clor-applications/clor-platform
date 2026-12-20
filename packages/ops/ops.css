@@ -1513,6 +1513,14 @@ html[data-portal='ops'] #ops-main .ops-revenue-stats .ws-stat { height: auto !im
 }
 
 /* The same source records appear in My work and on an account. */
+.ops-schedule, .ops-schedule label { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.ops-schedule :is(input, select, textarea) { min-width: 0; width: 100%; }
+.ops-schedule .ws-name-link { justify-self: start; text-align: left; min-height: 32px; }
+@media (max-width: 720px) {
+  .ops-schedule .ws-name-link, .ops-schedule .ws-btn, .ops-work-table td:last-child .ws-btn {
+    min-height: 44px; height: auto !important;
+  }
+}
 .ops-work { display: grid; gap: 16px; min-width: 0; container-type: inline-size; }
 .ops-work > * { min-width: 0; }
 .ops-work-filters, .ops-work-tags { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

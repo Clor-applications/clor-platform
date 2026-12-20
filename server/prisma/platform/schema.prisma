@@ -1436,6 +1436,9 @@ model DemoRequest {
   assignedToUserId      String?
   /// When to call them next. Shown as due in Demo requests and on the console's Home.
   followUpAt            DateTime?
+  /// Internal appointment in UTC, independent of the day to call back.
+  demoAt                DateTime?
+  demoMinutes           Int?
   /// Where the visitor came from: utm_source, else the referring site, else "direct".
   source                String?
   /// The first landing's utm_source, utm_medium, utm_campaign, referrer and page, as the website saw them.
@@ -1448,6 +1451,7 @@ model DemoRequest {
   @@index([status, createdAt])
   @@index([assignedToUserId, followUpAt])
   @@index([followUpAt])
+  @@index([assignedToUserId, demoAt])
   @@index([createdAt])
   @@index([email, createdAt])
 }

@@ -175,3 +175,72 @@ describe('Demo requests as a pipeline', () => {
     await waitFor(() => expect(api.set).toHaveBeenCalledWith('d1', { status: 'NEW', note: null, assignedToUserId: 'u-ravi', followUpAt: '2026-11-20T00:00:00+05:30' }));
   });
 });
+
+describe('staff demo schedule', () => {
+  const reviewedAt = '2026-12-20T08:12:00.000Z';
+  const request = { ...asha, updatedAt: reviewedAt, assignedToUserId: 'u-ravi', assignedToName: 'Ravi Sales' };
+  const booked = { ...request, demoAt: '2030-05-08T06:00:00.000Z', demoMinutes: 45 };
+  const click = name => fireEvent.click(screen.getByRole('button', { name }));
+
+  it('keeps team failure distinct from an empty list of hosts and retries it', async () => {
+    api.one.mockResolvedValue({ request: asha, history: [] });
+    api.team.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValue({ team: [] });
+    render(<DemoRequestDetail id="d1" role="SALES" />);
+    fireEvent.click(await screen.findByText('Try again'));
+    expect(await screen.findByText(/No hosts available/)).toBeInTheDocument();
+    expect(api.team).toHaveBeenCalledTimes(2);
+  });
+
+  it('requires a host, sends the chosen India time and retains the separate call date', async () => {
+    api.one.mockResolvedValue({ request: { ...asha, updatedAt: reviewedAt }, account: null, history: [] });
+    api.set.mockResolvedValue({});
+    render(<DemoRequestDetail id="d1" role="SALES" />);
+    fireEvent.click(await screen.findByText('Schedule demo'));
+    fireEvent.change(screen.getByLabelText('Demo time (India)'), { target: { value: '2030-05-08T11:30' } });
+    expect(screen.getByRole('button', { name: 'Save demo' })).toBeDisabled();
+    await pickOption(screen.getByLabelText('Looked after by'), 'Ravi Sales');
+    fireEvent.change(screen.getByLabelText('Duration'), { target: { value: '45' } });
+    fireEvent.change(screen.getByLabelText('Follow up on'), { target: { value: '2030-05-09' } });
+    click('Save demo');
+    await waitFor(() => expect(api.set).toHaveBeenCalledWith('d1', {
+      reviewedAt, status: 'NEW', note: null, assignedToUserId: 'u-ravi', followUpAt: '2030-05-09T00:00:00+05:30',
+      appointment: { at: '2030-05-08T11:30:00+05:30', minutes: 45 },
+    }));
+  });
+
+  it('keeps the reviewed time when another operator edits the appointment and allows explicit reload', async () => {
+    api.one.mockResolvedValue({ request: booked, history: [] });
+    api.set.mockRejectedValueOnce(Object.assign(new Error('Request changed'), { code: 'REQUEST_CHANGED' }));
+    render(<DemoRequestDetail id="d1" role="SUPPORT" />);
+    fireEvent.click(await screen.findByText('Reschedule'));
+    expect(screen.getByLabelText('Demo time (India)')).toHaveValue('2030-05-08T11:30');
+    fireEvent.change(screen.getByLabelText('Duration'), { target: { value: '60' } });
+    click('Save demo');
+    const reload = await screen.findByText('Discard my edits and reload');
+    expect(screen.getByRole('button', { name: 'Save demo' })).toBeDisabled();
+    fireEvent.click(reload);
+    await screen.findByText('Reschedule');
+    expect(api.one).toHaveBeenCalledTimes(2);
+  });
+
+  it('requires confirmation to remove an appointment and keeps the linked account', async () => {
+    api.one.mockResolvedValue({ request: { ...booked, status: 'ACCOUNT_CREATED' }, history: [] });
+    api.set.mockResolvedValue({});
+    render(<DemoRequestDetail id="d1" role="BILLING" />);
+    fireEvent.click(await screen.findByText('Cancel demo'));
+    expect(api.set).not.toHaveBeenCalled();
+    click('Undo demo changes');
+    click('Cancel demo');
+    click('Confirm cancellation');
+    expect(api.set).toHaveBeenCalledWith('d1', { reviewedAt, appointment: null });
+  });
+
+  it('shows the booking to a viewer without offering any scheduling actions', async () => {
+    api.one.mockResolvedValue({ request: booked, history: [] });
+    render(<DemoRequestDetail id="d1" role="READ_ONLY" />);
+    expect(await screen.findByText(/IST · 45 min/)).toBeInTheDocument();
+    expect(screen.queryByText('Reschedule')).toBeNull();
+    expect(screen.queryByText('Mark demo held')).toBeNull();
+    expect(screen.queryByText('Cancel demo')).toBeNull();
+  });
+});

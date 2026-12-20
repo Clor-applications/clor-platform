@@ -246,9 +246,13 @@ function Console({ onForgot }) {
 
   const go = useCallback((page, params = {}, id = '', tab = '', replace = false) => {
     const move = () => {
-      const hash = routeHash({ page, id, tab, params });
-      // A dashboard count or service alert opens its own results. Back from a record restores the list.
       const from = parseRoute(window.location.hash);
+      // Keep a request's list filters or customer return path across a pricing visit.
+      if (page === 'demoPricing' && from.page === 'demos' && from.id) views.set('demoOrigin', from);
+      const origin = views.get('demoOrigin');
+      const returning = page === 'demos' && id && from.page === 'demoPricing' && from.params.request === id && origin?.id === id;
+      const hash = routeHash({ page, id, tab, params: returning ? { ...origin.params, ...params } : params });
+      // A dashboard count or service alert opens its own results. Back from a record restores the list.
       if (!id && !from.id && (params.status || params.tag || from.page === 'home')) views.delete(page);
       if (menu.current?.contains(document.activeElement)) mainRef.current?.focus({ preventScroll: true });
       if (replace || hash === window.location.hash) window.history.replaceState(null, '', hash);

@@ -45,10 +45,15 @@ const VIEWS = [
   ['all', 'Everyone’s'],
   ['mine', 'Mine'],
   ['due', 'Follow up today'],
+  ['scheduled', 'Scheduled demos'],
   ['unassigned', 'Nobody’s yet'],
 ];
 /* A follow-up date as the day in India, and whether it is today or earlier. */
 const istDay = (d) => new Date(new Date(d).getTime() + 330 * 60_000).toISOString().slice(0, 10);
+const istInput = d => d ? new Date(Date.parse(d) + 330 * 60_000).toISOString().slice(0, 16) : '';
+const appointmentTime = d => new Date(d).toLocaleString('en-IN', {
+  day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata',
+}) + ' IST';
 const isDue = (d) => Boolean(d) && istDay(d) <= istDay(Date.now());
 const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—');
 
@@ -124,7 +129,7 @@ export function DemoRequests({ openRequest, initial = {}, onFilters }) {
       ) : data.requests.length === 0 ? (
         <div className="ws-empty">
           <p>
-            {view.view === 'due'
+            {view.view === 'scheduled' ? 'No scheduled demos match these filters.' : view.view === 'due'
               ? 'No follow-up is due today.'
               : view.view === 'mine'
                 ? 'No open request is yours.'
@@ -138,7 +143,7 @@ export function DemoRequests({ openRequest, initial = {}, onFilters }) {
       ) : (
         <div className="ws-table-wrap">
           <table className="ws-table ops-stack ops-leads">
-            <caption className="sr-only">{view.view === 'due' ? 'Demo requests, earliest follow-up first' : 'Demo requests, newest first'}</caption>
+            <caption className="sr-only">{view.view === 'scheduled' ? 'Demo appointments, earliest first' : view.view === 'due' ? 'Demo requests, earliest follow-up first' : 'Demo requests, newest first'}</caption>
             <thead>
               <tr>
                 <th>Date</th>
@@ -148,7 +153,7 @@ export function DemoRequests({ openRequest, initial = {}, onFilters }) {
                 <th>Size</th>
                 <th className="num">Users</th>
                 <th>Looked after by</th>
-                <th>Follow up</th>
+                <th>Next dates</th>
                 <th>Status</th>
               </tr>
             </thead>
@@ -171,7 +176,12 @@ export function DemoRequests({ openRequest, initial = {}, onFilters }) {
                   <td data-label="Size">{SIZE[r.companySize] || r.companySize || '—'}</td>
                   <td data-label="Users" className="num">{r.users ?? '—'}</td>
                   <td data-label="Owner">{r.assignedToName || <span className="ws-item-sub">Nobody yet</span>}</td>
-                  <td data-label="Follow up">{r.followUpAt ? <span className={isDue(r.followUpAt) && !['ACCOUNT_CREATED', 'NOT_A_FIT'].includes(r.status) ? 'ws-pill ws-pill--warn' : undefined}>{day(r.followUpAt)}</span> : '—'}</td>
+                  <td data-label="Next dates">
+                    {r.demoAt && <div><b>Demo</b> {appointmentTime(r.demoAt)} · {r.demoMinutes} min</div>}
+                    {r.followUpAt && !['ACCOUNT_CREATED', 'NOT_A_FIT'].includes(r.status)
+                      ? <div>Follow up <span className={isDue(r.followUpAt) ? 'ws-pill ws-pill--warn' : undefined}>{day(r.followUpAt)}</span></div>
+                      : !r.demoAt && '—'}
+                  </td>
                   <td data-label="Status"><DemoPill status={r.status} /></td>
                 </tr>
               ))}
@@ -198,7 +208,14 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const [note, setNote] = useState('');
   const [owner, setOwner] = useState('');
   const [followUp, setFollowUp] = useState('');
+  const [slot, setSlot] = useState('');
+  const [minutes, setMinutes] = useState(30);
+  const [action, setAction] = useState('');
+  const [stale, setStale] = useState(false);
   const [team, setTeam] = useState([]);
+  const [teamError, setTeamError] = useState('');
+  const [teamRevision, retryTeam] = useState(0);
+  const [teamLoaded, setTeamLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [creating, setCreating] = useState(false);
@@ -207,6 +224,11 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
       .then((r) => {
         setD(r);
         setError('');
+        setSlot(istInput(r.request.demoAt));
+        setMinutes(r.request.demoMinutes || 30);
+        setAction('');
+        setSaveError('');
+        setStale(false);
         setStatus(r.request.status);
         setNote(r.request.note || '');
         setOwner(r.request.assignedToUserId || '');
@@ -216,14 +238,25 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   }, [id]);
   useEffect(load, [load]);
   useEffect(() => {
+    if (!may(role, 'SALES', 'SUPPORT', 'BILLING')) return;
+    let live = true;
+    setTeamError('');
     opsDemoTeam()
-      .then((t) => setTeam(t?.team || []))
-      .catch(() => setTeam([]));
-  }, []);
+      .then((t) => { if (live) { setTeam(t?.team || []); setTeamLoaded(true); } })
+      .catch((e) => { if (live) setTeamError(errorWords(e, 'load the team')); });
+    return () => { live = false; };
+  }, [role, teamRevision]);
 
   const r = d?.request;
   const wasFollowUp = r?.followUpAt ? istDay(r.followUpAt) : '';
-  const changed = Boolean(r) && (status !== r.status || note.trim() !== (r.note || '') || owner !== (r.assignedToUserId || '') || followUp !== wasFollowUp);
+  const editing = action === 'edit';
+  const remove = action === 'cancel' || status === 'NOT_A_FIT';
+  const done = !remove && (action === 'done' || (r?.demoAt && status === 'DEMO_DONE' && r.status !== status));
+  const scheduled = !remove && !done && (editing || Boolean(r?.demoAt));
+  const slotChanged = editing && (slot !== istInput(r?.demoAt) || minutes !== (r?.demoMinutes || 30));
+  const slotTime = Date.parse(slot + ':00+05:30');
+  const invalidSlot = scheduled && (!owner || !slot || (slotChanged && !(slotTime > Date.now())));
+  const changed = Boolean(r) && (slotChanged || action === 'done' || action === 'cancel' || status !== r.status || note.trim() !== (r.note || '') || owner !== (r.assignedToUserId || '') || followUp !== wasFollowUp);
   /* Leaving the page, or closing the tab, with a change not saved asks first. */
   useUnsavedChanges(changed);
   if (!d) return error ? <Err onRetry={() => (setError(''), load())}>{error}</Err> : <Loading />;
@@ -233,12 +266,15 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
 
   const save = async (e) => {
     e.preventDefault();
+    if (invalidSlot || saving || stale || !changed) return;
     setSaving(true);
     setSaveError('');
     try {
       await opsSetDemoStatus(r.id, {
-        status,
-        note: note.trim() || null,
+        ...(r.updatedAt ? { reviewedAt: r.updatedAt } : {}),
+        ...(!closed ? { status, note: note.trim() || null } : {}),
+        ...(done ? { appointment: 'done' } : remove && r.demoAt ? { appointment: null }
+          : slotChanged && scheduled ? { appointment: { at: slot + ':00+05:30', minutes } } : {}),
         ...(owner !== (r.assignedToUserId || '') ? { assignedToUserId: owner || null } : {}),
         /* A date is a day in India: midnight IST, due all that day. */
         ...(followUp !== wasFollowUp ? { followUpAt: followUp ? `${followUp}T00:00:00+05:30` : null } : {}),
@@ -247,6 +283,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
       countsChanged();
       load();
     } catch (err) {
+      setStale(err.code === 'REQUEST_CHANGED' || err.data?.code === 'REQUEST_CHANGED');
       setSaveError(errorWords(err, 'save the demo request'));
     } finally {
       setSaving(false);
@@ -324,26 +361,27 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
           </Panel>
         </div>
         <aside className="ws-side">
-          <Panel title="Status">
-            {closed || !mayMove ? (
+          <Panel title="Demo and follow-up">
+            {!mayMove ? (
               <div className="grid gap-2">
                 <div><DemoPill status={r.status} /></div>
+                {r.demoAt && <p>Demo on {appointmentTime(r.demoAt)} · {r.demoMinutes} min</p>}
                 <p className="ws-card-blurb">Looked after by {r.assignedToName || 'nobody yet'}{r.followUpAt && !closed ? `; follow up on ${day(r.followUpAt)}` : ''}.</p>
                 {r.note ? <p className="ws-card-blurb" style={{ whiteSpace: 'pre-line' }}>{r.note}</p> : null}
               </div>
             ) : (
-              <form className="grid gap-4" onSubmit={save}>
-                <label className="grid gap-1">
+              <form className="grid gap-4 ops-schedule" onSubmit={save}>
+                {closed ? <div><DemoPill status={r.status} /></div> : <label className="grid gap-1">
                   <span className="text-sm font-semibold">Status</span>
                   <select className="ui-select" value={status} onChange={(e) => setStatus(e.target.value)}>
                     {SETTABLE.map((k) => (
                       <option key={k} value={k}>{DEMO_STATUS[k]}</option>
                     ))}
                   </select>
-                </label>
+                </label>}
                 <label className="grid gap-1">
                   <span className="text-sm font-semibold">Looked after by</span>
-                  <SelectField className="ui-select" value={owner} onChange={(e) => setOwner(e.target.value)}>
+                  <SelectField className="ui-select" disabled={!teamLoaded} value={owner} onChange={(e) => setOwner(e.target.value)}>
                     <option value="">Nobody yet</option>
                     {team.map((t) => (
                       <option key={t.userId} value={t.userId}>{t.name}</option>
@@ -351,17 +389,57 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
                     {owner && !team.some((t) => t.userId === owner) ? <option value={owner}>{r.assignedToName || 'Someone who left the team'}</option> : null}
                   </SelectField>
                 </label>
-                <label className="grid gap-1">
-                  <span className="text-sm font-semibold">Follow up on</span>
-                  <input type="date" className="ui-input" value={followUp} onChange={(e) => setFollowUp(e.target.value)} disabled={status === 'NOT_A_FIT'} />
-                </label>
-                <label className="grid gap-1">
-                  <span className="text-sm font-semibold">Note</span>
-                  <textarea className="ui-input" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="Called, demo on Thursday at 11" />
-                </label>
+                {teamError ? <Err onRetry={() => retryTeam(n => n + 1)}>{teamError}</Err>
+                  : !teamLoaded ? <span role="status">Loading team…</span>
+                  : !team.length && <p role="status">No hosts available. Ask the owner to check Staff and roles.</p>}
+                <div className="grid gap-2">
+                  {r.demoAt && <p><b>Booked demo</b><br />{appointmentTime(r.demoAt)} · {r.demoMinutes} min</p>}
+                  {remove || done ? (
+                    <p role="status" className="ws-notice">{status === 'NOT_A_FIT'
+                      ? 'Saving closes the request and clears the demo and follow-up.'
+                      : done ? 'Saving records the demo as held and frees the time.' : 'Saving removes the appointment. Tell the client about the cancellation.'}</p>
+                  ) : editing ? <>
+                    <label className="grid gap-1">
+                      <span className="text-sm font-semibold">Demo time (India)</span>
+                      <input type="datetime-local" className="ui-input" required step="60" value={slot} onChange={(e) => setSlot(e.target.value)} />
+                    </label>
+                    <label className="grid gap-1">
+                      <span className="text-sm font-semibold">Duration</span>
+                      <select className="ui-select" value={minutes} onChange={e => setMinutes(Number(e.target.value))}>
+                        {[15, 30, 45, 60, 90, 120].map(n => <option value={n} key={n}>{n} minutes</option>)}
+                      </select>
+                    </label>
+                    {slotTime > Date.now() && <p role="status">{appointmentTime(slotTime)} · {minutes} min</p>}
+                    <p className="ws-card-blurb">This reserves time in My work. Confirm the time with the client yourself. No invitation is sent.</p>
+                  </> : <div className="ops-inline-actions">
+                    <button type="button" className="ws-name-link" onClick={() => setAction('edit')}>{r.demoAt ? 'Reschedule' : 'Schedule demo'}</button>
+                    {r.demoAt && <>
+                      <button type="button" className="ws-name-link" onClick={() => setAction('done')}>Mark demo held</button>
+                      <button type="button" className="ws-name-link" onClick={() => setAction('cancel')}>Cancel demo</button>
+                    </>}
+                  </div>}
+                  {action && status !== 'NOT_A_FIT' && <button type="button" className="ws-name-link" onClick={() => {
+                    setAction(''); setSlot(istInput(r.demoAt)); setMinutes(r.demoMinutes || 30);
+                  }}>Undo demo changes</button>}
+                  {invalidSlot && <p role="status" className="ws-card-blurb">{!owner ? 'Choose who will run the demo above.' : 'Choose a future time in India.'}</p>}
+                  {scheduled && owner && owner !== r.assignedToUserId && <p className="ws-card-blurb">The demo will appear in My work for {team.find(t => t.userId === owner)?.name || 'the selected person'}.</p>}
+                </div>
+                {!closed ? <>
+                  <label className="grid gap-1">
+                    <span className="text-sm font-semibold">Follow up on</span>
+                    <input type="date" className="ui-input" value={followUp} onChange={(e) => setFollowUp(e.target.value)} disabled={status === 'NOT_A_FIT'} />
+                  </label>
+                  <label className="grid gap-1">
+                    <span className="text-sm font-semibold">Note</span>
+                    <textarea className="ui-input" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="What did the client ask for?" />
+                  </label>
+                </> : r.note && <p className="ws-card-blurb">{r.note}</p>}
                 <Err>{saveError}</Err>
+                {stale && <button type="button" className="ws-name-link" onClick={load}>Discard my edits and reload</button>}
                 <div>
-                  <Button plain className="ws-btn ws-btn--quiet" loading={saving} disabled={!changed} type="submit">Save status and note</Button>
+                  <Button plain className="ws-btn ws-btn--quiet" loading={saving} disabled={!changed || invalidSlot || stale} type="submit">
+                    {action === 'cancel' ? 'Confirm cancellation' : done ? 'Save outcome' : editing || closed ? 'Save demo' : 'Save status and note'}
+                  </Button>
                 </div>
               </form>
             )}
@@ -375,8 +453,11 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
                     <div className="ws-item">
                       <span className="ws-item-text">
                         <span className="ws-item-title">
-                          {e.action === 'DEMO_REQUEST_ASSIGNED'
-                            ? `Given to ${team.find((t) => t.userId === e.detail?.to)?.name || (e.detail?.to ? 'someone' : 'nobody')}`
+                          {e.action === 'DEMO_APPOINTMENT'
+                            ? e.detail?.at ? `${e.detail.previous ? 'Rescheduled' : 'Scheduled'} for ${appointmentTime(e.detail.at)} · ${e.detail.minutes} min`
+                              : `${e.detail?.completed ? 'Held' : 'Cancelled'} demo for ${appointmentTime(e.detail?.previous)}`
+                            : e.action === 'DEMO_REQUEST_ASSIGNED'
+                            ? `Given to ${team.find((t) => t.userId === e.detail?.to)?.name || e.detail?.hostName || (e.detail?.to ? 'another team member' : 'nobody')}`
                             : e.action === 'DEMO_REQUEST_FOLLOW_UP'
                               ? e.detail?.at ? `Follow up on ${day(e.detail.at)}` : 'Follow-up date cleared'
                               : HISTORY[e.action] || `${DEMO_STATUS[e.detail?.from] || e.detail?.from} → ${DEMO_STATUS[e.detail?.to] || e.detail?.to}`}

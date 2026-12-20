@@ -257,6 +257,9 @@ const shape = (r: any) => ({
   assignedToUserId: r.assignedToUserId ?? null,
   assignedToName: r.assignedToName ?? null,
   followUpAt: r.followUpAt ?? null,
+  demoAt: r.demoAt ?? null,
+  demoMinutes: r.demoMinutes ?? null,
+  updatedAt: r.updatedAt,
   source: r.source ?? null,
   sourceDetail: r.sourceDetail ?? null,
   createdAt: r.createdAt,
@@ -274,7 +277,7 @@ const listQuery = z.object({
   status: z.enum(['all', ...DEMO_STATUSES]).optional(),
   page: z.coerce.number().int().min(0).max(10_000).optional(),
   /** mine: assigned to the caller; due: a follow-up today or before; unassigned: nobody looks after it yet. */
-  view: z.enum(['all', 'mine', 'due', 'unassigned']).optional(),
+  view: z.enum(['all', 'mine', 'due', 'unassigned', 'scheduled']).optional(),
   source: z.string().trim().max(60).optional(),
 });
 /** End of today in India: a follow-up "today" is due all day. */
@@ -294,21 +297,25 @@ opsDemoRequestsRouter.get('/ops/demo-requests', (req, res) =>
     const me = req.auth!.userId;
     const dueBy = endOfTodayIst();
     const where = {
-      ...(status !== 'all' ? { status } : view === 'all' ? {} : { status: { in: OPEN_STATUSES } }),
+      ...(status !== 'all' ? { status } : {}),
+      ...(view === 'all' ? {} : view === 'scheduled' ? { demoAt: { not: null } }
+        : view === 'mine' ? { OR: [{ status: { in: OPEN_STATUSES } }, { demoAt: { not: null } }] }
+        : { AND: [{ status: { in: OPEN_STATUSES } }] }),
       ...(source ? { source } : {}),
       ...(view === 'mine' ? { assignedToUserId: me } : {}),
       ...(view === 'unassigned' ? { assignedToUserId: null } : {}),
       ...(view === 'due' ? { followUpAt: { lt: dueBy } } : {}),
     };
     /* Due follow-ups come first, the most overdue at the top; otherwise newest first. */
-    const orderBy = view === 'due' ? [{ followUpAt: 'asc' as const }, { id: 'asc' as const }] : [{ createdAt: 'desc' as const }, { id: 'asc' as const }];
-    const [total, rows, counts, due, mine, unassigned, sources] = await Promise.all([
+    const orderBy = view === 'scheduled' ? [{ demoAt: 'asc' as const }, { id: 'asc' as const }] : view === 'due' ? [{ followUpAt: 'asc' as const }, { id: 'asc' as const }] : [{ createdAt: 'desc' as const }, { id: 'asc' as const }];
+    const [total, rows, counts, due, mine, unassigned, scheduled, sources] = await Promise.all([
       platformPrisma.demoRequest.count({ where }),
       platformPrisma.demoRequest.findMany({ where, orderBy, skip: page * PAGE, take: PAGE }),
       platformPrisma.demoRequest.groupBy({ by: ['status'], _count: true }),
       platformPrisma.demoRequest.count({ where: { followUpAt: { lt: dueBy }, status: { in: OPEN_STATUSES } } }),
-      platformPrisma.demoRequest.count({ where: { assignedToUserId: me, status: { in: OPEN_STATUSES } } }),
+      platformPrisma.demoRequest.count({ where: { assignedToUserId: me, OR: [{ status: { in: OPEN_STATUSES } }, { demoAt: { not: null } }] } }),
       platformPrisma.demoRequest.count({ where: { assignedToUserId: null, status: { in: OPEN_STATUSES } } }),
+      platformPrisma.demoRequest.count({ where: { demoAt: { not: null } } }),
       platformPrisma.demoRequest.groupBy({ by: ['source'], _count: true, where: { source: { not: null } } }),
     ]);
     res.json({
@@ -316,7 +323,7 @@ opsDemoRequestsRouter.get('/ops/demo-requests', (req, res) =>
       page,
       pageSize: PAGE,
       counts: Object.fromEntries(counts.map((c) => [c.status, Number(c._count) || 0])),
-      views: { due, mine, unassigned },
+      views: { due, mine, unassigned, scheduled },
       sources: sources.map((x) => ({ source: x.source, count: Number(x._count) || 0 })).sort((a, b) => b.count - a.count),
       requests: (await withOwners(rows)).map(shape),
     });
@@ -406,48 +413,85 @@ const statusBody = z
     assignedToUserId: z.string().trim().min(1).max(64).optional().nullable(),
     /** When to call next (an ISO date or date-time), or null for none. */
     followUpAt: z.coerce.date().optional().nullable(),
+    reviewedAt: z.string().datetime({ offset: true }).optional(),
+    appointment: z.union([
+      z.object({
+        at: z.string().datetime({ offset: true }).transform((value) => new Date(value)),
+        minutes: z.number().int().refine((value) => [15, 30, 45, 60, 90, 120].includes(value)),
+      }).strict(),
+      z.literal('done'), z.null(),
+    ]).optional(),
   })
-  .refine((b) => b.status !== undefined || b.note !== undefined || b.assignedToUserId !== undefined || b.followUpAt !== undefined, 'Nothing to change.');
+  .refine((b) => b.status !== undefined || b.note !== undefined || b.assignedToUserId !== undefined || b.followUpAt !== undefined || b.appointment !== undefined, 'Nothing to change.');
 
 /** Move a request along, with a note. */
 opsDemoRequestsRouter.patch('/ops/demo-requests/:id', requireOperatorRole('SALES', 'SUPPORT', 'BILLING'), requireOperatorStepUp, (req, res) =>
   outsideTenant('ops: demo request status', async () => {
     const id = String(req.params.id);
     const parsed = statusBody.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message === 'Nothing to change.' ? 'Nothing to change.' : 'Check the status, owner and follow-up date.' });
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message === 'Nothing to change.' ? 'Nothing to change.' : 'Check the status, owner, demo time, duration and follow-up date.' });
     const b = parsed.data;
-    const r = await platformPrisma.demoRequest.findUnique({ where: { id }, select: { status: true, note: true, assignedToUserId: true, followUpAt: true, updatedAt: true } });
+    const r = await platformPrisma.demoRequest.findUnique({ where: { id } });
     if (!r) return res.status(404).json({ error: 'No such request' });
-    if (r.status === 'ACCOUNT_CREATED' && b.status !== undefined) return res.status(409).json({ error: 'The account is made; this request is closed.', code: 'ACCOUNT_CREATED' });
-    if (b.assignedToUserId) {
-      const staff = await platformPrisma.platformOperator.findFirst({ where: { userId: b.assignedToUserId, active: true, role: { not: 'READ_ONLY' } }, select: { userId: true } });
-      if (!staff) return res.status(400).json({ error: 'Choose someone on the CLOR team.' });
-    }
-    const note = b.note === undefined ? r.note : b.note || null;
-    const statusMoved = b.status !== undefined && b.status !== r.status;
-    /*
-     * Only over the request as it was read. A change made in between (the
-     * account created from it, or a colleague's update) used to be overwritten:
-     * an ACCOUNT_CREATED request went back to CONTACTED. Now this one is refused.
-     */
-    const claimed = await platformPrisma.demoRequest.updateMany({
-      where: { id, status: r.status, updatedAt: r.updatedAt },
-      data: {
-        note,
-        ...(b.status !== undefined ? { status: b.status } : {}),
-        ...(statusMoved ? { statusChangedAt: new Date(), statusChangedByUserId: req.auth!.userId } : {}),
-        ...(b.assignedToUserId !== undefined ? { assignedToUserId: b.assignedToUserId } : {}),
-        ...(b.followUpAt !== undefined ? { followUpAt: b.followUpAt } : {}),
-        /* Closed as not a fit: nothing left to follow up. */
-        ...(b.status === 'NOT_A_FIT' ? { followUpAt: null } : {}),
-      },
+    const stale = () => res.status(409).json({ error: 'Someone changed this request. Reload it before saving again.', code: 'REQUEST_CHANGED' });
+    const host = b.assignedToUserId === undefined ? r.assignedToUserId : b.assignedToUserId;
+    const handingOff = host !== r.assignedToUserId;
+    const linked = r.status === 'ACCOUNT_CREATED';
+    if (linked && b.status !== undefined) return res.status(409).json({ error: 'The account is made. Its status stays closed.', code: 'ACCOUNT_CREATED' });
+    if (b.reviewedAt ? Date.parse(b.reviewedAt) !== r.updatedAt.getTime()
+      : b.appointment !== undefined || (handingOff && r.assignedToUserId) || (r.demoAt && b.status !== undefined)) return stale();
+    const booking = typeof b.appointment === 'object' ? b.appointment : null;
+    if (b.appointment === 'done' && b.status === 'NOT_A_FIT')
+      return res.status(400).json({ error: 'Choose one outcome for this appointment.' });
+    const completed = b.appointment === 'done' || (b.status === 'DEMO_DONE' && r.status !== 'DEMO_DONE' && Boolean(r.demoAt));
+    const status = completed && !linked ? 'DEMO_DONE' : b.status ?? r.status;
+    if (booking && (status === 'NOT_A_FIT' || completed || booking.at.getTime() <= Date.now() || booking.at.getSeconds() || booking.at.getMilliseconds()))
+      return res.status(400).json({ error: 'Choose a future date and time on an open request or linked account.' });
+    if (b.appointment === 'done' && !r.demoAt) return stale();
+    const clear = completed || status === 'NOT_A_FIT' || b.appointment === null;
+    const demoAt = clear ? null : booking?.at ?? r.demoAt;
+    const demoMinutes = clear ? null : booking?.minutes ?? r.demoMinutes;
+    if (demoAt && !host) return res.status(400).json({ error: 'Choose who will run the demo before saving it.' });
+    const followUpAt = status === 'NOT_A_FIT' ? null : b.followUpAt === undefined ? r.followUpAt : b.followUpAt;
+    const moved = status !== r.status;
+    const result = await platformPrisma.$transaction(async (tx) => {
+      if (host && (handingOff || booking)) {
+        // Lock one host, including when they have no appointments yet. An adjacent slot is allowed.
+        const staff = await tx.$queryRaw<{ userId: string }[]>`
+          SELECT "userId" FROM "PlatformOperator" WHERE "userId" = ${host} AND active AND role <> 'READ_ONLY' FOR UPDATE`;
+        if (!staff.length) return 'staff';
+        if (demoAt && demoMinutes) {
+          const others = await tx.demoRequest.findMany({
+            where: { id: { not: id }, assignedToUserId: host, demoAt: {
+              gt: new Date(+demoAt - 120 * 60000), lt: new Date(+demoAt + demoMinutes * 60000),
+            } },
+            select: { demoAt: true, demoMinutes: true },
+          });
+          if (others.some((other) => other.demoAt && +other.demoAt + (other.demoMinutes ?? 0) * 60000 > +demoAt)) return 'overlap';
+        }
+      }
+      const claimed = await tx.demoRequest.updateMany({
+        where: { id, status: r.status, updatedAt: r.updatedAt, provisioningAt: null },
+        data: {
+          note: b.note === undefined ? r.note : b.note || null,
+          assignedToUserId: host, status, demoAt, demoMinutes, followUpAt,
+          ...(moved ? { statusChangedAt: new Date(), statusChangedByUserId: req.auth!.userId } : {}),
+          updatedAt: new Date(Math.max(Date.now(), +r.updatedAt + 1)),
+        },
+      });
+      if (!claimed.count) return 'stale';
+      return tx.demoRequest.findUniqueOrThrow({ where: { id } });
     });
-    if (!claimed.count) return res.status(409).json({ error: 'Someone changed this request a moment ago. Refresh to see it as it is now.', code: 'REQUEST_CHANGED' });
-    const row = await platformPrisma.demoRequest.findUniqueOrThrow({ where: { id } });
-    if (b.status !== undefined || b.note !== undefined) await audit(req, 'DEMO_REQUEST_STATUS', {}, { demoRequestId: id, from: r.status, to: row.status, note: b.note || undefined });
-    if (b.assignedToUserId !== undefined && b.assignedToUserId !== r.assignedToUserId) await audit(req, 'DEMO_REQUEST_ASSIGNED', {}, { demoRequestId: id, from: r.assignedToUserId, to: row.assignedToUserId });
-    if (b.followUpAt !== undefined && (b.followUpAt?.getTime() ?? null) !== (r.followUpAt?.getTime() ?? null)) await audit(req, 'DEMO_REQUEST_FOLLOW_UP', {}, { demoRequestId: id, at: row.followUpAt });
+    if (result === 'staff') return res.status(400).json({ error: 'Choose an active member of the CLOR team.' });
+    if (result === 'overlap') return res.status(409).json({ error: 'That person has another demo at this time. Choose a different host or time.', code: 'DEMO_OVERLAP' });
+    if (result === 'stale') return stale();
+    const row = result;
     const [withName] = await withOwners([row]);
+    if (moved || row.note !== r.note) await audit(req, 'DEMO_REQUEST_STATUS', {}, { demoRequestId: id, from: r.status, to: row.status, note: row.note || undefined });
+    if (handingOff) await audit(req, 'DEMO_REQUEST_ASSIGNED', {}, { demoRequestId: id, from: r.assignedToUserId, to: row.assignedToUserId, hostName: withName.assignedToName });
+    if (row.followUpAt?.getTime() !== r.followUpAt?.getTime()) await audit(req, 'DEMO_REQUEST_FOLLOW_UP', {}, { demoRequestId: id, at: row.followUpAt });
+    if (demoAt?.getTime() !== r.demoAt?.getTime() || demoMinutes !== r.demoMinutes)
+      await audit(req, 'DEMO_APPOINTMENT', {}, { demoRequestId: id, previous: r.demoAt, at: demoAt, minutes: demoMinutes, completed, host });
     res.json({ request: shape(withName) });
   }),
 );
