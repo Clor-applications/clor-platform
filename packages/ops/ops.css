@@ -1509,3 +1509,6 @@ html[data-portal='ops'] #ops-main .ops-revenue-stats .ws-stat { height: auto !im
 @media (max-width: 760px) {
   html[data-portal='ops'] #ops-main .ops-alerts-list button { min-height: 44px; height: auto !important; }
 }
+
+.ops-quote-summary dl.ops-facts,
+.ops-quote-summary dl.ops-saved-terms { grid-template-columns: minmax(5rem, 1fr) minmax(0, 2fr); gap: 10px 16px; }

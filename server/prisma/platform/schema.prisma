@@ -1402,6 +1402,11 @@ model OperatorAuditEvent {
 /// public form; read and changed only by CLOR operators (routes/demoRequests.ts,
 /// behind requireOperator).
 model DemoRequest {
+  /// Latest published terms reviewed by Sales. Conversion claims this revision once.
+  quoteId               String?   @unique
+  quote                 Json?
+  quoteConvertedAt      DateTime?
+  trialLinkedAt         DateTime?
   id                    String    @id @default(cuid())
   name                  String
   company               String

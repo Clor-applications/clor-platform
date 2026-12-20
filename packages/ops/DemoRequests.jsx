@@ -1,3 +1,4 @@
+import { SavedQuote, LinkTrial } from './SavedQuote';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Err, Loading, countsChanged, errorWords } from './kit';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
@@ -39,7 +40,7 @@ const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asi
 const may = (role, ...roles) => role === 'SUPER_ADMIN' || roles.includes(role);
 
 /* What the team did, in a line each. */
-const HISTORY = { DEMO_ACCOUNT_CREATED: 'Account created', EXPLORE_RESENT: 'Explore link sent again', EXPLORE_ENDED: 'Explore access ended', DEMO_REQUEST_ASSIGNED: 'Given to someone', DEMO_REQUEST_FOLLOW_UP: 'Follow-up date set' };
+const HISTORY = { DEMO_QUOTE_SAVED: 'Quote saved', SUBSCRIPTION_DEAL_SET: 'Subscription started', DEMO_TRIAL_LINKED: 'Trial linked', DEMO_ACCOUNT_CREATED: 'Account created', EXPLORE_RESENT: 'Explore link sent again', EXPLORE_ENDED: 'Explore access ended', DEMO_REQUEST_ASSIGNED: 'Given to someone', DEMO_REQUEST_FOLLOW_UP: 'Follow-up date set' };
 const VIEWS = [
   ['all', 'Everyone’s'],
   ['mine', 'Mine'],
@@ -190,7 +191,7 @@ export function DemoRequests({ openRequest, initial = {}, onFilters }) {
 }
 
 /* ------------------------------------------------------------ one request */
-export function DemoRequestDetail({ id, role, back, openAccount, quote }) {
+export function DemoRequestDetail({ id, role, back, openAccount, quote, approvals }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('NEW');
@@ -265,7 +266,7 @@ export function DemoRequestDetail({ id, role, back, openAccount, quote }) {
         counts={<>{r.name} · asked {day(r.createdAt)}</>}
         actions={
           <div className="ops-inline-actions">
-            {quote && <button className="ws-btn ws-btn--quiet" onClick={() => quote({ app: r.apps?.[0], users: r.users })}>Preview price</button>}
+            {quote && <button className="ws-btn ws-btn--quiet" onClick={() => quote({ request: r.id, app: r.apps?.[0], users: r.users })}>Preview price</button>}
             {closed && d.account ? (
               <button type="button" className="ws-btn ws-btn--quiet" onClick={() => openAccount(d.account.id)}>Open the account</button>
             ) : d.trialAccount ? (
@@ -279,16 +280,19 @@ export function DemoRequestDetail({ id, role, back, openAccount, quote }) {
       {d.trialAccount && (
         <p className="ws-notice" role="status">
           This email started a trial for <strong>{d.trialAccount.name}</strong>. Check the company with the client before discussing account details. The demo request is still separate.
+          {mayCreate && r.status !== 'NOT_A_FIT' && <LinkTrial data={d} disabled={changed || saving} reload={load} />}
         </p>
       )}
       {closed && d.account ? (
         <p className="ws-notice" role="status">
-          Account made: {d.account.name} (<span className="ui-mono">{d.account.code || '—'}</span>). The owner was emailed a link to set their password.
+          {d.trialLinkedAt ? 'Linked trial' : 'Account made'}: {d.account.name} (<span className="ui-mono">{d.account.code || '—'}</span>). {d.trialLinkedAt ? 'Linking kept their existing access and billing unchanged.' : 'The owner was emailed a link to set their password.'}
         </p>
       ) : null}
 
       <div className="ws-layout">
         <div className="ws-main">
+          {error && <Err onRetry={load}>{error}</Err>}
+          {d.quote && <SavedQuote key={d.quote.id} data={d} billing={may(role, 'BILLING')} reload={load} approvals={approvals} />}
           <Panel title="What they asked for">
             <dl className="ops-facts">
               {r.sourceDetail?.audience === 'firm' && <><dt>Walkthrough</dt><dd>Accounting firm</dd></>}
@@ -390,7 +394,7 @@ export function DemoRequestDetail({ id, role, back, openAccount, quote }) {
         </aside>
       </div>
 
-      <CreateAccount open={creating} request={r} daysBySelection={d.daysBySelection} onClose={() => setCreating(false)} onDone={() => { setCreating(false); load(); }} />
+      <CreateAccount open={creating} request={d.quote && !d.quote.expired ? { ...r, apps: d.quote.deal.plan.apps } : r} daysBySelection={d.daysBySelection} onClose={() => setCreating(false)} onDone={() => { setCreating(false); load(); }} />
     </>
   );
 }
