@@ -1,3 +1,4 @@
+import { postedLedgerUpdates } from '../../../../packages/ui/src/utils/journalLedgerCodes';
 import { getLedgerAccounts, postJournalEntry, reverseJournalEntry, createLedgerAccount } from '../api/ledger';
 import { hasApiSession } from '../api/purchaseDocs';
 import { notify } from '../components/ui/notify';
@@ -84,34 +85,6 @@ export const postJournalToLedger = async ({ chartRows, entry }) => {
   }
 };
 
-// A first post can create a ledger or resolve a local code collision. The
-// server returns unordered lines with ledger IDs. Only trust chart rows
-// referenced by this voucher, never a row selected by its old code alone.
-async function postedLedgerUpdates(entry, submitted, posted) {
-  const updates = new Map();
-  if (!submitted.some(line => line.chartAccount)) return updates;
-  const ids = new Set((posted.lines || []).map(line => line.ledgerAccountId).filter(Boolean));
-  if (!ids.size) return updates;
-  try {
-    const { accounts } = await getLedgerAccounts(true);
-    const used = accounts.filter(a => ids.has(a.id) && !a.branchId);
-    submitted.forEach(({ chartAccount }, index) => {
-      if (!chartAccount) return;
-      const matches = used.filter(a => a.accountType === chartAccount.accountType
-        && a.name.trim().toLowerCase() === chartAccount.name.trim().toLowerCase());
-      const account = matches.length === 1 ? matches[0] : matches.find(a => a.code === chartAccount.code);
-      if (!account?.code) return;
-      updates.set(String(entry.lines[index].accountId), {
-        serverLedgerAccountId: account.id, backendLedgerId: account.id, code: account.code,
-      });
-    });
-  } catch {
-    // The posting already committed. A later chart refresh can supply the code.
-    notify.info('Journal saved. Refresh Books to load the ledger codes.');
-  }
-  return updates;
-}
-
 /**
  * The Manual Journals editor can only close after Books confirms a post or
  * approval request. The form keeps the same request id when it retries.
@@ -146,7 +119,7 @@ export const saveManualJournal = async ({ chartRows, entry }) => {
       return { pendingApprovalDocId: String(result.docId), number: result.number };
     }
     if (result?.entry?.id && result.entry.entryNo) {
-      const ledgerUpdates = await postedLedgerUpdates(entry, lines, result.entry);
+      const ledgerUpdates = await postedLedgerUpdates(entry, lines, result.entry, getLedgerAccounts, notify);
       return { backendEntryId: String(result.entry.id), number: result.entry.entryNo, status: result.entry.status, ledgerUpdates };
     }
     return { error: 'Books could not confirm this journal. Try saving it again.' };

@@ -7,18 +7,21 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 const posted = vi.fn();
+const chartRead = vi.fn();
+const info = vi.fn();
 const reversed = vi.fn();
 let signedIn = true;
 const errors = vi.fn();
 
 vi.mock('../api/ledger', () => ({
+  getLedgerAccounts: (...a) => chartRead(...a),
   postJournalEntry: (...a) => posted(...a),
   reverseJournalEntry: (...a) => reversed(...a),
 }));
 vi.mock('../api/purchaseDocs', () => ({ hasApiSession: () => signedIn }));
-vi.mock('../components/ui/notify', () => ({ notify: { error: (...a) => errors(...a), success: vi.fn(), info: vi.fn() } }));
+vi.mock('../components/ui/notify', () => ({ notify: { info: (...a) => info(...a), error: (...a) => errors(...a), success: vi.fn() } }));
 
-import { postJournalToLedger, reverseJournalOnLedger } from './journalSync';
+import { saveManualJournal, postJournalToLedger, reverseJournalOnLedger } from './journalSync';
 
 const chart = [
   { id: 12, name: 'Rent', serverLedgerAccountId: 'srv-rent' },
@@ -119,5 +122,45 @@ describe('taking back a journal that reached the ledger', () => {
   it('leaves an entry that never reached the ledger to plain deletion', async () => {
     expect(await reverseJournalOnLedger({ number: 'JV/2026/0008' })).toEqual({ reversed: false });
     expect(reversed).not.toHaveBeenCalled();
+  });
+});
+
+describe('server-assigned manual journal codes', () => {
+  const chartRows = [chart[0], { id: 34, name: 'Outstanding Expenses', type: 'Liability', code: '2050' }];
+  const liability = { id: 'srv-outstanding', name: 'Outstanding Expenses', code: '1907', accountType: 'LIABILITY' };
+  beforeEach(() => {
+    chartRead.mockReset();
+    info.mockReset();
+    posted.mockResolvedValue({ entry: {
+      id: 'j1', entryNo: 'JV-000001', status: 'POSTED',
+      lines: [{ ledgerAccountId: 'srv-outstanding' }, { ledgerAccountId: 'srv-rent' }],
+    } });
+  });
+
+  it('uses the assigned code even when the posted lines are reversed and 2050 belongs to TDS', async () => {
+    chartRead.mockResolvedValue({ accounts: [
+      { ...liability, id: 'unrelated', code: '2050' },
+      { ...liability, id: 'tax', name: 'TDS Payable', code: '2050' },
+      liability,
+    ] });
+    const result = await saveManualJournal({ chartRows, entry });
+    expect(result.ledgerUpdates.get('34')).toEqual({
+      code: '1907', serverLedgerAccountId: 'srv-outstanding', backendLedgerId: 'srv-outstanding',
+    });
+    expect(result.ledgerUpdates.size).toBe(1);
+  });
+
+  it('never retries an accepted post or reports a failed save if the chart cannot refresh', async () => {
+    chartRead.mockRejectedValue(new Error('Network unavailable'));
+    const result = await saveManualJournal({ chartRows, entry });
+    expect(result.backendEntryId).toBe('j1');
+    expect(result.ledgerUpdates.size).toBe(0);
+    expect(posted).toHaveBeenCalledTimes(1);
+    expect(info).toHaveBeenCalledWith(expect.stringContaining('Refresh'));
+  });
+
+  it('does not load the chart for ledgers already linked by ID', async () => {
+    await saveManualJournal({ chartRows: chart, entry });
+    expect(chartRead).not.toHaveBeenCalled();
   });
 });

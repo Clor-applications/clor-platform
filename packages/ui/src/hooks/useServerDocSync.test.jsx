@@ -400,6 +400,9 @@ describe('journal entries', () => {
       { id: 'tds-payable', code: '2050', name: 'TDS Payable', accountType: 'LIABILITY' },
     ] });
     const book = await hydrate({ chartOfAccounts: [{ id: 1, companyId: 1, code: '2050', name: 'Outstanding Expenses', type: 'Liability' }] });
+    expect(book.chartOfAccounts.find(a => a.id === 1)).toMatchObject({ code: '1901', serverLedgerAccountId: 'outstanding' });
+    expect(book.chartOfAccounts.filter(a => a.code === '2050').map(a => a.name)).toEqual(['TDS Payable']);
+    expect(book.journalEntries[0].lines.find(l => l.credit === 17.35).accountCode).toBe('1901');
     const december = { start: '2026-12-01', end: '2026-12-31' };
     expect(buildLedgerStatement(book, 1, 1).rows).toEqual([expect.objectContaining({ voucherNo: 'JE-1', credit: 17.35 })]);
     const model = buildProfitLoss(book, 1, december, december, ['head-office']);

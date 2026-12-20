@@ -34,6 +34,7 @@ import VendorPicker from '../../components/pickers/VendorPicker';
 import DocNumberField from '@ui/components/DocNumberField';
 import BranchField from '@ui/components/BranchField';
 import LedgerField from '../../components/pickers/LedgerField';
+import { applyJournalLedgers } from '@ui/utils/journalLedgerCodes';
 import { saveManualJournal } from '@ui/utils/journalSync';
 import DocHeaderStrip from '@ui/components/ui/DocHeaderStrip';
 import PopupSelect from '../../components/pickers/PopupSelect';
@@ -1805,16 +1806,17 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
       return;
     }
     jvNumber = ledgerPatch.number;
+    const { journalFields, postedLines, updatedChart } = applyJournalLedgers(ledgerPatch, resolveLines, currentCompany.id);
 
     if (isEdit) {
       const updated = {
         ...initialData,
-        ...ledgerPatch,
+        ...journalFields,
         number: jvNumber,
         branchId: journalBranchId,
         date: formData.date,
         narration: formData.narration,
-        lines: resolveLines,
+        lines: postedLines,
         totalDebit: debitSum,
         totalCredit: creditSum,
         updatedAt: new Date().toISOString(),
@@ -1872,13 +1874,14 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
           }
         : null;
 
-      setDb({
-        ...db,
+      setDb(previous => ({
+        ...previous,
+        chartOfAccounts: updatedChart(previous.chartOfAccounts),
         tdsTransactions: nextTdsEvent ? [...remainingTdsEvents, nextTdsEvent] : remainingTdsEvents,
-        journalEntries: (Array.isArray(db.journalEntries) ? db.journalEntries : []).map((j) =>
+        journalEntries: (previous.journalEntries || []).map((j) =>
           j.companyId === currentCompany.id && String(j.id) === String(initialData.id) ? updated : j
         ),
-      });
+      }));
 
       onClose?.();
       return;
@@ -1895,11 +1898,11 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
         number: jvNumber,
         date: formData.date,
         narration: formData.narration,
-        lines: resolveLines,
+        lines: postedLines,
         totalDebit: debitSum,
         totalCredit: creditSum,
         createdAt: new Date().toISOString(),
-        ...ledgerPatch,
+        ...journalFields,
       };
 
       /*
@@ -1947,6 +1950,7 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
 
       return {
         ...previous,
+        chartOfAccounts: updatedChart(previous.chartOfAccounts),
         tdsTransactions: tdsEvent ? [...tdsEventRows, tdsEvent] : previous.tdsTransactions,
         journalEntries: [...(Array.isArray(previous.journalEntries) ? previous.journalEntries : []), newJv],
         companies: bumpCompanyNextNumber({ db: previous, companyId: currentCompany.id, voucherKey: 'journalEntry', usedNumber: jvNumber, branchId: journalBranchId }),

@@ -1406,7 +1406,7 @@ export const normalizeDB = (db) => {
     next.chartOfAccounts = safeArray(next.chartOfAccounts).map((a) => {
       const codeLower = lower(a?.code);
       const isGst = codeLower.startsWith('gst-');
-      const legacyOutstanding = a.isSystem && !a.serverLedgerAccountId && !a.backendLedgerId
+      const legacyOutstanding = a?.isSystem && !a.serverLedgerAccountId && !a.backendLedgerId
         && codeLower === '2050' && lower(a.name) === 'outstanding expenses';
       const currentBalance = Number(a?.balance ?? 0);
       const existingOpening = a?.openingBalance;

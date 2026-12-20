@@ -24,6 +24,7 @@ import BranchField from './components/BranchField';
 import { listCustomers, listVendors, listOrgMasters, createOrgMaster, updateOrgMaster } from './api/masters';
 import { reconcilePartyCodes } from './utils/partyCodeSync';
 import { patchMaster, pushMaster, removeMaster, saveMaster } from './utils/masterSync';
+import { applyJournalLedgers } from '../../../packages/ui/src/utils/journalLedgerCodes';
 import { saveManualJournal } from './utils/journalSync';
 import { listDimensions } from './api/dimensions';
 import DimensionLineAllocation from './components/DimensionLineAllocation';
@@ -4701,17 +4702,7 @@ export const JournalEntryForm = ({ db, setDb, currentCompany, openModal, onClose
       return;
     }
     jvNumber = ledgerPatch.number;
-    const { ledgerUpdates = new Map(), ...journalFields } = ledgerPatch;
-    const postedLines = resolveLines.map(line => {
-      const saved = ledgerUpdates.get(String(line.accountId));
-      return saved ? { ...line, accountCode: saved.code, serverLedgerAccountId: saved.serverLedgerAccountId } : line;
-    });
-    const updatedChart = (rows) => rows.map(account => {
-      const saved = ledgerUpdates.get(String(account.id));
-      if (!saved || account.companyId !== currentCompany.id) return account;
-      const linked = account.serverLedgerAccountId || account.backendLedgerId;
-      return linked && linked !== saved.serverLedgerAccountId ? account : { ...account, ...saved };
-    });
+    const { journalFields, postedLines, updatedChart } = applyJournalLedgers(ledgerPatch, resolveLines, currentCompany.id);
 
     if (isEdit) {
       const updated = {
