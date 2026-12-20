@@ -95,8 +95,12 @@ describe('a customer’s page', () => {
         { key: 'usage', level: 'good', text: 'Used today', action: null },
       ] },
     }));
-    render(<CustomerPage id="a1" tab="overview" role="READ_ONLY" back={() => {}} setTab={() => {}} openDemo={() => {}} />);
+    const navigate = vi.fn();
+    render(<CustomerPage id="a1" tab="overview" role="READ_ONLY" back={() => {}} setTab={navigate} openDemo={() => {}} />);
     const panel = within(await screen.findByRole('region', { name: 'How this customer is doing' }));
+    fireEvent.click(panel.getByRole('button', { name: 'View billing' }));
+    fireEvent.click(panel.getByRole('button', { name: 'View requests' }));
+    expect(navigate.mock.calls).toEqual([['money'], ['requests']]);
     expect(panel.getByText('At risk')).toBeInTheDocument();
     expect(panel.getByText('1 invoice is past the due date')).toBeInTheDocument();
     expect(panel.getByText('Send the invoice again and call the owner')).toBeInTheDocument();

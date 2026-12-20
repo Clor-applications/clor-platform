@@ -30,7 +30,9 @@ opsApprovalsRouter.get('/ops/approvals', (req, res) =>
   outsideTenant('ops: approvals', async () => {
     const want = typeof req.query.status === 'string' ? req.query.status : 'PENDING';
     const now = new Date();
-    const where =
+    const target = z.string().trim().min(1).max(64).optional().safeParse(req.query.id);
+    if (!target.success) return res.status(400).json({ error: 'Check the request reference.' });
+    const byStatus =
       want === 'PENDING'
         ? { status: 'PENDING', expiresAt: { gt: now } }
         : want === 'EXPIRED'
@@ -40,6 +42,7 @@ opsApprovalsRouter.get('/ops/approvals', (req, res) =>
             : SHOWN.includes(want)
               ? { status: want }
               : {};
+    const where = target.data ? { id: target.data } : byStatus;
     const page = z.coerce.number().int().min(0).max(10000).optional().safeParse(req.query.page);
     if (!page.success) return res.status(400).json({ error: 'Choose a valid page.' });
     const pageSize = page.data === undefined ? 200 : 50;

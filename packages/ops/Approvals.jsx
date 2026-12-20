@@ -21,9 +21,9 @@ const STEP = {
   reject: { title: 'Turn down', what: (a) => `${a.customer}: ${a.summary}. Nothing changes for the customer. ${a.askedBy} sees your reason.`, done: 'Turned down.', optional: false },
 };
 
-export function Approvals({ openCustomer, views }) {
-  const [{ tab, page }, setView] = useQueueView(views, 'approvals', 'all', { tab: 'PENDING', page: 0 });
-  const fetchPage = useCallback(() => opsApprovals(tab, page), [tab, page]);
+export function Approvals({ openCustomer, views, id, back, backLabel = 'All approvals' }) {
+  const [{ tab, page }, setView] = useQueueView(id ? undefined : views, 'approvals', 'all', { tab: 'PENDING', page: 0 });
+  const fetchPage = useCallback(() => id ? opsApprovals('all', 0, id) : opsApprovals(tab, page), [tab, page, id]);
   const { data: d, error, reload: load } = useQueue(fetchPage, 'load the approvals');
   const [step, setStep] = useState(null);
   const [limitOpen, setLimitOpen] = useState(false);
@@ -91,7 +91,7 @@ export function Approvals({ openCustomer, views }) {
             ) : null
           }
         />
-        <Tabs
+        {id ? <div><button type="button" className="ws-btn ws-btn--quiet" onClick={back}>{backLabel}</button></div> : <Tabs
           label="Which requests"
           value={tab}
           onChange={changeTab}
@@ -100,12 +100,12 @@ export function Approvals({ openCustomer, views }) {
             ['DONE', 'Decided'],
             ['EXPIRED', 'Expired'],
           ]}
-        />
+        />}
         <Err onRetry={d ? null : load}>{error}</Err>
         {!d && !error ? (
           <Loading />
         ) : d && !rows.length ? (
-          <Empty>{tab === 'PENDING' ? 'Nothing is waiting. A deal over the limit, or apps given free by hand, comes here when Finance asks for it.' : tab === 'DONE' ? 'Nothing has been decided yet.' : 'No request has expired.'}</Empty>
+          <Empty>{id ? 'This approval could not be found.' : tab === 'PENDING' ? 'Nothing is waiting. A deal over the limit, or apps given free by hand, comes here when Finance asks for it.' : tab === 'DONE' ? 'Nothing has been decided yet.' : 'No request has expired.'}</Empty>
         ) : d ? (
           <ul className="ws-list ws-list--ground ops-approval-list" aria-label="Requests">
             {rows.map((a) => (

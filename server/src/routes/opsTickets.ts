@@ -139,7 +139,8 @@ const changeSchema = z
     status: z.enum(STATUSES).optional(),
     priority: z.enum(PRIORITIES).optional(),
     /** An operator's user id, or null to unassign. */
-    assignedOperatorId: z.string().trim().max(64).nullable().optional(),
+    assignedOperatorId: z.string().trim().min(1).max(64).nullable().optional(),
+    previousOwnerId: z.string().trim().min(1).max(64).optional(),
   })
   .refine((v) => v.status || v.priority || v.assignedOperatorId !== undefined, 'Nothing to change.');
 
@@ -161,7 +162,16 @@ opsTicketsRouter.patch('/ops/tickets/:id', requireOperatorRole('SUPPORT'), requi
     }
     if (d.priority) data.priority = d.priority;
     if (d.assignedOperatorId !== undefined) data.assignedOperatorId = d.assignedOperatorId;
-    const updated = await platformPrisma.supportTicket.update({ where: { id: t.id }, data, include: { messages: { orderBy: { createdAt: 'asc' } } } });
+    // A stale Take it or Let it go must never overwrite another operator's assignment.
+    const claiming = d.assignedOperatorId === req.auth!.userId;
+    const guard = claiming ? { assignedOperatorId: d.previousOwnerId ?? null, status: { in: ['OPEN', 'WAITING'] } }
+      : d.assignedOperatorId === null ? { assignedOperatorId: req.auth!.userId } : {};
+    const updated = await platformPrisma.$transaction(async (tx) => {
+      const changed = await tx.supportTicket.updateMany({ where: { id: t.id, ...guard }, data });
+      if (!changed.count) return null;
+      return tx.supportTicket.findUniqueOrThrow({ where: { id: t.id }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
+    });
+    if (!updated) return res.status(409).json({ error: 'The ticket changed. Refresh to see the current owner and status.' });
     await audit(req, 'TICKET_CHANGED', { accountId: t.accountId }, { ticket: ticketCode(t.number), from: { status: t.status, priority: t.priority, assigned: t.assignedOperatorId }, to: d }, { customerLog: false });
     res.json({ ticket: await staffTicket(updated) });
   }),
