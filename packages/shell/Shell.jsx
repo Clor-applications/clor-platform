@@ -1289,7 +1289,7 @@ function ShellScreens() {
       {/* An app may use the rail's foot (manifest `railFoot`): its own item, then Help, which then leaves the bar. */}
       {app?.railFoot && !phone ? (
         <div className="ui-split-rail-foot">
-          {app.railFoot.Component ? <app.railFoot.Component tenant={tenant} goTo={goTo} screen={screen} /> : null}
+          {app.railFoot.Component ? <app.railFoot.Component tenant={tenant} goTo={goTo} screen={screen} navItems={nav} /> : null}
           {app.railFoot.helpIcon ? <HelpMenu variant="rail" icon={app.railFoot.helpIcon} /> : null}
         </div>
       ) : null}

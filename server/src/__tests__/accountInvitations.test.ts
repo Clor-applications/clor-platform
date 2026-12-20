@@ -83,6 +83,53 @@ describe('invitations', () => {
     await accept(token).expect(409);
   });
 
+  it('grants just the selected branch and rejects a retired branch even after the email was sent', async () => {
+    const o = await owner('branches');
+    const { body } = await request(app).post(`/api/orgs/${o.orgId}/branches`).set(at(o)).send({
+      branchCode: 'KOL', branchName: 'Kolkata office', branchType: 'SERVICE', addressLine1: 'Second Street',
+      city: 'Kolkata', state: 'West Bengal', country: 'India', gstRegistrationType: 'UNREGISTERED',
+    }).expect(201);
+    const branchId = body.branch.id;
+    const grants = [{ orgId: o.orgId, branchIds: [branchId] }];
+    const email = mail('selected');
+    await invite(o, { email, grants }).expect(201);
+    await accept(tokenFor(email)).expect(200);
+    const memberships = await outsideTenant('test', async () => {
+      const user = await platformPrisma.user.findFirstOrThrow({ where: { email } });
+      return platformPrisma.userBranchMembership.findMany({ where: { userId: user.id, orgId: o.orgId } });
+    });
+    expect(memberships.map(m => m.branchId)).toEqual([branchId]);
+    const pending = mail('retired');
+    const existing = await invite(o, { email: pending, grants }).expect(201);
+    await outsideTenant('test', () => platformPrisma.branch.update({ where: { id: branchId }, data: { isActive: false } }));
+    await invite(o, { email: mail('inactive'), grants }).expect(400);
+    await accept(tokenFor(pending)).expect(409);
+    const status = await outsideTenant('test', () => platformPrisma.accountInvitation.findUniqueOrThrow({ where: { id: existing.body.invitation.id } }));
+    expect(status.status).toBe('PENDING');
+  });
+
+  it('keeps one working link and one email for simultaneous retries with the same access', async () => {
+    const o = await owner('replay');
+    const email = mail('same');
+    const [first, second] = await Promise.all([
+      invite(o, { email, grants: [{ orgId: o.orgId }] }).expect(201),
+      invite(o, { email: email.toUpperCase(), grants: [{ orgId: o.orgId, branchIds: [o.branchId] }] }).expect(201),
+    ]);
+    expect(first.body.invitation.id).toBe(second.body.invitation.id);
+    expect([first, second].filter(r => r.body.alreadyPending)).toHaveLength(1);
+    const original = tokenFor(email);
+    expect(original).toBeTruthy();
+    const repeat = await invite(o, { email, grants: [{ orgId: o.orgId }] }).expect(201);
+    expect(repeat.body.alreadyPending).toBe(true);
+    expect(sent.filter(item => item.to === email)).toHaveLength(1);
+    expect(tokenFor(email)).toBe(original);
+    const change = await invite(o, { email, accountRole: 'ADMIN', grants: [{ orgId: o.orgId }] }).expect(201);
+    expect(change.body.invitation.id).not.toBe(first.body.invitation.id);
+    expect(sent.filter(item => item.to === email)).toHaveLength(2);
+    const list = await request(app).get('/api/account/invitations').set(at(o)).expect(200);
+    expect(list.body.invitations.map((item: { status: string }) => item.status).sort()).toEqual(['PENDING', 'REVOKED']);
+  });
+
   it('stops working when revoked, expired or replaced by a resend', async () => {
     const o = await owner('life');
     const e1 = mail('revoked');

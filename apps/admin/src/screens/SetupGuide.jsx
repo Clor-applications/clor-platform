@@ -24,14 +24,18 @@ export function setupSteps({ tenantId, overview, profile, directory, invitations
   const members = directory?.members || [];
   const here = members.map((m) => ({ ...m, place: (m.companies || []).find((c) => c.orgId === tenantId) })).filter((m) => m.place && m.status === 'ACTIVE');
   const privileged = members.filter((m) => m.status === 'ACTIVE' && isPrivileged(m));
-  const pending = (invitations || []).filter((i) => i.status === 'PENDING').length;
+  const pending = (invitations || []).some(i => i.status === 'PENDING'
+    && (i.grants || i.companies || []).some(grant => grant.orgId === tenantId));
+  const missingAccess = here.filter(m => !m.place.isAdmin && !m.place.apps?.length);
+  const details = [!profile?.pan && 'PAN', !profile?.addressLine && 'registered address'].filter(Boolean);
   return [
     {
       key: 'company',
       title: 'Add company details',
-      text: 'GSTIN, PAN and the registered address.',
+      text: details.length ? `Add the ${details.join(' and ')} in Company profile.` : 'Check the details in Company profile.',
+      result: company?.gstin ? 'Done' : 'Profile complete. If registered for GST, check the GSTIN in Books.',
       screen: 'company',
-      done: Boolean(company?.gstin && profile?.pan && profile?.addressLine),
+      done: Boolean(company && !details.length),
     },
     {
       key: 'invite',
@@ -39,53 +43,60 @@ export function setupSteps({ tenantId, overview, profile, directory, invitations
       text: 'Bring in the people who will work here.',
       screen: 'members',
       params: { add: 'people' },
-      done: members.length > 1 || pending > 0,
+      done: here.length > 1 || pending,
+      result: pending && here.length <= 1 ? 'Invitation sent. Check Invitations for acceptance.' : 'Team members have joined this company.',
     },
     {
       key: 'access',
-      title: 'Give everyone access',
-      text: 'Each person needs a role that opens an app.',
+      title: 'Check app access for active members',
+      result: pending ? 'Active members have access. Check new members again after they accept.' : 'Active members have access.',
+      text: missingAccess.length
+        ? `${missingAccess.length} active ${missingAccess.length === 1 ? 'person needs' : 'people need'} an app role in this company. Review their branch access in Members.`
+        : 'Check company membership and assign a role that opens an app.',
       screen: 'members',
-      done: here.length > 0 && here.every((m) => m.place.isAdmin || (m.place.apps || []).length > 0),
+      done: here.length > 0 && missingAccess.length === 0,
     },
     {
       key: 'secure',
       title: 'Protect admin sign-in',
-      text: 'Require an authenticator app for owners and admins.',
+      text: 'Require a second sign-in step for owners and administrators across this account.',
       screen: 'security',
       done: Boolean(policy?.requireAdminTwoFactor) || (privileged.length > 0 && privileged.every((m) => m.authenticator)),
     },
   ];
 }
 
-export default function SetupGuide({ tenant, goTo, screen }) {
+export default function SetupGuide({ tenant, goTo, screen, navItems }) {
+  return <CompanyGuide key={`${tenant?.id}:${screen}`} tenant={tenant} goTo={goTo} navItems={navItems} />;
+}
+
+function CompanyGuide({ tenant, goTo, navItems }) {
   const [steps, setSteps] = useState(null);
   const [open, setOpen] = useState(false);
-
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const orgId = tenant?.id;
-  /* Read again on every page change, so finishing a step shows here as soon as you move on. */
+
   useEffect(() => {
+    if (!orgId) return undefined;
     let live = true;
     (async () => {
       const me = await getAccountMe().catch(() => null);
-      if (me?.role !== 'OWNER' && me?.role !== 'ADMIN') {
-        if (live) setSteps(null);
-        return;
-      }
+      if (!live || !['OWNER', 'ADMIN'].includes(me?.role)) return;
       const [overview, profile, directory, invitations, policy] = await Promise.all([
-        getAccountOverview().catch(() => null),
-        orgId ? apiFetch(`/orgs/${encodeURIComponent(orgId)}/company-profile`, { skipWarehouseHeader: true }).then((r) => r.company).catch(() => null) : null,
-        memberDirectory().catch(() => null),
-        listInvitations().then((r) => r.invitations).catch(() => []),
-        getPolicy().then((r) => r.policy).catch(() => null),
+        getAccountOverview(),
+        apiFetch(`/orgs/${encodeURIComponent(orgId)}/company-profile`, { skipWarehouseHeader: true }).then(r => r.company),
+        memberDirectory(),
+        listInvitations().then(r => r.invitations),
+        getPolicy().then(r => r.policy),
       ]);
       if (live) setSteps(setupSteps({ tenantId: orgId, overview, profile, directory, invitations, policy }));
-    })();
-    return () => {
-      live = false;
-    };
-  }, [orgId, screen]);
+    })().catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [orgId, attempt]);
 
+  if (failed) return <button type="button" className="ui-split-mod ws-setup-ring" title="Setup progress unavailable. Try again."
+    onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Retry setup check</button>;
   if (!steps) return null;
   const done = steps.filter((s) => s.done).length;
   if (done === steps.length) return null;
@@ -104,16 +115,17 @@ export default function SetupGuide({ tenant, goTo, screen }) {
         <span>Setup</span><span className="sr-only">: {done} of {steps.length} done</span>
       </button>
 
-      <SetupChecklist steps={steps} open={open} onClose={() => setOpen(false)} goTo={goTo} />
+      <SetupChecklist steps={steps} open={open} onClose={() => setOpen(false)} goTo={goTo} companyName={tenant.name} canOpen={key => !navItems || navItems.some(item => item.key === key)} />
     </>
   );
 }
 
-export function SetupChecklist({ steps, open, onClose, goTo, canOpen = () => true }) {
+export function SetupChecklist({ steps, open, onClose, goTo, companyName, canOpen = () => true }) {
   const done = steps.filter(step => step.done).length;
   const pct = done / steps.length;
+  const next = steps.find(step => !step.done && canOpen(step.screen));
   return (
-    <WsDrawer open={open} onClose={onClose} title="Set up your workspace" description={`${done} of ${steps.length} done`}>
+    <WsDrawer open={open} onClose={onClose} title="Set up your workspace" description={`${companyName ? companyName + ' · ' : ''}${done} of ${steps.length} done`}>
       <div className="ws-meter-bar" role="meter" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done} aria-label="Setup progress">
         <span style={{ width: `${Math.round(pct * 100)}%` }} />
       </div>
@@ -123,18 +135,19 @@ export function SetupChecklist({ steps, open, onClose, goTo, canOpen = () => tru
             <span className="ws-setup-step-mark" aria-hidden="true">{s.done ? <Check size={14} /> : null}</span>
             <span className="ws-item-text">
               <span className="ws-item-title">{s.title}</span>
-              <span className="ws-item-sub">{s.done ? 'Done' : s.text}</span>
+              <span className="ws-item-sub">{s.done ? s.result || 'Done' : canOpen(s.screen) ? s.text : 'Ask an administrator with access to complete this step.'}</span>
             </span>
             {s.done || !canOpen(s.screen) ? null : (
               <button
                 type="button"
                 className="ws-btn ws-btn--quiet ws-btn--small ws-btn--trail"
+                aria-label={`${next === s ? 'Continue' : 'Open'} · ${s.title}`}
                 onClick={() => {
                   onClose();
                   goTo?.(s.screen, s.params);
                 }}
               >
-                Go <ChevronRight size={14} aria-hidden="true" />
+                {next === s ? 'Continue' : 'Open'} <ChevronRight size={14} aria-hidden="true" />
               </button>
             )}
           </li>
