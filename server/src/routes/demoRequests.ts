@@ -1,3 +1,5 @@
+import { waitingFor } from '../services/ops/approvals.js';
+import { expired, type SavedQuote } from '../services/ops/demoQuotes.js';
 import { APP_OF, publishedPlans, trialLengths, trialOffer, withImplied } from '../services/trialPlan.js';
 import { pausedRefusal } from '../services/platformSwitches.js';
 import { Router } from 'express';
@@ -329,6 +331,51 @@ opsDemoRequestsRouter.get('/ops/demo-requests/team', (req, res) =>
   }),
 );
 
+async function matchingTrial(email: string) {
+  const signup = await platformPrisma.trialSignup.findFirst({
+    where: { email: email.trim().toLowerCase(), status: 'CONFIRMED', accountId: { not: null } },
+    select: { accountId: true, ownerUserId: true }, orderBy: { confirmedAt: 'desc' },
+  });
+  if (!signup?.accountId || !signup.ownerUserId) return null;
+  const account = await platformPrisma.account.findFirst({
+    where: { id: signup.accountId, users: { some: { id: signup.ownerUserId, email: { equals: email, mode: 'insensitive' } } } },
+    select: { id: true, name: true, code: true },
+  });
+  return account ? { account, ownerUserId: signup.ownerUserId } : null;
+}
+
+opsDemoRequestsRouter.post('/ops/demo-requests/:id/link-trial', requireOperatorRole('SALES', 'BILLING'), requireOperatorStepUp, (req, res) =>
+  outsideTenant('ops: link verified trial to demo', async () => {
+    const id = String(req.params.id);
+    const p = z.object({ accountId: z.string().min(1), reason: z.string().trim().min(3).max(500) }).strict().safeParse(req.body);
+    if (!p.success) return res.status(400).json({ error: 'Confirm the account and explain how you checked it.' });
+    const { accountId, reason } = p.data;
+    const r = await platformPrisma.demoRequest.findUnique({ where: { id } });
+    if (!r) return res.status(404).json({ error: 'No such request' });
+    if (r.trialLinkedAt && r.accountId === accountId) return res.json({ linked: true });
+    const match = !r.accountId && r.email ? await matchingTrial(r.email) : null;
+    if (!match || match.account.id !== accountId)
+      return res.status(409).json({ error: 'The account no longer matches this request. Check the company again.' });
+    const { ownerUserId } = match;
+    if (!ownerUserId || !(await platformPrisma.accountMembership.findFirst({ where: { accountId, userId: ownerUserId, status: 'ACTIVE', role: 'OWNER' } })) ||
+        !(await platformPrisma.subscription.findFirst({ where: { accountId, status: 'trialing' } })))
+      return res.status(409).json({ error: 'Check the current owner and subscription with Billing before continuing.' });
+    try {
+      const now = new Date();
+      const saved = await platformPrisma.demoRequest.updateMany({
+        where: { id, updatedAt: r.updatedAt, accountId: null, provisioningAt: null, status: { not: 'NOT_A_FIT' } },
+        data: { accountId, ownerUserId, status: 'ACCOUNT_CREATED', trialLinkedAt: now, statusChangedAt: now, statusChangedByUserId: req.auth!.userId },
+      });
+      if (!saved.count) return res.status(409).json({ error: 'The request changed. Open it again before linking.' });
+    } catch (e) {
+      if ((e as { code?: string }).code === 'P2002') return res.status(409).json({ error: 'Another request is already linked to this account.' });
+      throw e;
+    }
+    await audit(req, 'DEMO_TRIAL_LINKED', { accountId }, { demoRequestId: id, reason }, { customerLog: false });
+    res.json({ linked: true });
+  }),
+);
+
 /** One request, with what the team did on it. */
 opsDemoRequestsRouter.get('/ops/demo-requests/:id', (req, res) =>
   outsideTenant('ops: one demo request', async () => {
@@ -341,17 +388,13 @@ opsDemoRequestsRouter.get('/ops/demo-requests/:id', (req, res) =>
     const account = r.accountId ? await platformPrisma.account.findUnique({ where: { id: r.accountId }, select: { id: true, name: true, code: true } }) : null;
     const pass = await platformPrisma.explorePass.findFirst({ where: { demoRequestId: id }, orderBy: { createdAt: 'desc' } });
     // Staff may check a trial against this enquiry. An email match alone never associates the records.
-    const signup = !r.accountId && r.email ? await platformPrisma.trialSignup.findFirst({
-      where: { email: r.email.trim().toLowerCase(), status: 'CONFIRMED', accountId: { not: null } },
-      select: { accountId: true, ownerUserId: true }, orderBy: { confirmedAt: 'desc' },
-    }) : null;
-    const trialAccount = signup?.accountId && signup.ownerUserId ? await platformPrisma.account.findFirst({
-      where: { id: signup.accountId, users: { some: { id: signup.ownerUserId, email: { equals: r.email!, mode: 'insensitive' } } } },
-      select: { id: true, name: true, code: true },
-    }) : null;
+    const trialAccount = !r.accountId && r.email ? (await matchingTrial(r.email))?.account ?? null : null;
+    const saved = r.quote as SavedQuote | null;
+    const quote = saved && r.quoteId ? { ...saved, id: r.quoteId, convertedAt: r.quoteConvertedAt,
+      expired: expired(saved.validThrough), pending: Boolean(r.accountId && !r.quoteConvertedAt && await waitingFor(r.accountId)) } : null;
     const daysBySelection = r.accountId || trialAccount ? null : trialLengths(await publishedPlans());
     const [withName] = await withOwners([r]);
-    res.json({ request: shape(withName), account, trialAccount, daysBySelection, explore: passSummary(pass), history: events.map((e) => ({ id: e.id, action: e.action, at: e.at, operatorName: who.get(e.operatorUserId) || null, detail: e.detail })) });
+    res.json({ request: shape(withName), account, trialAccount, trialLinkedAt: r.trialLinkedAt, quote, daysBySelection, explore: passSummary(pass), history: events.map((e) => ({ id: e.id, action: e.action, at: e.at, operatorName: who.get(e.operatorUserId) || null, detail: e.detail })) });
   }),
 );
 

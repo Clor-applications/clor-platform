@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { changedPrice, checkQuote, expired, priceTerms, type SavedQuote } from '../services/ops/demoQuotes.js';
 import { currentPrice, monthlyPaise } from '../services/ops/recurringRevenue.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -389,6 +392,7 @@ async function dealOffer(code: string | null | undefined) {
 // Only server-owned price books and currently redeemable offers are eligible.
 const demoQuote = dealFields.pick({ ref: true, period: true, quantity: true, offerCode: true }).extend({
   sample: z.boolean(),
+  requestId: z.string().min(1).max(100).optional(),
   version: z.number().int().nullable(),
 }).strict();
 const demoPlans = (plans: ReturnType<typeof samplePlans>) =>
@@ -411,21 +415,58 @@ opsDealsRouter.get('/ops/demo-pricing', (_req, res) =>
   }),
 );
 
+async function calculateDemo({ sample, version, ref, period, quantity, offerCode, requestId }: z.infer<typeof demoQuote>) {
+  if (sample && (offerCode || version !== null)) throw new DealError('Sample prices cannot use live offers or a published version.', 400);
+  const book = sample ? null : await publishedBook();
+  if (!sample && (!book || version !== book.version)) throw new DealError('The price list changed. Refresh prices before quoting.', 409);
+  const plan = demoPlans(sample ? samplePlans() : book?.plans || []).find((p) => p.ref === ref);
+  if (!plan) throw new DealError('Choose a plan from this price list.', 404);
+  const [offer, gst, settings] = await Promise.all([dealOffer(offerCode), taxSetting(), approvalSettings()]);
+  const request = !sample && requestId ? await platformPrisma.demoRequest.findUnique({ where: { id: requestId }, select: { accountId: true } }) : null;
+  const buyerStateCode = request?.accountId ? (await buyerFor(request.accountId)).stateCode : null;
+  const pricing = { plan, period, quantity, gst, buyerStateCode };
+  const deal = priceDeal({ ...pricing, offer });
+  const renewal = deal.offer?.periodsLeft != null ? priceDeal(pricing).total : null;
+  return { deal, renewal, sample, version, needsApproval: overLimit(deal, settings.discountPercent) };
+}
+
 opsDealsRouter.post('/ops/demo-pricing/quote', (req, res) =>
   outsideTenant('ops: preview demo price', async () => {
     const parsed = demoQuote.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Choose a plan, billing period and a quantity from 1 to 100,000.' });
-    const { sample, version, ref, period, quantity, offerCode } = parsed.data;
-    if (sample && (offerCode || version !== null)) return res.status(400).json({ error: 'Sample prices cannot use live offers or a published version.' });
-    const book = sample ? null : await publishedBook();
-    if (!sample && (!book || version !== book.version)) return res.status(409).json({ error: 'The price list changed. Refresh prices before quoting.' });
-    const plan = demoPlans(sample ? samplePlans() : book?.plans || []).find((p) => p.ref === ref);
-    if (!plan) return res.status(404).json({ error: 'Choose a plan from this price list.' });
     try {
-      const [offer, gst, settings] = await Promise.all([dealOffer(offerCode), taxSetting(), approvalSettings()]);
-      const deal = priceDeal({ plan, period, quantity, offer, gst });
-      const renewal = deal.offer?.periodsLeft != null ? priceDeal({ plan, period, quantity, gst }).total : null;
-      res.json({ deal, renewal, sample, version, needsApproval: overLimit(deal, settings.discountPercent) });
+      res.json(await calculateDemo(parsed.data));
+    } catch (e) {
+      return fail(res, e);
+    }
+  }),
+);
+
+const saveQuote = demoQuote.omit({ requestId: true }).extend({
+  sample: z.literal(false), version: z.number().int(), previousId: z.string().uuid().nullable(),
+  validThrough: z.string().date(), reviewed: z.unknown(), reviewedRenewal: z.number().int().nullable(),
+});
+opsDealsRouter.post('/ops/demo-pricing/requests/:id', requireOperatorRole('SALES', 'BILLING'), requireOperatorStepUp, (req, res) =>
+  outsideTenant('ops: save demo quote', async () => {
+    const id = String(req.params.id);
+    const p = saveQuote.safeParse(req.body);
+    if (!p.success || expired(p.data.validThrough)) return res.status(400).json({ error: 'Choose a published price and a valid end date, today or later in India.' });
+    try {
+      const { version, previousId, validThrough, reviewed } = p.data;
+      const lead = await platformPrisma.demoRequest.findUnique({ where: { id }, select: { accountId: true } });
+      if (!lead) throw new DealError('No such request.', 404);
+      if (lead.accountId && await waitingFor(lead.accountId)) throw new DealError(ALREADY_WAITING, 409);
+      const { deal, renewal, needsApproval } = await calculateDemo({ ...p.data, requestId: id });
+      if (p.data.reviewedRenewal !== renewal || !isDeepStrictEqual(reviewed, deal)) throw changedPrice();
+      const quoteId = randomUUID();
+      const quote: SavedQuote = { version, deal, renewal, needsApproval, validThrough, createdAt: new Date().toISOString() };
+      const saved = await platformPrisma.demoRequest.updateMany({
+        where: { id, accountId: lead.accountId, quoteId: previousId, quoteConvertedAt: null, status: { not: 'NOT_A_FIT' } },
+        data: { quoteId, quote },
+      });
+      if (!saved.count) throw new DealError('The request or quote changed. Reopen the request to review it.', 409);
+      await audit(req, 'DEMO_QUOTE_SAVED', {}, { demoRequestId: id, quoteId, previousId, ...quote }, { customerLog: false });
+      res.status(201).json({ quoteId });
     } catch (e) {
       return fail(res, e);
     }
@@ -447,7 +488,10 @@ export async function quoteFor(accountId: string, body: z.infer<typeof dealField
    */
   const held = Boolean(offer && sub?.offerId === offer.id);
   const asked = offer && held ? { ...offer, pausedAt: null, endsAt: null, maxRedemptions: null, startsAt: new Date(0) } : offer;
-  return { plan, offer, held, deal: priceDeal({ plan, period: body.period as PricePeriod, quantity: body.quantity, offer: asked, gst, buyerStateCode: buyer.stateCode }) };
+  const pricing = { plan, period: body.period as PricePeriod, quantity: body.quantity, gst, buyerStateCode: buyer.stateCode };
+  const deal = priceDeal({ ...pricing, offer: asked });
+  const renewal = deal.offer?.periodsLeft != null ? priceDeal(pricing).total : null;
+  return { plan, offer, held, deal, renewal };
 }
 
 /** What can be sold to this customer now: published plans, custom plans for them or anyone, and offers in force. */
@@ -475,13 +519,20 @@ opsDealsRouter.get('/ops/accounts/:id/deal-options', (req, res) =>
 opsDealsRouter.post('/ops/accounts/:id/deal/quote', (req, res) =>
   outsideTenant('ops: price a deal', async () => {
     const id = String(req.params.id);
-    const p = dealFields.safeParse(req.body);
+    const p = dealFields.extend({ quoteId: z.string().uuid().optional() }).safeParse(req.body);
     if (!p.success) return res.status(400).json({ error: p.error.issues[0]?.message || 'Pick a plan, a period and how many.' });
     try {
       const q = await quoteFor(id, p.data);
       const limit = (await approvalSettings()).discountPercent;
       /* Whether setting it will need a second person (Approvals), so the drawer can say so before it is sent. */
-      res.json({ deal: q.deal, needsApproval: overLimit(q.deal, limit), limit });
+      const result = { deal: q.deal, needsApproval: overLimit(q.deal, limit), limit };
+      if (!p.data.quoteId) return res.json(result);
+      const row = await platformPrisma.demoRequest.findFirst({ where: { accountId: id, quoteId: p.data.quoteId, quoteConvertedAt: null }, select: { quote: true } });
+      const matches = checkQuote(row?.quote, q.deal, q.renewal);
+      const current = await platformPrisma.subscription.findUnique({
+        where: { accountId: id }, select: { status: true, trialEndsAt: true, updatedAt: true, items: { select: { appCode: true } } },
+      });
+      res.json({ ...result, matches, current, renewal: q.renewal });
     } catch (e) {
       return fail(res, e);
     }
@@ -489,6 +540,9 @@ opsDealsRouter.post('/ops/accounts/:id/deal/quote', (req, res) =>
 );
 
 export const dealBody = dealFields.extend({
+  quoteId: z.string().uuid().optional(),
+  reviewedSubscription: z.string().datetime().nullable().optional(),
+  reviewedApproval: z.boolean().optional(),
   status: z.enum(['active', 'trialing']).default('active'),
   trialDays: z.number().int().min(1).max(365).nullable().optional(),
   startsOn: day.nullable().optional(),
@@ -531,10 +585,12 @@ export const discountShare = (d: { discount: number; listAmount: number }) => (d
  * (services/ops/grants.ts). A plan changed directly since is refused, 409,
  * and nothing is written.
  */
-export async function applyDeal(id: string, v: DealBody, operatorUserId: string, opts: { basedOn?: string | null } = {}) {
+export async function applyDeal(id: string, v: DealBody, operatorUserId: string, opts: { basedOn?: string | null; reviewedPrice?: unknown } = {}) {
   const q = await quoteFor(id, v);
   const { plan, offer, deal, held: sameOffer } = q;
 
+  if (opts.reviewedPrice !== undefined && !isDeepStrictEqual(opts.reviewedPrice, priceTerms(deal))) throw changedPrice();
+  let demoRequestId: string | undefined;
   /* Today as it is in India, not in UTC: a deal set at 1 am IST starts that day. */
   const start = v.startsOn || new Date(new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10) + 'T00:00:00.000Z');
   const firstDay = v.status === 'trialing' ? new Date(start.getTime() + v.trialDays! * 86_400_000) : start;
@@ -552,6 +608,15 @@ export async function applyDeal(id: string, v: DealBody, operatorUserId: string,
   await platformPrisma.$transaction(
     async (tx) => {
       if (opts.basedOn !== undefined) await expectPlanUnchanged(tx, id, opts.basedOn);
+      if (v.quoteId) {
+        // Claim inside the subscription transaction. Any later failure releases the quote too.
+        const where = { accountId: id, quoteId: v.quoteId };
+        const claimed = await tx.demoRequest.updateMany({ where: { ...where, quoteConvertedAt: null }, data: { quoteConvertedAt: new Date() } });
+        if (!claimed.count) throw new DealError('This quote changed or has already been used. Reopen the request.', 409);
+        const saved = await tx.demoRequest.findFirstOrThrow({ where, select: { id: true, quote: true } });
+        if (!checkQuote(saved.quote, deal, q.renewal)) throw changedPrice();
+        demoRequestId = saved.id;
+      }
       /* Seats the customer added and has not paid for yet sit on the count: a new deal would bury them. */
       const open = await tx.subscriptionChange.findFirst({ where: { accountId: id, status: 'OPEN' }, select: { added: true } });
       if (open) throw new DealError(`The customer added ${open.added} seats that are waiting to be paid. Wait for the payment, or take them back on the Subscription tab, then set the deal.`, 409);
@@ -614,6 +679,7 @@ export async function applyDeal(id: string, v: DealBody, operatorUserId: string,
     }
   }
   const record = {
+    ...(v.quoteId ? { quoteId: v.quoteId, demoRequestId } : {}),
     plan: plan.name,
     units: deal.quantity,
     period: deal.period === 'YEARLY' ? 'yearly' : 'monthly',
@@ -642,18 +708,34 @@ opsDealsRouter.post('/ops/accounts/:id/deal', ...BILLING, (req, res) =>
     try {
       const q = await quoteFor(id, v);
       const limit = (await approvalSettings()).discountPercent;
+      const reviewedPrice = priceTerms(q.deal);
+      if (v.quoteId) {
+        if (v.status !== 'active' || v.startsOn || v.trialDays || v.draftInvoice || v.reviewedSubscription === undefined)
+          throw new DealError('Review the current trial before starting the subscription.', 400);
+        if (v.reviewedApproval !== overLimit(q.deal, limit))
+          throw new DealError('The approval rule changed. Review this subscription again before continuing.', 409);
+        const row = await platformPrisma.demoRequest.findFirst({ where: { accountId: id, quoteId: v.quoteId, quoteConvertedAt: null }, select: { quote: true } });
+        if (!checkQuote(row?.quote, q.deal, q.renewal)) throw changedPrice();
+        const sub = await platformPrisma.subscription.findUnique({ where: { accountId: id }, select: { updatedAt: true, status: true } });
+        if (!sub || sub.status !== 'trialing' || sub.updatedAt.toISOString() !== v.reviewedSubscription)
+          throw new DealError('The trial changed or ended. Check the account before changing its subscription.', 409);
+        if (await waitingFor(id)) throw new DealError(ALREADY_WAITING, 409);
+      }
       if (overLimit(q.deal, limit)) {
         /* One change to the plan waiting at a time per customer, so two cannot both be approved and set. */
         if (await waitingFor(id)) return res.status(409).json({ error: ALREADY_WAITING });
         const customerName = (await accountNames([id])).get(id) || 'A customer';
         /* With the plan's version now, so one changed directly before it is approved is refused then. */
-        const payload = { ...req.body, basedOn: { subscriptionUpdatedAt: await planVersion(id) } };
-        const approval = await askApproval(req, { kind: 'DEAL', accountId: id, customerName, payload, summary: dealSummary(q), discountPercent: Math.round(discountShare(q.deal)), reason: v.reason });
+        const payload = { ...v, startsOn: v.startsOn?.toISOString().slice(0, 10) ?? null, reviewedPrice, basedOn: { subscriptionUpdatedAt: v.quoteId ? v.reviewedSubscription : await planVersion(id) } };
+        const summary = v.quoteId
+          ? `End trial. ${rupees(q.deal.total)} including GST where applicable${q.renewal != null ? ', then ' + rupees(q.renewal) : ''}. ${dealSummary(q)}`.slice(0, 300)
+          : dealSummary(q);
+        const approval = await askApproval(req, { kind: 'DEAL', accountId: id, customerName, payload, summary, discountPercent: Math.round(discountShare(q.deal)), reason: v.reason });
         /* The check above is a quick answer; askApproval makes it again under a lock, for two asking at once. */
         if (!approval) return res.status(409).json({ error: ALREADY_WAITING });
         return res.status(202).json({ needsApproval: true, approval, limit });
       }
-      const r = await applyDeal(id, v, req.auth!.userId);
+      const r = await applyDeal(id, v, req.auth!.userId, { reviewedPrice, basedOn: v.quoteId ? v.reviewedSubscription : undefined });
       await audit(req, 'SUBSCRIPTION_DEAL_SET', { accountId: id }, r.record);
       res.json({ deal: r.deal, invoiceId: r.invoiceId, invoiceProblem: r.invoiceProblem, subscription: r.subscription });
     } catch (e) {

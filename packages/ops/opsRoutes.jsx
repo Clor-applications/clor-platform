@@ -243,7 +243,7 @@ export const NAV = [
 export const SCREENS = {
   workflows: ({ go, has, me }) => <Workflows go={go} has={has} me={me} />,
   integrations: ({ go, has }) => <Integrations go={go} has={has} />,
-  demoPricing: ({ go, route }) => <DemoPricing key={JSON.stringify(route.params)} go={go} initial={route.params} />,
+  demoPricing: ({ go, route, me }) => <DemoPricing role={me.role} key={JSON.stringify(route.params)} go={go} initial={route.params} />,
   home: ({ go, has, me }) => <Home go={go} has={has} me={me} />,
   customers: ({ route, go, me, views }) =>
     route.id ? (
