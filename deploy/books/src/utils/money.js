@@ -67,7 +67,13 @@ export const formatNumber = (amount, company, options = {}) => {
   }).format(value);
 };
 
-export const formatMoney = (amount, company) => {
+export const fractionDigits = (value) => {
+  const [mantissa, exponent = 0] = String(value ?? '').toLowerCase().split('e');
+  const decimals = mantissa.split('.')[1]?.length || 0;
+  return Math.min(20, Math.max(0, decimals - Number(exponent)));
+};
+
+export const formatMoney = (amount, company, { decimals = getDecimalPlaces(company) } = {}) => {
   const value = Number(amount);
   const safe = Number.isFinite(value) ? value : 0;
   const currency = getCurrencyCode(company);
@@ -76,11 +82,11 @@ export const formatMoney = (amount, company) => {
     return new Intl.NumberFormat(getNumberLocale(company), {
       style: 'currency',
       currency,
-      minimumFractionDigits: getDecimalPlaces(company),
-      maximumFractionDigits: getDecimalPlaces(company),
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
     }).format(safe);
   } catch {
-    return `${currency} ${safe.toFixed(getDecimalPlaces(company))}`;
+    return `${currency} ${safe.toFixed(decimals)}`;
   }
 };
 

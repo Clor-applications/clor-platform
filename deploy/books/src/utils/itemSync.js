@@ -21,25 +21,18 @@ import { notify } from '../components/ui/notify';
  * whatever the server says, so nothing typed is lost, and a refusal is
  * reported rather than swallowed.
  */
-const toServerItem = (item, { preserveOpening = false } = {}) => ({
+const toServerItem = (item) => ({
   code: String(item?.code || '').trim() || undefined,
   name: String(item?.name || '').trim(),
   itemType: String(item?.type || 'Goods').toLowerCase().replace(/[_\s-]+/g, '') === 'capitalasset' ? 'CAPITAL_ASSET' : String(item?.type || 'Goods').toLowerCase() === 'service' ? 'SERVICE' : 'STOCK',
   unit: String(item?.unit || 'Pcs'),
   hsnSac: String(item?.hsnSac || '').trim() || undefined,
   description: String(item?.description || '').trim() || undefined,
-  category: item?.category == null ? undefined : String(item.category).trim(),
   gstRate: Number(item?.gstRate) || 0,
   salePrice: Number(item?.salePrice) || 0,
   purchasePrice: Number(item?.purchasePrice) || 0,
-  ...(!preserveOpening && {
-    openingQty: Number(item?.openingQty) || 0,
-    openingRate: item?.openingRate == null ? undefined : Number(item.openingRate),
-    openingDate: item?.openingDate == null ? undefined : String(item.openingDate).slice(0, 10),
-    openingWarehouseId: Number(item?.openingQty) > 0 ? String(item?.openingWarehouseId || '').trim() || null : null,
-    openingBranchId: Number(item?.openingQty) > 0 ? String(item?.openingBranchId || '').trim() || null : null,
-  }),
-  reorderLevel: item?.reorderLevel === undefined ? undefined : Number(item.reorderLevel) || 0,
+  openingQty: Number(item?.openingQty) || 0,
+  reorderLevel: Number(item?.reorderLevel) > 0 ? Number(item.reorderLevel) : undefined,
   trackBy: String(item?.trackingType || 'NONE') === 'NONE' ? 'NONE' : 'BATCH',
   isActive: item?.isActive !== false,
 });
@@ -57,13 +50,21 @@ export const saveItemToServer = async (item) => {
 };
 
 /** Keep edits made from either the master screen or a document picker shared. */
-export const updateItemOnServer = async (item, options) => {
+export const updateItemOnServer = async (item, priceRemarks = '', previous) => {
   const id = String(item?.backendItemId || '').trim();
   if (!id || !hasApiSession()) return;
   try {
-    await updateItem(id, toServerItem(item, options));
+    const payload = toServerItem(item);
+    if (previous) {
+      const before = toServerItem(previous);
+      for (const key of Object.keys(payload)) {
+        if (payload[key] === before[key]) delete payload[key];
+      }
+    }
+    return await updateItem(id, { ...payload, priceSource: 'Edit Item', priceRemarks });
   } catch (e) {
-    notify.error(`Changed on this device only — the server refused it: ${String(e?.message || e)}`);
+    notify.error(`Item changes could not be saved: ${String(e?.message || e)}`);
+    return { refused: true };
   }
 };
 

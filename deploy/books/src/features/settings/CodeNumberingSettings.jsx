@@ -11,7 +11,7 @@ const endpoint = (company) => {
   if (!orgId) throw new Error('Select a company before editing code numbering.');
   return `/orgs/${encodeURIComponent(orgId)}/party-code-settings`;
 };
-const Field = ({ title, children }) => <label className="block min-w-0"><span className="mb-1 block text-xs font-semibold text-[rgb(var(--fg-muted))]">{title}</span>{children}</label>;
+const Field = ({ title, children }) => <label className="block min-w-0"><span className="ui-label mb-1 block">{title}</span>{children}</label>;
 
 export default function CodeNumberingSettings({ db, setDb, currentCompany, initialKind = 'customer', embedded = false }) {
   const [kind, setKind] = useState(initialKind);
@@ -69,9 +69,9 @@ export default function CodeNumberingSettings({ db, setDb, currentCompany, initi
     finally { setSaving(false); }
   };
 
-  return <div className="space-y-2 p-2">
+  return <div className="ui-settings-standard party-code-settings space-y-2 p-2">
     <header className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-[rgb(var(--page-heading-bg))] px-3 py-2">
-      <div className="inline-flex max-w-full gap-1 rounded-md bg-white/70 p-0.5" role="tablist" aria-label="Code type">{['customer', 'vendor'].map((item) => <button type="button" role="tab" aria-selected={kind === item} key={item} className={`flex min-w-24 items-center justify-center gap-1.5 rounded px-3 py-1.5 text-sm font-semibold ${kind === item ? item === 'customer' ? 'bg-[rgb(var(--accent-soft))] text-[rgb(var(--link))]' : 'bg-[rgb(var(--warn-soft))] text-[rgb(var(--warn-ink))]' : 'text-[rgb(var(--fg-muted))] hover:bg-white'}`} onClick={() => { setNextNumberDraft(null); setPendingNextNumber(false); setKind(item); }}><span className={`h-2 w-2 rounded-full ${item === 'customer' ? 'bg-[rgb(var(--brand))]' : 'bg-[rgb(var(--warn))]'}`} />{labels[item]}</button>)}</div>
+      <div className="inline-flex max-w-full gap-1 rounded-md bg-[rgb(var(--surface))] p-0.5" role="tablist" aria-label="Code type">{['customer', 'vendor'].map((item) => <button type="button" role="tab" aria-selected={kind === item} key={item} className={`flex min-w-24 items-center justify-center gap-1.5 rounded px-3 py-1.5 text-sm font-semibold ${kind === item ? 'bg-[rgb(var(--brand-soft))] text-[rgb(var(--fg))]' : 'text-[rgb(var(--fg-muted))] hover:bg-[rgb(var(--list-row-hover))]' }`} onClick={() => { setNextNumberDraft(null); setPendingNextNumber(false); setKind(item); }}><span className={`h-2 w-2 rounded-full ${kind === item ? 'bg-[rgb(var(--brand))]' : 'bg-[rgb(var(--fg-subtle))]'}`} />{labels[item]}</button>)}</div>
       <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" disabled={saving} onClick={save}><Save size={14} />{saving ? 'Saving…' : 'Save Changes'}</button>
     </header>
     {error && <p role="alert" className="rounded-md bg-[rgb(var(--neg-soft))] px-3 py-2 text-sm text-[rgb(var(--neg))]">{error}</p>}
@@ -88,7 +88,7 @@ export default function CodeNumberingSettings({ db, setDb, currentCompany, initi
         <section className="ui-card rounded-md px-3 py-2"><h2 className="text-sm font-semibold">Optional components</h2><div className="grid gap-2 sm:grid-cols-2"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={format.includeBranchCode} onChange={(event) => change('includeBranchCode', event.target.checked)} />Location code</label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={format.includeYear} onChange={(event) => change('includeYear', event.target.checked)} />Year</label></div>{format.includeBranchCode && <Field title="Preview location"><select className="ui-input w-full" value={branch?.id || ''} onChange={(event) => setBranchId(event.target.value)}>{branches.map((row) => <option key={row.id} value={row.id}>{row.name || row.branchName || row.branchCode}</option>)}</select></Field>}</section>
       </div>
       <aside className="space-y-2">
-        <section className="ui-card rounded-md px-3 py-2"><div className="flex items-center justify-between"><h2 className="text-sm font-semibold">Next code preview</h2><span className={`flex items-center gap-1 text-xs font-semibold ${kind === 'customer' ? 'text-[rgb(var(--link))]' : 'text-[rgb(var(--warn-ink))]'}`}><Check size={13} />{labels[kind]}</span></div><div className="break-all py-2 font-mono text-xl font-bold">{format.mode === 'manual' ? 'Manual entry' : preview}</div></section>
+        <section className="ui-card rounded-md px-3 py-2"><div className="flex items-center justify-between"><h2 className="text-sm font-semibold">Next code preview</h2><span className={`flex items-center gap-1 text-xs font-semibold ${'text-[rgb(var(--fg-muted))]'}`}><Check size={13} />{labels[kind]}</span></div><div className="break-all py-2 text-sm font-semibold">{format.mode === 'manual' ? 'Manual entry' : preview}</div></section>
         <section className="ui-card rounded-md px-3 py-2"><h2 className="mb-1 text-sm font-semibold">Component order</h2><div className="space-y-0.5">{order.map((part, index) => <div key={part} className="flex items-center gap-1.5 rounded bg-[rgb(var(--surface-2))] px-2 py-0.5"><span className="w-4 text-xs text-[rgb(var(--fg-muted))]">{index + 1}</span><span className="min-w-0 flex-1 text-sm">{componentLabels[part]}</span>{((part === 'branch' && !format.includeBranchCode) || (part === 'year' && !format.includeYear) || (part === 'prefix' && !format.prefix) || (part === 'suffix' && !format.suffix)) && <span className="ui-caption">Off</span>}<button type="button" className="ui-icon-btn" aria-label={`Move ${componentLabels[part]} up`} disabled={index === 0} onClick={() => moveComponent(index, -1)}><ArrowUp size={14} /></button><button type="button" className="ui-icon-btn" aria-label={`Move ${componentLabels[part]} down`} disabled={index === order.length - 1} onClick={() => moveComponent(index, 1)}><ArrowDown size={14} /></button></div>)}</div></section>
       </aside>
     </div>

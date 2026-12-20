@@ -1,5 +1,3 @@
-import { documentOutstanding, payableOutstanding } from './onAccount';
-
 /**
  * What a party is worth to the business right now.
  *
@@ -11,29 +9,14 @@ import { documentOutstanding, payableOutstanding } from './onAccount';
  * out, and the part of it that is past its due date counted separately.
  */
 
-export const isPostedPartyDocument = (doc) =>
-  !['cancelled', 'canceled', 'draft', 'void', 'reversed', 'pending approval', 'pending_approval', 'rejected']
-    .includes(String(doc?.status || '').trim().toLowerCase());
-
-const nameKey = (value) => String(value || '').trim().toLowerCase();
-
-export const matchesPartyDocument = (doc, party, idKey = 'customerId') => {
-  if (party?.id == null || String(doc?.companyId) !== String(party.companyId)) return false;
-  const localId = String(doc?.[idKey] || '');
-  const serverId = String(doc?.partyId || '');
-  const partyBackendId = String(party.backendPartyId || '');
-  if (serverId && partyBackendId) return serverId === partyBackendId;
-  if (localId && (localId === String(party.id) || localId === partyBackendId)) return true;
-  if (localId && /^\d+$/.test(localId)) return false;
-  const name = nameKey(doc?.[idKey === 'vendorId' ? 'vendorName' : 'customerName'] || doc?.partyName);
-  return Boolean(name) && [party.name, party.displayName, party.legalName].some((value) => nameKey(value) === name);
+const num = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
 };
 
-export const openPartyDocument = (doc, notes, idKey = 'customerId') => {
-  const scopedNotes = (notes || []).filter((note) =>
-    (!note.companyId || String(note.companyId) === String(doc.companyId)) && isPostedPartyDocument(note)
-  );
-  return (idKey === 'vendorId' ? payableOutstanding : documentOutstanding)(doc, scopedNotes).outstanding;
+const isLive = (doc) => {
+  const st = String(doc?.status || '').trim().toLowerCase();
+  return st !== 'cancelled' && st !== 'draft';
 };
 
 /**
@@ -43,16 +26,15 @@ export const openPartyDocument = (doc, notes, idKey = 'customerId') => {
  * the arithmetic either side of the business is identical, and writing it twice
  * is how the two screens end up disagreeing about what "overdue" means.
  */
-export const outstandingByParty = ({ docs = [], notes = [], parties = [], idKey = 'customerId', companyId, todayIso }) => {
+export const outstandingByParty = ({ docs = [], idKey = 'customerId', companyId, todayIso }) => {
   const today = String(todayIso || new Date().toISOString().slice(0, 10));
   const byId = new Map();
   for (const doc of Array.isArray(docs) ? docs : []) {
-    if (companyId !== undefined && String(doc?.companyId) !== String(companyId)) continue;
-    if (!isPostedPartyDocument(doc)) continue;
-    const party = parties.find((row) => matchesPartyDocument(doc, row, idKey));
-    const id = String(party?.id ?? doc?.[idKey] ?? '').trim();
+    if (companyId !== undefined && doc?.companyId !== companyId) continue;
+    if (!isLive(doc)) continue;
+    const id = String(doc?.[idKey] || '').trim();
     if (!id) continue;
-    const due = openPartyDocument(doc, notes, idKey);
+    const due = Math.max(0, num(doc.total) - num(doc.paidAmount));
     if (due <= 0.0001) continue;
     const row = byId.get(id) || { outstanding: 0, overdue: 0, documents: 0 };
     row.outstanding += due;

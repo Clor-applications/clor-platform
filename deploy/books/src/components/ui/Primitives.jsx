@@ -1,5 +1,3 @@
-import { FeedbackArt } from '@ui/components/ui/FeedbackArt';
-import { PermissionButton } from '../../permissions/ActionGuard';
 import React from 'react';
 import { Check } from 'lucide-react';
 
@@ -200,9 +198,25 @@ export const EmptyState = ({
 
   return (
     <div className="ui-in flex flex-col items-center justify-center text-center py-12 px-6">
-      {isDisabled ? <Illustration kind="disabled" size={64} className="mb-3" /> : (
-        <FeedbackArt kind={isFiltered ? 'filtered' : 'empty'} />
-      )}
+      {/*
+        An illustration rather than an icon in a grey circle.
+
+        Blank screens are the whole first hour of a new company, and until now
+        they were a 20px glyph and two lines of text — the least considered
+        surface in the product, on the day a user decides what they think of it.
+
+        The art is keyed off `kind`, which every call site already passes, so
+        all fifty-two of them gained this without being edited.
+
+        The `icon` prop is deliberately ignored here now. My first pass let an
+        icon win when one was given, and then measurement showed every single
+        one of the fifty-two call sites passes an icon — so the illustration
+        would have rendered nowhere and shipped dead. The icons were module
+        glyphs standing in for art that did not exist; the art exists now.
+        The prop stays in the signature so no caller breaks.
+      */}
+      <Illustration kind={kind} size={104} className="mb-4 opacity-90" />
+
       <div className="ui-t-sec">{headline}</div>
       {/*
         The sentence under "No customers yet" is gone.
@@ -266,9 +280,9 @@ export const EmptyState = ({
             blank screen in the product puts the button you came to press.
           */
           <div className="mt-4 flex flex-col items-center gap-2">
-            <PermissionButton permission={routes[0].permission} type="button" onClick={routes[0].onSelect} className="ui-btn ui-btn-primary">
+            <button type="button" onClick={routes[0].onSelect} className="ui-btn ui-btn-primary">
               {routes[0].label}
-            </PermissionButton>
+            </button>
             {routes[0].description ? (
               <span className="ui-muted text-xs max-w-xs leading-4">{routes[0].description}</span>
             ) : null}
@@ -276,7 +290,7 @@ export const EmptyState = ({
         ) : (
           <div className="mt-4 flex w-full max-w-2xl flex-col flex-wrap justify-center gap-2 text-left sm:flex-row">
             {routes.map((r) => (
-              <PermissionButton permission={r.permission}
+              <button
                 key={r.label}
                 type="button"
                 onClick={r.onSelect}
@@ -284,7 +298,7 @@ export const EmptyState = ({
               >
                 <span className="block text-sm font-medium">{r.label}</span>
                 {r.description ? <span className="block ui-muted text-xs mt-0.5 leading-4">{r.description}</span> : null}
-              </PermissionButton>
+              </button>
             ))}
           </div>
         )

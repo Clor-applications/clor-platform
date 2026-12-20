@@ -9,7 +9,22 @@ import { toServerCustomer, updateCustomer } from '../../api/masters';
 const summary = address => [address?.line1, address?.line2, address?.city, address?.district, address?.state, address?.pincode, address?.country].filter(Boolean).join(', ');
 const empty = () => ({ label: '', line1: '', line2: '', city: '', district: '', state: '', pincode: '', country: 'India' });
 
-export default function InvoiceShipToPicker({ customer, currentCompany, setDb, options, value, address, onChange }) {
+const shipToOptionsFor = (customer) => {
+    if (!customer) return [];
+    const options = [];
+    const add = (value, label, address, id = '') => {
+      if (!address || ![address.line1, address.line2, address.city, address.district, address.state, address.pincode].some((part) => String(part || '').trim())) return;
+      options.push({ value, label, address, id: String(id || value) });
+    };
+    add('SHIPPING', 'Shipping address', customer.shippingAddress, customer.shippingAddress?.id || 'SHIPPING');
+    (Array.isArray(customer.shipToAddresses) ? customer.shipToAddresses : []).forEach((address, index) => {
+      const id = address.id || address.key || address.code || `SHIP-${index + 1}`;
+      add(String(id), address.label || address.code || `Ship-to ${index + 2}`, address, id);
+    });
+    return options;
+  };
+
+export default function InvoiceShipToPicker({ customer, currentCompany, setDb, options = shipToOptionsFor(customer), value, address, onChange }) {
   const locationApi = useCustomerAddressLocations();
   const countries = customerAddressCountries(locationApi);
   const [editingCustomer, setEditingCustomer] = useState(null);
@@ -72,3 +87,4 @@ export default function InvoiceShipToPicker({ customer, currentCompany, setDb, o
     </Drawer>
   </>;
 }
+

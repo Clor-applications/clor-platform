@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BadgePercent, Ban, FileText, Plus, Receipt, Truck } from 'lucide-react';
+import { Plus, Truck } from 'lucide-react';
 
 import { ColumnHeader, useColumnFilters } from '../../components/ColumnFilters';
 import { useListSearch } from '../../components/ListToolbar';
@@ -8,6 +8,7 @@ import DocumentListShell from '../../components/list/DocumentListShell';
 import { VendorForm } from '../../components/pickers/VendorPicker';
 import CustomerDetailPage from './CustomerDetailPage';
 import { getVendorDisplayName } from '../../utils/contacts';
+import { branchLabel } from '../../utils/branchLabel';
 import { formatMoney } from '../../utils/money';
 import { isGstRegistered, outstandingByParty, standingOf } from '../../utils/partyStanding';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '../../components/list/exportMenu';
@@ -19,8 +20,9 @@ import { exportFormatFromKey, exportMenuItem, runListExport } from '../../compon
  * screen in its own right, and a screen that cannot be rendered on its own
  * cannot be tested on its own either.
  */
-export default function VendorsList({ db, setDb, currentCompany, initialPartyId = null }) {
+export default function VendorsList({ db, setDb, currentCompany }) {
   const vendors = db.vendors.filter((v) => v.companyId === currentCompany.id);
+  const companyBranches = (db.branches || []).filter(branch => String(branch.companyId) === String(currentCompany.id));
   const vendorSearch = useListSearch(vendors, [(v) => getVendorDisplayName(v), 'phone', 'mobile', 'email', 'gstin']);
   const vendorSearchFilters = useColumnFilters();
   const shownVendors = vendorSearchFilters.applyFilters(vendorSearch.filtered, {
@@ -29,10 +31,11 @@ export default function VendorsList({ db, setDb, currentCompany, initialPartyId 
     email: (r) => r.email,
     gstReg: (r) => r.gstRegistration,
     gstin: (r) => r.gstin,
+    branch: (r) => branchLabel(r, companyBranches),
   });
   const [isCreating, setIsCreating] = useState(false);
   const [editingVendor, setEditingVendor] = useState(null);
-  const [viewingVendor, setViewingVendor] = useState(() => initialPartyId == null ? null : vendors.find((party) => String(party.id) === String(initialPartyId)) || null);
+  const [viewingVendor, setViewingVendor] = useState(null);
 
   /*
    * What is owed to each vendor, from the bills themselves — the mirror of the
@@ -40,8 +43,8 @@ export default function VendorsList({ db, setDb, currentCompany, initialPartyId 
    * `balance` was never maintained and read ₹0.00 for everybody.
    */
   const vendorStanding = useMemo(
-    () => outstandingByParty({ docs: db.bills || [], notes: db.debitNotes || [], parties: db.vendors || [], idKey: 'vendorId', companyId: currentCompany.id }),
-    [db.bills, db.debitNotes, db.vendors, currentCompany.id]
+    () => outstandingByParty({ docs: db.bills || [], idKey: 'vendorId', companyId: currentCompany.id }),
+    [db.bills, currentCompany.id]
   );
 
   const [vendStatus, setVendStatus] = useState('');
@@ -72,20 +75,7 @@ export default function VendorsList({ db, setDb, currentCompany, initialPartyId 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownVendors, vendorStanding]);
 
-  const vendHeadline = useMemo(() => {
-    let outstanding = 0;
-    let overdue = 0;
-    let registered = 0;
-    let owed = 0;
-    for (const v of shownVendors) {
-      const st = standingOf(vendorStanding, v.id);
-      outstanding += st.outstanding;
-      overdue += st.overdue;
-      if (st.outstanding > 0.0001) owed += 1;
-      if (isGstRegistered(v)) registered += 1;
-    }
-    return { count: shownVendors.length, outstanding, overdue, registered, owed };
-  }, [shownVendors, vendorStanding]);
+  const payable = shownVendors.reduce((total, vendor) => total + standingOf(vendorStanding, vendor.id).outstanding, 0);
 
   const vendExportColumns = [
     { key: 'name', label: 'Name', value: (r) => getVendorDisplayName(r) },
@@ -93,6 +83,7 @@ export default function VendorsList({ db, setDb, currentCompany, initialPartyId 
     { key: 'email', label: 'Email' },
     { key: 'gstRegistration', label: 'GST Reg.' },
     { key: 'gstin', label: 'GSTIN' },
+    { key: 'branch', label: 'Location', value: (r) => branchLabel(r, companyBranches) },
     { key: 'outstanding', label: 'Payable', value: (r) => standingOf(vendorStanding, r.id).outstanding },
     { key: 'overdue', label: 'Overdue', value: (r) => standingOf(vendorStanding, r.id).overdue },
   ];
@@ -164,7 +155,7 @@ export default function VendorsList({ db, setDb, currentCompany, initialPartyId 
       title="Vendors"
       compact
       tight
-      denseCards
+      className="customer-list-page"
       company={currentCompany}
       search={{
         value: vendorSearch.query,
@@ -190,29 +181,23 @@ export default function VendorsList({ db, setDb, currentCompany, initialPartyId 
           <Plus size={16} aria-hidden="true" /> New Vendor
         </button>
       }
-      cards={[
-        { label: 'Vendors', value: vendHeadline.count, count: true, tone: 'draft', Icon: Truck },
-        { label: 'You owe', value: vendHeadline.owed, count: true, tone: 'outstanding', Icon: FileText },
-        { label: 'Payable', value: vendHeadline.outstanding, tone: 'sent', Icon: Receipt },
-        { label: 'Overdue', value: vendHeadline.overdue, tone: 'overdue', Icon: Ban },
-        { label: 'GST registered', value: vendHeadline.registered, count: true, tone: 'paid', Icon: BadgePercent },
-      ]}
-      savedView={{ filters: vendorSearchFilters }}
       tabs={VEND_STATUS_TABS}
       tabsLabel="Vendor filter"
+      statusInHeader
       statusValue={vendStatus}
       statusCounts={vendStatusCounts}
       onStatusChange={setVendStatus}
     >
-      <div className="overflow-x-auto ui-table-scroll vendor-table-scroll">
-        <table className="ui-table ui-table-wide ui-table-sticky purchase-auto-table">
+      <div className="overflow-x-auto ui-table-scroll customer-table-scroll">
+        <table className="ui-table ui-table-wide ui-table-sticky branch-fill-table customers-fill-table">
           <thead>
             <tr>
-              <ColumnHeader label="Name" col="name" state={vendorSearchFilters} />
+              <ColumnHeader label="Name" col="name" state={vendorSearchFilters} className="branch-fill-grow" />
               <ColumnHeader label="Phone" col="phone" state={vendorSearchFilters} />
               <ColumnHeader label="Email" col="email" state={vendorSearchFilters} />
               <ColumnHeader label="GST Reg." col="gstReg" state={vendorSearchFilters} />
               <ColumnHeader label="GSTIN" col="gstin" state={vendorSearchFilters} />
+              <ColumnHeader label="Location" col="branch" state={vendorSearchFilters} />
               <th scope="col" className="ui-num">Payable</th>
               <th scope="col" className="ui-num">Overdue</th>
             </tr>
@@ -220,7 +205,7 @@ export default function VendorsList({ db, setDb, currentCompany, initialPartyId 
           <tbody className="ui-rows">
             {visibleVendors.length === 0 ? (
               <tr>
-                <td colSpan="7">
+                <td colSpan="8">
                   <EmptyState
                     icon={Truck}
                     kind="new"
@@ -270,6 +255,7 @@ export default function VendorsList({ db, setDb, currentCompany, initialPartyId 
                   <td className="ui-col-meta truncate" title={vendor.gstin || ''}>
                     {vendor.gstin || '-'}
                   </td>
+                  <td className="ui-col-meta truncate" title={branchLabel(vendor, companyBranches)}>{branchLabel(vendor, companyBranches)}</td>
                   <td className="ui-col-amount">
                     {formatMoney(standingOf(vendorStanding, vendor.id).outstanding, currentCompany)}
                   </td>
@@ -292,7 +278,7 @@ export default function VendorsList({ db, setDb, currentCompany, initialPartyId 
         count={visibleVendors.length}
         totalCount={vendors.length}
         noun="vendors"
-        figures={[{ label: 'Payable', value: formatMoney(vendHeadline.outstanding, currentCompany) }]}
+        figures={[{ label: 'Payable', value: formatMoney(payable, currentCompany) }]}
       />
     </DocumentListShell>
   );

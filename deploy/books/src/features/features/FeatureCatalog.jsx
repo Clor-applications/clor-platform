@@ -39,7 +39,8 @@ const YesNo = ({ value, onChange, disabled, label }) => (
 );
 
 /**
- * `searchRef` lets the frame decide what Escape means while search has text.
+ * Search, the group chips and the state chips. `searchRef` lets the frame
+ * that holds the search decide what Escape means while it has text.
  */
 export const FeatureFilters = ({ model, searchRef = null }) => (
   <div className="ui-feature-search-row">
@@ -130,7 +131,7 @@ const FeatureRow = ({ row, section, model, onNavigate }) => {
         ) : null}
       </span>
 
-      {row.readOnly || model.readOnly ? (
+      {row.readOnly ? (
         <span className="text-sm ui-muted flex-none text-center" style={{ width: '6rem' }}>
           {row.enabled ? 'Enabled' : 'Disabled'}
         </span>

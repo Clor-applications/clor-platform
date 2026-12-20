@@ -197,7 +197,7 @@ export const monthWise = (db, companyId, filter = {}) => {
     at.count += 1;
     by.set(key, at);
   }
-  return [...by.values()].sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : a.side.localeCompare(b.side)));
+  return [...by.values()].sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : String(a.side || '').localeCompare(String(b.side || ''))));
 };
 
 export const quarterWise = (db, companyId, filter = {}) => {

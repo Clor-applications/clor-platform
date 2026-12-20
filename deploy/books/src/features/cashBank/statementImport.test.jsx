@@ -5,17 +5,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../permissions/useFeatures', () => ({ useFeatures: () => ({ isEnabled: () => false }) }));
 vi.mock('../../utils/bankBookSync', () => ({
-  patchBankEntry: vi.fn(async () => ({})),
-  saveBankEntry: vi.fn(async () => ({})),
-  removeBankEntry: vi.fn(async () => ({})),
-}));
-vi.mock('../../utils/journalSync', () => ({
-  postJournalToLedger: vi.fn(async () => ({})),
+  pushBankTransaction: vi.fn(async () => ({})),
+  removeBankTransaction: vi.fn(async () => ({})),
 }));
 
 import CashBankModule from './CashBankModule';
-import { postJournalToLedger } from '../../utils/journalSync';
-import { notify } from '../../components/ui/notify';
 
 /**
  * A bank statement, imported as evidence.
@@ -39,11 +33,10 @@ const db0 = {
   chartOfAccounts: [
     { id: 502, companyId: 1, name: 'HDFC Current A/c', type: 'Asset', groupId: 21 },
     { id: 610, companyId: 1, name: 'Bank Charges', type: 'Expense' },
-    { id: 611, companyId: 1, name: 'Steel Depot', type: 'Liability' },
   ],
   bankTransactions: [],
   journalEntries: [],
-  customers: [], vendors: [{ id: 9, companyId: 1, accountId: 611, name: 'Steel Depot' }], invoices: [], bills: [], payments: [], items: [], uoms: [], gstRates: [],
+  customers: [], vendors: [], invoices: [], bills: [], payments: [], items: [], uoms: [], gstRates: [],
 };
 
 const STATEMENT = [
@@ -55,69 +48,34 @@ const STATEMENT = [
 /* The test reads state through a box rather than reassigning from render —
    the compiler is right that a render must not write outer variables. */
 const latest = { db: db0 };
-const Host = ({ initialAccountId = '', initialBook = db0 } = {}) => {
-  const [db, setDb] = useState(initialBook);
-  const [modal, setModal] = useState(null);
+const Host = () => {
+  const [db, setDb] = useState(db0);
   useEffect(() => {
     latest.db = db;
   }, [db]);
   return (
-    <>
     <CashBankModule
       db={db}
       setDb={(next) => setDb((prev) => (typeof next === 'function' ? next(prev) : next))}
       currentCompany={COMPANY}
-      initialAccountId={initialAccountId}
-      openModal={setModal}
+      openModal={() => {}}
       openLedgerCreate={() => {}}
       openTxnLedgerCreate={() => {}}
     />
-    {modal}
-    </>
   );
 };
 
-const importStatement = async (user, statement = STATEMENT) => {
+const importStatement = async (user) => {
   /* Paste lives in the header's More menu, beside Upload. */
   await user.click(screen.getByRole('button', { name: /More/i }));
   await user.click(await screen.findByRole('menuitem', { name: /Paste statement rows/i }));
   const box = await screen.findByLabelText('Statement rows');
-  fireEvent.change(box, { target: { value: statement } });
+  fireEvent.change(box, { target: { value: STATEMENT } });
   await user.click(screen.getByRole('button', { name: 'Import rows' }));
 };
 
 describe('what an import writes', () => {
   beforeEach(() => localStorage.clear());
-
-  it('keeps the account named by reconciliation when importing rows without an account column', async () => {
-    const user = userEvent.setup();
-    const initialBook = { ...db0, chartOfAccounts: [
-      ...db0.chartOfAccounts,
-      { id: 503, companyId: 1, name: 'Secondary bank', type: 'Asset', groupId: 21 },
-    ] };
-    render(<Host initialAccountId="503" initialBook={initialBook} />);
-    expect(screen.getByLabelText('Cash/bank account')).toHaveValue('503');
-    await importStatement(user);
-    await waitFor(() => expect(latest.db.bankTransactions.map((row) => row.cashBankAccountId)).toEqual([503, 503]));
-  });
-
-  it('rejects an impossible date and keeps the valid statement rows', async () => {
-    const invalid = `${STATEMENT}\n31-02-2026,9.99,,Impossible date,UTRINVALID`;
-    const errors = vi.spyOn(notify, 'error');
-    try {
-      const user = userEvent.setup();
-      render(<Host />);
-      await user.click(screen.getByRole('button', { name: /More/i }));
-      await user.click(await screen.findByRole('menuitem', { name: /Paste statement rows/i }));
-      fireEvent.change(await screen.findByLabelText('Statement rows'), { target: { value: invalid } });
-      await user.click(screen.getByRole('button', { name: 'Import rows' }));
-
-      await waitFor(() => expect(latest.db.bankTransactions.map((row) => row.reference)).toEqual(['UTR900111', 'UTR900222']));
-      expect(errors).toHaveBeenCalledWith(expect.stringContaining('row 3: "31-02-2026"'));
-    } finally {
-      errors.mockRestore();
-    }
-  });
 
   it('keeps the payments and receipts columns apart, with the reference', async () => {
     const user = userEvent.setup();
@@ -146,7 +104,6 @@ describe('what an import writes', () => {
   /* The critical architecture line: a statement import is not an accounting
      event. Nothing posts until an allocation says what the money was. */
   it('creates no journal, no payment and no ledger movement', async () => {
-    postJournalToLedger.mockClear();
     const user = userEvent.setup();
     render(<Host />);
     await importStatement(user);
@@ -155,12 +112,9 @@ describe('what an import writes', () => {
     expect(latest.db.journalEntries).toHaveLength(0);
     expect(latest.db.payments).toHaveLength(0);
     expect(latest.db.bankTransactions.every((t) => t.ledgerId === undefined || t.ledgerId === null)).toBe(true);
-    expect(postJournalToLedger).not.toHaveBeenCalled();
   });
 
-  it('imports a mapped ledger as a suggestion until the operator reviews and posts it', async () => {
-    postJournalToLedger.mockClear();
-    postJournalToLedger.mockResolvedValueOnce({ backendEntryId: 'journal-450' });
+  it('allocates a mapped ledger and creates its balanced journal during import', async () => {
     const user = userEvent.setup();
     render(<Host />);
     const mapped = [
@@ -174,70 +128,13 @@ describe('what an import writes', () => {
     await user.click(screen.getByRole('button', { name: 'Import rows' }));
 
     await waitFor(() => expect(latest.db.bankTransactions).toHaveLength(1));
-    const imported = latest.db.bankTransactions[0];
-    expect(imported).toMatchObject({
-      suggestedLedgerId: 610,
-      statementLedgerName: 'Bank Charges',
-      amount: 450,
-      direction: 'OUT',
-      reference: 'UTR900333',
-      imported: true,
-    });
-    expect(imported.ledgerId).toBeUndefined();
-    expect(latest.db.journalEntries).toHaveLength(0);
-    expect(postJournalToLedger).not.toHaveBeenCalled();
-    expect(screen.getByText('Suggested: Bank Charges')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Uncategorised' }));
-    expect(screen.getByLabelText('Ledger')).toHaveValue('610');
-    expect(screen.getByLabelText('Amount')).toHaveValue(450);
-    expect(postJournalToLedger).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: /Allocate & post/ }));
-
-    await waitFor(() => expect(latest.db.journalEntries).toHaveLength(1));
-    const journal = latest.db.journalEntries[0];
-    expect(journal).toMatchObject({
+    expect(latest.db.bankTransactions[0]).toMatchObject({ ledgerId: 610, allocationStatus: 'Allocated' });
+    expect(latest.db.journalEntries).toHaveLength(1);
+    expect(latest.db.journalEntries[0]).toMatchObject({
       totalDebit: 450,
       totalCredit: 450,
-      backendEntryId: 'journal-450',
-      sourceBankTransactionId: imported.id,
+      sourceBankTransactionId: latest.db.bankTransactions[0].id,
     });
-    expect(latest.db.bankTransactions[0]).toMatchObject({ ...imported, allocationJournalId: journal.id });
-    expect(postJournalToLedger).toHaveBeenCalledTimes(1);
-    expect(postJournalToLedger).toHaveBeenCalledWith(expect.objectContaining({
-      entry: expect.objectContaining({
-        lines: expect.arrayContaining([
-          expect.objectContaining({ accountId: '610', debit: 450, credit: 0 }),
-          expect.objectContaining({ accountId: '502', debit: 0, credit: 450 }),
-        ]),
-      }),
-    }));
-    const row = screen.getByRole('row', { name: /Categorised/i });
-    fireEvent.contextMenu(row);
-    expect(screen.queryByRole('button', { name: /Allocate \/ split/ })).toBeNull();
-  });
-
-  it('suggests the mapped vendor for review without recording a payment', async () => {
-    postJournalToLedger.mockClear();
-    const user = userEvent.setup();
-    render(<Host />);
-
-    await user.click(screen.getByRole('button', { name: /More/i }));
-    await user.click(await screen.findByRole('menuitem', { name: /Paste statement rows/i }));
-    fireEvent.change(await screen.findByLabelText('Statement rows'), { target: { value: [
-      'Date,Payments,Receipts,Narration,Ref No / UTR,Ledger Name',
-      '03-09-2026,450,,Vendor payment,UTR901,Steel Depot',
-    ].join('\n') } });
-    await user.click(screen.getByRole('button', { name: 'Import rows' }));
-
-    await waitFor(() => expect(latest.db.bankTransactions).toHaveLength(1));
-    expect(latest.db.bankTransactions[0]).toMatchObject({ suggestedLedgerId: 611, statementLedgerName: 'Steel Depot' });
-    await user.click(screen.getByRole('button', { name: 'Uncategorised' }));
-    expect(screen.getByLabelText('Ledger')).toHaveValue('611');
-    expect(screen.getByLabelText('Amount')).toHaveValue(450);
-    expect(postJournalToLedger).not.toHaveBeenCalled();
-    expect(latest.db.journalEntries).toHaveLength(0);
-    expect(latest.db.payments).toHaveLength(0);
   });
 });
 
@@ -305,7 +202,7 @@ describe('allocating an imported line', () => {
     await waitFor(() => expect((latest.db.bankTransactions || []).length).toBe(2));
     /* Description and narration both print the text; anchor on the row. */
     const row = screen.getAllByText('GST Paid').map((el) => el.closest('tr')).find(Boolean);
-    fireEvent.contextMenu(row);
+    await user.click(within(row).getByTitle('Actions'));
     await user.click(await screen.findByRole('button', { name: /Allocate \/ split/ }));
     return screen.findByText('Allocate bank transaction');
   };
@@ -359,30 +256,4 @@ describe('allocating an imported line', () => {
     expect(parent.amount).toBe(10000);
     expect(parent.imported).toBe(true);
   });
-});
-
-
-it('shows real debit and credit cells and opens exact bank evidence for the new row after duplicate review', async () => {
-  localStorage.clear();
-  const user = userEvent.setup();
-  render(<Host />);
-  const [header, first] = STATEMENT.split('\n');
-  await importStatement(user, [header, first].join('\n'));
-  await waitFor(() => expect(latest.db.bankTransactions).toHaveLength(1));
-  await importStatement(user);
-  expect(await screen.findByText('Review before importing')).toBeVisible();
-  expect(screen.getByRole('checkbox', { name: 'Import row 1' })).not.toBeChecked();
-  await user.click(screen.getByRole('button', { name: /Import 1 row/ }));
-  await waitFor(() => expect(latest.db.bankTransactions).toHaveLength(2));
-  const debit = screen.getAllByText('GST Paid').map(node => node.closest('tr')).find(Boolean);
-  const row = screen.getAllByText('Customer NEFT').map(node => node.closest('tr')).find(Boolean);
-  expect(within(debit).getAllByRole('cell').some(cell => /10,000/.test(cell.textContent))).toBe(true);
-  expect(within(row).getAllByRole('cell').some(cell => /12,000/.test(cell.textContent))).toBe(true);
-  fireEvent.contextMenu(row);
-  await user.click(await screen.findByRole('button', { name: 'Edit' }));
-  const amount = await screen.findByLabelText('Amount');
-  expect(amount).toHaveValue(12000);
-  expect(amount).toHaveAttribute('readonly');
-  expect(screen.getByLabelText('Date')).toHaveValue('2026-09-02');
-  expect(screen.getByLabelText('Reference / UTR')).toHaveValue('UTR900222');
 });

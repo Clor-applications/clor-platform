@@ -18,10 +18,10 @@ import { DocDate } from '../../components/docs';
  * depreciation journal: Dr Depreciation / Cr Accumulated Depreciation per
  * block.
  */
-export default function FixedAssets({ db, setDb, currentCompany, financialYearDate, canEdit = true, canDraft = true }) {
+export default function FixedAssets({ db, setDb, currentCompany }) {
   const companyId = currentCompany.id;
   const branchId = String(localStorage.getItem('activeBranchId') || localStorage.getItem('branchId') || '').trim();
-  const fy = useMemo(() => fyRange(financialYearDate), [financialYearDate]);
+  const fy = useMemo(() => fyRange(), []);
   const rows = useMemo(() => assetRows(db, companyId, fy), [db, companyId, fy]);
 
   const [open, setOpen] = useState(false);
@@ -29,7 +29,6 @@ export default function FixedAssets({ db, setDb, currentCompany, financialYearDa
   const set = (k) => (e) => setForm((p) => ({ ...p, [k]: e.target.value }));
 
   const add = async () => {
-    if (!canEdit) return;
     if (!form.name.trim()) {
       notify.error('Asset name is required');
       return;
@@ -90,7 +89,6 @@ export default function FixedAssets({ db, setDb, currentCompany, financialYearDa
   };
 
   const remove = async (asset) => {
-    if (!canEdit) return;
     const ok = await confirmDialog({ title: 'Remove asset', message: `Remove "${asset.name}" from the register?`, confirmLabel: 'Remove' });
     if (!ok) return;
     /*
@@ -110,7 +108,6 @@ export default function FixedAssets({ db, setDb, currentCompany, financialYearDa
   const totalDep = rows.reduce((s, r) => s + r.dep, 0);
 
   const draftDepJournal = () => {
-    if (!canDraft) return;
     if (!branchId) { notify.error('Select a location before drafting a depreciation journal.'); return; }
     if (!totalDep) {
       notify.error('No depreciation to book.');
@@ -138,7 +135,6 @@ export default function FixedAssets({ db, setDb, currentCompany, financialYearDa
           companyId,
           branchId,
           number: `JE-DEP-${nextId}`,
-          status: 'Draft',
           date: fy.to,
           narration: `Depreciation for ${fy.label} (WDV) — auto-drafted from the asset register`,
           lines,
@@ -160,10 +156,10 @@ export default function FixedAssets({ db, setDb, currentCompany, financialYearDa
       <div className="flex items-center justify-between">
         <PageHeader entity="items" title="Fixed Assets" description={`Register + WDV depreciation schedule for ${fy.label}. Half rate applies automatically under 180 days of use.`} />
         <div className="flex gap-2">
-          <button type="button" disabled={!canDraft} onClick={draftDepJournal} className="ui-btn ui-btn-secondary">
+          <button type="button" onClick={draftDepJournal} className="ui-btn ui-btn-secondary">
             Draft depreciation journal ({money(totalDep)})
           </button>
-          <button type="button" disabled={!canEdit} onClick={() => setOpen(true)} className="ui-btn ui-btn-primary">
+          <button type="button" onClick={() => setOpen(true)} className="ui-btn ui-btn-primary">
             <Plus size={16} aria-hidden="true" /> Add Asset
           </button>
         </div>
@@ -288,7 +284,7 @@ export default function FixedAssets({ db, setDb, currentCompany, financialYearDa
                   <td className="ui-col-amount px-4 py-2.5 text-right">{money(dep)}</td>
                   <td className="ui-col-amount px-4 py-2.5 text-right">{money(closingWdv)}</td>
                   <td className="px-4 py-2.5 text-right">
-                    <button type="button" disabled={!canEdit} onClick={() => remove(asset)} className="ui-icon-btn !h-8 !w-8" aria-label={`Remove ${asset.name}`}>
+                    <button type="button" onClick={() => remove(asset)} className="ui-icon-btn !h-8 !w-8" aria-label={`Remove ${asset.name}`}>
                       <Trash2 size={14} />
                     </button>
                   </td>

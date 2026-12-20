@@ -57,7 +57,7 @@ export default function ReorderAlerts({ db, setDb, currentCompany }) {
 
   const draftPo = async (row) => {
     const vendor = row.last
-      ? (db.vendors || []).find((v) => v.companyId === companyId && String(v.id) === String(row.last.vendorId))
+      ? (db.vendors || []).find((v) => v.companyId === companyId && Number(v.id) === Number(row.last.vendorId))
       : null;
     const vendorName = vendor ? getVendorDisplayName(vendor) : row.last?.vendorName || 'To be decided';
     const rate = row.last?.rate || Number(row.item.purchasePrice) || 0;
@@ -68,7 +68,6 @@ export default function ReorderAlerts({ db, setDb, currentCompany }) {
       rate,
       gstRate: Number(row.item.gstRate) || 0,
       hsnSac: row.item.hsnSac || '',
-      amount: row.suggestedQty * rate,
       taxableAmount: row.suggestedQty * rate,
       lineTotal: row.suggestedQty * rate,
     };
@@ -87,9 +86,8 @@ export default function ReorderAlerts({ db, setDb, currentCompany }) {
             gstTotal: 0,
             total: line.taxableAmount,
             status: 'Draft',
-            sourceReorderAlert: true,
             notes: `Auto-drafted from reorder alert (stock ${row.closing} ≤ level ${row.level})`,
-            items: [{ ...line, itemId: String(row.item.backendItemId || line.itemId) }],
+            items: [line],
           });
           backendDocId = saved?.id || null;
           serverNumber = String(saved?.number || '');
@@ -116,7 +114,6 @@ export default function ReorderAlerts({ db, setDb, currentCompany }) {
             gstTotal: 0,
             total: line.taxableAmount,
             status: 'Draft',
-            sourceReorderAlert: true,
             notes: `Reorder: ${row.item.name}`,
             createdAt: new Date().toISOString(),
           },

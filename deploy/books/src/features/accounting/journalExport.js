@@ -3,6 +3,8 @@ import { formatDateIn } from '../../utils/dates';
 export const journalExportColumns = [
   { key: 'number', label: 'JV #' },
   { key: 'date', label: 'Date' },
+  { key: 'refNo', label: 'Ref No.' },
+  { key: 'refDate', label: 'Ref Date' },
   { key: 'branch', label: 'Location' },
   { key: 'status', label: 'Status' },
   { key: 'narration', label: 'Narration' },
@@ -28,6 +30,8 @@ export function journalExportRows(entries, { company, accounts = [], branches = 
     const base = {
       number: entry.number || '',
       date: formatDateIn(entry.date, company),
+      refNo: entry.refNo || '',
+      refDate: entry.refDate ? formatDateIn(entry.refDate, company) : '',
       branch: branch?.name || entry.branchName || '',
       status: entry.status || (entry.backendEntryId ? 'POSTED' : 'Draft'),
       narration: entry.narration || '',

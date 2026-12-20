@@ -1,5 +1,7 @@
+import { contextMenuAnchor, dispatchRowAction } from '../../components/table/rowActionProps';
+import Popover from '../../components/ui/Popover';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Ban, CheckCircle2, Download, MoreVertical, Pencil, Plus, Tags, Trash2 } from 'lucide-react';
+import { ArrowLeft, Ban, CheckCircle2, Download, Pencil, Plus, Tags, Trash2 } from 'lucide-react';
 import { PageHeader, EmptyState } from '../../components/ui/Primitives';
 import { Pagination, usePaged } from '../../components/list/ListPageParts';
 import DocumentListShell from '../../components/list/DocumentListShell';
@@ -63,6 +65,7 @@ export default function PriceLists({ db, setDb, currentCompany }) {
   const [perPage, setPerPage] = useState(10);
   const [openMenu, setOpenMenu] = useState(null);
   const menuRef = useRef(null);
+  const actionAnchorRef = useRef(null);
 
   const today = new Date().toISOString().slice(0, 10);
 
@@ -74,8 +77,6 @@ export default function PriceLists({ db, setDb, currentCompany }) {
     if (!openMenu?.id) return undefined;
     const onMouseDown = (e) => {
       if (menuRef.current && menuRef.current.contains(e.target)) return;
-      const btn = e.target?.closest?.('[data-pl-menu-button]');
-      if (btn && String(btn.getAttribute('data-pl-menu-button')) === String(openMenu.id)) return;
       setOpenMenu(null);
     };
     const away = () => setOpenMenu(null);
@@ -234,32 +235,21 @@ export default function PriceLists({ db, setDb, currentCompany }) {
    * describing different sets of data on one screen. Counted before the status
    * tab is applied, so picking one does not zero the others.
    */
-  const pricedItems = useMemo(() => {
-    const itemIds = new Set(items.map((item) => String(item.id)));
-    return new Map(searched.map((list) => [
-      list, Object.entries(list.rates || {}).filter(([id, rate]) =>
-        itemIds.has(id) && Number.isFinite(Number(rate)) && Number(rate) > 0
-      ).length,
-    ]));
-  }, [items, searched]);
-
   const counts = useMemo(() => {
-    const c = { All: searched.length, Active: 0, Inactive: 0, Expired: 0, Unpriced: 0 };
+    const c = { All: searched.length, Active: 0, Inactive: 0, Expired: 0 };
     for (const p of searched) {
-      if (!pricedItems.get(p)) c.Unpriced += 1;
       const st = statusOf(p, today);
       if (st === 'active') c.Active += 1;
       else if (st === 'inactive') c.Inactive += 1;
       else c.Expired += 1;
     }
     return c;
-  }, [searched, today, pricedItems]);
+  }, [searched, today]);
 
   const filtered = useMemo(() => {
     if (statusFilter === 'All') return searched;
-    if (statusFilter === 'Unpriced') return searched.filter((p) => !pricedItems.get(p));
     return searched.filter((p) => statusOf(p, today) === statusFilter.toLowerCase());
-  }, [searched, statusFilter, today, pricedItems]);
+  }, [searched, statusFilter, today]);
 
   const { pageCount, safePage, pageRows } = usePaged(filtered, perPage, page);
 
@@ -270,7 +260,7 @@ export default function PriceLists({ db, setDb, currentCompany }) {
     { key: 'validTo', label: 'To' },
     { key: 'createdAt', label: 'Created on', value: (r) => String(r.createdAt || '').slice(0, 10) },
     { key: 'status', label: 'Status', value: (r) => STATUS_PILL[statusOf(r, today)].label },
-    { key: 'priced', label: 'Items priced', value: (r) => pricedItems.get(r) },
+    { key: 'priced', label: 'Items priced', value: (r) => Object.keys(r.rates || {}).length },
     { key: 'description', label: 'Description' },
   ];
 
@@ -316,7 +306,6 @@ export default function PriceLists({ db, setDb, currentCompany }) {
           { value: 'Active', label: 'Active', tone: 'paid' },
           { value: 'Inactive', label: 'Inactive', tone: 'draft' },
           { value: 'Expired', label: 'Expired', tone: 'overdue' },
-          { value: 'Unpriced', label: 'No prices', tone: 'draft' },
         ]}
         tabsLabel="Price list status"
         statusInHeader
@@ -338,13 +327,13 @@ export default function PriceLists({ db, setDb, currentCompany }) {
                     <th scope="col">Created on</th>
                     <th scope="col">Status</th>
                     <th scope="col">Description</th>
-                    <th scope="col"><span className="sr-only">Actions</span></th>
+
                   </tr>
                 </thead>
                 <tbody className="ui-rows">
                   {pageRows.length === 0 ? (
                     <tr>
-                      <td colSpan="8">
+                      <td colSpan="7">
                         <EmptyState
                           icon={Tags}
                           kind="new"
@@ -373,18 +362,18 @@ export default function PriceLists({ db, setDb, currentCompany }) {
                       const st = statusOf(p, today);
                       const pill = STATUS_PILL[st];
                       return (
-                        <tr key={p.id} className="ui-row">
+                        <tr key={p.id} className="ui-row" tabIndex={0} onContextMenu={event => dispatchRowAction(event, (row, rect) => { actionAnchorRef.current = contextMenuAnchor(row, rect); setOpenMenu({ id: p.id }); })} onKeyDown={event => dispatchRowAction(event, (row, rect) => { actionAnchorRef.current = contextMenuAnchor(row, rect); setOpenMenu({ id: p.id }); })}>
                           <td className="ui-td">
                             <button
                               type="button"
                               onClick={() => setEditingId(p.id)}
-                              className="ui-col-doc"
+                              className="ui-cell-ref"
                               style={{ background: 'none', border: 0, padding: 0, font: 'inherit', cursor: 'pointer' }}
                             >
                               {p.name}
                             </button>
                             <div className="ui-subtle text-xs">
-                              {pricedItems.get(p)} item{pricedItems.get(p) === 1 ? '' : 's'} priced
+                              {Object.keys(p.rates || {}).length} item{Object.keys(p.rates || {}).length === 1 ? '' : 's'} priced
                             </div>
                           </td>
                           <td className="ui-td">{p.applyTo === 'selected' ? 'Selected items' : 'All items'}</td>
@@ -393,26 +382,7 @@ export default function PriceLists({ db, setDb, currentCompany }) {
                           <td className="ui-td">{fmtDate(p.createdAt, currentCompany)}</td>
                           <td className="ui-td"><span className={pill.cls}>{pill.label}</span></td>
                           <td className="ui-td ui-subtle">{p.description || '—'}</td>
-                          <td className="ui-td text-right">
-                            <button
-                              type="button"
-                              data-pl-menu-button={p.id}
-                              onClick={(e) => {
-                                const r = e.currentTarget.getBoundingClientRect();
-                                setOpenMenu(
-                                  openMenu?.id === p.id
-                                    ? null
-                                    : { id: p.id, left: Math.max(8, r.right - 190), top: r.bottom + 6 }
-                                );
-                              }}
-                              className="ui-icon-btn ui-btn-sm !w-8"
-                              aria-haspopup="menu"
-                              aria-expanded={openMenu?.id === p.id}
-                              aria-label={`Actions for ${p.name}`}
-                            >
-                              <MoreVertical size={16} aria-hidden="true" />
-                            </button>
-                          </td>
+
                         </tr>
                       );
                     })
@@ -435,12 +405,7 @@ export default function PriceLists({ db, setDb, currentCompany }) {
         />
 
         {openMenu?.id ? (
-          <div
-            ref={menuRef}
-            className="fixed w-48 ui-surface border rounded-lg shadow-lg overflow-hidden"
-            style={{ left: openMenu.left, top: openMenu.top, zIndex: 'var(--z-popover)' }}
-            onMouseDown={(e) => e.stopPropagation()}
-          >
+          <Popover anchorRef={actionAnchorRef} onClose={() => setOpenMenu(null)} minWidth={192}><div ref={menuRef}>
             <div className="py-1" role="menu">
               <button
                 type="button"
@@ -486,7 +451,7 @@ export default function PriceLists({ db, setDb, currentCompany }) {
                 <Trash2 size={16} aria-hidden="true" /> Delete
               </button>
             </div>
-          </div>
+          </div></Popover>
         ) : null}
 
         <Drawer

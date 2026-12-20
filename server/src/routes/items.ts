@@ -128,6 +128,81 @@ itemsRouter.get('/orgs/:orgId/items', VIEW, async (req, res) => {
   res.json({ items: rows.map(normalize) });
 });
 
+async function itemIsUsed(tx: Prisma.TransactionClient, item: { id: string; accountId: string; orgId: string; code: string | null; sourceKey: string | null }) {
+  const scope = { accountId: item.accountId, orgId: item.orgId };
+  const aliases = item.code ? await tx.item.findMany({ where: { ...scope, sku: item.code }, select: { id: true } }) : [];
+  const ids = [item.id, ...aliases.map(row => row.id), ...(item.sourceKey ? [item.sourceKey] : [])];
+  const where = { ...scope, itemId: { in: ids } };
+  const select = { id: true };
+  const refs = await Promise.all([
+    tx.journalLine.findFirst({ where, select }), tx.stockBalance.findFirst({ where, select }),
+    tx.interBranchTransferLine.findFirst({ where, select }), tx.inventoryAdjustment.findFirst({ where, select }),
+    tx.batch.findFirst({ where, select }), tx.serialNumber.findFirst({ where, select }),
+  ]);
+  if (refs.some(Boolean)) return true;
+  const keys = [...ids, ...(item.code ? [item.code] : [])];
+  const query = { where: { ...scope, OR: keys.map(key => ({ itemsJson: { contains: key } })) }, select: { itemsJson: true } };
+  const docs = await Promise.all([
+    tx.invoice.findMany(query), tx.bill.findMany(query), tx.creditNote.findMany(query), tx.debitNote.findMany(query),
+    tx.estimate.findMany(query), tx.salesOrderDoc.findMany(query), tx.purchaseOrderDoc.findMany(query),
+    tx.deliveryChallan.findMany(query), tx.expense.findMany(query),
+  ]);
+  return docs.flat().some(doc => {
+    const lines = JSON.parse(doc.itemsJson);
+    return Array.isArray(lines) && lines.some(line => ids.includes(String(line?.itemId)) ||
+      (item.code && line?.itemCode === item.code));
+  });
+}
+
+itemsRouter.get('/orgs/:orgId/items/:itemId/usage', VIEW, async (req, res) => {
+  if (!orgOk(req, res)) return;
+  const { accountId, orgId } = req.tenant!;
+  const item = await prisma.itemMaster.findFirst({ where: { accountId, orgId, id: String(req.params.itemId) } });
+  if (!item) return res.status(404).json({ error: 'Item not found' });
+  res.json({ used: await itemIsUsed(prisma, item) });
+});
+
+itemsRouter.get('/orgs/:orgId/items/:itemId/activity', VIEW, async (req, res) => {
+  if (!orgOk(req, res)) return;
+  const { accountId, orgId } = req.tenant!;
+  const item = await prisma.itemMaster.findFirst({ where: { accountId, orgId, id: String(req.params.itemId) } });
+  if (!item) return res.status(404).json({ error: 'Item not found' });
+  const creator = await prisma.user.findUnique({ where: { id: item.createdByUserId }, select: { fullName: true } });
+  const logs = await prisma.auditLog.findMany({
+    where: { accountId, orgId, entity: 'ITEM_MASTER', entityId: item.id },
+    orderBy: { createdAt: 'desc' }, include: { createdBy: { select: { fullName: true } } },
+  });
+  const entries = logs.flatMap(log => {
+    const details = JSON.parse(log.metadata || '{}');
+    if (log.action === 'PRICE_CHANGE' && details[0]?.includedInActivity) return [];
+    const metadata = log.action === 'PRICE_CHANGE' ? { changes: Object.fromEntries(details.map(
+      (change: { field: string; previous: number; next: number }) => [change.field, { from: change.previous, to: change.next }]
+    )) } : details;
+    return [{ id: log.id, at: log.createdAt, by: { name: log.createdBy.fullName }, action: log.action,
+      message: log.action === 'PRICE_CHANGE' ? 'Item price updated.' : 'Item updated.', metadata }];
+  });
+  res.json({ entries: [...entries, { id: item.id, at: item.createdAt, by: { name: creator?.fullName },
+    action: 'CREATE', message: 'Item created.' }], nextCursor: null });
+});
+
+itemsRouter.get('/orgs/:orgId/items/:itemId/price-history', VIEW, async (req, res) => {
+  if (!orgOk(req, res)) return;
+  const { accountId, orgId } = req.tenant!;
+  const itemId = String(req.params.itemId);
+  const item = await prisma.itemMaster.findFirst({ where: { id: itemId, accountId, orgId }, select: { id: true } });
+  if (!item) return res.status(404).json({ error: 'Item not found' });
+
+  const entries = await prisma.auditLog.findMany({
+    where: { accountId, orgId, entity: 'ITEM_MASTER', entityId: itemId, action: 'PRICE_CHANGE' },
+    orderBy: { createdAt: 'desc' },
+    include: { createdBy: { select: { fullName: true } } },
+  });
+  res.json({ entries: entries.flatMap((entry) => {
+    const changes = JSON.parse(entry.metadata || '[]') as Array<{ field: string; previous: number; next: number }>;
+    return changes.map((change) => ({ ...change, at: entry.createdAt, by: entry.createdBy.fullName }));
+  }) });
+});
+
 itemsRouter.post('/orgs/:orgId/items', CREATE, async (req, res) => {
   if (!orgOk(req, res)) return;
   const { accountId, orgId } = req.tenant!;
@@ -207,7 +282,11 @@ itemsRouter.patch('/orgs/:orgId/items/:itemId', EDIT, async (req, res) => {
   });
   if (!existing) return res.status(404).json({ error: 'Item not found' });
 
-  const body = sentOnly(itemSchema.partial().parse(req.body), req.body);
+  const { priceSource, priceRemarks, ...parsed } = itemSchema.partial().extend({
+    priceSource: z.literal('Edit Item').optional(),
+    priceRemarks: z.string().trim().max(500).optional(),
+  }).parse(req.body);
+  const body = sentOnly(parsed, req.body);
   const nextType = body.itemType || existing.itemType;
   if (body.code != null && !validItemCode(nextType, String(body.code).trim())) {
     return res.status(400).json({
@@ -241,8 +320,39 @@ itemsRouter.patch('/orgs/:orgId/items/:itemId', EDIT, async (req, res) => {
     data.openingBranchId = location.branchId;
   }
 
-  const updated = await prisma.itemMaster.update({ where: { id: existing.id }, data });
-  res.json({ item: normalize(updated) });
+  const changes = (['salePrice', 'purchasePrice'] as const).flatMap((field) => {
+    if (data[field] === undefined || Number(data[field]) === Number(existing[field])) return [];
+    return [{ field, previous: Number(existing[field]), next: Number(data[field]), source: priceSource || 'API update', remarks: priceRemarks || '' }];
+  });
+  const updated = await prisma.$transaction(async (tx) => {
+    const structuralChange = (['code', 'itemType', 'unit', 'trackBy'] as const)
+      .some(key => body[key] !== undefined && body[key] !== existing[key]) ||
+      (body.openingQty !== undefined && Number(body.openingQty) !== Number(existing.openingQty));
+    if (structuralChange && await itemIsUsed(tx, existing)) return 'used' as const;
+    const result = await tx.itemMaster.updateMany({
+      where: { id: existing.id, accountId, orgId, updatedAt: existing.updatedAt },
+      data,
+    });
+    if (!result.count) return null;
+    const fieldChanges = Object.fromEntries(Object.entries(data).flatMap(([field, next]) => {
+      const previous = existing[field as keyof typeof existing];
+      return String(previous ?? '') === String(next ?? '') ? [] : [[field, { from: previous, to: next }]];
+    }));
+    if (Object.keys(fieldChanges).length) await tx.auditLog.create({ data: {
+      accountId, orgId, branchId: req.tenant!.branchId, createdByUserId: req.auth!.userId,
+      entity: 'ITEM_MASTER', entityId: existing.id, action: 'UPDATE', metadata: JSON.stringify({ changes: fieldChanges }),
+    } });
+    if (changes.length) {
+      await tx.auditLog.create({ data: {
+        accountId, orgId, branchId: req.tenant!.branchId, createdByUserId: req.auth!.userId,
+        entity: 'ITEM_MASTER', entityId: existing.id, action: 'PRICE_CHANGE', metadata: JSON.stringify(changes.map(change => ({ ...change, includedInActivity: true }))),
+      } });
+    }
+    return tx.itemMaster.findUniqueOrThrow({ where: { id: existing.id } });
+  });
+  if (updated === 'used') return res.status(409).json({ error: 'This item is already in use. Its code, type, unit, tracking and opening stock are locked.' });
+  if (!updated) return res.status(409).json({ error: 'Item was updated by another user. Refresh and try again.' });
+  res.json({ item: normalize(updated), priceHistoryRecorded: true });
 });
 
 itemsRouter.delete('/orgs/:orgId/items/:itemId', DELETE, async (req, res) => {
@@ -255,11 +365,14 @@ itemsRouter.delete('/orgs/:orgId/items/:itemId', DELETE, async (req, res) => {
 
   // An item named on a posted document is deactivated, not removed, so the
   // document keeps meaning what it meant.
-  const used = await prisma.journalLine.findFirst({ where: { accountId, orgId, itemId: existing.id } });
+  const used = await itemIsUsed(prisma, existing);
   if (used) {
-    const deactivated = await prisma.itemMaster.update({
-      where: { id: existing.id },
-      data: { isActive: false },
+    const deactivated = await prisma.$transaction(async tx => {
+      const result = await tx.itemMaster.updateMany({ where: { id: existing.id, isActive: true }, data: { isActive: false } });
+      if (result.count) await tx.auditLog.create({ data: { accountId, orgId, branchId: req.tenant!.branchId,
+        createdByUserId: req.auth!.userId, entity: 'ITEM_MASTER', entityId: existing.id, action: 'UPDATE',
+        metadata: JSON.stringify({ changes: { isActive: { from: true, to: false } } }) } });
+      return { ...existing, isActive: false };
     });
     return res.json({ ok: true, deactivated: true, item: normalize(deactivated) });
   }

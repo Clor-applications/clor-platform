@@ -8,15 +8,6 @@ const orgId = () => {
 const base = () => `/orgs/${encodeURIComponent(orgId())}`;
 const opts = { skipWarehouseHeader: true };
 
-export const listVoucherFormats = (org) =>
-  apiFetch(`/orgs/${encodeURIComponent(org)}/voucher-formats`, opts);
-
-export const saveVoucherFormat = (org, voucherKey, series) =>
-  apiFetch(`/orgs/${encodeURIComponent(org)}/voucher-formats/${encodeURIComponent(voucherKey)}`, {
-    method: 'PUT', body: series, ...opts,
-  });
-
-
 const q = (search) => (search ? `?search=${encodeURIComponent(search)}` : '');
 
 export const listCustomers = (search, { limit = 0, skip = 0 } = {}) => apiFetch(`${base()}/customers${q(search)}${limit ? `${search ? '&' : '?'}limit=${limit}&skip=${skip}` : ''}`, opts);
@@ -30,6 +21,10 @@ export const createVendor = (party) => apiFetch(`${base()}/vendors`, { method: '
 export const updateVendor = (partyId, party) => apiFetch(`${base()}/vendors/${encodeURIComponent(partyId)}`, { method: 'PATCH', body: party, ...opts });
 
 export const listItems = (search) => apiFetch(`${base()}/items${q(search)}`, opts);
+export const getItemUsage = (itemId) =>
+  apiFetch(`${base()}/items/${encodeURIComponent(itemId)}/usage`, opts);
+export const listItemPriceHistory = (itemId) =>
+  apiFetch(`${base()}/items/${encodeURIComponent(itemId)}/price-history`, opts);
 export const createItem = (item) => apiFetch(`${base()}/items`, { method: 'POST', body: item, ...opts });
 export const updateItem = (itemId, item) =>
   apiFetch(`${base()}/items/${encodeURIComponent(itemId)}`, { method: 'PATCH', body: item, ...opts });
@@ -81,7 +76,7 @@ export const toServerCustomer = (c) => ({
   partyGroup: c?.groupName || undefined,
   currency: c?.currency || undefined,
   priceListId: c?.priceListId || undefined,
-  msmeNumber: c?.msmeRegistered === false ? null : c?.msmeNumber || undefined,
+  msmeNumber: c?.msmeNumber || undefined,
   statutoryOther: c?.statutoryOther || undefined,
   notes: c?.notes || undefined,
   openingBalance: Number(c?.openingBalance || 0),

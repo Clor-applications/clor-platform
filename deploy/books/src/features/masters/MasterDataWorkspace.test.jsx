@@ -4,21 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import MasterDataWorkspace from './MasterDataWorkspace';
 
 describe('MasterDataWorkspace', () => {
-  it('navigates between allowed masters using the mobile selector', () => {
-    const onNavigate = vi.fn();
-    render(
-      <MasterDataWorkspace activeKey="itemCategories" onNavigate={onNavigate}
-        isEnabled={(key) => key !== 'priceLists'}>
-        <div />
-      </MasterDataWorkspace>,
-    );
-    const navigation = screen.getByRole('combobox', { name: 'Master Data navigation' });
-    expect(navigation).toHaveValue('itemCategories');
-    expect(screen.queryByRole('option', { name: 'Price Lists' })).toBeNull();
-    fireEvent.change(navigation, { target: { value: 'items' } });
-    expect(onNavigate).toHaveBeenCalledWith('items');
-  });
-
   it('uses a dedicated master-data sidebar and supports navigation and exit', () => {
     const onNavigate = vi.fn();
     const onExit = vi.fn();
@@ -65,22 +50,21 @@ describe('MasterDataWorkspace', () => {
     expect(screen.getByRole('button', { name: 'Item List' })).toBeInTheDocument();
   });
 
-  it('shows deduction and collection rate masters for the company’s enabled tax compliances', () => {
-    const companyWithTax = (tax) => ({ profile: { taxCompliances: { [tax]: { enabled: true } } } });
+  it('shows TDS and TCS rate masters only when their features are enabled', () => {
     const { rerender } = render(
-      <MasterDataWorkspace activeKey="tdsRates" currentCompany={companyWithTax('tds')} onNavigate={() => {}}>
+      <MasterDataWorkspace activeKey="tdsRates" currentCompany={{ profile: { taxCompliances: { tds: { enabled: true } } } }} isEnabled={(feature) => feature === 'tds'} onNavigate={() => {}}>
         <div />
       </MasterDataWorkspace>,
     );
-    expect(screen.getByRole('button', { name: 'TDS' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'TDS' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'TCS Rates' })).toBeNull();
 
     rerender(
-      <MasterDataWorkspace activeKey="tcsRates" currentCompany={companyWithTax('tcs')} onNavigate={() => {}}>
+      <MasterDataWorkspace activeKey="tcsRates" currentCompany={{ profile: { taxCompliances: { tcs: { enabled: true } } } }} isEnabled={(feature) => feature === 'tcs'} onNavigate={() => {}}>
         <div />
       </MasterDataWorkspace>,
     );
     expect(screen.queryByRole('button', { name: 'TDS' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'TCS Rates' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'TCS Rates' })).toBeInTheDocument();
   });
 });

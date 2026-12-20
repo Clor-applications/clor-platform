@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
+import { prisma } from '../utils/prisma.js';
 import { buildApp } from '../app.js';
 
 /**
@@ -88,6 +89,46 @@ describe('items', () => {
     await request(app).patch(`${items}/${item.id}`).set(auth(owner)).send({ category: '' }).expect(200);
     const { body: { items: cleared } } = await request(app).get(items).set(auth(owner)).expect(200);
     expect(cleared.find((row: any) => row.id === item.id)).toMatchObject({ category: '', ...opening });
+  });
+
+  it('locks structural fields after item usage while allowing price edits', async () => {
+    const root = `/api/orgs/${owner.orgId}/items`;
+    const created = await request(app).post(root).set(auth(owner)).send({ name: `Tracked ${rnd()}` }).expect(201);
+    const id = created.body.item.id;
+    const url = `${root}/${id}`;
+    await request(app).patch(url).set(auth(owner)).send({ unit: 'Box' }).expect(200);
+    const item = await prisma.itemMaster.findUniqueOrThrow({ where: { id } });
+    await prisma.batch.create({ data: {
+      accountId: item.accountId, orgId: item.orgId, branchId: owner.branchId, warehouseId: 'test-warehouse',
+      itemId: id, batchNo: rnd(), createdByUserId: item.createdByUserId,
+    } });
+    expect((await request(app).get(`${url}/usage`).set(auth(owner)).expect(200)).body.used).toBe(true);
+    for (const change of [{ unit: 'Each' }, { itemType: 'SERVICE' }, { openingQty: 5 }, { trackBy: 'BATCH' }]) {
+      await request(app).patch(url).set(auth(owner)).send(change).expect(409);
+    }
+    await request(app).patch(url).set(auth(owner)).send({ salePrice: 40, unit: 'Box' }).expect(200);
+    expect((await request(app).delete(url).set(auth(owner)).expect(200)).body.deactivated).toBe(true);
+  });
+
+  it('records only changed prices and scopes the history to the item organisation', async () => {
+    const root = `/api/orgs/${owner.orgId}/items`;
+    const created = await request(app).post(root).set(auth(owner))
+      .send({ name: `Priced ${rnd()}`, salePrice: 50, purchasePrice: 20 }).expect(201);
+    const url = `${root}/${created.body.item.id}`;
+    await request(app).patch(url).set(auth(owner)).send({ salePrice: 65, purchasePrice: 20, priceSource: 'Edit Item', priceRemarks: 'Supplier revision' }).expect(200);
+    await request(app).patch(url).set(auth(owner)).send({ description: 'No price change' }).expect(200);
+    const history = await request(app).get(`${url}/price-history`).set(auth(owner)).expect(200);
+    expect(history.body.entries).toEqual([expect.objectContaining({
+      field: 'salePrice', previous: 50, next: 65, by: 'Item owner', source: 'Edit Item', remarks: 'Supplier revision', at: expect.any(String),
+    })]);
+    const activity = await request(app).get(`${url}/activity`).set(auth(owner)).expect(200);
+    expect(activity.body.entries.map((entry: { action: string }) => entry.action)).toEqual(['UPDATE', 'UPDATE', 'CREATE']);
+    expect(activity.body.entries[1]).toMatchObject({ by: { name: 'Item owner' }, metadata: {
+      changes: { salePrice: { from: '50', to: '65' } },
+    } });
+    const other = await makeOwner();
+    await request(app).get(`/api/orgs/${other.orgId}/items/${created.body.item.id}/price-history`)
+      .set(auth(other)).expect(404);
   });
 
   it('refuses batch tracking on a service item', async () => {

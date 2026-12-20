@@ -14,7 +14,6 @@
  */
 export default function HeroBand({
   title,
-  headingLevel: Heading = 'h1',
   /** The quiet line above the title — a greeting, where there is one. */
   eyebrow = '',
   subtitle = null,
@@ -40,8 +39,23 @@ export default function HeroBand({
       className={`relative pt-1 ${art ? 'ui-hero-ground lg:min-h-[11.5rem]' : ''}`}
       aria-label="Overview"
     >
+      {/* Behind the words, never over them: it ends before the text does at
+          every width, and is gone entirely on a narrow screen. */}
       {art ? (
-        <div className="books-welcome-art pointer-events-none" aria-hidden="true">
+        <div
+          /* Pinned to the foot of the band, clear of the search above it.
+             Given the whole height it was squeezed into whatever the band
+             happened to be and printed over the search box. */
+          /*
+            Taller than the band, deliberately. The drawing is wider than it is
+            tall, so inside the band it was limited by the band's height and
+            widening its box did nothing at all. It reaches a little above and
+            below instead — the band keeps the height its words need, and the
+            picture gets the size the design draws it at.
+          */
+          className="pointer-events-none absolute -top-6 -bottom-5 end-0 hidden w-[30rem] items-stretch justify-end lg:flex"
+          aria-hidden="true"
+        >
           {art}
         </div>
       ) : null}
@@ -51,7 +65,7 @@ export default function HeroBand({
           {eyebrow ? <p className="ui-t-body" style={{ color: 'rgb(var(--fg-muted))' }}>{eyebrow}</p> : null}
           {/* The name is the loudest thing on Home and a heading everywhere
               else, so the size follows the band's job rather than a prop. */}
-          <Heading
+          <h1
             className="ui-t-page"
             style={
               art
@@ -60,7 +74,7 @@ export default function HeroBand({
             }
           >
             {title}
-          </Heading>
+          </h1>
 
           {subtitle ? <div className="mt-1.5 flex items-center gap-2.5 flex-wrap">{subtitle}</div> : null}
         </div>

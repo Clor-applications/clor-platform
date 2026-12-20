@@ -1,7 +1,7 @@
 const collections = { invoices: 'invoice', bills: 'bill', expenses: 'expense', journalEntries: 'journal', payments: 'payment', creditNotes: 'creditNote', debitNotes: 'debitNote', estimates: 'estimate', salesOrders: 'salesOrder', purchaseOrders: 'purchaseOrder', deliveryChallans: 'deliveryChallan', stockTransfers: 'stockTransfer', branchTransfers: 'branchTransfer', warehouseTransfers: 'warehouseTransfer', stockAdjustments: 'stockAdjustment' };
 const list = value => Array.isArray(value) ? value : [];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const typeOf = (collection, row) => collection === 'stockTransfers' ? (String(row.sourceBranchId) === String(row.targetBranchId) ? 'warehouseTransfer' : 'branchTransfer') : collection === 'payments' && (row.direction === 'IN' || row.voucherType === 'receipt') ? 'receipt' : collections[collection];
+const typeOf = (collection, row) => collection === 'stockAdjustments' && row.kind === 'inventoryJournal' ? 'inventoryJournal' : collection === 'stockTransfers' ? (String(row.sourceBranchId) === String(row.targetBranchId) ? 'warehouseTransfer' : 'branchTransfer') : collection === 'payments' && (row.direction === 'IN' || row.voucherType === 'receipt') ? 'receipt' : collections[collection];
 const serverId = row => row?.backendInvoiceId || row?.backendBillId || row?.backendExpenseId || row?.backendDocId || row?.backendJournalEntryId || row?.backendPaymentId || row?.backendTransferId;
 const key = row => `${row.companyId}:${row.id}`;
 
@@ -32,7 +32,7 @@ export function recordLocalActivities(previous, next, actor = {}, at = new Date(
 }
 
 export function localDocumentActivities(db, companyId, documentType, documentId) {
- const collection = Object.keys(collections).find(name => collections[name] === documentType) || (documentType === 'receipt' ? 'payments' : '');
+ const collection = Object.keys(collections).find(name => collections[name] === documentType) || (documentType === 'receipt' ? 'payments' : documentType === 'inventoryJournal' ? 'stockAdjustments' : '');
  const records = ['branchTransfer', 'warehouseTransfer', 'stockTransfer'].includes(documentType) ? [...list(db[collection]), ...list(db.stockTransfers)] : list(db[collection]);
  const row = records.find(item => String(item.id) === String(documentId) && String(item.companyId) === String(companyId));
  if (!row || serverId(row)) return [];

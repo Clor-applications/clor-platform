@@ -1,4 +1,3 @@
-import PayrollJournal from '@ui/components/PayrollJournal';
 import { rowActionProps } from '../../components/table/rowActionProps';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, ClipboardList, Plus, Receipt, Upload } from 'lucide-react';
@@ -18,7 +17,7 @@ import { reverseJournalOnLedger } from '../../utils/journalSync';
 import { exportFormatFromKey, exportMenuItem, runListExport } from '../../components/list/exportMenu';
 import { useFeatures } from '../../permissions/useFeatures';
 import { tdsReversalEventFrom } from '../tds/engine';
-import { getDocumentPostings, getJournalEntries } from '../../api/ledger';
+import { getJournalEntries } from '../../api/ledger';
 
 const journalValue = (entry) => Number(entry.totalDebit ?? (entry.lines || []).reduce((sum, line) => sum + Number(line.debit || 0), 0));
 
@@ -28,14 +27,14 @@ const journalValue = (entry) => Number(entry.totalDebit ?? (entry.lines || []).r
  * Lifted out of App.jsx when it moved onto the shared list layout — a screen
  * that cannot be rendered on its own cannot be tested on its own either.
  */
-export default function JournalEntriesList({ db, setDb, currentCompany, onNewJournal, onEditJournal, onNavigate = null, canCreate = true, canEdit = true, canDelete = true }) {
+export default function JournalEntriesList({ db, setDb, currentCompany, onNewJournal, onEditJournal, onNavigate = null }) {
   const { isEnabled } = useFeatures();
   const importsOn = isEnabled('imports');
   const [importedEntries, setImportedEntries] = useState([]);
   useEffect(() => {
     let cancelled = false;
     setImportedEntries([]);
-    Promise.resolve().then(() => getJournalEntries(200, 'IMPORT_JOURNAL')).then(({ entries = [] }) => {
+    getJournalEntries(200, 'IMPORT_JOURNAL').then(({ entries = [] }) => {
       if (cancelled) return;
       const reversalIds = new Set(entries.map((entry) => entry.reversedById).filter(Boolean));
       setImportedEntries(entries.filter((entry) => entry.status !== 'REVERSED' && !reversalIds.has(entry.id)).map((entry) => {
@@ -54,15 +53,15 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
           number: entry.entryNo || '',
           date: String(entry.date || '').slice(0, 10),
           narration: entry.narration || '',
+          refNo: entry.refNo || '',
+          refDate: entry.refDate || '',
           lines,
           totalDebit: lines.reduce((sum, line) => sum + line.debit, 0),
           totalCredit: lines.reduce((sum, line) => sum + line.credit, 0),
           status: entry.status || 'POSTED',
         };
       }));
-    }).catch(() => {
-      // Local entries remain available if the import history cannot be loaded.
-    });
+    }).catch(() => { if (!cancelled) setImportedEntries([]); });
     return () => { cancelled = true; };
   }, [currentCompany.id]);
   const allJournals = useMemo(() => {
@@ -77,11 +76,6 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
   );
   const jvFilters = useColumnFilters();
   const [actionRow, setActionRow] = useState(null);
-  const [linkedJournal, setLinkedJournal] = useState(() => {
-    const query = new URLSearchParams(window.location.search);
-    return query.get('open') === 'journalEntries' && query.get('drawer') && query.get('payrollRun')
-      ? { id: query.get('drawer'), runId: query.get('payrollRun') } : null;
-  });
   const [selectedJournalId, setSelectedJournalId] = useState(null);
   const actionAnchorRef = useRef(null);
   const journalEntries = jvFilters.applyFilters(jvSearch.filtered.filter((r) => jvPeriod.inRange(r?.date)), {
@@ -178,13 +172,6 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
   };
 
   const selectedJournal = allJournals.find((entry) => String(entry.id) === String(selectedJournalId));
-  if (linkedJournal) return <PayrollJournal Detail={JournalEntryDetail} getDocumentPostings={getDocumentPostings} key={currentCompany.id} {...linkedJournal} company={currentCompany} db={db} onBack={() => {
-    const url = new URL(window.location.href);
-    url.searchParams.delete('drawer');
-    url.searchParams.delete('payrollRun');
-    window.history.replaceState(window.history.state, '', url);
-    setLinkedJournal(null);
-  }} />;
   if (selectedJournal) return <JournalEntryDetail entry={selectedJournal} db={db} company={currentCompany} onBack={() => setSelectedJournalId(null)} />;
 
   return (
@@ -206,11 +193,10 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
         exportMenuItem('Export journal entries'),
         /* An opening trial balance arrives as a spreadsheet, not as
            four hundred vouchers somebody types. */
-        ...(canCreate && onNavigate && importsOn ? [{ key: 'dataImport', label: 'Import journal entries', Icon: Upload }] : []),
+        ...(onNavigate && importsOn ? [{ key: 'dataImport', label: 'Import journal entries', Icon: Upload }] : []),
       ]}
       onMoreSelect={(k) => {
         if (k === 'dataImport') {
-          if (!canCreate) return;
           onNavigate?.('dataImport', 'JOURNAL');
           return;
         }
@@ -230,7 +216,7 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
         });
       }}
       primary={
-        <button type="button" onClick={onNewJournal} disabled={!canCreate} className="ui-btn ui-btn-primary">
+        <button type="button" onClick={onNewJournal} className="ui-btn ui-btn-primary">
           <Plus size={16} aria-hidden="true" /> New Entry
         </button>
       }
@@ -278,7 +264,7 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
                         : 'A journal entry posts a debit and a matching credit straight to the ledger — for the adjustments no document covers.'
                     }
                     routes={
-                      journalEntries.length || !canCreate
+                      journalEntries.length
                         ? undefined
                         : [
                             {
@@ -306,8 +292,8 @@ export default function JournalEntriesList({ db, setDb, currentCompany, onNewJou
       </div>
       {actionRow ? <Popover anchorRef={actionAnchorRef} onClose={() => setActionRow(null)} minWidth={150} maxWidth={190}>
         <div role="menu" aria-label={`Actions for ${actionRow.number}`} className="p-1">
-          {canCreate && canEdit && !actionRow.imported ? <button type="button" role="menuitem" className="report-menu-item w-full text-left" onClick={() => { const row = actionRow; setActionRow(null); onEditJournal?.(row); }}>Edit</button> : null}
-          {(actionRow.backendEntryId ? canEdit : canDelete) ? <button type="button" role="menuitem" className="report-menu-item w-full text-left text-[rgb(var(--neg))]" onClick={() => { const row = actionRow; setActionRow(null); deleteEntry(row); }}>{actionRow.backendEntryId ? 'Reverse' : 'Delete'}</button> : null}
+          {!actionRow.imported ? <button type="button" role="menuitem" className="report-menu-item w-full text-left" onClick={() => { const row = actionRow; setActionRow(null); onEditJournal?.(row); }}>Edit</button> : null}
+          <button type="button" role="menuitem" className="report-menu-item w-full text-left text-[rgb(var(--neg))]" onClick={() => { const row = actionRow; setActionRow(null); deleteEntry(row); }}>{actionRow.backendEntryId ? 'Reverse' : 'Delete'}</button>
         </div>
       </Popover> : null}
       <TableTotals

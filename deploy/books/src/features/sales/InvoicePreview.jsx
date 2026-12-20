@@ -68,7 +68,13 @@ const InvoicePreview = ({ db, currentCompany, invoice, docSettingsOverride = nul
     const freshCompany = (db?.companies || []).find((company) => String(company?.id) === String(currentCompany?.id)) || currentCompany;
     return getDocSettings(db, freshCompany, { branchId: invoice?.branchId || null });
   }, [db, currentCompany, invoice?.branchId, docSettingsOverride]);
-  const printSettings = useMemo(() => getInvoicePrintSettings(docSettings), [docSettings]);
+  const isDraft = String(invoice?.status || '').trim().toLowerCase() === 'draft';
+  const printSettings = useMemo(() => {
+    const settings = getInvoicePrintSettings(docSettings);
+    return isDraft
+      ? { ...settings, title: 'DRAFT INVOICE', subtitle: 'Awaiting finalisation', copyLabel: 'Draft copy' }
+      : settings;
+  }, [docSettings, isDraft]);
   const printOn = (key) => printSettings.options[key] !== false;
 
   // Signed e-invoice QR, rendered from the JWT the IRP returned.
@@ -526,7 +532,7 @@ const InvoicePreview = ({ db, currentCompany, invoice, docSettingsOverride = nul
       const shipTwo = [shipping?.city, shipping?.state, shipping?.pincode, shipping?.country].filter(Boolean).join(', ');
       const totalLine = (label, value, prominent = false) => <div className={prominent ? 'clor-total-grand' : ''}><dt>{label}</dt><dd>{formatMoney(Number(value || 0), currentCompany)}</dd></div>;
       return (
-        <article className="printable clor-standard-invoice" data-invoice-preview aria-label="Standard CLOR tax invoice">
+        <article className="printable clor-standard-invoice" data-invoice-preview aria-label={isDraft ? 'Draft invoice' : 'Standard CLOR tax invoice'}>
           <header className="clor-standard-top">
             <div className="clor-standard-brand">{printOn('companyLogo') && companyLogo('clor-standard-logo') ? companyLogo('clor-standard-logo') : <><span>CLOR</span><small>Accounting Made Simple</small></>}</div>
             <h2>{printSettings.title || 'TAX INVOICE'}</h2>

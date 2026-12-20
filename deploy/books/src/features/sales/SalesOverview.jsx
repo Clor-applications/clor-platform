@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -103,8 +103,6 @@ const SalesOverview = ({
   branchesLoading = false,
   branchesError = '',
   onNavigate = null,
-  onOpenParty = null,
-  onOpenAgeingReport = null,
   onNewInvoice = null,
   onNewCreditNote = null,
   onRecordReceipt = null,
@@ -147,9 +145,10 @@ const SalesOverview = ({
   const grain = grainChoice.value || defaultGrainFor(period);
   const setGrain = (v) => setGrainChoice({ period: periodKey, value: v });
 
-  const [selectedBranchIds, setSelectedBranchIds] = useState(() => {
+  const storageKey = `salesOverview.locations.${currentCompany?.id}`;
+  const [savedBranchIds, setSelectedBranchIds] = useState(() => {
     try {
-      const raw = String(localStorage.getItem('dashboardBranchIds') || '').trim();
+      const raw = String(localStorage.getItem(storageKey) || '').trim();
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed.map((x) => normalizeId(x)).filter(Boolean) : [];
@@ -157,7 +156,7 @@ const SalesOverview = ({
       return [];
     }
   });
-  const [pendingBranchIds, setPendingBranchIds] = useState(() => selectedBranchIds);
+
 
   const branchesSorted = useMemo(
     () =>
@@ -167,20 +166,14 @@ const SalesOverview = ({
     [branches]
   );
 
-  useEffect(() => {
-    if (!branchesSorted.length || selectedBranchIds.length) return;
-    const id = normalizeId(branchesSorted[0]?.id);
-    if (!id) return;
-    setSelectedBranchIds([id]);
-    setPendingBranchIds([id]);
-    localStorage.setItem('dashboardBranchIds', JSON.stringify([id]));
-  }, [branchesSorted, selectedBranchIds.length]);
-
   const branchById = useMemo(() => {
     const map = new Map();
     for (const b of Array.isArray(branches) ? branches : []) map.set(normalizeId(b?.id), b);
     return map;
   }, [branches]);
+
+  const selectedBranchIds = useMemo(() => savedBranchIds.filter(id => branchById.has(id)), [savedBranchIds, branchById]);
+  const [pendingBranchIds, setPendingBranchIds] = useState(selectedBranchIds);
 
   const warehouseById = useMemo(() => {
     const map = new Map();
@@ -209,7 +202,7 @@ const SalesOverview = ({
   const allInvoices = useMemo(
     () =>
       (Array.isArray(db?.invoices) ? db.invoices : [])
-        .filter((i) => i.companyId === currentCompany?.id)
+        .filter((i) => String(i.companyId) === String(currentCompany?.id))
         .filter(docBranchAllowed),
     [db?.invoices, currentCompany?.id, docBranchAllowed]
   );
@@ -217,7 +210,7 @@ const SalesOverview = ({
   const allCreditNotes = useMemo(
     () =>
       (Array.isArray(db?.creditNotes) ? db.creditNotes : [])
-        .filter((c) => c.companyId === currentCompany?.id)
+        .filter((c) => String(c.companyId) === String(currentCompany?.id))
         .filter(docBranchAllowed),
     [db?.creditNotes, currentCompany?.id, docBranchAllowed]
   );
@@ -487,14 +480,12 @@ const SalesOverview = ({
 
       const customer = (db?.customers || []).find((row) => String(row.id) === String(invoice.customerId));
       const name = getCustomerDisplayName(customer) || invoice.customerName || 'Unnamed customer';
-      const partyId = customer?.id;
-      const partyKey = partyId == null ? name : 'party:' + partyId;
-      const existing = customers.get(partyKey) || { name, partyId, partyKey, total: 0, invoiceCount: 0, oldest: 0, buckets: Object.fromEntries(buckets.map((item) => [item.key, 0])) };
+      const existing = customers.get(name) || { name, total: 0, invoiceCount: 0, oldest: 0, buckets: Object.fromEntries(buckets.map((item) => [item.key, 0])) };
       existing.total += balance;
       existing.invoiceCount += 1;
       existing.oldest = Math.max(existing.oldest, days);
       existing.buckets[bucket.key] += balance;
-      customers.set(partyKey, existing);
+      customers.set(name, existing);
     }
     const rows = [...customers.values()].sort((a, b) => b.total - a.total);
     return {
@@ -782,7 +773,7 @@ const SalesOverview = ({
               <div className="overflow-x-auto rounded-lg border" style={{ borderColor: 'rgb(var(--border))' }}>
                 <table className="ui-table w-full text-xs">
                   <thead><tr><th className="ui-th">Customer</th><th className="ui-th text-end">Total Outstanding</th>{receivables.buckets.map((bucket) => <th key={bucket.key} className="ui-th text-end whitespace-nowrap">{bucket.label}</th>)}<th className="ui-th">Action</th></tr></thead>
-                  <tbody>{receivables.rows.slice(0, 8).map((row) => <tr key={row.partyKey} className="border-t"><td className="px-2 py-2 font-medium whitespace-nowrap">{row.name}</td><td className="ui-col-amount px-2 py-2">{money(row.total)}</td>{receivables.buckets.map((bucket) => <td key={bucket.key} className="ui-col-amount px-2 py-2">{row.buckets[bucket.key] ? formatMoneyCompact(row.buckets[bucket.key], currentCompany) : '—'}</td>)}<td className="px-2 py-2"><button type="button" className="ui-link" disabled={Boolean(onOpenParty) && row.partyId == null} onClick={() => onOpenParty ? onOpenParty(row.partyId) : go('customers')}>Open</button></td></tr>)}</tbody>
+                  <tbody>{receivables.rows.slice(0, 8).map((row) => <tr key={row.name} className="border-t"><td className="px-2 py-2 font-medium whitespace-nowrap">{row.name}</td><td className="ui-col-amount px-2 py-2">{money(row.total)}</td>{receivables.buckets.map((bucket) => <td key={bucket.key} className="ui-col-amount px-2 py-2">{row.buckets[bucket.key] ? formatMoneyCompact(row.buckets[bucket.key], currentCompany) : '—'}</td>)}<td className="px-2 py-2"><button type="button" className="ui-link" onClick={() => go('customers')}>Open</button></td></tr>)}</tbody>
                 </table>
               </div>
             ) : <p className="ui-muted py-8 text-center text-sm">No customer receivables are outstanding.</p>}
@@ -796,7 +787,7 @@ const SalesOverview = ({
               <div className="flex items-center justify-between gap-2"><dt className="ui-muted text-sm">Customers Overdue</dt><dd className="text-sm font-semibold">{receivables.rows.filter((row) => row.oldest > 0).length} / {receivables.customerCount}</dd></div>
               <div className="flex items-center justify-between gap-2"><dt className="ui-muted text-sm">Weighted Age</dt><dd className="text-sm font-semibold">{receivables.averageDays} days</dd></div>
             </dl>
-            <button type="button" className="ui-btn ui-btn-secondary mt-4 w-full" onClick={() => onOpenAgeingReport ? onOpenAgeingReport('Customer Aging') : go('reports')}>View ageing report</button>
+            <button type="button" className="ui-btn ui-btn-secondary mt-4 w-full" onClick={() => go('reports')}>View ageing report</button>
           </aside>
         </div>
       </Panel>
@@ -813,7 +804,10 @@ const SalesOverview = ({
                 ) : branchesSorted.length === 0 ? (
                   <div className="px-4 py-10 text-center ui-muted">No locations</div>
                 ) : (
-                  branchesSorted.map((b) => {
+                  <><label className="flex items-center gap-3 px-4 py-3">
+                    <input type="checkbox" className="ui-checkbox" checked={!pendingBranchIds.length} onChange={() => setPendingBranchIds([])} />
+                    All locations
+                  </label>{branchesSorted.map((b) => {
                     const id = normalizeId(b?.id);
                     const checked = pendingBranchIds.length > 0 && pendingBranchIds.includes(id);
                     return (
@@ -826,7 +820,7 @@ const SalesOverview = ({
                             setPendingBranchIds((prev) => {
                               const next = new Set(Array.isArray(prev) ? prev : []);
                               if (e.target.checked) next.add(id);
-                              else if (next.size > 1) next.delete(id);
+                              else next.delete(id);
                               return Array.from(next);
                             })
                           }
@@ -837,7 +831,7 @@ const SalesOverview = ({
                         </div>
                       </label>
                     );
-                  })
+                  })}</>
                 )}
               </div>
             </div>
@@ -854,7 +848,7 @@ const SalesOverview = ({
                     .filter(Boolean);
                   setSelectedBranchIds(next);
                   try {
-                    localStorage.setItem('dashboardBranchIds', JSON.stringify(next));
+                    localStorage.setItem(storageKey, JSON.stringify(next));
                   } catch {
                     // A browser that refuses storage still filters this session.
                   }
@@ -872,4 +866,6 @@ const SalesOverview = ({
   );
 };
 
-export default SalesOverview;
+export default function CompanySalesOverview(props) {
+  return <SalesOverview key={props.currentCompany?.id} {...props} />;
+}

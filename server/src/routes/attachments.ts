@@ -1,3 +1,4 @@
+import { recordAudit } from '../services/auditTrail.js';
 import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -28,6 +29,8 @@ const resources: Record<string, [string, string]> = {
   itemCategory: ['MASTERS', 'Masters'], priceList: ['MASTERS', 'Masters'],
   fixedAsset: ['ACCOUNTING', 'Ledger'],
 };
+const activityEntity = (type: string) => ({ creditNote: 'CREDIT_NOTE', debitNote: 'DEBIT_NOTE', salesOrder: 'SALES_ORDER', purchaseOrder: 'PURCHASE_ORDER', deliveryChallan: 'DELIVERY_CHALLAN', branchTransfer: 'STOCK_TRANSFER', warehouseTransfer: 'STOCK_TRANSFER', stockAdjustment: 'STOCK_ADJUSTMENT' } as Record<string, string>)[type] || type.toUpperCase();
+
 const querySchema = z.object({
   entityType: z.string().refine((value) => Object.hasOwn(resources, value)),
   entityId: z.string().min(1).max(160),
@@ -37,6 +40,7 @@ const fileSchema = z.object({
   ...querySchema.shape,
   kind: z.literal('file'),
   name: z.string().trim().min(1).max(200).regex(/^[^\x00-\x1f\x7f/\\]+$/),
+  particulars: z.string().trim().max(1000).optional(),
   mimeType: z.string().trim().max(100),
   data: z.string().min(1).max(8_400_000),
 });
@@ -44,6 +48,7 @@ const linkSchema = z.object({
   ...querySchema.shape,
   kind: z.literal('link'),
   name: z.string().trim().min(1).max(200).regex(/^[^\x00-\x1f\x7f/\\]+$/),
+  particulars: z.string().trim().max(1000).optional(),
   url: z.string().url().max(2000),
 });
 const createSchema = z.discriminatedUnion('kind', [fileSchema, linkSchema]);
@@ -103,7 +108,7 @@ async function permitted(req: Request, res: Response, target: Target, write = fa
 
 const metadata = (row: any) => ({
   id: row.id, entityType: row.entityType, entityId: row.entityId, branchId: row.branchId,
-  kind: row.kind, name: row.name, mimeType: row.mimeType, sizeBytes: row.sizeBytes,
+  kind: row.kind, name: row.name, particulars: row.particulars, mimeType: row.mimeType, sizeBytes: row.sizeBytes,
   linkUrl: row.linkUrl, createdAt: row.createdAt, createdByUserId: row.createdByUserId,
 });
 
@@ -114,7 +119,7 @@ attachmentsRouter.get('/orgs/:orgId/attachments', async (req, res) => {
   if (!await permitted(req, res, target)) return;
   const rows = await prisma.entryAttachment.findMany({
     where: { accountId: req.tenant!.accountId, orgId: req.tenant!.orgId, ...target },
-    select: { id: true, entityType: true, entityId: true, branchId: true, kind: true, name: true, mimeType: true, sizeBytes: true, linkUrl: true, createdAt: true, createdByUserId: true },
+    select: { id: true, entityType: true, entityId: true, branchId: true, kind: true, name: true, particulars: true, mimeType: true, sizeBytes: true, linkUrl: true, createdAt: true, createdByUserId: true },
     orderBy: { createdAt: 'asc' },
   });
   res.json({ attachments: rows });
@@ -153,8 +158,12 @@ attachmentsRouter.post('/orgs/:orgId/attachments', async (req, res) => {
   try {
     const row = await prisma.entryAttachment.create({
       data: { accountId, orgId, branchId: body.branchId, entityType: body.entityType, entityId: body.entityId,
-        kind: body.kind, name: body.name, mimeType, sizeBytes, storageKey,
+        kind: body.kind, name: body.name, particulars: body.particulars, mimeType, sizeBytes, storageKey,
         fileData: storageKey ? null : fileData, linkUrl, createdByUserId: req.auth!.userId },
+    });
+    await recordAudit(req, {
+      entity: activityEntity(row.entityType), entityId: row.entityId, action: 'ATTACHMENT_UPLOADED',
+      message: 'Document attached: ' + row.name, metadata: { attachmentId: row.id },
     });
     res.status(201).json({ attachment: metadata(row) });
   } catch (error) {

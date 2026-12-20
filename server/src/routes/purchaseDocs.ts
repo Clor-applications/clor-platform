@@ -115,6 +115,7 @@ const itemSchema = z.object({
     .transform((v) => String(v))
     .optional()
     .nullable(),
+  ledgerAccountId: z.string().min(1).optional().nullable(),
   description: z.string().optional().nullable(),
   quantity: z.number().optional().nullable(),
   rate: z.number().optional().nullable(),
@@ -554,6 +555,7 @@ function register(kind: DocKind) {
                snapshot, while the posting reads it here. Only the bill and
                expense builders act on it; the others ignore it. */
             tdsAmount: toBase(num((req.body as any)?.tdsAmount), fxRate),
+            tdsLedgerAccountId: req.body?.tdsLedgerAccountId,
             dimensions: body.dimensions,
             items: baseDocItems(body.items, fxRate),
           }),
@@ -744,6 +746,7 @@ function register(kind: DocKind) {
                   igstTotal: toBase(num(body.igstTotal), fxRate),
                   total: toBase(num(body.total), fxRate),
                   tdsAmount: toBase(num((req.body as any)?.tdsAmount), fxRate),
+                  tdsLedgerAccountId: req.body?.tdsLedgerAccountId,
                   dimensions: body.dimensions,
                   items: baseDocItems(body.items, fxRate),
                 }),
@@ -948,6 +951,7 @@ export async function postApprovedPurchaseDoc(opts: {
       cgstTotal: toBase(num(doc.cgstTotal), fxRate), sgstTotal: toBase(num(doc.sgstTotal), fxRate),
       igstTotal: toBase(num(doc.igstTotal), fxRate), total: toBase(num(doc.total), fxRate),
       tdsAmount: toBase(num(extras.tdsAmount), fxRate),
+      tdsLedgerAccountId: extras.tdsLedgerAccountId,
       dimensions: extras.dimensions,
       items: baseDocItems(storedItems(doc), fxRate),
     }),

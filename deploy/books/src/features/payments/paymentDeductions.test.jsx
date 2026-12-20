@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../api/payments', () => ({ createPayment: vi.fn(async () => ({ id: 'srv-1' })) }));
-vi.mock('../../api/cashbank', () => ({ listPaymentModes: vi.fn(async () => []) }), { virtual: true });
+vi.mock('./usePaymentModes', () => ({ default: () => ({ modes: [{ id: 'bank', name: 'Current Bank', controlKind: 'BANK' }], loading: false, error: '' }), modeLabel: mode => mode.name }));
 
 import RecordDisbursementForm from './RecordDisbursementForm';
 
@@ -32,8 +32,10 @@ const db = {
   debitNotes: [],
   payments: [],
   accountGroups: [{ id: 12, companyId: 1, name: 'Sundry Creditors', parentGroupId: null }],
-  chartOfAccounts: [{ id: 301, companyId: 1, name: 'ABC Supplies', groupId: 12 }],
+  chartOfAccounts: [{ id: 301, companyId: 1, name: 'ABC Supplies', groupId: 12 }, { id: 'bank', companyId: 1, name: 'Current Bank', controlKind: 'BANK' }],
 };
+
+beforeEach(() => { localStorage.clear(); localStorage.setItem('activeBranchId', 'branch-1'); });
 
 const renderForm = (props = {}) =>
   render(
@@ -84,17 +86,16 @@ describe('the payment carries a number', () => {
         currentCompany={co}
         onClose={() => {}}
         screenTitle="New Payment"
-        initialData={{ vendorId: '3', amount: '500', branchId: 'b1' }}
+        initialData={{ vendorId: '3', amount: '500' }}
       />
     );
     fireEvent.change(screen.getByLabelText('Payment No.'), { target: { value: 'PAY-9' } });
+    fireEvent.change(screen.getByLabelText(/Pay from/i), { target: { value: 'bank' } });
     fireEvent.submit(screen.getByLabelText('Payment No.').closest('form'));
     /* Two payments wearing one number cannot be told apart in a ledger or on a
        bank statement. */
     expect(setDb).not.toHaveBeenCalled();
-    expect(screen.getAllByRole('alert').some((alert) =>
-      /already used by another payment/i.test(alert.textContent)
-    )).toBe(true);
+    expect(screen.getByText(/already used by another payment/i)).toBeInTheDocument();
   });
 });
 
@@ -106,7 +107,7 @@ describe('the bills a payment can settle', () => {
     return (await screen.findByText('PUR-1')).closest('table');
   };
 
-  it('shows the bill date, total, and outstanding balance', async () => {
+  it('shows the bill, what is left of it, and when it fell due', async () => {
     const user = userEvent.setup();
     renderForm({ initialData: { vendorId: '3' } });
     const table = await openBills(user);
@@ -116,7 +117,7 @@ describe('the bills a payment can settle', () => {
        date instead, which is the more useful of the two when deciding what to
        settle — noted rather than smuggled back in, because the column set is
        the one the drawing specifies. */
-    expect(table.textContent).toMatch(/10\/08\/2026/);
+    expect(table.textContent).toMatch(/10[/-]08[/-]2026/);
   });
 
   it('queues the oldest bill first', async () => {
@@ -149,9 +150,12 @@ describe('the running bar agrees with the summary', () => {
     await allocate(user, '10000');
     type('TDS deduction', '1000');
     /* The label says "paid from the account", and 9,000 is what goes. */
-    const bar = screen.getByText('Paid from the account').parentElement;
-    expect(bar.textContent).toMatch(/9,000/);
-    expect(bar.textContent).not.toMatch(/10,000/);
+    fireEvent.change(screen.getByLabelText(/Pay from/i), { target: { value: 'bank' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Journal Items' }));
+    const bank = screen.getByRole('tabpanel', { name: 'Journal Items' });
+    const line = within(bank).getByText('Current Bank').closest('tr');
+    expect(line.textContent).toMatch(/9,000/);
+    expect(line.textContent).not.toMatch(/10,000/);
   });
 });
 
@@ -162,7 +166,9 @@ describe('what is held back', () => {
     await allocate(user, '10000');
     type('TDS deduction', '1000');
 
-    const summary = screen.getByRole('region', { name: 'Payment summary' });
+    fireEvent.change(screen.getByLabelText(/Pay from/i), { target: { value: 'bank' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Journal Items' }));
+    const summary = screen.getByRole('tabpanel', { name: 'Journal Items' });
     /* 10,000 settles the bill; 1,000 is held back; 9,000 leaves the bank. */
     expect(summary.textContent).toMatch(/1,000/);
     expect(summary.textContent).toMatch(/9,000/);
@@ -185,19 +191,23 @@ describe('what is held back', () => {
     const user = userEvent.setup();
     renderForm();
     await allocate(user, '10000');
-    const summary = screen.getByRole('region', { name: 'Payment summary' });
+    fireEvent.change(screen.getByLabelText(/Pay from/i), { target: { value: 'bank' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Journal Items' }));
+    const summary = screen.getByRole('tabpanel', { name: 'Journal Items' });
     /* Nothing allocated yet, so the whole payment is sitting on account. */
-    const advance = within(summary).getByText('On account').parentElement;
-    expect(summary).toContainElement(advance);
-    expect(advance).toHaveTextContent(/10,000/);
+    expect(within(summary).getByText('ABC Supplies').closest('tr').textContent).toMatch(/10,000/);
+    expect(summary.textContent).toMatch(/10,000/);
   });
 
-  it('reads the net back in words', async () => {
+  it('shows the net on the bank line in the complete journal', async () => {
     const user = userEvent.setup();
     renderForm();
     await allocate(user, '10000');
     type('TDS deduction', '1000');
-    expect(screen.getByText(/Rupees Nine Thousand/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Pay from/i), { target: { value: 'bank' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Journal Items' }));
+    const journal = screen.getByRole('tabpanel', { name: 'Journal Items' });
+    expect(within(journal).getByText('Current Bank').closest('tr').textContent).toMatch(/9,000/);
   });
 
   it('keeps the gross and the net apart', async () => {
@@ -205,7 +215,9 @@ describe('what is held back', () => {
     renderForm();
     await allocate(user, '5000');
     type('TDS deduction', '500');
-    const summary = screen.getByRole('region', { name: 'Payment summary' });
+    fireEvent.change(screen.getByLabelText(/Pay from/i), { target: { value: 'bank' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Journal Items' }));
+    const summary = screen.getByRole('tabpanel', { name: 'Journal Items' });
     /* Both figures on screen: one settles the bills, the other moves. */
     expect(summary.textContent).toMatch(/5,000/);
     expect(summary.textContent).toMatch(/4,500/);

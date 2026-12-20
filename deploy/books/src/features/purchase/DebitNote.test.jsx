@@ -84,7 +84,9 @@ describe('printing a debit note', () => {
     render(
       <DebitNotesList db={dbWith({ debitNotes: [NOTE] })} setDb={() => {}} openModal={() => {}} currentCompany={COMPANY} />
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Print debit note DN-2' }));
+    fireEvent.contextMenu(screen.getByRole('row', { name: /DN-2.*BILL-11.*Steel Supply Co/ }));
+    const actions = screen.getByRole('menu', { name: 'Actions for DN-2' });
+    fireEvent.click(within(actions).getByRole('menuitem', { name: 'View / Print' }));
     return document.querySelector('.printable');
   };
 

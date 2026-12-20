@@ -1,7 +1,5 @@
 import { useEffect, useRef } from 'react';
 import { rememberCompanyDisplaySettings } from '../utils/money';
-import { mergeVoucherFormat } from '../utils/docSettings';
-import { listVoucherFormats } from '../api/masters';
 
 /**
  * The company the browser is looking at, taken from the server.
@@ -14,8 +12,9 @@ import { listVoucherFormats } from '../api/masters';
  * answered once already, against books that existed the whole time.
  *
  * `/auth/me` now returns each org's name and stored profile, so the record is
- * rebuilt from the active organization. Its server profile replaces cached
- * profile fields while preserving other local bookkeeping settings.
+ * rebuilt from it. Local edits win: this fills a company in, it does not
+ * overwrite one. A field is taken from the server only where the local value
+ * is empty or still the placeholder.
  */
 
 const PLACEHOLDER_NAMES = new Set(['company', 'accounting', 'my company', '']);
@@ -103,23 +102,6 @@ export const useCompanyFromServer = ({ enabled, orgs, activeOrgId, setDb }) => {
       return { ...prev, companies: companies.map((c, i) => (i === idx ? merged : c)), activeCompanyId: current.id };
     });
   }, [enabled, orgs, activeOrgId, setDb]);
-
-  const activeOrg = (orgs || []).find((membership) => String(membership?.orgId) === String(activeOrgId))?.org?.id;
-  useEffect(() => {
-    if (!enabled || !activeOrg) return;
-    let current = true;
-    listVoucherFormats(activeOrg).then(({ formats }) => {
-      if (!current || !Array.isArray(formats) || !formats.length) return;
-      setDb((previous) => ({
-        ...previous,
-        companies: previous.companies.map((company) => String(company.profile?.backendCompanyId) === String(activeOrg)
-          ? { ...company, docSettings: formats.reduce((settings, format) =>
-            mergeVoucherFormat(settings, format, { preserveCounter: true }), company.docSettings || {}) }
-          : company),
-      }));
-    }).catch(() => {});
-    return () => { current = false; };
-  }, [enabled, activeOrg, setDb]);
 };
 
 export default useCompanyFromServer;

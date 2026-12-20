@@ -71,8 +71,9 @@ describe('journal tabs on transaction forms', () => {
     ['TDS challan', ChallanForm],
   ])('opens a read-only journal and preserves entry fields on the %s form', (_, Form) => {
     render(<Form {...props} />);
+    const journalLabel = Form === InvoiceForm || Form === StockTransferEditor ? 'Journal' : 'Journal Items';
     const lines = screen.getByRole('tab', { name: 'Line Items' });
-    const journal = screen.getByRole('tab', { name: 'Journal Items' });
+    const journal = screen.getByRole('tab', { name: journalLabel });
     expect(lines).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tabpanel', { name: 'Line Items' })).toBeVisible();
 
@@ -80,14 +81,14 @@ describe('journal tabs on transaction forms', () => {
     expect(journal).toHaveAttribute('aria-selected', 'true');
     expect(journal).toHaveFocus();
     expect(screen.queryByRole('tabpanel', { name: 'Line Items' })).toBeNull();
-    const preview = screen.getByRole('tabpanel', { name: 'Journal Items' });
+    const preview = screen.getByRole('tabpanel', { name: journalLabel });
     expect(preview).toBeVisible();
     expect(within(preview).queryByRole('textbox')).toBeNull();
     expect(within(preview).queryByRole('spinbutton')).toBeNull();
 
     fireEvent.click(lines);
     expect(screen.getByRole('tabpanel', { name: 'Line Items' })).toBeVisible();
-    expect(screen.queryByRole('tabpanel', { name: 'Journal Items' })).toBeNull();
+    expect(screen.queryByRole('tabpanel', { name: journalLabel })).toBeNull();
   });
 
   it('updates a purchase journal from edited lines without clearing those lines', () => {
@@ -100,20 +101,25 @@ describe('journal tabs on transaction forms', () => {
 
     fireEvent.click(journal);
     const preview = () => within(screen.getByRole('tabpanel', { name: 'Journal Items' }));
-    expect(preview().getByRole('cell', { name: 'Purchase Accounts' })).toBeVisible();
-    expect(preview().getAllByRole('cell', { name: /100/ }).length).toBeGreaterThan(1);
+    const expectPosting = (amount) => {
+      const purchase = preview().getByRole('row', { name: /^Purchase Accounts Purchases / });
+      const payable = preview().getByRole('row', { name: /^Accounts Payable Purchase Accounts / });
+      expect(Array.from(purchase.cells, cell => cell.textContent.trim()).slice(-2)).toEqual([amount, '—']);
+      expect(Array.from(payable.cells, cell => cell.textContent.trim()).slice(-2)).toEqual(['—', amount]);
+    };
+    expectPosting('₹100.00');
 
     fireEvent.click(lines);
     expect(rate).toHaveValue(100);
     fireEvent.change(rate, { target: { value: '125' } });
     fireEvent.click(journal);
-    expect(preview().getAllByRole('cell', { name: /125/ }).length).toBeGreaterThan(1);
+    expectPosting('₹125.00');
   });
 
   it('shows the named IGST ledgers on an interstate transfer', () => {
     render(<StockTransferEditor {...props} initial={transfer} />);
-    fireEvent.click(screen.getByRole('tab', { name: 'Journal Items' }));
-    const preview = within(screen.getByRole('tabpanel', { name: 'Journal Items' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Journal' }));
+    const preview = within(screen.getByRole('tabpanel', { name: 'Journal' }));
     expect(preview.getByRole('cell', { name: 'Input IGST' })).toBeVisible();
     expect(preview.getByRole('cell', { name: 'Output IGST' })).toBeVisible();
   });

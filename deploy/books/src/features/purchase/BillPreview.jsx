@@ -1,3 +1,4 @@
+import { documentTitle } from '../../utils/draftDocument';
 import { getDocSettings } from '../../utils/docSettings';
 import React, { useMemo, useState } from 'react';
 import { Printer, Download, Share2 } from 'lucide-react';
@@ -113,7 +114,7 @@ const BillPreview = ({ db, currentCompany, bill, documentOnly = false }) => {
           ${companyState ? `<div class="muted">${esc(companyState)}</div>` : ''}
         </div>
         <div style="text-align:right">
-          <div style="font-size:16px;font-weight:700">PURCHASE BILL</div>
+          <div style="font-size:16px;font-weight:700">${documentTitle(bill, 'PURCHASE BILL')}</div>
           <div class="muted">No: ${esc(bill?.number || '')}</div>
           <div class="muted">Date: ${esc(formatDateIn(bill?.date, currentCompany))}</div>
           ${bill?.dueDate ? `<div class="muted">Due: ${esc(formatDateIn(bill.dueDate, currentCompany))}</div>` : ''}
@@ -185,7 +186,7 @@ const BillPreview = ({ db, currentCompany, bill, documentOnly = false }) => {
   };
 
   const share = async () => {
-    const summary = `${currentCompany?.name || ''} — purchase bill ${bill?.number || ''} from ${bill?.vendorName || ''}, ${formatMoney(Number(bill?.total || 0), currentCompany)} dated ${bill?.date || ''}.`;
+    const summary = `${currentCompany?.name || ''} — ${documentTitle(bill, 'purchase bill')} ${bill?.number || ''} from ${bill?.vendorName || ''}, ${formatMoney(Number(bill?.total || 0), currentCompany)} dated ${bill?.date || ''}.`;
     setBusy('share');
     try {
       if (navigator.share) {
@@ -205,7 +206,7 @@ const BillPreview = ({ db, currentCompany, bill, documentOnly = false }) => {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2 justify-end">
-        {bill?.id ? <AttachmentControl target={{ entityType: 'bill', entityId: bill?.backendDocId || bill.id, branchId: bill.branchId || localStorage.getItem('activeBranchId') }} /> : null}
+        {bill?.id ? <AttachmentControl target={{ entityType: 'bill', entityId: bill.id, branchId: bill.branchId || localStorage.getItem('activeBranchId') }} /> : null}
         <button type="button" onClick={print} className="ui-btn ui-btn-secondary">
           <Printer size={16} aria-hidden="true" /> Print
         </button>

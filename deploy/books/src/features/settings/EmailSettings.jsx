@@ -33,7 +33,7 @@ const emptySettings = {
 };
 
 /** Email configuration, notification preferences, and what actually got sent. */
-export const EmailSettings = () => {
+export const EmailSettings = ({ currentCompany }) => {
   const [tab, setTab] = useState('server');
 
   const [settings, setSettings] = useState(emptySettings);
@@ -502,7 +502,7 @@ export const EmailSettings = () => {
                       </td>
                       <td className="ui-col-amount">{m.attempts}</td>
                       <td className="ui-col-date">
-                        {formatDateTimeIn(m.sentAt || m.createdAt)}
+                        {formatDateTimeIn(m.sentAt || m.createdAt, currentCompany)}
                       </td>
                     </tr>
                   ))}

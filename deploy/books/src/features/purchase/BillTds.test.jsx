@@ -60,7 +60,7 @@ const LEDGERS = [
 const dbWith = (over = {}) => ({
   companies: [COMPANY],
   vendors: [
-    { id: 9, companyId: 1, name: 'Steel Supply Co', displayName: 'Steel Supply Co', pan: 'AABCU9603R', tdsApplicable: true },
+    { id: 9, companyId: 1, name: 'Steel Supply Co', displayName: 'Steel Supply Co', gstRegistrationType: 'Registered', gstin: '29AABCU9603R1Z5', pan: 'AABCU9603R', tdsApplicable: true },
   ],
   items: [{ id: 11, companyId: 1, name: 'MS Angle 50mm', gstRate: 18, unit: 'Nos', purchasePrice: 100 }],
   accountGroups: GROUPS,
@@ -211,7 +211,7 @@ describe('choosing what to deduct against', () => {
   it('deducts automatically for a vendor whose TDS profile names a nature', async () => {
     const user = userEvent.setup();
     const vendors = [
-      { id: 9, companyId: 1, name: 'Steel Supply Co', displayName: 'Steel Supply Co', pan: 'AABCU9603R', tdsApplicable: true, tdsNatureCode: CONTRACTOR },
+      { id: 9, companyId: 1, name: 'Steel Supply Co', displayName: 'Steel Supply Co', gstRegistrationType: 'Registered', gstin: '29AABCU9603R1Z5', pan: 'AABCU9603R', tdsApplicable: true, tdsNatureCode: CONTRACTOR },
     ];
     render(<Host db={dbWith({ vendors })} />);
     await fillBill(user, 100000);

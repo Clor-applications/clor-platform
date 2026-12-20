@@ -954,6 +954,8 @@ model JournalEntry {
   entryNo   String
   date      String
   narration String?
+  refNo     String?
+  refDate   String?
   status    String  @default("DRAFT") // DRAFT | POSTED | REVERSED
 
   postedAt       DateTime?
@@ -1709,6 +1711,8 @@ model Payment {
 
   amount Decimal @default(0)
   notes  String?
+  /// Exact counter-ledger allocations and deductions used by this voucher.
+  postingDetailsJson String?
 
   /// The currency the money actually moved in, and the rate used to bring it
   /// into the books. Settling a foreign invoice at a different rate from the
@@ -2111,6 +2115,7 @@ model EntryAttachment {
   entityId        String
   kind            String
   name            String
+  particulars     String?
   mimeType        String?
   sizeBytes       Int?
   fileData        Bytes?

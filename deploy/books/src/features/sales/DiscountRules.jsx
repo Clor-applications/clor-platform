@@ -1,3 +1,5 @@
+import { computeInventorySummaryByItemId, isStockItem } from '../../utils/inventory';
+import { formatNumber } from '../../utils/money';
 import React, { useMemo, useState } from 'react';
 import { Plus, Trash2, BadgePercent } from 'lucide-react';
 import { PageHeader, EmptyState, StatusPill } from '../../components/ui/Primitives';
@@ -37,6 +39,12 @@ export default function DiscountRules({ db, setDb, currentCompany }) {
     [db.discountRules, companyId]
   );
   const items = (db.items || []).filter((i) => i.companyId === companyId);
+  const warehouseId = localStorage.getItem('activeWarehouseId') || '';
+  const stockByItem = useMemo(() => computeInventorySummaryByItemId({ db, companyId, warehouseId }), [db, companyId, warehouseId]);
+  const itemLabel = item => isStockItem(item)
+    ? `${item.name} · ${formatNumber(stockByItem.get(String(item.id))?.closingQty ?? 0, currentCompany)}${item.unit ? ` ${item.unit}` : ''}`
+    : item.name;
+
   const customers = (db.customers || []).filter((c) => c.companyId === companyId);
   const groups = (db.accountGroups || []).filter((g) => g.companyId === companyId && String(g.groupCategory || '') === 'Customer');
   // The master first, plus anything still typed on an item, so an older rule
@@ -239,7 +247,7 @@ export default function DiscountRules({ db, setDb, currentCompany }) {
                 <select value={form.itemId} onChange={set('itemId')} className="ui-select w-full">
                   <option value="">Select item</option>
                   {items.map((i) => (
-                    <option key={i.id} value={i.id}>{i.name}</option>
+                    <option key={i.id} value={i.id}>{itemLabel(i)}</option>
                   ))}
                 </select>
               </div>
@@ -260,7 +268,7 @@ export default function DiscountRules({ db, setDb, currentCompany }) {
                           }))
                         }
                       />
-                      {i.name}
+                      {itemLabel(i)}
                     </label>
                   ))}
                 </div>

@@ -1,4 +1,3 @@
-import { compareValues } from '@ui/components/list/compareColumnValues';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Search as SearchIcon } from 'lucide-react';
 import { getDecimalPlaces, getNumberLocale } from '../utils/money';
@@ -40,6 +39,15 @@ const TEXT_CONDITIONS = CONDITIONS.filter((condition) => !['gt', 'lt'].includes(
 const NUMBER_CONDITIONS = CONDITIONS.filter((condition) => ['', 'equals', 'notEquals', 'gt', 'lt', 'empty', 'notEmpty'].includes(condition.id));
 
 const asText = (v) => String(v ?? '').trim();
+
+/** Numeric when both sides look numeric — so 100 sorts after 9, not before. */
+const compareValues = (a, b) => {
+  const na = Number(String(a).replace(/[^0-9.-]/g, ''));
+  const nb = Number(String(b).replace(/[^0-9.-]/g, ''));
+  const bothNumeric = String(a).trim() !== '' && String(b).trim() !== '' && Number.isFinite(na) && Number.isFinite(nb);
+  if (bothNumeric) return na - nb;
+  return String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true, sensitivity: 'base' });
+};
 
 /**
  * A date column filters by window, not by operator.
@@ -170,7 +178,6 @@ export function useColumnFilters() {
   return {
     filters,
     sort,
-    sortKeys: () => Object.keys(source.current.extractors),
     setSort,
     openKey,
     setOpenKey,
@@ -481,7 +488,7 @@ export const ColumnHeader = ({ label, col, state, className = '', align = 'left'
   }
 
   return (
-    <th scope="col" aria-sort={sorted ? (state.sort.dir === 'asc' ? 'ascending' : 'descending') : undefined} className={`relative ${className}`}>
+    <th scope="col" className={`relative ${className}`}>
       <button
         type="button"
         onClick={(e) => {

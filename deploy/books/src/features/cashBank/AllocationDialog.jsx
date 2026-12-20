@@ -88,10 +88,6 @@ const AllocationDialog = ({ db, setDb, currentCompany, txn, onClose }) => {
     partyId: null,
   });
 
-  const suggestedLedgerId = String(txn?.suggestedLedgerId || '');
-  const suggestedParty = partyForLedger(db, companyId, suggestedLedgerId);
-  const matchesDirection = !suggestedParty || suggestedParty.kind === (out ? 'vendor' : 'customer');
-  const suggestedLedger = matchesDirection && ledgers.find((ledger) => String(ledger.id) === suggestedLedgerId);
   const [rows, setRows] = useState(() =>
     existing.length
       ? existing.map((a) => ({
@@ -105,9 +101,7 @@ const AllocationDialog = ({ db, setDb, currentCompany, txn, onClose }) => {
           partyKind: String(a.partyKind || ''),
           partyId: a.partyId ?? null,
         }))
-      : [suggestedLedger
-          ? { ...emptyRow(), ledgerId: suggestedLedgerId, amount: String(txn.amount) }
-          : emptyRow()]
+      : [emptyRow()]
   );
 
   /* A customer row inside the receipt form, or null. */
@@ -413,8 +407,6 @@ const AllocationDialog = ({ db, setDb, currentCompany, txn, onClose }) => {
             </span>
           </div>
         </div>
-
-        {suggestedLedger && !existing.length ? <p className="ui-caption">Suggested ledger from the statement: {suggestedLedger.name}</p> : null}
 
         {/* The three figures, always on screen. */}
         <dl className="grid grid-cols-3 gap-3 text-sm">

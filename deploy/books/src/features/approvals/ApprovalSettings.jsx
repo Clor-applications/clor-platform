@@ -38,7 +38,7 @@ export default function ApprovalSettings() {
       <button type="button" className="ui-btn ui-btn-primary" disabled={loading || saving} onClick={save}>
         {saving ? <Spinner /> : null} Save changes
       </button>} />
-    {error && <div className="ui-card p-3 text-sm text-[rgb(var(--neg))]" role="alert">{error}</div>}
+    {error && <div className="ui-card p-3 text-sm text-red-600" role="alert">{error}</div>}
     {notice && <div className="ui-pill ui-pill-pos" role="status">{notice}</div>}
     {loading ? <div className="flex justify-center p-6"><Spinner /></div> : <div className="ui-card p-4 space-y-4 max-w-2xl">
       <label className="flex items-center justify-between gap-4 text-sm">

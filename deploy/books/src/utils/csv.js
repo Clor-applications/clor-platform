@@ -32,7 +32,7 @@ export const csvSafeValue = (v) => {
   return `'${s}`;
 };
 
-export const csvCell = (v) => {
+const cell = (v) => {
   const s = csvSafeValue(v);
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
@@ -47,7 +47,7 @@ export function downloadCsv({ fileName, columns, rows, prefixRows = [], footerRo
     ...(Array.isArray(rows) ? rows : []).map((r) => cols.map((c) => (typeof c.value === 'function' ? c.value(r) : r?.[c.key]))),
     ...(Array.isArray(footerRows) ? footerRows.map((r) => cols.map((c) => (typeof c.value === 'function' ? c.value(r) : r?.[c.key]))) : []),
   ];
-  const csv = '\ufeff' + data.map((row) => row.map(csvCell).join(',')).join('\r\n');
+  const csv = '\ufeff' + data.map((row) => row.map(cell).join(',')).join('\r\n');
   const safe = `${String(fileName || 'export').replace(/[\\/:*?"<>|]+/g, '-')}.csv`;
 
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });

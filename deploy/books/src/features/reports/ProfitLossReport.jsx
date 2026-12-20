@@ -1,4 +1,3 @@
-import { csvCell } from '../../utils/csv';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ChevronDown, ChevronRight, Download, Printer, Settings2, X } from 'lucide-react';
 import { buildLedgerStatement } from '../../data/db';
@@ -12,16 +11,7 @@ const labels = { sales: 'Sales', cogs: 'Cost of Goods Sold', openingStock: 'Open
 const children = ['openingStock', 'purchases', 'directExpenses', 'closingStock'];
 const pct = (part, whole) => whole ? `${Math.round(part / whole * 100)}%` : '-';
 const variancePct = (now, before) => before ? `${Math.round((now - before) / Math.abs(before) * 100)}%` : now ? 'New' : '-';
-const displayPeriod = range => {
-  return `${formatDateIn(range.start)} – ${formatDateIn(range.end)}`;
-};
-const compactPeriod = range => {
-  if (!range?.start || !range?.end) return 'Choose dates';
-  return displayPeriod(range);
-};
-const tablePeriod = range => {
-  return <span>{displayPeriod(range)}</span>;
-};
+const csvValue = value => `"${String(value ?? '').replaceAll('"', '""')}"`;
 const companyAddress = company => {
   const profile = company?.profile?.companySettings || {};
   const address = company?.registeredAddress || company?.address;
@@ -31,12 +21,22 @@ const companyAddress = company => {
 };
 
 export default function ProfitLossReport({ db, currentCompany, onBack, onLoadSamples, branches = [], centre = null, centreEntries = [], centreOptions = [], selectedCentreId = '', onCentreChange, canExport = true }) {
+  const displayPeriod = range => {
+    return `${formatDateIn(range.start, currentCompany)} – ${formatDateIn(range.end, currentCompany)}`;
+  };
+  const compactPeriod = range => {
+    if (!range?.start || !range?.end) return 'Choose dates';
+    return displayPeriod(range);
+  };
+  const tablePeriod = range => {
+    return <span>{displayPeriod(range)}</span>;
+  };
   const [selectedBranchIds, setSelectedBranchIds] = useState([]);
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
   useEffect(() => { setSelectedBranchIds([]); setBranchMenuOpen(false); }, [currentCompany.id]);
   const branchOptions = (branches.length ? branches : db.branches || []).filter((branch) => branch?.id != null).map((branch) => ({ ...branch, name: branch.name || branch.branchName, code: branch.code || branch.branchCode }));
   const selectedBranchSet = new Set(selectedBranchIds);
-  const selectedBranchNames = branchOptions.filter((branch) => selectedBranchSet.has(String(branch.id))).map((branch) => [branch.code, branch.name].filter(Boolean).join(' - '));
+  const selectedBranchNames = branchOptions.filter((branch) => selectedBranchSet.has(String(branch.id))).map((branch) => branch.name);
   const branchSelectionLabel = selectedBranchNames.length ? selectedBranchNames.length === 1 ? selectedBranchNames[0] : `${selectedBranchNames.length} branches` : 'All locations';
   const toggleBranch = (id) => { setSelectedBranchIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]); setSelectedLedger(null); };
   const [periodMode, setPeriodMode] = useState('month');
@@ -187,7 +187,7 @@ export default function ProfitLossReport({ db, currentCompany, onBack, onLoadSam
     if (requested && requested !== 'excel' && requested !== 'csv') return;
     const heading = ['Particulars', `Amount ${rangeLabel(currentRange)}`, ...(effectivePercent ? ['% of Sales'] : []), ...compareRanges.flatMap(range => [`Amount ${rangeLabel(range)}`, ...(effectivePercent ? ['% of Sales'] : [])]), ...(effectiveVariance ? ['Variance', 'Variance %'] : [])];
     const lines = [heading, ...rows.map(row => [row.label, row.current, ...(effectivePercent ? [pct(row.current, model.current.sales)] : []), ...compareRanges.flatMap((range, index) => { const value = comparisonValue(row, index); return [value, ...(effectivePercent ? [pct(value, index === 0 ? model.previous.sales : additionalModels[index - 1].previous.sales)] : [])]; }), ...(effectiveVariance ? [row.current - row.previous, variancePct(row.current, row.previous)] : [])])];
-    const url = URL.createObjectURL(new Blob(['\uFEFF', lines.map(line => line.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const url = URL.createObjectURL(new Blob(['\uFEFF', lines.map(line => line.map(csvValue).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a'); link.href = url; link.download = `${centre?.name || 'Profit and Loss'} ${currentRange.start} to ${currentRange.end}.csv`; link.click(); URL.revokeObjectURL(url);
   };
   const numberCells = (value, sales) => <><td className="px-1.5 py-1.5 text-right tabular-nums whitespace-nowrap">{money(value)}</td>{effectivePercent && <td className="px-1 py-1.5 text-right tabular-nums ui-muted whitespace-nowrap">{pct(value, sales)}</td>}</>;
@@ -284,7 +284,7 @@ export default function ProfitLossReport({ db, currentCompany, onBack, onLoadSam
     </div>
   </div>;
   return <div className="p-2 lg:p-3 space-y-2 print:p-0">{reportHeader}
-    {configOpen && configDraft && <><button type="button" className="settings-drawer-backdrop print:hidden" aria-label="Close report options" onClick={() => setConfigOpen(false)} /><aside className="settings-side-drawer branch-detail-card space-y-3 print:hidden"><div className="settings-drawer-heading flex items-center justify-between"><div><div className="ui-t-sec">P&amp;L view options</div><div className="ui-caption">Choose the columns and display style</div></div><button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" aria-label="Close" onClick={() => setConfigOpen(false)}><X size={16}/></button></div><label className="ui-label block">Comparison<select className="ui-select w-full mt-1" value={configDraft.comparison} onChange={e => setConfigDraft({ ...configDraft, comparison: e.target.value })}><option value="none">No comparison</option><option value="previousMonth">Previous period</option><option value="previousYear">Same period last year</option></select></label><label className="ui-label block">Layout<select className="ui-select w-full mt-1" value={configDraft.layout} onChange={e => setConfigDraft({ ...configDraft, layout: e.target.value })}><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>{configDraft.comparison !== 'none' && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={configDraft.showVariance} onChange={e => setConfigDraft({ ...configDraft, showVariance: e.target.checked })}/> Show variance and variance %</label>}<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={configDraft.showPercent} onChange={e => setConfigDraft({ ...configDraft, showPercent: e.target.checked })}/> Show % of sales</label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={configDraft.showZero} onChange={e => setConfigDraft({ ...configDraft, showZero: e.target.checked })}/> Show zero balances</label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={configDraft.showCodes} onChange={e => setConfigDraft({ ...configDraft, showCodes: e.target.checked })}/> Show ledger codes</label><div className="mt-auto flex justify-end gap-2 border-t ui-border-c pt-3"><button type="button" className="ui-btn ui-btn-secondary" onClick={() => setConfigOpen(false)}>Cancel</button><button type="button" className="ui-btn ui-btn-primary" onClick={saveConfig}>Save</button></div></aside></>}
+    {configOpen && configDraft && <><button type="button" className="settings-drawer-backdrop print:hidden" aria-label="Close report options" onClick={() => setConfigOpen(false)} /><aside className="ui-settings-standard settings-side-drawer branch-detail-card space-y-3 print:hidden"><div className="settings-drawer-heading flex items-center justify-between"><div><div className="ui-t-sec">P&amp;L view options</div><div className="ui-caption">Choose the columns and display style</div></div><button type="button" className="ui-btn ui-btn-ghost ui-btn-sm" aria-label="Close" onClick={() => setConfigOpen(false)}><X size={16}/></button></div><label className="ui-label block">Comparison<select className="ui-select w-full mt-1" value={configDraft.comparison} onChange={e => setConfigDraft({ ...configDraft, comparison: e.target.value })}><option value="none">No comparison</option><option value="previousMonth">Previous period</option><option value="previousYear">Same period last year</option></select></label><label className="ui-label block">Layout<select className="ui-select w-full mt-1" value={configDraft.layout} onChange={e => setConfigDraft({ ...configDraft, layout: e.target.value })}><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>{configDraft.comparison !== 'none' && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={configDraft.showVariance} onChange={e => setConfigDraft({ ...configDraft, showVariance: e.target.checked })}/> Show variance and variance %</label>}<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={configDraft.showPercent} onChange={e => setConfigDraft({ ...configDraft, showPercent: e.target.checked })}/> Show % of sales</label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={configDraft.showZero} onChange={e => setConfigDraft({ ...configDraft, showZero: e.target.checked })}/> Show zero balances</label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={configDraft.showCodes} onChange={e => setConfigDraft({ ...configDraft, showCodes: e.target.checked })}/> Show ledger codes</label><div className="mt-auto flex justify-end gap-2 border-t ui-border-c pt-3"><button type="button" className="ui-btn ui-btn-secondary" onClick={() => setConfigOpen(false)}>Cancel</button><button type="button" className="ui-btn ui-btn-primary" onClick={saveConfig}>Save</button></div></aside></>}
     {!centre && <div className="flex items-center gap-2 px-1">{periodControls}</div>}
     {centre && onCentreChange && <div className="flex items-center gap-2 px-1 print:hidden"><label htmlFor="centre-pnl-filter" className="ui-label shrink-0">Cost Centre</label><select id="centre-pnl-filter" aria-label="Cost centre" className="ui-select h-8 w-52 max-w-full text-xs" value={selectedCentreId} onChange={(event) => onCentreChange(event.target.value)}><option value="">All centres</option>{centreOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}<option value="UNALLOCATED">Unallocated</option></select></div>}
     {layout === 'vertical' && hasComparison && !multiComparison ? <div className="grid grid-cols-2 gap-0 rounded-lg border ui-border-c overflow-hidden">{verticalStatement('expenses', 'Expenses & Cost of Goods Sold')}{verticalStatement('income', 'Income & Profit')}</div> : statementTable()}

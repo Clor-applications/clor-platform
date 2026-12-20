@@ -1,4 +1,3 @@
-import { matchesPartyDocument } from '../../utils/partyStanding';
 import InvoiceJournal, { JournalTabs, cashJournalRows } from '../sales/InvoiceJournal';
 import React, { useMemo, useState, useRef } from 'react';
 import { useDocumentFormKeys } from '../../components/ui/useDocumentFormKeys';
@@ -10,13 +9,13 @@ import { blockIfClosed } from '../../utils/bookClose';
 import AllocationTable, { useAllocationCentres } from './AllocationTable';
 import OutstandingBillsModal from './OutstandingBillsModal';
 import { allocationError, allocationJournalLines, emptyAllocationRow, usableRows } from './allocationLines';
-import { postJournalToLedger } from '../../utils/journalSync';
+import { syncPaymentLedgerAllocations, syncTdsLedger } from '../../utils/paymentLedgerSync';
 import { useFieldErrors } from '../../components/ui/useFieldErrors';
 import { FieldError, FieldErrorSummary } from '../../components/ui/Primitives';
 import { createPayment } from '../../api/payments';
 import { allocationLedgerOptions } from './allocationLedgerOptions';
 import usePaymentModes, { modeLabel } from './usePaymentModes';
-import { amountInWordsInr, formatMoney, round2 } from '../../utils/money';
+import { formatMoney, round2 } from '../../utils/money';
 import { payableOutstanding, sourceTdsOf } from '../../utils/onAccount';
 import { bumpCompanyNextNumber, getDocSettings, nextFreeVoucherNumber } from '../../utils/docSettings';
 import DocNumberField from '../../components/DocNumberField';
@@ -26,16 +25,6 @@ import { natureForSection } from '../tds/ruleMaster';
 import { tdsGroupSide } from '../../utils/tdsLedgers';
 
 const safeArray = (v) => (Array.isArray(v) ? v : []);
-const normalizedName = (value) => String(value || '').trim().toLowerCase();
-
-const matchesVendorLedger = (account, vendor) => {
-  if (vendor.accountId && String(vendor.accountId) === String(account.id)) return true;
-  if (account.vendorId && String(account.vendorId) === String(vendor.id)) return true;
-  if (account.partyId && vendor.backendPartyId) return String(account.partyId) === String(vendor.backendPartyId);
-  const name = normalizedName(account.name);
-  return Boolean(name) && [vendor.name, vendor.displayName].some((value) => normalizedName(value) === name);
-};
-
 
 /**
  * What is still owed on a bill, after debit notes.
@@ -48,8 +37,8 @@ const matchesVendorLedger = (account, vendor) => {
 const getDocBalance = (doc, notes) => payableOutstanding(doc, notes).outstanding;
 
 const canPayDoc = (doc, notes) => {
-  const status = String(doc?.status || '').trim().toLowerCase();
-  if (['draft', 'cancelled', 'pending approval', 'rejected'].includes(status)) return false;
+  const rawStatus = String(doc?.status || '').trim();
+  if (rawStatus === 'Draft') return false;
   return getDocBalance(doc, notes) > 0.0001;
 };
 
@@ -160,11 +149,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
   const ledgerAccountId =
     resolvedRequestedMode?.id || (modes.length === 1 ? modes[0].id : '') || impliedByBook;
 
-  const [allocations, setAllocations] = useState(() => {
-    const billId = initialData?.allocateBillId;
-    const amount = Number(initial.amount);
-    return billId != null && amount > 0 ? { [`bill:${billId}`]: { selected: true, amount: round2(amount) } } : {};
-  });
+  const [allocations, setAllocations] = useState(() => ({}));
   /* Where the money goes when it is not a bill: GST, a late fee, a bank
      charge, an employee reimbursement. One row per account. */
   /*
@@ -176,13 +161,15 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
    * was trying to settle is not even listed.
    */
   const [ledgerRows, setLedgerRows] = useState(() => {
-    const seeded = safeArray(db?.vendors).find((vendor) => Number(vendor.companyId) === companyId && matchesPartyDocument({ ...initialData, companyId }, vendor, 'vendorId'));
-    const account = seeded && safeArray(db?.chartOfAccounts).find(
-      (row) => Number(row.companyId) === companyId && matchesVendorLedger(row, seeded),
-    );
-    const accountId = String(account?.id ?? seeded?.accountId ?? '').trim();
+    const seeded = safeArray(db?.vendors).find((v) => {
+      if (Number(v?.companyId) !== companyId) return false;
+      if (initial.vendorId !== '' && Number(v.id) === Number(initial.vendorId)) return true;
+      const want = String(initialData?.vendorName || '').trim().toLowerCase();
+      return Boolean(want) && String(v?.name || '').trim().toLowerCase() === want;
+    });
+    const accountId = String(seeded?.accountId ?? '').trim();
     if (!accountId) return [emptyAllocationRow()];
-    return [{ ...emptyAllocationRow(), ledgerId: accountId, amount: initial.amount }];
+    return [{ ...emptyAllocationRow(), ledgerId: accountId }];
   });
 
   const bills = useMemo(() => {
@@ -219,15 +206,13 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
    */
   const vendorByAccountId = useMemo(() => {
     const out = new Map();
-    const accounts = safeArray(db?.chartOfAccounts).filter((account) => Number(account.companyId) === companyId);
-    for (const vendor of safeArray(db?.vendors)) {
-      if (Number(vendor.companyId) !== companyId) continue;
-      const account = accounts.find((row) => matchesVendorLedger(row, vendor));
-      const key = String(account?.id ?? vendor.accountId ?? '').trim();
-      if (key) out.set(key, vendor);
+    for (const v of safeArray(db?.vendors)) {
+      if (Number(v?.companyId) !== companyId) continue;
+      const acc = String(v?.accountId ?? '').trim();
+      if (acc) out.set(acc, v);
     }
     return out;
-  }, [db?.vendors, db?.chartOfAccounts, companyId]);
+  }, [db?.vendors, companyId]);
 
   const partyRowIndex = useMemo(
     () => ledgerRows.findIndex((r) => vendorByAccountId.has(String(r?.ledgerId ?? '').trim())),
@@ -239,10 +224,11 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
   const partyVendorId = partyVendor ? Number(partyVendor.id) : NaN;
 
   const outstandingDocs = useMemo(() => {
-    if (!partyVendor) return [];
+    const vid = Number(partyVendorId);
+    if (!Number.isFinite(vid) || !vid) return [];
 
     const billRows = bills
-      .filter((bill) => matchesPartyDocument(bill, partyVendor, 'vendorId'))
+      .filter((b) => Number(b.vendorId) === vid)
       .filter((b) => canPayDoc(b, debitNotes))
       .map((b) => ({
         key: `bill:${b.id}`,
@@ -263,7 +249,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
       }));
 
     const expenseRows = expenses
-      .filter((expense) => matchesPartyDocument(expense, partyVendor, 'vendorId'))
+      .filter((e) => Number(e.vendorId) === vid)
       .filter((e) => canPayDoc(e, debitNotes))
       .map((e) => ({
         key: `expense:${e.id}`,
@@ -294,7 +280,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
       if (da !== dbb) return da < dbb ? -1 : 1;
       return Number(a.id) - Number(b.id);
     });
-  }, [bills, expenses, debitNotes, partyVendor]);
+  }, [bills, expenses, debitNotes, partyVendorId]);
 
   /*
    * What the payment is for is what it is worth.
@@ -604,13 +590,13 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
         const billById = new Map(safeArray(db.bills).map((b) => [String(b.id), b]));
         posted = await createPayment({
           direction: 'PAYMENT',
-          sourceBankEntryId: initialData?.sourceBankEntryId,
           number: String(formData.number || '').trim() || undefined,
           date: formData.date,
           partyType: 'VENDOR',
           partyId: vendor?.backendPartyId ? String(vendor.backendPartyId) : null,
           partyName: vendorName || null,
           ledgerAccountId: String(ledgerAccountId).trim(),
+          ledgerAllocations: await syncPaymentLedgerAllocations({ chartRows: safeArray(db.chartOfAccounts).filter(account => Number(account.companyId) === Number(companyId)), rows: usableRows(ledgerRows), party: vendor, partyType: 'VENDOR' }),
           instrumentRef: formData.reference || null,
           /* What left the account, which is the gross less what was held back —
              posting the gross here overstates the bank by the TDS every time. */
@@ -631,7 +617,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
            * account — TDS to TDS Payable, where the challan later finds it.
            */
           deductions: [
-            computed.tds > 0 ? { kind: 'TDS', amount: round2(computed.tds) } : null,
+            computed.tds > 0 ? { kind: 'TDS', amount: round2(computed.tds), ledgerAccountId: await syncTdsLedger(db, companyId, formData.tdsLedgerId || tds.ledgerId, computed.tds) } : null,
             computed.bankCharges > 0 ? { kind: 'BANK_CHARGES', amount: round2(computed.bankCharges) } : null,
             computed.otherCharges > 0 ? { kind: 'OTHER', amount: round2(computed.otherCharges) } : null,
           ].filter(Boolean),
@@ -643,6 +629,8 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
       }
       setSaving(false);
     }
+
+    if (posted?.approvalRequired) { notify.info('Submitted for approval. Ledgers update after approval.'); onClose?.(); return; }
 
     const paymentNo = String(posted?.number || '').trim() || String(formData.number || '').trim() || `PAY-${paymentId}`;
 
@@ -707,43 +695,6 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
       notes: formData.notes,
       createdAt: new Date().toISOString(),
     };
-
-    /*
-     * The ledger side of a payment that is not only bills.
-     *
-     * Dr every allocated account, Cr the bank once — the same engine every
-     * other entry goes through. The bill lines are already posted by the
-     * party's own settlement, so only the ledger rows are written here.
-     */
-    let allocationJournal = {};
-    const ledgerLines = usableRows(ledgerRows);
-    if (ledgerLines.length && String(ledgerAccountId || '').trim()) {
-      const accounts = safeArray(db.chartOfAccounts).filter((a) => Number(a.companyId) === Number(companyId));
-      const nameOf = (id) => accounts.find((a) => String(a.id) === String(id))?.name || '';
-      const lines = allocationJournalLines({
-        rows: ledgerLines,
-        direction: 'OUT',
-        bankLedgerId: String(ledgerAccountId).trim(),
-        amount: ledgerLines.reduce((t, r) => t + round2(r.amount), 0),
-        nameOf,
-      });
-      try {
-        allocationJournal = await postJournalToLedger({
-          chartRows: accounts,
-          entry: {
-            date: String(formData.date).slice(0, 10),
-            branchId: paymentBranchId,
-            narration: `Payment ${paymentNo}`,
-            lines,
-          },
-        });
-      } catch {
-        /* The payment still stands locally; the entry retries with the rest of
-           the book. Losing the record because the ledger was unreachable is
-           the worse failure. */
-        allocationJournal = {};
-      }
-    }
 
     const nowIso = new Date().toISOString();
 
@@ -832,7 +783,6 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
       ...db,
       /* The allocation's own entry, merged with whatever else the save
          writes — journalEntries and the chart rows it may have created. */
-      ...allocationJournal,
       tdsTransactions: tdsEvent ? [...tdsEvents, tdsEvent] : db.tdsTransactions,
       bills: nextBills,
       expenses: nextExpenses,
@@ -868,6 +818,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
   const journalAllocations = usableRows(ledgerRows);
   const journalRows = ledgerAccountId ? cashJournalRows({
     direction: 'OUT',
+    tdsLedgerName: journalAccountName(formData.tdsLedgerId || tds.ledgerId),
     directLines: allocationJournalLines({
       rows: journalAllocations,
       direction: 'OUT',
@@ -877,6 +828,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
     }),
     payment: computed,
     bank: journalAccountName(ledgerAccountId),
+    bankLedgerId: ledgerAccountId,
     party: partyVendor?.name || partyVendor?.displayName,
   }) : [];
 
@@ -887,7 +839,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
           bottom of a long list of open bills. */}
       <DocFormActions
         title={screenTitle || 'Record Payment'}
-        attachmentTarget={{ entityType: 'payment', entityId: initialData?.backendPaymentId || initialData?.id, branchId: paymentBranchId }}
+        attachmentTarget={{ entityType: 'payment', entityId: initialData?.id, branchId: paymentBranchId }}
         onBack={onBack}
         sticky={Boolean(screenTitle)}
         primaryLabel={saving ? 'Recording…' : 'Record Payment'}
@@ -1175,7 +1127,7 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
       </JournalTabs>
 
       <div className="flex justify-end">
-        <section aria-label="Payment summary" className="w-full max-w-sm rounded-lg border border-[rgb(var(--warn)/0.45)] bg-[rgb(var(--warn-soft))] px-3 py-2.5">
+        <div className="w-full max-w-sm rounded-lg border border-[rgb(var(--warn)/0.45)] bg-[rgb(var(--warn-soft))] px-3 py-2.5">
           <div className="flex items-center justify-between text-sm">
             <span>Against documents</span>
             <span className="ui-money">{formatMoney(computed.allocated, currentCompany)}</span>
@@ -1184,22 +1136,11 @@ const RecordDisbursementForm = ({ db, setDb, currentCompany, onClose, screenTitl
             <span>On account</span>
             <span className="ui-money">{formatMoney(computed.advance, currentCompany)}</span>
           </div>
-          {computed.deductions > 0 ? <>
-            <div className="mt-1 flex items-center justify-between text-sm">
-              <span>Gross payment</span>
-              <span className="ui-money">{formatMoney(paymentAmountFromRows, currentCompany)}</span>
-            </div>
-            <div className="mt-1 flex items-center justify-between text-sm">
-              <span>Deductions</span>
-              <span className="ui-money">{formatMoney(computed.deductions, currentCompany)}</span>
-            </div>
-          </> : null}
           <div className="mt-2 flex items-center justify-between border-t border-[rgb(var(--warn)/0.35)] pt-2">
-            <span className="text-base font-semibold">Paid from the account</span>
-            <span className="ui-money-lg">{formatMoney(computed.netCash, currentCompany)}</span>
+            <span className="text-base font-semibold">Total</span>
+            <span className="ui-money-lg">{formatMoney(paymentAmountFromRows, currentCompany)}</span>
           </div>
-          {computed.netCash > 0 ? <p className="ui-caption mt-1 text-end">{amountInWordsInr(computed.netCash, currentCompany)}</p> : null}
-        </section>
+        </div>
       </div>
 
       {billsOpen ? (

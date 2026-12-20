@@ -74,7 +74,7 @@ describe('every CSV writer', () => {
       // a comma alone is just a query string.
       if (!/\.join\(','\)/.test(text)) continue;
       if (!/text\/csv|\.csv['"`]/.test(text)) continue;
-      if (!/\b(?:csvSafeValue|csvCell)\b/.test(text)) unguarded.push(relative(SRC, file));
+      if (!text.includes('csvSafeValue')) unguarded.push(relative(SRC, file));
     }
     expect(unguarded).toEqual([]);
   });

@@ -1,3 +1,6 @@
+import { downloadCsv } from '../../utils/csv';
+import InventoryVoucherPage from './InventoryVoucherPage';
+import { printElement } from '../../utils/printElement';
 import React, { useMemo, useRef, useState } from 'react';
 import { useDocumentFormKeys } from '../../components/ui/useDocumentFormKeys';
 import { ClipboardList, Download, Package, Paperclip, Plus, Trash2, TrendingDown, TrendingUp, Upload } from 'lucide-react';
@@ -11,7 +14,7 @@ import DocumentListShell from '../../components/list/DocumentListShell';
 import { useListSearch } from '../../components/ListToolbar';
 import { ColumnHeader, useColumnFilters } from '../../components/ColumnFilters';
 import ItemPicker from '../../components/pickers/ItemPicker';
-import { formatMoney, round2 } from '../../utils/money';
+import { formatMoney, formatNumber, round2 } from '../../utils/money';
 import { isStockItem } from '../../utils/inventory';
 import { bumpCompanyNextNumber, getDocSettings, nextFreeVoucherNumber } from '../../utils/docSettings';
 import DocNumberField from '../../components/DocNumberField';
@@ -151,12 +154,17 @@ const StockAdjustments = ({
   branches = [],
   activeWarehouseId = '',
   activeBranchId = '',
+  initialDocumentId = null,
+  onBackFromDocument,
 }) => {
   const companyId = currentCompany?.id;
   const fileRef = useRef(null);
+  const importMenuRef = useRef(null);
   const colFilters = useColumnFilters();
 
   const [creating, setCreating] = useState(false);
+  const [detailId, setDetailId] = useState(initialDocumentId);
+  const detailPaper = useRef(null);
   const [attachmentEntry, setAttachmentEntry] = useState(null);
   const formRef = useRef(null);
   const [form, setForm] = useState(() => ({
@@ -191,7 +199,7 @@ const StockAdjustments = ({
 
   const adjustments = useMemo(() => {
     const rows = safeArray(db?.stockAdjustments)
-      .filter((a) => Number(a?.companyId) === Number(companyId))
+      .filter((a) => a.kind !== 'inventoryJournal' && String(a?.companyId) === String(companyId))
       .slice()
       .sort((a, b) => String(b?.date || '').localeCompare(String(a?.date || '')));
 
@@ -477,11 +485,36 @@ const StockAdjustments = ({
    * the list's own primary action had to be hidden to stop two of them sitting
    * side by side.
    */
+  const selectedAdjustment = adjustments.find(row => row.id === detailId);
+  if (selectedAdjustment) {
+    const adjustment = selectedAdjustment;
+    const item = itemById.get(normalizeId(adjustment.itemId));
+    return <InventoryVoucherPage key={adjustment.id} title={adjustment.number || 'Stock adjustment'} label="Stock adjustment"
+      document={adjustment} entityType="stockAdjustment" backendId={adjustment.backendDocId}
+      branchId={adjustment.branchId || branchOfWarehouse(adjustment.warehouseId) || activeBranchId}
+      company={currentCompany} onBack={() => { setDetailId(null); onBackFromDocument?.(); }}
+      actions={<button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => printElement({element: detailPaper.current, title: adjustment.number || 'Stock adjustment'})}>Print</button>}>
+      <div ref={detailPaper} className="space-y-4">
+        <h2 className="ui-t-sec">Stock adjustment · {adjustment.number}</h2>
+        <dl className="grid grid-cols-2 gap-4 md:grid-cols-3">
+          <div><dt className="ui-label">Date</dt><dd><DocDate company={currentCompany} value={adjustment.date}/></dd></div>
+          <div><dt className="ui-label">Location</dt><dd>{branchLabel(adjustment.branchId) || '—'}</dd></div>
+          <div><dt className="ui-label">Warehouse</dt><dd>{warehouseById.get(normalizeId(adjustment.warehouseId))?.name || '—'}</dd></div>
+          <div><dt className="ui-label">Item</dt><dd>{item?.name || adjustment.itemId}</dd></div>
+          <div><dt className="ui-label">Quantity change</dt><dd>{formatNumber(adjustment.qtyDelta, currentCompany)} {item?.unit}</dd></div>
+          <div><dt className="ui-label">Value change</dt><dd>{formatMoney(adjustment.valueDelta, currentCompany)}</dd></div>
+          <div><dt className="ui-label">Reason</dt><dd>{adjustment.reason || '—'}</dd></div>
+        </dl>
+      </div>
+    </InventoryVoucherPage>;
+  }
+
   if (creating) {
     return (
       <div className="space-y-6">
         <DocFormActions
           title="New Stock Adjustment"
+          ownCard
           attachmentTarget={{ entityType: 'stockAdjustment', entityId: null, branchId: form.branchId || branchOfWarehouse(form.warehouseId) || activeBranchId }}
           titleAddon={<VoucherSeriesSelect db={db} setDb={setDb} currentCompany={currentCompany} voucherKey="stockAdjustment" branchId={form.branchId || branchOfWarehouse(form.warehouseId) || activeBranchId || null} />}
           onBack={() => {
@@ -618,9 +651,25 @@ const StockAdjustments = ({
           <section className="ui-card p-3">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-sm font-medium">Items</span>
-              <button type="button" onClick={addLine} className="text-sm flex items-center gap-1 ui-fg">
-                <Plus size={16} /> Add item
-              </button>
+              <details ref={importMenuRef} className="relative">
+                <summary className="ui-btn ui-btn-secondary ui-btn-sm cursor-pointer list-none">
+                  <Upload size={16} aria-hidden="true" /> Excel import
+                </summary>
+                <div className="ui-card absolute end-0 top-full z-30 mt-1 w-48 p-1 shadow-lg">
+                  <button type="button" className="ui-btn ui-btn-ghost w-full justify-start" onClick={() => {
+                    importMenuRef.current.open = false;
+                    fileRef.current?.click();
+                  }}>Upload CSV</button>
+                  <button type="button" className="ui-btn ui-btn-ghost w-full justify-start" onClick={() => {
+                    importMenuRef.current.open = false;
+                    downloadCsv({
+                      fileName: 'Stock_Adjustment_Template',
+                      columns: ['Item code', 'Quantity', 'Reason', 'Warehouse'].map(label => ({ key: label, label })),
+                      rows: [],
+                    });
+                  }}>Download template</button>
+                </div>
+              </details>
             </div>
 
             <div className="overflow-hidden rounded-lg border">
@@ -646,6 +695,7 @@ const StockAdjustments = ({
                       <td className="ui-col-entity px-2 py-1.5 align-middle">
                         <ItemPicker
                           db={db}
+                          warehouseId={form.warehouseId}
                           setDb={setDb}
                           currentCompany={currentCompany}
                           value={l.itemId}
@@ -693,8 +743,8 @@ const StockAdjustments = ({
                   onUpload(f);
                 }}
               />
-              <button type="button" onClick={() => fileRef.current?.click()} className="ui-btn ui-btn-secondary">
-                <Upload size={16} aria-hidden="true" /> Upload from Excel
+              <button type="button" onClick={addLine} className="ui-btn ui-btn-secondary">
+                <Plus size={16} aria-hidden="true" /> Add item
               </button>
             </div>
           </section>
@@ -744,7 +794,6 @@ const StockAdjustments = ({
         { label: 'Value written up', value: totals.up, tone: 'sent', Icon: Package },
         { label: 'Value written off', value: Math.abs(totals.down), tone: 'outstanding', Icon: Package },
       ]}
-      savedView={{ filters: colFilters }}
       tabs={ADJ_TABS}
       tabsLabel="Adjustment filter"
       statusInHeader
@@ -800,9 +849,9 @@ const StockAdjustments = ({
                 const qty = toNum(a.qtyDelta);
                 const value = toNum(a.valueDelta);
                 return (
-                  <tr key={a.id}>
+                  <tr key={a.id} className="cursor-pointer" onClick={event => { if (!event.target.closest('button')) setDetailId(a.id); }}>
                     <td className="ui-col-date"><DocDate company={currentCompany} value={a.date} /></td>
-                    <td className="ui-col-id"><DocumentNumber value={a.number} label="adjustment" /></td>
+                    <td className="ui-col-id"><button type="button" onClick={() => setDetailId(a.id)}><DocumentNumber value={a.number} label="adjustment" /></button></td>
                     <td className="ui-col-meta">{branchLabel(a.branchId) || '—'}</td>
                     <td className="ui-col-meta">
                       {warehouseById.get(normalizeId(a.warehouseId))?.name || '—'}

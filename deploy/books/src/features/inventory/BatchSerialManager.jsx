@@ -1,3 +1,6 @@
+import { computeInventorySummaryByItemId } from '../../utils/inventory';
+import { formatDateIn } from '../../utils/dates';
+import { formatNumber } from '../../utils/money';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Boxes, Hash, Plus, ScanLine } from 'lucide-react';
 
@@ -31,7 +34,7 @@ const daysToExpiry = (expiryDate) => {
   return Math.round((then - now) / 86_400_000);
 };
 
-const ExpiryCell = ({ expiryDate }) => {
+const ExpiryCell = ({ expiryDate, currentCompany }) => {
   const days = daysToExpiry(expiryDate);
   if (!expiryDate) return <span className="ui-muted">—</span>;
 
@@ -43,13 +46,18 @@ const ExpiryCell = ({ expiryDate }) => {
 
   return (
     <span className={tone}>
-      {expiryDate}
+      {formatDateIn(expiryDate, currentCompany)}
       {note}
     </span>
   );
 };
 
-export default function BatchSerialManager() {
+export default function BatchSerialManager({ db, currentCompany, warehouseId }) {
+  const companyId = currentCompany?.id;
+  const stockByItem = useMemo(() => companyId == null ? new Map() : computeInventorySummaryByItemId({ db, companyId, warehouseId }), [db, companyId, warehouseId]);
+  const localItemsByServerId = useMemo(() => new Map((db?.items || [])
+    .filter(item => Number(item.companyId) === Number(companyId) && item.backendItemId)
+    .map(item => [String(item.backendItemId), item])), [db, companyId]);
   const [items, setItems] = useState([]);
   const [itemId, setItemId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -198,11 +206,15 @@ export default function BatchSerialManager() {
             <label className="ui-label">Item</label>
             <select value={itemId} onChange={(e) => setItemId(e.target.value)} className="ui-select max-w-lg">
               <option value="">Select a tracked item</option>
-              {items.map((i) => (
+              {items.map((i) => {
+                const local = localItemsByServerId.get(String(i.id));
+                const qty = stockByItem.get(String(local?.id))?.closingQty;
+                return (
                 <option key={i.id} value={i.id}>
-                  {i.name} — tracked by {String(i.trackBy).toLowerCase()}
+                  {i.name} · {qty == null ? '—' : formatNumber(qty, currentCompany)} {i.unit || local?.unit || ''} · {String(i.trackBy).toLowerCase()}
                 </option>
-              ))}
+                );
+              })}
             </select>
           </div>
 
@@ -287,7 +299,7 @@ export default function BatchSerialManager() {
                         <tr key={b.id} className="border-t">
                           <td className="ui-col-id px-4 py-2">{b.batchNo}</td>
                           <td className="ui-col-date px-4 py-2">
-                            <ExpiryCell expiryDate={b.expiryDate} />
+                            <ExpiryCell expiryDate={b.expiryDate} currentCompany={currentCompany} />
                           </td>
                           <td className="ui-col-amount px-4 py-2 text-right tabular-nums">{b.qtyOnHand}</td>
                           <td className="px-4 py-2 text-right">

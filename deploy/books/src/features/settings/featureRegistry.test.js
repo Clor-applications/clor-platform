@@ -15,7 +15,7 @@ import { FEATURE_GROUPS, groupForFeature, settingsLinkFor, groupMeta } from './f
  */
 
 const catalogKeys = () => {
-  const src = readFileSync(new URL('../../../../../server/src/constants/featureCatalog.ts', import.meta.url), 'utf8');
+  const src = readFileSync('server/src/constants/featureCatalog.ts', 'utf8');
   return [...src.matchAll(/^\s*key: '([^']+)',$/gm)].map((m) => m[1]);
 };
 
@@ -27,13 +27,13 @@ describe('the groups', () => {
        can switch. */
     expect(FEATURE_GROUPS.map((g) => g.label)).toEqual([
       'Organisation',
-      'Taxation',
       'General',
       'Sales',
       'Purchases & Expenses',
       'Inventory',
       'Cash & Bank',
       'Accounting',
+      'Taxation',
       'Users & Permissions',
       'Notifications',
       'Other',

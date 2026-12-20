@@ -13,7 +13,7 @@ import PartyBalanceButton from './PartyBalanceButton';
 import Popover from '../ui/Popover';
 import { createCustomer, listCustomers, lookupGstin, toServerCustomer, updateCustomer } from '../../api/masters';
 import { useServerMasters, mirrorServerRows } from '../../hooks/useServerMasters';
-import { GST_STATE_BY_CODE, getGstStateFromGstin, isCompanyGstEnabled } from '../../utils/gst';
+import { GST_STATE_BY_CODE, getGstStateFromGstin } from '../../utils/gst';
 import { activePriceListOptions, mergeGstinFetch, validateParty } from '../../utils/partyMaster';
 import { getCustomerDisplayName } from '../../utils/contacts';
 import PopupSelect from './PopupSelect';
@@ -39,7 +39,6 @@ export const CustomerForm = ({
 }) => {
   const { isEnabled } = useFeatures();
   const isEdit = Boolean(initialData);
-  const gstEnabled = isCompanyGstEnabled(currentCompany);
   const branchOptions = (Array.isArray(db?.branches) ? db.branches : [])
     .filter((branch) => Number(branch?.companyId ?? currentCompany.id) === Number(currentCompany.id) && branch?.isActive !== false)
     .map((branch) => ({ value: String(branch.id), label: String(branch.name || branch.branchName || branch.code || branch.branchCode || `Location ${branch.id}`) }));
@@ -147,7 +146,6 @@ export const CustomerForm = ({
         displayName: `${String(seedData.displayName || seedData.name || '').trim()} (copy)`.trim(),
         gstin: '',
         pan: '',
-        gstRegistration: gstEnabled ? seedData.gstRegistration : 'Unregistered',
         code: '',
         openingBalance: 0,
         openingBalanceType: String(seedData.openingBalanceType || 'Dr'),
@@ -180,7 +178,7 @@ export const CustomerForm = ({
        * customer is the rarer and more deliberate act, so it is the one that
        * takes a click.
        */
-      gstRegistration: gstEnabled ? 'Registered' : 'Unregistered',
+      gstRegistration: 'Registered',
       gstin: '',
       pan: '',
       tdsApplicable: undefined,
@@ -827,7 +825,7 @@ export const CustomerForm = ({
           formData={formData}
           setFormData={setFormData}
           isEdit={isEdit}
-          partyId={initialData?.backendPartyId || initialData?.id}
+          partyId={initialData?.id}
           subtitle={isEdit ? getCustomerDisplayName(initialData) || '' : ''}
           onClose={onClose}
           resetForm={resetForm}

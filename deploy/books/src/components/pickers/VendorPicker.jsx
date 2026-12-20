@@ -10,7 +10,7 @@ import Popover from '../ui/Popover';
 import { createVendor, updateVendor, listVendors, toServerCustomer } from '../../api/masters';
 import { apiFetch } from '../../api/http';
 import { useServerMasters, mirrorServerRows } from '../../hooks/useServerMasters';
-import { GST_STATE_BY_CODE, getGstStateFromGstin } from '../../utils/gst';
+import { GST_STATE_BY_CODE, getGstStateFromGstin, partyGstRegistration } from '../../utils/gst';
 import { getVendorDisplayName } from '../../utils/contacts';
 import { activePriceListOptions, mergeGstinFetch, validateParty } from '../../utils/partyMaster';
 import PopupSelect from './PopupSelect';
@@ -69,7 +69,7 @@ export const VendorForm = ({ db, setDb, currentCompany, initialData = null, seed
         mobile: String(initialData.mobile || initialData.phone || ''),
         email: String(initialData.email || ''),
         alternatePhone: String(initialData.alternatePhone || ''),
-        gstRegistration: String(initialData.gstRegistration || 'Unregistered'),
+        gstRegistration: partyGstRegistration(initialData),
         gstin: String(initialData.gstin || ''),
         pan: String(initialData.pan || ''),
         legalName: String(initialData.legalName || ''),
@@ -802,7 +802,7 @@ export const VendorForm = ({ db, setDb, currentCompany, initialData = null, seed
           formData={formData}
           setFormData={setFormData}
           isEdit={isEdit}
-          partyId={initialData?.backendPartyId || initialData?.id}
+          partyId={initialData?.id}
           subtitle={isEdit ? String(initialData?.displayName || initialData?.name || '') : ''}
           onClose={onClose}
           resetForm={resetForm}
@@ -925,14 +925,14 @@ const VendorPicker = ({
       setDb,
       collection: 'vendors',
       backendKey: 'backendPartyId',
-      syncFields: ['code'],
+      syncFields: ['code', 'gstRegistration', 'gstin'],
       serverRows: serverVendors.rows,
       companyId: currentCompany?.id,
       mapRow: (srv) => ({
         name: srv.name || '',
         code: srv.code || '',
         gstin: srv.gstin || '',
-        gstRegistration: srv.gstRegistration || 'Unregistered',
+        gstRegistration: partyGstRegistration(srv),
         state: srv.state || srv.billingState || '',
         email: srv.email || '',
         mobile: srv.phone || srv.mobile || '',

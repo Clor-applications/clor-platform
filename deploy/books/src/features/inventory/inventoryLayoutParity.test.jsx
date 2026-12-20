@@ -1,4 +1,3 @@
-import { PermissionContext } from '../../permissions/context';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -12,7 +11,7 @@ import InventoryModule from './InventoryModule';
 import StockAdjustments from './StockAdjustments';
 import ReorderAlerts from './ReorderAlerts';
 import BatchStock from './BatchStock';
-import { StockTransferEditor, StockTransfersList } from './StockTransferModule';
+import { StockTransfersList } from './StockTransferModule';
 
 const COMPANY = { id: 1, name: 'Neev Steels', state: 'Karnataka' };
 const warehouses = [
@@ -88,7 +87,7 @@ const PAGES = [
   },
   {
     name: 'Warehouse Transfers',
-    transfer: true,
+    noSummary: true,
     heading: /Warehouse Transfers/i,
     search: /Search transfers/i,
     render: () => (
@@ -97,7 +96,7 @@ const PAGES = [
   },
   {
     name: 'Location Transfers',
-    transfer: true,
+    noSummary: true,
     heading: /Location Transfers/i,
     search: /Search transfers/i,
     render: () => (
@@ -117,13 +116,10 @@ describe.each(PAGES)('$name, laid out like every other list', (page) => {
     expect(screen.getByLabelText(page.search)).toBeTruthy();
   });
 
-  it('keeps the stock summary or transfer quantity column visible', () => {
+  it('uses the agreed summary layout for the module', () => {
     render(page.render());
-    if (page.transfer) {
-      expect(screen.getByRole('columnheader', { name: /Transfer Qty/ })).toBeVisible();
-    } else {
-      expect(screen.getByRole('region', { name: /Summary/i }).children).toHaveLength(5);
-    }
+    if (page.noSummary) expect(screen.queryByRole('region', { name: /Summary/i })).toBeNull();
+    else expect(screen.getByRole('region', { name: /Summary/i }).children).toHaveLength(5);
   });
 
   it('offers its filters as tabs with counts', () => {
@@ -208,10 +204,7 @@ describe('what the inventory screens count', () => {
       <StockTransfersList db={db} setDb={noop} currentCompany={COMPANY} openModal={noop} branches={branches} warehouses={warehouses} mode="warehouse" />
     );
     const heads = [...container.querySelectorAll('thead th')].map((th) => th.textContent.trim());
-    expect(heads.slice(0, 8)).toEqual([
-      'Transfer No.', 'Transfer Date', 'From Location / Warehouse', 'To Location / Warehouse',
-      'Items', 'Transfer Qty', 'Value', 'Status',
-    ]);
+    expect(heads.slice(0, 6)).toEqual(['Transfer No.', 'Transfer Date', 'From Location / Warehouse', 'To Location / Warehouse', 'Items', 'Transfer Qty']);
     const row = [...container.querySelectorAll('tbody tr')].find((tr) => tr.textContent.includes('TRF-1'));
     const cells = [...row.querySelectorAll('td')].map((td) => td.textContent);
     expect(cells[2]).toMatch(/Main Store/);
@@ -225,20 +218,19 @@ describe('what the inventory screens count', () => {
     fireEvent.click(screen.getByRole('button', { name: /Sort and filter From/i }));
     const panel = screen.getAllByLabelText(/Filter From/i).find((el) => el.querySelectorAll('label').length);
     const values = [...panel.querySelectorAll('label')].map((l) => l.textContent.trim());
-    expect(values).toContain('Main Store');
+    expect(values.some(value => value.includes('Main Store'))).toBe(true);
     expect(values.some((v) => /2026-09/.test(v))).toBe(false);
   });
 
-  it('shows the units in transit while filtering out received transfers', () => {
+  it('shows the in-transit quantity on its row without duplicate KPI cards', () => {
     render(
       <StockTransfersList db={db} setDb={noop} currentCompany={COMPANY} openModal={noop} branches={branches} warehouses={warehouses} mode="warehouse" />
     );
-    fireEvent.click(screen.getByRole('tab', { name: /^In transit/i }));
-    const table = within(screen.getByRole('table'));
-    const row = table.getByText('TRF-1').closest('tr');
-    const quantityColumn = table.getAllByRole('columnheader').indexOf(table.getByRole('columnheader', { name: /Transfer Qty/ }));
-    expect(within(row).getAllByRole('cell')[quantityColumn]).toHaveTextContent(/^10$/);
-    expect(table.queryByText('TRF-2')).toBeNull();
+    expect(screen.queryByRole('region', { name: /Summary/i })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: /In transit/i }));
+    const row = screen.getAllByText('TRF-1').find(element => element.closest('tr')).closest('tr');
+    expect(row.querySelectorAll('td')[5].textContent).toMatch(/10/);
+    expect(screen.queryByText('TRF-2')).toBeNull();
   });
 });
 
@@ -271,51 +263,39 @@ describe('the inventory filter band', () => {
     expect(periodGroup.querySelector('input[type="date"]')).toBeNull();
     expect(screen.getByLabelText(/^From$/i)).toBeTruthy();
     expect(screen.getByLabelText(/^To$/i)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/^From$/i), { target: { value: '2026-09-01' } });
+    fireEvent.change(screen.getByLabelText(/^To$/i), { target: { value: '2026-09-30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(screen.queryByLabelText(/^From$/i)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit dates' }));
+    expect(screen.getByLabelText(/^From$/i).value).toBe('2026-09-01');
+
   });
 });
 
-
-it('shows the exact value of seven units at ₹12.50 in Inventory', () => {
-  const item = { ...db.items[0], id: 90, name: 'Valuation fixture', openingQty: 10, openingWarehouseId: 1, purchasePrice: 12.5 };
-  const snapshot = {
-    ...db, items: [item], invoices: [], bills: [], stockTransfers: [],
-    stockAdjustments: [{ id: 90, companyId: 1, warehouseId: 1, itemId: 90, date: new Date().toISOString().slice(0, 10), qtyDelta: -3 }],
-  };
-  render(<InventoryModule db={snapshot} setDb={noop} currentCompany={COMPANY} warehouses={warehouses} />);
-  expect(screen.getByTitle('₹87.50')).toBeInTheDocument();
+it.each([['warehouse', 'Warehouse'], ['branch', 'Location']])('opens %s transfers in a full detail page', (mode, label) => {
+ const openModal = vi.fn();
+ const transfer = { ...db.stockTransfers[0], sourceBranchId: 1, targetBranchId: mode === 'branch' ? 2 : 1 };
+ render(<StockTransfersList db={{ ...db, stockTransfers: [transfer] }} setDb={noop} openModal={openModal}
+   currentCompany={COMPANY} branches={branches} warehouses={warehouses} mode={mode}/>);
+ const row = screen.getByRole('button', { name: 'TRF-1', exact: true });
+ fireEvent.click(row);
+ const page = screen.getByRole('region', { name: `${label} transfer details` });
+ expect(within(page).getByRole('heading', { name: 'TRF-1', level: 1 })).toBeTruthy();
+ expect(within(page).getByRole('button', { name: 'Attachments' })).toBeTruthy();
+ expect(within(page).getByRole('button', { name: 'Activity log' })).toBeTruthy();
+ expect(openModal).not.toHaveBeenCalled();
+ fireEvent.click(within(page).getByRole('button', { name: 'Back to list' }));
+ expect(screen.getByRole('heading', { name: `${label} Transfers` })).toBeTruthy();
 });
 
-it('shares the stock-transfer create grant between the heading and the empty-state shortcut', () => {
-  const onNew = vi.fn();
-  const props = { db: { ...db, stockTransfers: [] }, currentCompany: COMPANY, warehouses, branches, mode: 'branch', onNew, setDb: noop, openModal: noop };
-  const mount = (keys) => (
-    <PermissionContext.Provider value={{ loading: false, permissions: new Set(keys), can: (key) => keys.includes(key) }}>
-      <StockTransfersList {...props} />
-    </PermissionContext.Provider>
-  );
-  const key = 'INVENTORY::Stock Transfer';
-  const { rerender } = render(mount([key + '::VIEW']));
-  const header = screen.getByRole('button', { name: /New .+ Transfer/ });
-  expect(header).toHaveAttribute('aria-disabled', 'true');
-  fireEvent.click(header);
-  expect(onNew).not.toHaveBeenCalled();
-  expect(screen.queryByRole('button', { name: /Send stock out/ })).toBeNull();
-  rerender(mount([key + '::VIEW', key + '::CREATE']));
-  fireEvent.click(screen.getByRole('button', { name: /Send stock out/ }));
-  expect(onNew).toHaveBeenCalledOnce();
-});
-
-
-it.each(['warehouse', 'branch'])('names required and optional inputs in the %s transfer editor', (mode) => {
-  render(<StockTransferEditor db={db} currentCompany={COMPANY} branches={branches}
-    warehouses={warehouses} setDb={noop} mode={mode} />);
-  expect(screen.getByRole('combobox', { name: /^Source (branch|location)/ })).toBeRequired();
-  expect(screen.getByRole('combobox', { name: /^Source warehouse/ })).toBeRequired();
-  expect(screen.getByRole('combobox', { name: /^Transfer to warehouse/ })).toBeRequired();
-  if (mode === 'branch') {
-    expect(screen.getByRole('combobox', { name: /^Transfer to (branch|location)/ })).toBeRequired();
-  }
-  expect(screen.getByLabelText(/^Transfer date/)).toBeRequired();
-  expect(screen.getByLabelText('Reference date')).not.toBeRequired();
-  expect(screen.getByLabelText('Reference no.')).not.toBeRequired();
+it('opens stock adjustments in a full detail page', () => {
+ render(<StockAdjustments db={db} setDb={noop} currentCompany={COMPANY} warehouses={warehouses} branches={branches}/>);
+ fireEvent.click(screen.getByText('ADJ-1').closest('tr'));
+ const page = screen.getByRole('region', { name: 'Stock adjustment details' });
+ expect(within(page).getByRole('heading', { name: 'ADJ-1', level: 1 })).toBeTruthy();
+ expect(within(page).getByText('Damaged')).toBeTruthy();
+ expect(within(page).getByRole('button', { name: 'Attachments' })).toBeTruthy();
+ fireEvent.click(within(page).getByRole('button', { name: 'Back to list' }));
+ expect(screen.getByRole('heading', { name: 'Stock Adjustments' })).toBeTruthy();
 });

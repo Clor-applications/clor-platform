@@ -130,11 +130,11 @@ export const returnDataset = (db, companyId, quarter) => {
     const key = `${e.partyId}:${e.sectionCode}:${e.rate}`;
     const at = rows.get(key) || {
       deducteeId: e.partyId,
-      deductee: e.partyName || '',
+      deductee: String(e.partyName || ''),
       pan: String(e.panSnapshot || '').toUpperCase(),
       natureCode: e.natureCode,
       nature: natureByCode(e.natureCode)?.name || e.natureCode,
-      sectionCode: e.sectionCode,
+      sectionCode: String(e.sectionCode || ''),
       /* The reference as it stood when the deduction was made — a quarter
          spanning April 2026 legitimately carries both Acts. */
       sectionReference: e.sectionReference || e.sectionCode,

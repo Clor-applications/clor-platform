@@ -1,11 +1,5 @@
-import SourceDocumentPicker from '../../components/SourceDocumentPicker';
-import { matchesPartyDocument } from '../../utils/partyStanding';
-import { PermissionButton } from '../../permissions/ActionGuard';
 import { rowActionProps } from '../../components/table/rowActionProps';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { listDimensionOptions as listDimensions, selectedDimensionOrg } from '../../api/dimensions';
-import DimensionLineAllocation from '../../components/DimensionLineAllocation';
-import CentrePicker from '../../components/pickers/CentrePicker';
 import { createPortal } from 'react-dom';
 import FormSection from '../../components/ui/FormSection';
 import { Ban, Calculator, ClipboardList, Download, FileText, Package, Pencil, Plus, Printer, Receipt, Settings2, Trash2, Truck } from 'lucide-react';
@@ -86,15 +80,11 @@ function SalesOrderRow({ order, progress, onEdit, onInvoice, onPrint, onDelete, 
     <tr {...rowActionProps(openMenu)}>
       {children}
       {position ? createPortal(
-        <div ref={menuRef} className="fixed rounded-lg border bg-[rgb(var(--surface))] p-1 text-start shadow-xl ui-border-c" style={{ ...position, zIndex: 'var(--z-popover)' }} role="menu">
-            <PermissionButton permission="SALES::Sales Orders::EDIT" type="button" role="menuitem" className="report-menu-item" onClick={() => choose(onEdit)}><Pencil size={14} /> Edit</PermissionButton>
-            {progress.hasDraft || progress.billed < progress.ordered ? (
-              <PermissionButton permission={progress.hasDraft ? 'SALES::Invoices::EDIT' : 'SALES::Invoices::CREATE'} type="button" role="menuitem" className="report-menu-item" onClick={() => choose(onInvoice)}>
-                <Receipt size={14} /> {progress.hasDraft ? 'Open Draft Invoice' : 'Convert to Invoice'}
-              </PermissionButton>
-            ) : null}
+        <div ref={menuRef} className="fixed z-[1000] rounded-lg border bg-[rgb(var(--surface))] p-1 text-start shadow-xl ui-border-c" style={position} role="menu">
+            <button type="button" role="menuitem" className="report-menu-item" onClick={() => choose(onEdit)}><Pencil size={14} /> Edit</button>
+            {progress.billed < progress.ordered ? <button type="button" role="menuitem" className="report-menu-item" onClick={() => choose(onInvoice)}><Receipt size={14} /> Convert to Invoice</button> : null}
             <button type="button" role="menuitem" className="report-menu-item" onClick={() => choose(onPrint)} aria-label={`Print sales order ${order.number}`}><Printer size={14} /> Print</button>
-            <PermissionButton permission="SALES::Sales Orders::DELETE" type="button" role="menuitem" className="report-menu-item text-[rgb(var(--neg-ink))]" onClick={() => choose(onDelete)}><Trash2 size={14} /> Delete</PermissionButton>
+            <button type="button" role="menuitem" className="report-menu-item text-[rgb(var(--neg-ink))]" onClick={() => choose(onDelete)}><Trash2 size={14} /> Delete</button>
           </div>
       , document.body) : null}
     </tr>
@@ -102,15 +92,6 @@ function SalesOrderRow({ order, progress, onEdit, onInvoice, onPrint, onDelete, 
 }
 
 export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvoice }) {
-  const [centreData, setCentreData] = useState({});
-  useEffect(() => {
-    if (!localStorage.getItem('token') || !selectedDimensionOrg(currentCompany)) return;
-    let live = true;
-    Promise.all(['COST_CENTRE', 'PROFIT_CENTRE'].map(async (kind) => [kind, await listDimensions(kind, selectedDimensionOrg(currentCompany))]))
-      .then((rows) => { if (live) setCentreData(Object.fromEntries(rows)); })
-      .catch((error) => notify.error(String(error?.message || error)));
-    return () => { live = false; };
-  }, [currentCompany.id]);
   const companyId = currentCompany.id;
   const orders = useMemo(
     () =>
@@ -124,12 +105,6 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
   const itemsMaster = (db.items || []).filter((i) => i.companyId === companyId);
 
   const [open, setOpen] = useState(false);
-  const [quotationPickerOpen, setQuotationPickerOpen] = useState(false);
-  const availableQuotations = (db.estimates || []).filter((row) => {
-    const validUntil = String(row.dueDate || row.validUntil || row.expiryDate || '').slice(0, 10);
-    return row.companyId === companyId && String(row.status || '').toLowerCase() === 'accepted'
-      && row.items?.length && (!validUntil || validUntil >= new Date().toISOString().slice(0, 10));
-  });
   const [editingOrder, setEditingOrder] = useState(null);
   const [showPending, setShowPending] = useState(false);
   const [previewOrder, setPreviewOrder] = useState(null);
@@ -141,7 +116,6 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
     salesmanId: '',
     notes: '',
     customFields: {},
-    dimensions: [],
     items: [emptyLine],
   });
 
@@ -157,45 +131,18 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
   const formRef = useRef(null);
   const savingRef = useRef(false);
 
-  const emptyForm = () => ({ date: new Date().toISOString().slice(0, 10), expectedDate: '', customerId: '', salesmanId: '', notes: '', customFields: {}, dimensions: [], items: [{ ...emptyLine }] });
+  const emptyForm = () => ({ date: new Date().toISOString().slice(0, 10), expectedDate: '', customerId: '', salesmanId: '', notes: '', customFields: {}, items: [{ ...emptyLine }] });
   const openNewOrder = () => { setEditingOrder(null); setForm(emptyForm()); setOpen(true); };
-  const startFromQuotation = (quotation) => {
-    const customer = customers.find((row) => matchesPartyDocument(quotation, row));
-    setQuotationPickerOpen(false);
-    setEditingOrder(null);
-    setForm({
-      ...emptyForm(),
-      customerId: customer ? String(customer.id) : String(quotation.customerId || ''),
-      salesmanId: quotation.salesmanId || '',
-      notes: quotation.notes || '',
-      items: quotation.items.map((line) => ({ ...emptyLine, ...line })),
-      sourceEstimateBackendId: quotation.backendDocId || '',
-    });
-    setOpen(true);
-  };
   const openEditOrder = (order) => {
     setEditingOrder(order);
     setForm({
       date: String(order.date || new Date().toISOString()).slice(0, 10), expectedDate: order.expectedDate || '', customerId: String(order.customerId || ''),
       salesmanId: order.salesmanId || '', notes: order.notes || '', customFields: { ...(order.customFields || {}) },
-      sourceEstimateBackendId: order.sourceEstimateBackendId || '',
-      dimensions: Array.isArray(order.dimensions) ? order.dimensions : [],
-      items: (order.items || []).length ? order.items.map((line) => ({ ...emptyLine, ...line })) : [{ ...emptyLine }],
+      items: (order.items || []).length ? order.items.map(({ dimensions: _legacyAllocation, ...line }) => ({ ...emptyLine, ...line })) : [{ ...emptyLine }],
     });
     setOpen(true);
   };
-  const addLine = () => setForm((p) => ({ ...p, items: [...p.items, { ...emptyLine, dimensions: p.dimensions || [] }] }));
-  const setHeaderCentre = (kind, id) => setForm((previous) => {
-    const dimensions = (previous.dimensions || []).filter((group) => group.kind !== kind);
-    if (id) dimensions.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
-    return { ...previous, dimensions, items: previous.items.map((item) => {
-      const groups = (item.dimensions || []).filter((group) => group.kind !== kind);
-      const manual = (item.dimensions || []).find((group) => group.kind === kind && group.source === 'MANUAL');
-      if (manual) groups.push(manual);
-      else if (id) groups.push({ kind, mode: 'percentage', allocations: [{ dimensionId: id, percentage: 100 }], source: 'HEADER' });
-      return { ...item, dimensions: groups };
-    }) };
-  });
+  const addLine = () => setForm((p) => ({ ...p, items: [...p.items, { ...emptyLine }] }));
   const duplicateLine = (idx) =>
     setForm((p) => {
       const items = [...p.items];
@@ -275,25 +222,16 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
   const progressOf = (order) => {
     const deliveredBy = new Map();
     for (const dc of db.deliveryChallans || []) {
-      if (String(dc.companyId) !== String(companyId) || ['Draft', 'Cancelled'].includes(dc.status)) continue;
-      const linked = dc.sourceSalesOrderBackendId
-        ? String(dc.sourceSalesOrderBackendId) === String(order.backendDocId)
-        : dc.sourceSalesOrderId != null && String(dc.sourceSalesOrderId) === String(order.id);
-      if (!linked) continue;
+      if (Number(dc.sourceSalesOrderId) !== Number(order.id)) continue;
       for (const l of dc.items || []) {
         const k = String(l.itemId);
         deliveredBy.set(k, (deliveredBy.get(k) || 0) + (Number(l.quantity) || 0));
       }
     }
     const billedBy = new Map();
-    let hasDraft = false;
     for (const inv of db.invoices || []) {
-      const linked = (order.backendDocId && String(inv.sourceSalesOrderBackendId || '') === String(order.backendDocId)) ||
-        (inv.sourceSalesOrderId != null && String(inv.sourceSalesOrderId) === String(order.id));
-      if (!linked || inv.companyId !== currentCompany.id) continue;
-      const status = String(inv.status || '').trim().toLowerCase();
-      if (status === 'draft') hasDraft = true;
-      if (['draft', 'cancelled', 'pending approval', 'rejected'].includes(status)) continue;
+      if (Number(inv.sourceSalesOrderId) !== Number(order.id)) continue;
+      if (String(inv.status || '').toLowerCase() === 'cancelled') continue;
       for (const l of inv.items || []) {
         const k = String(l.itemId);
         billedBy.set(k, (billedBy.get(k) || 0) + (Number(l.quantity) || 0));
@@ -310,7 +248,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
     }
     const status =
       billed >= ordered && ordered > 0 ? 'Billed' : delivered >= ordered && ordered > 0 ? 'Delivered' : delivered > 0 || billed > 0 ? 'Partial' : 'Open';
-    return { ordered, delivered, billed, status, hasDraft };
+    return { ordered, delivered, billed, status };
   };
 
   const save = async () => {
@@ -344,7 +282,6 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
           number: orderNumber,
           date: form.date,
           expectedDate: form.expectedDate || null,
-          warehouseId: warehouseIdForEntry || null,
           partyId: customer?.backendPartyId ? String(customer.backendPartyId) : null,
           partyName: getCustomerDisplayName(customer),
           subtotal: computed.subtotal,
@@ -353,13 +290,11 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
           status: 'Open',
           notes: form.notes || null,
           salesmanId: form.salesmanId || undefined,
-          sourceEstimateBackendId: form.sourceEstimateBackendId || undefined,
           items: computed.lines.filter((l) => String(l.itemId || '').trim()),
-          dimensions: form.dimensions,
         };
         const saved = editingOrder?.backendDocId
-          ? await updateDocApi('salesOrder', editingOrder.backendDocId, payload, editingOrder.branchId || branchIdForNumbering)
-          : await createDocApi('salesOrder', payload, branchIdForNumbering);
+          ? await updateDocApi('salesOrder', editingOrder.backendDocId, payload)
+          : await createDocApi('salesOrder', payload);
         backendDocId = saved?.id || editingOrder?.backendDocId || null;
         serverNumber = String(saved?.number || '');
       } catch (err) {
@@ -384,7 +319,6 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
       customerId: form.customerId,
       customerName: getCustomerDisplayName(customer),
       items: computed.lines.filter((l) => String(l.itemId || '').trim()),
-      dimensions: form.dimensions,
       subtotal: computed.subtotal,
       cgstTotal: computed.cgstTotal,
       sgstTotal: computed.sgstTotal,
@@ -393,7 +327,6 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
       total: computed.total,
       status: 'Open',
       salesmanId: form.salesmanId || '',
-      sourceEstimateBackendId: form.sourceEstimateBackendId || '',
       notes: form.notes,
       customFields: { ...(form.customFields || {}) },
       branchId: branchIdForNumbering || '',
@@ -538,7 +471,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
               from the last line. */}
           <DocFormActions
       title={editingOrder ? `Edit Sales Order ${editingOrder.number}` : 'New Sales Order'}
-            attachmentTarget={{ entityType: 'salesOrder', entityId: editingOrder?.backendDocId || editingOrder?.id, branchId: editingOrder?.branchId || branchIdForNumbering }}
+            attachmentTarget={{ entityType: 'salesOrder', entityId: editingOrder?.id, branchId: editingOrder?.branchId || branchIdForNumbering }}
             onBack={() => { setOpen(false); setEditingOrder(null); }}
             sticky
             primaryLabel={editingOrder ? 'Update Sales Order' : 'Create Sales Order'}
@@ -633,12 +566,11 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
       title="Line Items"
             description="What the customer has ordered."
             action={
-              <button type="button" onClick={addLine} className="ui-btn ui-btn-secondary">
-                <Plus size={16} aria-hidden="true" /> Add Item
+              <button type="button" onClick={addLine} className="ui-btn ui-btn-ghost ui-btn-sm">
+                <Plus size={14} aria-hidden="true" /> Add Item
               </button>
             }
           >
-            <div className="flex flex-wrap gap-3 mb-3">{['COST_CENTRE', 'PROFIT_CENTRE'].map((kind) => centreData[kind]?.settings?.enabled && centreData[kind]?.settings?.headerAllocation ? <div key={kind} className="min-w-48"><label className="ui-label block mb-1">{kind === 'COST_CENTRE' ? 'Cost Centre' : 'Profit Centre'}</label><CentrePicker centres={centreData[kind]?.centres || []} value={(form.dimensions || []).find((group) => group.kind === kind)?.allocations?.[0]?.dimensionId || ''} onChange={(id) => setHeaderCentre(kind, id)} ariaLabel={kind === 'COST_CENTRE' ? 'Sales order cost centre' : 'Sales order profit centre'} placeholder="Use default / rule" emptyLabel="Use default / rule" /></div> : null)}</div>
             <div className="border rounded-lg overflow-hidden">
               <table className="ui-table ui-grid-dense w-full ui-table-wide">
                 <thead className="ui-sunken">
@@ -662,7 +594,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
                   {form.items.map((l, idx) => (
                     <tr key={idx} className="border-t" data-line-row={idx}>
                       <td className="ui-col-meta px-3 py-2">
-                        <ItemPicker db={db} setDb={setDb} currentCompany={currentCompany} value={l.itemId} onChange={(id, picked) => updateLine(idx, 'itemId', id, picked)} label={null} />
+                        <ItemPicker warehouseId={warehouseIdForEntry} db={db} setDb={setDb} currentCompany={currentCompany} value={l.itemId} onChange={(id, picked) => updateLine(idx, 'itemId', id, picked)} label={null} />
                       </td>
                       <td className="px-3 py-2">
                         <input
@@ -671,7 +603,6 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
                           onChange={(e) => updateLine(idx, 'description', e.target.value)}
                           className="ui-input w-full min-w-0 px-2 py-1"
                         />
-                        {['COST_CENTRE', 'PROFIT_CENTRE'].map((kind) => <DimensionLineAllocation key={kind} kind={kind} title={kind === 'COST_CENTRE' ? 'Cost' : 'Profit'} setting={centreData[kind]?.settings} centres={centreData[kind]?.centres || []} group={(l.dimensions || []).find((group) => group.kind === kind)} amount={Number(computed.lines[idx]?.taxableAmount || 0)} onChange={(next) => setForm((previous) => ({ ...previous, items: previous.items.map((row, i) => i === idx ? { ...row, dimensions: [...(row.dimensions || []).filter((group) => group.kind !== kind), ...(next ? [next] : [])] } : row) }))} />)}
                       </td>
                       <td className="px-3 py-2">
                         <input type="number" min="1" value={l.quantity} onChange={(e) => updateLine(idx, 'quantity', e.target.value)} className="ui-input w-full min-w-0 px-2 py-1 text-right" />
@@ -784,19 +715,11 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
   }
 
   return (
-    <>
-    {quotationPickerOpen ? (
-      <SourceDocumentPicker title="Start from a quotation" label="Accepted quotation"
-        documents={availableQuotations} emptyMessage="No accepted quotations with line items are available."
-        continueLabel="Continue to sales order" onClose={() => setQuotationPickerOpen(false)} onSelect={startFromQuotation}
-      />
-    ) : null}
     <DocumentListShell
       entity="salesOrder"
       className="sales-list-page"
       title="Sales Orders"
       company={currentCompany}
-      savedView={{ filters: soFilters, tabs: SO_STATUS_TABS, status: soStatus, onStatus: setSoStatus }}
       search={{
         before: <select value={soStatus} onChange={(event) => setSoStatus(event.target.value)} className="ui-select ui-ctl-compact w-40" aria-label="Sales order status">{SO_STATUS_TABS.map((item) => <option key={item.value || 'all'} value={item.value}>{item.label}</option>)}</select>,
         value: soSearch.query,
@@ -830,9 +753,9 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
         });
       }}
       primary={
-        <PermissionButton permission="SALES::Sales Orders::CREATE" type="button" onClick={openNewOrder} className="ui-btn ui-btn-primary">
+        <button type="button" onClick={openNewOrder} className="ui-btn ui-btn-primary">
           <Plus size={16} aria-hidden="true" /> New Sales Order
-        </PermissionButton>
+        </button>
       }
       cards={[
         { label: 'Orders', value: soHeadline.count, count: true, tone: 'draft', Icon: ClipboardList },
@@ -877,15 +800,13 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
                           : [
                               {
                                 label: 'Take an order now',
-                                permission: 'SALES::Sales Orders::CREATE',
                                 description: 'Pick a customer, enter what they ordered, set the expected date.',
                                 onSelect: openNewOrder,
                               },
                               {
                                 label: 'Start from a quotation',
-                                permission: 'SALES::Sales Orders::CREATE',
                                 description: 'Convert a quote the customer has accepted.',
-                                onSelect: () => setQuotationPickerOpen(true),
+                                onSelect: openNewOrder,
                               },
                             ]
                       }
@@ -935,7 +856,7 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
           <PrintDownloadFrame
       title={`Sales Order ${previewOrder.number || ''}`.trim()}
             fileBase={previewOrder.number || 'sales-order'}
-            attachmentTarget={{ entityType: 'salesOrder', entityId: previewOrder?.backendDocId || previewOrder.id, branchId: previewOrder.branchId || localStorage.getItem('activeBranchId') }}
+            attachmentTarget={{ entityType: 'salesOrder', entityId: previewOrder.id, branchId: previewOrder.branchId || localStorage.getItem('activeBranchId') }}
           >
             <DocumentPrintView
               db={db}
@@ -957,6 +878,5 @@ export default function SalesOrders({ db, setDb, currentCompany, onConvertToInvo
         </Modal>
       ) : null}
     </DocumentListShell>
-    </>
   );
 }

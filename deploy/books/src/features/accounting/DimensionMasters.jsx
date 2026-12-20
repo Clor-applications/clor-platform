@@ -1,6 +1,7 @@
-import { selectedDimensionOrg } from '../../api/dimensions';
+import { contextMenuAnchor, dispatchRowAction } from '../../components/table/rowActionProps';
+import Popover from '../../components/ui/Popover';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { FileText, MoreVertical, Plus, Settings, Upload, Network } from 'lucide-react';
+import { FileText, Plus, Settings, Upload, Network } from 'lucide-react';
 import { EmptyState } from '../../components/ui/Primitives';
 import Drawer from '../../components/ui/Drawer';
 import DocumentListShell from '../../components/list/DocumentListShell';
@@ -15,7 +16,7 @@ const blank = { type: 'COST_CENTRE', name: '', description: '', branchIds: null,
 const blankGroup = { name: '', description: '', parentGroupId: '' };
 const centreLabel = (kind) => kind === 'BOTH' ? 'Both' : kind === 'PROFIT_CENTRE' ? 'Profit Centre' : 'Cost Centre';
 
-export default function DimensionMasters({ currentCompany, availableKinds = [], onOpenSettings = null, canCreateKinds = [], canEditKinds = [] }) {
+export default function DimensionMasters({ availableKinds = [], onOpenSettings = null, canCreateKinds = [], canEditKinds = [] }) {
   const kindsKey = availableKinds.join('|');
   const [centres, setCentres] = useState([]);
   const [branches, setBranches] = useState([]);
@@ -34,8 +35,9 @@ export default function DimensionMasters({ currentCompany, availableKinds = [], 
   const [groupBusy, setGroupBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(null);
+  const actionAnchorRef = useRef(null);
   const importInput = useRef(null);
-  const orgId = selectedDimensionOrg(currentCompany);
+  const orgId = String(localStorage.getItem('activeOrgId') || '');
 
   useEffect(() => {
     if (!menu) return undefined;
@@ -48,7 +50,7 @@ export default function DimensionMasters({ currentCompany, availableKinds = [], 
 
   const load = useCallback(async () => {
     try {
-      const rows = await Promise.all(kindsKey.split('|').filter(Boolean).map(async (kind) => ({ kind, data: await listDimensions(kind, orgId) })));
+      const rows = await Promise.all(kindsKey.split('|').filter(Boolean).map(async (kind) => ({ kind, data: await listDimensions(kind) })));
       const seen = new Set();
       setCentres(rows.flatMap(({ kind, data }) => (data.centres || []).map((centre) => ({ ...centre, kind }))).filter((centre) => {
         if (!centre.sharedKey) return true;
@@ -59,15 +61,15 @@ export default function DimensionMasters({ currentCompany, availableKinds = [], 
     } catch (error) {
       notify.error(String(error?.message || error));
     }
-  }, [kindsKey, orgId]);
+  }, [kindsKey]);
 
   useEffect(() => {
     setOpen(false); setEditingId(null); setForm(blank); setCentres([]);
     if (!orgId) return;
     load();
-    apiFetch(`/orgs/${encodeURIComponent(orgId)}/branches`, { skipWarehouseHeader: true, headers: { 'x-org-id': orgId } })
+    apiFetch(`/orgs/${encodeURIComponent(orgId)}/branches`, { skipWarehouseHeader: true })
       .then((data) => setBranches(data.branches || [])).catch(() => setBranches([]));
-    listCentreGroups(kindsKey.split('|')[0], orgId).then((data) => setGroups(data.groups || [])).catch(() => setGroups([]));
+    listCentreGroups(kindsKey.split('|')[0]).then((data) => setGroups(data.groups || [])).catch(() => setGroups([]));
   }, [orgId, kindsKey, load]);
 
   const visibleCentres = centres.filter((row) => `${row.name} ${centreLabel(row.kind)} ${groups.find((group) => group.id === row.groupId)?.name || ''} ${row.description || ''}`.toLowerCase().includes(query.toLowerCase()));
@@ -115,12 +117,12 @@ export default function DimensionMasters({ currentCompany, availableKinds = [], 
     try {
       const routeKind = form.type === 'BOTH' ? 'COST_CENTRE' : form.type;
       const body = { type: form.type, name: form.name.trim(), description: form.description.trim() || null, branchIds: form.branchIds, groupId: form.groupId };
-      if (editingId) await updateCentreRecord(routeKind, editingId, body, orgId);
-      else await createCentreRecord(routeKind, body, orgId);
+      if (editingId) await updateCentreRecord(routeKind, editingId, body);
+      else await createCentreRecord(routeKind, body);
       notify.success(`Centre ${editingId ? 'updated' : 'created'}`);
       setOpen(false); setEditingId(null); setForm(blank);
       await load();
-      const groupData = await listCentreGroups(routeKind, orgId);
+      const groupData = await listCentreGroups(routeKind);
       setGroups(groupData.groups || []);
     } catch (error) { notify.error(String(error?.message || error)); }
     finally { setBusy(false); }
@@ -133,8 +135,8 @@ export default function DimensionMasters({ currentCompany, availableKinds = [], 
     try {
       const kind = (editingGroupId ? canEditKinds : canCreateKinds)[0];
       const body = { name: groupForm.name.trim(), description: groupForm.description.trim() || null, parentGroupId: groupForm.parentGroupId || null };
-      const result = editingGroupId ? await updateCentreGroup(kind, editingGroupId, body, orgId) : await createCentreGroup(kind, body, orgId);
-      const data = await listCentreGroups(kind, orgId);
+      const result = editingGroupId ? await updateCentreGroup(kind, editingGroupId, body) : await createCentreGroup(kind, body);
+      const data = await listCentreGroups(kind);
       setGroups(data.groups || []);
       if (groupFromCentre) setForm((previous) => ({ ...previous, groupId: result.group.id }));
       setGroupOpen(false);
@@ -147,7 +149,7 @@ export default function DimensionMasters({ currentCompany, availableKinds = [], 
     setMenu(null);
     if (!await confirmDialog({ title: 'Delete group', message: `Delete ${row.name}? Groups with centres or child groups cannot be deleted.`, confirmLabel: 'Delete' })) return;
     try {
-      await deleteCentreGroup(canEditKinds[0], row.id, orgId);
+      await deleteCentreGroup(canEditKinds[0], row.id);
       setGroups((previous) => previous.filter((group) => group.id !== row.id));
       notify.success('Group deleted');
     } catch (error) { notify.error(String(error?.message || error)); }
@@ -156,13 +158,13 @@ export default function DimensionMasters({ currentCompany, availableKinds = [], 
   const deactivate = async (row) => {
     setMenu(null);
     if (!await confirmDialog({ title: `Deactivate ${centreLabel(row.kind)}`, message: `Deactivate ${row.name}? Existing transactions will keep this reference.`, confirmLabel: 'Deactivate' })) return;
-    try { await deactivateCentreRecord(row.kind === 'BOTH' ? 'COST_CENTRE' : row.kind, row.id, orgId); await load(); notify.success(`${centreLabel(row.kind)} deactivated`); }
+    try { await deactivateCentreRecord(row.kind === 'BOTH' ? 'COST_CENTRE' : row.kind, row.id); await load(); notify.success(`${centreLabel(row.kind)} deactivated`); }
     catch (error) { notify.error(String(error?.message || error)); }
   };
 
   const activate = async (row) => {
     setMenu(null);
-    try { await activateCentreRecord(row.kind === 'BOTH' ? 'COST_CENTRE' : row.kind, row.id, orgId); await load(); notify.success('Centre activated'); }
+    try { await activateCentreRecord(row.kind === 'BOTH' ? 'COST_CENTRE' : row.kind, row.id); await load(); notify.success('Centre activated'); }
     catch (error) { notify.error(String(error?.message || error)); }
   };
 
@@ -181,7 +183,7 @@ export default function DimensionMasters({ currentCompany, availableKinds = [], 
         status: row.Status || 'Active',
       }));
       if (!mapped.length) throw new Error('The file has no centres');
-      const result = await importDimensions(importKind, mapped, orgId);
+      const result = await importDimensions(importKind, mapped);
       await load();
       notify.success(`${result.centres?.length || mapped.length} centres imported`);
     } catch (error) { notify.error(String(error?.message || error)); }
@@ -219,36 +221,36 @@ export default function DimensionMasters({ currentCompany, availableKinds = [], 
       <div className="ui-table-scroll">
         {view === 'centres' ? (
         <table className="ui-table ui-table-sticky coa-table centre-master-table">
-          <colgroup><col style={{ width: canEditKinds.length ? '30%' : '34%' }} /><col style={{ width: '13%' }} /><col style={{ width: '18%' }} /><col style={{ width: '23%' }} /><col style={{ width: canEditKinds.length ? '9%' : '12%' }} />{canEditKinds.length > 0 && <col style={{ width: '7%' }} />}</colgroup>
-          <thead><tr><th scope="col">Centre</th><th scope="col">Type</th><th scope="col">Group</th><th scope="col">Location</th><th scope="col">Status</th>{canEditKinds.length > 0 && <th scope="col" className="text-right">Action</th>}</tr></thead>
+          <colgroup><col style={{ width: '34%' }} /><col style={{ width: '13%' }} /><col style={{ width: '18%' }} /><col style={{ width: '23%' }} /><col style={{ width: '12%' }} /></colgroup>
+          <thead><tr><th scope="col">Centre</th><th scope="col">Type</th><th scope="col">Group</th><th scope="col">Location</th><th scope="col">Status</th></tr></thead>
           <tbody className="ui-rows">
-            {visibleCentres.length ? visibleCentres.map((row) => <tr key={row.id}>
-              <td className="ui-col-entity"><button type="button" className="font-semibold text-left text-[rgb(var(--brand))] hover:underline max-w-full truncate" title={row.name} onClick={() => start(row)}>{row.name}</button></td>
+            {visibleCentres.length ? visibleCentres.map((row) => <tr key={row.id} tabIndex={(canEditRow(row)) ? 0 : undefined} onContextMenu={event => (canEditRow(row)) && dispatchRowAction(event, (element, rect) => { actionAnchorRef.current = contextMenuAnchor(element, rect); setMenu({ type: 'centre', id: row.id }); })} onKeyDown={event => (canEditRow(row)) && dispatchRowAction(event, (element, rect) => { actionAnchorRef.current = contextMenuAnchor(element, rect); setMenu({ type: 'centre', id: row.id }); })}>
+              <td className="ui-col-entity"><button type="button" className="ui-cell-ref text-left hover:underline max-w-full truncate" title={row.name} onClick={() => start(row)}>{row.name}</button></td>
               <td className="ui-col-meta ui-fg">{centreLabel(row.kind)}</td>
               <td className="ui-col-meta ui-fg" title={groups.find((group) => group.id === row.groupId)?.name || ''}>{groups.find((group) => group.id === row.groupId)?.name || '—'}</td>
               <td className="ui-col-meta ui-fg" title={branchLabel(row)}>{branchLabel(row)}</td>
               <td className="ui-col-meta ui-fg">{row.isActive ? 'Active' : 'Inactive'}</td>
-              {canEditKinds.length > 0 && <td className="text-right">{canEditRow(row) && <button type="button" className="coa-action-btn ui-hover-sunken inline-flex" aria-label={`Actions for ${row.name}`} data-centre-menu onClick={(event) => { if (menu?.id === row.id) return setMenu(null); const box = event.currentTarget.getBoundingClientRect(); setMenu({ type: 'centre', id: row.id, left: Math.max(8, box.right - 176), top: Math.min(box.bottom + 4, window.innerHeight - 100) }); }}><MoreVertical size={18} /></button>}</td>}
-            </tr>) : <tr><td colSpan={canEditKinds.length ? 6 : 5}><EmptyState icon={Network} kind="new" title={centres.length ? 'No centres match' : 'No centres yet'} description={centres.length ? 'Try another search.' : 'Create your first centre to start allocating entries.'} /></td></tr>}
+
+            </tr>) : <tr><td colSpan={5}><EmptyState icon={Network} kind="new" title={centres.length ? 'No centres match' : 'No centres yet'} description={centres.length ? 'Try another search.' : 'Create your first centre to start allocating entries.'} /></td></tr>}
           </tbody>
         </table>
         ) : (
           <table className="ui-table ui-table-sticky coa-table centre-master-table">
-            <colgroup><col style={{ width: canEditKinds.length ? '37%' : '45%' }} /><col style={{ width: canEditKinds.length ? '33%' : '35%' }} /><col style={{ width: '20%' }} />{canEditKinds.length > 0 && <col style={{ width: '10%' }} />}</colgroup>
-            <thead><tr><th scope="col">Group</th><th scope="col">Under</th><th scope="col">Centres</th>{canEditKinds.length > 0 && <th scope="col" className="text-right">Action</th>}</tr></thead>
-            <tbody className="ui-rows">{visibleGroups.length ? visibleGroups.map((row) => <tr key={row.id}>
-              <td className="ui-col-entity"><button type="button" className="font-semibold text-left text-[rgb(var(--brand))] hover:underline" onClick={() => startGroup(row)}>{row.name}</button></td>
+            <colgroup><col style={{ width: '45%' }} /><col style={{ width: '35%' }} /><col style={{ width: '20%' }} /></colgroup>
+            <thead><tr><th scope="col">Group</th><th scope="col">Under</th><th scope="col">Centres</th></tr></thead>
+            <tbody className="ui-rows">{visibleGroups.length ? visibleGroups.map((row) => <tr key={row.id} tabIndex={(canEditKinds.length > 0) ? 0 : undefined} onContextMenu={event => (canEditKinds.length > 0) && dispatchRowAction(event, (element, rect) => { actionAnchorRef.current = contextMenuAnchor(element, rect); setMenu({ type: 'group', id: row.id }); })} onKeyDown={event => (canEditKinds.length > 0) && dispatchRowAction(event, (element, rect) => { actionAnchorRef.current = contextMenuAnchor(element, rect); setMenu({ type: 'group', id: row.id }); })}>
+              <td className="ui-col-entity"><button type="button" className="ui-cell-ref text-left hover:underline" onClick={() => startGroup(row)}>{row.name}</button></td>
               <td className="ui-col-meta ui-fg">{groups.find((group) => group.id === row.parentGroupId)?.name || 'Top level'}</td>
               <td className="ui-col-meta ui-fg">{centres.filter((centre) => centre.groupId === row.id).length}</td>
-              {canEditKinds.length > 0 && <td className="text-right"><button type="button" className="coa-action-btn ui-hover-sunken inline-flex" aria-label={`Actions for group ${row.name}`} data-centre-menu onClick={(event) => { if (menu?.type === 'group' && menu.id === row.id) return setMenu(null); const box = event.currentTarget.getBoundingClientRect(); setMenu({ type: 'group', id: row.id, left: Math.max(8, box.right - 176), top: Math.min(box.bottom + 4, window.innerHeight - 100) }); }}><MoreVertical size={18} /></button></td>}
-            </tr>) : <tr><td colSpan={canEditKinds.length ? 4 : 3}><EmptyState icon={Network} kind="new" title={groups.length ? 'No groups match' : 'No groups yet'} description={groups.length ? 'Try another search.' : 'Create a group to organise your centres.'} /></td></tr>}</tbody>
+
+            </tr>) : <tr><td colSpan={3}><EmptyState icon={Network} kind="new" title={groups.length ? 'No groups match' : 'No groups yet'} description={groups.length ? 'Try another search.' : 'Create a group to organise your centres.'} /></td></tr>}</tbody>
           </table>
         )}
       </div>
     </div>
-    {menu && <div className="fixed w-44 ui-surface border ui-border-c rounded-xl shadow-lg overflow-hidden" data-centre-menu style={{ left: menu.left, top: menu.top, zIndex: 'var(--z-popover)' }}>
-      {menu.type === 'group' ? (() => { const row = groups.find((item) => item.id === menu.id); return row ? <><button type="button" className="w-full px-4 py-2 text-left text-sm ui-hover-sunken" onClick={() => startGroup(row)}>Edit</button><button type="button" className="w-full px-4 py-2 text-left text-sm ui-hover-sunken text-[rgb(var(--neg))]" onClick={() => removeGroup(row)}>Delete</button></> : null; })() : (() => { const row = centres.find((item) => item.id === menu.id); return row ? <><button type="button" className="w-full px-4 py-2 text-left text-sm ui-hover-sunken" onClick={() => start(row)}>Edit</button><button type="button" className="w-full px-4 py-2 text-left text-sm ui-hover-sunken" onClick={() => row.isActive ? deactivate(row) : activate(row)}>{row.isActive ? 'Make inactive' : 'Make active'}</button></> : null; })()}
-    </div>}
+    {menu && <Popover anchorRef={actionAnchorRef} onClose={() => setMenu(null)} minWidth={176}><div data-centre-menu role="menu">
+      {menu.type === 'group' ? (() => { const row = groups.find((item) => item.id === menu.id); return row ? <><button type="button" role="menuitem" className="w-full px-4 py-2 text-left text-sm ui-hover-sunken" onClick={() => startGroup(row)}>Edit</button><button type="button" role="menuitem" className="w-full px-4 py-2 text-left text-sm ui-hover-sunken text-[rgb(var(--neg))]" onClick={() => removeGroup(row)}>Delete</button></> : null; })() : (() => { const row = centres.find((item) => item.id === menu.id); return row ? <><button type="button" role="menuitem" className="w-full px-4 py-2 text-left text-sm ui-hover-sunken" onClick={() => start(row)}>Edit</button><button type="button" role="menuitem" className="w-full px-4 py-2 text-left text-sm ui-hover-sunken" onClick={() => row.isActive ? deactivate(row) : activate(row)}>{row.isActive ? 'Make inactive' : 'Make active'}</button></> : null; })()}
+    </div></Popover>}
     <Drawer
       open={open && !groupOpen}
       onClose={() => { setOpen(false); setEditingId(null); }}

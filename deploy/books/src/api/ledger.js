@@ -21,15 +21,6 @@ export const getTrialBalance = (allBranches = false, from = '', to = '') => {
   return apiFetch(`${base()}/trial-balance${qs ? `?${qs}` : ''}`, opts);
 };
 
-export const getProfitLoss = ({ from = '', to = '', allBranches = false } = {}) => {
-  const q = new URLSearchParams();
-  if (allBranches) q.set('allBranches', 'true');
-  if (from) q.set('from', from);
-  if (to) q.set('to', to);
-  const qs = q.toString();
-  return apiFetch(`${base()}/profit-loss${qs ? `?${qs}` : ''}`, opts);
-};
-
 export const getAccountLedgerLines = (ledgerAccountId, { from = '', to = '', allBranches = false } = {}) => {
   const q = new URLSearchParams();
   if (allBranches) q.set('allBranches', 'true');
@@ -39,7 +30,7 @@ export const getAccountLedgerLines = (ledgerAccountId, { from = '', to = '', all
   return apiFetch(`${base()}/accounts/${encodeURIComponent(ledgerAccountId)}/lines${qs ? `?${qs}` : ''}`, opts);
 };
 
-export const getLedgerAccounts = (includeInactive = false) => apiFetch(`${base()}/accounts${includeInactive ? '?includeInactive=true' : ''}`, opts);
+export const getLedgerAccounts = () => apiFetch(`${base()}/accounts`, opts);
 
 /**
  * Creates (or re-syncs, keyed by sourceKey) one server ledger account.
@@ -53,22 +44,11 @@ export const createLedgerAccount = ({ code, name, accountType, controlKind, sour
     body: { code, name, accountType, controlKind, sourceKey },
   });
 
-export const getDocumentPostings = async (docType, docId, { includeReversals = false } = {}) => {
-  const key = String(docId || '').trim();
-  if (!key) return [];
-  const query = `docType=${encodeURIComponent(String(docType || ''))}&docId=${encodeURIComponent(key)}&limit=200`;
-  const { entries } = await apiFetch(`${base()}/entries?${query}`, opts);
-  const rows = Array.isArray(entries) ? entries : [];
-  // A receipt opens a specific immutable journal, even after its reversal.
-  if (includeReversals) return rows.filter((e) => e?.status === 'POSTED' || e?.status === 'REVERSED');
-  const contras = new Set(rows.map((e) => e?.reversedById).filter(Boolean));
-  return rows.filter((e) => e?.status === 'POSTED' && !contras.has(e.id));
-};
-
-export const getJournalEntries = (limit = 50, docType = '', offset = 0, allBranches = false) => {
+export const getJournalEntries = (limit = 50, docType = '', { cursor = '', docId = '', allBranches = false } = {}) => {
   const query = new URLSearchParams({ limit: String(limit) });
   if (docType) query.set('docType', docType);
-  if (offset) query.set('offset', String(offset));
+  if (docId) query.set('docId', docId);
+  if (cursor) query.set('cursor', cursor);
   if (allBranches) query.set('allBranches', 'true');
   return apiFetch(`${base()}/entries?${query}`, opts);
 };
@@ -82,15 +62,12 @@ export const getJournalEntries = (limit = 50, docType = '', offset = 0, allBranc
  * trial balance, the P&L and the balance sheet differed by machine, and the
  * server's own books were missing entries somebody had made on purpose.
  */
-export const postJournalEntry = ({ date, journalCode = 'JV', narration, lines, branchId, replacesEntryId, requestId, entryNo }) =>
+export const postJournalEntry = ({ date, journalCode = 'JV', narration, refNo, refDate, lines, branchId }) =>
   apiFetch(`${base()}/entries`, {
     method: 'POST',
-    body: { date, journalCode, narration: narration || null, lines, replacesEntryId, requestId, entryNo },
+    body: { date, journalCode, narration: narration || null, refNo: refNo?.trim() || null, refDate: refDate || null, lines },
     ...opts,
-    headers: {
-      ...(branchId ? { 'x-branch-id': String(branchId) } : {}),
-      ...(requestId ? { 'Idempotency-Key': requestId } : {}),
-    },
+    ...(branchId ? { headers: { 'x-branch-id': String(branchId) } } : {}),
   });
 
 /**

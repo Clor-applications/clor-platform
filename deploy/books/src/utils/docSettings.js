@@ -21,7 +21,8 @@ export const NUMBERING_VOUCHER_DEFS = [
   { key: 'deliveryChallan', label: 'Delivery Challan', listKey: 'deliveryChallans' },
   { key: 'receipt', label: 'Receipt', listKey: null },
   { key: 'payment', label: 'Payment', listKey: null },
-  { key: 'stockAdjustment', label: 'Stock Adjustment', listKey: 'stockAdjustments' },
+  { key: 'stockAdjustment', label: 'Stock Adjustment', listKey: 'stockAdjustments', match: (row) => row.kind !== 'inventoryJournal' },
+  { key: 'inventoryJournal', label: 'Inventory Journal', listKey: 'stockAdjustments', match: (row) => row.kind === 'inventoryJournal' },
 ];
 
 export const TEMPLATE_OPTIONS = [
@@ -59,7 +60,13 @@ export const getVoucherDef = (voucherKey) => VOUCHER_DEFS.find((v) => v.key === 
 
 export const getNumberingVoucherDef = (voucherKey) => NUMBERING_VOUCHER_DEFS.find((v) => v.key === voucherKey);
 
-const DEFAULT_SERIES_PREFIX = { invoice: 'INV-', estimate: 'EST-', bill: 'BILL-', purchaseOrder: 'PO-', expense: 'EXP-', creditNote: 'CN-', debitNote: 'DN-', journalEntry: 'JE-', warehouseTransfer: 'WT-', branchTransfer: 'BT-', salesOrder: 'SO-', pos: 'POS-', deliveryChallan: 'DC-', receipt: 'RCPT-', payment: 'PAY-', stockAdjustment: 'ADJ-' };
+export const getNumberingDocuments = (db, companyId, voucherKey) => {
+  const definition = getNumberingVoucherDef(voucherKey);
+  return (db?.[definition?.listKey] || []).filter((row) => String(row.companyId) === String(companyId)
+    && (!definition?.match || definition.match(row)));
+};
+
+const DEFAULT_SERIES_PREFIX = { invoice: 'INV-', estimate: 'EST-', bill: 'BILL-', purchaseOrder: 'PO-', expense: 'EXP-', creditNote: 'CN-', debitNote: 'DN-', journalEntry: 'JE-', warehouseTransfer: 'WT-', branchTransfer: 'BT-', salesOrder: 'SO-', pos: 'POS-', deliveryChallan: 'DC-', receipt: 'RCPT-', payment: 'PAY-', stockAdjustment: 'ADJ-', inventoryJournal: 'IJ-' };
 
 export const getVoucherSeries = (company, voucherKey) => {
   const base = company?.docSettings || {};
@@ -92,28 +99,6 @@ export const voucherSeriesFormatKey = (series) => formatVoucherNumberPreview({
   ...series, mode: 'auto', enabled: true, nextNumber: 1, digits: 0,
 });
 
-export const mergeVoucherFormat = (base, { voucherKey, series, updatedAt }, { preserveCounter = false } = {}) => {
-  const current = getVoucherSeries({ docSettings: base }, voucherKey).find((entry) => entry.id === series.id);
-  if (updatedAt && current?.settingsUpdatedAt && updatedAt < current.settingsUpdatedAt) return base;
-  const nextNumber = preserveCounter && current && voucherSeriesFormatKey(current) === voucherSeriesFormatKey(series)
-    ? Math.max(Number(current.nextNumber || 1), series.nextNumber)
-    : series.nextNumber;
-  const saved = { ...series, nextNumber, settingsUpdatedAt: updatedAt };
-  if (series.id === 'default') {
-    const formatKeys = ['mode', 'enabled', 'prefix', 'suffix', 'digits', 'dateFormat', 'separator', 'resetFrequency', 'includeBranchCode', 'allowManualOverride'];
-    const format = Object.fromEntries(formatKeys.filter((key) => key in saved).map((key) => [key, saved[key]]));
-    const numberingByBranch = Object.fromEntries(Object.entries(base.numberingByBranch || {}).map(([branchId, config]) => [
-      branchId, config?.[voucherKey] ? { ...config, [voucherKey]: { ...config[voucherKey], ...format } } : config,
-    ]));
-    return { ...base, numbering: { ...(base.numbering || {}), [voucherKey]: saved }, numberingByBranch };
-  }
-  const additional = base.numberingSeries?.[voucherKey] || [];
-  const next = additional.some((entry) => entry.id === saved.id)
-    ? additional.map((entry) => entry.id === saved.id ? saved : entry)
-    : [...additional, saved];
-  return { ...base, numberingSeries: { ...base.numberingSeries, [voucherKey]: next } };
-};
-
 export const getActiveVoucherSeries = (company, voucherKey) => {
   const series = getVoucherSeries(company, voucherKey).filter((item) => item.isActive);
   const activeId = company?.docSettings?.activeNumberingSeries?.[voucherKey];
@@ -135,8 +120,7 @@ export const getDocSettings = (db, company, { branchId = null } = {}) => {
   const branchOverrides = normalizedBranchId ? (byBranch?.[normalizedBranchId] || {}) : {};
 
   const ensureNumbering = (voucherKey, fallbackPrefix, { fallbackNextNumber } = {}) => {
-    const listKey = getNumberingVoucherDef(voucherKey)?.listKey;
-    const count = listKey ? (db?.[listKey] || []).filter((d) => d.companyId === companyId).length : 0;
+    const count = getNumberingDocuments(db, companyId, voucherKey).length;
     const activeSeries = getActiveVoucherSeries(company, voucherKey);
     const existing = activeSeries.id === 'default' && branchOverrides?.[voucherKey]
       ? branchOverrides[voucherKey]
@@ -205,6 +189,7 @@ export const getDocSettings = (db, company, { branchId = null } = {}) => {
       deliveryChallan: ensureNumbering('deliveryChallan', 'DC-', { fallbackNextNumber: 1 }),
       receipt: ensureNumbering('receipt', 'RCPT-', { fallbackNextNumber: 1 }),
       payment: ensureNumbering('payment', 'PAY-', { fallbackNextNumber: 1 }),
+      inventoryJournal: ensureNumbering('inventoryJournal', 'IJ-'),
       stockAdjustment: ensureNumbering('stockAdjustment', 'ADJ-', { fallbackNextNumber: 1 }),
     },
     templates: {
@@ -315,7 +300,22 @@ export const parseVoucherNumberInt = (value, { prefix = '', suffix = '' } = {}) 
   return Number.isFinite(n) ? n : null;
 };
 
-export const bumpCompanyNextNumber = ({ db, companyId, voucherKey, usedNumber, branchId = null }) => {
+function parseFormattedCounter(value, settings) {
+  const first = formatVoucherNumberPreview({ ...settings, nextNumber: 1, digits: 0 });
+  const second = formatVoucherNumberPreview({ ...settings, nextNumber: 2, digits: 0 });
+  const position = [...first].findIndex((character, index) => character !== [...second][index]);
+  if (position < 0) return null;
+  const characters = [...first];
+  const prefix = characters.slice(0, position).join('');
+  const suffix = characters.slice(position + 1).join('');
+  const source = String(value || '').trim();
+  if (!source.startsWith(prefix) || !source.endsWith(suffix)) return null;
+  const digits = source.slice(prefix.length, suffix ? -suffix.length : undefined);
+  const number = Number(digits);
+  return /^\d+$/.test(digits) && Number.isSafeInteger(number) ? number : null;
+}
+
+export const bumpCompanyNextNumber = ({ db, companyId, voucherKey, usedNumber, branchId = null, issuedSettings }) => {
   const company = db.companies.find((c) => c.id === companyId);
   if (!company) return db.companies;
 
@@ -323,7 +323,7 @@ export const bumpCompanyNextNumber = ({ db, companyId, voucherKey, usedNumber, b
   const currentNumbering = currentSettings?.numbering?.[voucherKey];
   if (!currentNumbering || String(currentNumbering.mode || '').toLowerCase() !== 'auto') return db.companies;
 
-  const parsed = parseVoucherNumberInt(usedNumber, currentNumbering);
+  const parsed = issuedSettings ? parseFormattedCounter(usedNumber, issuedSettings) : parseVoucherNumberInt(usedNumber, currentNumbering);
   const nextCandidate = parsed !== null ? parsed + 1 : Number(currentNumbering.nextNumber || 1) + 1;
   const nextNumber = Math.max(Number(currentNumbering.nextNumber || 1), Number(nextCandidate || 1));
 

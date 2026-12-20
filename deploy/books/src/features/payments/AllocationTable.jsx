@@ -104,9 +104,8 @@ export const AllocationTable = ({
           <h3>{heading}</h3>
         </div>
         <p className="ui-caption">
-          {noun === 'receipt'
-            ? 'Choose a customer ledger and enter the amount to see outstanding invoices.'
-            : 'Choose a vendor ledger and enter the amount to see outstanding bills.'}
+          Pick a ledger and enter the amount. Against a customer, the
+          outstanding invoices open so the {noun} can be placed on them.
         </p>
       </div> : null}
 
