@@ -1468,18 +1468,6 @@ html[data-portal='ops'] #ops-main .ops-filters > * { min-width: 0; max-width: 10
 @media (prefers-reduced-motion: reduce) {
   .ops-trend-bars span { transition: none; }
 }
-/* The shared fixed-height cards otherwise truncate report amounts on phones. */
-html[data-portal='ops'] #ops-main .ops-revenue-stats { grid-auto-rows: minmax(6.5rem, auto) !important; }
-html[data-portal='ops'] #ops-main .ops-revenue-stats :is(.ws-stat-label, .ws-stat-value, .ws-stat-note) {
-  white-space: normal !important;
-  overflow-wrap: anywhere;
-  height: auto !important;
-  text-overflow: clip;
-}
-html[data-portal='ops'] #ops-main .ops-revenue-stats .ws-stat { height: auto !important; }
-@media (max-width: 760px) {
-  html[data-portal='ops'] #ops-main .ops-alerts-list button { min-height: 44px; height: auto !important; }
-}
 
 html[data-portal='ops'] #ops-main .ops-trial-actions {
   display: flex;
@@ -1507,4 +1495,17 @@ html[data-portal='ops'] #ops-main .ops-trial-actions .ws-btn { margin: 0 !import
 @media (min-width: 1220px) {
   html[data-portal='ops'] #ops-main .ops-trial-table .ops-trial-date { width: 8rem; }
   html[data-portal='ops'] #ops-main .ops-trial-table .ops-trial-product { width: 7rem; }
+}
+
+/* The shared fixed-height cards otherwise truncate report amounts on phones. */
+html[data-portal='ops'] #ops-main .ops-revenue-stats { grid-auto-rows: minmax(6.5rem, auto) !important; }
+html[data-portal='ops'] #ops-main .ops-revenue-stats :is(.ws-stat-label, .ws-stat-value, .ws-stat-note) {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  height: auto !important;
+  text-overflow: clip;
+}
+html[data-portal='ops'] #ops-main .ops-revenue-stats .ws-stat { height: auto !important; }
+@media (max-width: 760px) {
+  html[data-portal='ops'] #ops-main .ops-alerts-list button { min-height: 44px; height: auto !important; }
 }
