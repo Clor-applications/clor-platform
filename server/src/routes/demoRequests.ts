@@ -1,3 +1,4 @@
+import { APP_OF, publishedPlans, trialLengths, trialOffer, withImplied } from '../services/trialPlan.js';
 import { pausedRefusal } from '../services/platformSwitches.js';
 import { Router } from 'express';
 import type { Request } from 'express';
@@ -38,13 +39,10 @@ export const opsDemoRequestsRouter = Router();
 
 /* ---------------------------------------------------------------- shared */
 
-/** The site's product slugs and the platform's app codes, both accepted; stored as app codes. */
-const APP_OF: Record<string, string> = { books: 'accounting', accounting: 'accounting', payroll: 'payroll', people: 'people', attendance: 'attendance' };
 export const COMPANY_SIZES = ['1-10', '11-20', '21-50', '51-200', '200+'] as const;
 export const DEMO_STATUSES = ['NEW', 'CONTACTED', 'DEMO_DONE', 'ACCOUNT_CREATED', 'NOT_A_FIT'] as const;
 /** What an operator may set by hand; ACCOUNT_CREATED comes only from Create account. */
 const SETTABLE = ['NEW', 'CONTACTED', 'DEMO_DONE', 'NOT_A_FIT'] as const;
-const TRIAL_DAYS = 30;
 /** The apps by the names clor.in uses, in the site's order. */
 const APP_NAMES: [string, string][] = [
   ['accounting', 'Books'],
@@ -342,8 +340,18 @@ opsDemoRequestsRouter.get('/ops/demo-requests/:id', (req, res) =>
     const who = new Map(people.map((p) => [p.id, p.fullName]));
     const account = r.accountId ? await platformPrisma.account.findUnique({ where: { id: r.accountId }, select: { id: true, name: true, code: true } }) : null;
     const pass = await platformPrisma.explorePass.findFirst({ where: { demoRequestId: id }, orderBy: { createdAt: 'desc' } });
+    // Staff may check a trial against this enquiry. An email match alone never associates the records.
+    const signup = !r.accountId && r.email ? await platformPrisma.trialSignup.findFirst({
+      where: { email: r.email.trim().toLowerCase(), status: 'CONFIRMED', accountId: { not: null } },
+      select: { accountId: true, ownerUserId: true }, orderBy: { confirmedAt: 'desc' },
+    }) : null;
+    const trialAccount = signup?.accountId && signup.ownerUserId ? await platformPrisma.account.findFirst({
+      where: { id: signup.accountId, users: { some: { id: signup.ownerUserId, email: { equals: r.email!, mode: 'insensitive' } } } },
+      select: { id: true, name: true, code: true },
+    }) : null;
+    const daysBySelection = r.accountId || trialAccount ? null : trialLengths(await publishedPlans());
     const [withName] = await withOwners([r]);
-    res.json({ request: shape(withName), account, explore: passSummary(pass), history: events.map((e) => ({ id: e.id, action: e.action, at: e.at, operatorName: who.get(e.operatorUserId) || null, detail: e.detail })) });
+    res.json({ request: shape(withName), account, trialAccount, daysBySelection, explore: passSummary(pass), history: events.map((e) => ({ id: e.id, action: e.action, at: e.at, operatorName: who.get(e.operatorUserId) || null, detail: e.detail })) });
   }),
 );
 
@@ -435,8 +443,12 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/create-account', requireOpera
     if (!parsed.success || !deriveStateCodeFromInput(parsed.data.state)) return res.status(400).json({ error: 'Choose the state of their head office.', code: 'STATE_REQUIRED' });
     const ownerEmail = r.email || parsed.data.ownerEmail;
     if (!ownerEmail) return res.status(400).json({ error: 'Enter the owner’s email to create the account.', code: 'EMAIL_REQUIRED' });
-    const apps = parsed.data.apps ? [...new Set(parsed.data.apps.map((a) => APP_OF[String(a).toLowerCase()]).filter(Boolean))] : r.apps;
+    const apps = withImplied(parsed.data.apps ? [...new Set(parsed.data.apps.map((a) => APP_OF[String(a).toLowerCase()]).filter(Boolean))] : r.apps);
     if (!apps.length) return res.status(400).json({ error: 'Choose at least one app.', code: 'NO_APPS' });
+
+    // A staff member can explicitly select a different duration for an assisted trial.
+    const trialDays = parsed.data.trialDays ?? (await trialOffer(apps)).trialDays;
+    if (!trialDays) return res.status(400).json({ error: 'Choose the trial length for this account.', code: 'TRIAL_DAYS_REQUIRED' });
 
     /* Stale after ten minutes: a crash halfway does not lock the request for ever. */
     const stale = new Date(Date.now() - 10 * 60_000);
@@ -450,7 +462,6 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/create-account', requireOpera
       return res.status(409).json({ error: 'Somebody is creating this account right now. Look again in a minute.', code: 'IN_PROGRESS' });
     }
 
-    const trialDays = parsed.data.trialDays ?? TRIAL_DAYS;
     const trialEndsAt = new Date(Date.now() + trialDays * DAY);
     let result;
     try {

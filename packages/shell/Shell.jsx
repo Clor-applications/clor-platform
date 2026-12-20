@@ -968,6 +968,7 @@ function ShellScreens() {
   if (startLink) {
     return (
       <Start
+        demoUrl={DEMO_URL}
         onHome={() => window.location.assign(MARKETING_URL)}
         onSignIn={(app) => {
           const host = hostForApp(app);
