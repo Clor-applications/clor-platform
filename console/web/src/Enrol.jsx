@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 import { api } from './api';
 import Gate from './Gate';
@@ -11,8 +11,13 @@ export default function Enrol({ me, onDone }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  // Creating another setup key invalidates the first QR code.
+  const request = useRef(null);
   useEffect(() => {
-    api.setupAuthenticator().then(setSetup, (e) => setError(e.message));
+    let live = true;
+    request.current ??= api.setupAuthenticator();
+    request.current.then(value => live && setSetup(value), e => live && setError(e.message));
+    return () => { live = false; };
   }, []);
 
   const submit = async (e) => {
@@ -29,15 +34,15 @@ export default function Enrol({ me, onDone }) {
   };
 
   return (
-    <Gate title="Set up your authenticator" subtitle={`Signed in as ${me.name}. Every change in the Console asks for a code from an authenticator app.`}>
+    <Gate title="Set up your authenticator" subtitle={`Signed in as ${me.name}. An authenticator is a phone app that generates a new sign-in code every few seconds.`}>
       {!setup && !error ? <Loading /> : null}
       {setup ? (
         <form onSubmit={submit} className="space-y-5">
           <ol className="con-steps">
             <li>
-              Scan this with your authenticator app.
+              Open the authenticator app on your phone, choose Add account and scan this square. Keep the image and setup key private.
               <img className="con-qr" src={setup.qr} width="220" height="220" alt="QR code for your authenticator app" />
-              <span className="ui-caption">Or type this key: <code className="con-key">{setup.secret}</code></span>
+              <span className="ui-caption">If you are using the same phone, enter this setup key in the app instead. <code className="con-key">{setup.secret}</code></span>
             </li>
             <li>
               <label className="ui-label" htmlFor="con-enrol-code">Enter the six-digit code it shows</label>
@@ -47,7 +52,11 @@ export default function Enrol({ me, onDone }) {
           {error ? <Notice tone="bad">{error}</Notice> : null}
           <button type="submit" className="ui-btn ui-btn-brand ui-btn-lg w-full" disabled={busy || code.length !== 6}>Finish</button>
         </form>
-      ) : error ? <Notice tone="bad">{error}</Notice> : null}
+      ) : error ? <>
+        <Notice tone="bad">{error}</Notice>
+        <button type="button" className="ui-btn ui-btn-secondary" onClick={() => window.location.reload()}>Retry setup</button>
+        <p className="ui-caption">Use the new setup key after retrying. Contact a Console owner if this continues.</p>
+      </> : null}
     </Gate>
   );
 }

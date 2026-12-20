@@ -4,6 +4,7 @@ import { ListSkeleton } from '@ui/components/ui/ListFeedback';
 import scene from './assets/console-scene.webp';
 import { Activity, ArrowRight, GitPullRequest, History, RefreshCw, Rocket, Search, Siren } from 'lucide-react';
 
+import { shiftAdvice, checkMeaning } from './operatorStatus';
 import { api } from './api';
 import { Notice, PageHead, Pill, When, useLoad } from './kit';
 import { incidentGuide, knowledgeHref } from './knowledgeArticles';
@@ -46,7 +47,7 @@ function StatusQueue({ alarms, overview, go }) {
   }));
   const rows = overview.error ? [] : overview.data?.rows || [];
   const health = rows.find(({ key }) => key === 'api');
-  const test = rows.find(({ key }) => key === 'tests');
+  const missingCheck = ['api', 'tests', 'backup', 'security'].some(key => !rows.some(row => row.key === key));
   const failedPulls = overview.error ? null : overview.data?.failedPulls;
   const checks = (failedPulls || []).map((pull) => ({
     key: `pull-${pull.number}`, priority: 2, title: pull.title, detail: `${pull.area} · Opened by ${pull.author} · #${pull.number}`,
@@ -70,7 +71,7 @@ function StatusQueue({ alarms, overview, go }) {
   // A new urgent alert must remain visible even when someone is reviewing checks.
   const urgent = queue.filter(row => row.priority === 0);
   const visible = groups.find(([key]) => key === group)[2];
-  const checksUnknown = !Array.isArray(failedPulls) || !test || test.tone === 'none';
+  const checksUnknown = !Array.isArray(failedPulls) || missingCheck || rows.some(row => row.tone === 'none' || !row.checkedAt);
   const alarmsUnknown = feed && (!available || !feed.alarms?.length || feed.alarms.some(({ state }) => !state || state === 'INSUFFICIENT_DATA'));
   const interrupted = alarms.error || alarmsUnknown || overview.error || (overview.data && checksUnknown);
   const loading = (!feed && alarms.loading) || (!overview.data && overview.loading);
@@ -101,16 +102,16 @@ function StatusQueue({ alarms, overview, go }) {
           </div>
         </div>
       </li>)}
-    </ul> : loading ? <ListSkeleton label="Checking incidents and changes…" rows={3} /> : interrupted || !health || health.tone === 'none' ? <p className="con-quiet">Some sources still need to be checked.</p> : <p className="con-home-empty">No firing alerts, open incidents, or failed checks.</p>}
+    </ul> : loading ? <ListSkeleton label="Checking incidents and changes…" rows={3} /> : interrupted || !health || health.tone === 'none' ? <p className="con-quiet">Some sources still need to be checked.</p> : <p className="con-home-empty">No active alerts, open incidents or failed checks in this list.</p>}
   </section>;
 }
 
 const releaseSteps = {
-  NOTHING: ['No release waiting', 'The release workflow is up to date.'],
-  TESTS: ['Tests needed', 'Run the required checks for the candidate.'],
-  TESTS_RUNNING: ['Tests running', 'Review the results before staging.'],
-  STAGE: ['Ready to stage', 'Prepare the verified change in staging.'],
-  RELEASE: ['Ready to publish', 'An owner can review the staged change.'],
+  NOTHING: ['No release waiting', 'No shared service update is waiting. Check each changed site separately.'],
+  TESTS: ['Tests needed', 'An engineer needs to test the proposed update.'],
+  TESTS_RUNNING: ['Tests running', 'Wait for the results before preparing a test copy.'],
+  STAGE: ['Ready to prepare', 'An engineer can prepare a test copy without moving customers.'],
+  RELEASE: ['Ready for owner review', 'The test copy is ready. An owner decides when to move customers.'],
   BUSY: ['Release in progress', 'Open Releases for the current step.'],
 };
 
@@ -124,10 +125,11 @@ function ReleasePanel({ releases, overview, go }) {
   return <section className="con-home-panel con-home-releases" aria-labelledby="home-release">
     <header className="con-home-heading"><h2 id="home-release">Release desk</h2><Rocket size={19} aria-hidden="true" /></header>
     <div className="con-home-live">
-      <small>Live API release</small>
-      {live ? <strong><code>{live.revision}</code>{live.percent < 100 ? ` · ${live.percent}% traffic` : ''}</strong>
+      <small>Shared service version (API)</small>
+      {live ? <strong><code>{live.revision}</code>{live.percent < 100 ? ` · ${live.percent}% of customer requests` : ''}</strong>
         : <strong>{overview.loading && !overview.data ? 'Checking…' : 'Unavailable'}</strong>}
       {live?.checkedAt ? <span className="con-quiet">Checked <When at={live.checkedAt} /></span> : null}
+      <small>App screens and the website can have different versions.</small>
       <HomeLink go={go} href="/release-health">Check release health<ArrowRight size={14} aria-hidden="true" /></HomeLink>
     </div>
     <div className="con-home-release-next">
@@ -155,6 +157,7 @@ function CheckSummary({ overview, go }) {
       <li key={key}>
         <HomeLink go={go} href="/overview" className="con-home-check">
           <strong>{name}</strong>{' '}<Pill tone={tone}>{state}</Pill>{' '}
+          <span className="con-home-meaning">{checkMeaning(key)}</span>
           <small>{checkedAt ? <>Checked <When at={checkedAt} /></> : 'Not checked yet'}</small>
         </HomeLink>
       </li>
@@ -166,12 +169,13 @@ export default function DeveloperHome({ me, go }) {
   const overview = useLoad(api.overview);
   const alarms = useLoad(api.incidents);
   const releases = useLoad(api.releases);
+  const advice = shiftAdvice(overview, alarms, releases, me.role);
   const canLookup = me.role === 'OWNER' || me.role === 'ENGINEER';
   const checking = overview.loading || alarms.loading || releases.loading;
   const refresh = () => { overview.reload(); alarms.reload(); releases.reload(); };
   return <div className="con-developer-home">
     <div className="con-scene-band">
-    <PageHead title="Developer Home" titleClassName="con-display-title">
+    <PageHead title="Daily overview" titleClassName="con-display-title">
       {overview.data?.preview || alarms.data?.preview ? <Pill>Preview data</Pill> : null}
       <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={checking} onClick={refresh}>
         <RefreshCw size={15} aria-hidden="true" /> {checking ? 'Checking…' : 'Refresh'}
@@ -180,6 +184,13 @@ export default function DeveloperHome({ me, go }) {
     </PageHead>
       <DashboardArt src={scene} />
     </div>
+    <section className="con-shift" data-tone={advice.preview ? 'none' : advice.tone} aria-label="What to do first">
+      <div aria-live="polite">
+        <h2>{advice.preview ? 'Practice only · ' : ''}{advice.title}</h2>
+        <p>{advice.preview ? 'These are sample results. Do not contact clients or report an outage. ' : ''}{advice.detail}</p>
+      </div>
+      {advice.href && <HomeLink go={go} href={advice.href} className="ui-btn ui-btn-secondary">{advice.action}<ArrowRight size={15} aria-hidden="true" /></HomeLink>}
+    </section>
     <CheckSummary overview={overview} go={go} />
     <div className="con-home-quick">
       {canLookup ? <HomeLink go={go} href="/monitoring?focus=request" className="con-home-quick-link"><Search size={18} aria-hidden="true" /> Find request <ArrowRight size={16} aria-hidden="true" /></HomeLink> : null}
@@ -189,7 +200,7 @@ export default function DeveloperHome({ me, go }) {
         go(query ? `/knowledge?${new URLSearchParams({ q: query })}` : '/knowledge');
       }}>
         <label className="sr-only" htmlFor="developer-knowledge-search">Search the Knowledge base</label>
-        <div><input name="q" id="developer-knowledge-search" type="search" placeholder="Knowledge base" maxLength={120} />
+        <div><input name="q" id="developer-knowledge-search" type="search" placeholder="Search guides, for example “invoice won’t save”" maxLength={120} />
           <button type="submit" className="ui-btn ui-btn-secondary ui-btn-sm">Search</button>
         </div>
       </form>

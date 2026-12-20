@@ -44,6 +44,27 @@ export interface ReleaseAdviceEvidence {
   windowMinutes: number;
 }
 
+// A recent build or a preview does not establish publication. Only accept
+// a successful deploy stage from the project's production deployment.
+// https://developers.cloudflare.com/api/pages/methods/get/
+export async function readPublishedPages(config: Config, projectName: string, fetcher: typeof fetch): Promise<PagesState | null> {
+  const { accountId, token } = config.cloudflare;
+  if (!accountId || !token) throw new Error('Cloudflare is not connected to the Console yet.');
+  const res = await fetcher(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/pages/projects/${encodeURIComponent(projectName)}`, {
+    headers: { authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`Cloudflare answered ${res.status}`);
+  const response = await res.json() as { success: boolean; result?: { canonical_deployment?: {
+    environment?: string; latest_stage?: { name: string; status: string }; created_on: string; url: string;
+    deployment_trigger?: { metadata?: { commit_hash?: string } };
+  } } };
+  if (!response.success || !response.result) throw new Error('Cloudflare could not confirm the project.');
+  const deployment = response.result.canonical_deployment;
+  if (deployment?.environment !== 'production' || deployment.latest_stage?.name !== 'deploy' || deployment.latest_stage.status !== 'success') return null;
+  return { commit: deployment.deployment_trigger?.metadata?.commit_hash || '', createdAt: deployment.created_on, url: deployment.url };
+}
+
 const short = (name: string) => name.split('/').pop() || name;
 
 export function realCloud(config: Config, fetcher: typeof fetch = fetch): Cloud {
@@ -89,16 +110,6 @@ export function realCloud(config: Config, fetcher: typeof fetch = fetch): Cloud 
       const e = j.executions?.[0];
       return e ? { ok: (e.succeededCount || 0) > 0 && !(e.failedCount > 0), endedAt: e.completionTime || e.createTime } : null;
     },
-    async pages(projectName) {
-      if (!config.cloudflare.accountId || !config.cloudflare.token) throw new Error('Cloudflare is not connected to the Console yet.');
-      const res = await fetcher(`https://api.cloudflare.com/client/v4/accounts/${config.cloudflare.accountId}/pages/projects/${projectName}/deployments?env=production&per_page=1`, {
-        headers: { authorization: `Bearer ${config.cloudflare.token}` },
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!res.ok) throw new Error(`Cloudflare answered ${res.status}`);
-      const j = (await res.json()) as { result?: any[] };
-      const d = j.result?.[0];
-      return d ? { commit: d.deployment_trigger?.metadata?.commit_hash || '', createdAt: d.created_on, url: d.url } : null;
-    },
+    pages: projectName => readPublishedPages(config, projectName, fetcher),
   };
 }

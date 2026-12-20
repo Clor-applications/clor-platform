@@ -24,7 +24,7 @@ async function call(method, path, body) {
       body: method === 'GET' ? undefined : JSON.stringify(body || {}),
     });
   } catch {
-    throw new ApiError('The Console server is not answering. The page loaded, so your connection is fine; the server behind it is down or not set up yet.', 0);
+    throw new ApiError('Could not reach Console. Check your connection and refresh. If you just submitted a change, check its status before trying again.', 0);
   }
   let data = null;
   try {
@@ -79,7 +79,7 @@ export const api = {
   runTests: () => call('POST', '/releases/tests'),
   stage: () => call('POST', '/releases/stage'),
   release: (reason) => call('POST', '/releases/go', { reason }),
-  approve: (id) => call('POST', `/releases/runs/${id}/approve`),
+  approve: (id, environments) => call('POST', `/releases/runs/${id}/approve`, { environments }),
   rollback: (revision, reason) => call('POST', '/releases/rollback', { revision, reason }),
   pulls: () => call('GET', '/pulls'),
   pullFullTests: (n) => call('POST', `/pulls/${n}/full-tests`),

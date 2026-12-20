@@ -59,11 +59,12 @@ export default function SignIn({ onDone }) {
   const formShown = Boolean(options?.password) && (!clorFirst || usePassword);
 
   return (
-    <Gate title="Sign in to the Console" subtitle="CLOR staff only. Releases, pull requests and the state of the platform.">
+    <Gate title="Sign in to the Console" subtitle="For CLOR staff. Use your own account to check service problems and follow updates.">
       <div className="space-y-5">
         {note ? <Notice>{note}</Notice> : null}
         {!options && !error ? <Loading /> : null}
-        {none ? <Notice>No way to sign in is set up for the Console yet.</Notice> : null}
+        {!options && error && <button type="button" className="ui-btn ui-btn-secondary w-full" onClick={() => { setError(''); api.signInOptions().then(setOptions, e => setError(e.message)); }}>Reload sign-in options</button>}
+        {none ? <Notice>No sign-in option is available. Ask a Console owner to enable one for you.</Notice> : null}
         {/* The CLOR login is the everyday way in, the same account as Ops, so it leads when it is on. */}
         {clorFirst ? <a className="ui-btn ui-btn-brand ui-btn-lg w-full" href={clorSignInUrl}>Sign in with CLOR</a> : null}
         {clorFirst && options.password && !formShown ? (
@@ -88,7 +89,7 @@ export default function SignIn({ onDone }) {
               {mode === 'setup' ? <p id="si-password-help" className="ui-caption">12 characters or more.</p> : null}
             </div>
             {error ? <Notice tone="bad">{error}</Notice> : null}
-            {error && mode === 'in' ? <p className="ui-caption">First time here? You have no password yet: choose "I have a setup code" below.</p> : null}
+            {error && mode === 'in' ? <p className="ui-caption">First time here? Choose “I have a setup code” if you received one. Otherwise ask a Console owner for help.</p> : null}
             <button type="submit" className="ui-btn ui-btn-brand ui-btn-lg w-full" disabled={busy}>{mode === 'setup' ? 'Set password and sign in' : 'Sign in'}</button>
             <p className="text-sm text-center">
               <button type="button" className="ui-link font-medium" onClick={() => { setMode(mode === 'in' ? 'setup' : 'in'); setError(''); }}>
@@ -98,7 +99,7 @@ export default function SignIn({ onDone }) {
           </form>
         ) : error && !options ? <Notice tone="bad">{error}</Notice> : null}
         {options?.github ? <a className={`ui-btn ${!options.password && !clorFirst ? 'ui-btn-brand ui-btn-lg' : 'ui-btn-secondary'} w-full`} href={signInUrl}>Sign in with GitHub</a> : null}
-        <p className="ui-caption text-center">The Console asks for its authenticator code next.</p>
+        <p className="ui-caption text-center">Keep sign-in codes private. If you lose your phone, ask a Console owner to help you regain access.</p>
       </div>
     </Gate>
   );

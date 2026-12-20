@@ -1,7 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { Cloud, PagesState, ServiceState } from './cloud.js';
+import { readPublishedPages, type Cloud, type ServiceState } from './cloud.js';
 import type { Config } from './config.js';
 import { ALARMS, readAlarms } from './incidents.js';
 import { readReadiness } from './platformStatus.js';
@@ -152,16 +152,6 @@ export function awsCloud(config: Config, fetcher: Fetcher = fetch, read: (file: 
       const m = await state<{ ok: boolean; endedAt: string }>('migration.json');
       return m ? { ok: Boolean(m.ok), endedAt: m.endedAt } : null;
     },
-    async pages(projectName): Promise<PagesState | null> {
-      if (!config.cloudflare.accountId || !config.cloudflare.token) throw new Error('Cloudflare is not connected to the Console yet.');
-      const res = await fetcher(`https://api.cloudflare.com/client/v4/accounts/${config.cloudflare.accountId}/pages/projects/${projectName}/deployments?env=production&per_page=1`, {
-        headers: { authorization: `Bearer ${config.cloudflare.token}` },
-        signal: AbortSignal.timeout(15000),
-      });
-      if (!res.ok) throw new Error(`Cloudflare answered ${res.status}`);
-      const j = (await res.json()) as { result?: any[] };
-      const d = j.result?.[0];
-      return d ? { commit: d.deployment_trigger?.metadata?.commit_hash || '', createdAt: d.created_on, url: d.url } : null;
-    },
+    pages: projectName => readPublishedPages(config, projectName, fetcher),
   };
 }
