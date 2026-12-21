@@ -251,6 +251,7 @@
 
 /* ---- Long text: a letter count under the box while typing ---- */
 .ui-textcount {
+  white-space: nowrap;
   position: fixed;
   z-index: 2147483000;
   font-size: 0.75rem;

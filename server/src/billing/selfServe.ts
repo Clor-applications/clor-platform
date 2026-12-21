@@ -157,7 +157,7 @@ export async function eligibility(accountId: string, now = new Date(), what: 'se
   if (sub.currentPeriodEnd <= now) return no({ code: 'NO_PLAN', reason: 'The paid period has ended. Pay the renewal first.' });
   if (sub.cancelAtPeriodEnd) return no({ code: 'STOPPING', reason: `This plan is set to stop at the end of the period. Keep the plan to add ${adding}.` });
   const overdue = await outsideTenant('billing: an overdue invoice', () =>
-    platformPrisma.billingInvoice.findFirst({ where: { accountId, status: 'ISSUED', dueDate: { lt: now } }, orderBy: { dueDate: 'asc' }, select: { id: true, number: true } }),
+    platformPrisma.billingInvoice.findFirst({ where: { accountId, status: 'ISSUED', paymentReviewId: null, dueDate: { lt: now } }, orderBy: { dueDate: 'asc' }, select: { id: true, number: true } }),
   );
   if (overdue) return no({ code: 'OVERDUE', reason: `Invoice ${overdue.number} is overdue. Pay it first, then add ${adding}.`, invoiceId: overdue.id });
   const open = await openChange(accountId);
@@ -352,7 +352,7 @@ export async function takeBack(changeId: string, status: 'LAPSED' | 'CANCELLED',
       if (!c || c.status !== 'OPEN') return null;
       if (c.invoiceId) {
         const voided = await tx.billingInvoice.updateMany({
-          where: { id: c.invoiceId, status: 'ISSUED' },
+          where: { id: c.invoiceId, status: 'ISSUED', paymentReviewId: null },
           data: { status: 'VOID', voidedAt: new Date(), voidReason: note.slice(0, 300), voidedByUserId: userId },
         });
         /* Paid a moment ago: the seats stay. */

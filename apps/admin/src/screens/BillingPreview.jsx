@@ -71,7 +71,7 @@ export default function BillingPreview() {
     };
   }, [tries]);
 
-  const unpaid = (invoices || []).filter((i) => i.status === 'ISSUED');
+  const unpaid = (invoices || []).filter((i) => i.status === 'ISSUED' && !i.checkingPayment);
   const seatApps = (overview?.seats || []).map((s) => s.app).filter((a) => appInfo(a));
   const seats = directory && seatApps.length ? seatsByApp(directory, overview?.seats, seatApps) : null;
   const runRate = overview?.runRate || null;

@@ -168,7 +168,10 @@ describe('adding seats', () => {
     const before = await sub(c);
     const q = (await quote(c, 1).expect(200)).body.quote;
     const r = (await add(c, 1, q.total).expect(201)).body;
-    const out = await applyGatewayEvent({ gateway: 'razorpay', eventId: `payment_link.paid:plink_${rnd()}`, type: 'payment_link.paid', accountId: c.accountId, invoice: { invoiceId: r.invoice.id, linkId: `plink_${rnd()}`, amountPaid: q.total }, raw: {} } as any);
+    const linkId = 'plink_' + rnd();
+    await platformPrisma.billingInvoice.update({ where: { id: r.invoice.id }, data: { payLinkGateway: 'razorpay', payLinkId: linkId, payLinkAmount: q.total } });
+    const out = await applyGatewayEvent({ gateway: 'razorpay', eventId: 'payment_link.paid:' + linkId, type: 'payment_link.paid', accountId: c.accountId,
+      reference: 'pay_' + rnd(), invoice: { invoiceId: r.invoice.id, linkId, amountPaid: q.total, currency: 'INR' }, raw: {} });
     expect(out.status).toBe('APPLIED');
     expect((await change(r.change.id)).status).toBe('PAID');
     const after = await sub(c);

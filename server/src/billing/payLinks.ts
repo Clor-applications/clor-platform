@@ -67,6 +67,7 @@ async function payerFor(accountId: string, userId: string | null) {
 /** The page to pay this invoice on. */
 export async function payLinkFor(accountId: string, invoiceId: string, opts: { returnTo?: unknown; userId?: string | null } = {}) {
   const inv = await ownInvoice(accountId, invoiceId);
+  if (inv.paymentReviewId) throw new PaymentsError('Finance is checking a payment for this invoice. Please do not pay again.', 409);
   if (inv.status === 'PAID') throw new PaymentsError('This invoice is already paid.', 409);
   if (inv.status !== 'ISSUED') throw new PaymentsError('This invoice is cancelled. Nothing is due on it.', 409);
   const g = await activeGateway();
@@ -83,7 +84,7 @@ export async function payLinkFor(accountId: string, invoiceId: string, opts: { r
     const s = old?.paymentLinkStatus ? await old.paymentLinkStatus(inv.payLinkId).catch(() => null) : null;
     if (s?.paid) {
       await applyGatewayEvent(linkPaidEvent(old.name, inv, s));
-      throw new PaymentsError('This invoice has just been paid. Open Billing again.', 409);
+      throw new PaymentsError('A payment was reported for this invoice. Open Billing to check its status before paying again.', 409);
     }
     if (old?.cancelPaymentLink) await old.cancelPaymentLink(inv.payLinkId).catch(() => null);
   }
@@ -107,21 +108,21 @@ export async function payLinkFor(accountId: string, invoiceId: string, opts: { r
   /* Kept only if no one made another link meanwhile; otherwise that one is used and this one cancelled. */
   const kept = await outsideTenant('billing: keep the payment link', () =>
     platformPrisma.billingInvoice.updateMany({
-      where: { id: inv.id, status: 'ISSUED', payLinkId: inv.payLinkId },
+      where: { id: inv.id, status: 'ISSUED', paymentReviewId: null, payLinkId: inv.payLinkId },
       data: { payLinkGateway: g.name, payLinkId: link.id, payLinkUrl: link.url, payLinkAmount: inv.total, payLinkAt: new Date() },
     }),
   );
   if (!kept.count) {
     if (g.cancelPaymentLink) await g.cancelPaymentLink(link.id).catch(() => null);
     const now = await ownInvoice(accountId, invoiceId);
-    if (now.status !== 'ISSUED' || !now.payLinkUrl) throw new PaymentsError('This invoice changed a moment ago. Open Billing again.', 409);
+    if (now.status !== 'ISSUED' || now.paymentReviewId || !now.payLinkUrl) throw new PaymentsError('This invoice changed a moment ago. Open Billing again.', 409);
     return { url: now.payLinkUrl, gateway: now.payLinkGateway || g.name, reused: true };
   }
   return { url: link.url, gateway: g.name, reused: false };
 }
 
 /** The event a paid link makes, with the id its webhook uses (razorpay.ts, cashfree.ts), so the two are kept once. */
-export function linkPaidEvent(gateway: string, inv: { id: string; accountId: string; payLinkId: string | null }, s: { amountPaid: number | null; paymentId: string | null }): NormalizedEvent {
+export function linkPaidEvent(gateway: string, inv: { id: string; accountId: string; payLinkId: string | null }, s: { amountPaid: number | null; paymentId: string | null; currency?: string | null }): NormalizedEvent {
   const linkId = inv.payLinkId!;
   const razorpay = gateway === 'razorpay';
   return {
@@ -131,7 +132,7 @@ export function linkPaidEvent(gateway: string, inv: { id: string; accountId: str
     accountId: inv.accountId,
     amount: s.amountPaid,
     reference: s.paymentId,
-    invoice: { invoiceId: inv.id, linkId, amountPaid: s.amountPaid },
+    invoice: { invoiceId: inv.id, linkId, amountPaid: s.amountPaid, currency: s.currency ?? null },
     raw: { checkedOnReturn: true, linkId },
   };
 }

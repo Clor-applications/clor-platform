@@ -1218,7 +1218,7 @@ model PaymentEvent {
 
   /// What became of it: APPLIED (changed a subscription), RECORDED (kept,
   /// nothing to change), FAILED (could not be applied; Retry), REJECTED (the
-  /// signature did not match).
+  /// signature did not match), PROCESSING (checking), REVIEW (Finance decision).
   status           String    @default("RECORDED")
   /// The plain sentence the Payments log shows with it: why it failed or was rejected, or what it changed.
   detail           String?
@@ -1231,6 +1231,12 @@ model PaymentEvent {
   attempts         Int       @default(0)
   processedAt      DateTime?
   recordedByUserId String?
+
+  /// Finance matching uses the verified link, never an untrusted customer label.
+  matchedInvoiceId String?
+  review           Json?
+  reviewVersion    Int       @default(0)
+  settlementKey    String?   @unique
 
   @@unique([gateway, eventId])
   @@index([accountId])
@@ -1718,6 +1724,8 @@ model BillingInvoice {
   paidAt           DateTime?
   paidAmount       Int?
   paymentReference String?
+  /// A verified payment notice needs a finance decision. Pause collection.
+  paymentReviewId  String?
   paymentEventId   String?
   voidedAt         DateTime?
   voidReason       String?

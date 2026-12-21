@@ -1,3 +1,4 @@
+import PaymentReview from './PaymentReview';
 import { useQueueView } from './useQueue';
 import { activateWords } from './paymentText';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -88,9 +89,9 @@ function LastTest({ t }) {
 }
 
 /* --------------------------------------------------------------- the page */
-export function Payments({ role, openCustomer, initialStatus = 'providers', views }) {
+export function Payments({ role, openCustomer, openInvoice, initialStatus = 'providers', views }) {
   const [{ tab, filter }, setView] = useQueueView(views, 'payments', initialStatus,
-    initialStatus === 'failed-week' ? { tab: 'log', filter: 'failed-week' } : { tab: 'providers', filter: '' });
+    ['failed-week', 'REVIEW'].includes(initialStatus) ? { tab: 'log', filter: initialStatus } : { tab: 'providers', filter: '' });
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(null);
@@ -122,9 +123,10 @@ export function Payments({ role, openCustomer, initialStatus = 'providers', view
         }
       />
       <Tabs label="Payments" tabs={[['providers', 'Providers'], ['log', 'Payments log']]} value={tab} onChange={tab => setView(v => ({ ...v, tab }))} />
+      {data.reviewCount > 0 && filter !== 'REVIEW' && <button className="ws-btn ws-btn--quiet" onClick={() => setView({ tab: 'log', filter: 'REVIEW' })}>Needs Finance review ({data.reviewCount})</button>}
       {tab === 'providers' ? (
         <>
-          <p className="ws-notice">When Cashfree or Razorpay is the active provider, customers can pay each invoice online on its page (card, UPI or netbanking), and its webhook marks the invoice paid. Nothing is charged on its own: there is no saved card and no automatic charge.</p>
+          <p className="ws-notice">When Cashfree or Razorpay is the active provider, customers can pay each invoice online on its page (card, UPI or netbanking), and CLOR checks the payment before marking the invoice paid. Nothing is charged on its own: there is no saved card and no automatic charge.</p>
           <div className="ws-table-wrap">
             <table className="ws-table ops-stack">
               <caption className="sr-only">Payment providers</caption>
@@ -167,7 +169,7 @@ export function Payments({ role, openCustomer, initialStatus = 'providers', view
           </div>
         </>
       ) : (
-        <PaymentsLog key={logKey + ':' + filter} status={filter} setStatus={filter => setView({ tab: 'log', filter })} mayChange={mayChange} openCustomer={openCustomer} />
+        <PaymentsLog openInvoice={openInvoice} onReviewed={load} key={logKey + ':' + filter} status={filter} setStatus={filter => setView({ tab: 'log', filter })} mayChange={mayChange} openCustomer={openCustomer} />
       )}
       {open ? <ProviderDrawer key={open.code} p={open} current={active} mayChange={mayChange} onClose={() => setEditing(null)} onChanged={(r) => (r?.providers ? setData((d) => ({ ...d, providers: r.providers })) : load())} /> : null}
       {recording ? (
@@ -521,6 +523,8 @@ function LiveConfirm({ p, onClose, onDone }) {
 /* --------------------------------------------------------- Payments log */
 const EVENT_STATUS = {
   APPLIED: ['Applied', 'ws-pill ws-pill--ok'],
+  PROCESSING: ['Processing', 'ws-pill'],
+  REVIEW: ['Finance review', 'ws-pill ws-pill--warn'],
   RECORDED: ['Recorded', 'ws-pill'],
   FAILED: ['Failed', 'ws-pill ws-pill--danger'],
   REJECTED: ['Refused', 'ws-pill ws-pill--warn'],
@@ -533,7 +537,9 @@ function EventStatus({ status }) {
   return status === 'APPLIED' ? <span className="sr-only">{word}</span> : <span className={pill}>{word}</span>;
 }
 
-function PaymentsLog({ mayChange, openCustomer, status, setStatus }) {
+function PaymentsLog({ mayChange, openCustomer, openInvoice, onReviewed, status, setStatus }) {
+  const [reviewing, setReviewing] = useState(null);
+  const [resultText, setResultText] = useState('');
   const eventStatus = status === 'failed-week' ? 'FAILED' : status;
   const [rows, setRows] = useState(null);
   const [next, setNext] = useState(null);
@@ -567,7 +573,13 @@ function PaymentsLog({ mayChange, openCustomer, status, setStatus }) {
     try {
       const r = await opsRetryPaymentEvent(ev.id);
       if (r.status === 'APPLIED') notify.success('Applied to the account.');
-      else notify.error(r.detail || 'Still not applied: it could not be matched to an account. Record it by hand with Record a payment.');
+      else if (r.status === 'REVIEW') setResultText(r.detail);
+      else notify.error(r.detail || 'Check the original payment with Finance before taking another action.');
+      if (ev.invoice || r.status === 'REVIEW' || ev.status === 'PROCESSING') {
+        setAgain(n => n + 1);
+        onReviewed();
+        return;
+      }
       setRows((x) => x.map((e) => (e.id === ev.id ? { ...e, status: r.status, detail: r.detail, canRetry: r.status !== 'APPLIED' } : e))
         .filter(row => !eventStatus || row.status === eventStatus));
     } catch (e) {
@@ -584,13 +596,27 @@ function PaymentsLog({ mayChange, openCustomer, status, setStatus }) {
           <select id="pay-log-status" className="ui-input" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">Everything</option>
             <option value="APPLIED">Applied</option>
-            <option value="RECORDED">Recorded, nothing changed</option>
+            <option value="REVIEW">Needs Finance review</option>
+            <option value="PROCESSING">Processing</option>
+            <option value="RECORDED">Recorded</option>
             <option value="FAILED">Failed</option>
             <option value="failed-week">Failed in the last 7 days</option>
             <option value="REJECTED">Refused</option>
           </select>
         </Field>
       </div>
+      {resultText && <p role="status" className="ws-notice">{resultText}</p>}
+      {status === 'PROCESSING' && <p className="ws-notice">Do not collect again. Refresh after two minutes. If Retry appears, use it to finish checking the original payment.</p>}
+      {status === 'REVIEW' && <p className="ws-notice">Finance checks these payments before money is applied. A second billing operator must confirm each decision.</p>}
+      {reviewing && <PaymentReview event={reviewing} onClose={() => setReviewing(null)} onDone={result => {
+        setReviewing(null);
+        setRows(null);
+        setNext(null);
+        setAgain(n => n + 1);
+        onReviewed();
+        if (result.status === 'FAILED') notify.error(result.detail);
+        else setResultText(result.detail);
+      }} />}
       <Err onRetry={() => (rows ? more() : (setError(''), setAgain((n) => n + 1)))}>{error}</Err>
       {!rows ? (
         error ? null : <Loading />
@@ -624,6 +650,11 @@ function PaymentsLog({ mayChange, openCustomer, status, setStatus }) {
                   <td data-label="What" style={{ whiteSpace: 'normal' }}>
                     {e.what}
                     {e.reference ? <div className="ws-item-sub ui-mono">{e.reference}</div> : null}
+                    {e.invoice && <div style={{ overflowWrap: 'anywhere' }}>
+                      {openInvoice ? <button className="ws-name-link" onClick={() => openInvoice(e.invoice.id)}>{e.invoice.number}</button> : e.invoice.number}
+                      {e.invoice.receipt && <div>Receipt · {e.invoice.receipt}</div>}
+                      {e.invoice.subscription && <div className="ws-item-sub">Plan · {subWord(e.invoice.subscription)}{e.invoice.paidUntil ? ' until ' + day(e.invoice.paidUntil) : ''}</div>}
+                    </div>}
                     {e.detail ? <div className="ws-item-sub">{e.detail}</div> : null}
                   </td>
                   <td data-label="Account" style={{ whiteSpace: 'normal' }}>
@@ -634,11 +665,13 @@ function PaymentsLog({ mayChange, openCustomer, status, setStatus }) {
                       e.accountName || (e.accountId ? <span className="ui-mono">{e.accountId}</span> : '—')
                     )}
                   </td>
-                  <td data-label="Amount" className="num">{e.amount != null ? inr(e.amount) : '—'}</td>
+                  <td data-label="Amount" className="num">{e.status === 'REVIEW' ? e.reportedAmount || 'Unconfirmed' : e.amount != null ? inr(e.amount) : '—'}</td>
                   <td data-label="Status">
                     <EventStatus status={e.status} />
+                    {e.status === 'REVIEW' && <div className="ws-item-sub">{e.review?.owner || 'Unassigned'}</div>}
                   </td>
                   <td className="ops-stack-actions">
+                    {mayChange && e.status === 'REVIEW' && e.review && <button className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => { setResultText(''); setReviewing(e); }}>Review payment</button>}
                     {mayChange && e.canRetry ? (
                       <Button plain className="ws-btn ws-btn--quiet ws-btn--small" disabled={Boolean(busy)} loading={busy === e.id} onClick={() => retry(e)}>
                         Retry

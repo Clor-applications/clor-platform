@@ -72,6 +72,7 @@ export const opsProviderMode = (code, mode, confirm) => apiFetch(`${prov(code)}/
 export const opsActivateProvider = (code) => apiFetch(`${prov(code)}/activate`, { ...o, method: 'POST', body: {} });
 export const opsTestProvider = (code) => apiFetch(`${prov(code)}/test`, { ...o, method: 'POST', body: {} });
 export const opsPaymentEvents = (params) => apiFetch(`/ops/payments/events${q(params)}`, o);
+export const opsReviewPayment = (id, body) => apiFetch(`/ops/payments/events/${encodeURIComponent(id)}/review`, { ...o, method: 'POST', body });
 export const opsRetryPaymentEvent = (id) => apiFetch(`/ops/payments/events/${encodeURIComponent(id)}/retry`, { ...o, method: 'POST', body: {} });
 export const opsPaymentAccounts = (text) => apiFetch(`/ops/payments/accounts${q({ q: text })}`, o);
 export const opsRecordPayment = (body) => apiFetch('/ops/payments/manual', { ...o, method: 'POST', body });

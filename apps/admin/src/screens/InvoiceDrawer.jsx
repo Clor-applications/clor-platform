@@ -64,7 +64,7 @@ export function useInvoices() {
         .then((r) => {
           if (cancelled) return;
           if (r?.paid) notify.success('Paid. Thank you. The invoice is marked paid.');
-          else notify.info('If you paid, it can take a minute to show here. Nothing is charged twice.');
+          else notify.info('If you paid, please wait for confirmation before trying again.');
         })
         .catch(() => null)
         .finally(() => {
@@ -118,8 +118,8 @@ export function InvoiceDrawer({ viewer }) {
       onClose={close}
       widthClass="w-[min(56rem,96vw)]"
       title={open.inv?.number ? `Invoice ${open.inv.number}` : 'Invoice'}
-      actions={
-        <>
+      footer={
+        <div className="ws flex flex-wrap justify-end gap-2">
           <button type="button" className="ws-btn ws-btn--quiet" onClick={close}>
             Close
           </button>
@@ -128,12 +128,12 @@ export function InvoiceDrawer({ viewer }) {
               Print or save as PDF
             </button>
           ) : null}
-          {open.inv?.payOnline ? (
+          {open.inv?.payOnline && !open.inv.checkingPayment ? (
             <Button plain className="ws-btn ws-btn--primary" loading={paying} onClick={() => payNow(open.inv)}>
               {`Pay ${inr(open.inv.total)} online`}
             </Button>
           ) : null}
-        </>
+        </div>
       }
     >
       {open.inv ? (
@@ -149,6 +149,7 @@ export const invoiceDay = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { 
 
 /** The status as a pill in the hand-off's words: due on a day, overdue, cancelled. A paid invoice is the expected state: no pill (DESIGN.md "Status tags"). */
 export function InvoicePill({ inv }) {
+  if (inv.checkingPayment) return <span className="ws-pill ws-pill--warn">Payment under review</span>;
   if (inv.status === 'PAID') return <span className="sr-only">Paid</span>;
   if (inv.status === 'VOID') return <span className="ws-pill ws-pill--neutral">Cancelled</span>;
   if (inv.status === 'ISSUED' && inv.overdue) return <span className="ws-pill ws-pill--danger">Overdue</span>;

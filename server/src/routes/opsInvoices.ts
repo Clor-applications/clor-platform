@@ -91,7 +91,7 @@ async function full(id: string) {
   const last = (await lastSends([inv.id])).get(inv.id);
   const emailTo = inv.status === 'PAID' || inv.status === 'VOID' ? null : ((await recipientFor(inv))?.email ?? null);
   const creditBalance = inv.status === 'DRAFT' && mayUseSubscriptionCredits(inv) ? await availableSubscriptionCredits(inv.accountId) : null;
-  return { ...inv, payTo, account, creditBalance, overdue: isOverdue(inv), sentTo: last?.sentTo ?? null, lastSentAt: last?.lastSentAt ?? null, emailTo };
+  return { ...inv, checkingPayment: Boolean(inv.paymentReviewId), payTo: inv.paymentReviewId ? null : payTo, account, creditBalance, overdue: !inv.paymentReviewId && isOverdue(inv), sentTo: last?.sentTo ?? null, lastSentAt: last?.lastSentAt ?? null, emailTo };
 }
 
 /** What an attempt to email an invoice came to, in the words the console shows. Never throws. */
@@ -295,6 +295,7 @@ const paidBody = z.object({
   tdsDeducted: z.number().int().min(0).max(1_00_00_000_00).nullish(),
   /* Short of the invoice on purpose: CLOR agreed to take less (billing/invoices.ts markInvoicePaid). */
   acceptShort: z.boolean().optional(),
+  note: z.string().trim().max(500).optional(),
 });
 opsInvoicesRouter.post('/ops/invoices/:id/mark-paid', ...BILLING, (req: Request, res) =>
   outsideTenant('ops: mark an invoice paid', async () => {
@@ -305,9 +306,17 @@ opsInvoicesRouter.post('/ops/invoices/:id/mark-paid', ...BILLING, (req: Request,
       return res.status(400).json({ error: say[field] || 'Check the payment details.' });
     }
     const paidOn = new Date(`${parsed.data.paidOn}T00:00:00+05:30`);
-    if (paidOn.getTime() > Date.now() + 86400000) return res.status(400).json({ error: 'The date the money arrived cannot be in the future.' });
+    if (!Number.isFinite(+paidOn) || new Date(+paidOn + 19800000).toISOString().slice(0, 10) !== parsed.data.paidOn)
+      return res.status(400).json({ error: 'Enter a valid payment date.' });
+    if (paidOn.getTime() > Date.now()) return res.status(400).json({ error: 'The date the money arrived cannot be in the future.' });
     try {
-      const r = await markInvoicePaid(String(req.params.id), { reference: parsed.data.reference, paidOn, amount: parsed.data.amount ?? null, tdsDeducted: parsed.data.tdsDeducted ?? null, acceptShort: parsed.data.acceptShort === true }, req.auth!.userId);
+      const r = await markInvoicePaid(String(req.params.id), { reference: parsed.data.reference, paidOn, amount: parsed.data.amount ?? null, tdsDeducted: parsed.data.tdsDeducted ?? null, acceptShort: parsed.data.acceptShort === true, note: parsed.data.note }, req.auth!.userId);
+      if ('reviewId' in r) {
+        await audit(req, 'INVOICE_ADJUSTMENT_REQUESTED', { accountId: r.invoice.accountId }, {
+          invoiceId: r.invoice.id, eventId: r.reviewId, shortBy: r.shortBy, amount: parsed.data.amount, note: parsed.data.note,
+        });
+        return res.status(202).json({ ...(await full(r.invoice.id)), reviewId: r.reviewId, paymentDetail: r.detail });
+      }
       await audit(req, 'INVOICE_MARKED_PAID', { accountId: r.invoice.accountId }, { invoiceId: r.invoice.id, number: r.invoice.number, amount: r.invoice.paidAmount, tdsDeducted: r.invoice.tdsDeducted ?? null, reference: r.invoice.paymentReference, paidUntil: r.paidUntil, shortBy: r.shortBy || null });
       res.json({ ...(await full(r.invoice.id)), paidUntil: r.paidUntil, paymentDetail: r.detail });
     } catch (e) {

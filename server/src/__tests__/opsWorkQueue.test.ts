@@ -35,6 +35,7 @@ it('combines current work, scopes customer pages, and keeps approval decisions i
   await db.billingInvoice.createMany({ data: [
     { accountId, number: 'Q-' + rnd(), status: 'ISSUED', dueDate: yesterday, total: 5500 },
     { accountId, status: 'PAID', dueDate: yesterday },
+    { accountId, status: 'ISSUED', dueDate: yesterday, total: 7700, paymentReviewId: 'finance-' + rnd() },
   ] });
   const approval = { accountId, kind: 'DEAL', payload: {}, summary: 'Review monthly offer', reason: 'Renewal', requestedBy: support.userId, expiresAt: new Date(Date.now() + 3600000) };
   const review = await db.opsApproval.create({ data: approval });
@@ -49,7 +50,9 @@ it('combines current work, scopes customer pages, and keeps approval decisions i
   expect(single.body.approvals.map((i: any) => i.id)).toEqual([review.id]);
   expect((await query({ view: 'mine' })).items[0]).toMatchObject({ kind: 'demo', timing: 'today', mine: true });
   expect((await query({ q: 'north mill', view: 'due' })).total).toBe(1);
-  expect((await query({ kind: 'invoice', view: 'due' })).items[0]).toMatchObject({ timing: 'overdue', amount: 5500 });
+  const invoices = await query({ kind: 'invoice', view: 'due' });
+  expect(invoices.total).toBe(1);
+  expect(invoices.items[0]).toMatchObject({ timing: 'overdue', amount: 5500 });
   expect((await query({ q: '%' })).total).toBe(0);
   await db.supportTicket.createMany({ data: Array.from({ length: 6 }, () => entry) });
   const next = await query({ page: 1 });

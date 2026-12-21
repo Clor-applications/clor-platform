@@ -15,8 +15,8 @@ import { outsideTenant } from '../utils/tenantScope.js';
 /** Every wording that asks for an invoice's money. */
 export const ASKING_TEMPLATES = ['billing.invoice_issued', 'billing.invoice_reminder', 'billing.invoice_overdue', 'billing.renewal_invoice'];
 
-export async function cancelUnsentInvoiceMail(invoiceId: string, why: 'PAID' | 'VOID'): Promise<number> {
-  const reason = why === 'PAID' ? 'Not sent: the invoice was paid before this email went.' : 'Not sent: the invoice was cancelled before this email went.';
+export async function cancelUnsentInvoiceMail(invoiceId: string, why: 'PAID' | 'VOID' | 'REVIEW'): Promise<number> {
+  const reason = why === 'REVIEW' ? 'Payment is under review. Collection paused.' : why === 'PAID' ? 'Not sent: the invoice was paid before this email went.' : 'Not sent: the invoice was cancelled before this email went.';
   return outsideTenant('billing: call off unsent invoice mail', () => cancelUnsent({ relatedType: 'BillingInvoice', relatedId: invoiceId, templateKeys: ASKING_TEMPLATES }, reason)).catch((e) => {
     console.error('[billing.invoiceMailCancel] unsent mail not called off:', e instanceof Error ? e.message : e);
     return 0;

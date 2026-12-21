@@ -774,7 +774,7 @@ opsRouter.get('/ops/home', (req, res) =>
     ]);
     const at = new Date(now);
     const trialsWhere = { status: 'trialing', trialEndsAt: { gte: at, lte: new Date(now + 7 * DAY) } };
-    const invoicesWhere = { status: 'ISSUED', dueDate: { lt: at } };
+    const invoicesWhere = { status: 'ISSUED', paymentReviewId: null, dueDate: { lt: at } };
     /* A ticket with CLOR that is urgent, or that nobody has taken. */
     const ticketsWhere = { status: 'OPEN', OR: [{ priority: 'URGENT' }, { assignedOperatorId: null }] };
     const approvalsWhere = { status: 'PENDING', expiresAt: { gt: at } };

@@ -133,16 +133,34 @@ describe('invoices to customers', () => {
     expect(short.body.error).toContain('₹480.00 short');
     expect((await request(app).get(`/api/billing/invoices/${d.body.id}`).set(at(cust)).expect(200)).body.status).toBe('ISSUED');
 
-    const p = await request(app).post(`/api/ops/invoices/${d.body.id}/mark-paid`).set(h).send({ reference: 'UTR123456789012', paidOn: new Date().toISOString().slice(0, 10), amount: 150000, acceptShort: true }).expect(200);
-    expect(p.body).toMatchObject({ status: 'PAID', paidAmount: 150000, paymentReference: 'UTR123456789012' });
+    const mark = (amount: number, note?: string) => request(app).post(`/api/ops/invoices/${d.body.id}/mark-paid`).set(h)
+      .send({ reference: 'UTR123456789012', paidOn: new Date().toISOString().slice(0, 10), amount, tdsDeducted: 1000, acceptShort: true, note });
+    await mark(198000).expect(409);
+    await mark(149000).expect(400);
+    const pending = await mark(149000, 'Service credit agreed with the customer').expect(202);
+    expect(pending.body).toMatchObject({ status: 'ISSUED', checkingPayment: true });
+    const decision = (headers: Record<string, string>, action: string, version: number) =>
+      request(app).post(`/api/ops/payments/events/${pending.body.reviewId}/review`).set(headers).send({ action, version, note: 'Reviewed the credit agreement' });
+    await decision(h, 'APPROVE', 0).expect(403);
+    const otherOp = await operator();
+    process.env.CLOR_OPERATOR_USER_IDS = [op.userId, otherOp.op.userId].join(',');
+    await decision(otherOp.h, 'RETURN', 0).expect(200);
+    await decision(otherOp.h, 'APPROVE', 0).expect(409);
+    await mark(149000, 'Another attempt to settle').expect(409);
+    expect((await request(app).get(`/api/billing/invoices/${d.body.id}`).set(at(cust))).body).toMatchObject({ status: 'ISSUED', checkingPayment: true, payTo: null });
+    await decision(h, 'ADJUST', 1).expect(200);
+    await decision(otherOp.h, 'APPROVE', 2).expect(200);
+    await decision(otherOp.h, 'APPROVE', 2).expect(409);
+    const p = await request(app).get(`/api/ops/invoices/${d.body.id}`).set(h).expect(200);
+    expect(p.body).toMatchObject({ status: 'PAID', paidAmount: 149000, tdsDeducted: 1000, paymentReference: 'UTR123456789012' });
     expect((await getSubscription(accountId))?.status).toBe('active');
-    expect(p.body.paidUntil).toBeTruthy();
+    expect((await getSubscription(accountId))?.currentPeriodEnd).toBeTruthy();
     await request(app).post(`/api/ops/invoices/${d.body.id}/mark-paid`).set(h).send({ reference: 'UTR999999999999', paidOn: new Date().toISOString().slice(0, 10) }).expect(409);
     await request(app).post(`/api/ops/invoices/${d.body.id}/void`).set(h).send({ reason: 'mistake' }).expect(409);
     expect((await request(app).get(`/api/billing/invoices/${d.body.id}`).set(at(cust)).expect(200)).body.payTo).toBeNull();
 
     const log = await db(() => platformPrisma.operatorAuditEvent.findMany({ where: { operatorUserId: op.userId, action: { startsWith: 'INVOICE_' } }, orderBy: { at: 'asc' } }));
-    expect(log.map((e) => e.action)).toEqual(['INVOICE_DRAFTED', 'INVOICE_DRAFT_CHANGED', 'INVOICE_ISSUED', 'INVOICE_MARKED_PAID']);
+    expect(log.map((e) => e.action)).toEqual(['INVOICE_DRAFTED', 'INVOICE_DRAFT_CHANGED', 'INVOICE_ISSUED', 'INVOICE_ADJUSTMENT_REQUESTED']);
     /* The shortfall CLOR agreed to is on the operator log. */
     expect((log.at(-1)?.detail as any)?.shortBy).toBe(48000);
   });
