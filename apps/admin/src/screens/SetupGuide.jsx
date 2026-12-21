@@ -6,6 +6,8 @@ import { getAccountMe, listInvitations, memberDirectory } from '@platform/admin/
 import { getAccountOverview } from '@platform/admin/admin';
 import { getPolicy } from '@platform/admin/security';
 import { canStart, peopleCheck } from './setupChecks';
+import { StepWork } from './SetupWork';
+import { useSetupWork } from './useSetupWork';
 import { WsDrawer } from './wsKit';
 import './workspace.css';
 
@@ -133,12 +135,17 @@ function CompanyGuide({ tenant, goTo, navItems, openApp }) {
         <span>Setup</span><span className="sr-only">: {done} of {steps.length} done</span>
       </button>
 
-      <SetupChecklist steps={steps} openApp={openApp} retry={() => setAttempt(n => n + 1)} open={open} onClose={() => setOpen(false)} goTo={goTo} companyName={tenant.name} canOpen={key => !navItems || navItems.some(item => item.key === key)} />
+      <SetupChecklist orgId={orgId} steps={steps} openApp={openApp} retry={() => setAttempt(n => n + 1)} open={open} onClose={() => setOpen(false)} goTo={goTo} companyName={tenant.name} canOpen={key => !navItems || navItems.some(item => item.key === key)} />
     </>
   );
 }
 
-export function SetupChecklist({ steps, open, onClose, goTo, openApp, retry, companyName, canOpen = () => true }) {
+export function SetupChecklist(props) {
+  return props.open ? <OpenChecklist key={props.orgId} {...props} /> : null;
+}
+
+function OpenChecklist({ orgId, steps, open, onClose, goTo, openApp, retry, companyName, canOpen = () => true }) {
+  const work = useSetupWork(orgId);
   const done = steps.filter(step => step.done).length;
   const pct = done / steps.length;
   const next = steps.find(step => !step.done && canStart(step, canOpen, openApp));
@@ -147,30 +154,39 @@ export function SetupChecklist({ steps, open, onClose, goTo, openApp, retry, com
       <div className="ws-meter-bar" role="meter" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done} aria-label="Setup progress">
         <span style={{ width: `${Math.round(pct * 100)}%` }} />
       </div>
+      {work.loading && <p role="status">Checking who is responsible…</p>}
+      {work.data?.readOnly && <p>{work.data.readOnly}</p>}
+      {work.error && <div role="alert" className="ws-step-work">{work.error}
+        <button type="button" className="ws-btn ws-btn--quiet" onClick={work.reload}>Reload assignments</button>
+      </div>}
       <ol className="ws-setup-steps">
         {steps.map((s) => (
-          <li key={s.key} data-done={s.done || undefined}>
-            <span className="ws-setup-step-mark" aria-hidden="true">{s.done ? <Check size={14} /> : null}</span>
-            <span className="ws-item-text">
-              <span className="ws-item-title">{s.title}</span>
-              <span className="ws-item-sub">{s.done ? s.result || 'Done' : s.app || canOpen(s.screen) ? s.text : 'Ask an administrator with access to complete this step.'}</span>
-            </span>
-            {s.state === 'failed' && retry ? (
-              <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" aria-label="Retry People check" onClick={retry}>Retry</button>
-            ) : s.done || !canStart(s, canOpen, openApp) ? null : (
-              <button
-                type="button"
-                className="ws-btn ws-btn--quiet ws-btn--small ws-btn--trail"
-                aria-label={`${next === s ? 'Continue' : 'Open'} · ${s.title}`}
-                onClick={() => {
-                  onClose();
-                  if (s.app) openApp(s.app, s.screen);
-                  else goTo?.(s.screen, s.params);
-                }}
-              >
-                {next === s ? 'Continue' : 'Open'} <ChevronRight size={14} aria-hidden="true" />
-              </button>
-            )}
+          <li key={s.key} data-done={s.done || undefined} className="ws-guided-step">
+            <div className="ws-step-heading">
+              <span className="ws-setup-step-mark" aria-hidden="true">{s.done ? <Check size={14} /> : null}</span>
+              <span className="ws-item-text">
+                <span className="ws-item-title">{s.title}</span>
+                <span className="ws-item-sub">{s.done ? s.result || 'Done' : s.app || canOpen(s.screen) ? s.text : 'Ask an administrator with access to complete this step.'}</span>
+              </span>
+              {s.state === 'failed' && retry ? (
+                <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" aria-label="Retry People check" onClick={retry}>Retry</button>
+              ) : s.done || !canStart(s, canOpen, openApp) ? null : (
+                <button
+                  type="button"
+                  className="ws-btn ws-btn--quiet ws-btn--small ws-btn--trail"
+                  aria-label={`${next === s ? 'Continue' : 'Open'} · ${s.title}`}
+                  onClick={() => {
+                    onClose();
+                    if (s.app) openApp(s.app, s.screen);
+                    else goTo?.(s.screen, s.params);
+                  }}
+                >
+                  {next === s ? 'Continue' : 'Open'} <ChevronRight size={14} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+            <StepWork work={work} step={s.key} openTicket={canOpen('support') && goTo
+              ? ticket => { onClose(); goTo('support', { ticket }); } : null} />
           </li>
         ))}
       </ol>

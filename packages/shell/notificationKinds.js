@@ -69,6 +69,7 @@ export const KIND = {
   'attendance.month_open': 'Month not locked yet',
   'attendance.requests_waiting': 'Attendance corrections waiting for a decision',
   'reader.silent': 'Readers that have gone quiet',
+  'workspace.setup_assigned': 'Company setup assignments',
   'workspace.invitation_waiting': 'Invitations not accepted yet',
   'workspace.admin_no_authenticator': 'Administrators without an authenticator app',
   'workspace.closure_soon': 'Company closure coming up',
