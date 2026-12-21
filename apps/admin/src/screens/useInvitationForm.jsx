@@ -48,20 +48,21 @@ export function useInvitationForm({ tenant, companies, open, close, onSent }) {
 
   const [roles, setRoles] = useState(null);
   const [roleId, setRoleId] = useState('');
+  const [roleRetry, setRoleRetry] = useState(0);
   useEffect(() => {
-    setCustom(false);
     setRoles(null);
     setRoleId('');
     if (!open || !tenant?.id) return undefined;
     let live = true;
     listRoles(tenant.id)
       .then((r) => live && setRoles(Array.isArray(r?.roles) ? r.roles : []))
-      .catch(() => live && setRoles([]));
+      .catch(() => live && setRoles(false));
     return () => { live = false; };
-  }, [open, tenant?.id]);
+  }, [open, tenant?.id, roleRetry]);
 
   useEffect(() => {
     if (!open) {
+      setCustom(false);
       setEmail('');
       setRole('MEMBER');
       setRoleId('');
@@ -75,9 +76,13 @@ export function useInvitationForm({ tenant, companies, open, close, onSent }) {
   const selected = (branches || []).filter(branch => branchIds.includes(branch.id));
   const branchName = branch => branch.branchName || branch.name || branch.branchCode || branch.id;
   const needsBranch = customBranches && !selected.length;
-  const valid = emailOk && picked.size > 0 && !needsBranch;
+  const chosenRole = picked.has(tenant?.id) && roleId && roles && roles.find(r => r.id === roleId);
+  const adminRole = chosenRole?.roleType === 'ADMIN';
+  const conflict = customBranches && adminRole;
+  const peopleRole = chosenRole?.permissions?.some(p => p.allowed && p.permission?.module === 'PEOPLE');
+  const valid = emailOk && picked.size > 0 && !needsBranch && !conflict;
   /* Why Send is off, said beside it rather than left to guess. */
-  const sendRule = !emailOk ? 'Enter their email address to send the invitation.' : picked.size === 0 ? 'Pick at least one company to send the invitation.' : needsBranch ? 'Select an active branch or use the default.' : '';
+  const sendRule = !emailOk ? 'Enter their email address to send the invitation.' : picked.size === 0 ? 'Pick at least one company to send the invitation.' : conflict ? 'Company administrators can use every branch. Choose another role or clear “Choose specific branches”.' : needsBranch ? 'Select an active branch or use the default.' : '';
   /* Typed into the form: closing it asks before the words are lost. */
   const inviteDirty = Boolean(email.trim()) || role !== 'MEMBER' || Boolean(roleId) || customBranches
     || (tenant?.id ? picked.size !== 1 || !picked.has(tenant.id) : picked.size > 0);
@@ -169,6 +174,10 @@ export function useInvitationForm({ tenant, companies, open, close, onSent }) {
             {picked.size > 1 && <span className="ui-caption">Other companies use their default branch.</span>}
           </fieldset>
         )}
+        {roles === false && picked.has(tenant?.id) && <p role="alert" className="text-sm">
+          Could not check company roles. Sending now gives no starting app role.{' '}
+          <button type="button" className="ws-link" onClick={() => setRoleRetry(n => n + 1)}>Retry roles</button>
+        </p>}
         {roles?.length && tenant?.id && picked.has(tenant.id) ? (
           <div className="grid">
             <label htmlFor="ws-invite-company-role" className="text-sm">Role in {tenant.name}</label>
@@ -179,13 +188,19 @@ export function useInvitationForm({ tenant, companies, open, close, onSent }) {
               ))}
             </select>
             <span id="ws-invite-company-role-help" className="ui-caption">
-              {roleId ? 'The role decides which apps and screens they can open.' : 'Without a role they can sign in but open no app until somebody gives one.'}
+              {adminRole ? 'This person can administer the entire company, including every branch.' : roleId ? customBranches ? 'This role only applies when working in the selected branches.' : 'This role applies in any branch they can open, including branches added to their access later.' : 'Without a role they can sign in but open no app until somebody gives one.'}
               {picked.size > 1 ? ' A role in another company is given from that company.' : ''}
             </span>
           </div>
         ) : null}
+        {peopleRole && !adminRole && <p className="text-sm">
+          {chosenRole.ownDocumentsOnly
+            ? 'In People, this role covers their own employee record and their reporting team, which may span branches.'
+            : 'In People, this role can cover employees across the company. Choosing a branch limits where they work, but does not filter employee records.'}
+        </p>}
+        {customBranches && role !== 'MEMBER' && <p className="text-sm">The account role applies across the account, even with specific branches selected.</p>}
         {sendRule ? <p id="ws-invite-rule" className="ui-caption">{sendRule}</p> : null}
-        <p className="ws-notice" aria-live="polite">{accessPreview({ role, companyNames, companyRole: roleId && picked.has(tenant?.id) ? { name: roles?.find((r) => r.id === roleId)?.name || 'the chosen role', company: tenant?.name || 'this company' } : null })}
+        <p className="ws-notice" aria-live="polite">{accessPreview({ role, companyNames, companyRole: chosenRole ? { name: chosenRole.name, company: tenant?.name || 'this company' } : null })}
           {customBranches && selected.length > 0 ? ` Branches in ${tenant.name}: ${selected.map(branchName).join(', ')}.` : null}
         </p>
       </form>

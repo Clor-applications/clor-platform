@@ -5,6 +5,7 @@ import { apiFetch } from '@platform/http';
 import { getAccountMe, listInvitations, memberDirectory } from '@platform/admin/account';
 import { getAccountOverview } from '@platform/admin/admin';
 import { getPolicy } from '@platform/admin/security';
+import { canStart, peopleCheck } from './setupChecks';
 import { WsDrawer } from './wsKit';
 import './workspace.css';
 
@@ -19,7 +20,7 @@ import './workspace.css';
 const isPrivileged = (m) => m.accountRole === 'OWNER' || m.accountRole === 'ADMIN' || (m.companies || []).some((c) => c.isAdmin);
 
 /** The steps, each done or not, from what the server returned. Pure, for the tests. */
-export function setupSteps({ tenantId, overview, profile, directory, invitations, policy }) {
+export function setupSteps({ tenantId, overview, profile, directory, invitations, policy, people }) {
   const company = (overview?.companies || []).find((c) => c.orgId === tenantId);
   const members = directory?.members || [];
   const here = members.map((m) => ({ ...m, place: (m.companies || []).find((c) => c.orgId === tenantId) })).filter((m) => m.place && m.status === 'ACTIVE');
@@ -56,6 +57,19 @@ export function setupSteps({ tenantId, overview, profile, directory, invitations
       screen: 'members',
       done: here.length > 0 && missingAccess.length === 0,
     },
+    ...(people ? [{
+      key: 'people',
+      title: 'Check employees in People',
+      text: people.state === 'loading' ? 'Checking the employee directory…'
+        : people.state === 'failed' ? 'Could not check People. Retry before adding employees.'
+          : people.state === 'restricted' ? 'Ask someone with access to Employees in People to check the directory.'
+            : 'No current employees are visible to you. Ask HR to check the list before adding or importing employees. A staff invitation only gives sign-in access.',
+      result: `People shows ${people.count} current ${people.count === 1 ? 'employee' : 'employees'} in your view.`,
+      app: 'people',
+      screen: 'employees',
+      state: people.state,
+      done: people.state === 'ready' && people.count > 0,
+    }] : []),
     {
       key: 'secure',
       title: 'Protect admin sign-in',
@@ -66,34 +80,38 @@ export function setupSteps({ tenantId, overview, profile, directory, invitations
   ];
 }
 
-export default function SetupGuide({ tenant, goTo, screen, navItems }) {
-  return <CompanyGuide key={`${tenant?.id}:${screen}`} tenant={tenant} goTo={goTo} navItems={navItems} />;
+export default function SetupGuide({ tenant, goTo, screen, navItems, openApp }) {
+  return <CompanyGuide key={`${tenant?.id}:${tenant?.branchId}:${screen}`} tenant={tenant} goTo={goTo} navItems={navItems} openApp={openApp} />;
 }
 
-function CompanyGuide({ tenant, goTo, navItems }) {
+function CompanyGuide({ tenant, goTo, navItems, openApp }) {
   const [steps, setSteps] = useState(null);
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const orgId = tenant?.id;
+  const hasPeople = tenant?.subscriptions?.includes('people');
 
   useEffect(() => {
     if (!orgId) return undefined;
     let live = true;
     (async () => {
-      const me = await getAccountMe().catch(() => null);
+      const me = await getAccountMe();
       if (!live || !['OWNER', 'ADMIN'].includes(me?.role)) return;
-      const [overview, profile, directory, invitations, policy] = await Promise.all([
+      const [overview, profile, directory, invitations, policy, people] = await Promise.all([
         getAccountOverview(),
         apiFetch(`/orgs/${encodeURIComponent(orgId)}/company-profile`, { skipWarehouseHeader: true }).then(r => r.company),
         memberDirectory(),
         listInvitations().then(r => r.invitations),
         getPolicy().then(r => r.policy),
+        !hasPeople ? null : !me.apps?.includes('people') ? { state: 'restricted' }
+          : apiFetch(`/orgs/${encodeURIComponent(orgId)}/people/overview`, { skipWarehouseHeader: true })
+            .then(result => peopleCheck(result), error => peopleCheck(null, error)),
       ]);
-      if (live) setSteps(setupSteps({ tenantId: orgId, overview, profile, directory, invitations, policy }));
+      if (live) setSteps(setupSteps({ tenantId: orgId, overview, profile, directory, invitations, policy, people }));
     })().catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [orgId, attempt]);
+  }, [orgId, hasPeople, attempt]);
 
   if (failed) return <button type="button" className="ui-split-mod ws-setup-ring" title="Setup progress unavailable. Try again."
     onClick={() => { setFailed(false); setAttempt(n => n + 1); }}>Retry setup check</button>;
@@ -115,15 +133,15 @@ function CompanyGuide({ tenant, goTo, navItems }) {
         <span>Setup</span><span className="sr-only">: {done} of {steps.length} done</span>
       </button>
 
-      <SetupChecklist steps={steps} open={open} onClose={() => setOpen(false)} goTo={goTo} companyName={tenant.name} canOpen={key => !navItems || navItems.some(item => item.key === key)} />
+      <SetupChecklist steps={steps} openApp={openApp} retry={() => setAttempt(n => n + 1)} open={open} onClose={() => setOpen(false)} goTo={goTo} companyName={tenant.name} canOpen={key => !navItems || navItems.some(item => item.key === key)} />
     </>
   );
 }
 
-export function SetupChecklist({ steps, open, onClose, goTo, companyName, canOpen = () => true }) {
+export function SetupChecklist({ steps, open, onClose, goTo, openApp, retry, companyName, canOpen = () => true }) {
   const done = steps.filter(step => step.done).length;
   const pct = done / steps.length;
-  const next = steps.find(step => !step.done && canOpen(step.screen));
+  const next = steps.find(step => !step.done && canStart(step, canOpen, openApp));
   return (
     <WsDrawer open={open} onClose={onClose} title="Set up your workspace" description={`${companyName ? companyName + ' · ' : ''}${done} of ${steps.length} done`}>
       <div className="ws-meter-bar" role="meter" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={done} aria-label="Setup progress">
@@ -135,16 +153,19 @@ export function SetupChecklist({ steps, open, onClose, goTo, companyName, canOpe
             <span className="ws-setup-step-mark" aria-hidden="true">{s.done ? <Check size={14} /> : null}</span>
             <span className="ws-item-text">
               <span className="ws-item-title">{s.title}</span>
-              <span className="ws-item-sub">{s.done ? s.result || 'Done' : canOpen(s.screen) ? s.text : 'Ask an administrator with access to complete this step.'}</span>
+              <span className="ws-item-sub">{s.done ? s.result || 'Done' : s.app || canOpen(s.screen) ? s.text : 'Ask an administrator with access to complete this step.'}</span>
             </span>
-            {s.done || !canOpen(s.screen) ? null : (
+            {s.state === 'failed' && retry ? (
+              <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" aria-label="Retry People check" onClick={retry}>Retry</button>
+            ) : s.done || !canStart(s, canOpen, openApp) ? null : (
               <button
                 type="button"
                 className="ws-btn ws-btn--quiet ws-btn--small ws-btn--trail"
                 aria-label={`${next === s ? 'Continue' : 'Open'} · ${s.title}`}
                 onClick={() => {
                   onClose();
-                  goTo?.(s.screen, s.params);
+                  if (s.app) openApp(s.app, s.screen);
+                  else goTo?.(s.screen, s.params);
                 }}
               >
                 {next === s ? 'Continue' : 'Open'} <ChevronRight size={14} aria-hidden="true" />

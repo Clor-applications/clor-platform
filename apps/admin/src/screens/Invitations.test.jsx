@@ -190,3 +190,29 @@ describe('Workspace → Invitations', () => {
     expect(send).toHaveAccessibleDescription('Enter their email address to send the invitation.');
   });
 });
+
+it('retains the branch through a role retry and blocks an administrator role with a branch restriction', async () => {
+  roles.listBranches.mockResolvedValue({ branches: [{ id: 'east', branchName: 'East office' }] });
+  roles.listRoles.mockRejectedValueOnce(Error()).mockResolvedValue({ roles: [
+    { id: 'a', roleType: 'ADMIN', name: 'Administrator' },
+    { id: 'hr', name: 'HR User', permissions: [{ allowed: true, permission: { module: 'PEOPLE' } }] },
+  ] });
+  render(<Invitations tenant={tenant} companies={companies} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Invite people/ }));
+  fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'hr@example.test' } });
+  fireEvent.click(screen.getByLabelText('Choose specific branches'));
+  fireEvent.click(await screen.findByLabelText('East office'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry roles' }));
+  const role = await screen.findByLabelText('Role in Anand Traders');
+  fireEvent.change(role, { target: { value: 'a' } });
+  const submit = screen.getByRole('button', { name: /Send invitation/ });
+  expect(submit).toBeDisabled();
+  expect(screen.getByText(/Company administrators can use every branch/)).toBeVisible();
+  fireEvent.change(role, { target: { value: 'hr' } });
+  expect(screen.getByText(/cover employees across the company/)).toBeVisible();
+  expect(screen.getByLabelText('East office')).toBeChecked();
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.createInvitation).toHaveBeenCalledWith({
+    email: 'hr@example.test', accountRole: 'MEMBER', grants: [{ orgId: tenant.id, branchIds: ['east'], roleIds: ['hr'] }],
+  }));
+});
