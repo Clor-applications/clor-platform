@@ -1,3 +1,4 @@
+import { indiaTime } from './outsideAccessModel';
 import { appState, todayLines, renewalNotice, areaOf, dateWords, trialEndLabel } from './adminHomeData';
 import { CountLine } from '@ui/components/ui/CountLine';
 import React, { useEffect, useRef, useState } from 'react';
@@ -259,14 +260,14 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
       const who = r.from?.name || r.person?.name || r.person?.email || 'An accountant';
       return {
         key: `outside-${r.id}`,
-        tag: days === 0 ? 'Expires today' : `Expires in ${plural(days, 'day')}`,
+        tag: days <= 1 ? 'Within 24 hours' : `Expires in ${plural(days, 'day')}`,
         pill: 'warn',
         tone: 'warn',
         action: 'Review access',
         icon: ICON.person,
-        title: `${who}’s access ends ${dateWords(r.expiresAt)}`,
+        title: `${who}’s access ends ${indiaTime(r.expiresAt)}`,
         sub: 'Renew it or let it lapse.',
-        go: go('outsideAccess'),
+        go: go('outsideAccess', { grant: r.id }),
       };
     });
   const noGstin = isAdmin && overview ? (overview.companies || []).filter((c) => !c.gstin && !c.archived) : [];

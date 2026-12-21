@@ -1,3 +1,4 @@
+import { indiaTime } from './outsideAccessModel';
 import { downloadCsv } from '@ui/utils/csv';
 import { isPrivileged, filterMembers, companiesIn } from './memberFilters';
 import { ListSkeleton, ListMessage } from '@ui/components/ui/ListFeedback';
@@ -568,9 +569,10 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                   {shown.isAdmin ? <span className="ws-tag ws-tag--workspace">Company admin</span> : null}
                 </div>
                 {isOutside && <p className="ws-notice">
-                  {shown.outsideAccess === 'ACTIVE' ? (shown.outsideExpiresAt ? 'Outside access ends on ' + day(shown.outsideExpiresAt) + '.' : 'Outside access has no end date.')
+                  {shown.outsideAccess === 'ACTIVE' ? (shown.outsideExpiresAt ? 'Outside access ends on ' + indiaTime(shown.outsideExpiresAt) + '.' : 'Outside access has no end date.')
                     : shown.outsideAccess === 'SUSPENDED' ? 'Outside access is paused.' : 'Outside access has ended.'}
                   {' '}Review the agreement in Outside access. Their own account stays separate.
+                  {shown.outsideAccess === 'ACTIVE' && !shown.roles.length && ' Use Change role to choose what they may do.'}
                 </p>}
                 <p className="ws-kicker">Apps</p>
                 {shown.apps.length ? (

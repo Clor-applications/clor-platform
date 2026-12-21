@@ -17,3 +17,10 @@ export function actionsFor(row) {
 }
 
 export const appsText = (apps) => (apps ? apps.map((a) => APP_LABEL[a] || a).join(', ') : 'Everything the company has');
+
+export const actionLabel = { add: 'Grant access', renew: 'Grant again', pause: 'Pause', resume: 'Resume', change: 'Change', end: 'End' };
+export const indiaDay = value => value ? new Date(+new Date(value) + 330 * 60000).toISOString().slice(0, 10) : '';
+export const endOfDay = day => day ? new Date(day + 'T23:59:59.999+05:30').toISOString() : null;
+export const indiaTime = value => value
+  ? new Date(value).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'medium' }) + ' IST'
+  : 'No end date';

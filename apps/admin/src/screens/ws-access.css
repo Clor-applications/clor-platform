@@ -426,3 +426,20 @@
 .ws-access-location .ws-row-link { min-height: 36px; }
 .ws-access-location .ui-select { min-height: 40px; min-width: 0; max-width: 100%; }
 .ws-access-location > label { margin-top: 6px; }
+
+.ws.ws-outside-form { min-height: 0; padding: 0; background: none; overflow-wrap: anywhere; }
+.ws-outside-form input[type="date"] { display: block; max-width: 100%; min-width: 0; }
+.ws-outside-form fieldset { min-width: 0; }
+.ws-access-review { padding: 12px; border-left: 3px solid currentColor; background: rgb(var(--fg) / 5%); }
+.ws-accountant-search { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-block: 12px; }
+.ws-accountant-search input[type="search"] { flex: 1 1 14rem; min-width: 0; }
+.ws-grant-card, .ws-grant-card dd { min-width: 0; overflow-wrap: anywhere; }
+
+.ws-member-drawer .ui-sheet-head p { overflow-wrap: anywhere; }
+@media (max-width: 800px), (pointer: coarse) {
+  .ws-accountants .ws-grant-actions .ws-row-link,
+  .ws-accountants .ws-main .ws-link,
+  .ws.ws-outside-form .ws-btn,
+  .ws.ws-outside-form fieldset label,
+  .ws-accountant-search label { min-height: 44px !important; }
+}

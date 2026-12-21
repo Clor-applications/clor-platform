@@ -5,6 +5,7 @@ import { BookOpen, Briefcase, Users, Wallet } from 'lucide-react';
 
 const api = vi.hoisted(() => ({
   getAccountMe: vi.fn(),
+  listOutsideAccess: vi.fn(),
   listAccountMembers: vi.fn(),
   listInvitations: vi.fn(),
   accountAudit: vi.fn(),
@@ -21,7 +22,7 @@ vi.mock('@platform/admin/account', () => ({
   listTickets: (...a) => api.listTickets(...a),
 }));
 vi.mock('@platform/admin/security', () => ({ getPolicy: async () => ({}), getAuthEvents: async () => ({ events: [] }) }));
-vi.mock('@platform/admin/outsideAccess', () => ({ listOutsideAccess: async () => ({ outsideAccess: [] }) }));
+vi.mock('@platform/admin/outsideAccess', () => ({ listOutsideAccess: () => api.listOutsideAccess() }));
 vi.mock('@platform/admin/admin', () => ({ getAccountOverview: (...a) => api.getAccountOverview(...a) }));
 vi.mock('@platform/operator', () => ({ operator: { contactEmail: 'info@clor.in' } }));
 const http = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -44,6 +45,7 @@ const NAV = ['home', 'companies', 'members', 'invitations', 'account', 'billing'
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
   http.apiFetch.mockReset();
+  api.listOutsideAccess.mockResolvedValue({ outsideAccess: [] });
   api.getAccountMe.mockResolvedValue({ role: 'OWNER', apps: ['accounting', 'payroll'] });
   api.listTickets.mockResolvedValue({ tickets: [] });
   api.getAccountOverview.mockResolvedValue({ account: { name: 'Neev Group' }, plan: { name: 'Growth', inGoodStanding: true, limits: { maxCompanies: 3, maxUsers: 10 } }, usage: { companies: 1, users: 4 }, companies: [{ orgId: 'c1', name: 'Neev Steels', gstin: '' }],
@@ -586,4 +588,16 @@ it('opens the waiting queue with the complete count across ticket pages', async 
   render(<AdminHome tenant={{ ...tenant, subscriptions: [] }} navItems={[...NAV, { key: 'support' }]} openScreen={openScreen} />);
   fireEvent.click(await screen.findByRole('button', { name: /CLOR replied to 103 tickets/ }));
   expect(openScreen).toHaveBeenCalledWith('support', { waiting: true });
+});
+
+it('opens the particular grant that is ending soon, without putting the email in the link', async () => {
+  api.listOutsideAccess.mockResolvedValue({ outsideAccess: [
+    { id: 'first', effective: 'ACTIVE', expiresAt: new Date(Date.now() + 3600000).toISOString(), person: { name: 'Priya', email: 'p@example.com' } },
+  ] });
+  const openScreen = vi.fn();
+  render(<AdminHome tenant={tenant} catalog={CATALOG} navItems={[...NAV, { key: 'outsideAccess', label: 'Outside access' }]} openScreen={openScreen} />);
+  const item = await screen.findByText(/Priya’s access ends/);
+  expect(item.textContent).toContain('IST');
+  fireEvent.click(item.closest('button') || screen.getByText('Review access'));
+  expect(openScreen).toHaveBeenCalledWith('outsideAccess', { grant: 'first' });
 });

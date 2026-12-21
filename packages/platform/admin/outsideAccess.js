@@ -8,6 +8,7 @@ const act = (id, what, body = {}) => apiFetch(`${base()}/${encodeURIComponent(id
 
 export const listOutsideAccess = () => apiFetch(base(), opts);
 export const changeOutsideAccess = (id, patch) => apiFetch(`${base()}/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch, ...opts });
-export const pauseOutsideAccess = (id, reason) => act(id, 'suspend', { reason });
-export const resumeOutsideAccess = (id) => act(id, 'resume');
-export const endOutsideAccess = (id, reason) => act(id, 'revoke', { reason });
+export const pauseOutsideAccess = (id, reason, reviewedAt) => act(id, 'suspend', { reason, reviewedAt });
+export const resumeOutsideAccess = (id, reviewedAt) => act(id, 'resume', { reviewedAt });
+export const endOutsideAccess = (id, reason, reviewedAt) => act(id, 'revoke', { reason, reviewedAt });
+export const addOutsideAccess = (companyId, body) => apiFetch(`/orgs/${encodeURIComponent(companyId)}/outside-access`, { method: 'POST', body, ...opts });
