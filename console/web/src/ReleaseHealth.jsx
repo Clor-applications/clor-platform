@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Activity, ArrowRight, CircleAlert, CircleCheck, Clock3, RefreshCw, Rocket, Sparkles } from 'lucide-react';
 
 import { api } from './api';
-import { exact, Loading, Notice, PageHead, Pill, useLoad } from './kit';
+import { useStatusCheck } from './useStatusCheck';
+import { exact, Loading, Notice, PageHead, Pill } from './kit';
 import './release-health.css';
 
 const STATUS = {
@@ -106,15 +107,15 @@ function Advice({ data, go }) {
 }
 
 export default function ReleaseHealth({ go, me }) {
-  const { data, error, loading, reload } = useLoad(api.releaseHealth);
-  const collecting = data?.trafficState === 'COLLECTING' && !error;
+  const { data, error, expired, loading, reload } = useStatusCheck(api.releaseHealth);
+  const collecting = data?.trafficState === 'COLLECTING' && !error && !loading;
   useEffect(() => {
     if (!collecting) return undefined;
     const timer = setInterval(reload, 30_000);
     return () => clearInterval(timer);
   }, [collecting, reload]);
 
-  const status = !error && data ? STATUS[data.status] : null;
+  const status = !error && !loading && data ? STATUS[data.status] : null;
   const Icon = status?.icon;
   return <div className="con-release-health">
     <PageHead title="Release health" titleClassName="con-display-title">
@@ -124,8 +125,8 @@ export default function ReleaseHealth({ go, me }) {
       </button>
       <Link go={go} href="/releases?live=1" className="ui-btn ui-btn-secondary ui-btn-sm"><Rocket size={15} aria-hidden="true" /> Releases</Link>
     </PageHead>
-    {loading && !data ? <Loading /> : null}
-    {error ? <Notice tone="bad">Release health could not be refreshed. Try again.</Notice> : null}
+    {loading ? <Loading /> : null}
+    {expired ? <Notice>{error.message}</Notice> : error ? <Notice tone="bad">Release health could not be refreshed. Try again.</Notice> : null}
     {status ? <>
       <section className="con-release-health-hero" data-tone={status.tone} aria-labelledby="release-verdict">
         <div className="con-release-health-verdict">

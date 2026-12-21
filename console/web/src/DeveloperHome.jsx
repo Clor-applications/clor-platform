@@ -7,7 +7,8 @@ import { Activity, ArrowRight, GitPullRequest, History, RefreshCw, Rocket, Searc
 import FirstShift from './FirstShift';
 import { releaseOverview, shiftAdvice, checkMeaning } from './operatorStatus';
 import { api } from './api';
-import { Notice, PageHead, Pill, When, useLoad } from './kit';
+import { useStatusCheck } from './useStatusCheck';
+import { Notice, PageHead, Pill, When } from './kit';
 import { incidentGuide, knowledgeHref } from './knowledgeArticles';
 import './developer-home.css';
 
@@ -24,7 +25,7 @@ function HomeLink({ go, href, className = 'con-link', children }) {
 function StatusQueue({ alarms, overview, go }) {
   const [group, setGroup] = useState('all');
   const feed = alarms.data;
-  const available = !alarms.error && feed?.reachable;
+  const available = !alarms.error && !alarms.loading && feed?.reachable;
   const open = (feed?.incidents || []).filter(({ step }) => step !== 'VERIFIED');
   const activeById = new Map(feed?.alarms?.map((alarm) => [alarm.id, alarm]));
   const tracked = open.map((incident) => {
@@ -46,10 +47,10 @@ function StatusQueue({ alarms, overview, go }) {
     time: alarm.changedAt, label: 'Action needed now', tone: 'bad', guide: incidentGuide(alarm.id),
     href: `/monitoring?${new URLSearchParams({ alarm: alarm.id })}`, action: 'Open alert', icon: Siren,
   }));
-  const rows = overview.error ? [] : overview.data?.rows || [];
+  const rows = overview.error || overview.loading ? [] : overview.data?.rows || [];
   const health = rows.find(({ key }) => key === 'api');
   const missingCheck = ['api', 'tests', 'backup', 'security'].some(key => !rows.some(row => row.key === key));
-  const failedPulls = overview.error ? null : overview.data?.failedPulls;
+  const failedPulls = overview.error || overview.loading ? null : overview.data?.failedPulls;
   const checks = (failedPulls || []).map((pull) => ({
     key: `pull-${pull.number}`, priority: 2, title: pull.title, detail: `${pull.area} · Opened by ${pull.author} · #${pull.number}`,
     time: pull.pushedAt, label: 'Checks failing', tone: 'bad', href: `/pulls?pull=${pull.number}`, action: 'Review change', icon: GitPullRequest,
@@ -72,16 +73,18 @@ function StatusQueue({ alarms, overview, go }) {
   // A new urgent alert must remain visible even when someone is reviewing checks.
   const urgent = queue.filter(row => row.priority === 0);
   const visible = groups.find(([key]) => key === group)[2];
-  const checksUnknown = !Array.isArray(failedPulls) || missingCheck || rows.some(row => row.tone === 'none' || !row.checkedAt);
-  const alarmsUnknown = feed && (!available || !feed.alarms?.length || feed.alarms.some(({ state }) => !state || state === 'INSUFFICIENT_DATA'));
+  const checksUnknown = !Array.isArray(failedPulls) || missingCheck || rows.some(row => !['ok', 'warn', 'bad'].includes(row.tone) || !row.checkedAt);
+  const alarmsUnknown = !available || !Array.isArray(feed.incidents) || !feed.alarms?.length || feed.alarms.some(({ state }) => !['OK', 'ALARM'].includes(state));
   const interrupted = alarms.error || alarmsUnknown || overview.error || (overview.data && checksUnknown);
-  const loading = (!feed && alarms.loading) || (!overview.data && overview.loading);
+  const loading = alarms.loading || overview.loading;
 
   return <section className="con-home-panel" aria-labelledby="home-attention">
     <header className="con-home-heading"><h2 id="home-attention">Needs attention</h2>
       {queue.length > 0 && <span className="con-home-count">{queue.length} {queue.length === 1 ? 'item' : 'items'}</span>}
     </header>
-    {interrupted ? <Notice>{available ? 'Some checks are unavailable.' : 'Cloud alarm status is unavailable.'}</Notice> : null}
+    {!loading && interrupted ? <Notice>{alarms.expired || overview.expired
+      ? (tracked.length ? 'These incidents were open at the last check. Refresh to confirm their status.' : 'Current alerts and checks need a refresh.')
+      : available && !alarmsUnknown ? 'Some checks are unavailable.' : 'Cloud alarm status is unavailable.'}</Notice> : null}
     {queue.length > 0 && <div className="con-queue-filters" role="group" aria-label="Filter attention items">
       {groups.map(([key, label, items]) => <button key={key} type="button" aria-pressed={group === key} onClick={() => setGroup(key)}>
         {label} <span>{items.length}</span>
@@ -103,13 +106,13 @@ function StatusQueue({ alarms, overview, go }) {
           </div>
         </div>
       </li>)}
-    </ul> : loading ? <ListSkeleton label="Checking incidents and changes…" rows={3} /> : interrupted || !health || health.tone === 'none' ? <p className="con-quiet">Some sources still need to be checked.</p> : <p className="con-home-empty">No active alerts, open incidents or failed checks in this list.</p>}
+    </ul> : loading ? <ListSkeleton label="Checking incidents and changes…" rows={3} /> : interrupted || !health || health.tone === 'none' ? null : <p className="con-home-empty">No active alerts, open incidents or failed checks in this list.</p>}
   </section>;
 }
 
 function ReleasePanel({ releases, overview, go }) {
-  const release = releases.error ? null : releases.data;
-  const overviewData = overview.error ? null : overview.data;
+  const release = releases.error || releases.loading ? null : releases.data;
+  const overviewData = overview.error || overview.loading ? null : overview.data;
   const live = overviewData?.liveApi;
   const { waiting, next } = releaseOverview(release) || {};
   return <section className="con-home-panel con-home-releases" aria-labelledby="home-release">
@@ -117,7 +120,7 @@ function ReleasePanel({ releases, overview, go }) {
     <div className="con-home-live">
       <small>Shared service version (API)</small>
       {live ? <strong><code>{live.revision}</code>{live.percent < 100 ? ` · ${live.percent}% of customer requests` : ''}</strong>
-        : <strong>{overview.loading && !overview.data ? 'Checking…' : 'Unavailable'}</strong>}
+        : <strong>{overview.loading ? 'Checking…' : 'Unavailable'}</strong>}
       {live?.checkedAt ? <span className="con-quiet">Checked <When at={live.checkedAt} /></span> : null}
       <small>App screens and the website can have different versions.</small>
       <HomeLink go={go} href="/release-health">Check release health<ArrowRight size={14} aria-hidden="true" /></HomeLink>
@@ -127,7 +130,7 @@ function ReleasePanel({ releases, overview, go }) {
         <p>Started by {waiting.actor} · Owner approval</p>
         <HomeLink go={go} href={`/releases?run=${waiting.id}`}>Review release<ArrowRight size={14} aria-hidden="true" /></HomeLink>
       </> : <>
-        <h3>{next?.[0] || (releases.loading && !releases.data ? 'Checking releases…' : 'Release status unavailable')}</h3>
+        <h3>{next?.[0] || (releases.loading ? 'Checking releases…' : 'Release status unavailable')}</h3>
         {next?.[1] ? <p>{next[1]}</p> : null}
         <HomeLink go={go} href="/releases">Open Releases<ArrowRight size={14} aria-hidden="true" /></HomeLink>
       </>}
@@ -140,7 +143,7 @@ function CheckSummary({ overview, go }) {
   const checks = overview.error ? [] : (overview.data?.rows || []).filter(
     (row) => ['api', 'tests', 'security', 'backup'].includes(row.key) && row.name && row.state,
   );
-  if (overview.loading && !overview.data) return <ListSkeleton label="Checking platform status…" rows={1} />;
+  if (overview.loading) return <ListSkeleton label="Checking platform status…" rows={1} />;
   if (!checks.length) return null;
   return <ul className="con-home-health" aria-label="Recent health checks">
     {checks.map(({ key, name, state, tone, checkedAt }) => (
@@ -156,17 +159,18 @@ function CheckSummary({ overview, go }) {
 }
 
 export default function DeveloperHome({ me, go }) {
-  const overview = useLoad(api.overview);
-  const alarms = useLoad(api.incidents);
-  const releases = useLoad(api.releases);
+  const overview = useStatusCheck(api.overview);
+  const alarms = useStatusCheck(api.incidents);
+  const releases = useStatusCheck(api.releases);
   const advice = shiftAdvice(overview, alarms, releases, me.role);
   const canLookup = me.role === 'OWNER' || me.role === 'ENGINEER';
   const checking = overview.loading || alarms.loading || releases.loading;
+  const lastRead = Math.min(overview.started, alarms.started, releases.started);
   const refresh = () => { overview.reload(); alarms.reload(); releases.reload(); };
   return <div className="con-developer-home">
     <div className="con-scene-band">
     <PageHead title="Daily overview" titleClassName="con-display-title">
-      {overview.data?.preview || alarms.data?.preview ? <Pill>Preview data</Pill> : null}
+      {advice.preview ? <Pill>Preview data</Pill> : null}
       <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={checking} onClick={refresh}>
         <RefreshCw size={15} aria-hidden="true" /> {checking ? 'Checking…' : 'Refresh'}
       </button>
@@ -181,6 +185,8 @@ export default function DeveloperHome({ me, go }) {
       </div>
       {advice.href && <HomeLink go={go} href={advice.href} className="ui-btn ui-btn-secondary">{advice.action}<ArrowRight size={15} aria-hidden="true" /></HomeLink>}
     </section>
+    {!checking && Number.isFinite(lastRead) && ![overview, alarms, releases].some(check => check.error) &&
+      <p className="con-quiet">Page loaded at {new Date(lastRead).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} on this device. Refresh for changes.</p>}
     <FirstShift />
     <CheckSummary overview={overview} go={go} />
     <div className="con-home-quick">

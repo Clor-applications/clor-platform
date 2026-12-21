@@ -4,7 +4,8 @@ import { ArrowLeft, ArrowRight, ChevronRight, ExternalLink } from 'lucide-react'
 import AppLogo from '@ui/components/brand/AppLogo';
 
 import { api } from './api';
-import { Pill, useLoad } from './kit';
+import { useStatusCheck } from './useStatusCheck';
+import { Pill } from './kit';
 import { PLATFORM_APPS } from './platformApps';
 
 function PlatformLink({ href, go, children, ...props }) {
@@ -20,13 +21,14 @@ function PlatformLink({ href, go, children, ...props }) {
 const platformAppHref = (id) => `/explore?view=map&app=${encodeURIComponent(id)}`;
 
 function PlatformStatus({ preview, go }) {
-  const { data, loading } = useLoad(api.overview);
-  const signals = data?.rows.filter(({ key }) => ['api', 'web'].includes(key)) ?? [];
+  const { data, loading, error, expired, reload } = useStatusCheck(api.overview);
+  const signals = loading || error ? [] : data?.rows.filter(({ key }) => ['api', 'web'].includes(key)) ?? [];
 
   return (
     <section className="con-platform-status" aria-label={preview ? 'Preview status' : 'Platform status'}>
       {preview ? <span className="con-quiet">Preview status</span> : null}
-      {signals.length ? signals.map(({ key, name, tone, state }) => (
+      {expired ? <button type="button" className="con-link" disabled={loading} onClick={reload}>Refresh old results</button>
+        : signals.length ? signals.map(({ key, name, tone, state }) => (
         <div key={key}><span>{name}</span><Pill tone={tone}>{state}</Pill></div>
       )) : <span className="con-quiet">{loading ? 'Checking platform status…' : 'Platform status unavailable'}</span>}
       <PlatformLink href="/monitoring" go={go} className="con-link">Monitoring<ChevronRight size={14} aria-hidden="true" /></PlatformLink>
