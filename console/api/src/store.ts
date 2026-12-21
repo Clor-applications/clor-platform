@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Pool } from 'pg';
+import { ticketsMatch } from './incidents.js';
 import type { Incident, IncidentEvent, IncidentStep, RequestEvidence, SupportEvidence } from './incidents.js';
 
 export type Role = 'OWNER' | 'ENGINEER' | 'VIEWER';
@@ -166,7 +167,8 @@ export function memoryStore(now: () => number = Date.now): Store & { audit: Audi
     async advanceIncident(id, from, event) {
       const current = incidents.get(id);
       if (!current || current.step !== from) return false;
-      if (event.step === 'VERIFIED' && !event.note && current.events.some(row => 'kind' in row && row.kind === 'SUPPORT')) return false;
+      if (event.step === 'VERIFIED' && (!ticketsMatch(current, event.reviewedTickets)
+        || (event.reviewedTickets?.length && !event.note?.trim()))) return false;
       incidents.set(id, { ...current, step: event.step, events: [...current.events, event] });
       return true;
     },
@@ -309,8 +311,10 @@ export function pgStore(pool: Pool): Store {
     async advanceIncident(id, from, event) {
       const result = await q(`UPDATE console_incident SET step = $3, events = events || jsonb_build_array($4::jsonb)
         WHERE id = $1 AND step = $2
-        AND ($3 <> 'VERIFIED' OR $5::boolean OR NOT (events @> '[{"kind":"SUPPORT"}]'::jsonb))`,
-        [id, from, event.step, JSON.stringify(event), Boolean(event.note)]);
+        AND ($3 <> 'VERIFIED' OR (
+          jsonb_path_query_array(events, '$[*] ? (@.kind == "SUPPORT").code') = $5::jsonb
+          AND ($5::jsonb = '[]'::jsonb OR $6::boolean)))`,
+        [id, from, event.step, JSON.stringify(event), JSON.stringify(event.reviewedTickets ?? []), Boolean(event.note?.trim())]);
       return result.rowCount === 1;
     },
     async attachRequest(id, event) {

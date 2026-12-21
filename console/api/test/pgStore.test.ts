@@ -88,6 +88,28 @@ describe.skipIf(!server)('the Postgres store', () => {
     expect(await store.advanceIncident('incident-one', 'INVESTIGATING', { step: 'FIX_IN_PROGRESS', at, actor: 'operator' })).toBe(true);
     const verified = { step: 'VERIFIED' as const, at, actor: 'operator' };
     expect(await store.advanceIncident('incident-one', 'FIX_IN_PROGRESS', verified)).toBe(false);
-    expect(await store.advanceIncident('incident-one', 'FIX_IN_PROGRESS', { ...verified, note: 'Checked with test data' })).toBe(true);
+    const previous = { ...verified, note: 'Checked with test data', reviewedTickets: ['T-777'] };
+    await store.attachRequest('incident-one', { ...report, code: 'T-778' });
+    expect(await store.advanceIncident('incident-one', 'FIX_IN_PROGRESS', previous)).toBe(false);
+    const reviewedTickets = ['T-777', 'T-778'];
+    expect(await store.advanceIncident('incident-one', 'FIX_IN_PROGRESS', { ...verified, reviewedTickets })).toBe(false);
+    expect(await store.advanceIncident('incident-one', 'FIX_IN_PROGRESS', { ...previous, reviewedTickets })).toBe(true);
+    expect((await store.getIncident('incident-one'))?.events.at(-1)).toMatchObject({ reviewedTickets });
+  });
+
+  it('commits either the last report or closure, never an unchecked report on a closed incident', async () => {
+    const at = Date.now();
+    const id = 'incident-race';
+    await store.openIncident({ id, alarmId: 'clor-server-busy', detectedAt: at, owner: 'first',
+      step: 'FIX_IN_PROGRESS', events: [{ step: 'FIX_IN_PROGRESS', at, actor: 'first', note: 'Testing' }] });
+    const report = { kind: 'SUPPORT' as const, code: 'T-902', app: 'people', reportedAt: at, at, actor: 'first', symptom: 'LOAD', requestId: null };
+    const [closed, attached] = await Promise.all([
+      store.advanceIncident(id, 'FIX_IN_PROGRESS', { step: 'VERIFIED', at, actor: 'second', note: 'Service checked', reviewedTickets: [] }),
+      store.attachRequest(id, report),
+    ]);
+    expect(Number(closed) + Number(attached)).toBe(1);
+    const saved = await store.getIncident(id);
+    expect(saved?.step).toBe(closed ? 'VERIFIED' : 'FIX_IN_PROGRESS');
+    expect(saved?.events.some(row => 'kind' in row && row.kind === 'SUPPORT')).toBe(attached);
   });
 });

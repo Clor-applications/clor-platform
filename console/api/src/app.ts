@@ -10,7 +10,7 @@ import type { Cloud, ReleaseAdviceEvidence } from './cloud.js';
 import { cloudflareOn, githubOn, passwordOn, type Config } from './config.js';
 import { exploreGuide, guideRevision, visibleRepoPath } from './explore.js';
 import { GitHubError, onlyReleaseRecord, type GitHub, type Run } from './github.js';
-import { ALARMS, INCIDENT_STEPS } from './incidents.js';
+import { ALARMS, INCIDENT_STEPS, ticketsMatch } from './incidents.js';
 import { supportPayload, verifyGrant, type Grant } from './grant.js';
 import { blocksConsoleMerge, marksFor, writtenBy } from './marks.js';
 import { savedPlatformChecks } from './platformChecks.js';
@@ -681,7 +681,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
   }));
 
   guarded.patch('/monitoring/incidents/:id', changeIncident, wrap(async (req, res) => {
-    const parsed = z.object({ step: z.enum(INCIDENT_STEPS), note: z.string().trim().max(500).optional() }).safeParse(req.body);
+    const parsed = z.object({ step: z.enum(INCIDENT_STEPS), note: z.string().trim().max(500).optional(),
+      reviewedTickets: z.array(reportFields.shape.code).optional() }).safeParse(req.body);
     if (!parsed.success || (parsed.data.step === 'FIX_IN_PROGRESS' && !parsed.data.note)) {
       return res.status(400).json({ error: 'Choose the next step and describe the fix when you start it.' });
     }
@@ -691,10 +692,13 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     if (INCIDENT_STEPS[INCIDENT_STEPS.indexOf(current.step) + 1] !== step) {
       return res.status(409).json({ error: 'Choose the next step in the incident timeline. Refresh if it has changed.' });
     }
+    const reviewedTickets = step === 'VERIFIED' ? parsed.data.reviewedTickets : undefined;
     let recoveredAt: number | undefined;
     if (step === 'VERIFIED') {
       if (!note && current.events.some(e => 'kind' in e && e.kind === 'SUPPORT'))
         return res.status(400).json({ error: 'Record the task you checked and the result before closing. Leave out customer details.' });
+      if (!ticketsMatch(current, reviewedTickets))
+        return res.status(409).json({ error: 'The linked tickets need another check. Refresh alerts and review every ticket before closing.' });
       const alarm = await freshAlarm(current.alarmId, res);
       if (!alarm) return;
       if (alarm.state !== 'OK' || alarm.changedAt == null || alarm.changedAt <= current.detectedAt) {
@@ -702,8 +706,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       }
       recoveredAt = alarm.changedAt;
     }
-    const saved = await store.advanceIncident(current.id, current.step, { step, at: now(), actor: me(res).name, note, recoveredAt });
-    if (!saved) return res.status(409).json({ error: 'Someone just updated this incident. Refresh to see the latest step.' });
+    const saved = await store.advanceIncident(current.id, current.step, { step, at: now(), actor: me(res).name, note, recoveredAt, reviewedTickets });
+    if (!saved) return res.status(409).json({ error: 'This incident changed. Refresh alerts and review the latest step and linked tickets.' });
     res.json({ ok: true });
   }));
 
