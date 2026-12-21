@@ -13,3 +13,12 @@
 .ws-import-rows span { font-weight: 600; }
 .ws-import [role=alert], .ws-import [data-state=issue] { color: rgb(var(--ws-danger)); }
 .ws-import > button { justify-self: start; }
+
+/* Keep the import controls large enough even under the compact workspace theme. */
+.ws-import :is(.ws-btn,.ui-input,select,input[type=file]),
+.ws-import + .ws-drawer-foot .ws-btn { min-height: 44px !important; max-width: 100%; }
+.ws-import .ws-btn, .ws-import + .ws-drawer-foot .ws-btn { white-space: normal; }
+.ws-import-fields .ui-input { display: block; width: 100%; margin-top: 6px; }
+.ws-import-resume { display: grid; gap: 8px; padding: 14px; border: 1px solid rgb(var(--ws-line)); border-radius: 12px; }
+.ws-import-resume button { justify-self: start; }
+.ws-import :is(button,input,select):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

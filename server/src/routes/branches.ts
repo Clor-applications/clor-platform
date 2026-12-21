@@ -87,6 +87,9 @@ branchesRouter.post('/orgs/:orgId/branches', requirePermission('MASTERS', Permis
 
   if (orgId !== req.tenant!.orgId) return otherCompany(res);
 
+  if (req.body?.reviewedBy !== undefined && (req.body.reviewedBy !== userId || req.body.createOnly !== true)) {
+    return res.status(403).json({ error: 'The sign-in changed. Review the file again.' });
+  }
   const body = branchSchema.parse(req.body);
   if (body.branchType === 'SERVICE' && body.warehouse) return res.status(400).json({ error: 'A service branch has no warehouses. Make it a Trading or Both branch first.' });
   if (body.branchType !== 'SERVICE' && !body.warehouse) return res.status(400).json({ error: 'A Trading or Both branch needs its first warehouse. Add its details.' });

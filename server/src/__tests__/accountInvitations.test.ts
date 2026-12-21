@@ -75,7 +75,10 @@ describe('invitations', () => {
     const o = await owner('import');
     const email = mail('one-file');
     const body = { email, grants: [{ orgId: o.orgId }], createOnly: true };
-    const results = await Promise.all([invite(o, body), invite(o, body)]);
+    await invite(o, { ...body, reviewedBy: 'another-operator' }).expect(403);
+    await invite(o, { ...body, reviewedBy: o.userId, grants: [{ orgId: 'other-company' }] }).expect(403);
+    expect(sent.some(item => item.to === email)).toBe(false);
+    const results = await Promise.all([invite(o, { ...body, reviewedBy: o.userId }), invite(o, body)]);
     expect(results.map(r => r.status).sort()).toEqual([201, 409]);
     const token = tokenFor(email);
     const check = (purpose: string) => request(app).post('/api/account/invitations/import-review').set(at(o))
