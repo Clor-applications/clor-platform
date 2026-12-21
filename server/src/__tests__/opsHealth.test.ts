@@ -250,11 +250,44 @@ describe('support actions', () => {
     await request(app).post(`/api/ops/accounts/${sup.accountId}/users/${sup.userId}/reset-authenticator`).set(boss.h).send(why).expect(409);
   }, 60_000);
 
+  it('rejects stale and replaced batches even if the total stays the same', async () => {
+    const sup = await staff('SUPPORT');
+    const ro = await staff('READ_ONLY');
+    const c = await company('review');
+    const base = `/api/ops/accounts/${c.accountId}`;
+    const failed = () => db(() => platformPrisma.emailOutbox.create({ data: {
+      accountId: c.accountId, orgId: c.orgId, toEmail: c.email, templateKey: 'auth.password_reset',
+      subject: 'Test message', bodyText: 'Test text', status: 'FAILED', attempts: 1,
+    } }));
+    const first = await failed();
+    const read = async () => (await request(app).get(base + '/connections').set(sup.h).expect(200)).body;
+    const { emailReview: review } = await read();
+    expect(Object.keys(review).sort()).toEqual(['checkedAt', 'version']);
+    const reason = 'Customer asked us to retry';
+    const retry = (body: object) => request(app).post(base + '/emails/retry').set(sup.h).send({ reason, ...body });
+    await request(app).post(base + '/emails/retry').set(ro.h).send({ reason, review }).expect(403);
+    await retry({}).expect(409);
+    const { failedEmailReview, REVIEW_MS } = await import('../services/ops/emailReview.js');
+    const expired = await db(() => failedEmailReview(c.accountId, Date.now(), Date.now() - REVIEW_MS));
+    await retry({ review: expired.review }).expect(409);
+    await db(() => platformPrisma.emailOutbox.update({ where: { id: first.id }, data: { status: 'SENT' } }));
+    const replacement = await failed();
+    expect((await read()).emailsFailedThisWeek).toBe(1);
+    const refused = await retry({ review }).expect(409);
+    expect(refused.body.code).toBe('EMAIL_REVIEW_CHANGED');
+    expect(await db(() => platformPrisma.emailOutbox.findUnique({ where: { id: replacement.id } }))).toMatchObject({ status: 'FAILED', attempts: 1, claimedAt: null });
+  }, 60_000);
+
   it('sends a customer’s failed emails again, counting what went', async () => {
     const sup = await staff('SUPPORT');
     const c = await company('mail');
     await db(() => platformPrisma.emailOutbox.create({ data: { accountId: c.accountId, orgId: c.orgId, toEmail: c.email, templateKey: 'auth.password_reset', subject: 'x', bodyText: 'x', status: 'FAILED', attempts: 1, lastError: 'smtp down' } as any }));
-    const r = (await request(app).post(`/api/ops/accounts/${c.accountId}/emails/retry`).set(sup.h).send({ reason: 'Their mail server was down' }).expect(200)).body;
+    const base = `/api/ops/accounts/${c.accountId}`;
+    const review = (await request(app).get(base + '/connections').set(sup.h).expect(200)).body.emailReview;
+    const why = { reason: 'Their mail server was down', review };
+    const r = (await request(app).post(base + '/emails/retry').set(sup.h).send(why).expect(200)).body;
+    expect(r).toMatchObject({ skipped: 0, unknown: 0 });
+    await request(app).post(base + '/emails/retry').set(sup.h).send(why).expect(409);
     expect(r.tried).toBe(1);
     expect(r.sent + r.stillFailing).toBe(1);
     expect((await lastAudit(sup.userId, 'EMAILS_RETRIED'))?.detail).toMatchObject({ tried: 1 });

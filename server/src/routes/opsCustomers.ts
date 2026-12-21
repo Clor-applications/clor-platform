@@ -13,7 +13,8 @@ import { getSubscription, syncAccountEntitlement } from '../services/subscriptio
 import { applyGrant, askForGrant, recordGrant, type AppsGrant } from '../services/ops/grants.js';
 import { DealError } from '../services/pricing/deals.js';
 import { InvitationError, resendInvitation } from '../services/accountInvitations.js';
-import { deliver, sendTemplate } from '../services/mailer.js';
+import { failedEmailReview, REVIEW_MS } from '../services/ops/emailReview.js';
+import { deliverReviewedFailure, sendTemplate } from '../services/mailer.js';
 import { SELLABLE_APP_CODES } from '../constants/appCatalog.js';
 import { operatorActionLabel } from '../constants/operatorActions.js';
 import { audit } from './ops.js';
@@ -296,26 +297,38 @@ opsCustomersRouter.post('/ops/accounts/:id/users/:userId/reset-authenticator', r
   }),
 );
 
-/** Send again every email that failed for this customer in the last week (at most 50). */
+const reviewBody = z.object({ checkedAt: z.number().int().positive(), version: z.string().length(64) });
+const reviewChanged = { code: 'EMAIL_REVIEW_CHANGED', error: 'The email list changed or the review expired. Nothing was sent by this request. Close this window and refresh connections.' };
+
+/** Retry only the reviewed batch, newest first, at most 50. */
 opsCustomersRouter.post('/ops/accounts/:id/emails/retry', requireOperatorRole('SUPPORT'), requireOperatorStepUp, (req, res) =>
   outsideTenant('ops: retry failed emails', async () => {
     const id = String(req.params.id);
     const parsed = reasonBody.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: SAY_WHY });
     if (!(await accountOr404(id))) return res.status(404).json({ error: 'No such customer' });
-    const rows = await platformPrisma.emailOutbox.findMany({
-      where: { accountId: id, status: 'FAILED', createdAt: { gt: new Date(Date.now() - 7 * 86_400_000) } },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
-      select: { id: true, accountId: true, orgId: true },
-    });
-    let sent = 0;
-    for (const r of rows) {
-      const after = await deliver(r.id, r.accountId, r.orgId).catch(() => null);
-      if ((after as any)?.status === 'SENT') sent += 1;
+    const checked = reviewBody.safeParse(req.body.review);
+    const now = Date.now();
+    if (!checked.success || checked.data.checkedAt > now || now - checked.data.checkedAt >= REVIEW_MS) {
+      return res.status(409).json(reviewChanged);
     }
-    await audit(req, 'EMAILS_RETRIED', { accountId: id }, { tried: rows.length, sent, reason: parsed.data.reason });
-    res.json({ tried: rows.length, sent, stillFailing: rows.length - sent });
+    const { rows, review } = await failedEmailReview(id, now, checked.data.checkedAt);
+    if (!rows.length || review.version !== checked.data.version) return res.status(409).json(reviewChanged);
+
+    let sent = 0, skipped = 0, unknown = 0;
+    for (const row of rows) {
+      try {
+        const after = await deliverReviewedFailure(row);
+        if (!after) skipped += 1;
+        else if (after.status === 'SENT') sent += 1;
+      } catch {
+        unknown += 1;
+      }
+    }
+    const tried = rows.length - skipped - unknown;
+    const result = { tried, sent, stillFailing: tried - sent, skipped, unknown };
+    await audit(req, 'EMAILS_RETRIED', { accountId: id }, { ...result, reason: parsed.data.reason });
+    res.json(result);
   }),
 );
 

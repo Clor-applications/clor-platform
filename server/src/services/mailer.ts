@@ -466,6 +466,19 @@ export async function deliver(outboxId: string, accountId?: string | null, orgId
   return attempt(row, accountId, orgId);
 }
 
+/** Only retry the exact failed version reviewed by Support. Another sender
+ * may already have completed a try while earlier messages were processed. */
+export async function deliverReviewedFailure(expected: Pick<OutboxRow, 'id' | 'accountId' | 'orgId' | 'updatedAt' | 'attempts'>) {
+  const now = new Date();
+  const { count } = await platformPrisma.emailOutbox.updateMany({
+    where: { ...expected, status: 'FAILED', ...unclaimed(now) },
+    data: { claimedAt: now },
+  });
+  if (!count) return null;
+  const row = await platformPrisma.emailOutbox.findUniqueOrThrow({ where: { id: expected.id } });
+  return attempt(row);
+}
+
 type OutboxRow = NonNullable<Awaited<ReturnType<typeof platformPrisma.emailOutbox.findUnique>>>;
 
 /** One try of a row the caller has claimed. Never throws for a send that failed: the outcome is on the row. */

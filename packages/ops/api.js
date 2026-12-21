@@ -112,7 +112,7 @@ export const opsSignOutEverywhere = (id, userId, reason) => apiFetch(`${acct(id)
 export const opsResendInvitation = (id, invitationId, reason) => apiFetch(`${acct(id)}/invitations/${encodeURIComponent(invitationId)}/resend`, { ...o, method: 'POST', body: { reason } });
 export const opsUnlockUser = (id, userId, reason) => apiFetch(`${acct(id)}/users/${encodeURIComponent(userId)}/unlock`, { ...o, method: 'POST', body: { reason } });
 export const opsResetAuthenticator = (id, userId, reason) => apiFetch(`${acct(id)}/users/${encodeURIComponent(userId)}/reset-authenticator`, { ...o, method: 'POST', body: { reason } });
-export const opsRetryEmails = (id, reason) => apiFetch(`${acct(id)}/emails/retry`, { ...o, method: 'POST', body: { reason } });
+export const opsRetryEmails = (id, reason, review) => apiFetch(`${acct(id)}/emails/retry`, { ...o, method: 'POST', body: { reason, review } });
 export const opsCustomerConnections = (id) => apiFetch(`${acct(id)}/connections`, o);
 /* Jobs & workers, the search box and the request-ID lookup (server: routes/opsHealth.ts). */
 export const opsHealth = () => apiFetch('/ops/health', o);

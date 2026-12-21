@@ -1,3 +1,4 @@
+import { failedEmailReview } from './emailReview.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import { QUEUE_MAX_AGE_MS, connectorQueue, connectionProblem, needsReview, queueFields, readerFields, readerStatuses, type ReaderStatus } from '../attendance/syncStatus.js';
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
@@ -200,7 +201,7 @@ export async function accountConnections(accountId: string, now = Date.now()) {
     platformPrisma.authProvider.findMany({ where: { accountId }, select: { id: true, name: true, kind: true, enabled: true, lastUsedAt: true, lastError: true }, take: 20 }),
     prisma.eInvoiceSetting.findMany({ where: { accountId }, select: { id: true, orgId: true, mode: true, provider: true, verifiedAt: true, lastError: true }, take: 20 }),
     platformPrisma.credential.groupBy({ by: ['kind', 'status'], where: { accountId }, _count: true }),
-    platformPrisma.emailOutbox.count({ where: { accountId, status: 'FAILED', createdAt: { gt: new Date(now - 7 * DAY) } } }),
+    failedEmailReview(accountId, now),
     peoplePrisma.webhookDelivery.count({ where: { accountId, status: { in: ['FAILED', 'DEAD'] }, createdAt: { gt: new Date(now - 7 * DAY) } } }),
     peoplePrisma.readerAlert.count({ where: { accountId, resolvedAt: null } }),
   ]);
@@ -225,7 +226,8 @@ export async function accountConnections(accountId: string, now = Date.now()) {
   return {
     items,
     credentials: creds.map((c) => ({ kind: c.kind, status: c.status, count: Number(c._count) || 0 })),
-    emailsFailedThisWeek: emailsFailed,
+    emailsFailedThisWeek: emailsFailed.count,
+    emailReview: emailsFailed.count ? emailsFailed.review : null,
     webhooksFailedThisWeek: webhooksFailed,
     openReaderAlerts: alerts,
   };

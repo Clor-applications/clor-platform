@@ -52,6 +52,19 @@ beforeEach(() => {
   smtp.delayMs = 0;
 });
 
+it('skips a reviewed failure if another sender tried it first', async () => {
+  const { deliverReviewedFailure } = await import('../services/mailer.js');
+  const to = address();
+  const { id, accountId, orgId, attempts, updatedAt } = await leftBehind(to, { status: 'FAILED', attempts: 1 });
+  const reviewed = { id, accountId, orgId, attempts, updatedAt };
+  smtp.fail = true;
+  await db(() => deliver(id));
+  smtp.fail = false;
+  expect(await db(() => deliverReviewedFailure(reviewed))).toBeNull();
+  expect(sentTo(to)).toBe(0);
+  expect((await row(id)).attempts).toBe(2);
+});
+
 describe('a message the mail server refused', () => {
   it('is left FAILED with a next time, and the job sends it once that time has come', async () => {
     const to = address();

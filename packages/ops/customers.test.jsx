@@ -431,7 +431,7 @@ describe('a customer’s page', () => {
         { kind: 'Single sign-on', id: 's1', name: 'Google (OIDC)', state: 'error', lastAt: null, error: 'invalid_client' },
       ],
       credentials: [{ kind: 'API_KEY', status: 'ACTIVE', count: 2 }],
-      emailsFailedThisWeek: 3,
+      emailsFailedThisWeek: 3, emailReview: { checkedAt: 123, version: 'review1' },
       webhooksFailedThisWeek: 0,
       openReaderAlerts: 1,
     });
@@ -445,8 +445,8 @@ describe('a customer’s page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send failed emails again' }));
     fireEvent.change(screen.getByPlaceholderText('One sentence, for the Staff audit log'), { target: { value: 'Their server was down' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send again' }));
-    await waitFor(() => expect(api.opsRetryEmails).toHaveBeenCalledWith('a1', 'Their server was down'));
-    expect(notify.success).toHaveBeenCalledWith('2 of 3 went. 1 still failing; see Platform, Email log.');
+    await waitFor(() => expect(api.opsRetryEmails).toHaveBeenCalledWith('a1', 'Their server was down', { checkedAt: 123, version: 'review1' }));
+    expect(notify.error).toHaveBeenCalledWith('2 of 3 sent. 1 still failing. Check the Email log in Platform.');
   });
 
   it('shows the Timeline by day, hides sign-ins until asked, opens links and loads older events', async () => {
@@ -508,7 +508,7 @@ it('requires a new connection check before confirming a stale email retry', asyn
   try {
     api.opsAccount.mockResolvedValue(detail());
     api.opsCustomerConnections.mockResolvedValue({
-      items: [], credentials: [], emailsFailedThisWeek: 2, webhooksFailedThisWeek: 0, openReaderAlerts: 0,
+      items: [], credentials: [], emailsFailedThisWeek: 2, emailReview: { checkedAt: 321, version: 'review2' }, webhooksFailedThisWeek: 0, openReaderAlerts: 0,
     });
     await act(async () => { render(<CustomerPage id="a1" tab="connections" role="SUPPORT" back={() => {}} setTab={() => {}} />); });
     fireEvent.click(screen.getByRole('button', { name: 'Send failed emails again' }));
@@ -523,4 +523,30 @@ it('requires a new connection check before confirming a stale email retry', asyn
     expect(api.opsCustomerConnections).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('button', { name: 'Send failed emails again' })).toBeVisible();
   } finally { vi.useRealTimers(); }
+});
+
+it.each([
+  [{ status: 409 }, /This request sent nothing/],
+  [{ network: true }, /could not confirm delivery/],
+])('requires a fresh review after an email retry error %j', async (err, response) => {
+  api.opsAccount.mockResolvedValue(detail());
+  const data = { items: [], credentials: [], emailsFailedThisWeek: 51, webhooksFailedThisWeek: 0, openReaderAlerts: 0 };
+  api.opsCustomerConnections.mockResolvedValueOnce(data)
+    .mockResolvedValueOnce({ ...data, emailReview: { checkedAt: 123, version: 'first' } })
+    .mockResolvedValueOnce({ ...data, emailReview: { checkedAt: 456, version: 'second' } });
+  api.opsRetryEmails.mockRejectedValueOnce(err);
+  render(<CustomerPage id="a1" tab="connections" role="SUPPORT" back={() => {}} setTab={() => {}} />);
+  const review = () => screen.findByRole('button', { name: 'Send failed emails again' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Refresh connections' }));
+  fireEvent.click(await review());
+  expect(screen.getByText(/50 most recent/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Why'), { target: { value: 'Customer confirmed' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send again' }));
+  expect(await screen.findByText(response)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Send again' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('button', { name: 'Send failed emails again' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh connections' }));
+  expect(await review()).toBeEnabled();
+  expect(api.opsRetryEmails).toHaveBeenCalledTimes(1);
 });

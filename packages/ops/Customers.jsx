@@ -1273,22 +1273,40 @@ async function checkCustomer(id) {
 function Connections({ id, role }) {
   const [retry, setRetry] = useState(false);
   const { data: d, loading, error, refresh } = useConnectionCheck(checkCustomer, id);
-  const canRetry = Boolean(d?.emailsFailedThisWeek && may(role, 'SUPPORT'));
+  const [blocked, setBlocked] = useState(false);
+  const canRetry = Boolean(!blocked && d?.emailReview && d.emailsFailedThisWeek && may(role, 'SUPPORT'));
+  const reload = () => { setBlocked(false); refresh(); };
   return (
     <>
       {loading && <Loading />}
-      {error && <Err onRetry={refresh}>{errorWords(error, 'load the connections')}</Err>}
-      {d && <ConnectionList d={d} role={role} load={refresh} onRetry={() => setRetry(true)} />}
+      {error && <Err onRetry={reload}>{errorWords(error, 'load the connections')}</Err>}
+      {d && <ConnectionList d={d} role={role} load={reload} canRetry={canRetry} onRetry={() => setRetry(true)} />}
       <ReasonDrawer
         open={retry}
         ready={canRetry}
         title="Send failed emails again"
-        what={!canRetry ? 'This check is out of date or unavailable. Close this window and refresh the connections before sending.' : `Every email to this customer that failed in the last week (${d.emailsFailedThisWeek}, at most 50) is tried once more, as it was.`}
+        what={!canRetry ? 'This check is out of date or unavailable. Close this window and refresh the connections before sending.' : `This customer had ${d.emailsFailedThisWeek} failed emails in the last 7 days. We’ll retry ${d.emailsFailedThisWeek > 50 ? 'the 50 most recent' : 'each one'} once, with the original recipients and attachments. If the list has changed, you’ll need to review it again.`}
         confirmLabel="Send again"
         onClose={() => setRetry(false)}
         onConfirm={async (reason) => {
-          const r = await opsRetryEmails(id, reason);
-          notify.success(r.tried ? `${r.sent} of ${r.tried} went. ${r.stillFailing ? `${r.stillFailing} still failing; see Platform, Email log.` : ''}` : 'Nothing was waiting.');
+          let r;
+          try {
+            r = await opsRetryEmails(id, reason, d.emailReview);
+          } catch (err) {
+            if (err?.status === 403 || err?.status === 401 || err?.code === 'STEP_UP_REQUIRED') throw err;
+            setBlocked(true);
+            if (err?.status === 409 || err?.code === 'EMAIL_REVIEW_CHANGED') throw new Error('The list changed or the review expired. This request sent nothing.');
+            throw new Error('We could not confirm delivery. Check the Email log in Platform before trying again.');
+          }
+          const outcome = [
+            `${r.sent} of ${r.tried} sent.`,
+            r.stillFailing && `${r.stillFailing} still failing.`,
+            r.skipped && `${r.skipped} skipped because another sender was handling them or the messages changed.`,
+            r.unknown && `${r.unknown} unconfirmed.`,
+            (r.stillFailing || r.skipped || r.unknown) && 'Check the Email log in Platform.',
+          ].filter(Boolean).join(' ');
+          if (r.unknown || r.stillFailing || r.skipped) notify.error(outcome);
+          else notify.success(outcome);
           setRetry(false);
           refresh();
         }}
@@ -1297,7 +1315,7 @@ function Connections({ id, role }) {
   );
 }
 
-function ConnectionList({ d, role, load, onRetry }) {
+function ConnectionList({ d, role, load, canRetry, onRetry }) {
   const troubled = d.items.filter(i => ['error', 'offline', 'review', 'waiting', 'unknown'].includes(i.state)).length;
   return (
     <>
@@ -1311,7 +1329,9 @@ function ConnectionList({ d, role, load, onRetry }) {
       />
       {d.emailsFailedThisWeek && may(role, 'SUPPORT') ? (
         <div>
-          <button type="button" className="ws-btn ws-btn--quiet" onClick={onRetry}>Send failed emails again</button>
+          {canRetry
+            ? <button type="button" className="ws-btn ws-btn--quiet" onClick={onRetry}>Send failed emails again</button>
+            : <p role="status">Refresh connections and check the failed emails before sending again.</p>}
         </div>
       ) : null}
       <button type="button" className="ws-btn ws-btn--quiet" onClick={load}>Refresh connections</button>
