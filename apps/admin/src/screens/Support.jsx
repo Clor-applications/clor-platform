@@ -65,30 +65,32 @@ const ticketFromUrl = () => {
   }
 };
 
-function PaymentQuestion({ invoiceId, tickets, onOpen, onPrepare }) {
-  const [number, setNumber] = useState(null);
+function PaymentQuestion({ invoiceId, onOpen, onPrepare }) {
+  const [question, setQuestion] = useState(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    apiFetch('/billing/invoices/' + encodeURIComponent(invoiceId))
+    apiFetch('/support/payment-ticket/' + encodeURIComponent(invoiceId), { skipWarehouseHeader: true })
       .then(inv => {
-        if (!cancelled) setNumber(inv?.id === invoiceId && inv.number ? inv.number : '');
+        if (!cancelled) setQuestion(inv?.id === invoiceId && inv.number ? inv : { unavailable: true });
       })
-      .catch(() => { if (!cancelled) setNumber(''); });
+      .catch(err => { if (!cancelled) setQuestion({ unavailable: [403, 404].includes(err.status) }); });
     return () => { cancelled = true; };
-  }, [invoiceId]);
-  if (number === null) return <p role="status">Checking invoice access…</p>;
-  if (!number) return <p role="alert">We could not open this invoice. Ask the account owner to check Billing before paying again.</p>;
+  }, [invoiceId, attempt]);
+  if (!question) return <p role="status">Checking for a payment ticket…</p>;
+  if (question.unavailable) return <p role="alert">We could not open this invoice. Ask the account owner to check Billing before paying again.</p>;
+  if (!question.number) return <LoadError onRetry={() => { setQuestion(null); setAttempt(n => n + 1); }}>We could not check for a payment ticket. Check again before paying or sending another request.</LoadError>;
+  const { number, ticket: existing } = question;
   const subject = 'Check payment for invoice ' + number;
-  const existing = tickets.find(t => t.subject === subject && t.status !== 'CLOSED' && t.status !== 'SOLVED');
   return <section className="ws-section grid gap-2" aria-label="Payment question">
     <h2 className="ws-h2">{subject}</h2>
     {existing ? <>
-      <p>There is already a ticket for this payment. Check the latest reply or add a message there.</p>
+      <p>{existing.status === 'SOLVED' ? 'This payment question was marked solved. Read the answer or reply to reopen it.' : 'There is already a ticket for this payment. Check the latest reply or add a message there.'}</p>
       <button type="button" className="ws-btn ws-btn--primary justify-self-start" onClick={() => onOpen(existing.id)}>Open ticket {existing.code}</button>
     </> : <>
       <p>Review the invoice number and message before sending. Leave out card details, bank statements and sign-in codes.</p>
       <button type="button" className="ws-btn ws-btn--primary justify-self-start" onClick={() => onPrepare({
-        subject, category: 'BILLING',
+        subject, category: 'BILLING', billingInvoiceId: invoiceId, invoiceNumber: number,
         body: 'Please check the payment for invoice ' + number + ' and confirm the balance before I pay again.',
       })}>Prepare billing ticket</button>
     </>}
@@ -115,7 +117,8 @@ export default function Support({ params }) {
   }, []);
   useEffect(load, [load]);
 
-  if (openId) return <TicketView id={openId} onBack={() => { setOpenId(null); load(); }} />;
+  const [unsent, setUnsent] = useState('');
+  if (openId) return <TicketView id={openId} unsent={unsent} onBack={() => { setUnsent(''); setOpenId(null); load(); }} />;
 
   const all = rows || [];
   const waiting = all.filter((t) => t.status === 'WAITING').length;
@@ -149,8 +152,8 @@ export default function Support({ params }) {
           }
         />
 
-        {typeof params?.payment?.invoiceId === 'string' && rows && !error &&
-          <PaymentQuestion key={params.payment.invoiceId} invoiceId={params.payment.invoiceId} tickets={rows} onOpen={setOpenId} onPrepare={setAsking} />}
+        {typeof params?.payment?.invoiceId === 'string' &&
+          <PaymentQuestion key={params.payment.invoiceId} invoiceId={params.payment.invoiceId} onOpen={setOpenId} onPrepare={setAsking} />}
         {waiting ? (
           <p role="status" className="ws-support-notice">
             CLOR replied to {waiting === 1 ? 'one ticket' : `${waiting} tickets`} and is waiting for you.
@@ -256,13 +259,19 @@ export default function Support({ params }) {
           </div>
         ) : null}
       </div>
-      <NewTicket key={asking?.subject || 'new'} draft={asking?.subject ? asking : null} open={Boolean(asking)} onClose={() => setAsking(false)} onOpened={(t) => { setAsking(false); setOpenId(t.id); }} />
+      <NewTicket key={asking?.subject || 'new'} draft={asking?.subject ? asking : null} open={Boolean(asking)} onClose={() => setAsking(false)} onOpened={(t, message = '') => { setAsking(false); setUnsent(message); setOpenId(t.id); }} />
     </div>
   );
 }
 
 function NewTicket({ open, onClose, onOpened, draft }) {
-  const [form, setForm] = useState(() => ({ ...emptyTicket, ...draft }));
+  const [existing, setExisting] = useState(null);
+  const reviewButton = React.useRef(null);
+  useEffect(() => { if (existing) reviewButton.current?.focus(); }, [existing]);
+  const [form, setForm] = useState(() => {
+    const { invoiceNumber: _number, ...fields } = draft || {};
+    return { ...emptyTicket, ...fields };
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const attendanceInsidePeople = hasApp('people');
@@ -280,7 +289,7 @@ function NewTicket({ open, onClose, onOpened, draft }) {
 
   const send = async (e) => {
     e.preventDefault();
-    if (!valid || busy) return;
+    if (!valid || busy || existing) return;
     setBusy(true);
     setError('');
     try {
@@ -288,7 +297,11 @@ function NewTicket({ open, onClose, onOpened, draft }) {
       setForm(emptyTicket);
       onOpened(t);
     } catch (err) {
-      setError(errorWords(err, 'send the ticket'));
+      if (form.billingInvoiceId && err.code === 'PAYMENT_TICKET_EXISTS' && err.data?.ticket?.id) {
+        setExisting(err.data.ticket);
+      } else {
+        setError(errorWords(err, 'send the ticket'));
+      }
     } finally {
       setBusy(false);
     }
@@ -312,7 +325,7 @@ function NewTicket({ open, onClose, onOpened, draft }) {
       footer={
         <div className="ws flex flex-wrap justify-end gap-2">
           <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={async () => { if (await askDiscard(dirty)) discardTicket(); }}>Cancel</button>
-          <button type="submit" form="ws-ticket" className="ws-btn ws-btn--primary" disabled={!valid || busy} aria-describedby={sendRule ? 'ws-ticket-rule' : undefined}>
+          <button type="submit" form="ws-ticket" className="ws-btn ws-btn--primary" disabled={!valid || busy || Boolean(existing)} aria-describedby={sendRule ? 'ws-ticket-rule' : undefined}>
             <Send size={16} aria-hidden="true" /> {busy ? 'Sending…' : 'Send to CLOR'}
           </button>
         </div>
@@ -320,19 +333,26 @@ function NewTicket({ open, onClose, onOpened, draft }) {
     >
       <form id="ws-ticket" className="ws-support-ticket-form" onSubmit={send}>
         {error ? <LoadError>{error}</LoadError> : null}
-        <div className="grid">
-          <label htmlFor="ws-ticket-category" className="text-sm">What is it?</label>
-          <select id="ws-ticket-category" className="ui-select" value={form.category} onChange={set('category')} aria-describedby="ws-ticket-category-help">
-            {CATEGORY.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
-          <span id="ws-ticket-category-help" className="ui-caption">{CATEGORY.find(([k]) => k === form.category)?.[2]}</span>
-        </div>
-        <div className="grid">
-          <label htmlFor="ws-ticket-app" className="text-sm">Which app</label>
-          <select id="ws-ticket-app" className="ui-select" value={form.app} onChange={set('app')}>
-            {APP.filter(([k]) => k !== 'attendance' || canChooseAttendance).map(([k, l]) => <option key={k || 'none'} value={k}>{k === 'attendance' && attendanceInsidePeople ? 'Attendance in People' : l}</option>)}
-          </select>
-        </div>
+        {draft?.invoiceNumber && <p>Billing question for invoice <strong>{draft.invoiceNumber}</strong>. You can edit the subject and message.</p>}
+        {existing && <div role="alert" className="grid gap-2">
+          <p>Ticket {existing.code} already covers this invoice. No second ticket was sent. Open it to check the conversation. Only new message text carries over as a draft.</p>
+          <button type="button" ref={reviewButton} className="ws-btn ws-btn--primary justify-self-start" onClick={() => onOpened(existing, form.body)}>Review ticket {existing.code}</button>
+        </div>}
+        {!form.billingInvoiceId && <>
+          <div className="grid">
+            <label htmlFor="ws-ticket-category" className="text-sm">What is it?</label>
+            <select id="ws-ticket-category" className="ui-select" value={form.category} onChange={set('category')} aria-describedby="ws-ticket-category-help">
+              {CATEGORY.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+            <span id="ws-ticket-category-help" className="ui-caption">{CATEGORY.find(([k]) => k === form.category)?.[2]}</span>
+          </div>
+          <div className="grid">
+            <label htmlFor="ws-ticket-app" className="text-sm">Which app</label>
+            <select id="ws-ticket-app" className="ui-select" value={form.app} onChange={set('app')}>
+              {APP.filter(([k]) => k !== 'attendance' || canChooseAttendance).map(([k, l]) => <option key={k || 'none'} value={k}>{k === 'attendance' && attendanceInsidePeople ? 'Attendance in People' : l}</option>)}
+            </select>
+          </div>
+        </>}
         <label className="grid">
           <span>Subject</span>
           <input className="ui-input" value={form.subject} onChange={set('subject')} maxLength={160} placeholder="Payslips show the wrong month" required />
@@ -373,10 +393,12 @@ function NewTicket({ open, onClose, onOpened, draft }) {
   );
 }
 
-function TicketView({ id, onBack }) {
+function TicketView({ id, onBack, unsent }) {
   const [t, setT] = useState(null);
   const [error, setError] = useState('');
-  const [reply, setReply] = useState('');
+  const [editedReply, setReply] = useState(null);
+  const repeated = editedReply === null && unsent && t?.messages.some(m => !m.fromStaff && m.body.trim() === unsent.trim());
+  const reply = editedReply ?? (repeated ? '' : unsent);
   /* What is out: 'reply' or 'solved', so each button says its own verb while it waits. */
   const [busy, setBusy] = useState('');
   /* A ticket that did not load: kept apart from an action's error, which leaves the ticket on screen. */
@@ -442,6 +464,13 @@ function TicketView({ id, onBack }) {
         {loadError ? <LoadError onRetry={() => { setLoadError(''); loadTicket(); }}>{loadError}</LoadError> : null}
         {!t && !loadError ? <Loading shape="card" label="Loading the ticket…" /> : null}
 
+        {repeated && <p role="status" className="ws-support-notice">This message is already in the conversation. You don’t need to send it again.</p>}
+        {unsent && editedReply === null && reply && (
+          <div role="status" className="ws-support-notice">
+            <p>Your message is still a draft. Check the conversation before sending a reply.</p>
+            {(!t || closed) && <p>{reply}</p>}
+          </div>
+        )}
         {t ? (
           <>
             <ol className="ws-thread" aria-label="Conversation">

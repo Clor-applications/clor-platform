@@ -22,6 +22,7 @@ const T = (o = {}) => ({ id: 't1', code: 'T-1001', subject: 'Payslips show the w
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
   last.code = null;
+  last.fetch.mockReset();
 });
 
 /* Ops plan P1: customers ask CLOR from the Workspace and follow the answer there. */
@@ -31,16 +32,66 @@ describe('Help and support', () => {
     last.fetch.mockResolvedValue({ id: 'my-id', number: 'INV-22', paymentReference: 'private123' });
     render(<Support params={{ payment: { invoiceId: 'my-id' } }} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Prepare billing ticket' }));
-    expect(last.fetch).toHaveBeenCalledWith('/billing/invoices/my-id');
-    expect(screen.getByLabelText('What is it?')).toHaveValue('BILLING');
+    expect(last.fetch).toHaveBeenCalledWith('/support/payment-ticket/my-id', { skipWarehouseHeader: true });
+    expect(screen.getByText(/Billing question for invoice/)).toBeVisible();
     expect(screen.getByLabelText('Subject')).toHaveValue('Check payment for invoice INV-22');
     expect(screen.getByLabelText('What happened').value).not.toContain('private123');
     expect(api.openTicket).not.toHaveBeenCalled();
   });
 
-  it('offers the matching open ticket and refuses an inaccessible invoice', async () => {
+  it('keeps an edited message as an unsent reply when another request arrives first', async () => {
     api.listTickets.mockResolvedValue({ tickets: [T({ subject: 'Check payment for invoice INV-22' })] });
-    last.fetch.mockResolvedValueOnce({ id: 'my-id', number: 'INV-22' }).mockRejectedValueOnce({ status: 403 });
+    last.fetch.mockResolvedValue({ id: 'my-id', number: 'INV-22', ticket: null });
+    const existing = T({ subject: 'Our earlier question', messages: [] });
+    api.openTicket.mockRejectedValue({ code: 'PAYMENT_TICKET_EXISTS', data: { ticket: existing } });
+    api.getTicket.mockResolvedValue(existing);
+    render(<Support params={{ payment: { invoiceId: 'my-id' } }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Prepare billing ticket' }));
+    expect(screen.queryByLabelText('What is it?')).toBeNull();
+    expect(screen.queryByLabelText('Which app')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Please check my bank payment' } });
+    fireEvent.change(screen.getByLabelText('What happened'), { target: { value: 'Money left my account on Tuesday.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send to CLOR' }));
+    const review = await screen.findByRole('button', { name: 'Review ticket T-1001' });
+    expect(api.openTicket).toHaveBeenCalledWith(expect.objectContaining({ subject: 'Please check my bank payment', billingInvoiceId: 'my-id', app: null }));
+    expect(api.openTicket.mock.calls[0][0]).not.toHaveProperty('invoiceNumber');
+    expect(screen.getByRole('button', { name: 'Send to CLOR' })).toBeDisabled();
+    fireEvent.click(review);
+    expect(await screen.findByLabelText('Reply')).toHaveValue('Money left my account on Tuesday.');
+    expect(api.replyTicket).not.toHaveBeenCalled();
+  });
+
+  it('leaves the reply empty when the message already arrived', async () => {
+    api.listTickets.mockResolvedValue({ tickets: [] });
+    last.fetch.mockResolvedValue({ id: 'my-id', number: 'INV-22', ticket: null });
+    const existing = T({ messages: [{ id: 'm1', body: 'Please confirm my payment.', fromStaff: false, at: new Date().toISOString() }] });
+    api.openTicket.mockRejectedValue({ code: 'PAYMENT_TICKET_EXISTS', data: { ticket: existing } });
+    api.getTicket.mockResolvedValue(existing);
+    render(<Support params={{ payment: { invoiceId: 'my-id' } }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Prepare billing ticket' }));
+    fireEvent.change(screen.getByLabelText('What happened'), { target: { value: 'Please confirm my payment. ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send to CLOR' }));
+    const review = await screen.findByRole('button', { name: 'Review ticket T-1001' });
+    expect(review).toHaveFocus();
+    fireEvent.click(review);
+    expect(await screen.findByText(/already in the conversation/)).toBeVisible();
+    expect(screen.getByLabelText('Reply')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Send reply' })).toBeDisabled();
+    expect(api.replyTicket).not.toHaveBeenCalled();
+  });
+
+  it('retries a failed check and explains how to reopen a solved ticket', async () => {
+    api.listTickets.mockResolvedValue({ tickets: [] });
+    last.fetch.mockRejectedValueOnce({ status: 503 }).mockResolvedValueOnce({ id: 'my-id', number: 'INV-22', ticket: T({ status: 'SOLVED' }) });
+    render(<Support params={{ payment: { invoiceId: 'my-id' } }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/reply to reopen it/)).toBeVisible();
+    expect(screen.queryByText('Prepare billing ticket')).toBeNull();
+  });
+
+  it('offers a matching ticket outside the visible list and refuses an inaccessible invoice', async () => {
+    api.listTickets.mockResolvedValue({ tickets: [] });
+    last.fetch.mockResolvedValueOnce({ id: 'my-id', number: 'INV-22', ticket: { id: 't1', code: 'T-1001', status: 'OPEN' } }).mockRejectedValueOnce({ status: 403 });
     const view = render(<Support params={{ payment: { invoiceId: 'my-id' } }} />);
     expect(await screen.findByRole('button', { name: 'Open ticket T-1001' })).toBeVisible();
     expect(screen.queryByText('Prepare billing ticket')).toBeNull();

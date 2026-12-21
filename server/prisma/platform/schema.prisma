@@ -1975,6 +1975,8 @@ model SupportTicket {
   accountId          String
   orgId              String?
   openedByUserId     String
+  /// Verified account invoice for a payment question. Subjects are editable.
+  billingInvoiceId   String?
   subject            String
   /// QUESTION | PROBLEM | BILLING | DATA | OTHER
   category           String           @default("QUESTION")
@@ -2006,6 +2008,7 @@ model SupportTicket {
   screenshot         SupportScreenshot?
 
   @@index([accountId, status])
+  @@index([accountId, billingInvoiceId, status])
   @@index([status, updatedAt])
   @@index([openedByUserId])
 }
