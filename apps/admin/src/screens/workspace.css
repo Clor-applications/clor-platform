@@ -3688,3 +3688,19 @@ button.ws-stat:hover {
   .ws-invite-page :is(.ws-btn, .ws-row-link, .ws-tab),
   [role="dialog"]:has(.ws-invite-review) .ws-btn { min-height: 44px !important; font-size: 14px; }
 }
+
+.ws-invitation-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ws-invitation-search .ui-input { min-width: 0; flex: 1 1 160px; max-width: 32rem; }
+.ws-invitation-pages { min-width: 0; }
+@media (max-width: 768px) {
+  .ws-invite-page .ws-invitation-pages :is(button, select), .ws-invitation-search .ui-input {
+    min-height: 44px !important;
+    min-width: 44px;
+  }
+  .ws-invitation-search .ui-input { font-size: 16px !important; }
+}

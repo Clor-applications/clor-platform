@@ -14,7 +14,10 @@ export const setAccountRole = (userId, role, stepUpToken) =>
   });
 
 /* W-3: invitations, from the account's side. */
-export const listInvitations = () => apiFetch('/account/invitations', opts);
+export const listInvitations = ({ view, email, q, page, pageSize } = {}) => {
+  const filters = new URLSearchParams(Object.entries({ view, email, q, page, pageSize }).filter(([, value]) => value != null && value !== ''));
+  return apiFetch('/account/invitations' + (filters.size ? '?' + filters : ''), opts);
+};
 export const createInvitation = (body) => apiFetch('/account/invitations', { method: 'POST', body, ...opts });
 export const resendInvitation = (id, reviewedSendCount) => apiFetch(`/account/invitations/${encodeURIComponent(id)}/resend`, { method: 'POST', body: { reviewedSendCount }, ...opts });
 export const revokeInvitation = (id) => apiFetch(`/account/invitations/${encodeURIComponent(id)}/revoke`, { method: 'POST', body: {}, ...opts });

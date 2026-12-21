@@ -21,12 +21,12 @@ import './workspace.css';
 const isPrivileged = (m) => m.accountRole === 'OWNER' || m.accountRole === 'ADMIN' || (m.companies || []).some((c) => c.isAdmin);
 
 /** The steps, each done or not, from what the server returned. Pure, for the tests. */
-export function setupSteps({ tenantId, overview, profile, directory, invitations, policy, profileRestricted, policyRestricted, subscriptions, checks }) {
+export function setupSteps({ tenantId, overview, profile, directory, invitations, pendingHere, policy, profileRestricted, policyRestricted, subscriptions, checks }) {
   const company = (overview?.companies || []).find((c) => c.orgId === tenantId);
   const members = directory?.members || [];
   const here = members.map((m) => ({ ...m, place: (m.companies || []).find((c) => c.orgId === tenantId) })).filter((m) => m.place && m.status === 'ACTIVE');
   const privileged = members.filter((m) => m.status === 'ACTIVE' && isPrivileged(m));
-  const pending = (invitations || []).some(i => i.status === 'PENDING'
+  const pending = pendingHere ?? (invitations || []).some(i => i.status === 'PENDING'
     && (i.grants || i.companies || []).some(grant => grant.orgId === tenantId));
   const missingAccess = here.filter(m => !m.place.isAdmin && !m.place.apps?.length);
   const details = [!profile?.pan && 'PAN', !profile?.addressLine && 'registered address'].filter(Boolean);
@@ -91,14 +91,14 @@ function CompanyGuide({ tenant, goTo, navItems, openApp }) {
     (async () => {
       const me = await getAccountMe();
       if (!live || !['OWNER', 'ADMIN'].includes(me?.role)) return;
-      const [overview, details, directory, invitations, checks] = await Promise.all([
+      const [overview, details, directory, summary, checks] = await Promise.all([
         getAccountOverview(),
         setupDetails(orgId),
         memberDirectory(),
-        listInvitations().then(r => r.invitations),
+        listInvitations({ view: 'summary' }),
         appChecks(subsKey.split(','), me.apps, appReader(orgId)),
       ]);
-      if (live) setSteps(setupSteps({ tenantId: orgId, overview, ...details, directory, invitations, subscriptions: subsKey.split(','), checks }));
+      if (live) setSteps(setupSteps({ tenantId: orgId, overview, ...details, directory, invitations: summary.invitations, pendingHere: summary.pendingHere, subscriptions: subsKey.split(','), checks }));
     })().catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [orgId, subsKey, attempt]);

@@ -122,7 +122,8 @@ describe('Workspace → Invitations', () => {
     expect(screen.getByText(/Invited 25 Oct 2026/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Not joined yet/ }));
     expect(screen.queryByText('done@x.in')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Review 2 recipients' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review 2 recipients' }));
+    expect(api.listInvitations).toHaveBeenLastCalledWith(expect.objectContaining({ view: 'open', page: 1 }));
     expect(api.resendInvitation).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Send 2 new links' }));
     await waitFor(() => expect(api.resendInvitation).toHaveBeenCalledTimes(2));
@@ -139,7 +140,7 @@ describe('Workspace → Invitations', () => {
     expect(await screen.findByText('open@example.test')).toBeInTheDocument();
     expect(screen.queryByText('expired@example.test')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show all invitations' }));
-    expect(screen.getByText('expired@example.test')).toBeInTheDocument();
+    expect(await screen.findByText('expired@example.test')).toBeInTheDocument();
   });
 
   it('opened from search on one address: shows that invitation alone until "Show all"', async () => {
@@ -151,7 +152,7 @@ describe('Workspace → Invitations', () => {
     expect(await screen.findByText('Showing meera@x.in only.', { exact: false })).toBeInTheDocument();
     expect(screen.queryByText('kiran@x.in')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show all' }));
-    expect(screen.getByText('kiran@x.in')).toBeInTheDocument();
+    expect(await screen.findByText('kiran@x.in')).toBeInTheDocument();
   });
 
   /* Audit 21 Nov 2026: Withdraw went through on one click. */
@@ -295,4 +296,40 @@ it('keeps a queued invitation out of the delivered count', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Send 1 new link' }));
   expect(await screen.findByText(/0 sent to the email service/)).toBeVisible();
   expect(screen.getByText(/first@example.test · Delivery pending/)).toBeVisible();
+});
+
+it('limits a review to its page and starts a fresh search on page one', async () => {
+  const counts = { PENDING: 29, EXPIRED: 1, ACCEPTED: 0, REVOKED: 0 };
+  api.listInvitations.mockResolvedValueOnce({ invitations: waiting.slice(0, 2), counts, page: 1, total: 30 })
+    .mockResolvedValueOnce({ invitations: waiting.slice(2), counts, page: 2, total: 30 })
+    .mockResolvedValueOnce({ invitations: waiting.slice(1, 2), total: 1, page: 1 })
+    .mockResolvedValue({ invitations: waiting });
+  render(<Invitations tenant={tenant} companies={companies} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review 2 recipients on this page' }));
+  expect(screen.getByRole('button', { name: 'Send 2 new links' })).toBeEnabled();
+  expect(screen.queryByText(/third@example/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
+  expect(await screen.findByText(waiting[2].email)).toBeVisible();
+  expect(screen.getByText('Page 2 of 2')).toHaveFocus();
+  expect(api.listInvitations).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 25 }));
+  fireEvent.change(screen.getByLabelText('Search invitations by email'), { target: { value: '  SeConD ' } });
+  expect(screen.getByRole('button', { name: 'Resend' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+  expect(await screen.findByText(waiting[1].email)).toBeVisible();
+  expect(api.listInvitations).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, q: 'second' }));
+  expect(screen.queryByText(waiting[2].email)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+  expect(await screen.findByText(waiting[0].email)).toBeVisible();
+  expect(api.resendInvitation).not.toHaveBeenCalled();
+});
+
+it('removes addresses and actions after a refused refresh', async () => {
+  api.listInvitations.mockResolvedValueOnce({ invitations: waiting }).mockRejectedValueOnce({ status: 403 });
+  render(<Invitations tenant={tenant} companies={companies} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Refresh invitations' }));
+  expect(await screen.findByText(/Couldn’t load invitations/)).toBeVisible();
+  expect(screen.queryByText(waiting[0].email)).toBeNull();
+  expect(screen.queryByRole('button', { name: /Resend|Review|Invite people|Import invitations/ })).toBeNull();
+  expect(screen.queryByLabelText('Search invitations by email')).toBeNull();
 });

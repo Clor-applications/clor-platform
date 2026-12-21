@@ -567,3 +567,12 @@ it.each([0, -2])('explains an ended trial and the next step in India time (%i da
     tone: 'danger', title: 'Your trial has ended', sub: expect.stringMatching(/13 Nov 2026.*IST.*Open Billing/),
   });
 });
+
+it('shows the full number waiting even when there are more than 200 invitations', async () => {
+  http.apiFetch.mockResolvedValue({});
+  api.listInvitations.mockResolvedValue({ pendingCount: 211, pendingHere: false });
+  render(<AdminHome user={{ firstName: 'Kavya' }} tenant={tenant} catalog={CATALOG} navItems={NAV} />);
+  const actions = within(screen.getByRole('region', { name: 'Needs attention' }));
+  expect(await actions.findByText('211 pending invitations')).toBeVisible();
+  expect(api.listInvitations).toHaveBeenCalledWith({ view: 'summary' });
+});

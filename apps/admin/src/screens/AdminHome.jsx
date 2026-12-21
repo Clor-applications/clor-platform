@@ -83,7 +83,7 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
   const [waiting, setWaiting] = useState(null);
   const [tickets, setTickets] = useState(null);
   const [outside, setOutside] = useState(null);
-  const [invites, setInvites] = useState(null);
+  const [inviteSummary, setInviteSummary] = useState(null);
   const [setupFacts, setSetupFacts] = useState(null);
   const [today, setToday] = useState({});
   const [appResults, setAppResults] = useState({});
@@ -137,10 +137,11 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
         }
         if (role === 'OWNER' || role === 'ADMIN') {
           read('member counts', listAccountMembers, (result) => setMembers(result?.members || []));
-          read('invitations', listInvitations, (result) => {
-            const next = result?.invitations || [];
-            setInvites(next);
-            setPending(next.filter((item) => item.status === 'PENDING').length);
+          read('invitations', () => listInvitations({ view: 'summary' }), (result) => {
+            const count = result?.pendingCount ?? result?.invitations?.filter(item => item.status === 'PENDING').length;
+            if (!Number.isSafeInteger(count) || count < 0) throw new Error('Could not check invitations.');
+            setInviteSummary(result);
+            setPending(count);
           });
           const org = tenant?.id;
           read('setup checks', () => setupDetails(org), setSetupFacts);
@@ -286,7 +287,7 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
     noGstin.length ? { key: 'gstin', tag: 'Missing', pill: 'danger', action: 'Add GSTIN', icon: ICON.company, tone: null, title: noGstin.length === 1 ? `${noGstin[0].name} has no GSTIN` : `${noGstin.length} companies have no GSTIN`, sub: noGstin.length === 1 ? 'Invoices from this company cannot be e-invoiced until it is added.' : `${noGstin.map((c) => c.name).join(', ')}: invoices cannot be e-invoiced until each is added.`, go: go('companies') } : null,
   ].filter(Boolean);
   const steps = isAdmin && ['plan and companies', 'member access', 'setup checks'].every(key => checks[key] === 'ready') && overview && directory && setupFacts && checks.invitations === 'ready'
-    ? setupSteps({ tenantId: tenant?.id, overview, ...setupFacts, directory: { members: directory }, invitations: invites || [], subscriptions: tenant?.subscriptions, checks: appResults })
+    ? setupSteps({ tenantId: tenant?.id, overview, ...setupFacts, directory: { members: directory }, pendingHere: inviteSummary?.pendingHere, invitations: inviteSummary?.invitations, subscriptions: tenant?.subscriptions, checks: appResults })
     : null;
   const stepsDone = steps ? steps.filter((x) => x.done).length : 0;
   const { next, follow, replies, mine } = setupFollowUp(steps, assignments.data, key => may.has(key), openApp);

@@ -17,6 +17,11 @@ describe('setup guide', () => {
     expect(done(setupSteps(base))).toEqual({ company: false, invite: false, access: true, secure: false });
   });
 
+  it('uses the current company check separately from account-wide pending totals', () => {
+    expect(done(setupSteps({ ...base, pendingHere: true })).invite).toBe(true);
+    expect(done(setupSteps({ ...base, pendingHere: false, invitations: [{ status: 'PENDING', grants: [{ orgId: 'c1' }] }] })).invite).toBe(false);
+  });
+
   it('ticks each step from real data', () => {
     const s = setupSteps({
       ...base,

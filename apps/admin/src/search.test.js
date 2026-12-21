@@ -1,3 +1,4 @@
+import { platformContext, setPlatformContext } from '@platform/context';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = { memberDirectory: vi.fn(), listInvitations: vi.fn(), apiFetch: vi.fn() };
@@ -112,4 +113,25 @@ describe('Workspace search', () => {
     expect(manifest.screens.accessHome).toBe(manifest.screens.members);
     expect(manifest.screens.dataHome).toBe(manifest.screens.export);
   });
+});
+
+it('discards results from a previous company, including an in-flight directory lookup', async () => {
+  const original = platformContext();
+  try {
+    setPlatformContext({ user: { id: 'owner' }, orgId: 'old' });
+    let finish;
+    api.memberDirectory.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const pending = findInWorkspace('  RAVI ');
+    expect(api.listInvitations).toHaveBeenCalledWith({ view: 'search', q: 'ravi' });
+    setPlatformContext({ user: { id: 'member' }, orgId: 'new' });
+    api.memberDirectory.mockResolvedValue({ members: [] });
+    finish(directory);
+    expect(await pending).toEqual([]);
+    expect(await findInWorkspace('ravi')).toEqual([]);
+    expect(api.memberDirectory).toHaveBeenCalledTimes(2);
+    expect(api.apiFetch).toHaveBeenCalledTimes(2);
+  } finally {
+    setPlatformContext(original);
+    forgetWorkspaceSearch();
+  }
 });
