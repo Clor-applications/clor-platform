@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { ArrowRight, BookOpen, ChevronDown, Search } from 'lucide-react';
 import { guides, roleNotes, terms } from './operatorGuides';
+import { operatorQuestions } from './operatorQuestions';
 import './operator-guide.css';
 
 export default function OperatorGuide({ current, screens, role, go }) {
   const guide = guides[current.path];
   const [query, setQuery] = useState('');
+  const answers = operatorQuestions(query, screens);
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches = value => {
     const tokens = value.toLowerCase().split(/[^a-z0-9]+/);
@@ -16,6 +18,11 @@ export default function OperatorGuide({ current, screens, role, go }) {
     return matches([label, goal, purpose, ...steps, verify, help].join(' '));
   });
   const definitions = terms.filter(entry => matches(entry.join(' ')));
+  const follow = path => event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    go(path);
+  };
   return <details className="con-guide">
     <summary>
       <BookOpen size={17} aria-hidden="true" />
@@ -34,24 +41,39 @@ export default function OperatorGuide({ current, screens, role, go }) {
         <label htmlFor="con-find-task">Find a task or explain a word</label>
         <div className="con-guide-search">
           <Search size={16} aria-hidden="true" />
-          <input type="search" id="con-find-task" className="con-input" placeholder="Try “invoice”, “alarm” or “API”" maxLength={100}
+          <input type="search" id="con-find-task" className="con-input" placeholder="Try “payment missing” or “API”" maxLength={100}
+            autoComplete="off" spellCheck={false} aria-describedby="con-search-hint"
             value={query} onChange={e => setQuery(e.target.value)} />
         </div>
-        {query.trim() && <p role="status">{items.length + definitions.length
-          ? `${items.length} matching ${items.length === 1 ? 'page' : 'pages'} · ${definitions.length} ${definitions.length === 1 ? 'definition' : 'definitions'}`
+        <p id="con-search-hint" className="con-quiet">Use a few words. Leave out names, codes and private details.</p>
+        {query.trim() && <p role="status">{items.length + definitions.length + answers.length
+          ? [answers.length && `${answers.length} suggested ${answers.length === 1 ? 'answer' : 'answers'}`,
+            items.length && `${items.length} matching ${items.length === 1 ? 'page' : 'pages'}`,
+            definitions.length && `${definitions.length} ${definitions.length === 1 ? 'definition' : 'definitions'}`].filter(Boolean).join(' · ')
           : 'No matches. Try a shorter phrase or ask the person on duty.'}</p>}
-        <div className="con-guide-results">
+        {answers.length > 0 && <details className="con-questions" key={query.trim() ? `search-${query.trim()}` : 'browse'} open={Boolean(query.trim())}>
+          <summary>Common questions<ChevronDown size={16} aria-hidden="true" /></summary>
+          {answers.map(({ title, first, contact, verify, path }) => (
+            <details key={title} open={Boolean(query.trim()) && answers.length === 1}>
+              <summary>{title}<ChevronDown size={16} aria-hidden="true" /></summary>
+              <dl>
+                <dt>Check first</dt><dd>{first}</dd>
+                <dt>Who can help</dt><dd>{contact}</dd>
+                <dt>Before you finish</dt><dd>{verify}</dd>
+              </dl>
+              {current.path === path ? <p className="con-quiet">You’re on the right page. Close the guide to continue.</p> :
+                <a href={path} onClick={follow(path)}>Open {screens.find(screen => screen.path === path).label}<ArrowRight size={16} aria-hidden="true" /></a>}
+            </details>
+          ))}
+        </details>}
+        <div role="group" className="con-guide-results" aria-label="Guide pages and definitions">
           {definitions.length > 0 && <details key={query.trim() ? 'search' : 'all'} open={Boolean(query.trim())}>
             <summary>Common words explained</summary>
             <dl>{definitions.map(([term, meaning]) => <div key={term}><dt>{term}</dt><dd>{meaning}</dd></div>)}</dl>
           </details>}
           {items.map(({ path, label }) => path === current.path
             ? <p className="con-quiet" key={path}>{label} · current page</p>
-            : <a key={path} href={path} onClick={event => {
-              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-              event.preventDefault();
-              go(path);
-            }}><span>{guides[path].goal}<small>{label}</small></span><ArrowRight size={16} aria-hidden="true" /></a>)}
+            : <a key={path} href={path} onClick={follow(path)}><span>{guides[path].goal}<small>{label}</small></span><ArrowRight size={16} aria-hidden="true" /></a>)}
         </div>
       </div>
     </div>
