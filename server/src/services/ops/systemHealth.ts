@@ -1,3 +1,4 @@
+import { activityDelayMs } from '../workspace/activityDelivery.js';
 import { failedEmailReview } from './emailReview.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import { QUEUE_MAX_AGE_MS, connectorQueue, connectionProblem, needsReview, queueFields, readerFields, readerStatuses, type ReaderStatus } from '../attendance/syncStatus.js';
@@ -87,7 +88,7 @@ export async function offlineReaders(now = Date.now()) {
 /** Everything the System health page shows. */
 export async function systemHealth(now = Date.now()) {
   const since = new Date(now - DAY);
-  const [runs, emailsFailed, emailsStuck, webhooksFailed, readersOffline, readerAlerts, einvoiceErrors, closuresStuck, hrErrors, ssoErrors, eventsParked] = await Promise.all([
+  const [runs, emailsFailed, emailsStuck, webhooksFailed, readersOffline, readerAlerts, einvoiceErrors, closuresStuck, hrErrors, ssoErrors, eventsParked, lateReports] = await Promise.all([
     platformPrisma.jobRun.findMany({ where: { startedAt: { gt: new Date(now - 7 * DAY) } }, orderBy: { startedAt: 'desc' }, take: 2000, select: { worker: true, startedAt: true, finishedAt: true, outcome: true, error: true } }),
     platformPrisma.emailOutbox.count({ where: { status: 'FAILED', createdAt: { gt: since } } }),
     platformPrisma.emailOutbox.count({ where: { status: 'QUEUED', createdAt: { lt: new Date(now - HOUR) } } }),
@@ -99,9 +100,11 @@ export async function systemHealth(now = Date.now()) {
     peoplePrisma.hrConnection.count({ where: { enabled: true, lastError: { not: null } } }),
     platformPrisma.authProvider.count({ where: { enabled: true, lastError: { not: null } } }),
     platformPrisma.platformOutboxEvent.count({ where: { status: 'PARKED' } }),
+    platformPrisma.activityDelivery.count({ where: { enabled: true, nextAt: { lte: new Date(now - activityDelayMs) } } }),
   ]);
   const workers = workerLines(runs, now);
   const signals = [
+    { key: 'activity-delayed', label: 'Company activity checks at least 30 minutes late', count: lateReports, screen: null },
     { key: 'emails-failed', label: 'Emails that failed in the last day', count: emailsFailed, screen: 'emails' },
     { key: 'emails-stuck', label: 'Emails waiting more than an hour', count: emailsStuck, screen: 'emails' },
     { key: 'webhooks-failed', label: 'Webhook deliveries that failed in the last day', count: webhooksFailed, screen: null },

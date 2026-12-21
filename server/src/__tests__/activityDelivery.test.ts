@@ -5,10 +5,10 @@ import { platformPrisma as db } from '../utils/platformPrisma.js';
 import { runInTenant } from '../utils/tenantScope.js';
 import { clearAccessCache } from '../utils/accessCache.js';
 import { opsKit, rnd, at } from './opsTestKit.js';
-import { activitySlot, deliverActivity, runActivityDeliveries } from '../services/workspace/activityDelivery.js';
+import { scheduleStatus, activitySlot, deliverActivity, runActivityDeliveries } from '../services/workspace/activityDelivery.js';
 
 const app = buildApp().listen(0, '127.0.0.1');
-const { company } = opsKit(app);
+const { company, staff } = opsKit(app);
 afterAll(() => new Promise(done => app.close(done)));
 afterEach(() => { vi.unstubAllEnvs(); clearAccessCache(); });
 const kind = 'workspace.activity_report';
@@ -115,4 +115,63 @@ it('drops a reader from the picker and stops pending links after role permission
   expect((await list().expect(200)).body.recipients).toHaveLength(1);
   expect(await deliverActivity(orgId, row.id, new Date(row.nextAt))).toBe('access_changed');
   expect(await inbox()).toHaveLength(0);
+});
+
+it('uses the most recent completed period after downtime and never treats paused work as due', () => {
+  const now = new Date('2028-03-01T04:00:00Z');
+  const row = { cadence: 'monthly', enabled: true, nextAt: new Date('2028-03-01T03:30:00Z'), lastAt: null, outcome: null };
+  expect(scheduleStatus(row, new Date(+now - 1))).toMatchObject({ due: true, delayed: false });
+  expect(scheduleStatus(row, now)).toEqual({ due: true, delayed: true, period: { from: '2028-02-01', to: '2028-02-29' } });
+  expect(scheduleStatus({ ...row, nextAt: new Date('2026-01-01') }, now)).toMatchObject({ period: { from: '2028-02-01', to: '2028-02-29' } });
+  expect(scheduleStatus({ ...row, enabled: false }, now)).toEqual({ due: false, delayed: false, period: null });
+});
+
+it('keeps notification preferences private and rechecks a missed period without reposting it', async () => {
+  const { reader, save, list, draft, read, accountId, orgId, inbox } = await setup();
+  const reviewedNextAt = (await list().expect(200)).body.periods.monthly.nextAt;
+  await save({ ...draft, reviewedNextAt: '2020-01-01T03:30:00Z' }).expect(409);
+  expect((await list()).body.schedules).toEqual([]);
+  await save({ ...draft, reviewedNextAt }).expect(200);
+  const row = await read();
+  const preferences = '/api/orgs/' + orgId + '/notifications/inbox/mutes';
+  const toggle = (muted: boolean) => request(app).post(preferences).set(at(reader)).send({ kind, muted });
+  await toggle(true).expect(200);
+  expect((await list(reader)).body).toMatchObject({ orgId, branchId: draft.branchId, me: reader.userId, muted: true });
+  expect((await list()).body.muted).toBe(false);
+  expect(await deliverActivity(orgId, row.id, new Date(row.nextAt))).toBe('skipped');
+  const { from, to } = activitySlot('monthly', new Date(row.nextAt));
+  const skipped = (await list(reader)).body.schedules[0];
+  expect(skipped).toMatchObject({ outcome: 'skipped', due: false, delayed: false, period: { from, to } });
+  expect(skipped).not.toHaveProperty('muted');
+  await toggle(false).expect(200);
+  expect((await list(reader)).body.muted).toBe(false);
+  expect(await inbox()).toHaveLength(0);
+  expect(await deliverActivity(orgId, row.id, new Date(skipped.nextAt))).toBe('delivered');
+  expect(await inbox()).toHaveLength(1);
+  await db.userBranchMembership.deleteMany({ where: { accountId, orgId, branchId: draft.branchId, userId: reader.userId } });
+  await list(reader).expect(403);
+});
+
+it('shows staff an overdue count without exposing recipients, branches or filters', async () => {
+  const { owner, save, draft, list, orgId } = await setup();
+  const viewer = await staff('READ_ONLY');
+  const health = async () => (await request(app).get('/api/ops/health').set(viewer.h).expect(200)).body;
+  const signal = (response: any) => response.signals.find((s: any) => s.key === 'activity-delayed');
+  const before = signal(await health()).count;
+  await save(draft).expect(200);
+  await save({ ...draft, cadence: 'daily' }).expect(200);
+  await save({ ...draft, cadence: 'weekly' }).expect(200);
+  const update = (cadence: string, minutes: number, enabled: boolean) => runInTenant(orgId, () =>
+    db.activityDelivery.updateMany({ where: { orgId, cadence }, data: { nextAt: new Date(Date.now() - minutes * 60000), enabled } }));
+  await update('monthly', 42, true);
+  await update('weekly', 7, true);
+  await update('daily', 80, false);
+  const report = await health();
+  expect(report.overall).not.toBe('ok');
+  expect(signal(report)).toEqual({ key: 'activity-delayed', label: expect.any(String), count: before + 1, screen: null });
+  const items = (await list()).body.schedules;
+  expect(items.filter((s: any) => s.delayed).map((s: any) => s.cadence)).toEqual(['monthly']);
+  await request(app).get('/api/ops/health').set(at(owner)).expect(403);
+  await update('monthly', 42, false);
+  expect(signal(await health()).count).toBe(before);
 });

@@ -12,6 +12,11 @@ import { isSampleOrg } from '../sampleIdentity.js';
 import { registerJob } from '../jobRegistry.js';
 import { exclusive, leaseFor } from '../jobLease.js';
 
+const interval = 15 * 60000;
+// Allow two scheduled runs before flagging a delayed check in both portals.
+export const activityDelayMs = 2 * interval;
+export const activityKind = 'workspace.activity_report';
+
 const key = z.string().max(40).regex(/^[\w.-]*$/);
 const filters = z.object({
   app: z.enum(['', 'company', 'accounting', 'attendance-only', 'people', 'payroll']),
@@ -22,6 +27,7 @@ const filters = z.object({
 const cadence = z.enum(['daily', 'weekly', 'monthly']);
 export const scheduleInput = z.object({
   branchId: z.string().min(1).max(60), recipientId: z.string().min(1).max(60), cadence, filters,
+  reviewedNextAt: z.iso.datetime().optional(),
   replace: z.object({ id: z.string().min(1), updatedAt: z.iso.datetime() }).strict().optional(),
 }).strict();
 type Scope = { accountId: string; orgId: string; branchId: string };
@@ -35,6 +41,18 @@ export function activitySlot(interval: Interval, now: Date) {
   const slot = interval === 'monthly' ? day.slice(0, 7) + '-01' : interval === 'weekly'
     ? addDays(day, -((new Date(day).getUTCDay() + 6) % 7)) : day;
   return { from: step(slot, -1), to: addDays(slot, -1), nextAt: new Date(step(slot, 1) + 'T09:00:00+05:30') };
+}
+
+// Reopen the period using the ordinary report reader, which checks the
+// signed-in viewer's current branch access. This never posts another link.
+export function scheduleStatus(row: { cadence: string; enabled: boolean; lastAt: Date | null; nextAt: Date; outcome: string | null }, now: Date) {
+  const due = row.enabled && row.nextAt <= now;
+  const delayed = due && +now - +row.nextAt >= activityDelayMs;
+  const checked = row.outcome === 'delivered' || row.outcome === 'skipped' ? row.lastAt : null;
+  const at = due ? now : checked;
+  if (!at) return { due, delayed, period: null };
+  const { from, to } = activitySlot(cadence.parse(row.cadence), at);
+  return { due, delayed, period: { from, to } };
 }
 
 export async function reportMember(scope: Scope, id: string, client: PlatformDb = db) {
@@ -115,7 +133,7 @@ export async function deliverActivity(orgId: string, id: string, now: Date) {
     const { from, to, nextAt } = activitySlot(cadence.parse(row.cadence), now);
     const activity = JSON.stringify({ ...filters.parse(row.filters), org: orgId, branchId, span: 'custom', from, to });
     const sent = await sendNotice(accountId, orgId, [recipientId], {
-      kind: 'workspace.activity_report', title: 'Review company activity',
+      kind: activityKind, title: 'Review company activity',
       body: 'Open the report for the previous ' + ({ daily: 'day', weekly: 'week', monthly: 'month' }[row.cadence]) + '. Access is checked when you open it.',
       link: { app: 'admin', screen: 'audit', params: { activity } },
     }, { dedupeKey: 'activity:' + id + ':' + to, db: tx });
@@ -142,7 +160,6 @@ export async function runActivityDeliveries(now = new Date()) {
 
 export function startActivityDeliveries() {
   if (process.env.NODE_ENV === 'test' || process.env.VITEST) return;
-  const interval = 15 * 60000;
   const tick = () => exclusive('workspace.activity', leaseFor(interval), () => runActivityDeliveries(), { idempotent: true })
     .catch(() => console.error('[workspace.activity] Delivery check failed'));
   registerJob('startActivityDeliveries', tick, interval);

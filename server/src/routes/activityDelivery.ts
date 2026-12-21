@@ -6,7 +6,7 @@ import { requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
 import { platformPrisma as db } from '../utils/platformPrisma.js';
 import { withFreshAccess } from '../utils/accessCache.js';
-import { activitySlot, canDeliver, reportMember, reportRecipients, scheduleInput } from '../services/workspace/activityDelivery.js';
+import { activityKind, scheduleStatus, activitySlot, canDeliver, reportMember, reportRecipients, scheduleInput } from '../services/workspace/activityDelivery.js';
 
 export const activityDeliveryRouter = Router();
 const path = '/orgs/:orgId/activity-deliveries';
@@ -41,7 +41,9 @@ activityDeliveryRouter.get('/orgs/:orgId/activity-deliveries', async (req, res) 
     const { from, to } = activitySlot(interval, nextAt);
     return [interval, { nextAt, from, to }];
   }));
-  res.json({ me: id, admin: me.admin, recipients, schedules, periods });
+  const mute = await db.notificationMute.findFirst({ where: { accountId, orgId, userId: id, kind: activityKind }, select: { id: true } });
+  res.json({ orgId, branchId, me: id, admin: me.admin, recipients, periods, checkedAt: now, muted: Boolean(mute),
+    schedules: schedules.map(row => ({ ...row, ...scheduleStatus(row, now) })) });
 });
 
 activityDeliveryRouter.post('/orgs/:orgId/activity-deliveries', async (req, res) => {
@@ -53,6 +55,9 @@ activityDeliveryRouter.post('/orgs/:orgId/activity-deliveries', async (req, res)
   if (!await canDeliver({ accountId, orgId, branchId }, creatorId, recipientId)) return res.status(403).json(denied);
   const key = { accountId, orgId, branchId, recipientId, creatorId, cadence };
   const { nextAt } = activitySlot(cadence, new Date());
+  if (parsed.data.reviewedNextAt && Date.parse(parsed.data.reviewedNextAt) !== +nextAt) {
+    return res.status(409).json({ error: 'The first report date has changed. Review the new dates before saving.' });
+  }
   const data = { filters, enabled: true, nextAt };
   const result = replace
     ? await db.activityDelivery.updateMany({ where: { ...key, id: replace.id, updatedAt: new Date(replace.updatedAt) }, data })
