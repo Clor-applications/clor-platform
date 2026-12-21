@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ find: vi.fn(), add: vi.fn(), list: vi.fn(), one: vi.fn(), set: vi.fn(), create: vi.fn(), resend: vi.fn(), end: vi.fn(), team: vi.fn() }));
+const api = vi.hoisted(() => ({ views: vi.fn(), saveViews: vi.fn(), find: vi.fn(), add: vi.fn(), list: vi.fn(), one: vi.fn(), set: vi.fn(), create: vi.fn(), resend: vi.fn(), end: vi.fn(), team: vi.fn() }));
 vi.mock('./api', () => ({
+  opsDemoViews: api.views,
+  opsSaveDemoViews: api.saveViews,
   opsFindLeads: api.find,
   opsAddLead: api.add,
   opsDemoRequests: (p) => api.list(p),
@@ -291,5 +293,67 @@ describe('Leads from a client conversation', () => {
     await screen.findByRole('button', { name: 'Open Rao Textiles' });
     expect(screen.queryByRole('button', { name: 'Save lead' })).toBeNull();
     expect(open).not.toHaveBeenCalled();
+  });
+});
+
+describe('personal demo lists', () => {
+  const saved = { id: 'view-1', name: 'Call first', view: 'mineOverdue', status: 'CONTACTED', source: 'website', hidden: ['size', 'users'],
+    dateBy: 'followUp', from: '2026-02-09', to: '2026-02-10' };
+  beforeEach(() => {
+    api.views.mockResolvedValue({ revision: 3, settings: { views: [saved], pinned: saved.id } });
+    api.list.mockResolvedValue({ total: 1, pageSize: 25, requests: [asha] });
+  });
+
+  it('opens a default on the first page, honours a direct link instead and clears with an explicit all view', async () => {
+    const onFilters = vi.fn();
+    const { rerender } = render(<DemoRequests role="SALES" initial={{}} onFilters={onFilters} />);
+    await screen.findByText(asha.company);
+    expect(api.list).toHaveBeenCalledTimes(1);
+    expect(api.list).toHaveBeenCalledWith({ page: 0, view: saved.view, status: saved.status, dateBy: saved.dateBy, source: saved.source, from: saved.from, to: saved.to });
+    expect(screen.queryByText('11–20')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(onFilters).toHaveBeenCalledWith({ page: 0, view: 'all', source: '', status: '' });
+    rerender(<DemoRequests role="SALES" initial={{ view: 'scheduled' }} onFilters={onFilters} />);
+    expect(await screen.findByText('11–20')).toBeInTheDocument();
+    expect(api.list).toHaveBeenLastCalledWith({ page: 0, view: 'scheduled', status: 'all' });
+    expect(api.saveViews).not.toHaveBeenCalled();
+  });
+
+  it('does not silently broaden the list while the default is unknown and retries on request', async () => {
+    api.views.mockRejectedValueOnce(new Error('offline'));
+    render(<DemoRequests role="SALES" initial={{}} onFilters={vi.fn()} />);
+    await screen.findByRole('button', { name: 'Show all demo requests' });
+    expect(api.list).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText(asha.company);
+    expect(api.list).toHaveBeenCalledWith(expect.objectContaining({ view: 'mineOverdue' }));
+  });
+
+  it('requires a fresh copy after a conflicting save, without sending contact details or a stale page', async () => {
+    api.saveViews.mockRejectedValueOnce(Object.assign(new Error('Your saved views changed.'), { status: 409 }));
+    render(<DemoRequests role="SUPPORT" initial={{ view: 'mine', page: '1' }} onFilters={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage view' }));
+    const submit = screen.getByRole('button', { name: 'Save view' });
+    const name = screen.getByLabelText('View name');
+    fireEvent.change(name, { target: { value: 'call FIRST' } });
+    expect(submit).toBeDisabled();
+    fireEvent.change(name, { target: { value: 'My requests' } });
+    fireEvent.click(submit);
+    const reload = await screen.findByRole('button', { name: 'Reload saved views' });
+    expect(submit).toBeDisabled();
+    const payload = api.saveViews.mock.calls[0][0];
+    expect(payload.revision).toBe(3);
+    expect(payload.settings.views[1]).toEqual({ id: expect.any(String), name: 'My requests', view: 'mine', status: 'all', source: '', hidden: [] });
+    fireEvent.click(reload);
+    await waitFor(() => expect(api.views).toHaveBeenCalledTimes(2));
+  });
+
+  it('keeps a read-only list useful without asking for personal preferences or offering to save', async () => {
+    render(<DemoRequests role="READ_ONLY" initial={{ view: 'minePast' }} onFilters={vi.fn()} />);
+    await screen.findByText(asha.company);
+    expect(api.views).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Dates and columns' }));
+    expect(screen.queryByLabelText('View name')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Apply once' })).toBeEnabled();
   });
 });

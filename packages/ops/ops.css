@@ -1313,7 +1313,19 @@ html[data-portal='ops'] #ops-main .ops-workflow-card small { font-weight: 500; }
   html[data-portal='ops'] .ops-bar-top .ops-search:not(:focus-within) .ops-search-icon { left: 50%; transform: translate(-50%, -50%); }
 }
 
-.ops-lead-filters select { max-width: 100%; }
+.ops-lead-filters select { max-width: 100%; min-width: 0; width: auto; }
+.ops-lead-summary { display: flex; gap: 8px 14px; justify-content: space-between; flex-wrap: wrap; align-items: center; margin: 12px 0; font-size: 14px; }
+.ops-lead-summary p { margin: 0; }
+.ops-lead-summary .ws-item-sub { display: inline; font-size: inherit; }
+@media (max-width: 540px) {
+  .ops-lead-filters select { flex: 1 1 100%; }
+  /* The shared desktop input height otherwise wins on small screens. */
+  html[data-portal='ops'] #ops-main :is(.ops-lead-filters, .ops-lead-summary) :is(select.ui-select, button),
+  html[data-portal='ops'] .ws-drawer:has(.ops-demo-editor) :is(.ui-input, .ui-select, .ws-btn) {
+    min-height: 44px !important;
+    font-size: 16px !important;
+  }
+}
 html[data-portal='ops'] #ops-main .ops-leads :is(td, th, .ws-item-sub, .ws-name-link) {
   white-space: normal;
   overflow-wrap: anywhere;

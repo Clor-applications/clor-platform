@@ -1377,6 +1377,18 @@ model PlatformOperator {
   updatedAt       DateTime @default(now()) @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  demoViews OperatorDemoViews[]
+}
+
+/// Personal settings only. Lead rows are always read again under the current role.
+model OperatorDemoViews {
+  userId    String
+  role      String
+  revision  Int      @default(1)
+  settings  Json
+  operator  PlatformOperator @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@id([userId, role])
 }
 
 /// Everything an operator did, append-only (trigger operator_audit_append_only).

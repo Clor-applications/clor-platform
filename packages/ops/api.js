@@ -46,6 +46,8 @@ export const opsChangeOperator = (userId, body) => apiFetch(`/ops/operators/${en
 /* Demo requests from clor.in (server: routes/demoRequests.ts). */
 export const opsDemoPricing = () => apiFetch('/ops/demo-pricing', o);
 export const opsDemoQuote = (body) => apiFetch('/ops/demo-pricing/quote', { ...o, method: 'POST', body });
+export const opsDemoViews = () => apiFetch('/ops/demo-requests/views', o);
+export const opsSaveDemoViews = body => apiFetch('/ops/demo-requests/views', { ...o, method: 'PUT', body });
 export const opsDemoRequests = (params) => apiFetch(`/ops/demo-requests${q(params)}`, o);
 export const opsFindLeads = (body) => apiFetch('/ops/demo-requests/find', { ...o, method: 'POST', body });
 export const opsAddLead = (body) => apiFetch('/ops/demo-requests', { ...o, method: 'POST', body });
