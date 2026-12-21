@@ -89,3 +89,64 @@ it('keeps a scheduled closure read-only even if the administrator already opened
   await post(c, { version: 1, action: 'share', ...prior.preview, consent: true }).expect(403);
   expect(await step(c)).toMatchObject({ ticket: null, version: 1 });
 });
+
+it('hands selected assignments over together after suspension and keeps the same support case', async ({ onTestFinished }) => {
+  const c = await company(), leaving = await colleague(c), next = await colleague(c), other = await company();
+  const { accountId, orgId } = c;
+  onTestFinished(async () => { await db.supportTicket.deleteMany({ where: { accountId } }); });
+  const membership = (userId: string) => ({ accountId_userId: { accountId, userId } });
+  await db.accountMembership.update({ where: membership(leaving.userId), data: { role: 'ADMIN' } });
+  const member = async () => (await request(app).get('/api/account/members/' + leaving.userId + '/access').set(at(c)).expect(200))
+    .body.handover.find((item: { key: string }) => item.key === 'setup:' + orgId);
+  const preview = (actor: Ctx, id = leaving.userId) => get(actor).query({ assignedTo: id });
+  const transfer = (change = {}, actor = c) => request(app).post(path(actor)).set(at(actor)).send({
+    action: 'transfer', fromId: leaving.userId, ownerId: next.userId,
+    steps: [{ step: 'company', version: 1 }, { step: 'invite', version: 3 }], ...change,
+  });
+  expect((await preview(c, c.userId).expect(200)).body.steps).toEqual([]);
+  expect(await member()).toBeUndefined();
+  for (const key of ['company', 'invite', 'access']) {
+    await post(c, { step: key, version: 0, action: 'assign', ownerId: leaving.userId }).expect(200);
+  }
+  await post(c, { action: 'block', version: 1, issue: 'error' }).expect(200);
+  await post(c, { action: 'share', version: 2, ...(await step(c)).preview, consent: true }).expect(200);
+  const original = await step(c);
+  await db.accountMembership.update({ where: membership(leaving.userId), data: { status: 'SUSPENDED' } });
+  expect(await member()).toMatchObject({ text: expect.stringContaining('3 setup steps') });
+  const info = (await preview(c).expect(200)).body;
+  expect(info.steps).toHaveLength(3);
+  expect(info.steps[1]).toMatchObject({ step: 'invite', blocked: true, linked: true });
+  expect(JSON.stringify(info)).not.toContain(original.ticket.id);
+  await preview(next).expect(403);
+  await preview(c, '').expect(400);
+  expect((await preview(other).expect(200)).body.steps).toEqual([]);
+  await transfer().expect(403);
+  await transfer({ ownerId: other.userId }).expect(403);
+  await db.accountMembership.update({ where: membership(next.userId), data: { role: 'ADMIN' } });
+  await transfer({ steps: [] }).expect(400);
+  await transfer({ steps: [{ step: 'company', version: 1 }, { step: 'company', version: 1 }] }).expect(409);
+  await transfer({ fromId: c.userId }).expect(409);
+  await transfer({ ownerId: other.userId }, other).expect(409);
+  await transfer({ steps: [{ step: 'company', version: 1 }, { step: 'invite', version: 2 }] }).expect(409);
+  expect((await preview(c)).body.steps).toEqual(info.steps);
+  const counts = () => runInTenant(orgId, async () => ({
+    moved: await db.auditLog.count({ where: { orgId, action: 'SETUP_TRANSFER' } }),
+    notices: await db.notification.count({ where: { orgId, userId: next.userId, kind: 'workspace.setup_assigned' } }),
+  }));
+  expect(await counts()).toEqual({ moved: 0, notices: 0 });
+  const results = await Promise.all([transfer(), transfer()]);
+  expect(results.map(item => item.status).sort()).toEqual([200, 409]);
+  expect(results.find(item => item.status === 200)?.body).toMatchObject({ saved: true, transferred: 2, notified: true });
+  expect(await counts()).toEqual({ moved: 2, notices: 1 });
+  expect(await step(next)).toMatchObject({ ownerId: next.userId, version: 4, ticket: original.ticket, issue: 'error' });
+  expect((await preview(c)).body.steps).toMatchObject([{ step: 'access' }]);
+  expect(await member()).toMatchObject({ text: expect.stringContaining('1 setup step is') });
+  await db.accountMembership.update({ where: membership(leaving.userId), data: { status: 'ACTIVE' } });
+  expect((await step(c)).ownerId).toBe(next.userId);
+  await request(app).delete('/api/account/members/' + leaving.userId + '/companies/' + orgId).set(at(c)).expect(200);
+  expect(await member()).toMatchObject({ text: expect.stringContaining('1 setup step is') });
+  await preview(leaving).expect(403);
+  const last = await transfer({ ownerId: c.userId, steps: [{ step: 'access', version: 1 }] }).expect(200);
+  expect(last.body.notified).toBe(false);
+  expect(await member()).toBeUndefined();
+}, 60000);

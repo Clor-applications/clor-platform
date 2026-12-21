@@ -15,6 +15,7 @@ import { deleteUser } from '@platform/admin/admin';
 import { useCompanyUserForms } from './companyUserForms';
 import AddPeople from './AddPeople';
 import UserAccessPanel from './UserAccessPanel';
+import SetupHandover from './SetupHandover';
 import './workspace.css';
 import './ws-access.css';
 import './ws-security.css';
@@ -190,6 +191,18 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
     }
   };
 
+  const setupTransferred = async message => {
+    const requestId = detailRequest.current;
+    setError('');
+    setNotice(message);
+    try {
+      const access = await memberAccess(openId);
+      if (detailRequest.current === requestId) setDetail(access);
+    } catch {
+      if (detailRequest.current === requestId) setError('Transfer saved. Reopen the member to refresh their responsibilities.');
+    }
+  };
+
   const companyCount = data?.companies?.length || 0;
   const exportCsv = () => {
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -234,7 +247,10 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
       email: member.email,
       isActive: member.status === 'ACTIVE',
     })) : []), [data, companyOrgId]);
+  const setupWarning = accountDetail && detail?.handover?.some(h => h.key.startsWith('setup:'))
+    ? ' Company setup steps stay in their name. Review them under Before they leave to choose a new administrator.' : '';
   const companyForms = useCompanyUserForms(companyOrgId, {
+    setupWarning,
     directory: companyDirectory,
     onChanged: async () => {
       const directory = load();
@@ -502,7 +518,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                   const up = next === 'OWNER' || next === 'ADMIN';
                   const ok = await confirmDialog({
                     title: `Change ${detail.name || detail.email || 'this person'}’s account role to ${ROLE_LABEL[next] || next}?`,
-                    message: up ? 'They will be able to change who has access to this account.' : 'Their access to account settings changes at once.',
+                    message: up ? 'They will be able to change who has access to this account.' : 'Their access to account settings changes at once.' + setupWarning,
                     confirmLabel: 'Change role',
                     tone: next === 'OWNER' ? 'danger' : 'neutral',
                   });
@@ -656,7 +672,10 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                     return (
                       <li key={h.key}>
                         <span>{h.text}</span>{' '}
-                        {openScreen && here ? (
+                        {here && h.key === 'setup:' + tenant?.id ? (
+                          <SetupHandover key={detail.userId} orgId={tenant.id} member={detail}
+                            busy={companyBusy} setBusy={setBusy} onSaved={setupTransferred} />
+                        ) : openScreen && here ? (
                           <button type="button" className="ws-row-link" onClick={() => openScreen(h.screen)}>Open</button>
                         ) : switchCompany && h.orgId ? (
                           <button type="button" className="ws-row-link" onClick={() => switchCompany(h.orgId)}>Switch company</button>
@@ -723,7 +742,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                   disabled={companyBusy}
                   aria-busy={busy === 'suspend' || undefined}
                   onClick={async () => {
-                    if (!(await confirmDialog({ title: `Suspend ${detail.name || detail.email || 'this person'} in the account?`, message: 'They lose access to every company until reinstated. Their records stay.', confirmLabel: 'Suspend in the account', tone: 'danger' }))) return;
+                    if (!(await confirmDialog({ title: `Suspend ${detail.name || detail.email || 'this person'} in the account?`, message: 'They lose access to every company until reinstated. Their records stay.' + setupWarning, confirmLabel: 'Suspend in the account', tone: 'danger' }))) return;
                     act('suspend', () => suspendMember(detail.userId), 'Suspended in every company of the account.');
                   }}
                 >
