@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ list: vi.fn(), one: vi.fn(), set: vi.fn(), create: vi.fn(), resend: vi.fn(), end: vi.fn(), team: vi.fn() }));
+const api = vi.hoisted(() => ({ find: vi.fn(), add: vi.fn(), list: vi.fn(), one: vi.fn(), set: vi.fn(), create: vi.fn(), resend: vi.fn(), end: vi.fn(), team: vi.fn() }));
 vi.mock('./api', () => ({
+  opsFindLeads: api.find,
+  opsAddLead: api.add,
   opsDemoRequests: (p) => api.list(p),
   opsDemoRequest: (id) => api.one(id),
   opsSetDemoStatus: (id, b) => api.set(id, b),
@@ -217,5 +219,77 @@ describe('staff demo schedule', () => {
     expect(screen.queryByText('Reschedule')).toBeNull();
     expect(screen.queryByText('Mark demo held')).toBeNull();
     expect(screen.queryByText('Cancel demo')).toBeNull();
+  });
+});
+
+describe('Leads from a client conversation', () => {
+  beforeEach(() => {
+    api.list.mockResolvedValue({ total: 0, page: 0, pageSize: 25, counts: {}, requests: [] });
+  });
+  const click = name => fireEvent.click(screen.getByRole('button', { name }));
+  const enter = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const start = async () => {
+    const open = vi.fn();
+    render(<DemoRequests role="SALES" openRequest={open} />);
+    click('Find or add a lead');
+    await screen.findByLabelText('Work email');
+    expect(screen.getByRole('button', { name: 'Check for matches' })).toBeDisabled();
+    enter('Work email', asha.email);
+    click('Check for matches');
+    return open;
+  };
+
+  it('keeps the action out of read-only access', async () => {
+    render(<DemoRequests role="READ_ONLY" />);
+    await screen.findByText('None new');
+    expect(screen.queryByRole('button', { name: 'Find or add a lead' })).toBeNull();
+  });
+
+  it('opens an earlier request without saving and checks again after a contact change', async () => {
+    api.find.mockResolvedValue({ matches: [asha] });
+    const open = await start();
+    await screen.findByRole('button', { name: 'Open Rao Textiles' });
+    expect(screen.queryByRole('button', { name: 'Save lead' })).toBeNull();
+    fireEvent.click(screen.getByLabelText(/different company/));
+    enter('Company name', 'Rao  TEXTILES');
+    expect(screen.getByRole('button', { name: 'Save lead' })).toBeDisabled();
+    enter('Phone number', '9999999999');
+    expect(screen.queryByRole('button', { name: 'Open Rao Textiles' })).toBeNull();
+    click('Check for matches');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Rao Textiles' }));
+    expect(open).toHaveBeenCalledWith('d1');
+    expect(api.add).not.toHaveBeenCalled();
+  });
+
+  it('retains the contact after a failed check and saves one follow-up without making an account', async () => {
+    api.find.mockRejectedValueOnce(new Error('Try again')).mockResolvedValue({ matches: [] });
+    api.add.mockResolvedValue({ id: 'lead1' });
+    const open = await start();
+    await screen.findByRole('alert');
+    expect(screen.getByLabelText('Work email')).toHaveValue(asha.email);
+    click('Check for matches');
+    await screen.findByText(/No matching leads/);
+    enter('Contact name', asha.name);
+    enter('Company name', asha.company);
+    fireEvent.click(screen.getByLabelText('People'));
+    enter(/Follow up on/, '2030-05-09');
+    enter(/Staff note/, 'Call first');
+    click('Save lead');
+    await waitFor(() => expect(open).toHaveBeenCalledWith('lead1'));
+    expect(api.add).toHaveBeenCalledWith(expect.objectContaining({ name: asha.name, email: asha.email, apps: ['people'], reviewed: [], followUp: '2030-05-09', note: 'Call first' }));
+    expect(api.create).not.toHaveBeenCalled();
+  });
+
+  it('shows a new match that appeared between checking and saving', async () => {
+    api.find.mockResolvedValue({ matches: [] });
+    api.add.mockRejectedValue({ data: { code: 'LEAD_MATCH', matches: [asha] } });
+    const open = await start();
+    await screen.findByText(/No matching leads/);
+    enter('Contact name', asha.name);
+    enter('Company name', asha.company);
+    click('Save lead');
+    await screen.findByRole('button', { name: 'Open Rao Textiles' });
+    expect(screen.queryByRole('button', { name: 'Save lead' })).toBeNull();
+    expect(open).not.toHaveBeenCalled();
   });
 });

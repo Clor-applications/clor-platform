@@ -47,6 +47,8 @@ export const opsChangeOperator = (userId, body) => apiFetch(`/ops/operators/${en
 export const opsDemoPricing = () => apiFetch('/ops/demo-pricing', o);
 export const opsDemoQuote = (body) => apiFetch('/ops/demo-pricing/quote', { ...o, method: 'POST', body });
 export const opsDemoRequests = (params) => apiFetch(`/ops/demo-requests${q(params)}`, o);
+export const opsFindLeads = (body) => apiFetch('/ops/demo-requests/find', { ...o, method: 'POST', body });
+export const opsAddLead = (body) => apiFetch('/ops/demo-requests', { ...o, method: 'POST', body });
 export const opsDemoTeam = () => apiFetch('/ops/demo-requests/team', o);
 export const opsDemoRequest = (id) => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}`, o);
 export const opsSetDemoStatus = (id, body) => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}`, { ...o, method: 'PATCH', body });
