@@ -72,6 +72,13 @@ describe('customer tickets', () => {
     /* The owner's own ticket is not the member's to read. */
     const mine = (await open(o, { subject: 'Owner question', app: null }).expect(201)).body.ticket;
     await request(app).get(`/api/support/tickets/${mine.id}`).set(at(m)).expect(404);
+    for (const [action, choice] of [['engineering-consent', { allow: true }], ['check', { result: 'PASSED' }]] as const) {
+      const path = `/api/support/tickets/${mine.id}/${action}`;
+      const body = { ...choice, reviewedAt: mine.updatedAt };
+      await request(app).post(path).send(body).expect(401);
+      await request(app).post(path).set(at(m)).send(body).expect(404);
+      await request(app).post(path).set(at(other)).send(body).expect(404);
+    }
   }, 90_000);
 
   it('checks what is typed: a short subject, an error code that is not one', async () => {
