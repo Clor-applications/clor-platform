@@ -13,6 +13,17 @@ Open **Ops → Customers → Renewals** or **Subscriptions → Renewal follow-up
 
 Sales, Billing and super administrators can change follow-ups after a fresh identity check. Other staff with access can inspect the list. Each change records the operator, account and period. The email history shows the five most recent relevant billing messages, including attempts and any next retry. A sent status confirms handoff to the mail service. Confirm actual receipt separately.
 
+## From My work
+
+Sales, Billing and super administrators can also choose **Trials and renewals** in My work. Use **Overdue** for missed dates or **Due or overdue** to include today. Staff see the same work in the customer account. The displayed date is the agreed next contact, or the next relevant expiry when no contact is planned. The last contact date may be from an earlier period.
+
+- Use **Take follow-up** to assign an unclaimed task to yourself. Check the owner again if another person claimed it first. A claim sends no message.
+- Open the task to see the current renewal, contact history, reminder choices and any payment hold. If it changed or closed, refresh before calling. Staff notes stay inside the detail panel.
+- Test with two staff accounts and a practice trial. Record a call for today, confirm the same owner and date in Renewals and My work, then decline in one window while the other is open. Opening the stale task must require a refresh. Check that the task disappears and no one contacts the customer.
+- A saved callback can remain open outside the usual date window while its period is unchanged. A new cycle starts with a separate decision. An invoice payment check remains a separate action.
+
+Release the service before the web update. Earlier clients do not request the extra rows. Restore the previous web build first if needed. This change adds no migration. A rollback leaves recorded follow-ups in place.
+
 ## For account owners
 
 Open **Admin Centre → Billing → Plan & seats**. Check the end date of the free trial or the next billing period. The estimate includes active add-ons and GST. The offer must still apply when the next period starts. Once an invoice is issued its saved amount takes precedence. Open its number to see the document. If the figure looks wrong, contact Support with that number before paying.

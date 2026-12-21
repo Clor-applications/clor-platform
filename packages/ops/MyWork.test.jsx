@@ -71,3 +71,55 @@ it('claims the exact version of an open demo and distinguishes the appointment f
   fireEvent.click(screen.getByRole('button', { name: 'Review demo' }));
   expect(go).toHaveBeenCalledWith('demos', { from: 'my-work' }, 'd1');
 });
+
+const sales = { ...me, role: 'SALES' };
+const follow = { ...ticket, kind: 'renewal', title: 'Trial ending', urgent: false, timing: 'overdue',
+  dueAt: '2026-12-20T18:30:00Z', followUp: { cycle: 'trial:2026-12-21', version: 0, attention: false } };
+
+it('filters overdue callbacks, claims the shown cycle and refreshes a competing assignment', async () => {
+  const work = vi.spyOn(api, 'opsWork').mockResolvedValue(page([follow]));
+  const save = vi.spyOn(api, 'opsSaveFollowUp').mockRejectedValue({ status: 409 });
+  render(<MyWork me={sales} go={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText('Type of work'), { target: { value: 'renewal' } });
+  fireEvent.click(await screen.findByRole('button', { name: /^Overdue/ }));
+  const take = await screen.findByRole('button', { name: 'Take follow-up for River Mill' });
+  expect(work).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'renewal', view: 'overdue', withRenewals: '1' }));
+  expect(screen.getByText('21 Dec 2026')).toBeVisible();
+  work.mockResolvedValue(page([{ ...follow, unassigned: false, owner: 'Mira' }]));
+  fireEvent.click(take);
+  expect(await screen.findByText(/Check the current owner/)).toBeVisible();
+  expect(save).toHaveBeenCalledWith('a1', { action: 'CLAIM', cycle: follow.followUp.cycle, version: 0 });
+  expect(await screen.findByText('Mira')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Take follow-up/ })).toBeNull();
+});
+
+it('reloads the exact account and withholds follow-up actions when the cycle is stale', async () => {
+  vi.spyOn(api, 'opsWork').mockResolvedValue(page([follow]));
+  const details = vi.spyOn(api, 'opsFollowUps').mockRejectedValueOnce(new Error('offline')).mockResolvedValue({
+    items: [{ accountId: 'a1', cycle: 'trial:new', version: 0 }, { accountId: 'other', cycle: follow.followUp.cycle, version: 0 }],
+  });
+  render(<MyWork me={sales} go={vi.fn()} />);
+  fireEvent.click(await screen.findByText('Trial ending'));
+  fireEvent.click(await screen.findByText('Try again'));
+  expect(details).toHaveBeenCalledWith({ accountId: 'a1' });
+  expect(await screen.findByText(/changed or closed/)).toBeVisible();
+  expect(screen.queryByText('Assign to me')).toBeNull();
+  fireEvent.click(screen.getByText('Close and refresh'));
+  expect(await screen.findByText('Trial ending')).toBeVisible();
+});
+
+it('keeps the operator on the selected account and removes the declined follow-up', async () => {
+  const row = { ...follow, mine: true, unassigned: false, followUp: { ...follow.followUp, version: 2 } };
+  const work = vi.spyOn(api, 'opsWork').mockResolvedValue(page([row]));
+  vi.spyOn(api, 'opsFollowUps').mockResolvedValue({ items: [{ ...row.followUp, accountId: 'a1', mine: true, trial: true, delivery: [], name: 'River Mill' }] });
+  const save = vi.spyOn(api, 'opsSaveFollowUp').mockResolvedValue({});
+  render(<MyWork me={sales} go={vi.fn()} accountId="a1" />);
+  fireEvent.click(await screen.findByText('View follow-up'));
+  fireEvent.change(await screen.findByLabelText('Action'), { target: { value: 'DECLINE' } });
+  fireEvent.change(screen.getByLabelText(/Staff note/), { target: { value: 'Declined further calls' } });
+  work.mockResolvedValue(page([]));
+  fireEvent.click(screen.getByText('Close follow-up'));
+  expect(await screen.findByText('No open work for this account.')).toBeVisible();
+  expect(save).toHaveBeenCalledWith('a1', expect.objectContaining({ action: 'DECLINE', version: 2 }));
+  expect(work).toHaveBeenLastCalledWith(expect.objectContaining({ accountId: 'a1' }));
+});

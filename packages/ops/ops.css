@@ -1569,8 +1569,19 @@ html[data-portal='ops'] #ops-main .ops-revenue-stats .ws-stat { height: auto !im
   .ops-work-table td { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 5px 0; border: 0; }
   .ops-work-table td:first-child { display: block; padding-bottom: 10px; }
   .ops-work-mobile { display: block; flex: none; color: rgb(var(--fg-muted)); }
-  .ops-work-table td:nth-child(3) div { text-align: right; }
-  .ops-work-table td:last-child button { width: 100%; min-height: 44px; }
+  .ops-work-table .ops-work-owner, .ops-work-table td:nth-child(3) div { text-align: right; }
+  .ops-work-table .ops-work-owner .ws-item-sub { display: block; }
+  .ops-work-table td:last-child button { width: 100%; }
+}
+@media (max-width: 760px) {
+  html[data-portal='ops'] #ops-main .ops-work :is(button, input, select),
+  html[data-portal='ops'] .ops-follow-up :is(.ui-input, .ui-select, button, summary) {
+    min-height: 44px !important;
+  }
+  html[data-portal='ops'] #ops-main .ops-work .ops-task-tools :is(input, select),
+  html[data-portal='ops'] .ops-follow-up :is(.ui-input, .ui-select) { font-size: 16px !important; }
+  html[data-portal='ops'] .ops-follow-up .ws-field > span { font-size: 14px; }
+  .ops-follow-up summary { padding-block: 10px; }
 }
 
 .ops-staff-check { border-top: 1px solid rgb(var(--border)); overflow-wrap: anywhere; }

@@ -48,8 +48,10 @@ it('quotes the exact renewal including an add-on, opens the issued invoice and d
   expect((await request(app).get('/api/account/overview').set(at(c)).expect(200)).body.runRate).toMatchObject({ periodAmount: 110001, monthly: 9167 });
   expect(initial.mayEdit).toBe(true);
   const rows = async (view: string) => (await request(app).get(queue).set(fin.h).query({ view }).expect(200)).body.items.filter((r: any) => r.accountId === accountId);
+  const mine = async () => (await request(app).get('/api/ops/my-work').set(fin.h).query({ accountId, kind: 'renewal', view: 'mine' }).expect(200)).body.items;
   expect(await rows('offers')).toMatchObject([{ cycle, total: initial.period.total, attention: true }]);
   await request(app).post(queue + '/' + accountId).set(fin.h).send({ action: 'CLAIM', cycle, version: 0 }).expect(200);
+  expect(await mine()).toMatchObject([{ title: expect.stringContaining('Offer ending'), followUp: { cycle, attention: true, version: 1 } }]);
   expect(await runRenewals(noon, [accountId])).toMatchObject({ issued: 1 });
   const invoiced = (await preview()).period;
   expect(invoiced.invoice.status).toBe('ISSUED');
@@ -68,6 +70,7 @@ it('quotes the exact renewal including an add-on, opens the issued invoice and d
   await markInvoicePaid(id, { reference: 'UTR' + rnd(), paidOn: noon }, fin.userId);
   expect((await deliver(queued.id))?.status).toBe('SUPPRESSED');
   expect(await rows('mine')).toHaveLength(0);
+  expect(await mine()).toHaveLength(0);
   expect(await rows('offers')).toHaveLength(0);
   expect(await rows('renewal')).toHaveLength(0);
   expect((await preview()).period.offerEnds).toBeNull();
@@ -145,4 +148,62 @@ it('holds suspended accounts for review and issues no renewal invoice while acce
   const rows = (await request(app).get(queue).query({ view: 'review' }).set(fin.h).expect(200)).body.items;
   expect(rows.find((i: any) => i.accountId === accountId)).toMatchObject({ paused: true, enabled: false, total: null });
   expect(await reminderGate(accountId, cycle, noon)).toMatch(/plan or billing period/);
+});
+
+it('shares one trial callback between My work and Renewals, keeps the date in India and closes both views', async () => {
+  const { accountId } = await company();
+  const sales = await staff('SALES'), billing = await staff('BILLING'), support = await staff('SUPPORT');
+  await db.subscription.update({ where: { accountId }, data: { status: 'trialing', trialEndsAt: end, planName: 'First month' } });
+  const work = async (actor = sales, params = {}) =>
+    (await request(app).get('/api/ops/my-work').set(actor.h).query({ accountId, kind: 'renewal', ...params }).expect(200)).body;
+  const details = async () => (await request(app).get(queue).set(sales.h).query({ accountId }).expect(200)).body.items;
+  const trial = 'trial:' + istDate(end);
+  expect((await work(support)).items).toEqual([]);
+  expect((await work(sales, { kind: 'all' })).items).toEqual([]);
+  const first = await work(sales, { kind: 'all', withRenewals: '1', view: 'unassigned', q: 'First month' });
+  expect(first.items).toMatchObject([{ accountId, kind: 'renewal', unassigned: true, followUp: { cycle: trial, version: 0 } }]);
+  expect(await details()).toMatchObject([{ accountId, cycle: trial, mine: false }]);
+  const save = (actor: typeof sales, version: number, action: string, extra = {}) => request(app).post(queue + '/' + accountId)
+    .set(actor.h).send({ action, cycle: trial, version, ...extra });
+  await save(support, 0, 'CLAIM').expect(403);
+  const claims = await Promise.all([save(sales, 0, 'CLAIM'), save(billing, 0, 'CLAIM')]);
+  expect(claims.map(r => r.status).sort()).toEqual([200, 409]);
+  const [owner, other] = claims[0].status === 200 ? [sales, billing] : [billing, sales];
+  expect((await work(other, { view: 'mine' })).total).toBe(0);
+  expect((await work(owner, { view: 'mine' })).counts).toMatchObject({ all: 1, mine: 1, unassigned: 0 });
+  const note = 'Private callback note';
+  await save(owner, 1, 'CONTACT', { note, next: istDate(new Date()) }).expect(200);
+  const due = await work(owner, { view: 'due' });
+  expect(due.items).toMatchObject([{ timing: 'today', mine: true, followUp: { cycle: trial, version: 2, contactAt: expect.any(String) } }]);
+  expect(JSON.stringify(due)).not.toContain(note);
+  expect((await work(owner, { view: 'overdue' })).total).toBe(0);
+  await db.renewalFollowUp.update({ where: { accountId_cycle: { accountId, cycle: trial } }, data: { nextAt: new Date(Date.now() - 2 * 86400000) } });
+  expect((await work(owner, { view: 'overdue' })).items).toMatchObject([{ timing: 'overdue', mine: true }]);
+  expect(await details()).toMatchObject([{ accountId, version: 2, note }]);
+  await save(owner, 2, 'DECLINE', { note: 'No more calls this period' }).expect(200);
+  expect((await work()).total).toBe(0);
+  expect(await details()).toEqual([]);
+  await save(other, 2, 'CLAIM').expect(409);
+  await save(owner, 3, 'REOPEN', { note: 'Client requested a call' }).expect(200);
+  expect((await work(owner, { view: 'mine' })).total).toBe(1);
+  await db.subscription.update({ where: { accountId }, data: { status: 'active', currentPeriodEnd: null } });
+  expect((await work()).total).toBe(0);
+  await save(owner, 4, 'CONTACT', { note, next: istDate(end) }).expect(409);
+});
+
+it('keeps a promised callback after the trial window, then removes it on cancellation', async () => {
+  const { accountId } = await company();
+  const sales = await staff('SALES');
+  const oldEnd = new Date(Date.now() - 14 * 86400000);
+  const cycle = 'trial:' + istDate(oldEnd);
+  await db.subscription.update({ where: { accountId }, data: { status: 'trialing', trialEndsAt: oldEnd } });
+  const work = async () => (await request(app).get('/api/ops/my-work').set(sales.h).query({ accountId, kind: 'renewal' }).expect(200)).body.items;
+  const list = async () => (await request(app).get(queue).set(sales.h).query({ accountId }).expect(200)).body.items;
+  expect(await work()).toEqual([]);
+  await db.renewalFollowUp.create({ data: { accountId, cycle, ownerId: sales.userId, nextAt: noon } });
+  expect(await work()).toMatchObject([{ title: expect.stringContaining('Trial ended'), timing: 'today', mine: true }]);
+  expect(await list()).toMatchObject([{ accountId, cycle, mine: true }]);
+  await db.subscription.update({ where: { accountId }, data: { cancelAtPeriodEnd: true } });
+  expect(await work()).toEqual([]);
+  expect(await list()).toEqual([]);
 });
