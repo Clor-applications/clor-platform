@@ -1,3 +1,5 @@
+import { clientMatches, clientQuestions } from './clientQuestions';
+
 // Local help only. These are suggested checks, never a diagnosis or a live status.
 const questions = [
   {
@@ -108,7 +110,17 @@ const questions = [
 
 export function operatorQuestions(query, screens) {
   const words = query.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-  return questions.filter(({ match, path, title }) =>
-    screens.some(screen => screen.path === path) &&
-    (!query.trim() || (words && (match.test(words) || (words.length >= 4 && title.toLowerCase().includes(words))))));
+  const available = question => screens.some(screen => screen.path === question.path);
+  if (!query.trim()) return [...clientQuestions, ...questions].filter(available);
+  if (!words) return [];
+  const matches = ({ match, title }) => match.test(words) || (words.length >= 4 && title.toLowerCase().includes(words));
+  const client = clientMatches(query);
+  // Give possible exposure of another company's records priority over routine checks.
+  if (client.some(q => q.urgent)) return client.filter(q => q.urgent && available(q));
+  const explicitRelease = /\b(software|release|deployment|deploy|production|staging|pull request|github)\b/.test(words);
+  const other = questions.filter(q => {
+    if (client.length && !explicitRelease && ['/releases', '/pulls', '/sign-in'].includes(q.path)) return false;
+    return matches(q);
+  });
+  return [...client, ...other].filter(available);
 }

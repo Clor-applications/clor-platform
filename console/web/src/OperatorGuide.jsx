@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowRight, BookOpen, ChevronDown, Search } from 'lucide-react';
+import { ClientHandover } from './ClientHandover';
 import { guides, roleNotes, terms } from './operatorGuides';
 import { operatorQuestions } from './operatorQuestions';
 import './operator-guide.css';
@@ -53,7 +54,7 @@ export default function OperatorGuide({ current, screens, role, go }) {
           : 'No matches. Try a shorter phrase or ask the person on duty.'}</p>}
         {answers.length > 0 && <details className="con-questions" key={query.trim() ? `search-${query.trim()}` : 'browse'} open={Boolean(query.trim())}>
           <summary>Common questions<ChevronDown size={16} aria-hidden="true" /></summary>
-          {answers.map(({ title, first, contact, verify, path }) => (
+          {answers.map(({ title, first, contact, verify, path, ...handover }) => (
             <details key={title} open={Boolean(query.trim()) && answers.length === 1}>
               <summary>{title}<ChevronDown size={16} aria-hidden="true" /></summary>
               <dl>
@@ -61,7 +62,7 @@ export default function OperatorGuide({ current, screens, role, go }) {
                 <dt>Who can help</dt><dd>{contact}</dd>
                 <dt>Before you finish</dt><dd>{verify}</dd>
               </dl>
-              {current.path === path ? <p className="con-quiet">You’re on the right page. Close the guide to continue.</p> :
+              {handover.team ? <ClientHandover question={handover} /> : current.path === path ? <p className="con-quiet">You’re on the right page. Close the guide to continue.</p> :
                 <a href={path} onClick={follow(path)}>Open {screens.find(screen => screen.path === path).label}<ArrowRight size={16} aria-hidden="true" /></a>}
             </details>
           ))}

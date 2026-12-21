@@ -96,3 +96,13 @@
   .con-side .con-nav-group { display: none; }
   .con-side .con-nav-item { height: 100%; }
 }
+
+.con-client-help { padding: 0 6px; }
+.con-client-help summary { display: list-item; min-height: 44px; padding: 11px 0; }
+.con-client-help summary::-webkit-details-marker { display: inline-block; }
+.con-client-help pre { background: rgb(var(--surface)); border: 1px solid rgb(var(--border)); }
+.con-client-help .con-link { min-height: 44px; }
+.con-client-picker { margin: 16px 0; max-width: 72ch; line-height: 1.55; }
+.con-client-picker .con-state-change { margin-top: 12px; }
+.con-client-picker .con-state-change p { margin: 8px 0; }
+.con-client-picker .con-client-help { padding: 0; }

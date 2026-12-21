@@ -41,3 +41,14 @@ Let the operator use a Viewer account on a practice service. Leave Daily overvie
 - Keep the Viewer out of release decisions. Separately, use a disposable owner account with simulated providers to open a release confirmation. Do not submit it. Let the result expire and make sure refreshing does not reopen the decision. Automated tests cover a late authenticator response. Never rehearse a release against a live destination.
 
 Ask for the operator’s own words before offering a hint. Record the task, first action, uncertainty, outcome and help needed. Keep credentials and client data out of the record.
+
+## A client calls during the shift
+
+Use fictional cases with a first-time Viewer. Let the operator start from the home page. Keep all messages unsent and do not open a live client account.
+
+- Ask who should approve an expired discount. Try the home search, the page guide and Knowledge base. The operator should find Billing, compare the original terms through the responsible team and avoid release decisions. Then ask who can publish a software update. Check that they can explain the difference.
+- In Platform control, choose Manage operations. Compare a demo request with a free trial. Ask what they should do when a client already has a booking or an existing trial. Check that the operator knows Ops access is separate and can identify the right colleague without it.
+- Prepare a note, read it aloud, copy it and switch topics. Verify the previous note disappears and no search text is included in the new note. When copying is unavailable, check that they can select the text. The clipboard can still hold a previous note. Check the content before sharing anything.
+- For a renewal question, ask the operator to explain the difference between an estimate and an amount due. For a missing branch, ask who can verify the invitation. For a report of another company's records, stop the exercise at the point where the operator would alert Security and Support. Do not collect a screenshot of private data.
+
+Record the first phrase tried, whether the right answer appeared, where help was needed and how the operator would confirm the outcome. Use general search terms only. Knowledge base search addresses can contain the terms used.
