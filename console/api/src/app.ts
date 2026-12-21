@@ -10,7 +10,7 @@ import type { Cloud, ReleaseAdviceEvidence } from './cloud.js';
 import { cloudflareOn, githubOn, passwordOn, type Config } from './config.js';
 import { exploreGuide, guideRevision, visibleRepoPath } from './explore.js';
 import { GitHubError, onlyReleaseRecord, type GitHub, type Run } from './github.js';
-import { ALARMS, INCIDENT_STEPS, ticketsMatch } from './incidents.js';
+import { ALARMS, INCIDENT_STEPS, ticketsMatch, type Incident, type IncidentContact } from './incidents.js';
 import { supportPayload, verifyGrant, type Grant } from './grant.js';
 import { blocksConsoleMerge, marksFor, writtenBy } from './marks.js';
 import { savedPlatformChecks } from './platformChecks.js';
@@ -649,6 +649,21 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     res.status(201).json({ ok: true });
   }));
 
+  async function incidentView(incident: Incident, viewer: Member) {
+    const contacts = incident.events.filter((event): event is IncidentContact => 'kind' in event && event.kind === 'CONTACT');
+    const last = incident.step === 'VERIFIED' ? undefined : contacts.at(-1);
+    const member = last && await store.getMember(last.memberId).catch(() => null);
+    const current = member && effective(member);
+    const contact = last ? {
+      name: last.actor, at: last.at, nextAt: last.nextAt, mine: last.memberId === viewer.id,
+      available: Boolean(current?.active && current.totpEnabledAt && atLeast(current.role, 'ENGINEER')),
+      overdue: now() >= last.nextAt,
+    } : null;
+    const events = incident.events.map(event => 'kind' in event && event.kind === 'CONTACT'
+      ? { kind: event.kind, actor: event.actor, at: event.at, nextAt: event.nextAt } : event);
+    return { ...incident, events, contact };
+  }
+
   guarded.get('/monitoring/incidents', wrap(async (_req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     if (!readAlarms) return res.json({ connected: false });
@@ -658,7 +673,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     ]);
     const statuses = new Map(source.value?.map((alarm) => [alarm.id, alarm]));
     const alarms = alarmId.options.map((id) => ({ id, ...ALARMS[id], state: statuses.get(id)?.state ?? null, changedAt: statuses.get(id)?.changedAt ?? null }));
-    res.json({ connected: true, preview: config.devFakes, reachable: source.ok, checkedAt: source.checkedAt, alarms, incidents });
+    res.json({ connected: true, preview: config.devFakes, reachable: source.ok, checkedAt: source.checkedAt, alarms,
+      contactEnabled: true, incidents: await Promise.all(incidents.map(row => incidentView(row, me(res)))) });
   }));
 
   async function freshAlarm(id: keyof typeof ALARMS, res: Response) {
@@ -692,6 +708,23 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       step: 'OPEN', events: [{ step: 'OPEN', at: now(), actor: owner }] });
     if (!opened) return res.status(409).json({ error: 'Someone is already tracking this alarm. Refresh to see the incident.' });
     res.status(201).json({ id });
+  }));
+
+  guarded.post('/monitoring/incidents/:id/contact', changeIncident, wrap(async (req, res) => {
+    const input = z.strictObject({
+      reviewedEvents: z.number().int().positive().max(2147483647),
+      minutes: z.union([z.literal(15), z.literal(30), z.literal(60)]),
+    }).safeParse(req.body);
+    if (!input.success || !z.uuid().safeParse(req.params.id).success) {
+      return res.status(400).json({ error: 'Open the incident and choose when you will update the team.' });
+    }
+    const actor = me(res);
+    const at = now();
+    const saved = await store.confirmContact(req.params.id, input.data.reviewedEvents, {
+      kind: 'CONTACT', memberId: actor.id, actor: actor.name, at, nextAt: at + input.data.minutes * 60_000,
+    });
+    if (!saved) return res.status(409).json({ error: 'The incident changed or closed. Refresh alerts and check who is handling it.' });
+    res.json({ ok: true });
   }));
 
   guarded.patch('/monitoring/incidents/:id', changeIncident, wrap(async (req, res) => {
@@ -1041,7 +1074,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       Object.values(latestCheck.stores ?? {}).includes(false) ||
       latestCheck.workers?.failing || latestCheck.workers?.late || latestCheck.signals?.flagged
     );
-    const active = (incidents ?? []).filter(({ step }) => step !== 'VERIFIED');
+    const active = await Promise.all((incidents ?? []).filter(({ step }) => step !== 'VERIFIED').map(row => incidentView(row, me(res))));
     const tracked = new Set((incidents ?? []).map(({ alarmId, detectedAt }) => `${alarmId}:${detectedAt}`));
     const events = [
       ...(checkNeedsReview && latestCheck ? [{
@@ -1051,13 +1084,16 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       ...(alarmSource?.ok ? alarmSource.value : []).filter(({ id, state, changedAt }) => state === 'ALARM' && !tracked.has(`${id}:${changedAt}`)).map(({ id, changedAt }) => ({
         id: `alarm:${id}:${changedAt}`, kind: 'ALARM', alarmId: id, label: ALARMS[id].title, at: changedAt, href: `/monitoring?alarm=${id}`,
       })),
-      ...active.map(({ id, alarmId, owner, detectedAt, step, events: history }) => {
-        const at = history.filter((event) => 'step' in event).at(-1)?.at ?? detectedAt;
+      ...active.map(({ id, alarmId, owner, detectedAt, step, contact, events: history }) => {
+        const updates = history.filter(event => 'step' in event || event.kind === 'CONTACT');
+        const late = contact?.available && contact.overdue;
+        const at = Math.max(updates.at(-1)?.at ?? detectedAt, late ? contact.nextAt : 0);
+        const revision = contact ? `:${updates.length}:${!contact.available ? 'check' : late ? 'late' : 'assigned'}` : '';
         // A new warning for the same service can arrive while an earlier incident is still open.
         const current = alarmSource?.ok ? alarmSource.value.find(alarm => alarm.id === alarmId) : null;
         const recovered = current?.state === 'OK' && current.changedAt != null && current.changedAt > detectedAt;
         const alarmState = recovered ? 'OK' : current?.state === 'ALARM' && current.changedAt === detectedAt ? 'ALARM' : null;
-        return { id: `incident:${id}:${step}:${at}`, kind: 'INCIDENT', label: ALARMS[alarmId].title,
+        return { id: `incident:${id}:${step}:${at}${revision}`, kind: 'INCIDENT', ...(contact && { contact }), label: ALARMS[alarmId].title,
           alarmId, alarmState, at, openedBy: owner, href: `/monitoring?incident=${encodeURIComponent(id)}` };
       }),
       ...(runs?.ok ? runs.value : []).filter(({ status }) => status === 'waiting').map(({ id, title, updatedAt }) => ({

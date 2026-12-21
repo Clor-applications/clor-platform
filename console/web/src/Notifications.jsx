@@ -1,10 +1,11 @@
+import { useContactDeadline } from './useContactDeadline';
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, Bell, GitPullRequest, RefreshCw, Siren } from 'lucide-react';
 
 import { api } from './api';
 import { exact, Loading, Notice, PageHead, Pill } from './kit';
 import { useStatusCheck } from './useStatusCheck';
-import { alertImpact, checkTitle, openedBy } from './operatorStatus';
+import { alertImpact, checkTitle, contactAdvice, contactSummary, openedBy } from './operatorStatus';
 import './operations.css';
 
 const TYPES = {
@@ -22,6 +23,7 @@ function describe(event, preview) {
     const active = kind === 'ALARM' || alarmState === 'ALARM';
     const first = kind === 'INCIDENT' ? openedBy({ owner: event.openedBy ?? event.detail }) : null;
     const next = kind === 'ALARM' ? 'Open the warning and contact the engineer on duty now.'
+      : event.contact ? contactSummary(event.contact) + ' ' + contactAdvice(event.contact)
       : 'Check the latest step. Confirm who is investigating and when to check again.';
     return { title, active, first, impact: preview ? null : alertImpact(alarmId, active ? 'ALARM' : alarmState), next };
   }
@@ -58,6 +60,7 @@ export function useNotifications(memberId) {
 
 export default function Notifications({ notifications, go }) {
   const { data, error, expired, loading, reload, events, seen, markSeen, unread } = notifications;
+  useContactDeadline(events);
   const rows = events.map(event => ({ ...event, ...describe(event, data?.preview) }))
     .sort((a, b) => Number(!!b.active) - Number(!!a.active));
   const follow = (path, id) => event => {

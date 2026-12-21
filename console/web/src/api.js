@@ -74,6 +74,7 @@ export const api = {
   findRequest: (id, window) => call('POST', '/monitoring/request-lookup', { id, window }),
   attachRequest: (incidentId, evidence) => call('POST', `/monitoring/incidents/${incidentId}/requests`, { evidence }),
   trackIncident: (alarmId, detectedAt) => call('POST', '/monitoring/incidents', { alarmId, detectedAt }),
+  confirmContact: (id, reviewedEvents, minutes) => call('POST', `/monitoring/incidents/${id}/contact`, { reviewedEvents, minutes }),
   advanceIncident: (id, step, note, reviewedTickets) => call('PATCH', `/monitoring/incidents/${id}`, { step, note, reviewedTickets }),
   releases: () => call('GET', '/releases'),
   recordReleaseCheck: (body) => call('POST', '/releases/evidence', body),

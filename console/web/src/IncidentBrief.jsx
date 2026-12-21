@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { alertImpact, incidentReading } from './operatorStatus';
+import { alertImpact, contactAdvice, incidentReading } from './operatorStatus';
 
 export default function IncidentBrief({ alarm, incident, preview, available }) {
   const id = incident?.alarmId || alarm.id;
@@ -9,6 +9,7 @@ export default function IncidentBrief({ alarm, incident, preview, available }) {
     ? 'A separate warning is active for this service. Ask the engineer on duty whether the same task is affected.'
     : alertImpact(id, state);
   const opener = incident?.owner?.trim();
+  const contact = available && incident?.contact;
   const progress = incident?.events?.filter(event =>
     event.kind !== 'REQUEST' && ['INVESTIGATING', 'FIX_IN_PROGRESS'].includes(event.step) && event.actor?.trim()).at(-1);
   const reference = incident ? `Incident ${incident.id}` : `Alert ${id}`;
@@ -18,19 +19,21 @@ export default function IncidentBrief({ alarm, incident, preview, available }) {
     reference, incident ? `Service check ${id}` : null,
     time ? `First reported ${new Date(time).toUTCString()}` : 'Start time unknown',
     state === 'ALARM' ? 'Warning active' : state === 'OK' ? 'Warning cleared' : 'Current status unknown',
-    impact, 'Please confirm affected tasks, who is investigating and when to check again.',
+    impact, contact?.available ? `Team update time ${new Date(contact.nextAt).toUTCString()}. Please confirm affected tasks and current progress.`
+      : 'Please confirm affected tasks, who is investigating and when to check again.',
   ].filter(Boolean).join('\n');
   return <div className="con-handover">
     <p>{impact}</p>
     {incident && <p>{progress
       ? <><strong>{progress.actor}</strong> recorded the latest progress. </> : 'No investigation update is recorded here. '}
       {preview ? 'Practice only. The person who opened the incident may have asked someone else to investigate.'
+        : contact ? <>{contact.available && !contact.mine && <><strong>{contact.name}</strong> is handling this. </>}{contactAdvice(contact)}</>
         : 'Confirm who is investigating and when to check again before updating Support.'}</p>}
     <details>
       <summary>Prepare an internal handover</summary>
       {preview ? <p>Practice only. Keep this example here. Do not send it to staff or clients.</p>
         : <>
-          <p>{opener ? <>Ask <strong>{opener}</strong> privately who is handling this. If they are unavailable, contact the engineer on duty.</>
+          <p>{contact ? 'Include only confirmed details about the affected task.' : opener ? <>Ask <strong>{opener}</strong> privately who is handling this. If they are unavailable, contact the engineer on duty.</>
             : 'Contact the engineer on duty through your private staff channel.'}</p>
           <p>If you cannot find the engineer or get a reply, ask your shift lead to reach them. If several clients are blocked, do this now. Keep one incident reference.</p>
           <p>Copying sends nothing. Leave out client records and sign-in codes.</p>

@@ -100,10 +100,10 @@ const questions = [
   },
   {
     title: 'Who should I contact about a warning?',
-    match: /\b(on duty|on call|who (?:do i|should i|can i|to) (?:call|ask|contact|tell|notify)|who is investigating|whos investigating|no reply|no one answered|no response|escalate|escalation|handover)\b/,
+    match: /\b(on duty|on call|who (?:do i|should i|can i|to) (?:call|ask|contact|tell|notify)|update overdue|handling this|who is handling|who is investigating|whos investigating|no reply|no one answered|no response|escalate|escalation|handover)\b/,
     path: '/monitoring',
     first: 'Find the warning in Monitoring & fixes. Open the existing incident. The name beside Opened by tells you who started the record. Someone else may be investigating.',
-    contact: 'Ask that person privately who is handling it. If there is no name or no reply, contact the engineer on duty. Ask your shift lead to reach them if needed. Act now if several clients are blocked.',
+    contact: 'Look for Handling this. If the update is overdue, ask that person privately now. If nobody has taken it, ask whoever opened it. If there is no name or no reply, contact the engineer on duty. Ask your shift lead to reach them if needed. Act now if several clients are blocked.',
     verify: 'Get confirmation of who is taking it and when to check back. Keep the same reference. Copying the note alone does not alert anyone.',
   },
   {

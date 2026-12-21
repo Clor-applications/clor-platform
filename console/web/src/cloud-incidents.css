@@ -173,3 +173,43 @@
 .con-support-reports :is(input, select, code) { min-width: 0; max-width: 100%; }
 .con-support-reports code { white-space: normal; }
 .con-support-reports .con-request-form select { white-space: nowrap; text-overflow: ellipsis; }
+
+.con-incident-item .con-contact-summary {
+  color: inherit;
+  font-weight: 600;
+  font-size: 0.9rem;
+  margin-top: 6px;
+}
+
+.con-contact {
+  margin: 0 14px;
+  font-size: 0.925rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.con-contact summary {
+  padding-block: 11px;
+  min-height: 44px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.con-contact form { padding-block: 0 12px; }
+.con-contact label { display: grid; gap: 6px; font-weight: 600; }
+.con-contact ol { padding-left: 1.25rem; }
+.con-contact select, .con-contact button { min-height: 44px; max-width: 100%; white-space: normal; }
+.con-contact select {
+  width: 100%;
+  max-width: 20rem;
+  border: 1px solid currentColor;
+  background: var(--surface, white);
+  color: inherit;
+  font: inherit;
+  padding: 6px;
+  border-radius: 8px;
+}
+.con-contact :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+
+.con-contact details + details { margin-top: 8px; }
+@media (max-width: 480px) {
+  .con-incident-expand { flex-direction: column; align-items: flex-start; }
+}

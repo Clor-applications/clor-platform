@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { Pool } from 'pg';
 import { ticketsMatch } from './incidents.js';
-import type { Incident, IncidentEvent, IncidentStep, RequestEvidence, SupportEvidence } from './incidents.js';
+import type { Incident, IncidentContact, IncidentEvent, IncidentStep, RequestEvidence, SupportEvidence } from './incidents.js';
 
 export type Role = 'OWNER' | 'ENGINEER' | 'VIEWER';
 export const ROLES: Role[] = ['VIEWER', 'ENGINEER', 'OWNER'];
@@ -77,6 +77,7 @@ export interface Store {
   listIncidents(): Promise<Incident[]>;
   getIncident(id: string): Promise<Incident | null>;
   openIncident(incident: Incident): Promise<boolean>;
+  confirmContact(id: string, reviewedEvents: number, event: IncidentContact): Promise<boolean>;
   advanceIncident(id: string, from: IncidentStep, event: IncidentEvent): Promise<boolean>;
   attachRequest(id: string, event: RequestEvidence | SupportEvidence): Promise<boolean>;
 }
@@ -169,6 +170,12 @@ export function memoryStore(now: () => number = Date.now): Store & { audit: Audi
       if ([...incidents.values()].some((row) => row.alarmId === incident.alarmId
         && (row.step !== 'VERIFIED' || row.detectedAt === incident.detectedAt))) return false;
       incidents.set(incident.id, incident);
+      return true;
+    },
+    async confirmContact(id, reviewedEvents, event) {
+      const current = incidents.get(id);
+      if (!current || current.step === 'VERIFIED' || current.events.length !== reviewedEvents) return false;
+      incidents.set(id, { ...current, events: [...current.events, event] });
       return true;
     },
     async advanceIncident(id, from, event) {
@@ -318,6 +325,12 @@ export function pgStore(pool: Pool): Store {
     async openIncident({ id, alarmId, detectedAt, owner, step, events }) {
       const result = await q(`INSERT INTO console_incident (id, alarm_id, detected_at, owner_name, step, events)
         VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`, [id, alarmId, new Date(detectedAt), owner, step, JSON.stringify(events)]);
+      return result.rowCount === 1;
+    },
+    async confirmContact(id, reviewedEvents, event) {
+      const result = await q(`UPDATE console_incident SET events = events || jsonb_build_array($3::jsonb)
+        WHERE id = $1 AND step <> 'VERIFIED' AND jsonb_array_length(events) = $2`,
+        [id, reviewedEvents, JSON.stringify(event)]);
       return result.rowCount === 1;
     },
     async advanceIncident(id, from, event) {

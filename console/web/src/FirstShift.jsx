@@ -13,10 +13,10 @@ const steps = [
     ],
   },
   {
-    evidence: 'Under Needs attention, you open incident PRACTICE-7. An incident is the team’s record of a problem. Meera opened it. Ravi recorded the latest step.',
+    evidence: 'Under Needs attention, you open incident PRACTICE-7. An incident is the team’s record of a problem. Meera opened it. Ravi recorded the latest step. Nobody has confirmed responsibility yet.',
     question: 'Who should follow up?',
     choices: [
-      ['Contact Meera privately to confirm who is investigating and when to check again.', 'Opening an incident and recording a step do not tell you who is on duty now. If Meera is unavailable, ask your shift lead to reach the engineer on duty.', true],
+      ['Contact Meera privately to confirm who is investigating and when to check again.', 'Opening an incident and recording a step do not tell you who is on duty now. If Meera is unavailable, ask your shift lead to reach the engineer on duty. Once someone confirms, look for Handling this and the next update time.', true],
       ['Start a second incident and approve an update.', 'An incident is already open. A Viewer cannot approve updates. The designated owner makes that decision.'],
       ['Wait until another client calls.', 'Several people have reported the same problem. The engineer needs that information now.'],
     ],
