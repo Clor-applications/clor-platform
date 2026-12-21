@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { alertImpact } from './operatorStatus';
+import { alertImpact, incidentReading } from './operatorStatus';
 
 export default function IncidentBrief({ alarm, incident, preview, available }) {
   const id = incident?.alarmId || alarm.id;
-  const time = incident?.detectedAt || alarm?.changedAt;
-  const state = available ? alarm?.state : null;
-  const impact = alertImpact(id, state);
+  const time = incident ? incident.detectedAt : alarm?.changedAt;
+  const state = !available ? null : incident ? incidentReading(incident, alarm) : alarm?.state;
+  const impact = available && incident && alarm?.state === 'ALARM' && !state
+    ? 'A separate warning is active for this service. Ask the engineer on duty whether the same task is affected.'
+    : alertImpact(id, state);
   const opener = incident?.owner?.trim();
   const progress = incident?.events?.filter(event =>
     event.kind !== 'REQUEST' && ['INVESTIGATING', 'FIX_IN_PROGRESS'].includes(event.step) && event.actor?.trim()).at(-1);

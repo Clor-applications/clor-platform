@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Activity, Check, RefreshCw } from 'lucide-react';
 
-import { checkTitle, openedBy } from './operatorStatus';
+import { checkTitle, incidentReading, openedBy } from './operatorStatus';
 import IncidentBrief from './IncidentBrief';
 import { api } from './api';
 import { Loading, Notice, Pill, When, exact, useAction } from './kit';
@@ -99,7 +99,9 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
   const { data, error, expired, loading, reload } = result;
   const action = useAction(reload, result.validUntil);
   const [selected, setSelectedId] = useState(null);
-  const linkedIncident = incidentId || data?.incidents?.find((item) => item.alarmId === alarmId && item.step !== 'VERIFIED')?.id;
+  const requestedAlarm = data?.alarms?.find(item => item.id === alarmId);
+  const linkedIncident = incidentId || data?.incidents?.find(item =>
+    item.step !== 'VERIFIED' && incidentReading(item, requestedAlarm) === 'ALARM')?.id;
   const selectedId = selected === null ? linkedIncident : selected;
   useTargetFocus(linkedIncident ? `incident-trigger-${linkedIncident}` : alarmId ? `alarm-${alarmId}` : null, Boolean(data?.connected));
   if (data?.connected === false) return <Notice>Cloud alerts are not connected. Check app availability under Platform control and ask engineering to connect alerts.</Notice>;
@@ -110,13 +112,15 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
   const open = incidents.filter(({ step }) => step !== 'VERIFIED');
   const resolved = incidents.filter(({ step }) => step === 'VERIFIED');
   const active = alarms.filter(({ state }) => state === 'ALARM');
-  const untracked = active.filter(({ id }) => !open.some(({ alarmId }) => alarmId === id));
+  const otherIncident = new Map(open.map(item => [item.alarmId, item]));
+  const untracked = active.filter(alarm => incidentReading(otherIncident.get(alarm.id), alarm) !== 'ALARM');
   const unknown = alarms.some(a => !['OK', 'ALARM'].includes(a.state));
   const other = alarms.filter(({ state }) => state !== 'ALARM');
 
   function incidentRow(incident) {
     const alarm = byId.get(incident.alarmId);
     const expanded = selectedId === incident.id;
+    const reading = incidentReading(incident, alarm);
     const step = STEPS.find(({ id }) => id === incident.step);
     return (
       <li className="con-incident-item" key={incident.id}>
@@ -128,7 +132,9 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
         </button>
         <div id={`incident-${incident.id}`} hidden={!expanded}>
           {expanded && incident.step !== 'VERIFIED' ? <p className="con-incident-current">
-            <AlarmStatus state={alarm?.state} />
+            {alarm?.state === 'ALARM' && reading !== 'ALARM'
+              ? <a className="con-link con-related-alert" href={`#alarm-${alarm.id}`}>Check the separate active warning</a>
+              : <AlarmStatus state={reading} />}
           </p> : null}
           {expanded && incident.step !== 'VERIFIED' && <IncidentBrief incident={incident} alarm={alarm} preview={data.preview} available={available} />}
           {expanded && incident.step !== 'VERIFIED' && <EngineeringCheck alarm={alarm} />}
@@ -172,7 +178,16 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
             {alarm.changedAt && <small>Started <When at={alarm.changedAt} /></small>}
             <IncidentBrief alarm={alarm} preview={data.preview} available={available} />
             <EngineeringCheck alarm={alarm} />
-            {canEdit && !error && data.reachable && alarm.changedAt ? <button type="button" className="ui-btn ui-btn-secondary con-btn-primary" disabled={Boolean(action.busy)}
+            {otherIncident.has(alarm.id) ? <>
+              <p>An incident for this service is already open. Check both before reporting recovery.</p>
+              <p>Warning started {exact(alarm.changedAt) || 'at an unknown time'}.<br />
+                Incident started {exact(otherIncident.get(alarm.id).detectedAt) || 'at an unknown time'}.</p>
+              <button type="button" className="ui-btn ui-btn-secondary" onClick={() => {
+                const id = otherIncident.get(alarm.id).id;
+                setSelectedId(id);
+                document.getElementById(`incident-trigger-${id}`)?.focus();
+              }}>Open existing incident</button>
+            </> : canEdit && !error && data.reachable && alarm.changedAt ? <button type="button" className="ui-btn ui-btn-secondary con-btn-primary" disabled={Boolean(action.busy)}
               onClick={() => action.run(alarm.id, async () => {
                 const incident = await api.trackIncident(alarm.id, alarm.changedAt);
                 setSelectedId(incident.id);

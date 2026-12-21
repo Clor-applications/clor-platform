@@ -275,3 +275,6 @@
   .con-developer-home .con-scene-band .con-head-actions { grid-column: 1 / -1; justify-content: flex-start; }
   .con-queue-filters button, .con-queue-alert, .con-scene-band .ui-btn { min-height: 44px; }
 }
+@media (max-width: 768px) {
+  .con-home-task-actions a { min-height: 44px; font-size: 14px; }
+}
