@@ -65,6 +65,7 @@ describe.skipIf(!server)('the Postgres store', () => {
     expect(all.map((e) => e.action)).toEqual(['ROLLED_BACK', 'RELEASE_STAGED']);
     expect(all[1].detail).toEqual({ sha: 'c5fbc8e' });
     expect((await store.listAudit({ action: 'ROLLED_BACK', limit: 10 })).map((e) => e.reason)).toEqual(['Errors']);
+    expect((await store.listAudit({ target: 'c5fbc8e', limit: 10 })).map(e => e.action)).toEqual(['RELEASE_STAGED']);
     expect(await store.listAudit({ memberId: 'm-42', limit: 10 })).toEqual([]);
   });
 

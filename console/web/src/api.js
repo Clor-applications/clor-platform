@@ -74,6 +74,7 @@ export const api = {
   trackIncident: (alarmId, detectedAt) => call('POST', '/monitoring/incidents', { alarmId, detectedAt }),
   advanceIncident: (id, step, note) => call('PATCH', `/monitoring/incidents/${id}`, { step, note }),
   releases: () => call('GET', '/releases'),
+  recordReleaseCheck: (body) => call('POST', '/releases/evidence', body),
   releaseHealth: () => call('GET', '/releases/health'),
   explainRelease: () => call('POST', '/releases/health/explain'),
   integrations: () => call('GET', '/integrations'),

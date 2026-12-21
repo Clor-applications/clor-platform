@@ -1,3 +1,4 @@
+import { releaseStamp } from './scripts/releaseStamp.mjs'
 import os from 'node:os'
 import { readFileSync, realpathSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
@@ -49,7 +50,7 @@ const pagesPreview = {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), pagesPreview],
+  plugins: [react(), releaseStamp('platform'), pagesPreview],
   build: {
     rollupOptions: {
       output: {

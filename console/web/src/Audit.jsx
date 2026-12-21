@@ -13,6 +13,7 @@ import './operations.css';
 const ACTION = {
   AUTHENTICATOR_SET_UP: 'Set up an authenticator',
   FULL_TESTS_STARTED: 'Started the full tests',
+  RELEASE_CHECK: 'Recorded a release check or scope decision',
   RELEASE_STAGED: 'Staged a release',
   RELEASE_STARTED: 'Started a release',
   RELEASE_APPROVED: 'Approved a release run',

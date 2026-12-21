@@ -1,3 +1,4 @@
+import { releaseStamp } from '../../scripts/releaseStamp.mjs'
 import { fileURLToPath } from 'node:url';
 import os from 'node:os'
 import process from 'node:process'
@@ -25,7 +26,7 @@ const apiTarget = process.env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:4002'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), releaseStamp('books')],
   resolve: {
     alias: { '@ui': fileURLToPath(new URL('../../packages/ui/src', import.meta.url)) },
     // The independent Books build supplies the runtime for shared UI.

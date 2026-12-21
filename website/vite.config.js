@@ -1,3 +1,4 @@
+import { releaseStamp } from '../scripts/releaseStamp.mjs'
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
@@ -24,7 +25,7 @@ function previewRedirects(server) {
 }
 
 export default defineConfig({
-  plugins: [react(), { name: 'pages-redirects', configureServer: previewRedirects, configurePreviewServer: previewRedirects }],
+  plugins: [react(), releaseStamp('website'), { name: 'pages-redirects', configureServer: previewRedirects, configurePreviewServer: previewRedirects }],
   envDir: '.',
   resolve: {
     alias: { '@platform': fileURLToPath(new URL('../packages/platform', import.meta.url)) },
