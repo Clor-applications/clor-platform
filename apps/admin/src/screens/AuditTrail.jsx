@@ -7,9 +7,12 @@ import { exportRows } from '@ui/components/ListToolbar';
 import { listAudit, listAuditFacets } from '@platform/admin/audit';
 import { companyStorageKey, currentUser, hasApp, orgId } from '@platform/context';
 import { AppTag, Avatar, Empty, FilterSelect, LoadError, Loading, PageHead } from './wsKit';
-import { DateFilter, shortWhen, spanFrom } from './AccountActivity';
+import ActivityOptions from './ActivityOptions';
+import { initialActivity, activityColumns, dayFrom, emptyActivity, sameActivity, exportActivity } from './activityReport';
+import { DateFilter } from './AccountActivity';
 import './workspace.css';
 import './ws-security.css';
+import './activityReport.css';
 import { errorWords } from '@ui/utils/errorWords';
 import { Button } from '@ui/components/ui/Primitives';
 
@@ -111,7 +114,7 @@ const ActionPill = ({ action }) => {
 const when = (iso) => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
 };
 
 /**
@@ -255,12 +258,12 @@ export const FieldChanges = ({ changes }) => {
   );
 };
 
-export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
+export default function AuditTrail({ tenant, menuLabel, openApp, params, updateParams } = {}) {
   const { can } = usePermissions();
   const canOpenInvoice = Boolean(openApp && hasApp('accounting') && can('SALES::Invoices::VIEW'));
   const [entries, setEntries] = useState([]);
   const [facets, setFacets] = useState({ entities: [], actions: [] });
-  // Remember just the app selection, never a search term, person or record.
+  // Scope preferences to both the signed-in user and the company.
   const userId = currentUser()?.id;
   const appKey = userId && orgId() ? companyStorageKey(`audit.app.${userId}`) : null;
   const rememberApp = (app) => {
@@ -272,24 +275,26 @@ export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
       // Filtering still works when storage is disabled.
     }
   };
-  const [filters, setFilters] = useState(() => {
-    let app = '';
-    try {
-      const asked = new URLSearchParams(window.location.search).get('for');
-      const saved = asked === null && appKey ? localStorage.getItem(appKey) : '';
-      const target = asked === 'attendance' ? 'attendance-only' : asked ?? saved;
-      // Subscriptions can arrive after this first render. Validate the filter against the audit API keys.
-      app = AUDIT_APPS.some((a) => a.id === target) ? target : '';
-    } catch {
-      /* no address */
-    }
-    return { app, entity: '', action: '', from: '', to: '', q: '', userId: '' };
-  });
+  const [initial] = useState(() => initialActivity(userId && orgId(), appKey, AUDIT_APPS, params?.activity));
+  const [filters, setFilters] = useState(initial.filters);
+  const [columns, setColumns] = useState(initial.columns);
+  const [pinned, setPinned] = useState(initial.pinned);
+  const [invalid, setInvalid] = useState(initial.invalid);
+  const [report, setReport] = useState(null);
+  const [progress, setProgress] = useState(null);
+  const [notice, setNotice] = useState('');
+  const [branches, setBranches] = useState([]);
+  const [branchError, setBranchError] = useState(false);
+  const operation = useRef(0);
+  const resetDownload = useCallback(() => { ++operation.current; }, []);
+  const drill = useRef(null);
+  const resultsRef = useRef(null);
+  const branchName = id => branches.find(b => b.id === id)?.name || '';
   const selectApp = (app) => {
     setFilters((previous) => ({ ...previous, app }));
     rememberApp(app);
   };
-  const [span, setSpan] = useState('');
+  const [span, setSpan] = useState(initial.span);
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(null);
@@ -302,44 +307,76 @@ export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
   /* Each request is numbered; a reply to an older one is dropped, so a slow answer never replaces a newer list. */
   const seq = useRef(0);
 
+  const deny = useCallback(() => {
+    setEntries([]);
+    setCursor(null);
+    setBranches([]);
+    setReport(null);
+    setFacets({ entities: [], actions: [] });
+    setBranchError(true);
+    setFailed({ message: 'This report is unavailable with your current access. Check the company and branch with an administrator.' });
+  }, []);
   const load = useCallback(
-    async (opts = {}) => {
+    async ({ cursor: after, previous } = {}) => {
       const mine = ++seq.current;
+      resetDownload();
+      setProgress(null);
+      setNotice('');
       setLoading(true);
       setFailed(null);
       try {
-        const res = await listAudit({ ...filters, limit: 50, ...(opts.cursor ? { cursor: opts.cursor } : {}) });
+        const cutOff = !after && drill.current?.filters === filters ? drill.current.asOf : undefined;
+        drill.current = null;
+        const res = await listAudit({ ...filters, ...(cutOff ? { asOf: cutOff } : {}), report: after ? 'page' : 'summary', limit: 50,
+          ...(after ? { cursor: after, asOf: previous?.asOf } : {}) });
         if (mine !== seq.current) return;
+        if (after && previous && !sameActivity(previous, res)) { deny(); return; }
         const rows = Array.isArray(res?.entries) ? res.entries : [];
-        setEntries((prev) => (opts.cursor ? [...prev, ...rows] : rows));
+        if (!after) {
+          const valid = res?.orgId && res?.viewerId && res?.asOf && Array.isArray(res.branchIds) && Number.isInteger(res.total);
+          if (filters.branchId && (!valid || res.branchIds.length !== 1 || res.branchIds[0] !== filters.branchId)) { deny(); return; }
+          setReport(valid ? res : null);
+          setBranches(res?.branches || []);
+          setBranchError(false);
+        }
+        setEntries((prev) => after ? [...prev, ...rows] : rows);
         setCursor(res?.nextCursor || null);
       } catch (e) {
         if (mine !== seq.current) return;
-        setFailed({ message: errorWords(e, 'load the activity'), cursor: opts.cursor });
+        if ([401, 403, 409].includes(e?.status)) { deny(); return; }
+        setFailed({ message: e?.status === 400 ? 'Check your dates and filters. The end date must follow or match the start date.' : errorWords(e, 'load the activity'), cursor: after });
       } finally {
         if (mine === seq.current) setLoading(false);
       }
     },
-    [filters]
+    [filters, deny, resetDownload]
   );
-
+  const cancelReads = useCallback(() => { ++seq.current; resetDownload(); }, [resetDownload]);
   useEffect(() => {
-    load();
-  }, [load]);
-
+    if (!invalid) load();
+    return cancelReads;
+  }, [load, invalid, cancelReads]);
   useEffect(() => {
-    listAuditFacets()
-      .then((f) => setFacets({ entities: f?.entities || [], actions: f?.actions || [] }))
-      .catch(() => {
-        // The filters fall back to free text; the list still works.
-      });
-  }, []);
+    setNotice('');
+    setProgress(null);
+    return resetDownload;
+  }, [qText, resetDownload]);
+  const { app: selectedApp, branchId } = filters;
+  useEffect(() => {
+    let active = true;
+    setFacets({ entities: [], actions: [] });
+    if (invalid || branchError) return;
+    listAuditFacets({ app: selectedApp, branchId })
+      .then(f => { if (active) setFacets({ entities: f?.entities || [], actions: f?.actions || [] }); })
+      .catch(() => { /* Users can still read the list. */ });
+    return () => { active = false; };
+  }, [selectedApp, branchId, invalid, branchError]);
 
   const set = (k) => (e) => setFilters((p) => ({ ...p, [k]: e.target.value }));
 
   const chooseSpan = (v) => {
     setSpan(v);
-    if (v !== 'custom') setFilters((p) => ({ ...p, from: spanFrom(v), to: '' }));
+    if (v !== 'custom') setFilters((p) => ({ ...p, from: dayFrom(v), to: '' }));
   };
   /* People seen in what is loaded, for the Person filter; the server filters on the one chosen. */
   const people = useMemo(() => {
@@ -354,51 +391,41 @@ export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
     setQText('');
     setSpan('');
     rememberApp('');
-    setFilters({ app: '', entity: '', action: '', from: '', to: '', q: '', userId: '' });
+    setInvalid(false);
+    setBranchError(false);
+    setFilters({ ...emptyActivity });
   };
 
-  /* The side summary (owner, 19 Nov 2026: use the empty right side): what the loaded entries add up to. */
+  // People are shown only for the rows already loaded. Other totals cover every match.
   const summary = useMemo(() => {
-    const count = (key) => {
+    const count = (key, loaded = false) => {
       const m = new Map();
-      for (const e of entries) {
+      for (const e of loaded ? entries : report?.totals || entries) {
         const k = key(e);
         if (!k) continue;
         const [id, label] = Array.isArray(k) ? k : [k, k];
         const was = m.get(id) || { id, label, n: 0 };
-        was.n += 1;
+        was.n += e.count ?? 1;
         m.set(id, was);
       }
       return [...m.values()].sort((a, b) => b.n - a.n);
     };
     return {
       actions: count((e) => [e.action, ACTION_DONE[e.action] || actionWords(e.action)]),
-      people: count((e) => (e.by?.id ? [e.by.id, e.by.name || 'Unknown user'] : null)).slice(0, 5),
+      people: count((e) => (e.by?.id ? [e.by.id, e.by.name || 'Unknown user'] : null), true).slice(0, 5),
       apps: count((e) => { const a = appOfEntry(e); return [a, APP_WORDS[a]]; }),
       records: count((e) => (e.entity ? [e.entity, entityLabel(e.entity)] : null)).slice(0, 5),
       latest: entries[0]?.at || null,
     };
-  }, [entries]);
+  }, [entries, report]);
 
-  const download = () =>
+  const saveCsv = rows =>
     exportRows({
       fileName: 'Activity',
       label: 'entries',
-      columns: [
-        { key: 'when', label: 'When' },
-        { key: 'app', label: 'App' },
-        { key: 'action', label: 'Action' },
-        { key: 'record', label: 'Record' },
-        { key: 'reference', label: 'Record reference' },
-        { key: 'recordId', label: 'Record ID' },
-        { key: 'decisionNote', label: 'Decision note' },
-        { key: 'message', label: 'What happened' },
-        { key: 'by', label: 'By' },
-        { key: 'actorType', label: 'Actor type' },
-        { key: 'email', label: 'Email' },
-        { key: 'company', label: 'Company' },
-      ],
-      rows: entries.map((e) => ({
+      columns: activityColumns.filter(c => columns.includes(c.key)),
+      rows: rows.map((e) => ({
+        branch: branchName(e.branchId),
         when: when(e.at),
         app: APP_WORDS[appOfEntry(e)],
         action: e.action,
@@ -414,6 +441,45 @@ export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
       })),
     });
 
+  const busy = loading || Boolean(failed) || qText !== filters.q || progress !== null;
+  async function download() {
+    if (!report?.canExport || busy) return;
+    const id = ++operation.current;
+    const live = () => operation.current === id;
+    setProgress(0);
+    setNotice('');
+    try {
+      const rows = await exportActivity(report, filters, live, setProgress);
+      if (!rows || !live()) return;
+      saveCsv(rows);
+      setNotice('Exported all matching changes (' + rows.length + ').');
+    } catch (error) {
+      if (!live()) return;
+      if ([401, 403].includes(error?.status)) deny();
+      setNotice('The full report could not be verified. No file was saved. Refresh before trying again.');
+    } finally {
+      if (live()) setProgress(null);
+    }
+  }
+  const selectGroup = (key, value) => {
+    const next = { ...filters, [key]: filters[key] === value ? '' : value };
+    drill.current = { filters: next, asOf: report?.asOf };
+    setFilters(next);
+    resultsRef.current?.focus();
+  };
+  const total = report?.total ?? entries.length;
+  const removeDefault = () => {
+    try { localStorage.removeItem(appKey + '.report'); setPinned(false); }
+    catch { setNotice('This browser could not remove the default. Check its storage settings.'); }
+  };
+  const startOver = () => {
+    const url = new URL(location.href);
+    url.searchParams.delete('s.activity');
+    if (updateParams) updateParams({ activity: null });
+    else history.replaceState(history.state, '', url);
+    clearFilters();
+  };
+
   return (
     <div className="ws ws-audit-page">
       <div className="ws-inner ws-board">
@@ -423,13 +489,38 @@ export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
           title={menuLabel || 'Company activity'}
         />
 
-        <div className="ws-filters ws-audit-filters" role="search" aria-label="Company activity filters">
+        {(invalid || branchError) && <div className="ws-report-buttons">
+          {invalid && <p role="alert">This saved view is invalid or belongs to another company. Open the right company before using its link.</p>}
+          <button className="ws-btn" onClick={startOver}>Show my available branches</button>
+          {pinned && <button className="ws-btn ws-btn--quiet" onClick={removeDefault}>Remove default</button>}
+        </div>}
+        {report && <div className="ws-report-summary">
+          <div className="ws-report-buttons">
+            <button className="ws-btn" disabled={!total || busy} onClick={() => resultsRef.current?.focus()}>
+              {total} {total === 1 ? 'matching change' : 'matching changes'}
+            </button>
+            <span>{(loading || failed) && 'Previous report · '}{entries.length} shown · Checked {when(report.asOf)} IST</span>
+          </div>
+          <p>Each change is one recorded event. Dates include the full day in India.</p>
+          {!report.canExport && <p>Viewing only. Export requires permission in every selected branch.</p>}
+          <ActivityOptions key={report.asOf} filters={filters} span={span} columns={columns} setColumns={setColumns}
+            report={report} storageKey={appKey} pinned={pinned} setPinned={setPinned} disabled={busy} />
+        </div>}
+        {progress !== null && report && <div role="status">Checking {progress} of {total} changes <button className="ws-btn" onClick={() => {
+          resetDownload(); setProgress(null); setNotice('Stopped. No file was saved.');
+        }}>Stop export</button></div>}
+        {!report && entries.length > 0 && !loading && !failed && <p role="status">Export is unavailable until the server confirms the full report.</p>}
+        {notice && <p role="status">{notice}</p>}
+        {!invalid && !branchError && <div className="ws-filters ws-audit-filters" role="search" aria-label="Company activity filters">
           <label className="ws-search">
             <Search size={16} aria-hidden="true" />
             <span className="sr-only">Search activity</span>
             <input id="audit-q" type="search" value={qText} onChange={(e) => setQText(e.target.value)} className="ui-input" placeholder="Search by record or what happened" />
           </label>
           {/* The app's own menus, opening under each chip (owner, 19 Nov 2026), not the browser's select lists. */}
+          {branches.length > 0 && <FilterSelect label="Branch" value={filters.branchId}
+            options={[['', 'All available'], ...branches.map(b => [b.id, b.name + ' (' + b.code + ')'])]}
+            onChange={id => setFilters(p => ({ ...p, branchId: id, userId: '', entity: '', action: '' }))} />}
           <FilterSelect label="App" value={filters.app} options={[['', 'All'], ...offered().map((a) => [a.id, a.label])]} onChange={selectApp} />
           <FilterSelect label="Person" value={filters.userId} options={[['', 'Anyone'], ...people]} onChange={(v) => setFilters((p) => ({ ...p, userId: v }))} />
           <FilterSelect label="Record" value={filters.entity} options={[['', 'All'], ...facets.entities.map((e) => [e, entityLabel(e)])]} onChange={(v) => setFilters((p) => ({ ...p, entity: v }))} />
@@ -440,15 +531,15 @@ export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
             <button type="button" onClick={() => load()} className="ws-btn ws-btn--quiet" disabled={loading}>
               <RefreshCw size={16} aria-hidden="true" /> {loading ? 'Loading…' : 'Refresh'}
             </button>
-            <button type="button" onClick={download} className="ws-btn ws-btn--quiet" disabled={!entries.length || loading || Boolean(failed) || qText !== filters.q}>
+            <button type="button" onClick={download} className="ws-btn ws-btn--quiet" disabled={!entries.length || busy || !report?.canExport}>
               <Download size={16} aria-hidden="true" /> Export
             </button>
           </span>
-        </div>
+        </div>}
 
-        {failed ? <LoadError onRetry={() => load({ cursor: failed.cursor })}>{failed.message}{entries.length ? ' Showing the previous results.' : ''}</LoadError> : null}
+        {failed ? <LoadError onRetry={() => load({ cursor: failed.cursor, previous: report })}>{failed.message}{entries.length ? ' Showing the previous results.' : ''}</LoadError> : null}
 
-        {!entries.length ? (
+        {invalid ? null : !entries.length ? (
           failed ? null : loading ? <Loading shape="rows" rows={3} label="Loading activity…" /> : (
             <Empty compact action={filtered ? { label: 'Clear filters', onClick: clearFilters } : null}>
               {filtered ? 'Nothing matches these filters.' : 'No company activity yet.'}
@@ -456,7 +547,7 @@ export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
           )
         ) : (
           <div className="ws-activity-layout">
-          <div className="ws-activity-main">
+          <div className="ws-activity-main" tabIndex={-1} ref={resultsRef}>
             <div className="ws-table-wrap">
               <table className="ws-table ws-sec-table ws-activity-table ws-audit-table" aria-label="Activity, newest first">
                 <colgroup>
@@ -483,7 +574,7 @@ export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
                     return (
                       <tr key={e.id} data-action={e.action}>
                         <td className="ws-sec-when ws-audit-wide">
-                          <time dateTime={e.at} title={when(e.at)}>{shortWhen(e.at)}</time>
+                          <time dateTime={e.at} title={when(e.at)}>{when(e.at)}</time>
                         </td>
                         <td className="ws-audit-wide">
                           <span className="ws-sec-who" title={e.by?.email || undefined}>
@@ -501,11 +592,12 @@ export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
                             <span className="ws-sec-what">
                               <span className="ws-sec-title">{messageWords(e.message, e.entity, e.action, e.metadata)}</span>
                               <ActionPill action={e.action} />
+                              {branchName(e.branchId) && <span className="ws-sec-record">{branchName(e.branchId)}</span>}
                               {e.entity ? <span className="ws-sec-record">{entityLabel(e.entity)}</span> : null}
                               {recordReferences(e) ? <span className="ws-sec-record">{recordReferences(e)}</span> : null}
                             </span>
                             <div className="ws-audit-compact ws-audit-company-meta">
-                              <p>By {who}{supportActor(e) ? ` (${supportActor(e)})` : ''} · <time dateTime={e.at} title={when(e.at)}>{shortWhen(e.at)}</time></p>
+                              <p>By {who}{supportActor(e) ? ` (${supportActor(e)})` : ''} · <time dateTime={e.at} title={when(e.at)}>{when(e.at)}</time></p>
                               <p>{app === 'workspace' ? 'Admin center' : APP_WORDS[app]}</p>
                             </div>
                             {canOpenInvoice && e.entity === 'INVOICE' && e.entityId && e.action !== 'DELETE' && (
@@ -527,7 +619,7 @@ export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
             <nav className="flex items-center gap-3" aria-label="Pages">
               <span className="ws-head-meta">{entries.length} {entries.length === 1 ? 'entry' : 'entries'} shown</span>
               {cursor && !failed ? (
-                <Button plain className="ws-btn ws-btn--quiet ws-btn--small" loading={loading} onClick={() => load({ cursor })}>
+                <Button plain className="ws-btn ws-btn--quiet ws-btn--small" loading={loading} disabled={progress !== null} onClick={() => load({ cursor, previous: report })}>
                   Load older entries
                 </Button>
               ) : (
@@ -537,14 +629,14 @@ export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
           </div>
           <aside className="ws-activity-side" aria-label="Activity summary">
             <section className="ws-activity-box">
-              <p className="ws-activity-box-title">In this list</p>
-              <p className="ws-activity-big"><span className="ui-num">{entries.length}</span> {entries.length === 1 ? 'change' : 'changes'}</p>
-              {summary.latest ? <p className="ws-activity-sub">Latest {shortWhen(summary.latest)}</p> : null}
+              <p className="ws-activity-box-title">All matching changes</p>
+              <p className="ws-activity-big"><span className="ui-num">{total}</span> {total === 1 ? 'change' : 'changes'}</p>
+              {summary.latest ? <p className="ws-activity-sub">Latest {when(summary.latest)}</p> : null}
               <ul className="ws-activity-bars" aria-label="By kind of change">
                 {summary.actions.map((a) => (
                   <li key={a.id} data-tone={ACTION_STYLE[a.id]?.tone || 'info'}>
-                    <span className="ws-activity-bar-label">{a.label}</span>
-                    <span className="ws-activity-bar"><span style={{ width: `${Math.max(6, Math.round((a.n / entries.length) * 100))}%` }} /></span>
+                    <button className="ws-activity-bar-label ws-link" disabled={busy} aria-pressed={filters.action === a.id} onClick={() => selectGroup('action', a.id)}>{a.label}</button>
+                    <span className="ws-activity-bar"><span style={{ width: `${Math.max(6, Math.round((a.n / total) * 100))}%` }} /></span>
                     <span className="ws-activity-bar-n ui-num">{a.n}</span>
                   </li>
                 ))}
@@ -552,11 +644,11 @@ export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
             </section>
             {summary.people.length ? (
               <section className="ws-activity-box">
-                <p className="ws-activity-box-title">Most active</p>
+                <p className="ws-activity-box-title">Most active in loaded rows</p>
                 <ul className="ws-activity-people">
                   {summary.people.map((p) => (
                     <li key={p.id}>
-                      <button type="button" className="ws-activity-person" aria-pressed={filters.userId === p.id} onClick={() => setFilters((f) => ({ ...f, userId: f.userId === p.id ? '' : p.id }))} title={filters.userId === p.id ? 'Show everyone' : `Show only ${p.label}`}>
+                      <button type="button" className="ws-activity-person" aria-pressed={filters.userId === p.id} disabled={busy} onClick={() => selectGroup('userId', p.id)} title={filters.userId === p.id ? 'Show everyone' : `Show only ${p.label}`}>
                         <Avatar name={p.label} hue="blue" />
                         <span className="min-w-0 truncate">{p.label}</span>
                         <span className="ws-activity-bar-n ui-num">{p.n}</span>
@@ -571,13 +663,13 @@ export default function AuditTrail({ tenant, menuLabel, openApp } = {}) {
               <ul className="ws-activity-list">
                 {summary.apps.map((a) => (
                   <li key={a.id}>
-                    {a.id === 'workspace' ? <span className="ws-tag ws-tag--workspace">Admin center</span> : <AppTag app={a.id} />}
+                    <button className="ws-link" disabled={busy} onClick={() => selectGroup('app', a.id === 'workspace' ? 'company' : a.id === 'attendance' ? 'attendance-only' : a.id)}>{a.label}</button>
                     <span className="ws-activity-bar-n ui-num">{a.n}</span>
                   </li>
                 ))}
                 {summary.records.map((r) => (
                   <li key={r.id} className="ws-activity-record">
-                    <span>{r.label}</span>
+                    <button className="ws-link" disabled={busy} aria-pressed={filters.entity === r.id} onClick={() => selectGroup('entity', r.id)}>{r.label}</button>
                     <span className="ws-activity-bar-n ui-num">{r.n}</span>
                   </li>
                 ))}

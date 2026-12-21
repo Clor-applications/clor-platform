@@ -76,3 +76,8 @@ export function clearAccessCacheOnWrite(req: Request, res: Response, next: NextF
   if (!READ_METHODS.has(req.method)) res.on('finish', clearAccessCache);
   requestAccess.run(READ_METHODS.has(req.method) ? new Map() : null, next);
 }
+
+// Sensitive report reads and background deliveries must check current access.
+export function withFreshAccess<T>(fn: () => T) {
+  return requestAccess.run(null, fn);
+}
