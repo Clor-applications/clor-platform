@@ -1,0 +1,12 @@
+# Check the workload report in Ops
+
+Use a disposable company and staff test accounts. Never contact clients or change live assignments for this exercise.
+
+1. Open **Ops → My work**. Search for the test company and choose **Workload report**. The figures include every page matching the search and type. The work list filters below the report only change the list.
+2. Find a past-due Sales callback and an overdue issued invoice. Open **Sales** and **Billing** separately. Each result should match the selected total. A ticket with no deadline cannot be overdue. A shared invoice belongs to Billing. Other work follows the current owner’s active staff role. Owners without a matching active role appear under **Other staff**. An overdue action without an assignee appears under **No owner**.
+3. Open **Measured**. Check the time for each open ticket or demo lead from creation to its earliest recorded assignment or public staff reply. A staff-created lead owned at creation shows **At creation**. A private note should leave an unassigned ticket under **Awaiting an owner**. A transfer from an earlier owner with no earlier assignment or reply belongs under **Incomplete history**. These last two groups do not affect the median.
+4. With only a two-minute and a ten-minute wait measured, expect six minutes. With no measurements, expect **No measured requests**. An appointment and callback for one lead can create two actions. Only one request should enter the median. Treat this as a snapshot of open work. It cannot measure historical service levels or prove that a missing event never happened.
+5. Open a record and return to My work. Check the group and search. Clear the group and change the type. Refresh after another operator takes a ticket. Confirm that it leaves the waiting group. Check that closing the report restores normal work controls.
+6. Repeat as read-only staff. Check that the same restrictions as My work apply, including no assignment button, protected approvals or renewal callbacks. Check a customer cannot read the report. Verify keyboard focus after choosing a group, phone layouts, and recovery after an interrupted load. A failed request must never display zero as a result.
+
+The report adds no jobs or writes. Publish the API before enabling the new interface. The earlier web app can use the updated API without requesting the report. If a count looks wrong, note the role, time in India, work type and group. Share only a safe test reference with the team responsible for Ops.
