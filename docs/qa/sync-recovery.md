@@ -17,6 +17,17 @@ In **Console → Integrations**, choose the reported problem. For several compan
 
 For an unconfirmed payment, invoice or Tally entry, ask Finance to check the reference at both ends. Do not resubmit based on a timeout. No control on these status pages sends money or posts a voucher.
 
+## Check how recent the result is
+
+Use a test company and leave messages unsent. The five-minute limit applies to the page check. The time of the last reader report is separate. Refreshing does not make an old report current.
+
+- In **Admin Centre → Apps → Integrations**, delay the first read for 30 seconds. Check that the page offers a retry and shows no totals. Let the retry succeed before the original reply arrives. Change companies during another refresh. The earlier company’s search and results must disappear.
+- In **Ops → Plugins and integrations**, compare the number of offline readers with **Offline readers**. A reader silent for 40 minutes can appear here before it appears in the day-long outage list. The same reader can appear in both lists. Avoid adding the counts together. Check that a limited list is labelled partial.
+- Fail one service check. Try again for that service and confirm that other services keep their results. Check with a restricted role that unavailable services are never requested.
+- As Support, open the retry window for a test customer with failed email. Leave the window open for five minutes. **Send again** should be unavailable until you close the window, refresh and review the latest count. Do not send any messages during this test.
+- As a Viewer in **Console → Integrations**, select **Payment or Tally entry**. After five minutes, check that the provider results disappear and the guidance remains. Fail one refresh and then recover. The selected question should stay in place.
+- On a narrow phone, confirm that long service labels and results stay clear of the Open button. Try the controls with the keyboard and verify that the status can be read without relying on colour.
+
 ## Release and verification
 
 - Apply the additive People migration before the API. Check index creation time and locks on production-sized reader history in a rehearsal. Deploy the API before the platform web app. Release the Console web app separately.

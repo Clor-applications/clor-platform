@@ -3,7 +3,8 @@ import { Activity, ArrowRight, Bell, ChartNoAxesCombined, Cloud, ExternalLink, G
 
 import AttendanceGuide from './AttendanceGuide';
 import { api } from './api';
-import { Loading, Notice, PageHead, Pill, useLoad } from './kit';
+import { Loading, Notice, PageHead, Pill } from './kit';
+import { useStatusCheck } from './useStatusCheck';
 import './operations.css';
 
 const CONNECTION = {
@@ -52,16 +53,16 @@ function ToolCard({ name, detail, icon: Icon, status, children }) {
 
 const CHECKS = {
   start: {
-    label: 'I need to find out what happened',
+    label: 'Help me find the cause',
     steps: [
       'Ask Support which task stopped, when it last worked and how many companies are affected. Use a ticket number. Keep names, files and passwords out.',
       'Check Notifications for an alert at that time. A connection here only tells you whether Console can reach a tool.',
       'Choose the closest problem above. If you cannot confirm the scope, keep the ticket open and ask the engineer on duty to investigate.',
     ],
   },
-  backlog: { label: 'Attendance records waiting' },
+  backlog: { label: 'Delayed attendance' },
   office: {
-    label: 'One office is missing punches',
+    label: 'Missing punches',
     steps: [
       'Missing punches can affect pay. Ask Support to open the customer’s Connections in Ops and check the last read and the number waiting.',
       'Ask the office admin to check power and internet, then refresh Integrations in Admin Centre. Keep the connector running. Do not clear its queue or import the same file.',
@@ -69,7 +70,7 @@ const CHECKS = {
     ],
   },
   access: {
-    label: 'Sign-in or staff updates stopped',
+    label: 'Sign-in or staff changes',
     steps: [
       'People may be unable to sign in or may still have old access. Ask the company admin to keep a working session open.',
       'Have Support check the last attempt and any access refusal. Only the company administrator should check credentials in the connected service. Never request a password or one-time code.',
@@ -77,7 +78,7 @@ const CHECKS = {
     ],
   },
   shared: {
-    label: 'Several companies affected',
+    label: 'Several companies',
     steps: [
       'Compare the affected task and time across reports. Look in Monitoring & fixes for an existing incident before starting another.',
       'Give the engineer on duty the time, service, number of companies and ticket references. If you only have viewing access, ask the engineer to record the incident. Leave customer settings unchanged.',
@@ -85,7 +86,7 @@ const CHECKS = {
     ],
   },
   money: {
-    label: 'Unconfirmed payment or Tally entry',
+    label: 'Payment or Tally entry',
     steps: [
       'Stop before sending again. A missing reply can mean the bank or Tally already recorded the entry.',
       'Ask the authorised finance team to match the original reference, amount and date in both systems. Keep financial records out of Console.',
@@ -116,12 +117,15 @@ function ConnectionHelp({ go, data, loading, error }) {
 }
 
 export default function Integrations({ go }) {
-  const { data, error, loading, reload } = useLoad(api.integrations);
+  const { data, error, expired, loading, reload } = useStatusCheck(api.integrations);
   return <div className="con-operations">
     <PageHead title="Integrations" titleClassName="con-display-title">
       {data?.preview ? <Pill>Preview data</Pill> : null}
       <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" disabled={loading} onClick={reload}><RefreshCw size={15} aria-hidden="true" /> Refresh</button>
     </PageHead>
+    {error && !loading ? <Notice tone="bad">{expired
+      ? 'These connection results are out of date. Refresh before updating anyone.'
+      : 'Connection status could not be refreshed. Try again.'}</Notice> : null}
     <ConnectionHelp go={go} data={data} loading={loading} error={error} />
     <section className="con-skill-entry" aria-labelledby="operations-skills">
       <span className="con-operations-icon"><GitFork size={19} aria-hidden="true" /></span>
@@ -134,7 +138,6 @@ export default function Integrations({ go }) {
         <InternalLink go={go} href={href}>Open {name.toLowerCase()}</InternalLink>
       </ToolCard>)}</div>
     </section>
-    {error ? <Notice tone="bad">Connection status could not be refreshed. Try again.</Notice> : null}
     {!data && loading ? <Loading /> : null}
     {data && !error && !loading ? <>
       <section className="con-operations-section" aria-labelledby="operations-provider">

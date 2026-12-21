@@ -1,5 +1,8 @@
 .con-operations { max-width: 70rem; }
 .con-operations .con-head-actions { flex-wrap: wrap; }
+@media (max-width: 760px) {
+  .con-operations:has(.con-sync-help) .con-head-actions .ui-btn { min-height: 44px; }
+}
 .con-operations-section { margin-bottom: 24px; }
 .con-operations-section h2 { margin: 0 0 9px; font-size: 1.1rem; }
 .con-operations-section > p { margin: 0 0 10px; }
@@ -142,3 +145,24 @@
 .con-queue .ui-select { margin: 0; }
 .con-queue-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .con-queue-note .ui-btn { min-height: 44px; margin-inline-end: 10px; }
+
+.con-skill-entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  margin-bottom: 24px;
+  border: 1px solid rgb(var(--border));
+  border-radius: 12px;
+  background: rgb(var(--surface));
+}
+.con-skill-entry .con-operations-icon { color: rgb(var(--brand-ink)); background: rgb(var(--brand-soft)); }
+.con-skill-entry h2 { margin: 0; font-size: 1rem; }
+.con-skill-entry p { margin: 3px 0 0; }
+.con-skill-entry a { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; }
+
+@media (max-width: 500px) {
+  .con-skill-entry { grid-template-columns: auto 1fr; }
+  .con-skill-entry a { grid-column: 2; }
+}

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from './api';
 import { GuardProvider } from './kit';
 import DeveloperHome from './DeveloperHome';
+import Integrations from './Integrations';
 import Overview from './Overview';
 import Monitoring from './Monitoring';
 import Releases from './Releases';
@@ -201,4 +202,24 @@ it('does not leave a verified release verdict on a screen that needs a new check
   expect(screen.queryByText('Verified')).toBeNull();
   await click('Refresh');
   expect(screen.getByText('Verified')).toBeVisible();
+});
+
+it('expires tool access without losing the operator’s chosen problem and never restores a stale connection after failure', async () => {
+  const read = vi.spyOn(api, 'integrations').mockResolvedValueOnce({ cloudWatch: 'CONNECTED', github: 'CONNECTED' })
+    .mockRejectedValueOnce(new Error('Network unavailable')).mockResolvedValue({ cloudWatch: 'UNREACHABLE' });
+  await show(<Integrations go={go} />);
+  fireEvent.change(screen.getByLabelText('What did the customer report?'), { target: { value: 'money' } });
+  expect(screen.getByText(/Console can read alarms/)).toBeVisible();
+  await advance(300000);
+  expect(screen.queryByText(/Console can read alarms/)).toBeNull();
+  expect(screen.getByText(/connection results are out of date/)).toBeVisible();
+  expect(screen.getByText(/Stop before sending again/)).toBeVisible();
+  expect(read).toHaveBeenCalledOnce();
+  await click('Refresh');
+  expect(screen.getByText(/could not be refreshed/)).toBeVisible();
+  expect(screen.queryAllByText('Connected')).toEqual([]);
+  await click('Refresh');
+  expect(screen.getByText(/Alarm checks are unavailable/)).toBeVisible();
+  expect(screen.getByLabelText('What did the customer report?')).toHaveValue('money');
+  expect(read).toHaveBeenCalledTimes(3);
 });
