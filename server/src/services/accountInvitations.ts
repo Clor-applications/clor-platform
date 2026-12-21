@@ -166,7 +166,7 @@ async function stillAuthorised(db: InvitationDb, accountId: string, userId: stri
 const changedInviter = () => new InvitationError(409, 'The person who invited you can no longer grant this access. Ask an administrator for a new invitation.', 'INVITER_CHANGED');
 
 /** POST /account/invitations — the caller is an owner or administrator (checked here, not only by the route). */
-export async function createInvitation(req: Request, input: { email?: unknown; accountRole?: unknown; grants?: unknown }) {
+export async function createInvitation(req: Request, input: { email?: unknown; accountRole?: unknown; grants?: unknown; createOnly?: boolean }) {
   const accountId = String(req.tenant?.accountId || '');
   const inviterId = String(req.auth?.userId || '');
   const email = String(input.email || '').trim().toLowerCase();
@@ -185,6 +185,7 @@ export async function createInvitation(req: Request, input: { email?: unknown; a
     if (existing && existing.accountId !== accountId) {
       throw new InvitationError(409, 'This person has a CLOR sign-in in another account. Let them into a company under Outside access instead.', 'OTHER_ACCOUNT');
     }
+    if (existing && input.createOnly) throw new InvitationError(409, 'A sign-in already exists. Review their access in Members.', 'ALREADY_MEMBER');
     if (existing) {
       const m = await platformPrisma.accountMembership.findUnique({ where: { accountId_userId: { accountId, userId: existing.id } }, select: { status: true } });
       if (m?.status === 'ACTIVE') throw new InvitationError(409, 'This person is already in the account. Change their access under Users instead.', 'ALREADY_MEMBER');
@@ -201,6 +202,10 @@ export async function createInvitation(req: Request, input: { email?: unknown; a
       // Two tabs can submit before the first response arrives. Keep the
       // first link usable and leave a deliberate resend to the resend action.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`invitation:${accountId}:${email}`}, 0))`;
+      // Recheck inside the same email lock as manual invites. A spreadsheet
+      // never replaces a link or reopens an expired or withdrawn invitation.
+      if (input.createOnly && await tx.accountInvitation.findFirst({ where: { accountId, email }, select: { id: true } }))
+        throw new InvitationError(409, 'An invitation already exists. Review it in Invitations.', 'INVITATION_EXISTS');
       const pending = await tx.accountInvitation.findFirst({
         where: { accountId, email, status: 'PENDING', expiresAt: { gt: new Date() } },
         orderBy: { createdAt: 'desc' },
