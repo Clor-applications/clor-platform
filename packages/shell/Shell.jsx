@@ -559,7 +559,10 @@ function ShellScreens() {
     /* Always: the last app's ?open= and #/screen are not this app's screen. A
        hash left behind (Accounting's #/settingsUsers) would send whoever comes
        back to Accounting straight to where they had just been redirected from. */
-    const address = `${window.location.pathname}${search}`;
+    // The embedded Books customer list, like standalone Books, reads its hash after permissions load.
+    const customers = id === 'accounting' && open === 'customers';
+    if (customers) query.delete('open');
+    const address = customers ? `${window.location.pathname}?${query}#/customers` : `${window.location.pathname}${search}`;
     if (id === activeAppId) window.history.replaceState(null, '', address);
     else window.history.pushState(null, '', address);
     setChosenAppId(id);
