@@ -71,6 +71,7 @@ import { Proformas, TdsCertificates, VendorDocuments } from './Procurement';
 import { Breaches } from './Breaches';
 import { CustomPlans } from './CustomPlans';
 import { Offers } from './Offers';
+import { RenewalWork } from './RenewalWork';
 import { Subscriptions } from './Deals';
 import { Approvals } from './Approvals';
 import { AccessRequests } from './AccessRequests';
@@ -159,6 +160,7 @@ export const NAV = [
       ['orgs', 'Companies', NI.orgs],
       ['users', 'Users', NI.users],
       ['subscriptions', 'Subscriptions', NI.subscriptions],
+      ['renewals', 'Renewals', NI.trials],
       ['tickets', 'Tickets', NI.tickets],
       ['savedReplies', 'Saved replies', NI.savedReplies],
     ],
@@ -284,7 +286,8 @@ export const SCREENS = {
   pricing: ({ me }) => <Pricing role={me.role} />,
   customPlans: ({ go, me }) => <CustomPlans role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
   offers: ({ me, go }) => <Offers role={me.role} quote={(offer) => go('demoPricing', { offer })} />,
-  subscriptions: ({ go, route, views }) => <Subscriptions views={views} key={route.params.status || 'active'} initialStatus={route.params.status} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
+  renewals: ({ go, me }) => <RenewalWork role={me.role} openCustomer={id => go('customers', {}, id, 'subscription')} openInvoice={id => go('invoices', {}, id)} />,
+  subscriptions: ({ go, route, views }) => <Subscriptions openRenewals={() => go('renewals')} views={views} key={route.params.status || 'active'} initialStatus={route.params.status} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
   /* Lists across every account (R&D OPS-05, 06, 08, 09): read-only; changes stay on the account's own page. */
   orgs: ({ route, go }) => <Organisations account={route.params.account || ''} openAccount={(id) => go('customers', {}, id)} clearAccount={() => go('orgs', {}, '', '', true)} />,
   users: ({ go }) => <Users openAccount={(id) => go('customers', {}, id, 'users')} />,

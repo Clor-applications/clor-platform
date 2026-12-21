@@ -1,3 +1,4 @@
+import { RenewalPanel } from './RenewalPanel';
 import React, { useEffect, useState } from 'react';
 
 import { emoji } from '@ui/components/ui/emoji';
@@ -79,9 +80,6 @@ export default function BillingPreview() {
   const billedTo = invoices?.[0]?.buyerName || overview?.account?.name || null;
   const planStatus = plan?.status || renewal?.status;
   const planWhen = renewal?.renewsAt ? `renews ${invoiceDay(renewal.renewsAt)}` : renewal?.endsAt ? `${renewal.status === 'trialing' ? 'trial ends' : 'ends'} ${invoiceDay(renewal.endsAt)}` : null;
-  const nextBill = runRate?.monthly > 0 && renewal?.renewsAt && ['month', 'year'].includes(runRate.interval)
-    ? runRate.monthly * (runRate.interval === 'year' ? 12 : 1)
-    : null;
 
   return (
     <div className="ws ws-billing-plan">
@@ -130,16 +128,15 @@ export default function BillingPreview() {
             <h2 className="ws-h2">Billing summary</h2>
             {billedTo ? <p className="ws-billing-note">Billed to {billedTo}</p> : null}
             <dl className="ws-billing-amounts">
-              {runRate ? (
+              {runRate?.periodAmount != null ? (
+                <div>
+                  <dt>{runRate.interval === 'year' ? 'Per year' : 'Per month'}<span className="ws-billing-note">Plan and add-ons before GST</span></dt>
+                  <dd>{inr(runRate.periodAmount)}</dd>
+                </div>
+              ) : runRate ? (
                 <div>
                   <dt>Per month<span className="ws-billing-note">{runRate.monthly != null ? 'At current seat counts' : (runRate.unpriced || []).map((a) => appInfo(a)?.name || a).join(', ') || 'Ask CLOR for the price'}</span></dt>
                   <dd>{runRate.monthly != null ? inr(runRate.monthly) : 'Not priced yet'}</dd>
-                </div>
-              ) : null}
-              {nextBill != null ? (
-                <div>
-                  <dt>Estimated next bill<span className="ws-billing-note">{invoiceDay(renewal.renewsAt)}</span></dt>
-                  <dd>{inr(nextBill)}</dd>
                 </div>
               ) : null}
               <div>
@@ -149,6 +146,8 @@ export default function BillingPreview() {
             </dl>
           </div>
         </section>
+
+        {!restricted && <RenewalPanel openInvoice={openInvoice} />}
 
         {seats ? (
           <section className="ws-section" aria-labelledby="ws-seats-title">

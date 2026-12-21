@@ -91,8 +91,12 @@ export async function keepAddOnsIn(db: Db, accountId: string, subscriptionId: st
 
 /** Each running add-on as a renewal line, at its list price for one period. */
 export async function addOnLines(accountId: string, billingInterval: string | null): Promise<Line[]> {
-  const per = billingInterval === 'year' ? 'yearly' : 'monthly';
   const rows = await outsideTenant('billing: add-ons to renew', () => activeAddOns(accountId));
+  return renewalAddOns(rows, billingInterval);
+}
+
+export function renewalAddOns(rows: Awaited<ReturnType<typeof activeAddOns>>, billingInterval: string | null): Line[] {
+  const per = billingInterval === 'year' ? 'yearly' : 'monthly';
   return rows
     .filter((a) => a.listAmount > 0)
     .map((a) => ({
