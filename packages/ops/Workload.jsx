@@ -62,7 +62,7 @@ export function Workload({ data, group, choose }) {
         </div>
       </div>
       <details><summary>How to read these figures</summary>
-        <p>Overdue work follows the current owner’s staff role. Billing handles invoices and approvals. Other staff includes owners outside these teams and inactive staff. Check unowned work first and agree who will take it. Work without a due time cannot be overdue.</p>
+        <p>Overdue work follows the current owner’s staff role. Billing handles invoices and approvals. Other staff includes Ops owners. No owner includes work that needs a handover because the previous owner lost access. Agree who will take it first. Work without a due time cannot be overdue.</p>
         <p>Half the measured open tickets and demo leads received an owner within the time shown. We count from creation to the first recorded assignment or public staff reply. Private notes do not count. A demo and its callback are separate actions for the team and one request for this calculation.</p>
         <p>Requests still awaiting an owner and records with incomplete history are left out of the median. Open a group to review those records before comparing times.</p>
       </details>

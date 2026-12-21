@@ -149,3 +149,21 @@ it('keeps missing history, a report error and a true zero distinct', async () =>
   fireEvent.click(screen.getByRole('button', { name: 'Clear group' }));
   await screen.findByRole('button', { name: 'All work 1' });
 });
+
+it('opens a handover for review without silently claiming it and tells a reader who can help', async () => {
+  const pending = { ...ticket, owner: 'Meena', unassigned: false, needsHandover: true };
+  const work = vi.spyOn(api, 'opsWork').mockResolvedValue({ ...page([pending]), counts: { handover: 1, unassigned: 1 } });
+  const claim = vi.spyOn(api, 'opsTicketChange').mockResolvedValue({});
+  const go = vi.fn();
+  const ui = render(<MyWork me={me} go={go} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Needs handover 1' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Review handover' }));
+  expect(work).toHaveBeenLastCalledWith(expect.objectContaining({ view: 'handover' }));
+  expect(go).toHaveBeenCalledWith('tickets', { from: 'my-work' }, 't1');
+  expect(claim).not.toHaveBeenCalled();
+  ui.rerender(<MyWork me={{ ...me, role: 'READ_ONLY' }} go={go} />);
+  expect(screen.getByText('Previously Meena')).toBeInTheDocument();
+  expect(screen.getByText(/Ask the team shown/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Take ticket|Review handover/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'View ticket' })).toBeInTheDocument();
+});

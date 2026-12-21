@@ -192,3 +192,23 @@ it('keeps a promised callback after the trial window, then removes it on cancell
   expect(await work()).toEqual([]);
   expect(await list()).toEqual([]);
 });
+
+it('keeps a trial callback and private note when its previous owner loses billing access', async () => {
+  const { accountId } = await company(), sales = await staff('SALES'), billing = await staff('BILLING');
+  const cycle = 'trial:' + istDate(end);
+  await db.subscription.update({ where: { accountId }, data: { status: 'trialing', trialEndsAt: end } });
+  const note = 'Discuss requested apps on Friday';
+  const current = await db.renewalFollowUp.create({ data: { accountId, cycle, ownerId: billing.userId, nextAt: noon, note } });
+  const handover = async (actor = sales) => (await request(app).get('/api/ops/my-work').set(actor.h)
+    .query({ accountId, kind: 'renewal', view: 'handover' }).expect(200)).body;
+  expect((await handover()).total).toBe(0);
+  await db.platformOperator.update({ where: { userId: billing.userId }, data: { role: 'SUPPORT' } });
+  expect((await handover(billing)).total).toBe(0);
+  const pending = await handover();
+  expect(pending.items).toMatchObject([{ kind: 'renewal', needsHandover: true, unassigned: false }]);
+  expect(JSON.stringify(pending)).not.toContain(note);
+  await request(app).post(queue + '/' + accountId).set(sales.h).send({ action: 'CLAIM', cycle, version: current.version }).expect(200);
+  expect((await handover()).total).toBe(0);
+  expect(await db.renewalFollowUp.findUnique({ where: { accountId_cycle: { accountId, cycle } } }))
+    .toMatchObject({ ownerId: sales.userId, note, nextAt: noon });
+});

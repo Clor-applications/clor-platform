@@ -6,6 +6,13 @@
  * scopes these rules to the console.
  */
 
+/* Long staff addresses must wrap inside the confirmation, including in the side panel. */
+#ops-reason { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  #ops-reason textarea.ui-input { font-size: 16px; }
+  #ops-reason .ws-card-blurb, #ops-reason .text-xs { font-size: 14px; }
+}
+
 /* ------------------------------------------------------------- tokens */
 /* The screens are drawn with the Workspace kit (ws-*): point its colours at the R&D tokens. Drawers render outside .ops, so this sits on <html>. */
 html[data-portal='ops'],

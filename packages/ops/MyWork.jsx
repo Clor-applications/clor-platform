@@ -8,13 +8,15 @@ import { Err, Loading, Pager, countsChanged, errorWords, may } from './kit';
 import { inr } from './money';
 import { useQueue, useQueueView } from './useQueue';
 
-const viewsList = { all: 'All work', mine: 'Assigned to me', due: 'Due or overdue', overdue: 'Overdue', unassigned: 'Unassigned', waiting: 'Waiting on client' };
+const viewsList = { all: 'All work', mine: 'Assigned to me', due: 'Due or overdue', overdue: 'Overdue', unassigned: 'Unassigned', handover: 'Needs handover', waiting: 'Waiting on client' };
 const kinds = { ticket: 'Ticket', demo: 'Demo', invoice: 'Invoice', approval: 'Approval', renewal: 'Trials and renewals' };
+const handoverTeam = { ticket: 'Support', demo: 'Sales, Support or Finance', renewal: 'Sales or Finance' };
 const targets = { ticket: 'tickets', demo: 'demos', invoice: 'invoices', approval: 'approvals' };
 const date = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
 function nextStep(row, role) {
   if (role === 'READ_ONLY') return 'View ' + kinds[row.kind].toLowerCase();
+  if (row.needsHandover) return row.kind === 'ticket' && !may(role, 'SUPPORT') ? 'View ticket' : 'Review handover';
   if (row.kind === 'renewal') return row.followUp.attention ? 'Review account' : 'View follow-up';
   if (row.waiting) return 'Check reply';
   if (row.kind === 'ticket') return may(role, 'SUPPORT') && row.mine ? 'Reply' : 'View ticket';
@@ -105,12 +107,17 @@ function WorkList({ accountId, me, go, views, fromWork }) {
       </div>
       {report && <Workload data={data} group={report} choose={choose} />}
       {!grouped && <div className="ops-work-filters" role="group" aria-label="Filter work">
-        {Object.entries(viewsList).map(([key, label]) =>
+        {Object.entries(viewsList).filter(([key]) => key !== 'handover' || view === key || data?.counts.handover != null).map(([key, label]) =>
           <button key={key} type="button" aria-pressed={view === key} onClick={() => update({ view: key })}>
             {label} <span>{data?.counts[key] ?? '–'}</span>
           </button>)}
       </div>}
     </>}
+    {view === 'handover' && data?.items.length > 0 && <p className="ws-notice">
+      The previous owner can no longer handle this work. {me.role === 'READ_ONLY'
+        ? 'Ask the team shown or an Ops owner to take over.'
+        : 'Check the latest notes and dates with the team shown before taking over.'}
+    </p>}
     <Err onRetry={reload}>{error}</Err>
     <Err>{failure}</Err>
     {notice && <p role="status" className="ws-notice">{notice}</p>}
@@ -131,7 +138,11 @@ function WorkList({ accountId, me, go, views, fromWork }) {
             {row.customer || 'Open account'}
           </button> : <span className="ws-item-sub">{row.customer}</span>)}
         </td>
-        <td><span className="ops-work-mobile">Owner</span><div className="ops-work-owner">{row.mine ? 'You' : row.unassigned ? 'Unassigned' : row.owner || (row.kind === 'invoice' || row.kind === 'approval' ? 'Billing team' : 'Staff')}
+        <td><span className="ops-work-mobile">Owner</span><div className="ops-work-owner">{row.needsHandover ? <>
+            <strong>Needs handover</strong>
+            <span className="ws-item-sub">{handoverTeam[row.kind]}</span>
+            {row.owner && <span className="ws-item-sub">Previously {row.owner}</span>}
+          </> : row.mine ? 'You' : row.unassigned ? 'Unassigned' : row.owner || (row.kind === 'invoice' || row.kind === 'approval' ? 'Billing team' : 'Staff')}
           <Ownership row={row} />
           {row.followUp && <div className="ws-item-sub">{row.followUp.contactAt ? 'Last contact ' + date.format(new Date(row.followUp.contactAt)) : 'No contact recorded'}</div>}
           </div>
@@ -141,7 +152,7 @@ function WorkList({ accountId, me, go, views, fromWork }) {
             <span className="ws-item-sub">{date.format(new Date(row.dueAt || row.updatedAt))}</span></div>
         </td>
         <td>
-          {row.unassigned && !row.waiting && ((row.kind === 'ticket' && may(me.role, 'SUPPORT')) ||
+          {row.unassigned && !row.needsHandover && !row.waiting && ((row.kind === 'ticket' && may(me.role, 'SUPPORT')) ||
             (row.kind === 'renewal' && canFollow)) ?
             <button type="button" className="ws-btn ws-btn--primary ws-btn--small" aria-label={row.kind === 'renewal' ? 'Take follow-up for ' + row.customer : 'Take ticket ' + row.title} disabled={Boolean(taking)} onClick={() => take(row)}>
               {taking === row.id ? 'Taking…' : row.kind === 'renewal' ? 'Take follow-up' : 'Take ticket'}
@@ -149,7 +160,7 @@ function WorkList({ accountId, me, go, views, fromWork }) {
             <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => open(row)}>{nextStep(row, me.role)}</button>}
         </td>
       </tr>)}</tbody>
-    </table> : <div className="ws-empty" role="status">{compact && !page ? 'No open work for this account.' : 'No matching work.'}
+    </table> : <div className="ws-empty" role="status">{compact && !page ? 'No open work for this account.' : view === 'handover' && !page && !q && kind === 'all' ? 'No work needs a handover.' : 'No matching work.'}
       {!compact && (q || grouped || kind !== 'all' || view !== 'all' || page > 0) && <button type="button" className="ws-name-link" onClick={() => update({ q: '', view: 'all', kind: 'all', report: report && 'summary' })}>Clear filters</button>}
     </div>)}
     {data && <Pager page={page} pages={Math.ceil(data.total / data.pageSize)} onPage={page => update({ page })} />}

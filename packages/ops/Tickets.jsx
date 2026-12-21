@@ -269,7 +269,7 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
   const changeOwner = async () => {
     if (takeOver && !await confirmDialog({
       title: 'Take over ' + t.code + '?',
-      message: t.assignedTo.name + ' is handling this ticket. You will replace them as the owner.',
+      message: t.assignedTo.name + ' is listed as the owner. You will replace them and handle future replies.',
       confirmLabel: 'Take over',
     })) return;
     const change = { assignedOperatorId: mineNow ? null : me.user.id, ...(takeOver ? { previousOwnerId: t.assignedTo.id } : {}) };

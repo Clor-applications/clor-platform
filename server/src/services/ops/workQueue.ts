@@ -1,3 +1,4 @@
+import { operatorUserIds } from '../../middleware/operator.js';
 import { Prisma } from '../../generated/platform/index.js';
 import { renewalCandidates } from '../../billing/renewalCandidates.js';
 import { workload, reportFilter, type Workload } from './workload.js';
@@ -5,7 +6,7 @@ import { z } from 'zod';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 
 export const workFilters = z.object({
-  view: z.enum(['all', 'mine', 'unassigned', 'due', 'overdue', 'waiting']).default('all'),
+  view: z.enum(['all', 'mine', 'unassigned', 'handover', 'due', 'overdue', 'waiting']).default('all'),
   report: reportFilter.optional(),
   withRenewals: z.literal('1').optional(),
   kind: z.enum(['all', 'renewal', 'ticket', 'demo', 'invoice', 'approval']).default('all'),
@@ -16,13 +17,13 @@ export const workFilters = z.object({
 
 type WorkItem = {
   id: string; kind: 'ticket' | 'demo' | 'invoice' | 'approval' | 'renewal'; accountId: string | null;
-  title: string; customer: string | null; owner: string | null; mine: boolean; unassigned: boolean;
+  title: string; customer: string | null; owner: string | null; mine: boolean; unassigned: boolean; needsHandover: boolean;
   urgent: boolean; waiting: boolean; timing: 'overdue' | 'today' | 'later' | null;
   followUp: { cycle: string; version: number; attention: boolean; contactAt: string | null } | null;
   dueAt: string | null; updatedAt: string; amount: number | null;
 };
 type WorkPage = {
-  counts: Record<'all' | 'mine' | 'unassigned' | 'due' | 'overdue' | 'waiting', number>;
+  counts: Record<'all' | 'mine' | 'unassigned' | 'handover' | 'due' | 'overdue' | 'waiting', number>;
   items: WorkItem[];
   workload?: Workload;
 };
@@ -77,31 +78,49 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
       FROM "OpsApproval" a WHERE a.status = 'PENDING' AND a."expiresAt" > (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')
         AND a."requestedBy" <> ${userId} AND ${canReview}
       ${renewals}
+    ), assigned AS (
+      SELECT src.*, coalesce(nullif(u."fullName", ''), u.email) AS owner,
+             CASE WHEN u."isActive" THEN
+               CASE WHEN u.id = ANY(${[...operatorUserIds()]}::text[]) THEN 'SUPER_ADMIN'
+                    WHEN op.active THEN op.role END
+             END AS owner_role
+      FROM sources src
+      LEFT JOIN "User" u ON u.id = src.assignee
+      LEFT JOIN "PlatformOperator" op ON op."userId" = src.assignee
+    ), routed AS (
+      SELECT a.*, a.assignee IS NOT NULL AND NOT coalesce(
+        a.owner_role = 'SUPER_ADMIN' OR
+        CASE a.kind WHEN 'ticket' THEN a.owner_role = 'SUPPORT'
+          WHEN 'renewal' THEN a.owner_role IN ('SALES', 'BILLING')
+          WHEN 'demo' THEN a.owner_role IN ('SALES', 'BILLING', 'SUPPORT')
+          ELSE false END, false) AS "needsHandover"
+      FROM assigned a
     ), visible AS (
       SELECT ${report.team} s.id, s.kind, s."accountId", s.title, s.company AS customer,
-             coalesce(nullif(u."fullName", ''), u.email) AS owner, coalesce(s.assignee = ${userId}, false) AS mine,
+             s.owner, s."needsHandover", NOT s."needsHandover" AND coalesce(s.assignee = ${userId}, false) AS mine,
+             -- Older clients offer one-click claims for unassigned rows. Only allow that for a vacant record.
              s.kind IN ('ticket', 'demo', 'renewal') AND s.assignee IS NULL AS unassigned,
              s.urgent, s.waiting, s."dueAt" AT TIME ZONE 'UTC' AS "dueAt", s."updatedAt" AT TIME ZONE 'UTC' AS "updatedAt", s.amount, s."followUp",
              CASE WHEN s."dueAt" < (${today.toISOString()}::timestamptz AT TIME ZONE 'UTC') THEN 'overdue' WHEN s."dueAt" < (${tomorrow.toISOString()}::timestamptz AT TIME ZONE 'UTC') THEN 'today'
                   WHEN s."dueAt" IS NOT NULL THEN 'later' END AS timing
-      FROM sources s
+      FROM routed s
       LEFT JOIN "Account" ac ON ac.id = s."accountId"
-      LEFT JOIN "User" u ON u.id = s.assignee
-      ${report.join}
       WHERE (${accountId ?? null}::text IS NULL OR s."accountId" = ${accountId ?? null})
         AND (${kind} = 'all' OR s.kind = ${kind})
         AND (${q} = '' OR strpos(lower(concat_ws(' ', s.title, s.company, ac.name, ac.code)), lower(${q})) > 0
           OR EXISTS (SELECT 1 FROM "Org" org WHERE org."accountId" = s."accountId" AND strpos(lower(org.name), lower(${q})) > 0))
     ), ${report.rows}, selected AS (
       SELECT * FROM matched
-      WHERE CASE ${view} WHEN 'mine' THEN mine WHEN 'unassigned' THEN unassigned
+      WHERE CASE ${view} WHEN 'mine' THEN mine WHEN 'unassigned' THEN unassigned OR "needsHandover"
+        WHEN 'handover' THEN "needsHandover"
         WHEN 'waiting' THEN waiting WHEN 'overdue' THEN timing = 'overdue' WHEN 'due' THEN timing IN ('overdue', 'today') ELSE true END
       ORDER BY waiting, urgent DESC, CASE timing WHEN 'overdue' THEN 0 WHEN 'today' THEN 1 WHEN 'later' THEN 3 ELSE 2 END,
                "dueAt", "updatedAt", kind, id
       LIMIT ${pageSize} OFFSET ${pageSize * page}
     )
     SELECT ${report.summary} json_build_object('all', count(*), 'mine', count(*) FILTER (WHERE mine),
-      'unassigned', count(*) FILTER (WHERE unassigned), 'waiting', count(*) FILTER (WHERE waiting),
+      'unassigned', count(*) FILTER (WHERE unassigned OR "needsHandover"),
+      'handover', count(*) FILTER (WHERE "needsHandover"), 'waiting', count(*) FILTER (WHERE waiting),
       'overdue', count(*) FILTER (WHERE timing = 'overdue'), 'due', count(*) FILTER (WHERE timing IN ('overdue', 'today'))) AS counts,
       coalesce((SELECT json_agg(selected) FROM selected), '[]'::json) AS items FROM matched
   `;

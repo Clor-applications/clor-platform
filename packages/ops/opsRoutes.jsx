@@ -315,7 +315,10 @@ export const SCREENS = {
   emailTemplates: ({ me }) => <EmailTemplates role={me.role} />,
   emailLog: ({ route, go, me, views }) => <EmailLog views={views} key={route.params.status || 'all'} role={me.role} initialStatus={route.params.status || 'all'} openCustomer={(id) => go('customers', {}, id)} />,
   textMessages: ({ me }) => <TextMessages role={me.role} />,
-  staff: ({ me, go }) => <Staff me={me} go={go} />,
+  staff: ({ me, go, views }) => <Staff me={me} go={go} onHandover={() => {
+    views.set('my-work', { entry: 'queue', view: { view: 'handover', kind: 'all', page: 0, q: '' } });
+    go('my-work');
+  }} />,
   tickets: ({ route, go, me, views }) =>
     route.id === 'new' && ['SUPER_ADMIN', 'SUPPORT'].includes(me.role) ? (
       <NewOpsTicket key={route.params.account || 'choose'} accountId={route.params.account} go={go} />
