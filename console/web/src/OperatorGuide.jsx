@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ArrowRight, BookOpen, ChevronDown, Search } from 'lucide-react';
 import { CallerExample, ClientHandover } from './ClientHandover';
 import { clientHelpHref } from './clientQuestions';
@@ -8,6 +8,19 @@ import './operator-guide.css';
 
 export default function OperatorGuide({ current, screens, role, go }) {
   const guide = guides[current.path];
+  const summary = useRef(null);
+  const search = useRef(null);
+  const closeGuide = () => {
+    summary.current.closest('details').open = false;
+    setQuery('');
+    summary.current.focus();
+  };
+  const escape = event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.open) return;
+    event.preventDefault();
+    if (event.target === search.current && query) setQuery('');
+    else closeGuide();
+  };
   const [query, setQuery] = useState('');
   const answers = operatorQuestions(query, screens);
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -27,8 +40,10 @@ export default function OperatorGuide({ current, screens, role, go }) {
     setQuery('');
     go(path);
   };
-  return <details className="con-guide">
-    <summary>
+  return <details className="con-guide" onKeyDown={escape} onToggle={event => {
+    if (event.target === event.currentTarget && !event.currentTarget.open) setQuery('');
+  }}>
+    <summary ref={summary}>
       <BookOpen size={17} aria-hidden="true" />
       <span><strong>{guide.goal}</strong><span>How to use this page</span></span>
       <ChevronDown size={17} aria-hidden="true" />
@@ -36,6 +51,10 @@ export default function OperatorGuide({ current, screens, role, go }) {
     <div className="con-guide-body">
       <div>
         <p>{guide.purpose}</p>
+        <button type="button" className="ui-btn ui-btn-secondary con-guide-jump" onClick={() => {
+          search.current.focus();
+          search.current.scrollIntoView?.({ block: 'center' });
+        }}><Search size={16} aria-hidden="true" /> Find an answer</button>
         <ol>{guide.steps.map(step => <li key={step}>{step}</li>)}</ol>
         <h3>How to check the result</h3><p>{guide.verify}</p>
         <h3>When to ask for help</h3><p>{guide.help}</p>
@@ -45,7 +64,7 @@ export default function OperatorGuide({ current, screens, role, go }) {
         <label htmlFor="con-find-task">Find a task or explain a word</label>
         <div className="con-guide-search">
           <Search size={16} aria-hidden="true" />
-          <input type="search" id="con-find-task" className="con-input" placeholder="Try “payment missing” or “API”" maxLength={100}
+          <input ref={search} type="search" id="con-find-task" className="con-input" placeholder="Try “payment missing” or “API”" maxLength={100}
             autoComplete="off" spellCheck={false} aria-describedby="con-search-hint"
             value={query} onChange={e => setQuery(e.target.value)} />
         </div>
@@ -82,6 +101,7 @@ export default function OperatorGuide({ current, screens, role, go }) {
             ? <p className="con-quiet" key={path}>{label} · current page</p>
             : <a key={path} href={path} onClick={follow(path)}><span>{guides[path].goal}<small>{label}</small></span><ArrowRight size={16} aria-hidden="true" /></a>)}
         </div>
+        <button type="button" className="ui-btn ui-btn-secondary con-guide-close" onClick={closeGuide}>Close guide</button>
       </div>
     </div>
   </details>;

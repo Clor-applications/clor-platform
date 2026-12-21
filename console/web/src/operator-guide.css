@@ -113,3 +113,12 @@
   /* Shared form styles otherwise shrink the note control to 40px. */
   .con-client-picker :is(summary, select, button) { min-height: 44px !important; }
 }
+
+.con-guide .con-guide-jump { display: none; }
+.con-guide .con-guide-close { margin-top: 12px; }
+.con-guide :is(.con-guide-close, .con-guide-jump):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (max-width: 900px) {
+  .con-guide .con-guide-jump { display: inline-flex; margin-top: 12px; }
+  .con-guide :is(summary, input, button, a) { min-height: 44px !important; }
+  .con-guide-search input { font-size: 16px; }
+}

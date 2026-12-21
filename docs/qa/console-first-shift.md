@@ -93,3 +93,13 @@ Record any step that required coaching. Check that the operator kept the staff n
 Ask a new Viewer to handle a missing invitation. Choose **Invitation link** in the client questions. Can they help an administrator find an older email under **Members → Invited**, check the latest request and explain why a delivery status cannot prove it reached the inbox?
 
 Try again with a withdrawn link, an expired link and a person who already joined. The Viewer should keep codes and links private, explain when a replacement cancels an old link, and prepare an unsent note for Support. Ask who can check the address and status in Ops and what to do if the Viewer has no Ops access.
+
+## Return after a sign-in or role change
+
+Use two disposable accounts on a practice Console. Begin with the service update, then refresh the Console web app in each tab. An older page cannot send the new account and role check. An older service cannot enforce it.
+
+1. As a Viewer, open the Members address. Confirm the page explains who can manage access and provides a way back to Daily overview. Try an outdated address. Neither should show a successful overview under the wrong address.
+2. On a phone, open Menu to check the current name and role. Open **How to use this page → Find an answer**. Type a topic. Press Escape once to clear it and again to close the guide. Check that focus returns. Repeat with **Close guide**.
+3. Leave a page open. Use a second tab to change the test account, remove access or change the role. Return to the old page. Confirm old names, actions and open dialogs disappear. An account switch must leave the other person's sign-in alone. Never continue a colleague's work under their account.
+4. Repeat with an expired session and a reset authenticator. Ask the participant which check is needed and who can help. No change should repeat automatically. Verify earlier requests with the team before submitting again.
+5. Interrupt the connection during a return check. Retry after reconnecting. A temporary outage should keep unfinished work, and checking access must never resend a change. Test a routine phone confirmation separately.

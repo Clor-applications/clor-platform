@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { api } from './api';
 import App from './App';
+import OperatorGuide from './OperatorGuide';
 import CloudIncidents from './CloudIncidents';
 import Enrol from './Enrol';
 import FirstShift from './FirstShift';
@@ -407,4 +408,27 @@ it('explains how to find an invitation and who can replace it', () => {
   expect(answer.contact).toContain('Support can search waiting and expired links');
   expect(answer.contact).toContain('Console cannot send links');
   expect(answer.verify).toContain('cancels the old one');
+});
+
+it('moves directly to help search and returns focus without leaving private text behind', async () => {
+  const user = userEvent.setup();
+  const home = { path: '/', label: 'Daily overview' };
+  render(<OperatorGuide current={home} screens={[home]} role="VIEWER" go={vi.fn()} />);
+  const summary = screen.getByText('How to use this page').closest('summary');
+  await user.click(summary);
+  await user.click(screen.getByRole('button', { name: 'Find an answer' }));
+  const input = screen.getByLabelText('Find a task or explain a word');
+  expect(input).toHaveFocus();
+  await user.keyboard('backup{Escape}');
+  expect(input).toHaveValue('');
+  expect(input).toHaveFocus();
+  await user.keyboard('{Escape}');
+  expect(summary).toHaveFocus();
+  expect(summary.closest('details').open).toBe(false);
+  await user.keyboard('{Enter}');
+  await user.type(input, 'forgot my code');
+  await user.click(screen.getByRole('button', { name: 'Close guide' }));
+  expect(summary).toHaveFocus();
+  await user.click(summary);
+  expect(input).toHaveValue('');
 });
