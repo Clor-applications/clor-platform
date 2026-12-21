@@ -48,6 +48,24 @@ beforeEach(() => {
 
 /* W-4: the account's people, their effective access, and separate acts. */
 describe('Workspace → Members', () => {
+  it('reviews setup in the current company and warns before suspending a member', async () => {
+    const { confirmDialog } = await import('@ui/components/ui/notify');
+    confirmDialog.mockResolvedValueOnce(false);
+    api.memberAccess.mockResolvedValue({ ...ACCESS, handover: [
+      { key: 'setup:c2', screen: 'home', orgId: 'c2', text: '2 setup steps in Anand Exports.' },
+      { key: 'setup:c1', screen: 'home', orgId: 'c1', text: '1 setup step in Anand Traders.' },
+    ] });
+    const switchCompany = vi.fn();
+    render(<Members tenant={{ id: 'c2' }} switchCompany={switchCompany} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Kavya/ }));
+    expect(await screen.findByRole('button', { name: 'Review setup steps' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Switch company' }));
+    expect(switchCompany).toHaveBeenCalledWith('c1');
+    fireEvent.click(screen.getByRole('button', { name: 'Suspend in the account' }));
+    expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('Company setup steps stay') }));
+    expect(api.suspendMember).not.toHaveBeenCalled();
+  });
+
   it('filters by search, status, company, app and role', () => {
     const f = (x) => filterMembers(DIR.people, x).map((m) => m.userId);
     expect(f({ q: 'kav' })).toEqual(['u2']);

@@ -7,12 +7,8 @@ import { isSampleOrg } from '../sampleIdentity.js';
 import { closing } from '../principalAllowed.js';
 import { sendNotice } from '../notifications.js';
 import { tellStaff, ticketCode, TicketError, writeTicket } from '../support/tickets.js';
+import { tasks, taskKeys, setupStepKeys } from './setupTasks.js';
 
-const tasks = {
-  company: 'Add company details', invite: 'Invite your team', access: 'Check app access for active members',
-  secure: 'Protect admin sign-in', people: 'Check employees in People',
-  accounting: 'Check customers in Books', attendance: 'Check attendance records', payroll: 'Check payroll profiles',
-};
 const issues = {
   permission: 'I cannot open this step.',
   information: 'I need help with the required information.',
@@ -20,10 +16,12 @@ const issues = {
   result: 'I finished this step but the result looks wrong.',
 };
 type Scope = { accountId: string; orgId: string; userId: string; branchId: string };
-const common = { step: z.enum(tasksKeys()), version: z.number().int().min(0) };
-function tasksKeys() { return Object.keys(tasks) as (keyof typeof tasks)[]; }
+const common = { step: z.enum(taskKeys), version: z.number().int().min(0) };
+const person = z.string().min(1).max(80);
 export const changeWork = z.discriminatedUnion('action', [
-  z.strictObject({ ...common, action: z.literal('assign'), ownerId: z.string().min(1).max(80) }),
+  z.strictObject({ ...common, action: z.literal('assign'), ownerId: person }),
+  z.strictObject({ action: z.literal('transfer'), fromId: person, ownerId: person,
+    steps: z.array(z.strictObject(common)).min(1).max(taskKeys.length) }),
   z.strictObject({ ...common, action: z.literal('block'), issue: z.enum(Object.keys(issues) as (keyof typeof issues)[]) }),
   z.strictObject({ ...common, action: z.literal('clear') }),
   z.strictObject({ ...common, action: z.literal('share'), consent: z.literal(true), subject: z.string().max(160), body: z.string().max(500) }),
@@ -62,10 +60,10 @@ async function administrators(tx: PlatformDb, scope: Scope) {
 
 async function available({ accountId, orgId }: Scope) {
   const apps = (await enabledAppsByCompany(accountId, [orgId])).get(orgId) ?? [];
-  return tasksKeys().filter(step => ['company', 'invite', 'access', 'secure'].includes(step) || apps.includes(step));
+  return setupStepKeys(apps);
 }
 
-export async function readSetupWork(scope: Scope) {
+export async function readSetupWork(scope: Scope, assignedTo?: string) {
   const { accountId, orgId, userId } = scope;
   const members = await administrators(db, scope);
   const [steps, rows, scheduled, sample] = await Promise.all([
@@ -73,6 +71,15 @@ export async function readSetupWork(scope: Scope) {
   ]);
   const readOnly = sample ? 'Assignments are off in the sample company.'
     : scheduled ? 'This company is scheduled to close. Setup assignments are read-only.' : null;
+  // Member handovers cover only explicit assignments. Default owner suggestions
+  // on Home carry no assignment and should follow the next eligible owner.
+  if (assignedTo) {
+    const assigned = rows.filter(row => row.ownerId === assignedTo);
+    return { orgId, assignedTo, readOnly, members, me: userId, steps: steps.flatMap(step => {
+      const row = assigned.find(r => r.step === step);
+      return row ? [{ step, title: tasks[step], version: row.version, blocked: Boolean(row.issue), linked: Boolean(row.ticketId) }] : [];
+    }) };
+  }
   const ids = rows.flatMap(r => r.ticketId ? [r.ticketId] : []);
   const tickets = await db.supportTicket.findMany({ where: { accountId, orgId, id: { in: ids } }, select: { id: true, number: true, status: true } });
   const defaultOwner = members.find(m => m.role === 'OWNER') || members[0];
@@ -88,8 +95,38 @@ export async function readSetupWork(scope: Scope) {
 
 export async function updateSetupWork(scope: Scope, change: z.infer<typeof changeWork>) {
   const { accountId, orgId, userId, branchId } = scope;
+  if (await closing(orgId) || await isSampleOrg(orgId)) throw refused();
+  const allowed = await available(scope);
+  if (change.action === 'transfer') {
+    const { steps, fromId, ownerId } = change;
+    if (ownerId === fromId || new Set(steps.map(item => item.step)).size !== steps.length ||
+        steps.some(item => !allowed.includes(item.step))) throw changed();
+    const sorted = [...steps].sort((a, b) => a.step.localeCompare(b.step));
+    await db.$transaction(async tx => {
+      const recipient = (await administrators(tx, scope)).find(member => member.id === ownerId);
+      if (!recipient) throw refused();
+      // Lock in a stable order. A changed assignment rolls the entire handover back.
+      for (const { step, version } of sorted) {
+        const moved = await tx.companySetupWork.updateMany({
+          where: { orgId, accountId, step, version, ownerId: fromId },
+          data: { ownerId, updatedBy: userId, version: { increment: 1 } },
+        });
+        if (moved.count !== 1) throw changed();
+        await tx.auditLog.create({ data: { accountId, orgId, branchId, createdByUserId: userId,
+          entity: 'CompanySetup', entityId: step, action: 'SETUP_TRANSFER',
+          message: tasks[step] + ' · Handed over to ' + recipient.name } });
+      }
+    });
+    const first = sorted[0];
+    const notified = ownerId !== userId && Boolean(await sendNotice(accountId, orgId, [ownerId], {
+      kind: 'workspace.setup_assigned', title: 'Company setup handover',
+      body: steps.map(item => tasks[item.step]).join(' · ') + '. Open Company setup on Home to review.',
+      link: { app: 'admin', screen: 'home' },
+    }, { dedupeKey: 'setup:' + orgId + ':' + first.step + ':' + (first.version + 1) }).catch(() => 0));
+    return { saved: true, transferred: steps.length, notified };
+  }
   const { step, version } = change;
-  if (!(await available(scope)).includes(step) || await closing(orgId) || await isSampleOrg(orgId)) throw refused();
+  if (!allowed.includes(step)) throw refused();
   const where = { orgId, accountId, step };
   const outcome = await db.$transaction(async tx => {
     const admins = await administrators(tx, scope);

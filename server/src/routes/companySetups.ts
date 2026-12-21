@@ -73,7 +73,12 @@ async function setupRequest(req: Request, res: Response, next: NextFunction) {
   }
   const scope = { accountId, orgId, branchId, userId: req.auth!.userId };
   try {
-    if (req.method === 'GET' || req.method === 'HEAD') return res.json(await readSetupWork(scope));
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const { assignedTo } = req.query;
+      if (assignedTo !== undefined && (typeof assignedTo !== 'string' || !assignedTo || assignedTo.length > 80))
+        return res.status(400).json({ error: 'Choose one person to review.' });
+      return res.json(await readSetupWork(scope, assignedTo));
+    }
     const parsed = changeWork.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Choose a valid setup action. Review the exact message before sharing.' });
     const result = await updateSetupWork(scope, parsed.data);
