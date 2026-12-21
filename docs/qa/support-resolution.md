@@ -9,9 +9,17 @@
 5. In Ops, write safe steps for the client. Use **Ask client to check**, read the preview and confirm. Never ask a client to repeat a payment or submit a record again just to check whether it worked.
 6. The client opens the ticket and chooses **It works now** or **Still not working**. They can include a note or send a question instead. A failure keeps the ticket active in My work. Support sends another check after the next fix. A successful check marks that ticket solved.
 
+### A second ticket arrives during recovery
+
+Open one incident in two signed-in sessions. Use an Engineer and an Owner. With a first ticket linked and the fix in progress, have the Engineer check the task with test data. Select the confirmation next to that ticket and record the result. In the other session link a second report before the Engineer submits.
+
+- The incident must stay open. After refresh the new report needs its own check. Keep the result already entered available to the Engineer.
+- Check the second task, update the result and submit after the service recovers. A Viewer should see both checked tickets in the history with no controls for closing the incident.
+- Confirm Console sends no client reply. Support checks each case with its own client in Ops. A successful engineering check alone cannot close the client’s ticket.
+
 ## Release checks
 
-Apply the platform migration in `20270110090000_support_recovery` before updating the platform API. Roll out both APIs before the corresponding web builds. Verify the existing CLOR signing and verification keys are paired between the platform and the matching Console environment. Keep keys and handover codes out of logs, screenshots and review notes.
+Apply the platform migration in `20270110090000_support_recovery` before updating the platform API. Roll out both APIs before the corresponding web builds. After the Console service update, an older page cannot close an incident with linked tickets. Reload the updated Console and check each task. Verify the existing CLOR signing and verification keys are paired between the platform and the matching Console environment. Keep keys and handover codes out of logs, screenshots and review notes.
 
 Use two disposable customer accounts, Support, a Viewer and an Engineer. Use a test mailbox and a simulated alert for the exercise.
 
