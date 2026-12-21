@@ -98,6 +98,9 @@
 }
 
 .con-client-help { padding: 0 6px; }
+.con-caller-example { margin: 10px 0; padding: 12px 14px; border-inline-start: 3px solid rgb(var(--fg-muted)); border-radius: 0 8px 8px 0; background: rgb(var(--surface-sunken)); }
+.con-questions .con-caller-example { background: rgb(var(--surface)); }
+.con-caller-example > p { margin: 4px 0 0; font-size: 15px; line-height: 1.5; }
 .con-client-help summary { display: list-item; min-height: 44px; padding: 11px 0; }
 .con-client-help summary::-webkit-details-marker { display: inline-block; }
 .con-client-help pre { background: rgb(var(--surface)); border: 1px solid rgb(var(--border)); }

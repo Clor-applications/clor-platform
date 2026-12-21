@@ -99,6 +99,8 @@ describe('Daily overview', () => {
     window.history.replaceState({}, '', go.mock.calls[0][0]);
     render(<Knowledge go={go} />);
     expect(screen.getByText(/Do not ask them to pay again/)).toBeVisible();
+    expect(screen.getByText(/Please hold off on paying again/)).toBeVisible();
+    expect(screen.getByText(/check the conversation before sending another/)).toBeVisible();
     expect(screen.getByRole('link', { name: /Find Ops shortcuts/ })).toHaveAttribute('href', '/control?task=operations&question=client-payment');
   });
 

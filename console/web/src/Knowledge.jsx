@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, LifeBuoy, Search } from 'lucide-react';
 
-import { ClientHandover } from './ClientHandover';
+import { CallerExample, ClientHandover } from './ClientHandover';
 import { PageHead } from './kit';
 import { knowledgeArticles, knowledgeHref, suggestedGuides } from './knowledgeArticles';
 import './knowledge.css';
@@ -30,7 +30,10 @@ function Article({ article, go }) {
       <p className="con-lede">{article.summary}</p>
       <ol className="con-knowledge-steps">
         {article.steps.map(([heading, detail], index) => <li key={heading}>
-          <span aria-hidden="true">{index + 1}</span><div><h3>{heading}</h3><p>{detail}</p></div>
+          <span aria-hidden="true">{index + 1}</span><div>
+            <h3>{heading}</h3><p>{detail}</p>
+            {index === 0 && <CallerExample question={article.question} />}
+          </div>
         </li>)}
       </ol>
       {article.verify ? <section className="con-knowledge-verify" aria-labelledby="knowledge-verify-title">
