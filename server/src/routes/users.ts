@@ -1,3 +1,4 @@
+import { companyRoleSnapshot, describeCompanyRole } from '../services/companyRoleReview.js';
 import { assignedAccess } from '../services/assignedAccess.js';
 import { flagCreatorRemoved } from '../services/credentialReview.js';
 import { actorFrom } from '../services/credentials.js';
@@ -60,6 +61,7 @@ const updateUserSchema = z
   .refine((v) => Object.keys(v).length > 0, { message: 'No fields to update' });
 
 const setPrimaryRoleSchema = z.object({
+  expected: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   roleId: z.string().min(1).optional().nullable(),
 });
 
@@ -545,6 +547,23 @@ usersRouter.put('/users/:userId/companies', requirePermission('SETTINGS', Permis
   res.json({ ok: true, added: toAdd.length, removed: toRemove.length });
   }));
 
+// An explicit blank choice removes only direct company-wide roles.
+usersRouter.get('/orgs/:orgId/users/:userId/role-review',
+  requirePermission('SETTINGS', PermissionAction.VIEW, 'Users'),
+  requirePermission('SETTINGS', PermissionAction.VIEW, 'Roles'),
+  requirePermission('SETTINGS', PermissionAction.EDIT, 'Users'), async (req, res) => {
+    const { accountId, orgId } = req.tenant!;
+    const userId = String(req.params.userId);
+    if (String(req.params.orgId) !== orgId) return otherCompany(res);
+    const roleId = z.string().max(256).parse(req.query.roleId) || null;
+    if (!await isMember(accountId, orgId, userId)) return res.status(404).json({ error: 'This person is no longer in this company.' });
+    const snapshot = await platformPrisma.$transaction(tx => companyRoleSnapshot(tx, { accountId, orgId, userId }, roleId), { isolationLevel: 'RepeatableRead' });
+    if (!snapshot) return res.status(409).json({ error: 'This role is unavailable. Check the company and reload the roles.' });
+    const refused = await assignmentRefusal(req, accountId, orgId, userId, snapshot.selected || null, null);
+    if (refused) return res.status(refused.status).json(refused.body);
+    res.set('Cache-Control', 'no-store').json(describeCompanyRole(snapshot));
+  });
+
 usersRouter.put('/orgs/:orgId/users/:userId/role', requirePermission('SETTINGS', PermissionAction.EDIT, 'Users'), async (req, res) => {
   const accountId = req.tenant!.accountId;
   const orgId = String(req.params.orgId);
@@ -564,8 +583,21 @@ usersRouter.put('/orgs/:orgId/users/:userId/role', requirePermission('SETTINGS',
   const refused = await assignmentRefusal(req, accountId, orgId, userId, role, null);
   if (refused) return res.status(refused.status).json(refused.body);
 
+  if (role?.roleType === RoleType.ADMIN && userId !== createdByUserId) {
+    const granter = await platformPrisma.user.findUnique({ where: { id: createdByUserId }, select: { totpEnabledAt: true } });
+    if (granter?.totpEnabledAt && !hasValidStepUp(req)) {
+      return res.status(403).json({ error: 'Enter the code from your authenticator app to make someone an administrator.', code: 'STEP_UP_REQUIRED' });
+    }
+  }
+
   try {
-    await platformPrisma.$transaction(async (tx) => {
+    const applied = await platformPrisma.$transaction(async (tx) => {
+      await lockAdminChanges(tx, accountId, orgId);
+      const scope = { accountId, orgId, userId };
+      if (body.expected) {
+        const current = await companyRoleSnapshot(tx, scope, role?.id || null);
+        if (!current || current.version !== body.expected || current.selected?.roleType !== role?.roleType) return false;
+      } else if (!await tx.userOrgMembership.findFirst({ where: scope, select: { id: true } })) return false;
       // Clear org-wide roles
       await tx.userRoleAssignment.deleteMany({ where: { accountId, orgId, userId, branchId: null } });
       if (role) {
@@ -574,7 +606,9 @@ usersRouter.put('/orgs/:orgId/users/:userId/role', requirePermission('SETTINGS',
         });
       }
       await assertAnAdminRemains(tx, accountId, orgId);
+      return true;
     });
+    if (!applied) return res.status(409).json({ code: 'ACCESS_CHANGED', error: 'Access changed after the review. Check the latest roles before saving.' });
   } catch (err) {
     if (err instanceof LastAdminError) return res.status(409).json(LAST_ADMIN_ERROR);
     throw err;
