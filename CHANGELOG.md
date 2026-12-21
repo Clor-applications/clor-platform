@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-af552f6 - 2026-12-19
+
+API revision `aws:af552f6`. Previous release `rel-c5f4968` (roll back there).
+
+- #646 Patch CLOR app, server and mobile build dependencies
+- #645 Integrate CLOR app design updates and cross-product QA fixes
+- #643 Polish CLOR interfaces and fix standalone Books regressions
+- #641 Update CLOR office address across the website and platform
+- #640 Release record: rel-c5f4968
+
 ## rel-c5f4968 - 2026-12-09
 
 API revision `aws:c5f4968`. Previous release `rel-d81ea87` (roll back there).
