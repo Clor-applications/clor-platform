@@ -117,7 +117,13 @@ async function auditScope(req: Request, selected?: string) {
   }
   const chosen = selected ? visible.filter(b => b.id === selected) : visible;
   if (!chosen.length) return null;
-  return { branches: visible, branchIds: chosen.map(b => b.id).sort(), canExport: chosen.every(b => b.canExport) };
+  // Employee app decisions are recorded with an empty branch. Never guess a
+  // branch or show those records to someone limited to part of the company.
+  const branchIds = chosen.map(b => b.id).sort();
+  const includesCompany = !selected && company.permissions.has(view)
+    && chosen.length === await platformPrisma.branch.count({ where: { accountId, orgId } });
+  return { branches: visible, branchIds, includesCompany, logBranches: includesCompany ? [...branchIds, ''] : branchIds,
+    canExport: chosen.every(b => b.canExport) && (!includesCompany || company.permissions.has(download)) };
 }
 const noBranch = { error: 'This activity report is no longer available with your branch access. Choose an available branch.', code: 'AUDIT_BRANCH_DENIED' };
 
@@ -155,7 +161,7 @@ auditRouter.get('/orgs/:orgId/audit', AUDIT_VIEW, async (req, res) => {
   const where = {
     accountId,
     orgId,
-    branchId: { in: scope.branchIds },
+    branchId: { in: scope.logBranches },
     ...(q.entity ? { entity: q.documentOnly ? { in: documentEntities[q.entity] || [q.entity] } : q.entity } : {}),
     ...(q.entityId ? { entityId: q.entityId } : {}),
     ...(q.action ? { action: q.action } : {}),
@@ -225,7 +231,7 @@ auditRouter.get('/orgs/:orgId/audit', AUDIT_VIEW, async (req, res) => {
   const shows = leavings.some(Boolean) ? await leavingReasonFilter(req, [...subjects.values()]) : () => true;
   res.setHeader('Cache-Control', 'private, no-store');
   res.json({
-    ...(q.report ? { accountId, orgId, viewerId: req.auth!.userId, branchIds: scope.branchIds,
+    ...(q.report ? { accountId, orgId, viewerId: req.auth!.userId, branchIds: scope.branchIds, includesCompany: scope.includesCompany,
       branches: q.report === 'summary' ? scope.branches : undefined, canExport: scope.canExport,
       asOf, totals, total: totals?.reduce((sum, group) => sum + group.count, 0) } : {}),
     entries: page.map((r, i) => {
@@ -275,7 +281,7 @@ auditRouter.get('/orgs/:orgId/audit/facets', AUDIT_VIEW, async (req, res) => {
   const scope = await auditScope(req, branchId);
   if (!scope) return res.status(403).json(noBranch);
   res.setHeader('Cache-Control', 'private, no-store');
-  const where = { accountId, orgId, branchId: { in: scope.branchIds }, ...(app ? APP_WHERE[app] : {}) };
+  const where = { accountId, orgId, branchId: { in: scope.logBranches }, ...(app ? APP_WHERE[app] : {}) };
   const [entities, actions] = await Promise.all([
     platformPrisma.auditLog.groupBy({ by: ['entity'], where }),
     platformPrisma.auditLog.groupBy({ by: ['action'], where }),

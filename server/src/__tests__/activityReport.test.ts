@@ -21,6 +21,7 @@ async function setup() {
   const source = { accountId, orgId, branchId: branch.id, entity: 'Role', action: 'ADD_ROLE', createdByUserId: userId };
   const dates = ['2025-01-31T18:29:59.999Z','2025-01-31T18:30:00Z','2025-02-28T18:29:59.999Z','2025-02-28T18:29:59.999Z','2025-02-28T18:30:00Z'];
   await db.auditLog.createMany({ data: [
+    { ...source, branchId: '', entity: 'AttendanceRequest', action: 'APPROVE', entityId: 'portal-1', message: 'Portal change', createdAt: new Date(dates[1]) },
     ...dates.map((at, i) => ({ ...source, entityId: 'role-' + i, createdAt: new Date(at), message: 'West change ' + i })),
     { ...source, branchId, entity: 'User', action: 'ADD_USER', entityId: 'user-1', message: 'East change', createdAt: new Date(dates[1]) },
   ] });
@@ -66,10 +67,29 @@ it('separates membership, permission to view, and permission to download by bran
   const response = (await read({ report: 'summary', q: 'change', from: filters.from, to: filters.to }, access).expect(200)).body;
   expect(response).toMatchObject({ total: 1, canExport: false, branchIds: [owner.branchId] });
   expect(JSON.stringify(response)).not.toContain('West');
+  expect(response.includesCompany).toBe(false);
+  expect((await read({ entityId: 'portal-1' }, access).expect(200)).body.entries).toHaveLength(0);
+  expect((await read({}, access, '/facets').expect(200)).body.actions).not.toContain('APPROVE');
   expect((await read({}, access, '/facets').expect(200)).body.actions).not.toContain('ADD_ROLE');
   await read(filters, access).expect(403);
   await read({ report: 'export', branchId: owner.branchId }, access).expect(403);
   await db.userRoleAssignment.deleteMany({ where: { userId: user.id, roleId: role.id } });
   await read({ report: 'summary' }, access).expect(403);
   await read({}, access, '/facets').expect(403);
+});
+
+it('shows unassigned employee app activity only with company permission and access to every branch', async () => {
+  const { read, owner, filters } = await setup();
+  const query = { entityId: 'portal-1' };
+  const summary = (await read({ ...query, report: 'summary' }).expect(200)).body;
+  expect(summary).toMatchObject({ includesCompany: true, total: 1, canExport: true });
+  expect(summary.branchIds).not.toContain('');
+  expect((await read({ ...query, report: 'export' }).expect(200)).body.entries).toEqual(summary.entries);
+  expect((await read({}, undefined, '/facets').expect(200)).body.actions).toContain('APPROVE');
+  expect((await read({ ...query, branchId: filters.branchId }).expect(200)).body.entries).toHaveLength(0);
+  await db.userBranchMembership.deleteMany({ where: { userId: owner.userId, branchId: filters.branchId } });
+  expect((await read(query).expect(200)).body.entries).toHaveLength(0);
+  expect((await read({ ...query, report: 'summary' }).expect(200)).body).toMatchObject({ includesCompany: false, total: 0 });
+  expect((await read({ ...query, report: 'export' }).expect(200)).body.entries).toHaveLength(0);
+  expect((await read({}, undefined, '/facets').expect(200)).body.actions).not.toContain('APPROVE');
 });
