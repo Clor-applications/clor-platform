@@ -49,7 +49,8 @@ async function fixture(percent = 20) {
   const offer = () => db.offer.findUniqueOrThrow({ where: { code } });
   const lead = () => db.demoRequest.findUniqueOrThrow({ where: { id } });
   const plan = () => db.subscription.findUniqueOrThrow({ where: { accountId } });
-  return { save, submit, offer, lead, plan, reviewed, preview, review, seen, quoteId, code, accountId };
+  const compare = (extra = {}, account = accountId) => request(app).post('/api/ops/accounts/' + account + '/deal/quote').set(billing.h).send({ ...params, ...extra });
+  return { save, submit, compare, offer, lead, plan, reviewed, preview, review, seen, quoteId, code, accountId };
 }
 
 it('keeps the reviewed terms and redeems a quote only once, even under concurrent submission', async () => {
@@ -128,4 +129,48 @@ it('shows a changed tax and renewal and refuses to sell the old price', async ()
   } finally {
     await db.platformSetting.deleteMany({ where: { key: 'billing.gst' } });
   }
+});
+
+it('compares a lost discount with list price without reserving an offer or starting a sale', async () => {
+  const q = await fixture(40);
+  for (const [data, message] of [
+    [{ endsAt: new Date(0) }, /has ended/],
+    [{ endsAt: null, pausedAt: new Date() }, /paused/],
+    [{ pausedAt: null, maxRedemptions: 1, redemptions: 1 }, /used by all/],
+    [{ redemptions: 0, periods: ['YEARLY'] }, /yearly/],
+    [{ archivedAt: new Date() }, /archived/],
+  ] as const) {
+    await db.offer.update({ where: { code: q.code }, data: { ...data, periods: 'periods' in data ? [...data.periods] : [] } });
+    expect(await q.review()).toMatchObject({ matches: false, unavailable: expect.stringMatching(message),
+      deal: { total: 90000, offer: null }, renewal: null, quoteExpired: false });
+    await q.submit().expect(409);
+    await q.compare({ quoteId: undefined }).expect(409);
+  }
+  await q.compare({}, sales.accountId).expect(409);
+  await q.compare({ quantity: 4 }).expect(409);
+  await q.compare({ offerCode: null }).expect(409);
+  expect((await q.offer()).redemptions).toBe(0);
+  expect((await q.lead()).quoteConvertedAt).toBeNull();
+  expect((await q.plan()).status).toBe('trialing');
+
+  const input = { ref: 'books-starter', quantity: 3, period: 'MONTHLY', offerCode: null, sample: false, version: 1 };
+  const { deal } = (await request(app).post('/api/ops/demo-pricing/quote').set(sales.h).send(input).expect(200)).body;
+  const { quoteId } = (await q.save({ previousId: q.quoteId, offerCode: null, reviewed: deal, reviewedRenewal: null }).expect(201)).body;
+  await q.compare().expect(409);
+  await q.submit().expect(409);
+  const next = { offerCode: null, quoteId };
+  const { current, matches, needsApproval } = (await q.compare(next).expect(200)).body;
+  expect(matches).toBe(true);
+  await q.submit({ ...next, reviewedSubscription: current.updatedAt, reviewedApproval: needsApproval }).expect(200);
+  expect(await q.plan()).toMatchObject({ status: 'active', periodAmount: 90000, offerId: null });
+  expect((await q.offer()).redemptions).toBe(0);
+});
+
+it('can compare an expired quote but never confirms it, even at an identical price', async () => {
+  const q = await fixture();
+  await db.demoRequest.update({ where: { quoteId: q.quoteId }, data: { quote: { ...(await q.lead()).quote as object, validThrough: '2000-01-01' } } });
+  expect(await q.review()).toMatchObject({ matches: false, quoteExpired: true, deal: { total: 72000 }, renewal: 90000 });
+  await q.submit().expect(409);
+  expect((await q.plan()).status).toBe('trialing');
+  expect((await q.offer()).redemptions).toBe(0);
 });

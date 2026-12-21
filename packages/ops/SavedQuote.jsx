@@ -31,17 +31,38 @@ const describe = d => [
   ['Discount', inr(d.discount)], ['GST', inr(d.tax.amount)], ['Total', inr(d.total)],
 ];
 
-function Comparison({ saved, current }) {
-  const terms = entry => [...describe(entry.deal), ['After offer', inr(entry.renewal)]];
+function QuoteChanges({ saved, current }) {
+  const terms = entry => {
+    const { deal, renewal } = entry;
+    return [...describe(deal),
+      ['Included units', String(deal.plan.includedUnits)],
+      ['GST rate', deal.tax.charged ? deal.tax.ratePercent + '%' : 'No GST'],
+      ['After offer', renewal == null ? 'no scheduled change' : inr(renewal) + ' per ' + interval(deal)],
+    ];
+  };
+  const difference = current.deal.total - saved.deal.total;
   const was = terms(saved);
-  return <div role="alert" className="grid gap-2">
-    <p>Terms changed. Confirm the new terms with the client, then use Preview price to replace this quote.</p>
-    <dl className="ops-facts">{terms(current).map(([label, value], i) => value !== was[i][1] &&
-      <React.Fragment key={label}><dt>{label}</dt><dd>Was {was[i][1]}. Now {value}.</dd></React.Fragment>)}</dl>
+  const changes = terms(current).map(([label, value], i) => [label, was[i][1], value])
+    .filter(([, before, after]) => before !== after);
+  if (!changes.length) return <p>The displayed prices and terms are unchanged.</p>;
+  return <>
+    {difference !== 0 && saved.deal.period === current.deal.period &&
+      <p><b>{inr(Math.abs(difference))} {difference > 0 ? 'more' : 'less'} per {interval(current.deal)}</b> including applicable GST.</p>}
+    <dl className="ops-facts">{changes.map(([label, before, after]) =>
+      <React.Fragment key={label}><dt>{label}</dt><dd>Was {before}. Now {after === 'None' ? 'no offer' : after}.</dd></React.Fragment>)}</dl>
+  </>;
+}
+
+export function QuoteToReplace({ previous, current }) {
+  const saved = previous.deal;
+  return <div className="ops-quote-summary">
+    <p><b>Saved quote</b> · {saved.plan.name} · {quantity(saved)} · {inr(saved.total)} {saved.period.toLowerCase()} · {saved.offer?.code || 'No offer'}</p>
+    <p>{previous.expired ? 'Expired' : 'Valid through'} {day(previous.validThrough)} in India.</p>
+    {current?.deal && <QuoteChanges saved={previous} current={current} />}
   </div>;
 }
 
-export function SavedQuote({ data, billing, reload }) {
+export function SavedQuote({ data, billing, reload, preview }) {
   const { quote, account, request } = data;
   const { deal, renewal, expired, pending, convertedAt } = quote;
   const [review, setReview] = useState(null);
@@ -80,20 +101,31 @@ export function SavedQuote({ data, billing, reload }) {
       <p className="ws-card-blurb">Saved {day(quote.createdAt)} · Valid through {day(quote.validThrough)} in India · Price book v{quote.version}</p>
       <dl className="ops-saved-terms">{describe(deal).slice(0, -1).map(([label, value]) =>
         <React.Fragment key={label}><dt>{label}</dt><dd>{value}</dd></React.Fragment>)}</dl>
+      {expired && !convertedAt && <p role="status">Quote expired. Agree a new end date with the client before replacing it.</p>}
       {convertedAt ? <p role="status">Subscription started on {day(convertedAt)}. Open the account to check access and billing.</p>
         : pending ? <p role="status">Another decision is pending on this account. <a className="ws-name-link" href="#/approvals">Check approvals</a></p>
         : submitted ? <p role="status">{submitted}</p>
-        : expired ? <p role="status">Quote expired. Use Preview price and agree a new end date with the client.</p>
         : request.status === 'NOT_A_FIT' ? <p>This request is closed.</p>
         : !account ? <p>Confirm the company and link or create a trial before starting a paid subscription.</p>
+        : expired && !billing ? <p>Use Preview price to compare the latest terms.</p>
         : !billing ? <p>Ask Billing to review this quote for {account.name} before starting a paid subscription.</p>
         : <>
             <p>Check the price and the trial for {account.name} before making any changes.</p>
             {error && <Err onRetry={check}>{error}</Err>}
-            {review && !review.matches && <Comparison saved={quote} current={review} />}
-            {review?.matches && current?.status !== 'trialing' && <p role="alert">This account has no current trial. Open the account to review its subscription.</p>}
-            <div><button className="ws-btn ws-btn--primary" disabled={busy} onClick={check}>{busy ? 'Checking price…' : 'Review subscription'}</button></div>
-            {review?.matches && current?.status === 'trialing' && <ReasonDrawer open title={title} confirmLabel={title} onClose={() => setReview(null)} onConfirm={confirm}
+            {review && !review.matches && <div role="status" className="grid gap-2">
+              {review.quoteExpired && !expired && <p>Quote expired. Agree a new end date with the client.</p>}
+              {review.unavailable && <p><b>{review.unavailable}</b> The current price below has no discount.</p>}
+              <QuoteChanges saved={quote} current={review} />
+              <p>The subscription is unchanged. Confirm the new terms with the client, then use Preview price to replace this quote.</p>
+            </div>}
+            {!expired && review?.matches && current?.status !== 'trialing' && <p role="alert">This account has no current trial. Open the account to review its subscription.</p>}
+            <div className="ops-inline-actions">
+              {preview && (error || review?.matches === false) && <button className="ws-btn ws-btn--primary" onClick={preview}>Preview updated price</button>}
+              {!error && <button className={review?.matches === false ? 'ws-btn ws-btn--quiet' : 'ws-btn ws-btn--primary'} disabled={busy} onClick={check}>
+                {busy ? 'Checking price…' : review?.matches === false ? 'Check again' : expired ? 'Compare current price' : 'Review subscription'}
+              </button>}
+            </div>
+            {!expired && review?.matches && current?.status === 'trialing' && <ReasonDrawer open title={title} confirmLabel={title} onClose={() => setReview(null)} onConfirm={confirm}
               what={<span className="grid gap-3">
                 <span><b>{account.name}</b> · {account.code || 'No client code'}</span>
                 <span>{approval ? 'Another person must approve. Approval' : 'Confirming'} ends the trial{current.trialEndsAt ? ' scheduled through ' + day(current.trialEndsAt) : ''} and starts {appsText(apps)}.</span>

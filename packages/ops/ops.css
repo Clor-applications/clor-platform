@@ -1264,6 +1264,8 @@ html[data-portal='ops'] #ops-main .ws-tabs {
 .ops-quote-fields, .ops-quote-fields label, .ops-quote-summary { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .ops-quote-fields label { gap: 6px; font-size: 14px; font-weight: 600; }
 .ops-quote-fields :is(input, select) { width: 100%; font-weight: 500; min-width: 0; }
+.ops-quote-fields label.ops-replace-check { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.ops-quote-fields .ops-replace-check input { width: 18px; height: 18px; flex: none; }
 .ops-quote-fields .ws-name-link { justify-self: start; }
 .ops-quote-fields [role='alert'] { color: rgb(var(--ws-danger)); }
 .ops-quote-summary { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
