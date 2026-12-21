@@ -84,14 +84,14 @@ describe('operator console: tickets', () => {
     render(<TicketPage id="t1" me={me} back={() => {}} openCustomer={() => {}} lookUp={lookUp} />);
     fireEvent.change(await screen.findByLabelText('Reply to Meera Pillai'), { target: { value: 'Fixed.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send and mark solved' }));
-    await waitFor(() => expect(api.opsTicketReply).toHaveBeenCalledWith('t1', { body: 'Fixed.', internal: false, solve: true, reviewedAt: expect.any(String) }));
-    expect(await screen.findByText('Sent. The customer has it by email.')).toBeInTheDocument();
+    await waitFor(() => expect(api.opsTicketReply).toHaveBeenCalledWith('t1', { submissionId: expect.any(String), body: 'Fixed.', internal: false, solve: true, reviewedAt: expect.any(String) }));
+    expect(await screen.findByText('Reply saved. The email service accepted the message.')).toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText(/Internal note: the customer/));
     fireEvent.change(screen.getByLabelText('Internal note (CLOR only)'), { target: { value: 'Template bug.' } });
     expect(screen.queryByRole('button', { name: 'Send and mark solved' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
-    await waitFor(() => expect(api.opsTicketReply).toHaveBeenLastCalledWith('t1', { body: 'Template bug.', internal: true, solve: false, reviewedAt: expect.any(String) }));
+    await waitFor(() => expect(api.opsTicketReply).toHaveBeenLastCalledWith('t1', { submissionId: expect.any(String), body: 'Template bug.', internal: true, solve: false, reviewedAt: expect.any(String) }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Take it' }));
     await waitFor(() => expect(api.opsTicketChange).toHaveBeenCalledWith('t1', { assignedOperatorId: 'op1' }));
@@ -171,7 +171,7 @@ describe('operator console: tickets', () => {
     api.opsTicketReply.mockResolvedValue({ ticket: T({ status: 'WAITING' }), told: true });
     fireEvent.change(screen.getByLabelText('Reply to Meera Pillai'), { target: { value: 'Fixed.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send reply' }));
-    expect(await screen.findByText('Sent. The customer has it by email.')).toBeInTheDocument();
+    expect(await screen.findByText('Reply saved. The email service accepted the message.')).toBeInTheDocument();
     expect(api.opsAccount).toHaveBeenCalledTimes(1);
   });
 
@@ -218,7 +218,7 @@ it('keeps internal text out of the client check and requires review before sendi
   expect(api.opsTicketReply).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Ask client to check'));
   await screen.findByText(/Waiting for the customer to check/);
-  expect(api.opsTicketReply).toHaveBeenCalledWith('t1', { body: 'Check the month on the latest payslip.', reviewedAt: t.updatedAt, requestCheck: true, internal: false, solve: false });
+  expect(api.opsTicketReply).toHaveBeenCalledWith('t1', { submissionId: expect.any(String), body: 'Check the month on the latest payslip.', reviewedAt: t.updatedAt, requestCheck: true, internal: false, solve: false });
   fireEvent.click(toggle);
   expect(screen.getByLabelText('Internal note (CLOR only)')).toHaveValue('Private history');
 });
@@ -245,4 +245,31 @@ it('keeps the reference when checking all statuses for an older ticket', async (
   expect(await screen.findByText('1 matching ticket')).toBeVisible();
   expect(api.opsTickets).toHaveBeenLastCalledWith({ status: 'all', q: 'T-1001', page: 0 });
   expect(screen.getByText('T-1001')).toBeVisible();
+});
+
+it.each([
+  ['Add note', 'Retry private note', { internal: true, solve: false }],
+  ['Send reply', 'Retry same reply', { internal: false, solve: false }],
+  ['Ask client to check', 'Retry request to check', { internal: false, solve: false, requestCheck: true }],
+  ['Send and mark solved', 'Retry reply and mark solved', { internal: false, solve: true }],
+])('preserves the reviewed action after a lost confirmation for %s', async (action, retry, flags) => {
+  const ticket = T();
+  api.opsTicket.mockResolvedValue(ticket);
+  api.opsTicketReply.mockRejectedValueOnce({ status: 503 }).mockResolvedValue({ ticket, replayed: true, told: null });
+  render(<TicketPage id="t1" me={me} />);
+  const toggle = await screen.findByLabelText(/Internal note: the customer/);
+  if (flags.internal) fireEvent.click(toggle);
+  const text = screen.getByLabelText(flags.internal ? 'Internal note (CLOR only)' : 'Reply to Meera Pillai');
+  fireEvent.change(text, { target: { value: 'Please check the hours.' } });
+  fireEvent.click(screen.getByText(action));
+  const button = await screen.findByText(retry);
+  expect(toggle).toBeDisabled();
+  expect(text).toBeDisabled();
+  expect(screen.queryByText('Send reply')).toBeNull();
+  expect(api.opsTicketReply.mock.calls[0][1]).toMatchObject({ ...flags, submissionId: expect.any(String), reviewedAt: ticket.updatedAt });
+  fireEvent.click(button);
+  await screen.findByText(flags.internal ? /private note was already saved/ : /No second email was requested/);
+  expect(api.opsTicketReply.mock.calls[1]).toEqual(api.opsTicketReply.mock.calls[0]);
+  expect(text).toHaveValue('');
+  expect(toggle).toBeEnabled();
 });

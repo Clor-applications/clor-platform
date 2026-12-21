@@ -7,6 +7,7 @@ import { APP_NAMES, Err, Loading, Pager, ReasonDrawer, Tabs, appsText, countsCha
 import TicketPlan from './TicketPlan';
 import { EngineeringReport } from './EngineeringReport';
 import { ChooseCustomer } from './ChooseCustomer';
+import { useTicketSend } from '@ui/components/ui/useTicketSend';
 import { TicketScreenshot } from '@ui/components/ui/TicketScreenshot';
 import { opsTicketScreenshot, opsOpenTicket, opsAccount, opsInvoices, opsTicket, opsReportTicket, opsTicketChange, opsTicketReply, opsTickets } from './api';
 import { StatusPill } from './Customers';
@@ -221,6 +222,7 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
   const [error, setError] = useState('');
   const [reply, setReply] = useState('');
   const [privateNote, setPrivateNote] = useState('');
+  const delivery = useTicketSend();
   const [savedReplyId, setSavedReplyId] = useState('');
   const [internal, setInternal] = useState(false);
   const body = internal ? privateNote : reply;
@@ -253,11 +255,18 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
   };
   const send = (solve, requestCheck = false) =>
     run(async () => {
-      const r = await opsTicketReply(id, { body: body.trim(), internal, solve, reviewedAt: t.updatedAt, ...(requestCheck ? { requestCheck: true } : {}), ...(savedReplyId && !internal ? { savedReplyId } : {}) });
+      const r = await delivery.send({
+        body: body.trim(), internal, solve, reviewedAt: t.updatedAt, ...(requestCheck ? { requestCheck: true } : {}),
+        ...(savedReplyId && !internal ? { savedReplyId } : {}),
+      }, fields => opsTicketReply(id, fields));
       setBody('');
       if (!internal) setSavedReplyId('');
       return r;
-    }, internal ? 'Note added. The customer does not see it.' : (r) => (r.told ? 'Sent. The customer has it by email.' : 'Saved on the ticket. The email did not go; the customer sees it in their Admin center.'));
+    }, r => {
+      if (internal) return r.replayed ? 'This private note was already saved. It stays visible only to staff.' : 'Note added. The customer does not see it.';
+      if (r.replayed) return 'The reply was already saved. No second email was requested. Check the email log for delivery.';
+      return r.told ? 'Reply saved. The email service accepted the message.' : 'Reply saved in Admin Centre. Email delivery is unconfirmed.';
+    });
 
   const askForCheck = async () => {
     const approved = await confirmDialog({
@@ -339,8 +348,8 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
             </ol>
             {canAct && t.id === id && t.hasScreenshot && <TicketScreenshot key={t.id} busy={busy} load={() => opsTicketScreenshot(t.id)} />}
             {canAct ? (
-              <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); if (!busy && body.trim() && (internal || t.status !== 'CLOSED')) send(false); }}>
-                {!internal ? (
+              <form className="ops-ticket-send grid gap-3" onSubmit={(e) => { e.preventDefault(); if (!busy && !delivery.retry && body.trim() && (internal || t.status !== 'CLOSED')) send(false); }}>
+                {!internal && !delivery.retry ? (
                   <SavedReplyPicker
                     ticketId={id}
                     onPick={(r) => {
@@ -351,25 +360,33 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
                 ) : null}
                 <label className="grid">
                   <span>{internal ? 'Internal note (CLOR only)' : `Reply to ${t.openedBy.name}`}</span>
-                  <textarea disabled={busy} className="ui-input" rows={5} value={body} onChange={(e) => setBody(e.target.value)} maxLength={8000} />
+                  <textarea disabled={busy || Boolean(delivery.retry)} className="ui-input" rows={5} value={body} onChange={(e) => setBody(e.target.value)} maxLength={8000} />
                 </label>
                 <label className="flex items-center gap-2">
-                  <input type="checkbox" checked={internal} disabled={busy} onChange={(e) => setInternal(e.target.checked)} />
+                  <input type="checkbox" checked={internal} disabled={busy || Boolean(delivery.retry)} onChange={(e) => setInternal(e.target.checked)} />
                   <span>Internal note: the customer does not see it</span>
                 </label>
-                <div className="flex flex-wrap gap-2">
-                  <button type="submit" className="ws-btn ws-btn--primary" disabled={!body.trim() || busy || (t.status === 'CLOSED' && !internal)}>
-                    {internal ? 'Add note' : 'Send reply'}
+                {delivery.retry ? <div className="grid gap-2">
+                  <p className="ws-card-blurb">Retry the original action. If it was saved, the ticket will open without repeating it.</p>
+                  <button type="button" className="ws-btn ws-btn--primary" disabled={busy}
+                    onClick={() => send(delivery.retry.solve, delivery.retry.requestCheck)}>
+                    {internal ? 'Retry private note' : delivery.retry.solve ? 'Retry reply and mark solved' : delivery.retry.requestCheck ? 'Retry request to check' : 'Retry same reply'}
                   </button>
-                  {!internal && isOpen(t) && t.checkState !== 'PENDING' && <button type="button" className="ws-btn ws-btn--quiet" disabled={!body.trim() || busy} onClick={askForCheck}>
-                    Ask client to check
-                  </button>}
-                  {!internal && !checking ? (
-                    <button type="button" className="ws-btn ws-btn--quiet" disabled={!body.trim() || busy || t.status === 'CLOSED'} onClick={() => send(true)}>
-                      Send and mark solved
+                </div> : (
+                  <div className="flex flex-wrap gap-2">
+                    <button type="submit" className="ws-btn ws-btn--primary" disabled={!body.trim() || busy || (t.status === 'CLOSED' && !internal)}>
+                      {internal ? 'Add note' : 'Send reply'}
                     </button>
-                  ) : null}
-                </div>
+                    {!internal && isOpen(t) && t.checkState !== 'PENDING' && <button type="button" className="ws-btn ws-btn--quiet" disabled={!body.trim() || busy} onClick={askForCheck}>
+                      Ask client to check
+                    </button>}
+                    {!internal && !checking ? (
+                      <button type="button" className="ws-btn ws-btn--quiet" disabled={!body.trim() || busy || t.status === 'CLOSED'} onClick={() => send(true)}>
+                        Send and mark solved
+                      </button>
+                    ) : null}
+                  </div>
+                )}
               </form>
             ) : (
               <p className="ws-item-sub">Only Support staff answer tickets.</p>

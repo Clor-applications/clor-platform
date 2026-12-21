@@ -1725,3 +1725,18 @@ html[data-portal='ops'] #ops-main .ops-invite-refresh { justify-self: start; }
   }
   html[data-portal='ops'] #ops-main .ops-ticket-toolbar input { font-size: 16px !important; }
 }
+
+@media (max-width: 768px) {
+  html[data-portal='ops'] #ops-main .ops-ticket-send .ws-btn {
+    min-height: 44px !important;
+    height: auto !important;
+    white-space: normal;
+  }
+  html[data-portal='ops'] #ops-main .ops-ticket-send textarea { font-size: 16px !important; }
+}
+
+html[data-portal='ops'] #ops-main .ws-msg--staff .ws-msg-head span { color: rgb(var(--ws-ink)); }
+html[data-portal='ops'] #ops-main .ws-msg--note {
+  border: 1px dashed currentColor;
+}
+html[data-portal='ops'] #ops-main .ws-msg-head { flex-wrap: wrap; overflow-wrap: anywhere; }
