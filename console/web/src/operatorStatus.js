@@ -41,6 +41,24 @@ export function nextCheck(row) {
   return 'Share the check name and time with the engineer on duty. Wait for a successful repeat check before reporting recovery.';
 }
 
+const releaseSteps = {
+  NOTHING: ['No release waiting', 'No shared service update is waiting. Check each changed site separately.'],
+  TESTS: ['Tests needed', 'An engineer needs to test the proposed update.'],
+  TESTS_RUNNING: ['Tests running', 'Wait for the results before preparing a test copy.'],
+  STAGE: ['Ready to prepare', 'An engineer can prepare a test copy without moving customers.'],
+  RELEASE: ['Ready for owner review', 'The test copy is ready. An owner decides when to move customers.'],
+  BUSY: ['Release in progress', 'Open Releases for the current step.'],
+};
+
+// The release desk and the first instruction must agree, even during a partial refresh.
+export function releaseOverview(release) {
+  if (!release?.reachable || !Object.hasOwn(releaseSteps, release.next) || !Array.isArray(release.runs)
+    || release.runs.some(run => !run?.status || !run.id)) return null;
+  const busy = release.runs.some(run => run.status !== 'completed');
+  if (busy !== (release.next === 'BUSY')) return null;
+  return { next: releaseSteps[release.next], waiting: release.runs.find(run => run.status === 'waiting') };
+}
+
 export function shiftAdvice(overview, alarms, releases, role) {
   const feed = alarms.error ? null : alarms.data;
   const status = overview.error ? null : overview.data;
@@ -70,8 +88,9 @@ export function shiftAdvice(overview, alarms, releases, role) {
     return advice('Some results are missing', 'Open the checks and review unavailable results before reporting that everything is working.', '/overview', 'See checks');
   }
   if (status.failedPulls.length) return advice('Ask the change author to review failed checks', checkMeaning('tests'), '/pulls', 'See proposals');
-  if (!release?.reachable || release.next === 'UNKNOWN') return advice('Update status is unknown', 'Ask the owner to confirm the last successful publication. Avoid starting a second update.', '/releases', 'Check updates');
-  const waiting = release.runs?.find(run => run.status === 'waiting');
+  const update = releaseOverview(release);
+  if (!update) return advice('Update status is unknown', 'Ask the owner to confirm the last successful publication. Avoid starting a second update.', '/releases', 'Check updates');
+  const { waiting } = update;
   if (waiting) return advice('An update is waiting for review', role === 'OWNER'
     ? 'Confirm the version, destination and effect on clients. Leave it waiting if anything is unclear.'
     : 'Notify the designated owner. You can follow the decision here.', `/releases?run=${waiting.id}`, 'See decision');

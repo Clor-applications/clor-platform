@@ -4,7 +4,8 @@ import { ListSkeleton } from '@ui/components/ui/ListFeedback';
 import scene from './assets/console-scene.webp';
 import { Activity, ArrowRight, GitPullRequest, History, RefreshCw, Rocket, Search, Siren } from 'lucide-react';
 
-import { shiftAdvice, checkMeaning } from './operatorStatus';
+import FirstShift from './FirstShift';
+import { releaseOverview, shiftAdvice, checkMeaning } from './operatorStatus';
 import { api } from './api';
 import { Notice, PageHead, Pill, When, useLoad } from './kit';
 import { incidentGuide, knowledgeHref } from './knowledgeArticles';
@@ -106,22 +107,11 @@ function StatusQueue({ alarms, overview, go }) {
   </section>;
 }
 
-const releaseSteps = {
-  NOTHING: ['No release waiting', 'No shared service update is waiting. Check each changed site separately.'],
-  TESTS: ['Tests needed', 'An engineer needs to test the proposed update.'],
-  TESTS_RUNNING: ['Tests running', 'Wait for the results before preparing a test copy.'],
-  STAGE: ['Ready to prepare', 'An engineer can prepare a test copy without moving customers.'],
-  RELEASE: ['Ready for owner review', 'The test copy is ready. An owner decides when to move customers.'],
-  BUSY: ['Release in progress', 'Open Releases for the current step.'],
-};
-
 function ReleasePanel({ releases, overview, go }) {
   const release = releases.error ? null : releases.data;
   const overviewData = overview.error ? null : overview.data;
   const live = overviewData?.liveApi;
-  const currentRun = release?.reachable ? release.runs?.find(({ status }) => status !== 'completed') : null;
-  const waiting = currentRun?.status === 'waiting' ? currentRun : null;
-  const next = release?.reachable ? releaseSteps[release.next] : null;
+  const { waiting, next } = releaseOverview(release) || {};
   return <section className="con-home-panel con-home-releases" aria-labelledby="home-release">
     <header className="con-home-heading"><h2 id="home-release">Release desk</h2><Rocket size={19} aria-hidden="true" /></header>
     <div className="con-home-live">
@@ -191,6 +181,7 @@ export default function DeveloperHome({ me, go }) {
       </div>
       {advice.href && <HomeLink go={go} href={advice.href} className="ui-btn ui-btn-secondary">{advice.action}<ArrowRight size={15} aria-hidden="true" /></HomeLink>}
     </section>
+    <FirstShift />
     <CheckSummary overview={overview} go={go} />
     <div className="con-home-quick">
       {canLookup ? <HomeLink go={go} href="/monitoring?focus=request" className="con-home-quick-link"><Search size={18} aria-hidden="true" /> Find request <ArrowRight size={16} aria-hidden="true" /></HomeLink> : null}

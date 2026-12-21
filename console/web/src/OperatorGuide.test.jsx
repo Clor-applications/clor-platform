@@ -7,6 +7,7 @@ import { api } from './api';
 import App from './App';
 import CloudIncidents from './CloudIncidents';
 import Enrol from './Enrol';
+import FirstShift from './FirstShift';
 import IncidentBrief from './IncidentBrief';
 import { GuardProvider, useLoad } from './kit';
 import { useNotifications } from './Notifications';
@@ -87,6 +88,8 @@ it('copies only a safe practice handover and labels an unavailable alert as unkn
   await user.click(screen.getByText('Prepare an internal handover'));
   await user.click(screen.getByRole('button', { name: 'Copy handover' }));
   const text = await navigator.clipboard.readText();
+  expect(screen.getByRole('status')).toHaveTextContent('Practice copy only');
+  expect(screen.queryByText(/Send it privately|Share this with/)).toBeNull();
   expect(text).toContain('PRACTICE ONLY');
   expect(text).toContain('case-1');
   expect(text).toContain('Current status unknown');
@@ -136,4 +139,41 @@ it('distinguishes missing readings from cleared warnings and withholds stale act
   expect(screen.queryByRole('button', { name: 'Track incident' })).toBeNull();
   expect(screen.queryByText('Example warning')).toBeNull();
   expect(screen.getByText(/Cloud alerts could not be refreshed/)).toBeVisible();
+});
+
+it('keeps an incomplete response from suggesting there is no urgent work', () => {
+  for (const data of [{ reachable: true, runs: [] }, { reachable: true, next: 'BUSY' }, { reachable: true, next: 'UNRECOGNISED', runs: [] },
+    { reachable: true, next: 'BUSY', runs: [] }, { reachable: true, next: 'NOTHING', runs: [null] }]) {
+    expect(shiftAdvice(overview, feed, { data }, 'VIEWER')).toMatchObject({ tone: 'warn', href: '/releases' });
+  }
+});
+
+it('practises a first shift with feedback, a fresh start and no outgoing message', async () => {
+  const user = userEvent.setup();
+  const copy = vi.spyOn(navigator.clipboard, 'writeText');
+  const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error());
+  const button = name => screen.getByRole('button', { name });
+  render(<FirstShift />);
+  const start = button(/New to Console/);
+  await user.click(start);
+  expect(screen.getByRole('heading')).toHaveFocus();
+  await user.click(button(/Every CLOR app/));
+  expect(screen.getByRole('status')).toHaveTextContent('Try again');
+  expect(screen.queryByRole('button', { name: 'Next question' })).toBeNull();
+  for (const choice of [/Saving invoices may/, /Contact Meera/, /PRACTICE-7 · Two reports/, /Ask support to check/]) {
+    await user.click(button(choice));
+    expect(screen.getByRole('status')).toHaveTextContent('That’s right');
+    await user.click(button(/Next question|Finish practice/));
+    expect(screen.getByRole('heading')).toHaveFocus();
+  }
+  expect(screen.getByRole('heading')).toHaveTextContent('Practice complete');
+  await user.click(button('Practise again'));
+  expect(screen.getByRole('heading')).toHaveTextContent('Practice 1 of 4');
+  await user.click(button(/Every CLOR app/));
+  await user.click(button('Exit practice'));
+  expect(start).toHaveFocus();
+  await user.click(start);
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  expect(copy).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
 });
