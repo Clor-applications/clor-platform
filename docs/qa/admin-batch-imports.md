@@ -13,9 +13,16 @@ Open **Branches → Import branches** or **Invitations → Import invitations**.
 
 1. Review the counts and filter to each group. Existing branches, members and prior invitations stay unchanged. Check skipped entries separately. An earlier invitation may have expired or been withdrawn.
 2. Confirm the ready rows. Saving creates branches with access for the creator or sends real invitations. Stop after the current row if something looks wrong. Completed changes remain in effect.
-3. Download corrections before closing. Fix only those rows and upload that file. Keep the original row column. A lost connection may mean the last row already succeeded. Check the directory first. Repeating a completed import skips existing records.
-4. Select a result group and download the rows shown. These files are assembled in the open tab. Every download checks current permission and records the requesting person, scope and time in the account audit. A review expires in one minute. Already downloaded files stay on the device. Handle them as private company data.
-5. Withdraw an invitation from Invitations if it is still pending. Review accepted access in Members. Review a branch before deactivating it. There is no bulk undo or restore.
+3. Select **Correct row** for a rejected row. Change its fields and select **Check correction**. Review the result before confirming again. You can also download the remaining rows and fix the file. Keep the original row column.
+4. After a lost connection, select **Recheck unfinished rows**. The last row may have succeeded. Existing records are skipped. A new confirmation is required. If the company or sign-in changed, close the panel and start again in the correct company.
+5. Select a result group and download the rows shown. These files are assembled in the open tab. Every download checks current permission and records the requesting person, scope and time in the account audit. A review expires in one minute. Already downloaded files stay on the device. Handle them as private company data.
+6. Withdraw an invitation from Invitations if it is still pending. Review accepted access in Members. Review a branch before deactivating it. There is no bulk undo or restore.
+
+## Return after closing the panel
+
+Use the same browser, account and company. Choose the original file with the same columns and select **Review rows**. Confirm the counts in **Previous import**. Rows already created or skipped are left out. The current directory is checked again. Select **Review entire file** to review all original rows, including those left out on a previous attempt. Existing records stay unchanged.
+
+The browser can remember completed row positions for up to ten imports. It uses a fingerprint of the mapped rows, company, import type and reviewer to recognise a file. Entries expire after seven days and are cleared on a subsequent progress save. Progress excludes email addresses, branch data, file names and confirmation choices. Edits made in the panel are temporary. Download the corrections before closing to keep those edits. If storage is unavailable or the file changes, review the full file again.
 
 ## Acceptance checks
 
