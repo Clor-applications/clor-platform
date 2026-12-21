@@ -407,7 +407,8 @@
 /* ---- Dialogs on a phone: full screen (sheets marked as sheets still rise from the bottom) ---- */
 @media (max-width: 639px) {
   :root:not(#pk):not(#pk2):not([data-palette='indigo']) .ui-scrim:has(> .ui-dialog) { padding: 0 !important; align-items: stretch; }
-  :root:not(#pk):not(#pk2):not([data-palette='indigo']) .ui-dialog { max-width: none !important; width: 100%; height: 100dvh; max-height: none !important; border: 0; border-radius: 0 !important; }
+  /* The fixed scrim already starts below the platform bar. Keep the footer inside it. */
+  :root:not(#pk):not(#pk2):not([data-palette='indigo']) .ui-dialog { max-width: none !important; width: 100%; height: 100%; max-height: none !important; border: 0; border-radius: 0 !important; }
 }
 
 /* ---- Org chart: face over name (stacked, compact cards keep the face beside the name) ---- */
