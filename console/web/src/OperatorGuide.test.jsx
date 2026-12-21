@@ -85,6 +85,11 @@ it.each([
 it.each([
   ['customer login failed', 'client-login', 'tickets'],
   ['invoice won’t save', 'client-save', 'tickets'],
+  ['client accountant lost access', 'client-accountant', 'tickets'],
+  ['invitation for auditor', 'client-accountant', 'tickets'],
+  ['CA firm access', 'client-accountant', 'tickets'],
+  ['accountant sees wrong company', 'client-privacy', 'tickets'],
+  ['accountant charged twice', 'client-payment', 'payments'],
   ['reader sync stopped', 'client-attendance', 'tickets'],
   ['missing monthly report', 'client-report', 'health'],
   ['scheduled activity links', 'client-report', 'health'],

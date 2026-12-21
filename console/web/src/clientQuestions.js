@@ -86,6 +86,16 @@ export const clientQuestions = [
     note: 'Please compare the subscription, next estimate and any issued invoice. Confirm what is due, when and whether a payment is already recorded.',
   },
   {
+    title: 'An accountant needs access to a client’s company',
+    match: /\b(accountants?|auditors?|outside access|external firm|ca firm|chartered accountant|ca access)\b/,
+    id: 'client-accountant', label: 'Accountant access', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Which company and app do you need? Please keep your password and codes private. Your company administrator decides what the accountant can open.',
+    first: 'Ask the administrator to open Admin Centre → Users & access → Outside access → Accountants. Check the company, branch and end time in India. For a new accountant, use Add accountant with their own verified CLOR email. No invitation email goes out.',
+    contact: 'Only the client should change access. For Paused, check the date before using Resume. For Expired, a new date restores access immediately. For Ended, an administrator must check the old roles and grant access again. If unsure, leave it closed and ask Support.',
+    verify: 'Use Review role to check what they may do in Members. Ask the accountant to sign in themselves and confirm the intended app works in the right company. If it fails, keep one ticket and agree when Support will call back.',
+    note: 'Please check accountant access with the client administrator. Confirm the company, branch, permitted apps, role and end time in India. Leave access unchanged and confirm who will follow up.',
+  },
+  {
     title: 'An invitation is missing or the link expired',
     match: /\b(invite|invites|invited|invitation|invitations|joining link|join link|link to join)\b/,
     id: 'client-invitation', label: 'Invitation link', team: 'Support', workspace: 'Customers', destination: 'customers',
@@ -175,6 +185,7 @@ export function clientMatches(query) {
     return true;
   });
   // Stop possible exposure first. A reported charge also takes precedence over routine renewal advice.
-  const priority = matches.find(q => q.urgent) || matches.find(q => q.id === 'client-payment' || q.id === 'client-books-payment');
+  const priority = matches.find(q => q.urgent) || matches.find(q => q.id === 'client-payment' || q.id === 'client-books-payment')
+    || matches.find(q => q.id === 'client-accountant');
   return priority ? [priority] : matches;
 }
