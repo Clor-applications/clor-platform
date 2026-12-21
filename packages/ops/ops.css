@@ -1740,3 +1740,9 @@ html[data-portal='ops'] #ops-main .ws-msg--note {
   border: 1px dashed currentColor;
 }
 html[data-portal='ops'] #ops-main .ws-msg-head { flex-wrap: wrap; overflow-wrap: anywhere; }
+
+.ops-report-checks { display: grid; gap: 8px; line-height: 1.55; overflow-wrap: anywhere; }
+.ops-report-checks p { margin: 0; }
+html[data-portal='ops'] #ops-main .ops-report-checks summary { min-height: 44px !important; padding-block: 12px; font-weight: 600; cursor: pointer; }
+.ops-report-checks ol { padding-inline-start: 20px; list-style: decimal; }
+.ops-report-checks li + li { margin-top: 6px; }

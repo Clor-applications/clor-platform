@@ -11,7 +11,8 @@ import { opsBooksCheck, opsHealth, opsParkedEvents, opsRequestLookup, opsRetryEv
  * Read only. Fixing a stopped worker or a deploy stays with engineering.
  */
 const OVERALL = {
-  ok: ['All working', 'ws-pill--ok', 'Every background job ran on time and nothing is failing.'],
+  ok: ['No current warnings', 'ws-pill--ok', 'The jobs and delivery checks shown here have no current warnings.'],
+  unknown: ['No runs recorded', 'ws-pill--warn', 'Job status is unconfirmed. Check again in a few minutes.'],
   attention: ['Needs a look', 'ws-pill--warn', 'Something is late or failing below. Customers may not notice yet.'],
   down: ['Something has stopped', 'ws-pill--danger', 'A background job is failing. Tell engineering with the job name and its error.'],
 };
@@ -19,7 +20,7 @@ const WORKER_STATE = { ok: ['On time', 'ws-pill--ok'], late: ['Late', 'ws-pill--
 
 /* Job names are code ("people.document-reminders"); staff read words. */
 export const workerName = (w) =>
-  String(w)
+  w === 'workspace.activity' ? 'Company activity reports' : String(w)
     .replace(/[._-]+/g, ' ')
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .toLowerCase()
@@ -28,15 +29,56 @@ export const workerName = (w) =>
 
 const gapWords = (m) => (m == null ? 'not enough runs yet' : m < 1 ? 'several times a minute' : m >= 1440 ? `about every ${Math.round(m / 1440)} ${Math.round(m / 1440) === 1 ? 'day' : 'days'}` : m >= 60 ? `about every ${Math.round(m / 60)} ${Math.round(m / 60) === 1 ? 'hour' : 'hours'}` : `about every ${m} min`);
 
+function ReportChecks({ signal, worker }) {
+  const count = signal?.count;
+  const reported = Number.isInteger(count) && count >= 0;
+  const issue = (reported && count > 0) || (worker && worker.state !== 'ok');
+  return <section className="ops-section ops-report-checks" aria-labelledby="ops-report-title">
+    <h2 className="ops-h2" id="ops-report-title">Scheduled activity reports</h2>
+    <p><strong>{!reported ? 'Delay count unavailable.' : count === 0 ? 'No checks are 30 minutes late.'
+      : count === 1 ? '1 check is at least 30 minutes late.' : count + ' checks are at least 30 minutes late.'}</strong>
+      {' '}{worker ? 'Report job · ' + (WORKER_STATE[worker.state]?.[0] || 'Unknown') + ' · last started ' + when(worker.lastStartedAt) + '.' : 'No recent run is shown for the report job.'}</p>
+    {issue ? <p>Clients may be waiting for a link. Tell the engineer on duty the count and check time. Ask the client to open the period in Admin Centre while delivery is checked.</p>
+      : <p>This check covers all companies. Ask the client to confirm their own link in Notifications.</p>}
+    <details>
+      <summary>Help someone find a missing report</summary>
+      <ol>
+        <li>In Admin Centre, open Company activity, choose the branch and open Scheduled activity links. Select Refresh schedules.</li>
+        <li>Check for a pause, muted notifications or changed access. Only the recipient can turn on their notifications. A branch administrator can check access.</li>
+        <li>Use Open report for the dates shown. Check that the branch and dates match. Avoid creating another schedule.</li>
+        <li>After a delay, check again here and ask the client to confirm the next link arrives in the bell. No email is sent.</li>
+      </ol>
+    </details>
+  </section>;
+}
+
 export function Health({ go, role, request = '' }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
+  const latest = React.useRef(null);
   const load = useCallback(() => {
-    opsHealth().then((r) => (setD(r), setError(''))).catch((e) => setError(errorWords(e, 'load the background jobs')));
+    const check = Symbol();
+    latest.current = check;
+    opsHealth().then(r => {
+      if (check !== latest.current) return;
+      if (!Array.isArray(r?.signals) || !Array.isArray(r.workers) || !r.at) throw new Error();
+      setD(r);
+    }).catch(e => {
+      if (check === latest.current) setError(errorWords(e, 'load the background jobs'));
+    });
   }, []);
-  useEffect(load, [load]);
+  useEffect(() => {
+    load();
+    return () => { latest.current = null; };
+  }, [load]);
 
-  const [word, cls, says] = OVERALL[d?.overall] || [];
+  const refresh = () => {
+    setD(null);
+    setError('');
+    load();
+  };
+  const status = d?.overall === 'ok' && !d.workers.length ? 'unknown' : d?.overall;
+  const [word, cls, says] = OVERALL[status] || OVERALL.unknown;
   const [search, setSearch] = useState('');
   const [failuresOnly, setFailuresOnly] = useState(false);
   const needle = search.trim().toLowerCase();
@@ -51,12 +93,12 @@ export function Health({ go, role, request = '' }) {
         description="Work CLOR does in the background: postings, e-invoices, reader punches, messages and renewals. If a job has stopped, tell engineering."
         counts={d ? <>Checked {when(d.at)}</> : null}
         actions={
-          <button type="button" className="ws-btn ws-btn--quiet" onClick={() => { setD(null); setError(''); load(); }}>
+          <button type="button" className="ws-btn ws-btn--quiet" onClick={refresh}>
             Check again
           </button>
         }
       />
-      <Err onRetry={() => { setError(''); load(); }}>{error}</Err>
+      <Err onRetry={refresh}>{error}</Err>
       {!d ? (
         error ? null : <Loading />
       ) : (
@@ -64,6 +106,7 @@ export function Health({ go, role, request = '' }) {
           <p className="ws-notice" role="status">
             <span className={`ws-pill ${cls}`}>{word}</span> {says}
           </p>
+          <ReportChecks signal={d.signals.find(s => s.key === 'activity-delayed')} worker={d.workers.find(w => w.worker === 'workspace.activity')} />
           <section className="ops-section" aria-labelledby="ops-queues">
             <h2 id="ops-queues" className="ops-h2">Background jobs</h2>
             {d.workers.length ? (
@@ -75,7 +118,7 @@ export function Health({ go, role, request = '' }) {
                 </div>
                 {!matching.length ? <p className="ws-card-blurb">No matching jobs.</p> :
                   needle || failuresOnly ? <WorkerList workers={[...troubled, ...fine]} /> :
-                  troubled.length ? <WorkerList workers={troubled} /> : <p className="ws-card-blurb">Every background job ran on time.</p>}
+                  troubled.length ? <WorkerList workers={troubled} /> : <p className="ws-card-blurb">No current warnings for the jobs listed here.</p>}
                 {fine.length && !needle && !failuresOnly ? (
                   <details className="ops-more">
                     <summary>{troubled.length ? `Show the ${fine.length} on time` : `Show all ${fine.length}`}</summary>
@@ -84,14 +127,14 @@ export function Health({ go, role, request = '' }) {
                 ) : null}
               </>
             ) : (
-              <p className="ws-card-blurb">No background job has run in the last week. On a new server that is expected for a few minutes; after that, tell engineering.</p>
+              <p className="ws-card-blurb">No job history is available for the past week. If it stays empty, tell the engineer on duty.</p>
             )}
           </section>
           <section className="ops-section" aria-labelledby="ops-signals">
             <h2 id="ops-signals" className="ops-h2">Delivery and connection issues</h2>
             <div className="ws-table-wrap">
               <table className="ws-table ops-stack ops-queue-table">
-                <caption className="sr-only">What failed in the last day</caption>
+                <caption className="sr-only">Current issues and failures in the last day</caption>
                 <thead>
                   <tr>
                     <th>What</th>
@@ -100,7 +143,7 @@ export function Health({ go, role, request = '' }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {d.signals.map((s) => (
+                  {d.signals.filter(s => s.key !== 'activity-delayed').map((s) => (
                     <tr key={s.key}>
                       <td data-label="Issue" style={{ whiteSpace: 'normal' }}>{s.label}</td>
                       <td data-label="Count" className={`num ops-count${s.count ? ' ops-count--bad' : ''}`}>{s.count}</td>
@@ -121,7 +164,7 @@ export function Health({ go, role, request = '' }) {
               </table>
             </div>
           </section>
-          {d.signals.some((s) => s.key === 'events-parked' && s.count) ? <ParkedEvents role={role} onChange={load} /> : null}
+          {d.signals.some((s) => s.key === 'events-parked' && s.count) ? <ParkedEvents role={role} onChange={refresh} /> : null}
         </>
       )}
       <BooksCheck openAccount={(id) => go('customers', {}, id)} />
@@ -153,7 +196,7 @@ export function ParkedEvents({ role, onChange }) {
     <section className="ops-section" aria-labelledby="ops-parked">
       <h2 id="ops-parked" className="ops-h2">Parked events</h2>
       <p className="ws-card-blurb">Events an app sent that a plugin could not handle after every retry. Fix the cause with engineering, then retry.</p>
-      <Err onRetry={() => { setError(''); load(); }}>{error}</Err>
+      <Err onRetry={load}>{error}</Err>
       {!events ? (
         error ? null : <Loading />
       ) : events.length ? (
@@ -256,7 +299,7 @@ export function BooksCheck({ openAccount }) {
       <p className="ws-card-blurb">
         Until 17 Nov 2026, changing a bill, expense, credit note, debit note or invoice a second time could put its first amount back in the ledger. New changes are safe. These companies still carry such amounts; tell engineering before the customer closes a period or files a return.
       </p>
-      <Err onRetry={() => { setError(''); load(); }}>{error}</Err>
+      <Err onRetry={load}>{error}</Err>
       {!d ? (
         error ? null : <Loading />
       ) : d.companies.length ? (
