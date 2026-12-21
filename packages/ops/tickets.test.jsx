@@ -234,3 +234,15 @@ it('requests a handover with only the selected symptom and version', async () =>
   expect(api.opsReportTicket).toHaveBeenCalledWith('t1', { symptom: 'RESULT', reviewedAt: t.updatedAt });
   expect(api.opsTicketReply).not.toHaveBeenCalled();
 });
+
+it('keeps the reference when checking all statuses for an older ticket', async () => {
+  const counts = { open: 0, waiting: 0, mine: 0 };
+  api.opsTickets.mockImplementation(async ({ status }) => status === 'all'
+    ? { tickets: [T({ status: 'CLOSED' })], counts, total: 1 } : { tickets: [], counts, total: 0 });
+  render(<Tickets me={me} openTicket={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText('Find a ticket'), { target: { value: 'T-1001' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Search all statuses' }));
+  expect(await screen.findByText('1 matching ticket')).toBeVisible();
+  expect(api.opsTickets).toHaveBeenLastCalledWith({ status: 'all', q: 'T-1001', page: 0 });
+  expect(screen.getByText('T-1001')).toBeVisible();
+});

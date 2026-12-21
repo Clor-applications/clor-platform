@@ -48,7 +48,7 @@ const PAGE = 50;
 
 export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, views }) {
   const [view, setView] = useQueueView(views, 'tickets', initialStatus, {
-    status: ['active', 'attention', 'mine', 'OPEN', 'WAITING', 'SOLVED', 'CLOSED'].includes(initialStatus) ? initialStatus : 'active',
+    status: ['active', 'all', 'attention', 'mine', 'OPEN', 'WAITING', 'SOLVED', 'CLOSED'].includes(initialStatus) ? initialStatus : 'active',
     q: '', page: 0,
   });
   const { status, q, page } = view;
@@ -60,6 +60,7 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
   const query = JSON.stringify([status, needle, retry, page]);
   const pending = response?.query !== query;
   const d = pending ? null : response.data;
+  const total = d?.total ?? d?.tickets.length ?? 0;
   const error = pending ? '' : response.error;
 
   useEffect(() => {
@@ -88,9 +89,9 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
         <PageHead
           crumbs={['Customers and sales']}
           title="Tickets"
-          description="Questions and problems customers sent from their Admin center. The one waiting longest is at the top."
+          description={status === 'all' ? 'All tickets, including solved and closed cases. Most recently updated first.' : 'Search within the selected list. Choose All statuses to include solved and closed tickets.'}
           actions={newTicket && may(me?.role, 'SUPPORT') ? <button type="button" className="ws-btn ws-btn--primary" onClick={newTicket}>New ticket</button> : null}
-          counts={d ? countLine([[d.counts.open, (k) => `${k} ${k === 1 ? 'needs' : 'need'} an answer`], [d.counts.waiting, 'waiting on customers']], 'No open tickets') : null}
+          counts={d && (needle || status === 'all') ? `${total} matching ${total === 1 ? 'ticket' : 'tickets'}` : d ? countLine([[d.counts.open, (k) => `${k} ${k === 1 ? 'needs' : 'need'} an answer`], [d.counts.waiting, 'waiting on customers']], 'No open tickets') : null}
         />
         <div className="ops-list-panel">
           <div className="ops-ticket-toolbar">
@@ -100,6 +101,7 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
               onChange={setStatus}
               tabs={[
                 ['active', 'Active'],
+                ['all', 'All statuses'],
                 ['attention', 'Urgent or unassigned'],
                 ['OPEN', 'Needs reply'],
                 ['WAITING', 'With customer'],
@@ -118,10 +120,11 @@ export function Tickets({ initialStatus = 'active', openTicket, newTicket, me, v
               {needle ? (
                 <>
                   <p>No tickets match your search.</p>
+                  {status !== 'all' && <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setStatus('all')}>Search all statuses</button>}
                   <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setQ('')}>Clear search</button>
                 </>
               ) : (
-                <p>{status === 'active' ? 'No customer is waiting on CLOR.' : status === 'mine' ? 'You have no active tickets.' : status === 'SOLVED' ? 'No solved tickets yet.' : 'No closed tickets yet.'}</p>
+                <p>{status === 'active' ? 'No customer is waiting on CLOR.' : status === 'mine' ? 'You have no active tickets.' : status === 'SOLVED' ? 'No solved tickets yet.' : status === 'CLOSED' ? 'No closed tickets yet.' : 'No tickets here.'}</p>
               )}
             </div>
           ) : d ? (

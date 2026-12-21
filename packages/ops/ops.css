@@ -1717,3 +1717,11 @@ html[data-portal='ops'] #ops-main .ops-invite-refresh { justify-self: start; }
 @media (max-width: 768px) {
   html[data-portal='ops'] #ops-main .ops-invite-rows + nav .ws-btn { min-height: 44px !important; }
 }
+
+@media (max-width: 768px) {
+  html[data-portal='ops'] #ops-main .ops-ticket-list :is(.ops-ticket-toolbar input, [role='tab'], .ops-ticket-open, .ws-btn) {
+    min-height: 44px !important;
+    height: auto !important;
+  }
+  html[data-portal='ops'] #ops-main .ops-ticket-toolbar input { font-size: 16px !important; }
+}

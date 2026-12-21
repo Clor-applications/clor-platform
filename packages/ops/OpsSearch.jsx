@@ -3,6 +3,7 @@ import { Search } from '@ui/components/ui/lineIcons';
 
 import { opsSearch } from './api';
 
+const TICKET_WORD = { OPEN: 'With CLOR', WAITING: 'Waiting on customer', SOLVED: 'Solved', CLOSED: 'Closed' };
 /* Invoice statuses as the Invoices page names them. */
 const INVOICE_WORD = { DRAFT: 'Draft', ISSUED: 'Unpaid', OVERDUE: 'Overdue', PAID: 'Paid', VOID: 'Cancelled' };
 
@@ -66,6 +67,8 @@ export function OpsSearch({ go }) {
   const options = short || !r || r.failed
     ? []
     : [
+        ...(r.ticket ? [{ key: 'ticket-' + r.ticket.id, group: 'Support', title: 'Ticket ' + r.ticket.code,
+          sub: TICKET_WORD[r.ticket.status] || 'Check status', open: () => go('tickets', {}, r.ticket.id) }] : []),
         ...r.customers.map((c) => ({ key: `c-${c.id}`, group: 'Accounts', title: c.title, sub: [c.code, c.suspended ? 'suspended' : ''].filter(Boolean).join(' · '), open: () => go('customers', {}, c.id) })),
         ...r.people.map((p) => ({ key: `p-${p.id}`, group: 'People', title: p.name || p.email, sub: [p.email, p.accountName].filter(Boolean).join(' · '), open: () => go('customers', {}, p.accountId, 'users') })),
         ...r.invoices.map((i) => ({ key: `i-${i.id}`, group: 'Invoices', title: i.number, sub: INVOICE_WORD[i.status] || i.status, open: () => go('invoices', {}, i.id) })),
@@ -106,7 +109,7 @@ export function OpsSearch({ go }) {
         ref={input}
         type="search"
         className="ui-input ops-search-input"
-        placeholder="Search" title="Company, GSTIN, phone, email, ID or invoice"
+        placeholder="Search" title="Company, GSTIN, phone, email, ID, invoice or ticket (T-1234)"
         aria-label="Search the console"
         role="combobox"
         aria-expanded={showList}

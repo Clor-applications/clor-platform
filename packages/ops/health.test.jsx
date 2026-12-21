@@ -172,3 +172,18 @@ describe('Parked events', () => {
     expect(onChange).toHaveBeenCalled();
   });
 });
+
+it('opens an exact ticket reference from global search with Enter, even if closed', async () => {
+  api.opsSearch.mockResolvedValue({
+    ticket: { id: 'case', code: 'T-1042', status: 'CLOSED' },
+    customers: [], people: [], invoices: [{ id: 'other', number: 'T-1042' }],
+  });
+  const go = vi.fn();
+  render(<OpsSearch go={go} />);
+  const search = screen.getByLabelText('Search the console');
+  fireEvent.change(search, { target: { value: 'T-1042' } });
+  expect(await screen.findByRole('option', { name: /Ticket T-1042.*Closed/ })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(go).toHaveBeenCalledWith('tickets', {}, 'case');
+  expect(search).toHaveValue('');
+});
