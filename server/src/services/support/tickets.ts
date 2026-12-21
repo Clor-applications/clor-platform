@@ -1,4 +1,5 @@
-import { platformPrisma } from '../../utils/platformPrisma.js';
+import { ACCOUNT_BILLING } from '../accountMembership.js';
+import { platformPrisma, type PlatformDb } from '../../utils/platformPrisma.js';
 import { outsideTenant } from '../../utils/tenantScope.js';
 import { sendTemplate } from '../mailer.js';
 import { customerTitle } from '../../routes/ops.js';
@@ -52,10 +53,14 @@ export async function customerTicket(t: any) {
 
 export async function staffTicket(t: any) {
   const ids = [t.openedByUserId, t.assignedOperatorId, ...(t.messages || []).map((m: any) => m.authorUserId)].filter(Boolean);
-  const [who, account, owner] = await Promise.all([
+  const [who, account, owner, invoice] = await Promise.all([
     names(ids),
+
     platformPrisma.account.findUnique({ where: { id: t.accountId }, select: { id: true, name: true, code: true, orgs: { select: { name: true }, orderBy: { createdAt: 'asc' }, take: 1 } } }),
     platformPrisma.accountMembership.findFirst({ where: { accountId: t.accountId, role: 'OWNER', status: 'ACTIVE' }, select: { userId: true } }),
+    t.messages && t.billingInvoiceId
+      ? platformPrisma.billingInvoice.findFirst({ where: { accountId: t.accountId, id: t.billingInvoiceId }, select: { number: true } })
+      : null,
   ]);
   const ownerName = owner ? (await names([owner.userId])).get(owner.userId) : null;
   const opener = await platformPrisma.user.findUnique({ where: { id: t.openedByUserId }, select: { email: true, phone: true } });
@@ -65,6 +70,7 @@ export async function staffTicket(t: any) {
     subject: t.subject,
     category: t.category,
     app: t.app,
+    billingInvoiceNumber: invoice?.number ?? null,
     priority: t.priority,
     status: t.status,
     requestId: t.requestId,
@@ -103,26 +109,75 @@ async function tellStaff(t: { id: string; number: number; subject: string; accou
 const APP_URL = () => (process.env.APP_URL || 'http://localhost:5173').replace(/\/$/, '');
 const OPS_URL = () => (process.env.OPS_URL || 'https://ops.clor.in').replace(/\/$/, '');
 
-export async function openTicket(input: { accountId: string; orgId: string | null; userId: string; subject: string; body: string; category: string; app: string | null; urgent: boolean; requestId: string | null }) {
+export class ExistingPaymentTicketError extends TicketError {
+  constructor(public ticket: { id: string; code: string; status: string }) {
+    super('A ticket already exists for this payment. Your new message was not sent.', 409);
+  }
+}
+
+// Lock the invoice before checking for an existing conversation on submit.
+// Concurrent requests then see the committed ticket even if its subject changed.
+async function paymentQuestion(db: PlatformDb, accountId: string, userId: string, invoiceId: string, lock: boolean) {
+  if (lock) {
+    const rows = await db.$queryRaw<{ id: string }[]>`SELECT id FROM "BillingInvoice" WHERE "accountId" = ${accountId} AND id = ${invoiceId}
+      AND status IN ('ISSUED', 'PAID', 'VOID') FOR UPDATE`;
+    if (!rows.length) throw new TicketError('No such invoice.', 404);
+  }
+  const member = await db.accountMembership.findUnique({
+    where: { accountId_userId: { accountId, userId } }, select: { role: true, status: true },
+  });
+  if (member?.status !== 'ACTIVE' || !ACCOUNT_BILLING.some(role => role === member.role)) {
+    throw new TicketError('Ask the account owner to check Billing.', 403);
+  }
+  const invoice = await db.billingInvoice.findFirst({
+    where: { id: invoiceId, accountId, status: { in: ['ISSUED', 'PAID', 'VOID'] } },
+    select: { id: true, number: true },
+  });
+  if (!invoice?.number) throw new TicketError('No such invoice.', 404);
+  const all = member.role === 'OWNER' || member.role === 'ADMIN';
+  const ticket = await db.supportTicket.findFirst({
+    where: { accountId, billingInvoiceId: invoice.id, status: { in: ['OPEN', 'WAITING', 'SOLVED'] }, ...(all ? {} : { openedByUserId: userId }) },
+    orderBy: { updatedAt: 'desc' }, select: { id: true, number: true, status: true },
+  });
+  return { ...invoice, ticket: ticket ? { id: ticket.id, code: ticketCode(ticket.number), status: ticket.status } : null };
+}
+
+export function paymentTicketFor(accountId: string, userId: string, invoiceId: string) {
+  return outsideTenant('support: check an invoice question', () => paymentQuestion(platformPrisma, accountId, userId, invoiceId, false));
+}
+
+async function writeTicket(db: PlatformDb, input: Parameters<typeof openTicket>[0]) {
+  const recent = await db.supportTicket.count({ where: { openedByUserId: input.userId, createdAt: { gte: new Date(Date.now() - 3600_000) } } });
+  if (recent >= OPEN_PER_HOUR) throw new TicketError('You have opened many tickets in the last hour. Add to an open one, or try again later.', 429);
+  const now = new Date();
+  return db.supportTicket.create({
+    data: {
+      accountId: input.accountId,
+      orgId: input.orgId,
+      openedByUserId: input.userId,
+      billingInvoiceId: input.billingInvoiceId,
+      subject: input.subject,
+      category: input.category,
+      app: input.app,
+      priority: input.urgent ? 'URGENT' : 'NORMAL',
+      requestId: input.requestId,
+      lastCustomerAt: now,
+      messages: { create: { authorUserId: input.userId, body: input.body } },
+    },
+    include: { messages: { orderBy: { createdAt: 'asc' } } },
+  });
+}
+
+export async function openTicket(input: { accountId: string; orgId: string | null; userId: string; subject: string; body: string; category: string; app: string | null; urgent: boolean; requestId: string | null; billingInvoiceId?: string }) {
   return outsideTenant('support: open a ticket', async () => {
-    const recent = await platformPrisma.supportTicket.count({ where: { openedByUserId: input.userId, createdAt: { gte: new Date(Date.now() - 3600_000) } } });
-    if (recent >= OPEN_PER_HOUR) throw new TicketError('You have opened many tickets in the last hour. Add to an open one, or try again later.', 429);
-    const now = new Date();
-    const t = await platformPrisma.supportTicket.create({
-      data: {
-        accountId: input.accountId,
-        orgId: input.orgId,
-        openedByUserId: input.userId,
-        subject: input.subject,
-        category: input.category,
-        app: input.app,
-        priority: input.urgent ? 'URGENT' : 'NORMAL',
-        requestId: input.requestId,
-        lastCustomerAt: now,
-        messages: { create: { authorUserId: input.userId, body: input.body } },
-      },
-      include: { messages: { orderBy: { createdAt: 'asc' } } },
-    });
+    const invoiceId = input.billingInvoiceId;
+    const t = invoiceId
+      ? await platformPrisma.$transaction(async tx => {
+          const { ticket } = await paymentQuestion(tx, input.accountId, input.userId, invoiceId, true);
+          if (ticket) throw new ExistingPaymentTicketError(ticket);
+          return writeTicket(tx, input);
+        })
+      : await writeTicket(platformPrisma, input);
     void tellStaff(t).catch(() => {});
     return t;
   });

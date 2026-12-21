@@ -6,6 +6,14 @@ Open Admin Centre → Invoices and select the invoice number. **Payment under re
 
 A paid invoice shows the receipt number, amount received, payment date and any tax withheld. Select **Print or save as PDF** for a copy. The receipt stays on that invoice. This workflow does not send a separate receipt email.
 
+## When the customer returns from an online payment
+
+1. **Payment not confirmed** or **Payment status unavailable** means the result is still uncertain. **Check payment status** reads the original transaction and can record a payment already received. It does not ask for money. A Finance review is a separate state.
+2. If the customer sees a debit or a pending transaction, stop. If the provider shows zero received and the customer confirms they did not pay, **I checked and did not pay** reveals the online option. The server checks the page again before reusing it. A replacement requires confirmation that the older page is closed.
+3. Choose **Ask about this payment**. Support checks invoice access again. Open the linked ticket, even if the subject changed or it left the recent list. A reply reopens a solved ticket. A closed ticket is final. Owners and account administrators can follow the account’s tickets. Billing administrators can follow their own. Check for earlier requests made without the invoice link before opening a new one.
+4. Select **Prepare billing ticket**, review the invoice and edit the message. Leave out card details, bank statements and sign-in codes. Choose **Send to CLOR** once. If another request arrived first, choose **Review ticket**. Read the conversation before sending any reply. Only the draft message carries over.
+5. In Ops → Tickets, open the same ticket and compare **Linked invoice** with the client’s invoice. Ask Billing to check the original invoice and provider record. An empty review queue alone cannot establish whether the customer paid. Follow up through that ticket and confirm the receipt and balance.
+
 ## What Finance should do
 
 1. In Ops → Payments, open **Needs Finance review**. Select **Review payment** and **Assign to me**. Check the customer's name, invoice and bank or provider record. Billing permission and identity confirmation are required for changes.
@@ -22,9 +30,14 @@ In Ops → Invoices, open the issued invoice and choose **Mark paid**. Enter the
 
 In the Payments log select **Processing**. Refresh after two minutes. Use **Retry** on the original row if offered. Failed attempts also appear under **Failed**. Retry checks the original event without requesting another charge. If a review changed while open, reload the log and read the latest decision. Escalate repeated failures to the platform operator with the event time and invoice number.
 
+## Provider checks for maintainers
+
+Use a test account for the provider in use. Compare the stored link identifier with the provider reply and check the currency and amount received. After cancelling, read the page again before allowing a replacement. See [Razorpay payment link cancellation](https://razorpay.com/docs/api/payments/payment-links/cancel-standard/) and [Cashfree payment link cancellation](https://www.cashfree.com/docs/api-reference/payments/latest/payment-links/cancel-payment-link). A missing or unrecognised reply should leave payment options paused.
+
 ## Release checks
 
-- Apply the additive platform database migration before the API and web changes. Do not roll back to an API that ignores holds while reviews remain open.
+- Apply the payment review and invoice support ticket migrations before the API and web changes. Do not roll back to an API that ignores holds while reviews remain open.
 - Use disposable accounts, a test provider and separate billing operators. Replay a signed payment twice, then send an older failure. Confirm one receipt and one paid period. Try competing approvals, a reused reference, conflicting amounts, a missing currency and an unknown link.
 - Check the customer's account and a different account. Confirm payment options, reminders and overdue notices stay off for held invoices. Verify a read-only operator cannot act or read the evidence. Confirm receipts print and that a return leaves collection paused.
+- Simulate an unavailable page, a cancelled request that still shows an active page, zero received, an interrupted browser return and a later success. No second link should be issued while the first result is uncertain. Test account billing access separately from company editing rights. Change the subject, send twice concurrently and verify one linked question and one original message. Confirm the number in Ops, recovery of the unsent message, access after a role change and the final receipt.
 - Verify real provider callbacks, previously issued links, message delivery, subscription access and the deployed application separately. Local simulated provider responses do not establish those results.

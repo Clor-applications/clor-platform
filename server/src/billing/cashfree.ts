@@ -107,7 +107,8 @@ export class CashfreeGateway implements PaymentGateway {
     const base = cashfreeBase(this.keys.mode);
     const r = await call(this.fetcher, `${base}/links/${encodeURIComponent(linkId)}`, { method: 'GET', headers: this.headers() });
     if (r.status < 200 || r.status >= 300) throw new PayLinkError('Cashfree did not answer about this payment. Try again in a minute.');
-    const paid = r.body?.link_status === 'PAID';
+    if (r.body?.link_id !== linkId) throw new PayLinkError('The payment page could not be verified. Do not pay again.');
+    const paid = r.body.link_status === 'PAID';
     let paymentId: string | null = null;
     if (paid) {
       const o = await call(this.fetcher, `${base}/links/${encodeURIComponent(linkId)}/orders`, { method: 'GET', headers: this.headers() });
@@ -115,7 +116,10 @@ export class CashfreeGateway implements PaymentGateway {
       const done = orders.find((x: any) => x?.order_status === 'PAID');
       paymentId = done?.order_id ? String(done.order_id) : null;
     }
-    return { paid, currency: r.body?.link_currency ?? null, amountPaid: rupeesToPaise(r.body?.link_amount_paid), paymentId };
+    const unpaid = /^0(?:\.0+)?$/.test(String(r.body.link_amount_paid)) && r.body.link_currency === 'INR';
+    const unpaidPage = !unpaid ? undefined : r.body.link_status === 'ACTIVE' ? 'open'
+      : ['CANCELLED', 'EXPIRED'].includes(r.body.link_status) ? 'closed' : undefined;
+    return { paid, unpaidPage, currency: r.body?.link_currency ?? null, amountPaid: rupeesToPaise(r.body?.link_amount_paid), paymentId };
   }
 
   async cancelSubscription(subscriptionId: string): Promise<void> {

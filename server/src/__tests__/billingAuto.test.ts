@@ -33,7 +33,7 @@ const tag = () => Math.random().toString(36).slice(2, 7).toUpperCase();
 const SECRET = 'whsec_rzp_test';
 
 /** Razorpay on recorded answers: links are made and read back from `links`. */
-function fakeRazorpay() {
+function fakeRazorpay(cancel: 'confirmed' | 'failed' | 'unchanged' = 'confirmed') {
   const calls: Array<{ method: string; url: string; body: any }> = [];
   const links = new Map<string, { status: string; amount_paid: number; currency?: string; payments: any[] }>();
   let n = 0;
@@ -42,8 +42,13 @@ function fakeRazorpay() {
     calls.push({ method: init.method, url, body });
     if (init.method === 'POST' && url.endsWith('/payment_links')) {
       const id = `plink_${++n}${tag()}`;
-      links.set(id, { status: 'created', amount_paid: 0, payments: [] });
+      links.set(id, { status: 'created', currency: 'INR', amount_paid: 0, payments: [] });
       return { status: 200, text: async () => JSON.stringify({ id, short_url: `https://rzp.io/i/${id}`, status: 'created' }) };
+    }
+    const cancelling = /payment_links\/([^/?]+)\/cancel$/.exec(url);
+    if (init.method === 'POST' && cancelling && links.has(cancelling[1])) {
+      if (cancel === 'confirmed') links.get(cancelling[1])!.status = 'cancelled';
+      return { status: cancel === 'failed' ? 503 : 200, text: async () => '{}' };
     }
     const m = /payment_links\/([^/?]+)$/.exec(url);
     if (init.method === 'GET' && m && links.has(m[1])) return { status: 200, text: async () => JSON.stringify({ id: m[1], ...links.get(m[1]) }) };
@@ -374,6 +379,23 @@ describe('two-person approval of big discounts', () => {
 });
 
 describe('Cashfree payment links', () => {
+  it('requires the right page, a recognised state and a confirmed zero before resuming', async () => {
+    const { CashfreeGateway } = await import('../billing/cashfree.js');
+    const reply = { link_id: 'page', link_status: 'ACTIVE', link_currency: 'INR', link_amount_paid: '0.00' };
+    const cf = new CashfreeGateway({ mode: 'TEST', appId: 'TEST123', secretKey: 'cfsk_test' }, async () => ({
+      status: 200, text: async () => JSON.stringify(reply),
+    }));
+    await expect(cf.paymentLinkStatus('other')).rejects.toThrow(/verified/);
+    expect((await cf.paymentLinkStatus('page')).unpaidPage).toBe('open');
+    reply.link_status = 'EXPIRED';
+    expect((await cf.paymentLinkStatus('page')).unpaidPage).toBe('closed');
+    reply.link_status = 'PARTIALLY_PAID';
+    expect((await cf.paymentLinkStatus('page')).unpaidPage).toBeUndefined();
+    reply.link_status = 'ACTIVE';
+    reply.link_amount_paid = '0.01';
+    expect((await cf.paymentLinkStatus('page')).unpaidPage).toBeUndefined();
+  });
+
   it('needs the payer’s mobile number, sends the amount in rupees, and reads a paid link event', async () => {
     const { CashfreeGateway, normalizeCashfree } = await import('../billing/cashfree.js');
     const sent: any[] = [];
@@ -430,6 +452,59 @@ describe('what a payment pays for', () => {
     expect(ev).toMatchObject({ status: 'REVIEW', matchedInvoiceId: null, accountId: null });
     expect(ev?.detail).toMatch(/No single invoice/);
   }, 120_000);
+
+  it.each(['failed', 'unchanged'] as const)('does not replace a page after a %s cancellation', async result => {
+    const rzp = fakeRazorpay(result);
+    __setGateway(rzp.gateway);
+    const { cust, inv } = await customerWithInvoice();
+    const path = '/api/billing/invoices/' + inv.id;
+    await request(app).post(path + '/pay').set(at(cust)).send({}).expect(200);
+    const before = await platformPrisma.billingInvoice.update({ where: { id: inv.id }, data: { payLinkAt: new Date(0) } });
+    await request(app).post(path + '/pay').set(at(cust)).send({}).expect(409);
+    expect(rzp.links.size).toBe(1);
+    expect((await platformPrisma.billingInvoice.findUniqueOrThrow({ where: { id: inv.id } })).payLinkId).toBe(before.payLinkId);
+  });
+
+  it('requires account billing access even for a company administrator', async () => {
+    const rzp = fakeRazorpay();
+    __setGateway(rzp.gateway);
+    const { cust, inv } = await customerWithInvoice();
+    const accountId_userId = { accountId: cust.accountId, userId: cust.userId };
+    await platformPrisma.accountMembership.update({ where: { accountId_userId }, data: { role: 'MEMBER' } });
+    const path = '/api/billing/invoices/' + inv.id;
+    await request(app).get(path).set(at(cust)).expect(403);
+    await request(app).post(path + '/pay/check').set(at(cust)).send({}).expect(403);
+    await request(app).post(path + '/pay').set(at(cust)).send({}).expect(403);
+    expect(rzp.calls).toHaveLength(0);
+  });
+
+  it('checks fresh pages too and stops on unknown, partial, conflicting or missing results', async () => {
+    const rzp = fakeRazorpay();
+    __setGateway(rzp.gateway);
+    const { cust, inv } = await customerWithInvoice();
+    const path = '/api/billing/invoices/' + inv.id;
+    const pay = () => request(app).post(path + '/pay').set(at(cust)).send({});
+    const check = () => request(app).post(path + '/pay/check').set(at(cust)).send({});
+    await pay().expect(200);
+    const [link, value] = [...rzp.links][0];
+    const detail = (await request(app).get(path).set(at(cust)).expect(200)).body;
+    expect(detail.paymentStarted).toBe(true);
+    expect(detail).not.toHaveProperty('payLinkId');
+    expect((await check().expect(200)).body.canResume).toBe(true);
+    for (const patch of [{ status: 'unknown' }, { amount_paid: 1 }, { currency: 'USD' }, { payments: [{ status: 'captured' }] }]) {
+      rzp.links.set(link, { ...value, ...patch });
+      expect((await check().expect(200)).body.canResume).toBe(false);
+      await pay().expect(409);
+    }
+    rzp.links.delete(link);
+    await check().expect(502);
+    await pay().expect(502);
+    rzp.links.set(link, { ...value, status: 'paid', amount_paid: inv.total, payments: [{ status: 'captured', payment_id: 'pay_' + tag() }] });
+    await pay().expect(409);
+    expect((await check().expect(200)).body).toMatchObject({ paid: true, canResume: false });
+    expect((await request(app).get(path).set(at(cust)).expect(200)).body.paymentStarted).toBe(false);
+    expect(rzp.calls.filter(c => c.method === 'POST')).toHaveLength(1);
+  });
 
   it('cancels the earlier link before making a new one', async () => {
     const rzp = fakeRazorpay();

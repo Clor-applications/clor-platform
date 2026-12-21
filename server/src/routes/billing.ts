@@ -1,6 +1,6 @@
 import { renewalForCustomer } from '../billing/renewalWork.js';
 import { reminderSettings, savePreferences } from '../billing/reminderPolicy.js';
-import { ACCOUNT_BILLING, accountRoleOf } from '../services/accountMembership.js';
+import { seesAccountInvoices } from '../billing/invoiceAccess.js';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
@@ -189,17 +189,6 @@ billingRouter.post('/billing/subscription', (_req, res) => {
  * with the amount and invoice number, and CLOR's bank account. For whoever
  * may see the plan.
  */
-/**
- * CLOR's invoices are to the account, not to one of its companies. Seeing the
- * company profile of one company is not enough: it takes an owner,
- * administrator or billing administrator of the account as well.
- */
-const seesAccountInvoices = async (req: Parameters<typeof authorize>[0]) => {
-  if (await authorize(req, 'SETTINGS', PermissionAction.VIEW, 'Company Profile')) return false;
-  const role = await accountRoleOf(req.tenant!.accountId, req.auth!.userId);
-  return Boolean(role && ACCOUNT_BILLING.includes(role));
-};
-
 /** Paying makes a payment link, so it needs the right to change the account's settings, not only to see them. */
 const mayPayInvoices = async (req: Parameters<typeof authorize>[0]) => !(await authorize(req, 'SETTINGS', PermissionAction.EDIT, 'Company Profile'));
 
@@ -246,7 +235,8 @@ billingRouter.get('/billing/invoices/:id', async (req, res) => {
  * provider sends them back to `returnTo` when it is CLOR's own page.
  */
 billingRouter.post('/billing/invoices/:id/pay', async (req, res) => {
-  if (!(await mayPayInvoices(req))) return res.status(403).json({ error: 'Only the people who may change this account’s settings pay its invoices.' });
+  if (!(await seesAccountInvoices(req)) || !(await mayPayInvoices(req)))
+    return res.status(403).json({ error: 'Ask an account owner or billing administrator with permission to pay this invoice.' });
   try {
     res.json(await payLinkFor(req.tenant!.accountId, String(req.params.id), { returnTo: req.body?.returnTo, userId: req.auth?.userId ?? null }));
   } catch (e) {

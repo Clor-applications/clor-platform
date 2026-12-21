@@ -377,6 +377,7 @@ export const summary = (r: any) => ({
   status: r.status,
   overdue: !r.paymentReviewId && isOverdue(r),
   checkingPayment: Boolean(r.paymentReviewId),
+  paymentStarted: r.status === 'ISSUED' && Boolean(r.payLinkId) && !r.paymentReviewId,
   issueDate: r.issueDate,
   dueDate: r.dueDate,
   /* The taxable value, the GST on it and the period billed: the customer's list shows them per row. */
@@ -418,6 +419,7 @@ export function customerView(inv: any) {
     status: inv.status,
     overdue: !inv.paymentReviewId && isOverdue(inv),
     checkingPayment: Boolean(inv.paymentReviewId),
+    paymentStarted: inv.status === 'ISSUED' && Boolean(inv.payLinkId) && !inv.paymentReviewId,
     receipt: inv.status === 'PAID' && inv.paymentEventId ? receiptNumber(inv.number) : null,
     issueDate: inv.issueDate,
     dueDate: inv.dueDate,
