@@ -6,10 +6,10 @@ import { exact, Loading, Notice, PageHead, Pill, useLoad } from './kit';
 import './release-health.css';
 
 const STATUS = {
-  VERIFIED: { label: 'Verified', tone: 'ok', icon: CircleCheck, detail: 'The comparison found no significant increase in server errors or slow requests. The API readiness check and watched alarms are clear.' },
-  MONITORING: { label: 'Monitoring', tone: 'warn', icon: Clock3, detail: 'Waiting for enough time to collect the after-release window.' },
+  VERIFIED: { label: 'Verified', tone: 'ok', icon: CircleCheck, detail: 'The shared service is responding, alerts are clear and there was no significant increase in errors or slow requests. Check app publication and signed-in tasks separately.' },
+  MONITORING: { label: 'Monitoring', tone: 'warn', icon: Clock3, detail: 'We need more time to compare activity before and after the update. This page will check again automatically.' },
   ATTENTION: { label: 'Needs attention', tone: 'bad', icon: CircleAlert },
-  UNAVAILABLE: { label: 'Verification incomplete', tone: 'none', icon: Activity, detail: 'The Console needs a complete traffic comparison and current checks to verify this release.' },
+  UNAVAILABLE: { label: 'Verification incomplete', tone: 'none', icon: Activity, detail: 'There is too little information to confirm service health. Refresh and ask engineering about any missing checks.' },
 };
 
 const ALARM = {

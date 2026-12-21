@@ -41,7 +41,7 @@ function External({ url, children }) {
 }
 
 function PlatformStatus({ overview, preview }) {
-  const rows = overview.data?.rows.filter(({ key }) => STATUS_KEYS.has(key));
+  const rows = overview.error ? null : overview.data?.rows.filter(({ key }) => STATUS_KEYS.has(key));
   return (
     <section className="con-monitor-panel" aria-labelledby="live-monitor-title">
       <header className="con-monitor-section-head">
@@ -160,10 +160,10 @@ export default function Monitoring({ go, me }) {
         <ConsoleLink go={go} href="/timeline?type=alert">Change timeline</ConsoleLink>
         <ConsoleLink go={go} href="/knowledge?section=troubleshooting">Browse troubleshooting</ConsoleLink>
       </PageHead>
-      {canEdit ? <RequestLookup incidents={incidents.data} onAttached={incidents.reload} preview={guide.data?.preview} /> : null}
+      {canEdit ? <RequestLookup incidents={!incidents.loading && !incidents.error && incidents.data?.reachable ? incidents.data : null} onAttached={incidents.reload} preview={guide.data?.preview || overview.data?.preview} /> : null}
       <CloudIncidents key={incident || alarm} canEdit={canEdit} result={incidents} incidentId={incident} alarmId={alarm} />
       <div className="con-monitor-columns">
-        <PlatformStatus overview={overview} preview={guide.data?.preview} />
+        <PlatformStatus overview={overview} preview={guide.data?.preview || overview.data?.preview} />
         <Triage go={go} />
       </div>
       <section className="con-monitor-panel con-monitor-guides" aria-labelledby="monitor-guides-title">

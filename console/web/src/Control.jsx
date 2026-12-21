@@ -11,10 +11,10 @@ import './control.css';
 
 const RELEASE_NEXT = {
   UNKNOWN: ['Release status unavailable', 'Try checking again before starting a release.'],
-  NOTHING: ['You’re up to date', 'There is no pending API release.'],
+  NOTHING: ['No shared service update pending', 'Verify the app screens and website separately.'],
   TESTS_RUNNING: ['Tests are running', 'Check the results before preparing the release.'],
   TESTS: ['Run the release checks', 'Full tests must pass on the current change.'],
-  STAGE: ['Prepare the release', 'Start the existing staging workflow. An owner reviews its approval step.'],
+  STAGE: ['Prepare the release', 'Prepare a test copy. Customers stay on their current version. An owner reviews the request.'],
   RELEASE: ['Ready for owner review', 'Review the change and approve the release in Releases.'],
   BUSY: ['A release workflow is active', 'Follow its progress and any approval requests in Releases.'],
 };
@@ -91,7 +91,7 @@ function Health({ data, go }) {
       <header className="con-control-head">
         <div>
           <h2 id="control-health">App availability</h2>
-          <p className="con-lede">Checks public pages and database readiness.</p>
+          <p className="con-lede">Checks whether public pages open and services respond. Confirm any problem after sign-in separately.</p>
         </div>
         <label className="con-control-filter">
           Show
@@ -109,7 +109,7 @@ function Health({ data, go }) {
         {appRows.map(({ id, name, url, text, tone, checkedAt }) => (
           <li key={id}>
             <div><External href={url}>{name}</External>{checkedAt ? <small>Checked <When at={checkedAt} /></small> : null}</div>
-            <Pill tone={tone}>{text}</Pill>
+            <div>{tone === 'bad' && <small>Page check failed</small>}<Pill tone={tone}>{text}</Pill></div>
             <ConsoleLink href={controlHref('issue', id)} go={go} aria-label={`Investigate ${name}`}>Investigate<ArrowRight size={14} aria-hidden="true" /></ConsoleLink>
           </li>
         ))}
@@ -164,7 +164,8 @@ function IssueGuide({ apps, appId, preview, go }) {
           </label>
         </li>
         <li>
-          <h3>Send your agent the details</h3>
+          <h3>Prepare a note for engineering</h3>
+          <p>Copying sends nothing. Share the note privately with the engineer on duty. Leave out passwords, sign-in codes and client records.</p>
           <p key={symptomId} className="con-state-change">{evidence}</p>
           <div className="con-control-actions">
             <button type="button" className="ui-btn con-btn-primary" onClick={copyBrief}>
@@ -184,8 +185,8 @@ function IssueGuide({ apps, appId, preview, go }) {
 }
 
 function ReleaseGuide({ release, action, submittedStep, startStep, me, go }) {
-  const state = release.data;
-  if (!state) return release.error ? <Notice tone="bad">{release.error.message}</Notice> : <Loading />;
+  const state = release.error ? null : release.data;
+  if (!state) return release.error ? <><Notice tone="bad">Could not confirm the latest update. Check again before starting a run.</Notice><button type="button" className="ui-btn ui-btn-secondary" onClick={release.reload} disabled={release.loading}>Try again</button></> : <Loading />;
 
   const [next, detail] = RELEASE_NEXT[state.next] ?? RELEASE_NEXT.UNKNOWN;
   const canPrepare = ['OWNER', 'ENGINEER'].includes(me.role) && me.github?.connected;
@@ -195,11 +196,11 @@ function ReleaseGuide({ release, action, submittedStep, startStep, me, go }) {
   const stages = [
     ['Verify the change', testStatus, testStatus === 'Passed' ? 'ok' : testStatus === 'Did not pass' ? 'bad' : 'none'],
     ['Prepare the release', state.staged ? 'Prepared' : 'Not prepared', state.staged ? 'ok' : 'none'],
-    ['Review and publish', state.next === 'NOTHING' ? 'Current' : state.next === 'RELEASE' ? 'Owner review' : state.next === 'BUSY' ? 'Workflow active' : 'Waiting',
+    ['Review and publish', state.next === 'NOTHING' ? 'No release pending' : state.next === 'RELEASE' ? 'Owner review' : state.next === 'BUSY' ? 'Workflow active' : 'Waiting',
       state.next === 'NOTHING' ? 'ok' : state.next === 'BUSY' || state.next === 'RELEASE' ? 'warn' : 'none'],
   ];
   const activeStep = ['TESTS', 'TESTS_RUNNING'].includes(state.next) ? 0 : state.next === 'STAGE' ? 1 : state.next === 'RELEASE' ? 2 : -1;
-  const canAct = canPrepare && ['TESTS', 'STAGE'].includes(state.next);
+  const canAct = state.reachable !== false && canPrepare && ['TESTS', 'STAGE'].includes(state.next);
   const tests = state.next === 'TESTS';
   const label = tests ? 'Run full tests' : 'Prepare staging';
   const step = `${state.head?.sha ?? state.head?.short}:${state.next}`;
@@ -210,7 +211,6 @@ function ReleaseGuide({ release, action, submittedStep, startStep, me, go }) {
         <div><h2 id="control-release">Release a change</h2><p className="con-lede">{next}. {detail}</p></div>
         <ConsoleLink href="/releases" go={go} className="ui-btn ui-btn-secondary">Open Releases<ArrowRight size={15} aria-hidden="true" /></ConsoleLink>
       </header>
-      {release.error ? <Notice tone="bad">{release.error.message}</Notice> : null}
       {action.error ? <Notice tone="bad">{action.error}</Notice> : null}
       {action.done ? <Notice tone="ok">{action.done}</Notice> : null}
       <dl className="con-control-release-facts">

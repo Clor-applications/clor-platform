@@ -4,6 +4,7 @@ import ColumnGrip from '@ui/components/list/ColumnGrip';
 import ListViews from '@ui/components/list/ListViews';
 import { RecordPreview } from '@ui/components/list/RecordPreview';
 import { ListMessage, ListSkeleton } from '@ui/components/ui/ListFeedback';
+import { checkMeaning, nextCheck } from './operatorStatus';
 import { api } from './api';
 import { exact, PageHead, Pill, When, useLoad } from './kit';
 import './overview.css';
@@ -74,7 +75,7 @@ export default function Overview() {
             </div>}
           <RecordPreview title="Check details" rows={visible} selected={selected} onSelect={setSelected}
             describe={row => ({ name: row.name, fields: [
-              ['Status', row.state], ['Details', row.fact], ['Since', row.since ? exact(row.since) : null],
+              ['Status', row.state], ['What this checks', checkMeaning(row.key)], ['Next step', nextCheck(row)], ['Details', row.fact], ['Since', row.since ? exact(row.since) : null],
               ['Last checked', row.checkedAt ? exact(row.checkedAt) : 'Never checked'],
             ] })} />
         </>}

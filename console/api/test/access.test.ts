@@ -156,8 +156,15 @@ describe('who may change what', () => {
     const w = await world();
     const owner = await w.as('OWNER');
     for (let i = 0; i < 5; i += 1) expect((await w.post(owner.agent, '/step-up', { code: '000000' })).status).toBe(400);
-    expect((await w.post(owner.agent, '/step-up', { code: owner.code() })).status).toBe(400);
-    w.clock.at += STEP_UP_MS + 1000;
+    const blockedAt = w.clock.at;
+    const code = owner.code(); // Getting the next code also advances the test clock.
+    const wait = await w.post(owner.agent, '/step-up', { code });
+    expect(wait.status).toBe(400);
+    expect(wait.body).toMatchObject({ code: 'CODE_WAIT', retryAfter: (blockedAt + STEP_UP_MS - w.clock.at) / 1000 });
+    w.clock.at += 60_000;
+    const remaining = await w.post(owner.agent, '/step-up', { code });
+    expect(remaining.body.retryAfter).toBe(wait.body.retryAfter - 60);
+    w.clock.at = blockedAt + STEP_UP_MS;
     expect((await w.post(owner.agent, '/step-up', { code: owner.code() })).status).toBe(200);
   });
 

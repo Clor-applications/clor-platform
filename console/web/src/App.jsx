@@ -5,7 +5,9 @@ import ClorMark from '@ui/components/brand/ClorMark';
 
 import { api } from './api';
 import { GuardProvider, Loading, Notice } from './kit';
+import OperatorGuide from './OperatorGuide';
 import DeveloperHome from './DeveloperHome';
+import Gate from './Gate';
 import Enrol from './Enrol';
 import Notifications, { useNotifications } from './Notifications';
 import SignIn from './SignIn';
@@ -27,17 +29,17 @@ const ChangeTimeline = React.lazy(() => import('./ChangeTimeline'));
 const YourSignIn = React.lazy(() => import('./YourSignIn'));
 
 const SCREENS = [
-  { path: '/', label: 'Developer Home', icon: House, screen: DeveloperHome },
+  { path: '/', label: 'Daily overview', group: 'Daily work', icon: House, screen: DeveloperHome },
   { path: '/control', label: 'Platform control', icon: PanelsTopLeft, screen: Control },
   { path: '/notifications', label: 'Notifications', icon: Bell, screen: Notifications },
-  { path: '/explore', label: 'Explore', icon: Compass, screen: Explore },
   { path: '/monitoring', label: 'Monitoring & fixes', icon: Stethoscope, screen: Monitoring },
+  { path: '/explore', label: 'Explore', group: 'Tools and help', icon: Compass, screen: Explore },
   { path: '/integrations', label: 'Integrations', icon: Plug, screen: Integrations },
   { path: '/agent-skills', label: 'Agent skills', icon: Plug, screen: AgentSkills, hidden: true },
   { path: '/knowledge', label: 'Knowledge base', icon: BookOpen, screen: Knowledge },
-  { path: '/releases', label: 'Releases', icon: Rocket, screen: Releases },
+  { path: '/releases', label: 'Releases', group: 'Engineering', icon: Rocket, screen: Releases },
   { path: '/pulls', label: 'Pull requests', icon: GitPullRequest, screen: Pulls },
-  { path: '/log', label: 'Audit log', icon: ListChecks, screen: Audit },
+  { path: '/log', label: 'Audit log', group: 'Access and history', icon: ListChecks, screen: Audit },
   { path: '/members', label: 'Members', icon: Users, screen: Members, owner: true },
   { path: '/sign-in', label: 'Your sign-in', icon: KeyRound, screen: YourSignIn },
   { path: '/overview', label: 'Overview', icon: Activity, screen: Overview, hidden: true },
@@ -64,10 +66,25 @@ export default function App() {
   const [me, setMe] = useState(undefined);
   const [error, setError] = useState('');
   const [path, go] = usePath();
+  const [leaving, setLeaving] = useState('');
+  const signOut = async () => {
+    if (leaving === 'busy') return;
+    setLeaving('busy');
+    try {
+      const result = await api.signOut();
+      if (!result?.ok) throw new Error('Unconfirmed sign-out');
+      window.location.replace('/');
+    } catch {
+      setLeaving('failed');
+    }
+  };
 
   const load = useCallback(
     () =>
-      api.me().then(setMe, (e) => {
+      api.me().then(value => {
+        if (typeof value?.authenticator === 'boolean') setMe(value);
+        else setError('Could not confirm your account. Check your connection and try again.');
+      }, (e) => {
         if (e.status === 401 || e.status === 403) setMe(null);
         else setError(e.message);
       }),
@@ -77,13 +94,19 @@ export default function App() {
     load();
   }, [load]);
 
+  if (leaving) return <Gate title={leaving === 'busy' ? 'Signing out…' : 'Sign-out could not be confirmed'}>
+    {leaving === 'busy' ? <Loading /> : <div className="space-y-5">
+      <Notice tone="bad">Your account may still be open. Keep this device with you, check your connection and retry. If this continues, contact a Console owner.</Notice>
+      <button type="button" className="ui-btn ui-btn-brand w-full" onClick={signOut}>Retry sign-out</button>
+    </div>}
+  </Gate>;
   if (error) return <main className="con-gate"><div className="con-gate-box"><Notice tone="bad">{error}</Notice><button type="button" className="ui-btn ui-btn-secondary" onClick={() => { setError(''); load(); }}>Try again</button></div></main>;
   if (me === undefined) return <main className="con-gate"><Loading /></main>;
   if (me === null) return <SignIn onDone={load} />;
-  if (!me.authenticator) return <Enrol me={me} onDone={load} />;
-  if (me.needsCode) return <SignInCode me={me} onDone={load} />;
+  if (!me.authenticator) return <Enrol me={me} onDone={load} onSignOut={signOut} />;
+  if (me.needsCode) return <SignInCode me={me} onDone={load} onSignOut={signOut} />;
 
-  return <SignedInConsole key={me.id} me={me} path={path} go={go} load={load} />;
+  return <SignedInConsole key={me.id} me={me} path={path} go={go} load={load} signOut={signOut} />;
 }
 
 // A stale tab may request a screen from a previous release. Leave the
@@ -106,7 +129,7 @@ class ScreenBoundary extends React.Component {
   }
 }
 
-function SignedInConsole({ me, path, go, load }) {
+function SignedInConsole({ me, path, go, load, signOut }) {
   const notifications = useNotifications(me.id);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const screens = SCREENS.filter((s) => !s.owner || me.role === 'OWNER');
@@ -137,7 +160,6 @@ function SignedInConsole({ me, path, go, load }) {
       window.removeEventListener('popstate', onBack);
     };
   }, [mobileNavOpen]);
-  const signOut = () => api.signOut().finally(() => window.location.assign('/'));
 
   return (
     <GuardProvider>
@@ -156,6 +178,7 @@ function SignedInConsole({ me, path, go, load }) {
             <ul className="con-nav">
               {screens.filter((s) => !s.hidden).map((s) => (
                 <li key={s.path}>
+                  {s.group && <div className="con-nav-group">{s.group}</div>}
                   <a href={s.path} className="con-nav-item" aria-current={s === current ? 'page' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); setMobileNavOpen(false); if (s === current) main.current?.focus(); go(s.path); }}>
                     <s.icon size={16} aria-hidden="true" />
                     <span>{s.label}</span>
@@ -175,6 +198,7 @@ function SignedInConsole({ me, path, go, load }) {
         </aside>
         <main ref={main} id="con-main" className="con-main" tabIndex={-1}>
           <ScreenBoundary key={current.path} label={current.label}>
+            <OperatorGuide current={current} screens={screens} role={me.role} go={go} />
             <React.Suspense fallback={<Loading />}>
               <Screen me={me} go={go} reloadMe={load} notifications={notifications} />
             </React.Suspense>

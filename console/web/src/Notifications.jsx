@@ -15,6 +15,7 @@ const TYPES = {
 export function useNotifications(memberId) {
   const key = `clor.console.notifications.${memberId}`;
   const [seen, setSeen] = useState(() => {
+    if (!memberId) return new Set();
     try {
       const saved = JSON.parse(window.localStorage.getItem(key) || '[]');
       return new Set(Array.isArray(saved) ? saved.filter((id) => typeof id === 'string').slice(-200) : []);
@@ -31,6 +32,7 @@ export function useNotifications(memberId) {
   const markSeen = (ids) => {
     const next = [...new Set([...seen, ...ids])].slice(-200);
     setSeen(new Set(next));
+    if (!memberId) return;
     try { window.localStorage.setItem(key, JSON.stringify(next)); } catch { /* Keep read status for this session. */ }
   };
   return { data, error, loading, reload, events, seen, markSeen, unread: events.filter(({ id }) => !seen.has(id)).length };
