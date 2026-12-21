@@ -128,7 +128,7 @@ export default function Pulls({ me }) {
                       <td data-caption="Written by"><span>{WRITER[p.writtenBy]}<span className="con-quiet"> {p.author}</span></span></td>
                       <td data-caption="Checks"><span><Pill tone={tone}>{word}</Pill>{current && p.fullTests && <span className="con-quiet"> Full tests requested</span>}</span></td>
                       <td data-caption="Size" className="con-num-col"><span>{p.changedFiles} {p.changedFiles === 1 ? 'file' : 'files'}<span className="con-quiet"> +{p.additions} −{p.deletions}</span></span></td>
-                      <td data-caption="Touches"><span>{p.marks.length ? <span className="con-marks">{p.marks.map((m) => <Pill key={m} tone="warn">{MARK[m]}</Pill>)}</span> : <span className="con-quiet">Nothing marked</span>}</span></td>
+                      <td data-caption="Touches"><span>{p.filesTruncated && <Pill tone="warn">Partial list</Pill>}{p.marks.length ? <span className="con-marks">{p.marks.map((m) => <Pill key={m} tone="warn">{MARK[m]}</Pill>)}</span> : !p.filesTruncated && <span className="con-quiet">Nothing marked</span>}</span></td>
                       <td data-caption="Last push"><span><When at={p.pushedAt} /></span></td>
                     </tr>
                     {isOpen ? (
@@ -137,6 +137,7 @@ export default function Pulls({ me }) {
                           <div className="con-detail">
                             <h3 className="con-h3">What happens next</h3>
                             <p>{current ? nextStep(p, owner) : 'Check again before acting. The current status is unconfirmed.'}</p>
+                            {p.filesTruncated && <p>Console shows {p.files.length} of {p.changedFiles} files. Other parts of CLOR may be affected. Ask the owner to review all files on GitHub before merging.</p>}
                             {outside && <p>{parent
                               ? <>This change builds on another proposal. <a className="con-link" href={`/pulls?pull=${parent.number}`}>Review #{parent.number} first</a>.</>
                               : <>The destination is <code>{p.base}</code>. Ask the author which change needs review first.</>}
@@ -157,7 +158,7 @@ export default function Pulls({ me }) {
                               <p>From <code>{p.branch}</code> · {p.headSha?.slice(0, 8) || 'Unknown version'} to <code>{p.base || 'Unknown destination'}</code> · {p.baseSha?.slice(0, 8) || 'Unknown version'}</p>
                               <p>Opened <When at={p.createdAt} /></p>
                               {p.body ? <p className="con-body">{p.body}</p> : null}
-                              <h3 className="con-h3">Files{p.filesTruncated ? ' (first 100)' : ''}</h3>
+                              <h3 className="con-h3">Files{p.filesTruncated ? ` (${p.files.length} of ${p.changedFiles})` : ''}</h3>
                               <ul className="con-files">{p.files.map((f) => <li key={f}><code>{f}</code></li>)}</ul>
                             </details>
                           </div>

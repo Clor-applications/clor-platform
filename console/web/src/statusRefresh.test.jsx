@@ -25,7 +25,7 @@ const status = {
 const feed = { connected: true, reachable: true, checkedAt: now, incidents: [],
   alarms: [{ id: 'clor-api-errors', title: 'More errors', area: 'Shared service', state: 'OK', changedAt: now }] };
 const warning = { ...feed, alarms: [{ ...feed.alarms[0], state: 'ALARM' }] };
-const release = { next: 'NOTHING', reachable: true, runs: [], historyReachable: true, history: [], pending: [], revisions: [] };
+const release = { waiting: { since: 'rel-123', complete: true, empty: true, pulls: [] }, next: 'NOTHING', reachable: true, runs: [], historyReachable: true, history: [], pending: [], revisions: [] };
 const availability = { api: { healthy: true }, databases: [{ name: 'People', id: 'people', healthy: true }],
   surfaces: [{ id: 'books', name: 'Books', url: 'https://books.clor.in/', status: 200 }] };
 

@@ -118,6 +118,32 @@ export const sortNewestFirst = (tags: ReleaseTag[]) => [...tags].sort((a, b) => 
  */
 export const onlyReleaseRecord = (w: Waiting | null | undefined) => Boolean(w && !w.filesTruncated && w.files.length > 0 && w.files.every((f) => f === 'CHANGELOG.md'));
 
+interface Comparison {
+  total_commits: number;
+  commits: { commit: { message: string } }[];
+  files?: { filename: string }[];
+}
+
+// Proposal titles are clues for reviewers. Only the file comparison can establish a record-only change.
+export function releaseComparison(comparison: Comparison): Waiting {
+  const proposals = new Map<number, string>();
+  for (const { commit } of comparison.commits) {
+    const [first, ...body] = commit.message.split(/\r?\n/);
+    const merge = /^Merge pull request #(\d+)\b/.exec(first);
+    const squash = /^(.+) \(#(\d+)\)$/.exec(first);
+    const number = Number(merge?.[1] ?? squash?.[2]);
+    const title = merge ? body.find(line => line.trim()) || first : squash?.[1];
+    if (title && Number.isSafeInteger(number) && number > 0) proposals.set(number, title);
+  }
+  const files = (comparison.files || []).map(f => f.filename);
+  return {
+    commits: comparison.total_commits,
+    pulls: [...proposals].reverse().map(([number, title]) => ({ number, title })),
+    files,
+    filesTruncated: !comparison.files || files.length >= 300 || comparison.total_commits > comparison.commits.length,
+  };
+}
+
 export class GitHubError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -305,7 +331,7 @@ export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHu
           deletions: p.deletions,
           changedFiles: p.changedFiles,
           files: p.files.nodes.map((f: any) => f.path),
-          filesTruncated: p.files.totalCount > p.files.nodes.length,
+          filesTruncated: p.files.totalCount > p.files.nodes.length || p.changedFiles > p.files.nodes.length,
           labels: p.labels.nodes.map((l: any) => l.name),
           createdAt: p.createdAt,
           pushedAt: last?.pushedDate || last?.committedDate || p.createdAt,
@@ -343,17 +369,8 @@ export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHu
 
     async waitingSince(tag, head = 'main') {
       if (!tag) return { commits: 0, pulls: [], files: [], filesTruncated: false };
-      const j = (await read(`${repo}/compare/${encodeURIComponent(tag)}...${encodeURIComponent(head)}?per_page=100`)) as { total_commits: number; commits: any[]; files?: any[] };
-      const pulls = j.commits
-        .map((c) => {
-          const [first, , ...rest] = String(c.commit.message).split('\n');
-          const m = /^Merge pull request #(\d+)/.exec(first);
-          return m ? { number: Number(m[1]), title: rest.find((l) => l.trim()) || first } : null;
-        })
-        .filter((p): p is { number: number; title: string } => Boolean(p))
-        .reverse();
-      const files = (j.files || []).map((f) => f.filename);
-      return { commits: j.total_commits, pulls, files, filesTruncated: files.length >= 300 || j.total_commits > j.commits.length };
+      const comparison = await read(`${repo}/compare/${encodeURIComponent(tag)}...${encodeURIComponent(head)}?per_page=100`);
+      return releaseComparison(comparison as Comparison);
     },
 
     async dispatch(userToken, workflow, inputs) {

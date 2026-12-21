@@ -20,7 +20,7 @@ const overview = { data: {
   failedPulls: [],
 } };
 const feed = { data: { connected: true, reachable: true, alarms: [{ state: 'OK' }], incidents: [] } };
-const releases = { data: { reachable: true, next: 'NOTHING', runs: [] } };
+const releases = { data: { reachable: true, next: 'NOTHING', runs: [], waiting: { since: 'rel-abc', complete: true, empty: true, pulls: [] } } };
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -148,6 +148,9 @@ it('prioritises customer warnings, links to the correct incident, and labels sam
 
 it('does not report all clear while waiting, missing a check or after a failed refresh', () => {
   expect(shiftAdvice(overview, feed, releases).tone).toBe('ok');
+  for (const waiting of [null, { since: 'rel-abc', complete: false, pulls: [{ number: 7 }] }, { since: 'rel-abc', complete: true, pulls: [] }]) {
+    expect(shiftAdvice(overview, feed, { data: { ...releases.data, waiting } })).toMatchObject({ tone: 'warn', href: '/releases' });
+  }
   expect(shiftAdvice({ loading: true }, feed, releases).href).toBeNull();
   expect(shiftAdvice({ ...overview, error: Error() }, feed, releases).href).toBe('/overview');
   expect(shiftAdvice(overview, { ...feed, error: Error() }, releases).href).toBe('/monitoring');

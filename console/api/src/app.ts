@@ -9,7 +9,7 @@ import { z } from 'zod';
 import type { Cloud, ReleaseAdviceEvidence } from './cloud.js';
 import { cloudflareOn, githubOn, passwordOn, type Config } from './config.js';
 import { exploreGuide, guideRevision, visibleRepoPath } from './explore.js';
-import { GitHubError, onlyReleaseRecord, type GitHub, type Run } from './github.js';
+import { GitHubError, onlyReleaseRecord, type GitHub, type Run, type Waiting } from './github.js';
 import { ALARMS, INCIDENT_STEPS, ticketsMatch, type Incident, type IncidentContact } from './incidents.js';
 import { supportPayload, verifyGrant, type Grant } from './grant.js';
 import { blocksConsoleMerge, marksFor, writtenBy } from './marks.js';
@@ -520,11 +520,18 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       const [a, b] = await Promise.all([github.runs(config.workflows.release, { perPage: 15 }), github.runs(config.workflows.rollback, { perPage: 10 })]);
       return [...a, ...b].sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt));
     });
-  const waiting = async (tagRead = tags(), headRead = head()) => {
+  const waiting = async (tagRead: ReturnType<typeof tags>, headRead: ReturnType<typeof head>) => {
     const [t, h] = await Promise.all([tagRead, headRead]);
     const last = t.value?.[0]?.name ?? null;
-    return checked(`waiting:${last}:${h.value?.sha}`, () => github.waitingSince(last, h.value?.sha), 60_000);
+    if (!last || !t.ok || !h.ok || !h.value.sha) return { ok: false as const, value: null, checkedAt: null };
+    return checked(`waiting:${last}:${h.value.sha}`, () => github.waitingSince(last, h.value.sha), 60_000);
   };
+  function changeList(result: Checked<Waiting>, since?: string) {
+    if (!result.ok || !since) return null;
+    const w = result.value;
+    const empty = onlyReleaseRecord(w) || (w.commits === 0 && !w.files.length && !w.filesTruncated);
+    return { since, empty, pulls: empty ? [] : w.pulls, commits: w.commits, marks: marksFor(w.files), complete: !w.filesTruncated };
+  }
   const sha7 = (sha: string) => sha.slice(0, 7);
   const fullRunFor = (runs: Run[] | null, sha: string | undefined) => (runs || []).find((x) => FULL_EVENTS.has(x.event) && x.headSha === sha) || null;
 
@@ -794,9 +801,11 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
 
   // --- overview -----------------------------------------------------------
   guarded.get('/overview', wrap(async (_req, res) => {
+    const headRead = head();
+    const tagRead = tags();
     const [h, t, ci, svc, ready, backup, migration, web, site, staging, open, wait, security] = await Promise.all([
-      head(),
-      tags(),
+      headRead,
+      tagRead,
       ciRuns(),
       apiService(),
       checked('ready', () => cloud.ready()),
@@ -806,7 +815,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       checked('pages:site', () => cloud.pages(config.cloudflare.siteProject), 60_000),
       config.gcp.stagingService ? checked('staging', () => cloud.service(config.gcp.stagingService), 60_000) : Promise.resolve(null),
       pulls(),
-      waiting(),
+      waiting(tagRead, headRead),
       checked('security', () => github.runs('security.yml', { branch: 'main', perPage: 5 }), 120_000),
     ]);
 
@@ -816,7 +825,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       name,
       tone: c.ok ? tone : 'none',
       state: c.ok ? state : 'Could not check',
-      fact: c.ok ? fact : c.value == null ? 'No answer yet from the source.' : `Last good answer: ${fact}`,
+      fact: c.ok || key === 'waiting' ? fact : c.value == null ? 'No answer yet from the source.' : `Last good answer: ${fact}`,
       checkedAt: c.checkedAt,
       link: link || null,
     });
@@ -832,7 +841,13 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     const sec = (security.value || []).find((x) => x.status === 'completed') || null;
     const failing = (open.value || []).filter((p) => p.checks === 'RED');
     const red = failing.length;
-    const pending = onlyReleaseRecord(wait.value) ? 0 : wait.value?.pulls.length || 0;
+    const changes = changeList(wait, t.value?.[0]?.name);
+    const waitingState = !changes ? 'Could not check'
+      : !changes.complete ? 'Partial list' : changes.empty ? 'Nothing waiting'
+      : changes.pulls.length ? `${changes.pulls.length} listed` : 'Changes to review';
+    const waitingDetail = !changes ? 'The last release could not be compared. Ask the owner to check GitHub.'
+      : !changes.complete || (!changes.empty && !changes.pulls.length) ? 'Ask the owner to compare the full change list on GitHub before release.'
+      : `Since ${changes.since}`;
     const stagingRev = staging?.value?.revisions.find((x) => x.name === staging.value?.serving[0]?.revision);
     const gcpConsole =
       config.cloud === 'aws'
@@ -854,7 +869,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
         { ...row('migration', 'Database changes', migration, !migration.value ? 'none' : migration.value.ok ? 'ok' : 'bad', !migration.value ? 'Unknown' : migration.value.ok ? 'Applied' : 'Last run failed', migration.value ? 'Latest migration run' : 'No run yet'), since: ago(migration.value?.endedAt) },
         notConnected({ ...row('tests', 'Tests', ci.ok ? h : ci, !headRun ? 'warn' : headRun.status !== 'completed' ? 'warn' : headRun.conclusion === 'success' ? 'ok' : 'bad', !headRun ? 'Not run' : headRun.status !== 'completed' ? 'Running' : headRun.conclusion === 'success' ? 'Passing' : 'Failing', `main at ${h.value ? sha7(h.value.sha) : 'unknown'}${nightly ? `; last nightly run ${nightly.conclusion === 'success' ? 'passed' : 'failed'}` : ''}`, headRun?.url || actions), since: ago(headRun?.updatedAt) }, ghOn, 'GitHub'),
         notConnected({ ...row('security', 'Security checks', security, !sec ? 'warn' : sec.conclusion === 'success' ? 'ok' : 'bad', !sec ? 'Not run' : sec.conclusion === 'success' ? 'Passing' : 'Failing', 'Dependency audit and secret scan', sec?.url || actions), since: ago(sec?.updatedAt) }, ghOn, 'GitHub'),
-        notConnected(row('waiting', 'Waiting to release', wait.ok ? t : wait, pending ? 'warn' : 'ok', pending ? `${pending} waiting` : 'Nothing waiting', t.value?.[0] ? `Since ${t.value[0].name}` : 'No release recorded yet'), ghOn, 'GitHub'),
+        notConnected(row('waiting', 'Waiting to release', wait, changes?.empty ? 'ok' : 'warn', waitingState, waitingDetail), ghOn, 'GitHub'),
         notConnected(row('pulls', 'Open pull requests', open, red ? 'bad' : 'ok', `${open.value?.length ?? 0} open`, red ? `${red} with failing checks` : 'None failing'), ghOn, 'GitHub'),
         ...(staging ? [{ ...row('staging', 'Staging', staging, staging.value?.serving[0] ? 'ok' : 'none', staging.value?.serving[0] ? 'Running' : 'Unknown', staging.value?.serving[0] ? staging.value.serving[0].revision : 'No revision is serving'), since: ago(stagingRev?.createdAt) }] : []),
       ],
@@ -954,7 +969,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       serving: s.svc.ok ? s.serving : null,
       activeDeployment: active?.since ? { revision: active.revision, tag: activeTag || null, at: active.since } : null,
       historyReachable: ghOn && s.t.ok,
-      waiting: s.wait.value ? { pulls: onlyReleaseRecord(s.wait.value) ? [] : s.wait.value.pulls, commits: s.wait.value.commits, marks: marksFor(s.wait.value.files), since: s.t.value?.[0]?.name || null, complete: !s.wait.value.filesTruncated } : null,
+      waiting: changeList(s.wait, s.t.value?.[0]?.name),
       revisions: (s.svc.value?.revisions || []).map((x) => ({ name: x.name, createdAt: x.createdAt, tag: x.tags.find((y) => y.startsWith('rel-')) || null, serving: s.svc.ok && x.name === s.serving })),
       runs: (s.runs.value || []).slice(0, 12).map((x) => ({ id: x.id, kind: x.workflow === config.workflows.rollback ? 'Roll back' : 'Release', title: x.title, status: x.status, conclusion: x.conclusion, actor: x.actor, at: x.createdAt, url: x.url })),
       pending: s.pending,

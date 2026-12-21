@@ -106,6 +106,18 @@ it('searches the audit log and filters to failed actions', async () => {
 });
 
 describe('Releases', () => {
+  it.each([
+    [null, /could not compare with the last release/i],
+    [{ since: 'rel-123', complete: false, pulls: [], marks: [] }, /partial list/i],
+    [{ since: 'rel-123', complete: true, pulls: [], marks: [] }, /changes found without a proposal number/i],
+    [{ since: 'rel-123', complete: true, empty: true, pulls: [], marks: [] }, /no additional changes/i],
+  ])('explains the comparison to a Viewer %j', async (waiting, message) => {
+    api.releases.mockResolvedValue(releases({ waiting }));
+    show(<Releases me={{ role: 'VIEWER' }} />);
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Stage' })).toBeNull();
+  });
+
   const evidence = {
     target: 'a'.repeat(40), status: 'PARTIAL',
     rows: [
@@ -241,6 +253,19 @@ describe('Releases', () => {
 
 describe('Pull requests', () => {
   const pull = (over = {}) => ({ number: 301, title: 'Leave balance', url: 'https://github.example/301', body: '', draft: false, branch: 'claude/leave', headSha: 'a'.repeat(40), base: 'main', baseSha: 'b'.repeat(40), author: 'suresh-3333', writtenBy: 'AGENT', checks: 'GREEN', fullTests: false, additions: 10, deletions: 2, changedFiles: 1, files: ['apps/people/src/Profile.jsx'], filesTruncated: false, marks: [], createdAt: new Date().toISOString(), pushedAt: new Date().toISOString(), cannotMerge: null, ...over });
+
+  it('warns about files missing from a large draft before opening the file details', async () => {
+    const user = userEvent.setup();
+    api.pulls.mockResolvedValue({ reachable: true, checkedAt: Date.now(), pulls: [
+      pull({ draft: true, filesTruncated: true, files: ['a', 'b'], changedFiles: 409, marks: [], cannotMerge: 'It is still a draft.' }),
+    ] });
+    show(<Pulls me={{ role: 'OWNER', github: { connected: true } }} />);
+    expect(await screen.findByText('Partial list')).toBeVisible();
+    expect(screen.queryByText('Nothing marked')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /#301/ }));
+    expect(screen.getByText(/2 of 409 files/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
+  });
 
   // protects=Merge is offered to an owner only, and only where the API says it can be merged; the reason it cannot is shown; fails_when=Merge appears for an Engineer or on a release-path pull request; no_claim=the API refuses these itself
   it('offers Merge only to an owner on a pull request that can be merged', async () => {

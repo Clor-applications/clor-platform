@@ -138,13 +138,15 @@ export default function Releases({ me, go }) {
 
       <section className="con-section" aria-labelledby="rel-waiting">
         <h2 id="rel-waiting" className="con-h2">Waiting to release{data.waiting?.since ? <span className="con-quiet con-h2-note"> since {data.waiting.since}</span> : null}</h2>
-        {!data.waiting ? <p className="con-quiet">Could not check.</p> : data.waiting.pulls.length === 0 ? <p className="con-quiet">No additional changes are listed since the release record.</p> : (
+        {!data.waiting?.since ? <p>Could not compare with the last release. Refresh and ask the owner to check GitHub before proceeding.</p>
+          : data.waiting.complete && data.waiting.empty ? <p className="con-quiet">No additional changes since the release record.</p> : (
           <>
-            {data.waiting.marks.length ? <p className="con-marks">This release includes: {data.waiting.marks.map((m) => <Pill key={m} tone="warn">{MARK[m]}</Pill>)}</p> : null}
-            {!data.waiting.complete ? <p className="con-quiet">More has changed than is listed here. Check on GitHub before releasing.</p> : null}
-            <ul className="con-list">
+            {!data.waiting.complete ? <p><strong>Partial list.</strong> Some changes may be missing. Ask the owner to check the full comparison on GitHub before release.</p>
+              : !data.waiting.pulls.length && <p>Changes found without a proposal number. Ask the owner to compare the two versions on GitHub before release.</p>}
+            {data.waiting.marks.length ? <p className="con-marks">Areas found  {data.waiting.marks.map((m) => <Pill key={m} tone="warn">{MARK[m]}</Pill>)}</p> : null}
+            {data.waiting.pulls.length > 0 && <ul className="con-list">
               {data.waiting.pulls.map((p) => <li key={p.number} className="con-row"><span className="con-num">#{p.number}</span><span>{p.title}</span></li>)}
-            </ul>
+            </ul>}
           </>
         )}
       </section>

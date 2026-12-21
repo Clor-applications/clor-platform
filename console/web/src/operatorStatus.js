@@ -82,7 +82,12 @@ export function releaseOverview(release) {
     || release.runs.some(run => !run?.status || !run.id)) return null;
   const busy = release.runs.some(run => run.status !== 'completed');
   if (busy !== (release.next === 'BUSY')) return null;
-  return { next: releaseSteps[release.next], waiting: release.runs.find(run => run.status === 'waiting') };
+  const list = release.waiting;
+  const needsReview = !list?.since || !list.complete || (!list.empty && !list.pulls?.length);
+  const next = needsReview && !busy
+    ? ['Check the change list', 'Ask the owner to compare versions on GitHub before confirming what changed for clients.']
+    : releaseSteps[release.next];
+  return { next, needsReview, waiting: release.runs.find(run => run.status === 'waiting') };
 }
 
 // The service records who opened the incident. A later step can be
@@ -156,6 +161,8 @@ export function shiftAdvice(overview, alarms, releases, role) {
   if (waiting) return advice('An update is waiting for review', role === 'OWNER'
     ? 'Confirm the version, destination and effect on clients. Leave it waiting if anything is unclear.'
     : 'Notify the designated owner. You can follow the decision here.', `/releases?run=${waiting.id}`, 'See decision');
+  if (update.needsReview) return advice('Check the change list',
+    'Console could not confirm the full list. Ask the owner to compare versions on GitHub before reporting what changed.', '/releases', 'Review changes');
   if (rows.some(r => r.tone === 'warn')) return advice('Review pending checks', 'Some results still need review. Check their time and status before reporting completion.', '/overview', 'Review checks');
   return advice('No urgent issue reported', 'Check new messages and client reports. These checks cannot confirm every signed-in task.', '/notifications', 'Review messages', 'ok');
 }

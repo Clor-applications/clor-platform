@@ -11,6 +11,15 @@ Use **Console → Releases → What customers can use**. A successful build, an 
 5. Only an owner may exclude an unchanged destination, with a reason. This changes the checklist only. A failed or mixed deployment cannot be excluded. If an on-site connector is required, leave it open. Ask the office administrator to confirm the installed version and last sync. This page has no installation feed.
 6. After a failure, send the details to Engineering. Follow the recovery instructions in that row. Check the affected destination again. API rollback does not restore the website, on-site software or the previous database schema. Review the audit log for earlier decisions.
 
+## When GitHub shows only part of an update
+
+Use a Viewer in a practice environment. Check **Daily overview**, **Pull requests** and **Releases** without starting an update.
+
+- Open a draft with 409 changed files. If only 100 are available, the row should say **Partial list**. Open the row to see both numbers. Ask the owner to read the full comparison on GitHub. A passing test only describes the test result.
+- Compare a change titled “Check the calendar (#656)” with one called “Merge pull request #660” followed by a description. Look for both numbers and readable titles. A saved change without a number should still prompt a review.
+- Simulate a partial comparison without any proposal titles. Ask the participant what could be missing and who can verify it. A failed refresh or missing release record should leave the result unknown.
+- Try a complete comparison where only the release record changed. Check that the list clears. Verify the actual destinations separately before telling a client what they can use.
+
 ## Local regression checks
 
 Run the Console API suite with an isolated test database, then the Console web suite. From a clean checkout build the platform, standalone Books, Console and the website. Check that the HTML head of each includes the corresponding clor-release marker with the full commit. A modified checkout or archive must not claim a verified commit.

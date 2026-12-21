@@ -108,6 +108,30 @@ describe('releases', () => {
 });
 
 describe('after a release', () => {
+  it.each([
+    [false, 'Changes to review'], [true, 'Partial list'],
+  ] as const)('flags unnumbered changes when the comparison is truncated = %s', async (filesTruncated, state) => {
+    const w = await world();
+    const viewer = await w.as('VIEWER');
+    w.github.waitingSince = async () => ({ commits: 1, pulls: [], files: ['apps/admin/index.js'], filesTruncated });
+    const row = (await viewer.agent.get('/api/overview')).body.rows.find((r: any) => r.key === 'waiting');
+    expect(row).toMatchObject({ state, tone: 'warn' });
+    const rel = (await viewer.agent.get('/api/releases')).body;
+    expect(rel.waiting).toMatchObject({ empty: false, complete: !filesTruncated, pulls: [] });
+  });
+
+  it.each(['releaseTags', 'mainHead', 'waitingSince', 'no tag'] as const)('keeps a missing comparison unknown after a good result (%s)', async source => {
+    const w = await world();
+    const viewer = await w.as('VIEWER');
+    expect((await viewer.agent.get('/api/releases')).body.waiting.pulls).toHaveLength(2);
+    w.clock.at += 61_000;
+    if (source === 'no tag') w.github.releaseTags = async () => [];
+    else w.github[source] = async () => { throw Error('unavailable'); };
+    expect((await viewer.agent.get('/api/releases')).body.waiting).toBeNull();
+    const row = (await viewer.agent.get('/api/overview')).body.rows.find((r: any) => r.key === 'waiting');
+    expect(row).toMatchObject({ state: 'Could not check', tone: 'none' });
+  });
+
   // protects=once main holds only the record of the last release, the Console offers no release step and says nothing is waiting; fails_when=it asks for tests or a stage for a CHANGELOG-only merge; no_claim=none beyond protects
   it('offers nothing when only the release record is new', async () => {
     const w = await world();
