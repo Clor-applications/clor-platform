@@ -266,9 +266,9 @@ const shape = (r: any) => ({
 });
 
 /** The staff names for a page of requests. */
-async function withOwners<T extends { assignedToUserId?: string | null }>(rows: T[]) {
+async function withOwners<T extends { assignedToUserId?: string | null }>(rows: T[], db: PlatformDb = platformPrisma) {
   const ids = [...new Set(rows.map((r) => r.assignedToUserId).filter(Boolean))] as string[];
-  const users = ids.length ? await platformPrisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, email: true } }) : [];
+  const users = ids.length ? await db.user.findMany({ where: { id: { in: ids } }, select: { id: true, fullName: true, email: true } }) : [];
   const name = new Map(users.map((u) => [u.id, u.fullName || u.email]));
   return rows.map((r) => ({ ...r, assignedToName: r.assignedToUserId ? name.get(r.assignedToUserId) || null : null }));
 }
@@ -288,14 +288,15 @@ const listQuery = z.object({
   ...rangeFields,
 }).refine(validRange);
 
+const hiddenColumns = z.array(z.enum(['date', 'apps', 'size', 'users', 'owner'])).max(5)
+  .refine(values => new Set(values).size === values.length);
 const savedView = z.strictObject({
   id: z.uuid(),
   name: z.string().trim().min(1).max(48),
   status: z.enum(['all', ...DEMO_STATUSES]),
   view: demoView,
   source: z.string().trim().max(60),
-  hidden: z.array(z.enum(['date', 'apps', 'size', 'users', 'owner'])).max(5)
-    .refine(values => new Set(values).size === values.length),
+  hidden: hiddenColumns,
   ...rangeFields,
 }).refine(validRange);
 const savedSettings = z.strictObject({
@@ -414,35 +415,84 @@ opsDemoRequestsRouter.put('/ops/demo-requests/views', leadWriters, requireOperat
   }),
 );
 
+function demoFilters(filters: z.infer<typeof listQuery>, me: string) {
+  const { status = 'all', view = 'all', source, dateBy, from, to } = filters;
+  const checkedAt = new Date();
+  const dueBy = endOfTodayIst(checkedAt);
+  const dayStart = (date: string) => new Date(date + 'T00:00:00+05:30');
+  const bounds = { ...(from ? { gte: dayStart(from) } : {}), ...(to ? { lt: new Date(+dayStart(to) + DAY) } : {}) };
+  const range = !from && !to ? {} : dateBy === 'demo' ? { demoAt: bounds } : dateBy === 'followUp'
+    ? { followUpAt: bounds } : { createdAt: bounds };
+  const active = { status: { in: OPEN_STATUSES } };
+  const scheduled = { demoAt: { not: null } };
+  const subsets = {
+    all: {},
+    mine: { assignedToUserId: me, OR: [active, scheduled] },
+    unassigned: { ...active, assignedToUserId: null },
+    scheduled,
+    due: { ...active, followUpAt: { lt: dueBy } },
+    mineOverdue: { ...active, assignedToUserId: me, followUpAt: { lt: new Date(+dueBy - DAY) } },
+    minePast: { assignedToUserId: me, demoAt: { lt: checkedAt } },
+  };
+  const byStatus = status === 'all' ? {} : { status };
+  const bySource = source ? { source } : {};
+  const where = { AND: [range, subsets[view], byStatus, bySource] };
+  const sort = view === 'scheduled' || view === 'minePast' ? { demoAt: 'asc' as const }
+    : view === 'due' || view === 'mineOverdue' ? { followUpAt: 'asc' as const } : { createdAt: 'desc' as const };
+  return { where, sort, checkedAt, range, byStatus, bySource, subsets, view };
+}
+
+const exportQuery = z.strictObject({
+  ...listQuery.shape,
+  expected: z.number().int().min(1).max(5000),
+  hidden: hiddenColumns,
+}).omit({ page: true }).refine(validRange);
+
+// Re-evaluate relative dates and staff scope. Return only the visible contact
+// and list fields. The audit records the scope without copying lead details.
+opsDemoRequestsRouter.post('/ops/demo-requests/export', leadWriters, requireOperatorStepUp, (req, res) =>
+  outsideTenant('ops: export demo requests', async () => {
+    res.set('Cache-Control', 'private, no-store');
+    const parsed = exportQuery.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Check the filters and choose up to 5,000 requests.' });
+    const { expected, hidden, ...filters } = parsed.data;
+    const operatorUserId = req.auth!.userId;
+    const { where, sort, view } = demoFilters(filters, operatorUserId);
+    const rows = await platformPrisma.$transaction(async tx => {
+      if (await tx.demoRequest.count({ where }) !== expected) return null;
+      const leads = await tx.demoRequest.findMany({
+        where, orderBy: [sort, { id: 'asc' }], take: expected,
+        select: {
+          id: true, updatedAt: true, name: true, email: true, phone: true, company: true, city: true,
+          source: true, status: true, followUpAt: true, demoAt: true, demoMinutes: true,
+          createdAt: !hidden.includes('date'), apps: !hidden.includes('apps'), companySize: !hidden.includes('size'),
+          users: !hidden.includes('users'), assignedToUserId: !hidden.includes('owner'),
+        },
+      });
+      const named = await withOwners(leads, tx);
+      await tx.operatorAuditEvent.create({ data: {
+        operatorUserId, action: 'DEMO_LIST_EXPORTED', detail: {
+          ...filters, view, source: Boolean(filters.source), hidden, rows: leads.length,
+        },
+      } });
+      return named.map(({ email, phone, assignedToUserId, assignedToName, followUpAt, ...lead }) => ({
+        ...lead, contact: email || phone,
+        ...(!hidden.includes('owner') && { assignedToName }),
+        followUpAt: OPEN_STATUSES.includes(lead.status) ? followUpAt : null,
+      }));
+    }, { isolationLevel: 'RepeatableRead' });
+    if (!rows) return res.status(409).json({ error: 'The list changed. Refresh and check it again.' });
+    res.json({ rows });
+  }),
+);
+
 /** Every request, newest first, by status. */
 opsDemoRequestsRouter.get('/ops/demo-requests', (req, res) =>
   outsideTenant('ops: demo requests', async () => {
     const parsed = listQuery.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: 'Those filters are not right. Clear them and try again.' });
-    const { status = 'all', page = 0, view = 'all', source, dateBy, from, to } = parsed.data;
-    const me = req.auth!.userId;
-    const checkedAt = new Date();
-    const dueBy = endOfTodayIst(checkedAt);
-    const dayStart = (date: string) => new Date(date + 'T00:00:00+05:30');
-    const bounds = { ...(from ? { gte: dayStart(from) } : {}), ...(to ? { lt: new Date(+dayStart(to) + DAY) } : {}) };
-    const range = !from && !to ? {} : dateBy === 'demo' ? { demoAt: bounds } : dateBy === 'followUp'
-      ? { followUpAt: bounds } : { createdAt: bounds };
-    const active = { status: { in: OPEN_STATUSES } };
-    const scheduled = { demoAt: { not: null } };
-    const subsets = {
-      all: {},
-      mine: { assignedToUserId: me, OR: [active, scheduled] },
-      unassigned: { ...active, assignedToUserId: null },
-      scheduled,
-      due: { ...active, followUpAt: { lt: dueBy } },
-      mineOverdue: { ...active, assignedToUserId: me, followUpAt: { lt: new Date(+dueBy - DAY) } },
-      minePast: { assignedToUserId: me, demoAt: { lt: checkedAt } },
-    };
-    const byStatus = status === 'all' ? {} : { status };
-    const bySource = source ? { source } : {};
-    const where = { AND: [range, subsets[view], byStatus, bySource] };
-    const sort = view === 'scheduled' || view === 'minePast' ? { demoAt: 'asc' as const }
-      : view === 'due' || view === 'mineOverdue' ? { followUpAt: 'asc' as const } : { createdAt: 'desc' as const };
+    const { page = 0 } = parsed.data;
+    const { where, sort, checkedAt, range, byStatus, bySource, subsets, view } = demoFilters(parsed.data, req.auth!.userId);
     const count = (key: keyof typeof subsets) => platformPrisma.demoRequest.count({ where: { AND: [range, byStatus, bySource, subsets[key]] } });
     const byState = platformPrisma.demoRequest.groupBy({ by: ['status'], _count: true, where: { AND: [range, bySource, subsets[view]] } });
     const byOrigin = platformPrisma.demoRequest.groupBy({ by: ['source'], _count: true, where: { source: { not: null }, AND: [range, byStatus, subsets[view]] } });

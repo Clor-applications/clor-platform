@@ -4,7 +4,8 @@ import { Err, Loading, countsChanged, errorWords } from './kit';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { dateChoices, dateFilters, emptyList, hiddenColumns, savedFilters } from './demoView';
 import { DemoViewControls } from './DemoViewControls';
-import { opsDemoViews } from './api';
+import { FilteredExport } from './FilteredExport';
+import { opsDemoViews, opsExportDemos } from './api';
 import { LeadEntry } from './LeadEntry';
 import { ArrowLeft } from '@ui/components/ui/lineIcons';
 
@@ -62,6 +63,16 @@ const appointmentTime = d => new Date(d).toLocaleString('en-IN', {
 }) + ' IST';
 const isDue = (d) => Boolean(d) && istDay(d) <= istDay(Date.now());
 const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—');
+
+const demoQuery = view => ({ status: view.status, ...dateFilters(view), ...(view.view !== 'all' ? { view: view.view } : {}), ...(view.source ? { source: view.source } : {}) });
+const demoColumns = hidden => [
+  ['Received (IST)', r => istDay(r.createdAt), 'date'],
+  ['Name', 'name'], ['Email or phone', 'contact'], ['Company', 'company'], ['City', 'city'], ['Source', 'source'],
+  ['Apps', r => appsText(r.apps), 'apps'], ['Size', r => SIZE[r.companySize] || r.companySize, 'size'],
+  ['Users', 'users', 'users'], ['Looked after by', r => r.assignedToName || 'Nobody yet', 'owner'],
+  ['Demo (IST)', r => r.demoAt && istInput(r.demoAt).replace('T', ' ')], ['Minutes', 'demoMinutes'],
+  ['Follow up (IST)', r => r.followUpAt && istDay(r.followUpAt)], ['Status', r => DEMO_STATUS[r.status] || r.status],
+].filter(([, , key]) => !hidden.includes(key));
 
 export function DemoPill({ status }) {
   const tone = status === 'ACCOUNT_CREATED' ? 'ws-pill ws-pill--ok' : status === 'NEW' ? 'ws-pill ws-pill--warn' : status === 'NOT_A_FIT' ? 'ws-pill ws-pill--off' : 'ws-pill';
@@ -129,7 +140,7 @@ function DemoList({ openRequest, role, initial = {}, onFilters, preferences, upd
   useEffect(() => {
     let live = true;
     /* Only the filters in use go on the address. */
-    opsDemoRequests({ status: view.status, page: view.page, ...dateFilters(view), ...(view.view !== 'all' ? { view: view.view } : {}), ...(view.source ? { source: view.source } : {}) })
+    opsDemoRequests({ ...demoQuery(view), page: view.page })
       .then((r) => live && (setData({ ...r, filter: view }), setFailure(null)))
       .catch((e) => live && setFailure({ view, message: errorWords(e, 'load the demo requests') }));
     return () => {
@@ -138,6 +149,7 @@ function DemoList({ openRequest, role, initial = {}, onFilters, preferences, upd
   }, [view, tick]);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   const ready = data?.filter === view && !error;
+  const refresh = () => { setData(null); setTick(n => n + 1); };
   const waiting = data?.counts?.NEW || 0;
   return (
     <>
@@ -182,7 +194,13 @@ function DemoList({ openRequest, role, initial = {}, onFilters, preferences, upd
           {view.view === 'mineOverdue' && <p>Open calls assigned to you, due before today in India. Oldest first.</p>}
           {view.view === 'minePast' && <p>Your scheduled start time has passed. Check the outcome before marking a demo held.</p>}
         </div>
-        {ready && <button type="button" className="ws-link" onClick={() => { setData(null); setTick(n => n + 1); }}>Refresh list</button>}
+        {ready && <div className="flex flex-wrap gap-3 items-center">
+          <button type="button" className="ws-link" onClick={refresh}>Refresh list</button>
+          {canAdd && <FilteredExport data={data} visible={data.requests} refresh={refresh}
+            fileName="clor-demo-requests" subject={data.total === 1 ? 'demo request' : 'demo requests'} columns={demoColumns(hidden)}
+            description="Each request includes the contact shown on screen. Private notes and hidden columns stay out."
+            load={() => opsExportDemos({ ...demoQuery(view), expected: data.total, hidden })} />}
+        </div>}
       </div>
       <Err onRetry={() => { setFailure(null); setTick((n) => n + 1); }}>{error}</Err>
       {!ready ? (

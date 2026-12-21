@@ -406,10 +406,10 @@ html[data-portal='ops'] .ops-nav-item svg {
   text-overflow: ellipsis;
 }
 .ops-nav-count {
-  font-size: 0.75rem;
-  font-weight: 500;
+  font-size: 0.8125rem;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  color: rgb(var(--fg-subtle));
+  color: rgb(var(--fg));
 }
 /* Beside the rail the panel lists the open section only. */
 @media (min-width: 901px) {
@@ -1322,6 +1322,7 @@ html[data-portal='ops'] #ops-main .ops-workflow-card small { font-weight: 500; }
 .ops-lead-filters select { max-width: 100%; min-width: 0; width: auto; }
 .ops-lead-summary { display: flex; gap: 8px 14px; justify-content: space-between; flex-wrap: wrap; align-items: center; margin: 12px 0; font-size: 14px; }
 .ops-lead-summary p { margin: 0; }
+.ops-filtered-export [role="alert"] { max-width: 32ch; margin-block: 8px; font-size: 14px; line-height: 1.5; white-space: normal; }
 .ops-lead-summary .ws-item-sub { display: inline; font-size: inherit; }
 @media (max-width: 540px) {
   .ops-lead-filters select { flex: 1 1 100%; }
