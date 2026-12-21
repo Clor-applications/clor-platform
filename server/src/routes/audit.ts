@@ -1,9 +1,10 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
 
 import { prisma } from '../utils/prisma.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { requireAuth } from '../middleware/auth.js';
+import { withFreshAccess } from '../utils/accessCache.js';
 import { requireTenantContext } from '../middleware/tenantContext.js';
 import { requirePermission } from '../middleware/rbac.js';
 import { PermissionAction } from '../constants/enums.js';
@@ -11,6 +12,7 @@ import { peoplePrisma } from '../utils/peoplePrisma.js';
 import { leavingInAudit } from '../middleware/auditMutations.js';
 import { leavingReasonFilter } from '../services/people/companyChoices.js';
 import { otherCompany } from '../utils/companyWords.js';
+import { accessForRequest, COMPANY_WIDE } from '../services/access.js';
 import { auditReferences } from '../services/auditReferences.js';
 
 /**
@@ -27,6 +29,7 @@ import { auditReferences } from '../services/auditReferences.js';
  * updates or deletes a row, and there should never be one.
  */
 export const auditRouter = Router();
+auditRouter.use('/orgs/:orgId/audit', (_req, _res, next) => withFreshAccess(() => next()));
 auditRouter.use(requireAuth, requireTenantContext);
 
 const AUDIT_VIEW = requirePermission('SETTINGS', PermissionAction.VIEW, 'Audit trail');
@@ -38,8 +41,11 @@ const querySchema = z.object({
   action: z.string().max(40).optional(),
   userId: z.string().max(60).optional(),
   /** ISO dates, inclusive. `to` covers the whole day, not midnight. */
-  from: z.string().max(30).optional(),
-  to: z.string().max(30).optional(),
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+  branchId: z.string().trim().min(1).max(60).optional(),
+  report: z.enum(['summary', 'page', 'export']).optional(),
+  asOf: z.iso.datetime().optional(),
   q: z.string().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
   cursor: z.string().max(60).optional(),
@@ -92,12 +98,46 @@ function sourceApp(entity: string) {
   return 'accounting';
 }
 
+// Membership alone does not give someone the same audit role in every
+// branch. Never carry a warehouse grant into a different branch.
+async function auditScope(req: Request, selected?: string) {
+  const { accountId, orgId, allowedBranchIds, branchId, warehouseId } = req.tenant!;
+  const branches = await platformPrisma.branch.findMany({
+    where: { accountId, orgId, id: { in: allowedBranchIds } },
+    select: { id: true, branchName: true, branchCode: true }, orderBy: [{ branchName: 'asc' }, { id: 'asc' }],
+  });
+  const view = 'SETTINGS::Audit trail::VIEW';
+  const download = 'SETTINGS::Audit trail::EXPORT';
+  const company = await accessForRequest(req, COMPANY_WIDE);
+  const all = company.permissions.has(view) && company.permissions.has(download);
+  const visible: { id: string; name: string; code: string; canExport: boolean }[] = [];
+  for (const b of branches) {
+    const rights = all ? company : await accessForRequest(req, b.id, b.id === branchId ? warehouseId : undefined);
+    if (rights.permissions.has(view)) visible.push({ id: b.id, name: b.branchName, code: b.branchCode, canExport: rights.permissions.has(download) });
+  }
+  const chosen = selected ? visible.filter(b => b.id === selected) : visible;
+  if (!chosen.length) return null;
+  // Employee app decisions are recorded with an empty branch. Never guess a
+  // branch or show those records to someone limited to part of the company.
+  const branchIds = chosen.map(b => b.id).sort();
+  const includesCompany = !selected && company.permissions.has(view)
+    && chosen.length === await platformPrisma.branch.count({ where: { accountId, orgId } });
+  return { branches: visible, branchIds, includesCompany, logBranches: includesCompany ? [...branchIds, ''] : branchIds,
+    canExport: chosen.every(b => b.canExport) && (!includesCompany || company.permissions.has(download)) };
+}
+const noBranch = { error: 'This activity report is no longer available with your branch access. Choose an available branch.', code: 'AUDIT_BRANCH_DENIED' };
+
 auditRouter.get('/orgs/:orgId/audit', AUDIT_VIEW, async (req, res) => {
   if (String(req.params.orgId) !== req.tenant!.orgId) {
     return otherCompany(res);
   }
   const { accountId, orgId } = req.tenant!;
   const q = querySchema.parse(req.query);
+  const scope = await auditScope(req, q.branchId);
+  if (!scope) return res.status(403).json(noBranch);
+  if (q.report === 'export' && !scope.canExport) return res.status(403).json({ error: 'Export requires permission for every selected branch.', code: 'AUDIT_EXPORT_DENIED' });
+  if (q.from && q.to && q.from > q.to) return res.status(400).json({ error: 'Choose an end date on or after the start date.' });
+  const asOf = new Date(Math.min(Date.now(), q.asOf ? Date.parse(q.asOf) : Infinity));
   const documentEntities: Record<string, string[]> = {
     INVOICE: ['INVOICE', 'ACCOUNTING_INVOICE'], BILL: ['BILL', 'ACCOUNTING_BILL'],
     EXPENSE: ['EXPENSE', 'ACCOUNTING_EXPENSE'], JOURNAL: ['JOURNAL', 'ACCOUNTING_LEDGER'],
@@ -107,29 +147,26 @@ auditRouter.get('/orgs/:orgId/audit', AUDIT_VIEW, async (req, res) => {
     DELIVERY_CHALLAN: ['DELIVERY_CHALLAN', 'ACCOUNTING_DELIVERY_CHALLAN'], STOCK_TRANSFER: ['STOCK_TRANSFER', 'ACCOUNTING_STOCK_TRANSFER'],
   };
   const limit = q.limit ?? 50;
-  const matchingRecords = q.q ? await auditReferences(req, { query: q.q, app: q.app }) : [];
+  const matchingRecords = q.q ? await auditReferences(req, { query: q.q, app: q.app }, scope.branchIds) : [];
 
-  const createdAt: { gte?: Date; lte?: Date } = {};
-  if (q.from) {
-    const d = new Date(`${q.from}T00:00:00.000Z`);
-    if (!Number.isNaN(d.getTime())) createdAt.gte = d;
-  }
-  if (q.to) {
-    // The whole of the closing day. Without this, "to = today" returns nothing
-    // that happened today, which reads as a missing entry rather than a filter.
-    const d = new Date(`${q.to}T23:59:59.999Z`);
-    if (!Number.isNaN(d.getTime())) createdAt.lte = d;
-  }
+  // The reporting UI uses complete Indian calendar days. Preserve UTC
+  // for existing document queries that do not request a report.
+  const zone = q.report ? '+05:30' : 'Z';
+  const end = q.to ? new Date(q.to + 'T23:59:59.999' + zone) : null;
+  const createdAt = {
+    gte: q.from ? new Date(q.from + 'T00:00:00' + zone) : undefined,
+    lte: end && end < asOf ? end : asOf,
+  };
 
   const where = {
     accountId,
     orgId,
-    ...(q.documentOnly ? { branchId: { in: req.tenant!.allowedBranchIds } } : {}),
+    branchId: { in: scope.logBranches },
     ...(q.entity ? { entity: q.documentOnly ? { in: documentEntities[q.entity] || [q.entity] } : q.entity } : {}),
     ...(q.entityId ? { entityId: q.entityId } : {}),
     ...(q.action ? { action: q.action } : {}),
     ...(q.userId ? { createdByUserId: q.userId } : {}),
-    ...(Object.keys(createdAt).length ? { createdAt } : {}),
+    createdAt,
     ...(q.app ? APP_WHERE[q.app] : {}),
     ...(q.q ? { AND: [{ OR: [
       { message: { contains: q.q, mode: 'insensitive' as const } },
@@ -143,13 +180,17 @@ auditRouter.get('/orgs/:orgId/audit', AUDIT_VIEW, async (req, res) => {
     ] }] } : {}),
   };
 
-  /*
-   * One row more than asked for, to know whether there is another page without
-   * a second count query over a table that only grows.
-   */
+  if (q.cursor && !await platformPrisma.auditLog.findFirst({ where: { ...where, id: q.cursor }, select: { id: true } })) {
+    return res.status(409).json({ error: 'The report changed. Refresh to view current results.' });
+  }
+  // Count the full filtered set once. Older clients still read just a page.
+  const groups = q.report === 'summary' ? await platformPrisma.auditLog.groupBy({
+    by: ['entity', 'action'], where, _count: { _all: true },
+  }) : undefined;
+  const totals = groups?.map(g => ({ entity: g.entity, app: sourceApp(g.entity), action: g.action, count: g._count._all }));
   const rows = await platformPrisma.auditLog.findMany({
     where,
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: limit + 1,
     ...(q.cursor ? { cursor: { id: q.cursor }, skip: 1 } : {}),
   });
@@ -168,7 +209,7 @@ auditRouter.get('/orgs/:orgId/audit', AUDIT_VIEW, async (req, res) => {
   };
 
   const page = rows.slice(0, limit);
-  const references = await auditReferences(req, { entries: page });
+  const references = await auditReferences(req, { entries: page }, scope.branchIds);
   const referenceOf = new Map(references.flatMap(({ entities, id, label }) => entities.map((entity) => [`${entity}:${id}`, label])));
   const parsed = page.map((r) => {
     try {
@@ -188,7 +229,11 @@ auditRouter.get('/orgs/:orgId/audit', AUDIT_VIEW, async (req, res) => {
   const subjectIds = [...new Set(leavings.map((l) => l?.employeeId).filter(Boolean) as string[])];
   const subjects = new Map(subjectIds.length ? (await peoplePrisma.employee.findMany({ where: { orgId, id: { in: subjectIds } }, select: { id: true, userId: true, dateOfLeaving: true } })).map((e) => [e.id, e]) : []);
   const shows = leavings.some(Boolean) ? await leavingReasonFilter(req, [...subjects.values()]) : () => true;
+  res.setHeader('Cache-Control', 'private, no-store');
   res.json({
+    ...(q.report ? { accountId, orgId, viewerId: req.auth!.userId, branchIds: scope.branchIds, includesCompany: scope.includesCompany,
+      branches: q.report === 'summary' ? scope.branches : undefined, canExport: scope.canExport,
+      asOf, totals, total: totals?.reduce((sum, group) => sum + group.count, 0) } : {}),
     entries: page.map((r, i) => {
       const leaving = leavings[i];
       const subject = leaving?.employeeId ? subjects.get(leaving.employeeId) : undefined;
@@ -197,6 +242,7 @@ auditRouter.get('/orgs/:orgId/audit', AUDIT_VIEW, async (req, res) => {
       const actorType = r.entity === 'SupportGrant' ? metadata?.actorType || (['APPROVED', 'REFUSED'].includes(r.action) || (r.action === 'ENDED' && r.message === 'Ended CLOR support access') ? 'Customer' : 'CLOR support') : null;
       return {
         id: r.id,
+        branchId: r.branchId,
         entity: r.entity,
         app: sourceApp(r.entity),
         entityId: r.entityId,
@@ -231,8 +277,11 @@ auditRouter.get('/orgs/:orgId/audit/facets', AUDIT_VIEW, async (req, res) => {
    * heaviest query on the screen. A group-by is answered by the database
    * rather than by fetching rows and reducing them here.
    */
-  const app = querySchema.shape.app.safeParse(req.query.app).data;
-  const where = { accountId, orgId, ...(app ? APP_WHERE[app] : {}) };
+  const { app, branchId } = querySchema.pick({ app: true, branchId: true }).parse(req.query);
+  const scope = await auditScope(req, branchId);
+  if (!scope) return res.status(403).json(noBranch);
+  res.setHeader('Cache-Control', 'private, no-store');
+  const where = { accountId, orgId, branchId: { in: scope.logBranches }, ...(app ? APP_WHERE[app] : {}) };
   const [entities, actions] = await Promise.all([
     platformPrisma.auditLog.groupBy({ by: ['entity'], where }),
     platformPrisma.auditLog.groupBy({ by: ['action'], where }),

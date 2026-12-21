@@ -11,8 +11,9 @@ type Reference = { id: string; entities: string[]; label: string };
 type SourceRow = { id: string; label: string; employeeId?: string | null };
 
 /** Resolve record labels using the source screen's read grants and company scope. */
-export async function auditReferences(req: Request, lookup: { query: string; app?: string } | { entries: { entity: string; entityId: string }[] }): Promise<Reference[]> {
-  const { accountId, orgId, allowedBranchIds } = req.tenant!;
+export async function auditReferences(req: Request, lookup: { query: string; app?: string } | { entries: { entity: string; entityId: string }[] }, reportBranches?: string[]): Promise<Reference[]> {
+  const { accountId, orgId } = req.tenant!;
+  const allowedBranchIds = req.tenant!.allowedBranchIds.filter(id => !reportBranches || reportBranches.includes(id));
   const company = { accountId, orgId };
   const query = 'query' in lookup ? lookup.query : '';
   const entries = 'entries' in lookup ? lookup.entries : null;

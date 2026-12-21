@@ -38,7 +38,13 @@ beforeEach(() => {
   api.getMySessions.mockResolvedValue({ sessions: [{ id: 's1', userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14.5; rv:128.0) Gecko/20100101 Firefox/128.0', ip: '10.0.0.1', createdAt: new Date().toISOString(), lastSeenAt: new Date().toISOString() }] });
   api.getAuthEvents.mockResolvedValue({ events: [{ id: 'e1', eventType: 'LOGIN_FAILED', createdAt: new Date().toISOString(), userEmail: 'a@neev.in', ip: '10.0.0.2' }] });
   api.listAuditFacets.mockResolvedValue({ entities: ['INVOICE'], actions: ['UPDATE'] });
-  api.listAudit.mockResolvedValue({ entries: [{ id: 'a1', at: new Date().toISOString(), action: 'UPDATE', entity: 'INVOICE', message: 'Invoice INV-7 edited', metadata: { changes: { total: { from: 12000, to: 1200 } } }, by: { name: 'Asha', email: 'asha@neev.in' } }], nextCursor: 'c2' });
+  const event = { id: 'a1', at: new Date().toISOString(), action: 'UPDATE', entity: 'INVOICE', message: 'Invoice INV-7 edited', metadata: { changes: { total: { from: 12000, to: 1200 } } }, by: { name: 'Asha', email: 'asha@neev.in' } };
+  const entries = ['a1', 'c2', 'a3'].map(id => ({ ...event, message: id === 'a1' ? event.message : 'Other change', branchId: 'west', id }));
+  const report = { orgId: 'A', accountId: 'c', viewerId: 'user', branchIds: ['west'], total: 3, canExport: true, asOf: '2025-02-01T00:00:00Z' };
+  api.listAudit.mockImplementation(({ cursor, report: mode }) => Promise.resolve({
+    ...report, entries: mode === 'export' ? entries : cursor ? entries.slice(2) : entries.slice(0, 2),
+    nextCursor: cursor || mode === 'export' ? null : 'c2',
+  }));
 });
 
 /* Redesign W-R7: the security pages, rebuilt on the Workspace kit, keep what they did. */
@@ -144,6 +150,8 @@ describe('audit trail', () => {
     fireEvent.click(screen.getByRole('button', { name: /Load older entries/ }));
     await waitFor(() => expect(api.listAudit).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'c2' })));
     fireEvent.click(screen.getByRole('button', { name: /^Export$/ }));
+    await waitFor(() => expect(api.exportRows).toHaveBeenCalled());
+    expect(api.exportRows.mock.calls[0][0].rows).toHaveLength(3);
     expect(api.exportRows.mock.calls[0][0].rows[0]).toMatchObject({ action: 'UPDATE', by: 'Asha' });
   });
 });

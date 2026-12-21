@@ -16,7 +16,14 @@ import { exportRows } from '@ui/components/ListToolbar';
 
 const entry = (id, message) => ({ id, at: new Date().toISOString(), action: 'UPDATE', entity: 'INVOICE', message, by: { name: 'Asha' } });
 
+const report = (entries, extra = {}) => ({
+  viewerId: 'owner', accountId: 'account', orgId: 'A', branchIds: ['west'],
+  branches: [{ id: 'west', name: 'West', code: 'W' }], canExport: true,
+  total: entries.length, asOf: '2026-01-01T00:00:00.000Z',
+  entries: entries.map(e => ({ ...e, branchId: 'west' })), ...extra,
+});
 beforeEach(() => {
+  exportRows.mockReset();
   localStorage.clear();
   scope.company = 'A';
   scope.user = 'owner';
@@ -28,27 +35,27 @@ beforeEach(() => {
 /* Audit 21 Nov 2026: every key asked the server, and a slow early reply could replace a later one. */
 describe('Audit trail search', () => {
   it('exports the record reference and distinguishes customer consent from CLOR support', async () => {
-    api.listAudit.mockResolvedValueOnce({ entries: [
+    api.listAudit.mockResolvedValue(report([
       { ...entry('grant-approved', 'Let CLOR support in'), action: 'APPROVED', entity: 'SupportGrant', entityId: 'grant-1' },
       { ...entry('grant-viewed', 'CLOR support opened a page'), action: 'VIEWED', entity: 'SupportGrant', entityId: 'grant-1' },
       { ...entry('transfer', 'Added branch'), entity: 'Branch', entityId: 'branch-1', metadata: { body: { branchCode: 'QA-XFER' } } },
-    ] });
+    ]));
     render(<AuditTrail />);
     await screen.findAllByText('QA-XFER');
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
-    expect(exportRows).toHaveBeenLastCalledWith(expect.objectContaining({ rows: [
+    await waitFor(() => expect(exportRows).toHaveBeenLastCalledWith(expect.objectContaining({ rows: [
       expect.objectContaining({ actorType: 'Customer', recordId: 'grant-1' }),
       expect.objectContaining({ actorType: 'CLOR support', recordId: 'grant-1' }),
       expect.objectContaining({ reference: 'QA-XFER', recordId: 'branch-1' }),
-    ] }));
+    ] })));
   });
   it('uses the recorded app for historical People entities and their export', async () => {
-    api.listAudit.mockResolvedValueOnce({ entries: [{ ...entry('p1', 'Recruitment activity'), entity: 'Candidate', app: 'people' }] });
+    api.listAudit.mockResolvedValue(report([{ ...entry('p1', 'Recruitment activity'), entity: 'Candidate', app: 'people' }]));
     render(<AuditTrail />);
     await screen.findByText('Recruitment activity');
     expect(screen.getAllByText('People').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Export' }));
-    expect(exportRows).toHaveBeenLastCalledWith(expect.objectContaining({ rows: [expect.objectContaining({ app: 'People' })] }));
+    await waitFor(() => expect(exportRows).toHaveBeenLastCalledWith(expect.objectContaining({ rows: [expect.objectContaining({ app: 'People' })] })));
   });
 
   it('asks once, 250ms after the last key, and drops a stale reply', async () => {
@@ -135,4 +142,76 @@ it('restores a saved audit scope before the app list finishes loading', async ()
   localStorage.setItem('clor.A.audit.app.owner', 'people');
   render(<AuditTrail />);
   await waitFor(() => expect(api.listAudit).toHaveBeenCalledWith(expect.objectContaining({ app: 'people' })));
+});
+
+it('keeps totals independent of loaded rows and rechecks rights before each export page', async () => {
+  const data = report([entry('one', 'First change')], { total: 3, totals: [{ entity: 'INVOICE', action: 'UPDATE', count: 3 }], nextCursor: 'one' });
+  api.listAudit.mockResolvedValueOnce(data)
+    .mockResolvedValueOnce(report([entry('one', 'First change'), entry('two', 'Second')], { nextCursor: 'two' }))
+    .mockRejectedValueOnce({ status: 403 });
+  render(<AuditTrail />);
+  await screen.findByText('3 matching changes');
+  expect(screen.getByText(/1 shown · Checked/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Export'));
+  await screen.findByText(/No file was saved/);
+  expect(api.listAudit).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'two', report: 'export', asOf: data.asOf }));
+  expect(screen.queryByText('First change')).toBeNull();
+  expect(exportRows).not.toHaveBeenCalled();
+});
+
+it('does not download when scope changes on the second page', async () => {
+  const first = report([entry('a', 'West activity')], { total: 2, nextCursor: 'a' });
+  api.listAudit.mockResolvedValueOnce(first).mockResolvedValueOnce(first)
+    .mockResolvedValueOnce(report([entry('b', 'East activity')], { branchIds: ['east'] }));
+  render(<AuditTrail />);
+  await screen.findByText('2 matching changes');
+  fireEvent.click(screen.getByText('Export'));
+  await screen.findByText(/No file was saved/);
+  expect(exportRows).not.toHaveBeenCalled();
+});
+
+it('keeps view-only users from exporting and prevents saving personal searches', async () => {
+  api.listAudit.mockResolvedValue(report([entry('a', 'Review')], { canExport: false }));
+  render(<AuditTrail />);
+  await screen.findByText(/Viewing only/);
+  expect(screen.getByText('Export')).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Search activity'), { target: { value: 'private' } });
+  fireEvent.click(screen.getByText('Saved view and CSV columns'));
+  expect(screen.getByText('Save as default')).toBeDisabled();
+  expect(screen.getByText('Copy branch link')).toBeDisabled();
+});
+
+it('refuses a link for another company without loading a broader report', async () => {
+  window.history.replaceState(null, '', '?s.activity=' + encodeURIComponent(JSON.stringify({ org: 'other', branchId: 'secret' })));
+  try {
+    render(<AuditTrail />);
+    await screen.findByText(/belongs to another company/);
+    expect(api.listAudit).not.toHaveBeenCalled();
+    expect(api.listAuditFacets).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Show my available branches'));
+    await screen.findByText('Invoice INV-7 edited');
+  } finally { window.history.replaceState(null, '', '/'); }
+});
+
+it('labels a company entry without a recorded branch in the list and authorised export', async () => {
+  const entries = [{ ...entry('company', 'Employee decision'), branchId: '' }];
+  const snapshot = report(entries, { entries, includesCompany: true });
+  api.listAudit.mockResolvedValue(snapshot);
+  render(<AuditTrail />);
+  await screen.findByText('No branch recorded');
+  fireEvent.click(screen.getByText('Export'));
+  await waitFor(() => expect(exportRows).toHaveBeenCalledWith(expect.objectContaining({
+    rows: [expect.objectContaining({ branch: 'No branch recorded' })],
+  })));
+});
+
+it('stops a download if company permission changes even with the same listed branches', async () => {
+  const rows = [entry('a', 'West activity')];
+  api.listAudit.mockResolvedValueOnce(report(rows, { includesCompany: true }))
+    .mockResolvedValueOnce(report(rows, { includesCompany: false }));
+  render(<AuditTrail />);
+  await screen.findByText('West activity');
+  fireEvent.click(screen.getByText('Export'));
+  await screen.findByText(/No file was saved/);
+  expect(exportRows).not.toHaveBeenCalled();
 });

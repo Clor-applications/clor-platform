@@ -23,7 +23,15 @@
  * Off (TTL 0) outside production unless ACCESS_CACHE_TTL_MS is set, so tests
  * that change memberships straight in the database see the change at once.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Request, Response, NextFunction } from 'express';
+
+// Sensitive multi-page reads must observe membership and role changes
+// made by a different process between requests, even with a warm cache.
+const fresh = new AsyncLocalStorage<boolean>();
+export function withFreshAccess<T>(fn: () => T) {
+  return fresh.run(true, fn);
+}
 
 const MAX_ENTRIES = 5000;
 
@@ -44,7 +52,7 @@ export function accessCacheTtlMs() {
  */
 export async function cachedAccess<T>(key: string, load: () => Promise<T>, keep: (value: T) => boolean = () => true, maxTtlMs = Infinity): Promise<T> {
   const ttl = Math.min(accessCacheTtlMs(), maxTtlMs);
-  if (ttl <= 0) return load();
+  if (ttl <= 0 || fresh.getStore()) return load();
 
   const hit = store.get(key);
   if (hit && hit.expires > Date.now()) return hit.value as T;
