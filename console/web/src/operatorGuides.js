@@ -114,7 +114,7 @@ export const guides = {
     goal: 'Find who made a change',
     purpose: 'Check recorded Console actions, who performed them and when.',
     steps: [
-      'Search by action or reference. Check the date and person on the matching row.',
+      'Choose dates in India time. Search by action or reference and load earlier entries if the search is incomplete.',
       'Use Failed actions only to investigate an unsuccessful attempt. Clear the filter to find later attempts.',
       'Record the reference, time and outcome in the internal case. Keep private reasons within the authorised team.',
     ],

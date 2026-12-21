@@ -1195,8 +1195,22 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
   // --- audit and members --------------------------------------------------
   guarded.get('/audit', wrap(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
-    const events = await store.listAudit({ action: typeof req.query.action === 'string' && req.query.action ? req.query.action : undefined, memberId: typeof req.query.who === 'string' && req.query.who ? req.query.who : undefined, limit: 200 });
-    res.json({ events: events.map((e) => ({ id: e.id, at: e.at, who: e.actor, action: e.action, target: e.target, reason: e.reason, detail: e.detail })) });
+    const day = z.iso.date().refine(value => value >= '0001-01-01');
+    const parsed = z.object({
+      from: day.optional(), to: day.optional(), action: z.string().optional(), who: z.string().optional(),
+      before: z.string().regex(/^[1-9][0-9]{0,18}$/).refine(value => value.length < 19 || value <= '9223372036854775807').optional(),
+    }).safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ error: 'Check the dates or refresh the audit log.' });
+    const { from, to, action, who, before } = parsed.data;
+    if (from && to && from > to) return res.status(400).json({ error: 'Choose an end date on or after the start date.' });
+    const midnight = (day: string) => Date.parse(day + 'T00:00:00+05:30');
+    const rows = await store.listAudit({
+      from: from ? new Date(midnight(from)) : undefined, until: to ? new Date(midnight(to) + 86400000) : undefined,
+      action, memberId: who, beforeId: before, limit: 201,
+    });
+    const events = rows.slice(0, 200);
+    res.json({ checkedAt: new Date(now()), next: rows.length > events.length ? events.at(-1)?.id : null,
+      events: events.map((e) => ({ id: e.id, at: e.at, who: e.actor, action: e.action, target: e.target, reason: e.reason, detail: e.detail })) });
   }));
 
   guarded.get('/members', requireRole('OWNER'), wrap(async (_req, res) => {

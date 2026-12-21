@@ -67,6 +67,9 @@ describe.skipIf(!server)('the Postgres store', () => {
     expect((await store.listAudit({ action: 'ROLLED_BACK', limit: 10 })).map((e) => e.reason)).toEqual(['Errors']);
     expect((await store.listAudit({ target: 'c5fbc8e', limit: 10 })).map(e => e.action)).toEqual(['RELEASE_STAGED']);
     expect(await store.listAudit({ memberId: 'm-42', limit: 10 })).toEqual([]);
+    expect(await store.listAudit({ beforeId: all[0].id, limit: 10 })).toEqual([all[1]]);
+    expect(await store.listAudit({ until: new Date(0), limit: 10 })).toEqual([]);
+    expect(await store.listAudit({ from: new Date(0), limit: 10 })).toEqual(all);
   });
 
   it('attaches request evidence once without overwriting an incident step', async () => {
