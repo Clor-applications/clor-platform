@@ -344,6 +344,7 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
                 <div><dt>Status</dt><dd><span className={`ws-pill ${STATUS[t.status]?.[1] || ''}`}>{STATUS[t.status]?.[0]}</span></dd></div>
                 <div><dt>Priority</dt><dd><span className={`ws-pill ${PRIORITY[t.priority]?.[1] || ''}`}>{PRIORITY[t.priority]?.[0]}</span></dd></div>
                 <div><dt>Looked after by</dt><dd>{t.assignedTo ? (mineNow ? 'You' : t.assignedTo.name) : 'Nobody yet'}</dd></div>
+                {t.billingInvoiceNumber ? <div><dt>Linked invoice</dt><dd className="ui-num">{t.billingInvoiceNumber}</dd></div> : null}
                 {t.requestId ? <div><dt>Request ID</dt><dd className="ui-num">{t.requestId}</dd></div> : null}
               </dl>
               {t.requestId ? (

@@ -45,6 +45,61 @@ const open = (c: any, body: Record<string, unknown> = {}) =>
   request(app).post('/api/support/tickets').set(at(c)).send({ subject: 'Payslips show the wrong month', body: 'Every payslip for October says September at the top.', category: 'PROBLEM', app: 'payroll', ...body });
 
 describe('customer tickets', () => {
+  it('finds a renamed payment case beyond the list and keeps concurrent submissions on one ticket', async () => {
+    const { createDraft, issueInvoice } = await import('../billing/invoices.js');
+    const owner = await company('tkpay');
+    const other = await company('tkother');
+    const plain = await member(owner);
+    const support = await staff('SUPPORT');
+    const { accountId, userId } = owner;
+    const draft = await createDraft({ accountId, lines: [{ description: 'CLOR Books', quantity: 1, unitAmount: 100000 }] }, null);
+    const path = '/api/support/payment-ticket/' + draft.id;
+    const fields = { billingInvoiceId: draft.id, category: 'BILLING', app: null, body: 'Please confirm my payment.' };
+    await request(app).get(path).set(at(owner)).expect(404);
+    await open(owner, fields).expect(404);
+    const inv = await issueInvoice(draft.id, null);
+    await request(app).get(path).set(at(other)).expect(404);
+    await open(other, fields).expect(404);
+    await request(app).get(path).set(at(plain)).expect(403);
+    await open(plain, fields).expect(403);
+    await open(owner, { ...fields, category: 'OTHER' }).expect(400);
+    const initial = await request(app).get(path).set(at(owner)).expect(200);
+    expect(initial.headers['cache-control']).toContain('no-store');
+    expect(initial.body).toEqual({ id: draft.id, number: inv.number, ticket: null });
+
+    const results = await Promise.all(['Did my payment arrive?', 'My bank shows a debit'].map(subject => open(owner, { ...fields, subject })));
+    expect(results.map(r => r.status).sort()).toEqual([201, 409]);
+    const { id, code } = results.find(r => r.status === 201)!.body.ticket;
+    const summary = { id, code, status: 'OPEN' };
+    expect(results.find(r => r.status === 409)!.body).toMatchObject({ code: 'PAYMENT_TICKET_EXISTS', ticket: summary });
+    const saved = await db(() => platformPrisma.supportTicket.findMany({ where: { accountId, billingInvoiceId: draft.id }, include: { messages: true } }));
+    expect(saved).toHaveLength(1);
+    expect(saved[0].messages).toHaveLength(1);
+    expect((await request(app).get('/api/ops/tickets/' + id).set(support.h).expect(200)).body.ticket.billingInvoiceNumber).toBe(inv.number);
+    await db(() => platformPrisma.supportTicket.createMany({ data: Array.from({ length: 101 }, (_, i) => ({
+      accountId, openedByUserId: userId, subject: 'Another question ' + i, status: 'CLOSED', createdAt: new Date(Date.now() - 86400000),
+    })) }));
+    const list = (await request(app).get('/api/support/tickets').set(at(owner)).expect(200)).body.tickets;
+    expect(list).toHaveLength(100);
+    expect(list.map((t: any) => t.id)).not.toContain(id);
+    expect((await request(app).get(path).set(at(owner)).expect(200)).body.ticket).toEqual(summary);
+    await db(() => platformPrisma.supportTicket.update({ where: { id }, data: { status: 'SOLVED' } }));
+    await open(owner, fields).expect(409);
+    await db(() => platformPrisma.supportTicket.update({ where: { id }, data: { status: 'CLOSED' } }));
+    const next = (await open(owner, fields).expect(201)).body.ticket;
+    const colleague = await db(() => platformPrisma.user.findUniqueOrThrow({ where: { email: plain.email } }));
+    await db(() => platformPrisma.supportTicket.update({ where: { id: next.id }, data: { openedByUserId: colleague.id } }));
+    expect((await request(app).get(path).set(at(owner)).expect(200)).body.ticket.id).toBe(next.id);
+    await db(() => platformPrisma.accountMembership.update({ where: { accountId_userId: { accountId, userId } }, data: { role: 'BILLING_ADMIN' } }));
+    expect((await request(app).get(path).set(at(owner)).expect(200)).body.ticket).toBeNull();
+    await request(app).get('/api/support/tickets/' + next.id).set(at(owner)).expect(404);
+    const privateTicket = (await open(owner, fields).expect(201)).body.ticket;
+    expect((await open(owner, fields).expect(409)).body.ticket.id).toBe(privateTicket.id);
+    await db(() => platformPrisma.accountMembership.update({ where: { accountId_userId: { accountId, userId } }, data: { role: 'MEMBER' } }));
+    await open(owner, fields).expect(403);
+    await request(app).get(path).set(at(owner)).expect(403);
+  }, 90_000);
+
   it('a member opens one; they and the owner see it, another account does not; CLOR staff hear of it', async ({ onTestFinished }) => {
     const o = await company('tko');
     const m = await member(o);
