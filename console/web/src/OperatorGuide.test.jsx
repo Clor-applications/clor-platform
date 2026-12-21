@@ -274,6 +274,9 @@ it.each([
   ['we were promised more free days', 'Free trial', 'Sales', 'trials'],
   ['free trial ending', 'Free trial', 'Sales', 'trials'],
   ['renewal approval', 'Next bill', 'Billing', 'subscriptions'],
+  ['invitation expired', 'Invitation link', 'Support', 'customers'],
+  ['joining link missing', 'Invitation link', 'Support', 'customers'],
+  ['invite shows another company', 'Wrong company', 'Support', 'tickets'],
   ['client lost access', 'Missing access', 'Support', 'tickets'],
   ['client sees another company after login', 'Wrong company', 'Support', 'tickets'],
 ])('routes %s to the right team without suggesting software approval', (query, label, team, destination) => {
