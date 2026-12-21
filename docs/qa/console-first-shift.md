@@ -65,3 +65,14 @@ In a practice service, have two staff members open and update the same incident.
 5. When the warning clears, describe how to confirm the client can finish the original task. Keep example messages inside the exercise.
 
 Record whether the participant could do this without help and any wording they found unclear. Use the Viewer role throughout.
+
+## Handle a call as a Viewer
+
+Use invented examples. Keep the exercise on screen. Do not contact a client, change a subscription or send a handover.
+
+1. A caller says “Money left my account.” Find **What you can say**. Explain how you would check whether the caller means a CLOR plan or a supplier payment in Books. Show where the private staff note starts.
+2. The caller already sent a question. Explain how to check the existing conversation and agree who follows up. Avoid requesting a second payment or promising a refund.
+3. Try **Free trial** and then **Book a demo**. Use your own words to explain what you need to know for each. Identify who confirms the trial date or the booking.
+4. The client mentions another company’s records. Stop routine checks. Explain what the client should do immediately and who must be alerted privately.
+
+Record any step that required coaching. Check that the operator kept the staff note separate from the words they would use with a caller.

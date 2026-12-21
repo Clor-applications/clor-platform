@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowRight, BookOpen, ChevronDown, Search } from 'lucide-react';
-import { ClientHandover } from './ClientHandover';
+import { CallerExample, ClientHandover } from './ClientHandover';
 import { clientHelpHref } from './clientQuestions';
 import { guides, roleNotes, terms } from './operatorGuides';
 import { operatorQuestions } from './operatorQuestions';
@@ -61,7 +61,7 @@ export default function OperatorGuide({ current, screens, role, go }) {
             <details key={title} open={Boolean(query.trim()) && (answers.length === 1 || (handover.team && answers[0].id === handover.id))}>
               <summary>{title}<ChevronDown size={16} aria-hidden="true" /></summary>
               <dl>
-                <dt>Check first</dt><dd>{first}</dd>
+                <dt>Check first</dt><dd>{first}<CallerExample question={handover} /></dd>
                 <dt>Who can help</dt><dd>{contact}</dd>
                 <dt>Before you finish</dt><dd>{verify}</dd>
               </dl>

@@ -86,6 +86,11 @@ it.each([
   ['invoice won’t save', 'client-save', 'tickets'],
   ['reader sync stopped', 'client-attendance', 'tickets'],
   ['my renewal payment failed', 'client-payment', 'payments'],
+  ['money left my account', 'client-payment', 'payments'],
+  ['two debits for renewal', 'client-payment', 'payments'],
+  ['UPI is pending', 'client-payment', 'payments'],
+  ['Books supplier UPI failed', 'client-books-payment', 'tickets'],
+  ['other client’s records after payment', 'client-privacy', 'tickets'],
   ['invoice charged twice', 'client-payment', 'payments'],
   ['Books vendor payment missing', 'client-books-payment', 'tickets'],
   ['charged twice for Books renewal', 'client-payment', 'payments'],
@@ -97,7 +102,12 @@ it.each([
 
 it('lists each client call once in help and in the shortcut picker', () => {
   const calls = operatorQuestions('', Object.keys(guides).map(path => ({ path }))).filter(q => q.team);
-  for (const key of ['id', 'label', 'title']) expect(new Set(calls.map(q => q[key])).size).toBe(calls.length);
+  for (const { caller, note } of calls) {
+    expect(caller).toEqual(expect.any(String));
+    expect(caller).not.toMatch(/https?:|Ops →|incident channel|ticket ID/i);
+    expect(note).not.toContain(caller);
+  }
+  for (const key of ['id', 'label', 'title', 'caller']) expect(new Set(calls.map(q => q[key])).size).toBe(calls.length);
 });
 
 it('keeps staff recovery and unrelated questions out of customer billing', () => {
@@ -300,15 +310,19 @@ it('copies only the fixed staff note and leaves the search private', async () =>
   await user.type(screen.getByRole('searchbox'), 'quote approval secret999');
   expect(screen.queryByText('Who can approve a release?')).toBeNull();
   expect(screen.getByText('Demo requests')).toBeVisible();
+  expect(screen.getByText(/Which plan and number of users/)).toBeVisible();
   expect(screen.queryByRole('link', { name: /Open Demo requests/ })).toBeNull();
   await user.click(screen.getByText('Prepare a note for Billing'));
   await user.click(screen.getByRole('button', { name: 'Copy handover' }));
   const note = await navigator.clipboard.readText();
   expect(note).toContain('compare the saved quote');
   expect(note).not.toContain('secret999');
+  expect(note).not.toContain('Which plan and number of users');
   await user.clear(screen.getByRole('searchbox'));
   await user.type(screen.getByRole('searchbox'), 'free trial');
   expect(screen.queryByText('Prepare a note for Billing')).toBeNull();
+  expect(screen.queryByText(/Which plan and number of users/)).toBeNull();
+  expect(screen.getByText(/Please keep your current account/)).toBeVisible();
   await user.click(screen.getByText('Prepare a note for Sales'));
   vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('Denied'));
   await user.click(screen.getByRole('button', { name: 'Copy handover' }));

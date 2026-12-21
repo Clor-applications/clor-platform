@@ -91,10 +91,12 @@ describe('platform control page', () => {
     const view = () => <GuardProvider><Control me={{ role: 'VIEWER' }} go={vi.fn()} /></GuardProvider>;
     const page = render(view());
     expect(await screen.findByLabelText('What does the client need?')).toHaveValue('Payment problem');
+    expect(screen.getByText(/Please hold off on paying again/)).toBeVisible();
     expect(screen.getByRole('link', { name: /Open Payments in Ops/ })).toHaveAttribute('href', 'https://ops.clor.in/#/payments');
     window.history.replaceState({}, '', '/control?task=operations&question=private999');
     page.rerender(view());
     expect(screen.getByLabelText('What does the client need?')).toHaveValue('');
+    expect(screen.queryByText(/Please hold off on paying again/)).toBeNull();
     expect(screen.queryByRole('link', { name: /Open Payments in Ops/ })).toBeNull();
     expect(screen.queryByText(/private999/)).toBeNull();
     expect(api.stage).not.toHaveBeenCalled();
