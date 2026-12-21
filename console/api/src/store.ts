@@ -45,6 +45,9 @@ export interface AuditEvent {
 }
 
 export interface AuditFilter {
+  from?: Date;
+  until?: Date;
+  beforeId?: string;
   target?: string;
   action?: string;
   memberId?: string;
@@ -144,10 +147,13 @@ export function memoryStore(now: () => number = Date.now): Store & { audit: Audi
       return row;
     },
     async listAudit(f) {
+      const before = f.beforeId && audit.find(e => e.id === f.beforeId);
+      if (f.beforeId && !before) return [];
       return audit
+        .filter(e => (!f.from || e.at >= f.from) && (!f.until || e.at < f.until) &&
+          (!before || +e.at < +before.at || (+e.at === +before.at && BigInt(e.id) < BigInt(before.id))))
         .filter((e) => (!f.target || e.target === f.target) && (!f.action || e.action === f.action) && (!f.memberId || e.memberId === f.memberId))
-        .slice()
-        .reverse()
+        .sort((a, b) => +b.at - +a.at || Number(b.id) - Number(a.id))
         .slice(0, f.limit);
     },
     async listIncidents() {
@@ -286,6 +292,10 @@ export function pgStore(pool: Pool): Store {
     async listAudit(f) {
       const where: string[] = [];
       const values: unknown[] = [];
+      if (f.from) where.push(`at >= $${values.push(f.from)}`);
+      if (f.until) where.push(`at < $${values.push(f.until)}`);
+      // Resolve the boundary in Postgres to keep sub-millisecond ordering.
+      if (f.beforeId) where.push(`(at, id) < (SELECT at, id FROM console_audit_event WHERE id = $${values.push(f.beforeId)})`);
       if (f.target) where.push(`target = $${values.push(f.target)}`);
       if (f.action) where.push(`action = $${values.push(f.action)}`);
       if (f.memberId) where.push(`member_id = $${values.push(f.memberId)}`);
