@@ -138,6 +138,17 @@ describe('billing', () => {
     expect(screen.getByText('2 / 4')).toBeInTheDocument();
   });
 
+  it('names the sold subscription and its trial while retaining the effective limits', async () => {
+    overview.mockResolvedValueOnce({ ...OVERVIEW, plan: { ...OVERVIEW.plan, name: 'Books Starter' }, renewal: { status: 'trialing' } });
+    entitlement.mockResolvedValueOnce({ plan: { name: 'Full', status: 'active' }, limits: { maxCompanies: 4, maxUsers: 12 } });
+    render(<BillingPreview />);
+    expect(await screen.findByText('Books Starter')).toBeInTheDocument();
+    expect(screen.queryByText('Full')).toBeNull();
+    expect(screen.getByText(/trial/i)).toBeInTheDocument();
+    expect(screen.getByText('3 / 12')).toBeInTheDocument();
+    expect(screen.getByText('2 / 4')).toBeInTheDocument();
+  });
+
   it('offers nothing that would take money', async () => {
     render(<BillingPreview currentCompany={COMPANY} />);
     await waitFor(() => expect(screen.getByText('Practice')).toBeInTheDocument());

@@ -145,7 +145,9 @@ accountRouter.get('/account/overview', ACCOUNT_VIEW, (req, res) =>
     account: account ? { id: account.id, code: account.code || null, name: account.name, since: account.createdAt } : null,
     plan: {
       key: entitlement.planKey,
-      name: entitlement.planName,
+      // The sold plan names the subscription on quotes and renewals. The
+      // accounting feature tier still determines the key and access limits.
+      name: subscription?.planName?.trim() || entitlement.planName,
       status: entitlement.status,
       inGoodStanding: entitlement.inGoodStanding,
       limits: entitlement.limits,
