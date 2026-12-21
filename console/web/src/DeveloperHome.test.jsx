@@ -42,7 +42,7 @@ describe('Daily overview', () => {
     expect(checks.getByRole('link', { name: /API Working/ })).toHaveAttribute('href', '/overview');
     const incident = await queue.findByRole('link', { name: 'Open incident' });
     expect(incident.getAttribute('href')).toBe('/monitoring?incident=books-demo');
-    expect(queue.getAllByRole('listitem')[0].textContent).toContain('Owner Engineer');
+    expect(queue.getAllByRole('listitem')[0].textContent).toContain('Opened by Engineer');
     expect(queue.queryByRole('link', { name: 'Open alert' })).toBeNull();
     expect(queue.getByRole('link', { name: /Books invoice won’t save/ }).getAttribute('href')).toBe('/knowledge?guide=books-save');
     expect(queue.getByRole('link', { name: 'Review change' }).getAttribute('href')).toBe('/pulls?pull=55');

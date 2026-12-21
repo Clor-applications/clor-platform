@@ -8,10 +8,11 @@ Use an authorised Viewer account and a practice service. Give the participant th
 
 - Can they find the practice exercise from Daily overview and recognise it is fictional?
 - Can they distinguish an alert from a confirmed outage and explain why the sign-in page alone is insufficient?
-- Can they identify the assigned engineer and the fallback when no one is named?
+- Can they distinguish the person who opened the record from the person who recorded the last step? Ask how they would confirm who is investigating and when to check back. Repeat with nobody named or no reply. They should know to contact the engineer on duty and ask their shift lead for help if needed.
 - Can they prepare a private handover with the incident reference, time, affected task and a request for the next check? Leave the message unsent. Exclude sign-in codes, invoices, personal details and staff notes.
 - Do they check whether the original invoice already exists before asking support to retest with safe data?
 - When a warning clears, do they wait for support to confirm recovery before giving an all-clear?
+- Can they find help by searching for “who do I call” and explain why copying a note leaves it unsent?
 - With the keyboard, can they leave practice and return to the same button? With a screen reader, can they hear the question, selected answer and feedback?
 
 ## Find answers without technical terms

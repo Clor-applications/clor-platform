@@ -131,7 +131,7 @@ it('keeps incident history but removes live claims and write actions until alert
   await advance(300000);
   expect(screen.getByText(/These alerts are at least five minutes old/)).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Track incident' })).toBeNull();
-  expect(screen.queryByText('Firing')).toBeNull();
+  expect(screen.queryByText('Warning active')).toBeNull();
   await click('Refresh alerts');
   expect(screen.getByRole('button', { name: 'Track incident' })).toBeEnabled();
   expect(screen.queryByText('Working')).toBeNull();
@@ -141,9 +141,9 @@ it('removes active warning claims from the timeline while preserving recorded hi
   api.incidents.mockResolvedValue(warning);
   api.releases.mockResolvedValue({ ...release, history: [{ tag: 'rel-sample', at: now }] });
   await show(<ChangeTimeline go={go} />);
-  expect(screen.getByText('Firing alert')).toBeVisible();
+  expect(screen.getByText('Warning active')).toBeVisible();
   await advance(300000);
-  expect(screen.queryByText('Firing alert')).toBeNull();
+  expect(screen.queryByText('Warning active')).toBeNull();
   expect(screen.getByText('rel-sample')).toBeVisible();
   expect(screen.getByText(/Showing earlier records/)).toBeVisible();
 });

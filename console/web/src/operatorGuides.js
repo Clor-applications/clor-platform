@@ -5,7 +5,7 @@ export const guides = {
     purpose: 'Check whether clients can work and who needs your help.',
     steps: [
       'Select Refresh when you start and before sharing an update. After five minutes, refresh to see current results. Preview data is for practice only.',
-      'Start with urgent alerts. Open the matching incident to see who is working on it. An incident is the team’s record of a problem.',
+      'Start with urgent alerts. Open the matching incident and check who recorded the last step. An incident is the team’s record of a problem.',
       'Check Notifications for updates and decisions. At handover, give the next person the open reference, last check and next action.',
     ],
     verify: 'An alert can clear before a client recovers. Ask support to confirm the original task works before sharing an all-clear.',
@@ -48,12 +48,12 @@ export const guides = {
     goal: 'Investigate a client problem',
     purpose: 'Find an alert or an existing incident and collect enough detail for an engineer.',
     steps: [
-      'Match the time and affected service. An alarm is an automatic warning. An incident records who is investigating it.',
+      'Match the time and affected service. An alarm is an automatic warning. An incident records the steps staff have taken.',
       'Open the existing incident first. Under Investigate an issue, choose the symptom and copy the issue brief for the internal support case.',
       'Include the app, time with time zone and request ID if shown. An engineer can look it up. Leave out passwords, sign-in codes and private records.',
     ],
     verify: 'Check for a clear alarm and ask support to retest the original action. For payments, check the receipt before anyone retries.',
-    help: 'Pass the reference to the incident owner or the engineer on duty. If the impact is unknown, say so.',
+    help: 'Ask the person who opened the incident who is investigating. If you cannot reach them, ask your shift lead to find the engineer on duty.',
   },
   '/integrations': {
     goal: 'Check a service connection',

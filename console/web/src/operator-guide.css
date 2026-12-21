@@ -82,7 +82,7 @@
 .con-home-check { align-content: start; }
 .con-home-check small { align-self: end; }
 .con-handover { font-size: 14px; line-height: 1.5; margin: 8px 0; min-width: 0; overflow-wrap: anywhere; }
-.con-handover summary { font-weight: 650; cursor: pointer; padding: 8px 0; }
+.con-handover summary { min-height: 44px; font-weight: 650; cursor: pointer; padding: 12px 0; }
 .con-handover pre { font: inherit; border-radius: 8px; padding: 12px; background: rgb(var(--surface-sunken)); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .con-handover [role="status"] { display: block; margin-top: 4px; }
 @media (max-width: 600px) {

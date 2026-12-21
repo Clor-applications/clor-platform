@@ -99,11 +99,19 @@ const questions = [
     verify: 'Ask an authorised tester to sign in and repeat the changed task. A working sign-in page alone is insufficient.',
   },
   {
+    title: 'Who should I contact about a warning?',
+    match: /\b(on duty|on call|who (?:do i|should i|can i|to) (?:call|ask|contact|tell|notify)|who is investigating|whos investigating|no reply|no one answered|no response|escalate|escalation|handover)\b/,
+    path: '/monitoring',
+    first: 'Find the warning in Monitoring & fixes. Open the existing incident. The name beside Opened by tells you who started the record. Someone else may be investigating.',
+    contact: 'Ask that person privately who is handling it. If there is no name or no reply, contact the engineer on duty. Ask your shift lead to reach them if needed. Act now if several clients are blocked.',
+    verify: 'Get confirmation of who is taking it and when to check back. Keep the same reference. Copying the note alone does not alert anyone.',
+  },
+  {
     title: 'Can I tell clients the problem is fixed?',
     match: /\b(fixed|recovered|all clear|resolved|incident|alarm|alert|outage)\b/,
     path: '/monitoring',
-    first: 'Open the matching incident. Check who owns it and when the last result came in. A cleared warning can precede recovery.',
-    contact: 'Ask the incident owner for a fresh check and Support for the outcome of the original task. Keep client messages with Support.',
+    first: 'Open the matching incident. Check who recorded the last step and when the last result came in. A cleared warning can precede recovery.',
+    contact: 'Ask the engineer investigating for a fresh check and Support for the outcome of the original task. Keep client messages with Support.',
     verify: 'Wait for both checks. If either is missing, say that recovery is still being checked.',
   },
 ];

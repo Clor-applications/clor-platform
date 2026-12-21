@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, CircleCheck, RefreshCw, Rocket, Siren } from 'lucide-react';
 
+import { checkTitle, openedBy } from './operatorStatus';
 import { api } from './api';
 import { useStatusCheck } from './useStatusCheck';
 import { Loading, Notice, PageHead, Pill, exact } from './kit';
@@ -31,10 +32,10 @@ function timelineEvents(releases, incidents, currentAlarms) {
   const episodes = new Set(tracked.map(({ alarmId, detectedAt }) => `${alarmId}:${detectedAt}`));
   for (const item of tracked) {
     const alarm = byAlarm.get(item.alarmId);
-    const title = alarm?.title || item.alarmId;
+    const title = checkTitle(alarm, item.alarmId);
     const href = `/monitoring?${new URLSearchParams({ incident: item.id })}`;
     entries.push({ key: `${item.id}-alert`, type: 'alert', label: 'Alert started', title, at: item.detectedAt,
-      detail: [alarm?.area, `Owner ${item.owner}`].filter(Boolean).join(' · '), href, action: 'Open incident' });
+      detail: openedBy(item), href, action: 'Open incident' });
     const verified = item.events.find(({ step }) => step === 'VERIFIED');
     if (verified) entries.push({ key: `${item.id}-recovery`, type: 'recovery', label: 'Recovery verified', title, at: verified.at,
       detail: verified.recoveredAt ? `CloudWatch returned to normal ${exact(verified.recoveredAt)} · Checked by ${verified.actor}` : `Checked by ${verified.actor}`,
@@ -43,8 +44,8 @@ function timelineEvents(releases, incidents, currentAlarms) {
   for (const alarm of currentAlarms) {
     if (alarm.state !== 'ALARM' || episodes.has(`${alarm.id}:${alarm.changedAt}`)) continue;
     const open = tracked.find(({ alarmId, step }) => alarmId === alarm.id && step !== 'VERIFIED');
-    entries.push({ key: `${alarm.id}:${alarm.changedAt}`, type: 'alert', label: 'Firing alert', title: alarm.title, at: alarm.changedAt,
-      detail: `${alarm.area} · ${open ? `Owner ${open.owner}` : 'Unassigned'}`,
+    entries.push({ key: `${alarm.id}:${alarm.changedAt}`, type: 'alert', label: 'Warning active', title: checkTitle(alarm), at: alarm.changedAt,
+      detail: open ? openedBy(open) : 'No open incident',
       href: `/monitoring?${new URLSearchParams(open ? { incident: open.id } : { alarm: alarm.id })}`, action: open ? 'Open incident' : 'Open alert' });
   }
   return entries.map((entry) => ({ ...entry, at: entry.at ? new Date(entry.at).getTime() : Number.NaN }))

@@ -154,9 +154,13 @@ it('distinguishes missing readings from cleared warnings and withholds stale act
   expect(screen.getByText(/No alert readings/)).toBeVisible();
   rerender(show([{ id: 'alert', state: 'OK' }]));
   expect(screen.getByText(/This warning has cleared/)).toBeVisible();
-  const active = [{ id: 'alert', state: 'ALARM', title: 'Example warning', changedAt: 1000 }];
+  const active = [{ id: 'alert', state: 'ALARM', title: 'Example warning', changedAt: 1000, firstCheck: 'Review the logs' }];
   rerender(show(active));
   expect(screen.getByRole('button', { name: 'Track incident' })).toBeEnabled();
+  expect(screen.getByText('Warning active')).toBeVisible();
+  expect(screen.getByText('Review the logs')).not.toBeVisible();
+  screen.getByText('Engineering checks').click();
+  expect(screen.getByText('Review the logs')).toBeVisible();
   rerender(show(active, Error('offline')));
   expect(screen.queryByRole('button', { name: 'Track incident' })).toBeNull();
   expect(screen.queryByText('Example warning')).toBeNull();
@@ -236,4 +240,40 @@ it('copies only the fixed staff note and leaves the search private', async () =>
   vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('Denied'));
   await user.click(screen.getByRole('button', { name: 'Copy handover' }));
   expect(await screen.findByText(/Select and copy the text above/)).toBeVisible();
+});
+
+it('separates the opener from the last progress update and keeps both out of copied text', async () => {
+  const user = userEvent.setup();
+  const incident = { id: 'case-2', alarmId: 'clor-api-errors', owner: 'Meera', events: [
+    { step: 'OPEN', actor: 'Meera' },
+    { step: 'INVESTIGATING', actor: 'Ravi' },
+    { step: 'FIX_IN_PROGRESS', actor: 'Anu', note: 'private engineering note' },
+    { kind: 'REQUEST', actor: 'Lee' },
+  ] };
+  render(<IncidentBrief incident={incident} available alarm={{ state: 'ALARM' }} />);
+  expect(screen.getByText('Anu')).toBeVisible();
+  expect(screen.queryByText('Lee')).toBeNull();
+  await user.click(screen.getByText('Prepare an internal handover'));
+  expect(screen.getByText('Meera')).toBeVisible();
+  expect(screen.getByText(/ask your shift lead/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const text = await navigator.clipboard.readText();
+  expect(text).not.toMatch(/Meera|Ravi|Anu|Lee|private engineering note/);
+  expect(text).toContain('who is investigating');
+  expect(screen.getByRole('status')).toHaveTextContent('Nothing was sent');
+});
+
+it('gives a fallback for an unknown contact without guessing the investigator', async () => {
+  const user = userEvent.setup();
+  const item = { id: 'case-3', alarmId: 'clor-api-errors', owner: ' ', step: 'OPEN', events: [] };
+  const data = { ...feed.data, alarms: [{ id: item.alarmId, state: 'ALARM' }], incidents: [item] };
+  expect(shiftAdvice(overview, { data }, releases, 'VIEWER').detail).toContain('Ask the engineer on duty');
+  render(<IncidentBrief incident={item} available={false} />);
+  expect(screen.getByText(/No investigation update/)).toBeVisible();
+  await user.click(screen.getByText('Prepare an internal handover'));
+  expect(screen.getByText(/Contact the engineer on duty/)).toBeVisible();
+  for (const q of ['who do I call?', 'no reply', 'who is investigating', 'on-call']) {
+    expect(operatorQuestions(q, [{ path: '/monitoring' }])[0].contact).toContain('shift lead');
+    expect(operatorQuestions(q, [])).toEqual([]);
+  }
 });

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Activity, Check, RefreshCw } from 'lucide-react';
 
+import { checkTitle, openedBy } from './operatorStatus';
 import IncidentBrief from './IncidentBrief';
 import { api } from './api';
 import { Loading, Notice, Pill, When, exact, useAction } from './kit';
@@ -16,9 +17,17 @@ const STEPS = [
 ];
 
 function AlarmStatus({ state }) {
-  if (state === 'ALARM') return <Pill tone="bad">Firing</Pill>;
+  if (state === 'ALARM') return <Pill tone="bad">Warning active</Pill>;
   if (state === 'OK') return <Pill tone="ok">Normal</Pill>;
   return <Pill>{state === 'INSUFFICIENT_DATA' ? 'Waiting for data' : 'Unavailable'}</Pill>;
+}
+
+function EngineeringCheck({ alarm }) {
+  return alarm?.firstCheck ? <details className="con-handover">
+    <summary>Engineering checks</summary>
+    <p>{alarm.area} · {alarm.title}</p>
+    <p>{alarm.firstCheck}</p>
+  </details> : null;
 }
 
 function Timeline({ incident, canEdit, action, busy }) {
@@ -29,7 +38,7 @@ function Timeline({ incident, canEdit, action, busy }) {
   const evidence = incident.events.filter(({ kind }) => kind === 'REQUEST');
   return (
     <div className="con-incident-timeline">
-      <p>Owner <strong>{incident.owner}</strong> · Alert started <When at={incident.detectedAt} /></p>
+      <p>Alert started <When at={incident.detectedAt} /></p>
       <ol>
         {STEPS.map(({ id, label }, index) => {
           const event = incident.events.find(({ step }) => step === id);
@@ -101,15 +110,16 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
       <li className="con-incident-item" key={incident.id}>
         <button type="button" className="con-incident-expand" aria-expanded={expanded} id={`incident-trigger-${incident.id}`}
           aria-controls={`incident-${incident.id}`} onClick={() => setSelectedId(expanded ? '' : incident.id)}>
-          <span><strong>{alarm?.title || incident.alarmId}</strong><small>{alarm?.area} · {incident.owner}</small>
+          <span><strong>{checkTitle(alarm, incident.alarmId)}</strong><small>{openedBy(incident)}</small>
             {incident.events.some(e => e.kind === 'SUPPORT') && <small>{incident.events.filter(e => e.kind === 'SUPPORT').map(e => e.code).join(' · ')}</small>}</span>
           <Pill tone={incident.step === 'VERIFIED' ? 'ok' : 'warn'}>{step.label}</Pill>
         </button>
         <div id={`incident-${incident.id}`} hidden={!expanded}>
           {expanded && incident.step !== 'VERIFIED' ? <p className="con-incident-current">
-            <AlarmStatus state={alarm?.state} /> {alarm?.firstCheck}
+            <AlarmStatus state={alarm?.state} />
           </p> : null}
           {expanded && incident.step !== 'VERIFIED' && <IncidentBrief incident={incident} alarm={alarm} preview={data.preview} available={available} />}
+          {expanded && incident.step !== 'VERIFIED' && <EngineeringCheck alarm={alarm} />}
           {expanded ? <Timeline key={`${incident.id}:${incident.step}`} incident={incident} canEdit={canEdit && available && Boolean(alarm)} busy={Boolean(action.busy)}
             action={(next, note) => action.run(incident.id, () => api.advanceIncident(incident.id, next, note), next === 'VERIFIED' ? 'Recovery verified. Incident closed.' : 'Incident updated.')} /> : null}
         </div>
@@ -137,24 +147,24 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
       {data && <SupportReport incidents={open} alarms={byId} canEdit={canEdit} reload={reload} available={Boolean(data.reachable && !error && !loading)} />}
       {!data && loading ? <Loading /> : null}
       {data ? <>
-        <p className="con-incident-totals">{!available ? 'Last known · ' : data.checkedAt ? `${active.length} firing · ` : ''}{open.length} open {open.length === 1 ? 'incident' : 'incidents'}</p>
+        <p className="con-incident-totals">{!available ? 'Last known · ' : data.checkedAt ? `${active.length} active ${active.length === 1 ? 'warning' : 'warnings'} · ` : ''}{open.length} open {open.length === 1 ? 'incident' : 'incidents'}</p>
         {available && !alarms.length && <Notice>No alert readings were returned. Refresh alerts and ask engineering to confirm service health.</Notice>}
         {available && unknown && <Notice>Some alerts have no current result. Check with the engineer on duty before reporting recovery.</Notice>}
         {available && alarms.length > 0 && !unknown && !active.length && !open.length
           ? <p>No active warnings or open incidents. If someone still needs help, check their original task with support.</p> : null}
-        {available && incidentId && !incidents.some(item => item.id === incidentId) && <Notice>This incident is outside the current list. Check the reference with the incident owner.</Notice>}
+        {available && incidentId && !incidents.some(item => item.id === incidentId) && <Notice>This incident is outside the current list. Ask the engineer on duty to check the reference.</Notice>}
         {available && alarmId && !linkedIncident && byId.get(alarmId)?.state === 'OK' && <Notice>This warning has cleared. Check the original task with support before reporting recovery.</Notice>}
         {untracked.length ? <ul className="con-incident-list" aria-label="Alerts that need attention">
           {untracked.map((alarm) => <li className="con-incident-item con-incident-alert" key={alarm.id} id={`alarm-${alarm.id}`} tabIndex={-1}>
-            <div className="con-incident-heading"><h3>{alarm.title}</h3><AlarmStatus state={alarm.state} /></div>
-            <small>{alarm.area}{alarm.changedAt ? <> · Started <When at={alarm.changedAt} /></> : null}</small>
+            <div className="con-incident-heading"><h3>{checkTitle(alarm)}</h3><AlarmStatus state={alarm.state} /></div>
+            {alarm.changedAt && <small>Started <When at={alarm.changedAt} /></small>}
             <IncidentBrief alarm={alarm} preview={data.preview} available={available} />
-            <details className="con-handover"><summary>Engineering checks</summary><p>{alarm.firstCheck}</p></details>
+            <EngineeringCheck alarm={alarm} />
             {canEdit && !error && data.reachable && alarm.changedAt ? <button type="button" className="ui-btn ui-btn-secondary con-btn-primary" disabled={Boolean(action.busy)}
               onClick={() => action.run(alarm.id, async () => {
                 const incident = await api.trackIncident(alarm.id, alarm.changedAt);
                 setSelectedId(incident.id);
-              }, 'Incident opened and assigned to you.')}>Track incident</button> : null}
+              }, 'Incident opened in your name. Confirm who will investigate.')}>Track incident</button> : null}
           </li>)}
         </ul> : null}
         {open.length ? <ul className="con-incident-list" aria-label="Open incidents">{open.map(incidentRow)}</ul> : null}
@@ -164,7 +174,7 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
         </details> : null}
         {other.length ? <details className="con-incident-history">
           <summary>Other alarms ({other.length})</summary>
-          <ul className="con-monitor-status">{other.map((alarm) => <li key={alarm.id}><strong>{alarm.title}</strong><AlarmStatus state={alarm.state} /></li>)}</ul>
+          <ul className="con-monitor-status">{other.map((alarm) => <li key={alarm.id}><strong>{checkTitle(alarm)}</strong><AlarmStatus state={alarm.state} /></li>)}</ul>
         </details> : null}
       </> : null}
     </section>
