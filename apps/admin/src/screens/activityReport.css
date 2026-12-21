@@ -13,3 +13,10 @@
   .ws-audit-page .ws-audit-filters input.ui-input { min-height: 44px !important; }
   .ws-audit-page .ws-audit-date { margin-inline-end: 8px; }
 }
+
+.ws-delivery-settings, .ws-delivery-settings ul, .ws-delivery-settings li, .ws-delivery-review { display: grid; gap: 10px; min-width: 0; }
+.ws-delivery-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+.ws-delivery-fields label { display: grid; min-width: 0; font-weight: 600; }
+.ws-delivery-fields select { width: 100%; min-width: 0; min-height: 44px; }
+.ws-delivery-settings .ws-btn { justify-self: start; min-height: 44px; }
+.ws-delivery-settings li, .ws-delivery-review { overflow-wrap: anywhere; padding: 12px; border: 1px solid rgb(var(--border)); border-radius: 10px; }
