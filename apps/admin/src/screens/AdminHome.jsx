@@ -67,7 +67,7 @@ const getWaiting = () => apiFetch(`/orgs/${encodeURIComponent(orgId())}/workspac
 
 const DAY = 86400000;
 const WEEK = 7 * DAY;
-export default function AdminHome({ user, tenant, catalog = [], navItems = [], openScreen, openApp, accountName = '', pageHelp }) {
+export default function AdminHome({ user, tenant, params, updateParams, catalog = [], navItems = [], openScreen, openApp, accountName = '', pageHelp }) {
   const [me, setMe] = useState(undefined);
   const [overview, setOverview] = useState(null);
   const [members, setMembers] = useState(null);
@@ -81,6 +81,8 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const [today, setToday] = useState({});
   /* The queue can show one subject at a time. */
   const [checklistOpen, setChecklistOpen] = useState(false);
+  const setupRequested = Boolean(params?.setup);
+  const setupMatches = setupRequested && params.setup === tenant?.code && !tenant?.archivedAt;
   const [area, setArea] = useState(null);
   /* Who this is could not be read: the queue says so, with a retry, instead of "Nothing needs your action". */
   const [meFailed, setMeFailed] = useState(false);
@@ -380,7 +382,15 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
           </section>
         </div>
 
-        {steps && checklistOpen && <SetupChecklist steps={steps} open onClose={() => setChecklistOpen(false)}
+        {setupRequested && !loading && !meFailed && (!setupMatches || !isAdmin) && (
+          <p role="status" className="ws-notice">{!setupMatches
+            ? 'This setup link does not match an active company here. Check the company code with the account owner.'
+            : 'Ask the account owner or an account administrator to open Company setup. Your access stays the same.'}</p>
+        )}
+        {steps && (checklistOpen || setupMatches) && <SetupChecklist steps={steps} open onClose={() => {
+          setChecklistOpen(false);
+          if (setupRequested) updateParams?.({ setup: null });
+        }}
           goTo={openScreen} canOpen={key => may.has(key)} />}
 
         <div className="wsh-workboard">

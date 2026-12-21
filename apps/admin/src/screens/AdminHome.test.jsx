@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BookOpen, Briefcase, Users, Wallet } from 'lucide-react';
 
@@ -359,4 +359,33 @@ it('reports an unavailable invitation check and retries just that source', async
   expect(await screen.findByText('No pending invitations')).toBeInTheDocument();
   expect(api.getAccountMe).toHaveBeenCalledTimes(1);
   expect(api.listInvitations).toHaveBeenCalledTimes(2);
+});
+
+describe('Company setup links', () => {
+  const code = '4831920657';
+  const open = (setup, updateParams) => render(<AdminHome tenant={{ ...tenant, code }} params={{ setup }}
+    updateParams={updateParams} navItems={NAV} catalog={CATALOG} />);
+
+  it('opens the matching checklist for an owner and removes the request on close', async () => {
+    const update = vi.fn();
+    http.apiFetch.mockResolvedValue({ company: {} });
+    open(code, update);
+    const drawer = await screen.findByRole('dialog', { name: 'Set up your workspace' });
+    fireEvent.click(within(drawer).getByRole('button', { name: /close/i }));
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ setup: null }));
+  });
+
+  it('does not open setup in another company', async () => {
+    open('1234567890');
+    await screen.findByText(/Check the company code with the account owner/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('explains who can help members without opening privileged information', async () => {
+    api.getAccountMe.mockResolvedValue({ role: 'MEMBER', apps: [] });
+    open(code);
+    await screen.findByText(/Your access stays the same/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.memberDirectory).not.toHaveBeenCalled();
+  });
 });

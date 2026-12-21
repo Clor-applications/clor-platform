@@ -233,3 +233,34 @@ it('finds an expired quote but excludes closed leads and consumed revisions', as
   await db.demoRequest.update({ where, data: { status: 'ACCOUNT_CREATED', quoteConvertedAt: new Date() } });
   expect((await read()).total).toBe(0);
 });
+
+it('prepares setup only for linked, active companies and the apps on the current plan', async () => {
+  const q = await fixture();
+  const { id, accountId } = await q.lead();
+  const path = '/api/ops/demo-requests/' + id + '/setup';
+  const get = (actor = sales) => request(app).get(path).set(actor.h);
+  await request(app).get(path).expect(401);
+  await get(await staff('SUPPORT')).expect(403);
+  await get(await staff('READ_ONLY')).expect(403);
+  await q.submit().expect(200);
+  await db.demoRequest.update({ where: { id }, data: { apps: ['people'] } });
+  const where = { accountId: q.accountId };
+  const org = await db.org.findFirstOrThrow({ where, select: { code: true, name: true } });
+  expect(org.code).toMatch(/^\d{10}$/);
+  const expected = { accountId, status: 'active', apps: ['accounting'], companies: [org] };
+  expect((await get().expect('Cache-Control', /no-store/).expect(200)).body).toEqual(expected);
+  expect((await get(billing).expect(200)).body).toEqual(expected);
+  await db.subscription.update({ where, data: { status: 'trialing', trialEndsAt: new Date(Date.now() + 86400000) } });
+  expect((await get(reviewer).expect(200)).body).toEqual({ ...expected, status: 'trialing' });
+  await db.subscription.update({ where, data: { trialEndsAt: new Date(0) } });
+  await get().expect(409);
+  await db.subscription.update({ where, data: { status: 'paused' } });
+  await get().expect(409);
+  await db.subscription.update({ where, data: { status: 'active' } });
+  await db.org.updateMany({ where, data: { archivedAt: new Date() } });
+  expect((await get().expect(200)).body.companies).toEqual([]);
+  await db.account.update({ where: { id: q.accountId }, data: { suspendedAt: new Date() } });
+  await get().expect(409);
+  await db.demoRequest.update({ where: { id }, data: { accountId: null, email: sales.email } });
+  await get().expect(409);
+});
