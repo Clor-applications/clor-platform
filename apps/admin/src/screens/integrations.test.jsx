@@ -76,3 +76,18 @@ describe('Workspace Integrations', () => {
     expect(http.apiFetch).toHaveBeenLastCalledWith('/orgs/org1/workspace/integrations', { skipWarehouseHeader: true });
   });
 });
+
+it('looks up a connector by name and distinguishes an unreported queue from zero waiting', async () => {
+  const row = pending => ({ integrations: [{ ...ROWS[0], parts: [{ ...ROWS[0].parts[0], queue: { pending, oldestAt: null, reportedAt: null } }] }] });
+  http.apiFetch.mockResolvedValueOnce(row(null)).mockResolvedValueOnce(row(0));
+  render(<Integrations />);
+  fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'head office' } });
+  fireEvent.click(screen.getByLabelText(/Connection details.*On-site connectors/));
+  expect(screen.getByText(/Punches waiting at the office · Unknown/)).toBeVisible();
+  expect(screen.getByText(/Never clear the queue/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh status' }));
+  fireEvent.click(await screen.findByLabelText(/Connection details.*On-site connectors/));
+  expect(screen.getByText(/Punches waiting at the office · 0/)).toBeVisible();
+  expect(screen.queryByText(/Oldest waiting since/)).toBeNull();
+  expect(http.apiFetch).toHaveBeenCalledTimes(2);
+});

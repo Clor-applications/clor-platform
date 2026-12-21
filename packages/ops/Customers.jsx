@@ -1,3 +1,5 @@
+import { SyncReceipt } from '@ui/components/ui/SyncReceipt';
+import { activityLabel } from './connectionActivity';
 import { customerStatus, unpaidOf } from './customerStatus';
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ChevronRight, Search } from '@ui/components/ui/lineIcons';
@@ -1237,7 +1239,10 @@ function Users({ id, role }) {
 
 /* ------------------------------------------------------------ connections */
 const CONNECTION_STATE = {
-  ok: ['Working', 'ws-pill--ok'],
+  waiting: ['Waiting', 'ws-pill--warn'],
+  review: ['Check totals', 'ws-pill--warn'],
+  import: ['File import', 'ws-pill--off'],
+  ok: ['No issues reported', 'ws-pill--ok'],
   off: ['Off', 'ws-pill--off'],
   offline: ['Not heard from', 'ws-pill--warn'],
   error: ['Reports an error', 'ws-pill--danger'],
@@ -1250,21 +1255,27 @@ const CREDENTIAL_KIND = { API_KEY: 'API keys', SCIM: 'Directory sync tokens', AG
  * their failed email, which Support can send again. Names and errors only.
  */
 function Connections({ id, role }) {
-  const [d, setD] = useState(null);
-  const [error, setError] = useState('');
   const [retry, setRetry] = useState(false);
-  const load = useCallback(() => {
-    opsCustomerConnections(id).then((r) => (setD(r), setError(''))).catch((e) => setError(errorWords(e, 'load the connections')));
-  }, [id]);
-  useEffect(load, [load]);
+  const [revision, refresh] = useState(0);
+  const [result, setResult] = useState(null);
+  const load = () => refresh(n => n + 1);
+  useEffect(() => {
+    let current = true;
+    opsCustomerConnections(id)
+      .then(data => { if (current) setResult({ id, revision, data }); })
+      .catch(error => { if (current) setResult({ id, revision, error: errorWords(error, 'load the connections') }); });
+    return () => { current = false; };
+  }, [id, revision]);
 
-  if (!d) return error ? <Err onRetry={load}>{error}</Err> : <Loading />;
-  const troubled = d.items.filter((i) => i.state === 'error' || i.state === 'offline').length;
+  if (result?.id !== id || result?.revision !== revision) return <Loading />;
+  if (result.error) return <Err onRetry={load}>{result.error}</Err>;
+  const d = result.data;
+  const troubled = d.items.filter(i => ['error', 'offline', 'review', 'waiting'].includes(i.state)).length;
   return (
     <>
       <Facts
         rows={[
-          ['Connections', d.items.length ? `${d.items.length}${troubled ? `, ${troubled} need a look` : ', all fine'}` : 'None set up'],
+          ['Connections', d.items.length ? `${d.items.length}${troubled ? `, ${troubled} need${troubled === 1 ? 's' : ''} a look` : ', no issues reported'}` : 'None set up'],
           ['Emails that failed this week', <span key="m" className="tabular-nums">{d.emailsFailedThisWeek}</span>],
           ['Webhook deliveries that failed this week', <span key="w" className="tabular-nums">{d.webhooksFailedThisWeek}</span>],
           ['Open reader alerts', <span key="r" className="tabular-nums">{d.openReaderAlerts}</span>],
@@ -1275,6 +1286,7 @@ function Connections({ id, role }) {
           <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setRetry(true)}>Send failed emails again</button>
         </div>
       ) : null}
+      <button type="button" className="ws-btn ws-btn--quiet" onClick={load}>Refresh connections</button>
       <Panel title="What they have connected">
         {d.items.length ? (
           <ul className="ws-list">
@@ -1282,14 +1294,15 @@ function Connections({ id, role }) {
               const [word, cls] = CONNECTION_STATE[i.state] || [i.state, ''];
               return (
                 <li key={`${i.kind}-${i.id}`}>
-                  <div className="ws-item">
-                    <span className="ws-item-text">
+                  <div className="ws-item" style={{ flexWrap: 'wrap', alignItems: 'start' }}>
+                    <span className="ws-item-text" style={{ flexBasis: '18rem' }}>
                       <span className="ws-item-title">{i.name}</span>
                       <span className="ws-item-sub">
                         {i.kind}
-                        {i.lastAt ? ` · last seen ${ago(i.lastAt)}` : ''}
+                        {i.lastAt ? ` · ${activityLabel(i.kind).toLowerCase()} ${ago(i.lastAt)}` : ''}
                         {i.error ? ` · ${i.error}` : ''}
                       </span>
+                      <SyncReceipt reader={i.reader} queue={i.queue} />
                     </span>
                     <span className={`ws-pill ${cls}`}>{word}</span>
                   </div>

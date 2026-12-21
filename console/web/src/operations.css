@@ -98,3 +98,11 @@
   .con-audit .con-audit-table thead tr th { padding-inline: 8px; }
   .con-audit .con-audit-table th button { min-height: 44px; }
 }
+
+.con-sync-help { padding: 18px; border: 1px solid rgb(var(--border)); border-radius: 12px; background: rgb(var(--surface)); }
+.con-sync-help label { display: block; font-weight: 600; }
+.con-sync-help .ui-select { display: block; min-width: 0; width: min(100%, 26rem); margin: 6px 0 14px; min-height: 44px; }
+.con-sync-help ol { display: grid; gap: 10px; padding-inline-start: 1.4rem; list-style: decimal; max-width: 74ch; line-height: 1.55; }
+.con-sync-help li::marker { font-weight: 700; }
+.con-sync-help .con-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.con-sync-help p:last-child { margin-bottom: 0; }

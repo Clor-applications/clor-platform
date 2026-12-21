@@ -581,6 +581,10 @@ html[data-portal='ops'] .ops-main .ws-head-meta {
   font-size: 0.875rem;
   color: rgb(var(--fg-muted));
 }
+.ops-id-line > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .ops-id-line > span + span::before {
   content: '·';
   padding: 0 8px;
