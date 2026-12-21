@@ -1,0 +1,74 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { SetupChecklist } from './SetupGuide';
+
+const api = vi.hoisted(() => vi.fn());
+vi.mock('@platform/http', () => ({ apiFetch: api }));
+const props = {
+  steps: [{ key: 'invite', title: 'Invite your team', screen: 'members', text: 'Bring in a colleague.' }],
+  open: true, onClose: vi.fn(), goTo: vi.fn(), orgId: 'a',
+};
+const preview = { subject: 'Setup help · Invite your team', body: 'Please help me finish this step.' };
+const view = (row = {}) => ({
+  orgId: 'a', me: '1', members: [{ id: '1', name: 'Sam' }, { id: '2', name: 'Anu' }],
+  issues: { permission: 'No access' },
+  steps: [{ step: 'invite', version: 0, ownerId: '1', issue: null, ...row }],
+});
+const button = name => screen.getByRole('button', { name });
+beforeEach(() => { vi.clearAllMocks(); api.mockReset(); });
+
+it('requires a fresh review to share the saved problem and opens the returned ticket', async () => {
+  api.mockResolvedValueOnce(view()).mockResolvedValueOnce({ saved: true })
+    .mockResolvedValueOnce(view({ issue: 'permission', version: 1, preview }))
+    .mockResolvedValueOnce({ saved: true, ticketCode: 'T4' })
+    .mockResolvedValueOnce(view({ issue: 'permission', version: 2, ticket: { id: 'id4', code: 'T4', status: 'OPEN' } }));
+  render(<SetupChecklist {...props} />);
+  fireEvent.click(await screen.findByText(/Responsible · Sam/));
+  fireEvent.change(screen.getByLabelText(/What is stopping/), { target: { value: 'permission' } });
+  fireEvent.click(button('Save problem'));
+  await screen.findByText('Saved internally.');
+  expect(api.mock.calls[1][1].body).toEqual({ action: 'block', step: 'invite', version: 0, issue: 'permission' });
+  fireEvent.click(button('Review support request'));
+  expect(button('Send to CLOR')).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(button('Cancel review'));
+  fireEvent.click(button('Review support request'));
+  expect(button('Send to CLOR')).toBeDisabled();
+  expect(api).toHaveBeenCalledTimes(3);
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(button('Send to CLOR'));
+  fireEvent.click(await screen.findByRole('button', { name: /With CLOR · T4/ }));
+  expect(api.mock.calls[3][1].body).toEqual({ action: 'share', step: 'invite', version: 1, consent: true, ...preview });
+  expect(props.goTo).toHaveBeenCalledWith('support', { ticket: 'id4' });
+});
+
+it('reloads stale assignments and keeps setup usable if assignments are unavailable', async () => {
+  api.mockRejectedValueOnce(new Error()).mockResolvedValueOnce(view()).mockRejectedValueOnce({ status: 409 })
+    .mockResolvedValueOnce(view({ ownerId: null, version: 1 }));
+  render(<SetupChecklist {...props} />);
+  await screen.findByText(/Could not check assignments/);
+  expect(button(/Continue/)).toBeEnabled();
+  fireEvent.click(button('Reload assignments'));
+  fireEvent.click(await screen.findByText(/Responsible · Sam/));
+  fireEvent.change(screen.getByLabelText(/Who will/), { target: { value: '2' } });
+  fireEvent.click(button('Assign step'));
+  await screen.findByText(/Another person changed/);
+  expect(screen.queryByText(/Responsible · Sam/)).toBeNull();
+  fireEvent.click(button('Reload assignments'));
+  await screen.findByText('Choose someone responsible');
+});
+
+it('never loads closed drawers or carries a request into another company', async () => {
+  api.mockResolvedValueOnce(view({ issue: 'permission', version: 1, preview })).mockResolvedValueOnce(view());
+  const page = render(<SetupChecklist {...props} open={false} />);
+  expect(api).not.toHaveBeenCalled();
+  page.rerender(<SetupChecklist {...props} />);
+  expect(screen.getByRole('status')).toHaveTextContent('Checking');
+  fireEvent.click(await screen.findByText(/Responsible · Sam/));
+  fireEvent.click(button('Review support request'));
+  fireEvent.click(screen.getByRole('checkbox'));
+  page.rerender(<SetupChecklist {...props} orgId="b" />);
+  await screen.findByText(/Could not check assignments/);
+  expect(screen.queryByText(/Responsible · Sam/)).toBeNull();
+  expect(screen.queryByText('Send to CLOR')).toBeNull();
+});

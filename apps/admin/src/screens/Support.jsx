@@ -63,11 +63,11 @@ const ticketFromUrl = () => {
   }
 };
 
-export default function Support() {
+export default function Support({ params }) {
   const [rows, setRows] = useState(null);
   const [whole, setWhole] = useState(false);
   const [error, setError] = useState('');
-  const [openId, setOpenId] = useState(ticketFromUrl);
+  const [openId, setOpenId] = useState(() => params?.ticket || ticketFromUrl());
   const [asking, setAsking] = useState(false);
   const [show, setShow] = useState('all');
   const [query, setQuery] = useState('');
