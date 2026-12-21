@@ -53,3 +53,15 @@ Use fictional cases with a first-time Viewer. Let the operator start from the ho
 - For a renewal question, ask the operator to explain the difference between an estimate and an amount due. For a missing branch, ask who can verify the invitation. For a report of another company's records, stop the exercise at the point where the operator would alert Security and Support. Do not collect a screenshot of private data.
 
 Record the first phrase tried, whether the right answer appeared, where help was needed and how the operator would confirm the outcome. Use general search terms only. Knowledge base search addresses can contain the terms used.
+
+## Read a warning in Notifications
+
+In a practice service, have two staff members open and update the same incident. Then give the Viewer these tasks.
+
+1. Find the warning. Explain what might happen to a client and what you still need to confirm.
+2. Identify who opened the record and who last updated it. Describe how to find the person investigating now.
+3. Mark it read, then open the incident. Confirm the same incident is still open. Find the previous updates.
+4. Check an older open incident when a new warning arrives for the same service. Identify which record describes the active warning. If the monitoring results are unavailable or incomplete, explain the next safe check.
+5. When the warning clears, describe how to confirm the client can finish the original task. Keep example messages inside the exercise.
+
+Record whether the participant could do this without help and any wording they found unclear. Use the Viewer role throughout.
