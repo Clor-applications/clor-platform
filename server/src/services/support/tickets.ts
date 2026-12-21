@@ -1,4 +1,4 @@
-import type { SupportTicket } from '../../generated/platform/index.js';
+import type { Prisma, SupportTicket } from '../../generated/platform/index.js';
 import { ACCOUNT_BILLING } from '../accountMembership.js';
 import { platformPrisma, type PlatformDb } from '../../utils/platformPrisma.js';
 import { outsideTenant } from '../../utils/tenantScope.js';
@@ -30,6 +30,23 @@ export const ticketDetails = {
 };
 
 export const ticketCode = (n: number) => `T-${n}`;
+
+// A formatted reference identifies exactly one ticket. A number without
+// the T may also be part of a subject, such as an invoice number.
+export function ticketReference(text: string) {
+  const match = /^t\s*[-–]?\s*(\d+)$/i.exec(text);
+  return match ? Number(match[1]) : null;
+}
+
+export function ticketSearch(text: string): Prisma.SupportTicketWhereInput {
+  if (!text) return {};
+  const ref = ticketReference(text);
+  if (ref !== null) return { number: ref > 0 && ref <= 2147483647 ? ref : -1 };
+  const literal = text.replace(/[\\%_]/g, '\\$&');
+  const number = /^\d+$/.test(text) ? Number(text) : 0;
+  const subject = { contains: literal, mode: 'insensitive' as const };
+  return number > 0 && number <= 2147483647 ? { OR: [{ number }, { subject }] } : { subject };
+}
 
 async function names(ids: string[]) {
   const users = ids.length ? await platformPrisma.user.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, fullName: true, email: true } }) : [];
@@ -206,6 +223,37 @@ export async function openTicket(input: { accountId: string; orgId: string | nul
 }
 
 /** A customer's tickets: everyone sees their own; account owners and admins see the account's. */
+// Use the same scope and database snapshot for every count and page.
+// List rows deliberately exclude messages, attachments and internal fields.
+export async function customerTicketPage(accountId: string, userId: string, wholeAccount: boolean,
+  filters: { view: 'all' | 'open' | 'waiting' | 'done'; q: string; page: number; pageSize: number }) {
+  const { pageSize } = filters;
+  const scope = { accountId, ...(wholeAccount ? {} : { openedByUserId: userId }), ...ticketSearch(filters.q) };
+  const status = { all: undefined, open: ['OPEN', 'WAITING'], waiting: ['WAITING'], done: ['SOLVED', 'CLOSED'] }[filters.view];
+  return outsideTenant('support: ticket history', async () => {
+    const totals = platformPrisma.supportTicket.groupBy({ by: ['status'], where: scope, _count: { _all: true } });
+    const [groups, rows] = await platformPrisma.$transaction([
+      totals,
+      platformPrisma.supportTicket.findMany({
+        where: { ...scope, ...(status ? { status: { in: status } } : {}) },
+        orderBy: [{ updatedAt: 'desc' }, { number: 'desc' }],
+        skip: filters.page * pageSize, take: pageSize,
+        select: { id: true, number: true, subject: true, status: true, app: true, updatedAt: true, openedByUserId: true },
+      }),
+    ], { isolationLevel: 'RepeatableRead' });
+    const counts = { OPEN: 0, WAITING: 0, SOLVED: 0, CLOSED: 0 };
+    for (const group of groups) {
+      if (Object.hasOwn(counts, group.status)) counts[group.status as keyof typeof counts] = group._count._all;
+    }
+    const total = groups.reduce((sum, group) => sum + (!status || status.includes(group.status) ? group._count._all : 0), 0);
+    const who = await names(rows.map(t => t.openedByUserId));
+    return { wholeAccount, page: filters.page, pageSize, counts, total,
+      tickets: rows.map(({ number, openedByUserId, ...row }) => ({
+        ...row, code: ticketCode(number), openedBy: who.get(openedByUserId) || 'Someone',
+      })) };
+  });
+}
+
 export async function ticketsFor(accountId: string, userId: string, wholeAccount: boolean) {
   return outsideTenant('support: a customer’s tickets', () =>
     platformPrisma.supportTicket.findMany({ where: { accountId, ...(wholeAccount ? {} : { openedByUserId: userId }) }, orderBy: { updatedAt: 'desc' }, take: 100 }),

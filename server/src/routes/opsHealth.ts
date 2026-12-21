@@ -8,6 +8,7 @@ import { outsideTenant } from '../utils/tenantScope.js';
 import { platformCheckRunner } from '../services/ops/platformChecks.js';
 import { storeChecks } from './status.js';
 import { REQUEST_ID } from '../utils/log.js';
+import { ticketCode, ticketReference } from '../services/support/tickets.js';
 import { accountsByPhone } from '../services/ops/phoneSearch.js';
 import { accountConnections, systemHealth, brokenConnections, offlineReaders } from '../services/ops/systemHealth.js';
 import { audit, customerTitle } from './ops.js';
@@ -119,6 +120,7 @@ opsHealthRouter.get('/ops/search', (req, res) =>
     const parsed = searchQuery.safeParse(req.query);
     if (!parsed.success) return res.json({ customers: [], people: [], invoices: [], requestId: null });
     const q = parsed.data.q;
+    const number = ticketReference(q);
     const ci = { contains: q, mode: 'insensitive' as const };
     const digits = q.replace(/\D/g, '');
     const phone = digits.length >= 6 ? digits.slice(-10) : null;
@@ -131,10 +133,13 @@ opsHealthRouter.get('/ops/search', (req, res) =>
     const byPhone = phone ? await accountsByPhone(q) : [];
     if (byPhone.length) accountOr.push({ id: { in: byPhone } });
     const userOr: any[] = [{ email: ci }, { fullName: ci }, { code: ci }];
-    const [accounts, users, invoices] = await Promise.all([
+    const [accounts, users, invoices, ticket] = await Promise.all([
       platformPrisma.account.findMany({ where: { OR: accountOr }, take: 8, orderBy: { createdAt: 'desc' }, select: { id: true, name: true, code: true, suspendedAt: true, orgs: { select: { name: true }, orderBy: { createdAt: 'asc' }, take: 1 } } }),
       platformPrisma.user.findMany({ where: { OR: userOr }, take: 8, orderBy: { createdAt: 'desc' }, select: { id: true, fullName: true, email: true, accountId: true } }),
       platformPrisma.billingInvoice.findMany({ where: { number: ci }, take: 5, orderBy: { createdAt: 'desc' }, select: { id: true, number: true, status: true, total: true, accountId: true } }),
+      number !== null && number > 0 && number <= 2147483647 ? platformPrisma.supportTicket.findUnique({
+        where: { number }, select: { id: true, number: true, status: true },
+      }) : null,
     ]);
     /* Every customer named the way the Customers list names it: the business, not the owner. */
     const ids = [...new Set([...accounts.map((a) => a.id), ...users.map((u) => u.accountId)])];
@@ -149,7 +154,8 @@ opsHealthRouter.get('/ops/search', (req, res) =>
     const ownerName = new Map<string, string>();
     for (const o of owners) if (!ownerName.has(o.accountId) && nameOf.get(o.userId)) ownerName.set(o.accountId, nameOf.get(o.userId)!);
     const titleOf = new Map(accts.map((a) => [a.id, customerTitle(a.name, ownerName.get(a.id), a.orgs[0]?.name)]));
-    res.json({
+    res.set('Cache-Control', 'private, no-store').json({
+      ticket: ticket ? { id: ticket.id, code: ticketCode(ticket.number), status: ticket.status } : null,
       customers: accounts.map((a) => ({ id: a.id, title: titleOf.get(a.id) || a.name, code: a.code, suspended: Boolean(a.suspendedAt) })),
       people: users.map((u) => ({ id: u.id, name: u.fullName, email: u.email, accountId: u.accountId, accountName: titleOf.get(u.accountId) || null })),
       invoices,

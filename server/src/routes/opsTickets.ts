@@ -7,7 +7,7 @@ import { requireOperatorStepUp } from '../services/stepUp.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { signSupportReport } from '../services/consoleGrant.js';
-import { clearFollowUp, nextTime, needsCheck, TicketError, PRIORITIES, STATUSES, staffReply, staffTicket, ticketDetails, ticketCode } from '../services/support/tickets.js';
+import { clearFollowUp, nextTime, needsCheck, TicketError, PRIORITIES, STATUSES, staffReply, staffTicket, ticketDetails, ticketCode, ticketSearch } from '../services/support/tickets.js';
 import { audit } from './ops.js';
 
 /**
@@ -20,7 +20,7 @@ export const opsTicketsRouter = Router();
 opsTicketsRouter.use('/ops/tickets', requireAuth, requireOperator);
 
 const listQuery = z.object({
-  status: z.enum(['active', ...STATUSES]).optional(),
+  status: z.enum(['active', 'all', ...STATUSES]).optional(),
   accountId: z.string().trim().max(64).optional(),
   mine: z.enum(['1']).optional(),
   page: z.coerce.number().int().min(0).max(10000).optional(),
@@ -36,17 +36,14 @@ opsTicketsRouter.get('/ops/tickets', (req, res) =>
     const { status = 'active', accountId, mine, attention, page, q: text } = q.data;
     const where: any = {};
     if (status === 'active') where.status = { in: ['OPEN', 'WAITING'] };
-    else where.status = status;
+    else if (status !== 'all') where.status = status;
     if (accountId) where.accountId = accountId;
     if (mine) where.assignedOperatorId = req.auth!.userId;
     if (attention) {
       where.status = 'OPEN';
       where.AND = [{ OR: [{ priority: 'URGENT' }, { assignedOperatorId: null }] }];
     }
-    if (text) {
-      const n = Number(text.replace(/^t-?/i, ''));
-      where.OR = [{ subject: { contains: text, mode: 'insensitive' } }, ...(Number.isInteger(n) && n > 0 && n <= 2147483647 ? [{ number: n }] : [])];
-    }
+    if (text) Object.assign(where, ticketSearch(text));
     const pageSize = page == null ? 200 : 50;
     const [rows, total, open, waiting, mineOpen] = await Promise.all([
       platformPrisma.supportTicket.findMany({ where, orderBy: [

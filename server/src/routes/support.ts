@@ -9,7 +9,7 @@ import { outsideTenant } from '../utils/tenantScope.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { REQUEST_ID } from '../utils/log.js';
 import { cleanScreenshot, screenshotInput } from '../services/support/screenshot.js';
-import { APPS, CATEGORIES, ExistingPaymentTicketError, paymentTicketFor, TicketError, customerCheck, customerReply, customerSolved, customerTicket, nextTime, openTicket, ticketForCustomer, ticketsFor } from '../services/support/tickets.js';
+import { APPS, CATEGORIES, ExistingPaymentTicketError, paymentTicketFor, TicketError, customerCheck, customerReply, customerSolved, customerTicket, customerTicketPage, nextTime, openTicket, ticketForCustomer, ticketsFor } from '../services/support/tickets.js';
 
 /**
  * Help and support in the Workspace (Ops plan P1, customer tickets). Anyone
@@ -64,6 +64,21 @@ supportRouter.get('/support/tickets', async (req, res) => {
   const all = await wholeAccount(req);
   const rows = await ticketsFor(req.tenant!.accountId, req.auth!.userId, all);
   res.json({ wholeAccount: all, tickets: await Promise.all(rows.map((t) => customerTicket(t))) });
+});
+
+const ticketFilters = z.strictObject({
+  view: z.enum(['all', 'open', 'waiting', 'done']).default('all'),
+  page: z.number().int().min(0).max(21474836).default(0),
+  pageSize: z.union([z.literal(10), z.literal(25), z.literal(50), z.literal(100)]).default(25),
+  q: z.string().trim().max(160).default(''),
+});
+
+// Keep potentially sensitive subject searches out of URLs.
+supportRouter.post('/support/tickets/search', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  const parsed = ticketFilters.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Check the ticket search and page.' });
+  res.json(await customerTicketPage(req.tenant!.accountId, req.auth!.userId, await wholeAccount(req), parsed.data));
 });
 
 supportRouter.post('/support/tickets', async (req, res) => {

@@ -1358,6 +1358,11 @@
     },
     {
       "method": "POST",
+      "path": "/api/support/tickets/search",
+      "reason": "Read-only ticket history. Search text stays out of URLs. The support router requires authentication and tenant context. Results and totals use the signed-in account and only the caller’s own tickets unless their account role is OWNER or ADMIN. The body cannot override this scope. No messages or attachments are returned."
+    },
+    {
+      "method": "POST",
       "path": "/api/support/tickets",
       "reason": "Customer support tickets (support.ts): any signed-in member of the account may ask CLOR for help, like the Help link; requireAuth and requireTenantContext; a member reaches only tickets they opened (owners and admins: their own account), never another account; opening is limited to 10 an hour per person; no business records are read or changed."
     },

@@ -46,6 +46,59 @@ const open = (c: any, body: Record<string, unknown> = {}) =>
   request(app).post('/api/support/tickets').set(at(c)).send({ subject: 'Payslips show the wrong month', body: 'Every payslip for October says September at the top.', category: 'PROBLEM', app: 'payroll', ...body });
 
 describe('customer tickets', () => {
+  it('finds old replies, scopes every count and separates exact ticket codes from other subjects', async () => {
+    const owner = await company('tkhistory'), other = await company('tkseparate'), colleague = await member(owner);
+    const reader = await staff('READ_ONLY');
+    const { accountId, userId } = owner;
+    const oldest = (await open(colleague, { subject: 'Check 75%_rate for June' }).expect(201)).body.ticket;
+    const number = Number(oldest.code.slice(2));
+    const updatedAt = new Date();
+    await db(() => platformPrisma.supportTicket.update({ where: { id: oldest.id },
+      data: { status: 'WAITING', followUpAction: 'Internal note', updatedAt: new Date(+updatedAt - 86400000) } }));
+    await db(() => platformPrisma.supportTicket.createMany({ data: Array.from({ length: 101 }, (_, i) => ({
+      accountId, openedByUserId: userId, subject: i ? 'Reference ' + oldest.code + ' for June' : 'Check 750 rate for June',
+      status: i ? 'CLOSED' : 'SOLVED', updatedAt,
+    })) }));
+    const path = '/api/support/tickets/search';
+    const search = (who: typeof owner, data: object) => request(app).post(path).set(at(who)).send(data);
+    for (const bad of [{ pageSize: 1000 }, { page: -1 }, { page: 0.5 }, { q: 'a'.repeat(161) }, { view: 'private' }, { accountId }, { openedByUserId: userId }]) {
+      await search(other, bad).expect(400);
+    }
+    const first = await search(owner, {}).expect(200);
+    expect(first.headers['cache-control']).toContain('no-store');
+    expect(first.body).toMatchObject({ wholeAccount: true, page: 0, total: 102, pageSize: 25,
+      counts: { OPEN: 0, WAITING: 1, SOLVED: 1, CLOSED: 100 } });
+    const ids = first.body.tickets.map(t => t.id);
+    for (let page = 1; page <= 4; page++) {
+      const result = (await search(owner, { page }).expect(200)).body;
+      ids.push(...result.tickets.map(t => t.id));
+    }
+    expect(ids).toHaveLength(102);
+    expect(new Set(ids).size).toBe(102);
+    expect(ids.at(-1)).toBe(oldest.id);
+    expect((await search(owner, { page: 5 }).expect(200)).body).toMatchObject({ total: 102, tickets: [] });
+    expect((await search(owner, { view: 'done' }).expect(200)).body.total).toBe(101);
+    expect((await search(owner, { pageSize: 100, page: 1 }).expect(200)).body.tickets).toHaveLength(2);
+    for (const filters of [{ view: 'waiting' }, { q: '75%_' }, { q: 't ' + number }, { q: oldest.code }, { view: 'open', q: 'JUNE' }]) {
+      const result = (await search(owner, filters).expect(200)).body;
+      expect(result).toMatchObject({ total: 1, tickets: [{ id: oldest.id, code: oldest.code, status: 'WAITING' }] });
+      expect(Object.keys(result.tickets[0]).sort()).toEqual(['app', 'code', 'id', 'openedBy', 'status', 'subject', 'updatedAt']);
+    }
+    expect((await search(colleague, {}).expect(200)).body).toMatchObject({ wholeAccount: false, total: 1, counts: { CLOSED: 0 } });
+    const noMatch = { total: 0, tickets: [], counts: { WAITING: 0, OPEN: 0, CLOSED: 0, SOLVED: 0 } };
+    expect((await search(other, { q: oldest.code }).expect(200)).body).toMatchObject(noMatch);
+    await db(() => platformPrisma.accountMembership.update({ where: { accountId_userId: { accountId, userId } }, data: { role: 'MEMBER' } }));
+    expect((await search(owner, { q: oldest.code }).expect(200)).body).toMatchObject({ ...noMatch, wholeAccount: false });
+    await db(() => platformPrisma.supportTicket.update({ where: { id: oldest.id }, data: { status: 'CLOSED' } }));
+    const ops = (status: string) => request(app).get('/api/ops/tickets').query({ q: oldest.code, status, page: 0 }).set(reader.h).expect(200);
+    expect((await ops('active')).body.total).toBe(0);
+    expect((await ops('all')).body).toMatchObject({ total: 1, tickets: [{ code: oldest.code, id: oldest.id }] });
+    const lookup = (q: string) => request(app).get('/api/ops/search').query({ q });
+    await lookup(oldest.code).set(at(other)).expect(403);
+    expect((await lookup(oldest.code).set(reader.h).expect(200)).body.ticket).toEqual({ code: oldest.code, id: oldest.id, status: 'CLOSED' });
+    expect((await lookup('T-99999999999999').set(reader.h).expect(200)).body.ticket).toBeNull();
+  }, 90000);
+
   it('finds a renamed payment case beyond the list and keeps concurrent submissions on one ticket', async () => {
     const { createDraft, issueInvoice } = await import('../billing/invoices.js');
     const owner = await company('tkpay');
