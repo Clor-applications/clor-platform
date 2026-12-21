@@ -208,7 +208,7 @@ function useCustomerContext(accountId, ticketId) {
   return c;
 }
 
-export function TicketPage({ id, back, openCustomer, openTicket, lookUp, me }) {
+export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, openTicket, lookUp, me }) {
   const [t, setT] = useState(null);
   const [error, setError] = useState('');
   const [body, setBody] = useState('');
@@ -265,6 +265,16 @@ export function TicketPage({ id, back, openCustomer, openTicket, lookUp, me }) {
 
   if (!t) return <div className="ws"><div className="ws-inner">{error ? <Err onRetry={() => (setError(''), loadTicket())}>{error}</Err> : <Loading />}</div></div>;
   const mineNow = t.assignedTo?.id === me?.user?.id;
+  const takeOver = Boolean(t.assignedTo && !mineNow);
+  const changeOwner = async () => {
+    if (takeOver && !await confirmDialog({
+      title: 'Take over ' + t.code + '?',
+      message: t.assignedTo.name + ' is handling this ticket. You will replace them as the owner.',
+      confirmLabel: 'Take over',
+    })) return;
+    const change = { assignedOperatorId: mineNow ? null : me.user.id, ...(takeOver ? { previousOwnerId: t.assignedTo.id } : {}) };
+    run(() => opsTicketChange(id, change), mineNow ? 'You let it go.' : 'It is yours now.');
+  };
   const acct = about.account?.account ? about.account : null;
   const sub = acct?.subscription;
   const planStatus = !acct ? null : acct.account.suspendedAt ? 'suspended' : sub ? customerStatus(sub.status, sub.trialEndsAt) : acct.account.legacyUnrestrictedAt ? 'legacy' : 'no-plan';
@@ -277,7 +287,7 @@ export function TicketPage({ id, back, openCustomer, openTicket, lookUp, me }) {
           title={t.subject}
           description={`${CATEGORY[t.category]}${t.app ? ` · ${appName(t.app)}` : ''} · opened ${when(t.createdAt)}`}
           actions={
-            <button type="button" className="ws-btn ws-btn--quiet" onClick={back}>All tickets</button>
+            <button type="button" className="ws-btn ws-btn--quiet" onClick={back}>{backLabel}</button>
           }
         />
         {notice ? <p role="status" className="ws-notice">{notice}</p> : null}
@@ -353,9 +363,9 @@ export function TicketPage({ id, back, openCustomer, openTicket, lookUp, me }) {
                       {Object.entries(STATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
                     </select>
                   </div>
-                  <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={() => run(() => opsTicketChange(id, { assignedOperatorId: mineNow ? null : me.user.id }), mineNow ? 'You let it go.' : 'It is yours now.')}>
-                    {mineNow ? 'Let it go' : 'Take it'}
-                  </button>
+                  {(mineNow || ['OPEN', 'WAITING'].includes(t.status)) && <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={changeOwner}>
+                    {mineNow ? 'Let it go' : takeOver ? 'Take over' : 'Take it'}
+                  </button>}
                 </div>
               ) : null}
             </Panel>

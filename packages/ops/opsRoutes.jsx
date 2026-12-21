@@ -41,6 +41,7 @@ import {
   UserCog,
   Users as UsersIcon,
 } from '@ui/components/ui/navEmoji';
+import { MyWork } from './MyWork';
 import { DemoRequestDetail, DemoRequests } from './DemoRequests';
 import { CreditWallet } from './CreditWallet';
 import { Payments } from './Payments';
@@ -149,7 +150,7 @@ export const RAIL = [
  * is #/health, Staff audit log is #/audit.
  */
 export const NAV = [
-  { rail: 'overview', items: [['home', 'Overview', NI.overview], ['workflows', 'Workflows', NI.jobs], ['insights', 'Insights', NI.insights]] },
+  { rail: 'overview', items: [['home', 'Overview', NI.overview], ['my-work', 'My work', ClipboardList], ['workflows', 'Workflows', NI.jobs], ['insights', 'Insights', NI.insights]] },
   {
     label: 'Customers',
     rail: 'customers',
@@ -240,7 +241,15 @@ export const NAV = [
  * Every screen the console has, by its menu key. `route` is the address
  * (#/page/id/tab?filters); `go(page, params, id, tab)` moves to another.
  */
+function workReturn(route, go, fallback) {
+  const { from, account, via } = route.params;
+  if (from === 'my-work') return { backLabel: 'My work', back: () => go('my-work') };
+  if (from === 'account' && account) return { backLabel: 'Customer account', back: () => go('customers', via === 'my-work' ? { from: via } : {}, account) };
+  return { back: fallback };
+}
+
 export const SCREENS = {
+  'my-work': ({ go, me, views }) => <MyWork go={go} me={me} views={views} />,
   workflows: ({ go, has, me }) => <Workflows go={go} has={has} me={me} />,
   integrations: ({ go, has }) => <Integrations go={go} has={has} />,
   demoPricing: ({ go, route }) => <DemoPricing key={JSON.stringify(route.params)} go={go} initial={route.params} />,
@@ -251,7 +260,8 @@ export const SCREENS = {
         id={route.id}
         tab={route.tab || 'overview'}
         role={me.role}
-        back={() => go('customers', route.params)}
+        {...workReturn(route, go, () => go('customers', route.params))}
+        work={<MyWork accountId={route.id} go={go} me={me} views={views} fromWork={route.params.from === 'my-work'} />}
         setTab={(tab) => go('customers', route.params, route.id, tab, true)}
         openDemo={(id) => go('demos', {}, id)}
         openLink={(l) => go(l.page, {}, l.id || '')}
@@ -263,7 +273,7 @@ export const SCREENS = {
     ),
   demos: ({ route, go, me }) =>
     route.id ? (
-      <DemoRequestDetail id={route.id} role={me.role} back={() => go('demos', route.params)} quote={(params) => go('demoPricing', params)} openAccount={(id) => go('customers', {}, id)} />
+      <DemoRequestDetail id={route.id} role={me.role} {...workReturn(route, go, () => go('demos', route.params))} quote={(params) => go('demoPricing', params)} openAccount={(id) => go('customers', {}, id)} />
     ) : (
       <DemoRequests initial={route.params} onFilters={(params) => go('demos', params, '', '', true)}
         openRequest={(id) => go('demos', route.params, id)} />
@@ -280,14 +290,14 @@ export const SCREENS = {
   users: ({ go }) => <Users openAccount={(id) => go('customers', {}, id, 'users')} />,
   denials: ({ route, go }) => <Denials account={route.params.account || ''} openAccount={(id) => go('customers', {}, id)} clearAccount={() => go('denials', {}, '', '', true)} />,
   switches: ({ go }) => <FeatureSwitches openAccount={(id) => go('customers', {}, id, 'limits')} />,
-  approvals: ({ go, views }) => <Approvals views={views} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
+  approvals: ({ route, go, views }) => <Approvals id={route.id} {...workReturn(route, go, () => go('approvals'))} views={views} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
   /* Payments holds the gateways too (keys, test and live) on its Providers tab, so the menu has no Gateways entry of its own. */
   wallet: ({ route, go, me }) => <CreditWallet key={route.id} me={me} go={go} accountId={route.id} />,
   payments: ({ go, me, route, views }) => <Payments openInvoice={id => go('invoices', {}, id)} key={route.params.status || 'providers'} views={views} initialStatus={route.params.status} role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
   tax: ({ me }) => <TaxSettings role={me.role} />,
   invoices: ({ route, go, me }) =>
     route.id ? (
-      <InvoicePage openReviews={() => go('payments', { status: 'REVIEW' })} key={route.id} id={route.id} role={me.role} back={() => go('invoices')} openCustomer={(id) => go('customers', {}, id)} />
+      <InvoicePage openReviews={() => go('payments', { status: 'REVIEW' })} key={route.id} id={route.id} role={me.role} {...workReturn(route, go, () => go('invoices'))} openCustomer={(id) => go('customers', {}, id)} />
     ) : (
       <Invoices key={route.params.status || 'all'} role={me.role} initialStatus={route.params.status || 'all'} openInvoice={(id) => go('invoices', {}, id)} />
     ),
@@ -307,7 +317,7 @@ export const SCREENS = {
     route.id === 'new' && ['SUPER_ADMIN', 'SUPPORT'].includes(me.role) ? (
       <NewOpsTicket key={route.params.account || 'choose'} accountId={route.params.account} go={go} />
     ) : route.id && route.id !== 'new' ? (
-      <TicketPage key={route.id} id={route.id} me={me} back={() => go('tickets', route.params)} openCustomer={(id) => go('customers', {}, id)} openTicket={(id) => go('tickets', {}, id)} lookUp={(request) => go('health', { request })} />
+      <TicketPage key={route.id} id={route.id} me={me} {...workReturn(route, go, () => go('tickets', route.params))} openCustomer={(id) => go('customers', {}, id)} openTicket={(id) => go('tickets', {}, id)} lookUp={(request) => go('health', { request })} />
     ) : (
       <Tickets views={views} key={route.params.status || 'active'} me={me} initialStatus={route.params.status || 'active'} newTicket={() => go('tickets', {}, 'new')} openTicket={(id) => go('tickets', route.params, id)} />
     ),

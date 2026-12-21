@@ -1,3 +1,4 @@
+import { workFilters, workQueue } from '../services/ops/workQueue.js';
 import { accountHealth, healthCounts, healthRank } from '../services/opsAccountHealth.js';
 import { Router } from 'express';
 import type { Request } from 'express';
@@ -724,6 +725,17 @@ async function customerTitles(ids: Array<string | null>) {
   for (const o of owners) if (!owner.has(o.accountId)) owner.set(o.accountId, fullName.get(o.userId));
   return new Map(accounts.map((a) => [a.id, customerTitle(a.name, owner.get(a.id), a.orgs[0]?.name)]));
 }
+
+opsRouter.get('/ops/my-work', (req, res) =>
+  outsideTenant('ops: work queue', async () => {
+    const filters = workFilters.safeParse(req.query);
+    if (!filters.success) return res.status(400).json({ error: 'Check the work filters.' });
+    const result = await workQueue(filters.data, req.auth!.userId, res.locals.operatorRole);
+    const titles = await customerTitles(result.items.map(item => item.accountId));
+    for (const item of result.items) if (item.accountId) item.customer = titles.get(item.accountId) || item.customer;
+    res.json(result);
+  }),
+);
 
 /** How many of each kind of work Home lists; the rest is behind "See all". */
 const HOME_ITEMS = 5;
