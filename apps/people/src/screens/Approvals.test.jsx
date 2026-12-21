@@ -187,15 +187,29 @@ it('keeps a task available after a failed save and removes it after a confirmed 
   expect(screen.getByRole('tab', { name: 'My tasks' })).toHaveFocus();
 });
 
-it('drops selected recipients and the bulk note when narrowing the inbox', async () => {
+it.each(['typing', 'Enter'])('drops selected recipients and the bulk note when narrowing the inbox by %s', async (method) => {
   mount();
   const row = (await screen.findAllByText('In at 09:12'))[0].closest('tr');
   fireEvent.click(within(row).getByRole('checkbox'));
   fireEvent.change(screen.getByLabelText('Note to them'), { target: { value: 'Ravi only' } });
-  fireEvent.change(screen.getByLabelText('Search approvals'), { target: { value: 'Priya' } });
-  await waitFor(() => expect(screen.queryByLabelText('Note to them')).toBeNull());
+  const search = screen.getByLabelText('Search approvals');
+  fireEvent.change(search, { target: { value: 'Priya' } });
+  if (method === 'Enter') fireEvent.keyDown(search, { key: 'Enter' });
+
+  // Wait for the search result itself before selecting a different recipient.
+  await waitFor(() => expect(screen.queryAllByText('In at 09:12')).toHaveLength(0));
+  expect(screen.queryByLabelText('Note to them')).toBeNull();
   const other = screen.getAllByText('1h 50m')[0].closest('tr');
-  fireEvent.click(within(other).getByRole('checkbox'));
-  expect(screen.getByLabelText('Note to them').value).toBe('');
+  const pick = within(other).getByRole('checkbox');
+  expect(pick.checked).toBe(false);
+  fireEvent.click(pick);
+  expect((await screen.findByLabelText('Note to them')).value).toBe('');
+  expect(within(other).getByRole('checkbox').checked).toBe(true);
+
+  fireEvent.keyDown(search, { key: 'Escape' });
+  const original = (await screen.findAllByText('In at 09:12'))[0].closest('tr');
+  expect(within(original).getByRole('checkbox').checked).toBe(false);
+  expect(screen.queryByLabelText('Note to them')).toBeNull();
+  expect(bulkReviewOvertime).not.toHaveBeenCalled();
   expect(bulkReviewPunches).not.toHaveBeenCalled();
 });

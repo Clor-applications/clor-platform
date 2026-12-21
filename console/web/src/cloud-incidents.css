@@ -69,6 +69,17 @@
   overflow-wrap: anywhere;
 }
 
+@media (max-width: 768px) {
+  .con-cloud-incidents .con-incident-alert .ui-btn { min-height: 44px; }
+}
+
+.con-incident-current .con-related-alert {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 4px;
+}
+
 .con-incident-item .con-incident-current {
   margin: 0;
   padding: 0 14px;

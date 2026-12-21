@@ -26,6 +26,16 @@ export function checkTitle(alarm, id = alarm?.id) {
   return Object.hasOwn(checks, id) ? checks[id] : alarm?.title || id || 'Service check';
 }
 
+// A service can raise another warning before its previous incident is closed.
+// Match the same episode as the notifications service. A missing start time is inconclusive.
+export function incidentReading(incident, alarm) {
+  if (!incident || !alarm || alarm.id !== incident.alarmId ||
+      !Number.isFinite(incident.detectedAt) || !Number.isFinite(alarm.changedAt)) return null;
+  if (alarm.state === 'ALARM' && alarm.changedAt === incident.detectedAt) return 'ALARM';
+  if (alarm.state === 'OK' && alarm.changedAt > incident.detectedAt) return 'OK';
+  return null;
+}
+
 export function alertImpact(id, state) {
   if (state === 'OK') return 'The warning has cleared. Ask support to confirm the original task works before reporting recovery.';
   if (state !== 'ALARM') return 'The current warning level is unknown. Check again with the engineer on duty before reporting recovery.';
@@ -92,7 +102,7 @@ export function shiftAdvice(overview, alarms, releases, role) {
   const preview = Boolean(overview.data?.preview || alarms.data?.preview || releases.data?.preview);
   const advice = (title, detail, href, action, tone = 'warn') => ({ title, detail, href, action, tone, preview });
   if (alarm) {
-    const incident = incidents.find(item => item.alarmId === alarm.id);
+    const incident = incidents.find(item => incidentReading(item, alarm) === 'ALARM');
     const contact = incident?.owner?.trim() || 'the engineer on duty';
     return advice('Check a service warning now', alertImpact(alarm.id, alarm.state) + (preview
       ? ` Practice only. ${incident ? openedBy(incident) + '. ' : ''}Keep this example here.`

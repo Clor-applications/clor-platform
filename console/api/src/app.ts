@@ -966,11 +966,16 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
         at: Date.parse(latestCheck.at), href: '/control?' + new URLSearchParams({ task: 'checks', run: latestCheck.id }),
       }] : []),
       ...(alarmSource?.ok ? alarmSource.value : []).filter(({ id, state, changedAt }) => state === 'ALARM' && !tracked.has(`${id}:${changedAt}`)).map(({ id, changedAt }) => ({
-        id: `alarm:${id}:${changedAt}`, kind: 'ALARM', label: ALARMS[id].title, at: changedAt, href: `/monitoring?alarm=${id}`,
+        id: `alarm:${id}:${changedAt}`, kind: 'ALARM', alarmId: id, label: ALARMS[id].title, at: changedAt, href: `/monitoring?alarm=${id}`,
       })),
       ...active.map(({ id, alarmId, owner, detectedAt, step, events: history }) => {
         const at = history.filter((event) => 'step' in event).at(-1)?.at ?? detectedAt;
-        return { id: `incident:${id}:${step}:${at}`, kind: 'INCIDENT', label: ALARMS[alarmId].title, at, detail: owner, href: `/monitoring?incident=${encodeURIComponent(id)}` };
+        // A new warning for the same service can arrive while an earlier incident is still open.
+        const current = alarmSource?.ok ? alarmSource.value.find(alarm => alarm.id === alarmId) : null;
+        const recovered = current?.state === 'OK' && current.changedAt != null && current.changedAt > detectedAt;
+        const alarmState = recovered ? 'OK' : current?.state === 'ALARM' && current.changedAt === detectedAt ? 'ALARM' : null;
+        return { id: `incident:${id}:${step}:${at}`, kind: 'INCIDENT', label: ALARMS[alarmId].title,
+          alarmId, alarmState, at, openedBy: owner, href: `/monitoring?incident=${encodeURIComponent(id)}` };
       }),
       ...(runs?.ok ? runs.value : []).filter(({ status }) => status === 'waiting').map(({ id, title, updatedAt }) => ({
         id: `approval:${id}`, kind: 'APPROVAL', label: title, at: Date.parse(updatedAt) || null, href: `/releases?run=${id}`,

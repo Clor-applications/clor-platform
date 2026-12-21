@@ -92,11 +92,35 @@ describe('Release Health', () => {
     const { agent } = await w.as('ENGINEER');
     const alarm = w.cloud.state.alarms.find(({ state }) => state === 'ALARM')!;
     const open = await agent.get('/api/notifications').expect(200);
-    expect(open.body.events).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'ALARM', href: `/monitoring?alarm=${alarm.id}` })]));
+    expect(open.body.events).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'ALARM', alarmId: alarm.id, href: `/monitoring?alarm=${alarm.id}` })]));
     const incident = await w.post(agent, '/monitoring/incidents', { alarmId: alarm.id, detectedAt: alarm.changedAt }).expect(201);
     const tracked = await agent.get('/api/notifications').expect(200);
     expect(tracked.body.events.filter(({ kind }: { kind: string }) => ['ALARM', 'INCIDENT'].includes(kind))).toEqual([
-      expect.objectContaining({ kind: 'INCIDENT', href: `/monitoring?incident=${incident.body.id}` }),
+      expect.objectContaining({ kind: 'INCIDENT', alarmId: alarm.id, alarmState: 'ALARM', openedBy: expect.any(String), href: `/monitoring?incident=${incident.body.id}` }),
     ]);
+  });
+
+  it('separates a new warning from an earlier open incident and never reports an unconfirmed recovery', async () => {
+    const w = await world();
+    const { agent } = await w.as('ENGINEER');
+    const viewer = await w.as('VIEWER');
+    const alarm = w.cloud.state.alarms[0];
+    const { body } = await w.post(agent, '/monitoring/incidents', { alarmId: alarm.id, detectedAt: alarm.changedAt }).expect(201);
+    const read = async () => {
+      w.clock.at += 31_000;
+      return (await viewer.agent.get('/api/notifications').expect(200)).body.events;
+    };
+    alarm.state = 'OK';
+    expect(await read()).toContainEqual(expect.objectContaining({ kind: 'INCIDENT', alarmState: null }));
+    alarm.changedAt = w.clock.at;
+    expect(await read()).toContainEqual(expect.objectContaining({ kind: 'INCIDENT', alarmState: 'OK' }));
+    alarm.state = 'ALARM';
+    alarm.changedAt = w.clock.at;
+    expect(await read()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'INCIDENT', alarmState: null, openedBy: 'dev-engineer', href: '/monitoring?incident=' + body.id }),
+      expect.objectContaining({ kind: 'ALARM', alarmId: alarm.id }),
+    ]));
+    w.cloud.state.down = true;
+    expect(await read()).toContainEqual(expect.objectContaining({ kind: 'INCIDENT', alarmState: null }));
   });
 });

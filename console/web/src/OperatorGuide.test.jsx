@@ -82,8 +82,8 @@ it.each([
 });
 
 it('prioritises customer warnings, links to the correct incident, and labels sample data', () => {
-  const alarms = { data: { ...feed.data, preview: true, alarms: [{ state: 'ALARM', id: 'clor-api-errors' }],
-    incidents: [{ id: 'case 2', alarmId: 'clor-api-errors', owner: 'Lee', step: 'INVESTIGATING' }] } };
+  const alarms = { data: { ...feed.data, preview: true, alarms: [{ state: 'ALARM', id: 'clor-api-errors', changedAt: 1000 }],
+    incidents: [{ id: 'case 2', alarmId: 'clor-api-errors', detectedAt: 1000, owner: 'Lee', step: 'INVESTIGATING' }] } };
   const advice = shiftAdvice(overview, alarms, releases, 'VIEWER');
   expect(advice).toMatchObject({ tone: 'bad', preview: true, href: '/monitoring?incident=case%202' });
   expect(advice.detail).toContain('Lee');
@@ -276,4 +276,30 @@ it('gives a fallback for an unknown contact without guessing the investigator', 
     expect(operatorQuestions(q, [{ path: '/monitoring' }])[0].contact).toContain('shift lead');
     expect(operatorQuestions(q, [])).toEqual([]);
   }
+});
+
+it('keeps a repeated warning accessible without offering a duplicate tracking action', async () => {
+  const user = userEvent.setup();
+  const incident = { id: 'older', alarmId: 'clor-api-errors', owner: 'Mira', detectedAt: 1000, step: 'OPEN', events: [] };
+  const alarm = { id: incident.alarmId, state: 'ALARM', changedAt: 2000 };
+  const data = { ...feed.data, alarms: [alarm], incidents: [incident] };
+  render(<GuardProvider><CloudIncidents canEdit alarmId={alarm.id} result={{ data }} /></GuardProvider>);
+  expect(screen.getByRole('list', { name: 'Alerts that need attention' }).firstChild).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Track incident' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Open existing incident' }));
+  expect(screen.getByRole('button', { name: /Opened by Mira/ })).toHaveFocus();
+  expect(screen.getByText(/A separate warning is active/, { selector: 'p' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Check the separate active warning' })).toHaveAttribute('href', '#alarm-clor-api-errors');
+  expect(screen.getAllByText('Warning active')).toHaveLength(1);
+});
+
+it('requires an actual later reading before describing a warning as cleared in a handover', () => {
+  const show = changedAt => <IncidentBrief incident={{ id: 'earlier', alarmId: 'alert', detectedAt: 2000, events: [] }}
+    available alarm={{ id: 'alert', state: 'OK', changedAt }} />;
+  const { rerender } = render(show(null));
+  expect(screen.getByText(/Current status unknown/)).toBeInTheDocument();
+  rerender(show(1000));
+  expect(screen.getByText(/Current status unknown/)).toBeInTheDocument();
+  rerender(show(3000));
+  expect(screen.getByText(/Warning cleared/)).toBeInTheDocument();
 });
