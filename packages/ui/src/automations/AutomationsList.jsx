@@ -225,7 +225,7 @@ function Row({ a, canEdit, busy, error, showState, users, api, onSave, openScree
   );
 }
 
-export default function AutomationsList({ module = 'people', title = 'Automations', openScreen, readOnlyNote = 'Only an admin changes these.', api: given, renderHeader }) {
+export default function AutomationsList({ module = 'people', title = 'Automations', openScreen, readOnlyNote = 'Only an admin changes these.', api: given, renderHeader, ReviewRow }) {
   const api = useMemo(() => given || automationsApi(module), [given, module]);
   const req = useRequest(() => api.load(), [api]);
   const writing = useRef(new Set());
@@ -262,7 +262,7 @@ export default function AutomationsList({ module = 'people', title = 'Automation
       notify.success(patch.on === undefined ? 'Saved.' : `${saved.on ? 'On' : 'Off'}: ${saved.sentence.replace('{n}', String(saved.n ?? ''))}.`);
       return true;
     } catch (reason) {
-      error = errorWords(reason, 'save the automation');
+      error = reason?.status === 409 ? 'Someone changed this rule. Reload the saved version before editing.' : errorWords(reason, 'save the automation');
       if (!showState) notify.error(error);
       return false;
     } finally {
@@ -272,14 +272,17 @@ export default function AutomationsList({ module = 'people', title = 'Automation
   };
   return shell(
     <>
-      {!canEdit ? <p className="ui-caption">{readOnlyNote}</p> : showState && automations.length ? <p className="ui-automation-help ui-caption">Switches save immediately. Day counts save when you press Enter or leave the field.</p> : null}
+      {!canEdit ? <p className="ui-caption">{readOnlyNote}</p> : showState && automations.length ? <p className="ui-automation-help ui-caption">{ReviewRow ? 'Preview changes before publishing access reminders. Other switches save immediately.' : 'Switches save immediately. Day counts save when you press Enter or leave the field.'}</p> : null}
       {!automations.length ? <p className="ui-caption">Nothing runs on its own here yet.</p> : null}
       <div className="ui-automation-groups space-y-6">
         {groups.map((g) => (
           <section key={g} aria-labelledby={`auto-${module}-${g}`}>
             <h2 id={`auto-${module}-${g}`} className="ui-t-sec">{g}</h2>
             <ul className="divide-y border-t">
-              {automations.filter((a) => a.group === g).map((a) => (
+              {automations.filter((a) => a.group === g).map((a) => ReviewRow && a.version != null ? (
+                <ReviewRow key={a.key + ':' + a.version} rule={a} users={users} canEdit={canEdit} busy={Boolean(writes[a.key]?.busy)}
+                  error={writes[a.key]?.error} onSave={save} reload={req.reload} />
+              ) : (
                 <Row key={a.key} a={a} canEdit={canEdit} busy={Boolean(writes[a.key]?.busy)} error={writes[a.key]?.error}
                   showState={showState} users={users} api={api} onSave={save} openScreen={openScreen} />
               ))}

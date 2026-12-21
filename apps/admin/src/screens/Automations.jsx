@@ -5,6 +5,7 @@ import { emoji } from '@ui/components/ui/emoji';
 import { ArrowRight } from '@ui/components/ui/lineIcons';
 import { PageHead } from './wsKit';
 import './workspace.css';
+import ReminderRule from './ReminderRule';
 
 const PAGE_ICON = emoji('robot');
 
@@ -14,6 +15,7 @@ export default function Automations({ openScreen }) {
       <div className="ws-inner ws-board">
         <AutomationsList
           module="workspace"
+          ReviewRow={ReminderRule}
           openScreen={openScreen}
           readOnlyNote="Company profile editors can change these rules."
           renderHeader={(rules) => {
@@ -24,7 +26,7 @@ export default function Automations({ openScreen }) {
                 crumbs={['Apps', 'Automations']}
                 icon={PAGE_ICON}
                 title="Automations"
-                description="Manage the reminders Admin center sends for this company."
+                description="Choose when this company’s team gets reminders and check what happened."
                 counts={counts}
                 actions={openScreen ? (
                   <button type="button" className="ws-btn ws-btn--quiet" onClick={() => openScreen('notifications')}>

@@ -13,6 +13,7 @@ import '../services/people/engagement/index.js';
 import { z } from 'zod';
 import { anyBody, check, id, q, qInt, text } from '../middleware/validate.js';
 import { AutomationError, automationHistory, companyUsers, listAutomations, recipesOf, saveAutomations, RECIPE, type AutomationModule } from '../services/people/engagement/automations.js';
+import { previewReminders, reminderRules, reminderActivity, retryReminder } from '../services/workspace/reminderReview.js';
 import { ourFault } from '../middleware/errors.js';
 
 /**
@@ -133,4 +134,37 @@ automationsRouter.get(`${base}/:key/history`, check({ params: z.object({ key: id
   } catch (e) {
     failed(res, e);
   }
+});
+
+const ruleParams = z.object({ key: z.enum(reminderRules) });
+const reminderScope = (req: Request) => ({ accountId: req.tenant!.accountId, orgId: req.tenant!.orgId });
+const previewBody = z.object({ n: z.number().int().min(1).max(30), to: z.array(z.string().min(1).max(80)).min(1).max(10).optional() }).strict();
+
+automationsRouter.post(`${base}/:key/preview`, check({ params: ruleParams, body: previewBody }), async (req, res) => {
+  try {
+    if (!await gate(req, res, 'workspace', 'EDIT')) return;
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json(await previewReminders(reminderScope(req), ruleParams.parse(req.params).key, previewBody.parse(req.body)));
+  } catch (e) { failed(res, e); }
+});
+
+automationsRouter.get(`${base}/:key/activity`, check({ params: ruleParams }), async (req, res) => {
+  try {
+    if (!await gate(req, res, 'workspace', 'EDIT')) return;
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json(await reminderActivity(reminderScope(req), ruleParams.parse(req.params).key));
+  } catch (e) { failed(res, e); }
+});
+
+const retryBody = z.object({ id, attempts: z.number().int().min(1).max(2) }).strict();
+automationsRouter.post(`${base}/:key/retry`, check({ params: ruleParams, body: retryBody }), async (req, res) => {
+  try {
+    if (!await gate(req, res, 'workspace', 'EDIT')) return;
+    const { key } = ruleParams.parse(req.params);
+    const input = retryBody.parse(req.body);
+    const result = await retryReminder(reminderScope(req), key, { ...input, actor: req.auth!.userId });
+    await recordAudit(req, { entity: 'EngagementSettings', entityId: req.tenant!.orgId, action: 'UPDATE',
+      message: 'Retried one reminder for ' + key, metadata: { key, reminderId: input.id, outcome: result.status } });
+    res.json(result);
+  } catch (e) { failed(res, e); }
 });
