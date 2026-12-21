@@ -103,7 +103,7 @@ export function SavedQuote({ data, billing, reload, preview }) {
         <React.Fragment key={label}><dt>{label}</dt><dd>{value}</dd></React.Fragment>)}</dl>
       {expired && !convertedAt && <p role="status">Quote expired. Agree a new end date with the client before replacing it.</p>}
       {convertedAt ? <p role="status">Subscription started on {day(convertedAt)}. Open the account to check access and billing.</p>
-        : pending ? <p role="status">Another decision is pending on this account. <a className="ws-name-link" href="#/approvals">Check approvals</a></p>
+        : pending ? <p role="status">Another decision is pending on this account. <a className="ws-name-link" href={quote.approvalId ? '#/approvals/' + encodeURIComponent(quote.approvalId) : '#/approvals'}>Check approvals</a></p>
         : submitted ? <p role="status">{submitted}</p>
         : request.status === 'NOT_A_FIT' ? <p>This request is closed.</p>
         : !account ? <p>Confirm the company and link or create a trial before starting a paid subscription.</p>

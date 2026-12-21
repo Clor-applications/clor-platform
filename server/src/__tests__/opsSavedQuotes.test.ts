@@ -110,7 +110,23 @@ it('requires another person and rechecks duration even when discount percentage 
   expect((await q.offer()).redemptions).toBe(0);
   await db.offer.update({ where: { code: q.code }, data: { durationPeriods: 2 } });
   const second = await ask();
-  await approve(second).expect(200);
+  const linked = await request(app).get('/api/ops/demo-requests/' + (await q.lead()).id).set(sales.h).expect(200);
+  expect(linked.body.quote).toMatchObject({ pending: true, approvalId: second });
+  const path = '/api/ops/approvals?id=' + second;
+  const detail = (await request(app).get(path).set(reviewer.h).expect(200)).body.approvals;
+  expect(detail).toMatchObject([{ id: second, terms: { renewal: 90000, endsTrial: true, units: '3 users', reviewedPrice: {
+    listAmount: 90000, discount: 36000, total: 54000, plan: { apps: ['accounting'] },
+  } } }]);
+  expect(detail[0].terms).not.toHaveProperty('quoteId');
+  expect(detail[0].terms.reviewedPrice.plan).not.toHaveProperty('ref');
+  expect((await request(app).get(path).set(sales.h).expect(200)).body.approvals).toMatchObject([{ id: second, canDecide: false, terms: null }]);
+  const other = await staff('BILLING');
+  const decisions = await Promise.all([approve(second), approve(second, other)]);
+  expect(decisions.map(r => r.status).sort()).toEqual([200, 409]);
+  const outcome = await db.opsApproval.findUniqueOrThrow({ where: { id: second } });
+  expect(outcome.status).toBe('APPROVED');
+  expect(outcome.decidedBy).toBe(decisions[0].status === 200 ? reviewer.userId : other.userId);
+  expect(outcome.result).toEqual({ invoiceId: null, invoiceCheck: false });
   await approve(second).expect(409);
   expect((await q.offer()).redemptions).toBe(1);
   expect((await q.plan()).periodAmount).toBe(54000);
