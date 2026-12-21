@@ -411,29 +411,43 @@ accountRouter.delete('/account/members/:userId/companies/:orgId', requireAccount
  */
 accountRouter.get('/account/audit', requireAccountRole(...ACCOUNT_ADMINS), async (req, res) => {
   const { accountId } = req.tenant!;
-  const q = req.query as Record<string, string | undefined>;
-  const take = Math.min(Math.max(Number(q.limit) || 50, 1), 200);
-  const where: Record<string, unknown> = { accountId };
-  if (q.action) where.action = String(q.action);
-  if (q.result === 'OK' || q.result === 'DENIED') where.result = q.result;
-  if (q.actor) where.actorUserId = String(q.actor);
-  const range: Record<string, Date> = {};
-  if (q.from && !Number.isNaN(Date.parse(q.from))) range.gte = new Date(q.from);
-  if (q.to && !Number.isNaN(Date.parse(q.to))) range.lte = new Date(q.to);
-  if (Object.keys(range).length) where.createdAt = range;
+  const dateOrInstant = z.union([z.iso.date(), z.iso.datetime({ offset: true })]);
+  const parsed = z.object({
+    limit: z.coerce.number().int().positive().optional(), cursor: z.string().optional(),
+    action: z.string().optional(), result: z.enum(['OK', 'DENIED']).optional(), actor: z.string().optional(),
+    from: dateOrInstant.optional(), to: dateOrInstant.optional(), asOf: z.iso.datetime().optional(),
+  }).safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ error: 'Check the audit filters and dates.' });
+  const q = parsed.data;
+  const take = Math.min(q.limit ?? 50, 200);
+  const asOf = new Date(Math.min(Date.now(), q.asOf ? Date.parse(q.asOf) : Infinity));
+  // Date-only filters cover the whole reporting day in India. Explicit
+  // timestamps retain their original instant for existing integrations.
+  const start = q.from && new Date(q.from.length === 10 ? q.from + 'T00:00:00+05:30' : q.from);
+  const end = q.to && new Date(q.to.length === 10 ? q.to + 'T23:59:59.999+05:30' : q.to);
+  if (start && end && start > end) return res.status(400).json({ error: 'Choose an end date on or after the start date.' });
+  const where = {
+    accountId, action: q.action || undefined, actorUserId: q.actor || undefined, result: q.result,
+    createdAt: { gte: start || undefined, lte: end && end < asOf ? end : asOf },
+  };
   const page = await outsideTenant('account audit: list', async () => {
-    const rows = await platformPrisma.accountAuditEvent.findMany({
-      where,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: take + 1,
-      ...(q.cursor ? { cursor: { id: String(q.cursor) }, skip: 1 } : {}),
-    });
+    if (q.cursor && !await platformPrisma.accountAuditEvent.findFirst({
+      where: { ...where, id: q.cursor }, select: { id: true },
+    })) return null;
+    const [rows, total] = await Promise.all([
+      platformPrisma.accountAuditEvent.findMany({
+        where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: take + 1,
+        ...(q.cursor ? { cursor: { id: q.cursor }, skip: 1 } : {}),
+      }),
+      q.cursor ? undefined : platformPrisma.accountAuditEvent.count({ where }),
+    ]);
     const people = await platformPrisma.user.findMany({
       where: { id: { in: [...new Set(rows.flatMap((r) => [r.actorUserId, r.targetType === 'AccountMembership' ? r.targetId : null]).filter(Boolean) as string[])] } },
       select: { id: true, fullName: true, email: true },
     });
     const who = new Map(people.map((p) => [p.id, p.fullName || p.email]));
     return {
+      accountId, viewerId: req.auth!.userId, asOf, total,
       events: rows.slice(0, take).map((r) => ({
         id: r.id,
         at: r.createdAt,
@@ -456,6 +470,8 @@ accountRouter.get('/account/audit', requireAccountRole(...ACCOUNT_ADMINS), async
       next: rows.length > take ? rows[take - 1].id : null,
     };
   });
+  if (!page) return res.status(409).json({ error: 'The report changed. Refresh and try again.' });
+  res.setHeader('Cache-Control', 'private, no-store');
   res.json(page);
 });
 
