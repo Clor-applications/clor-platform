@@ -1,7 +1,9 @@
 import { staffUsernameOf } from '../utils/staffLogin.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
-import { peoplePrisma } from '../utils/peoplePrisma.js';
-import { runInTenant } from '../utils/tenantScope.js';
+import { HandoverRefused, peopleHandover, type Workload } from './people/handoverAdapter.js';
+import { guardOwnerDeparture } from './accountMembership.js';
+import { guardAdminDeparture, LastAdminError } from './roleGuards.js';
+import { outsideTenant } from '../utils/tenantScope.js';
 import { revokeAllSessions } from './auth.js';
 import { userLimitReason } from './entitlements.js';
 
@@ -44,51 +46,15 @@ export class LeaverError extends Error {
 }
 
 const placeholderEmail = (userId: string) => `left.${userId}@deactivated.invalid`;
-const OPEN_DESK = ['OPEN', 'WAITING_EMPLOYEE', 'REOPENED'];
-const OPEN_EXCEPTION = ['OPEN', 'IN_PROGRESS'];
+export type Handover = Workload & { companies: number; skippedCompanies: number };
 
-export type Handover = { approvals: number; deskRequests: number; exceptions: number; companies: number; skippedCompanies: number };
-
-/** Moves what was waiting on `fromUserId` to `toUserId` in one company (people database). */
-async function handOverIn(orgId: string, fromUserId: string, toUserId: string) {
-  return runInTenant(orgId, async () => {
-    const desk = await peoplePrisma.deskRequest.updateMany({ where: { orgId, assigneeUserId: fromUserId, status: { in: OPEN_DESK } }, data: { assigneeUserId: toUserId } });
-    const exceptions = await peoplePrisma.attendanceExceptionState.updateMany({ where: { orgId, assigneeUserId: fromUserId, status: { in: OPEN_EXCEPTION } }, data: { assigneeUserId: toUserId } });
-    const steps = await peoplePrisma.approvalStep.findMany({ where: { orgId, status: 'WAITING' }, select: { id: true, approverUserId: true, candidateUserIds: true, standInForUserId: true } });
-    let approvals = 0;
-    for (const s of steps) {
-      const candidates = Array.isArray(s.candidateUserIds) ? (s.candidateUserIds as string[]) : [];
-      if (s.approverUserId !== fromUserId && !candidates.includes(fromUserId)) continue;
-      const next = [...new Set(candidates.map((u) => (u === fromUserId ? toUserId : u)).concat(s.approverUserId === fromUserId ? [toUserId] : []))];
-      await peoplePrisma.approvalStep.update({
-        where: { id: s.id },
-        data: {
-          candidateUserIds: next,
-          approverUserId: s.approverUserId === fromUserId ? toUserId : s.approverUserId,
-          standInForUserId: s.approverUserId === fromUserId ? fromUserId : s.standInForUserId,
-        },
-      });
-      approvals += 1;
-    }
-    return { approvals, deskRequests: desk.count, exceptions: exceptions.count };
-  });
-}
-
-/** What a leaver still had waiting, across the account's companies — shown before confirming. */
+/** The same company scope and People adapter are used again when saving. */
 export async function pendingFor(accountId: string, userId: string) {
-  const orgIds = (await platformPrisma.userOrgMembership.findMany({ where: { accountId, userId }, select: { orgId: true } })).map((m) => m.orgId);
-  let approvals = 0;
-  let deskRequests = 0;
-  let exceptions = 0;
-  for (const orgId of orgIds) {
-    await runInTenant(orgId, async () => {
-      deskRequests += await peoplePrisma.deskRequest.count({ where: { orgId, assigneeUserId: userId, status: { in: OPEN_DESK } } });
-      exceptions += await peoplePrisma.attendanceExceptionState.count({ where: { orgId, assigneeUserId: userId, status: { in: OPEN_EXCEPTION } } });
-      const steps = await peoplePrisma.approvalStep.findMany({ where: { orgId, status: 'WAITING' }, select: { approverUserId: true, candidateUserIds: true } });
-      approvals += steps.filter((s) => s.approverUserId === userId || (Array.isArray(s.candidateUserIds) && (s.candidateUserIds as string[]).includes(userId))).length;
-    });
-  }
-  return { approvals, deskRequests, exceptions, companies: orgIds.length };
+  const rows = await outsideTenant('leaver preview: memberships in the authorised account', () =>
+    platformPrisma.userOrgMembership.findMany({ where: { accountId, userId }, select: { orgId: true } })
+  );
+  const orgIds = rows.map(row => row.orgId);
+  return { ...await peopleHandover({ accountId, orgIds, userId }, 'inspect'), companies: orgIds.length };
 }
 
 export async function markLeft(args: {
@@ -114,46 +80,45 @@ export async function markLeft(args: {
   if (user.leftAt) throw new LeaverError(409, 'Already marked as left.', 'ALREADY_LEFT');
   const releaseEmail = args.releaseEmail && !staffUsernameOf(user.email);
 
-  let handoverTo: string | null = null;
-  if (args.handoverUserId) {
-    const h = await platformPrisma.user.findUnique({ where: { id: String(args.handoverUserId) }, select: { id: true, isActive: true } });
-    const member = h && (await platformPrisma.userOrgMembership.findFirst({ where: { accountId, orgId, userId: h.id }, select: { id: true } }));
-    if (!h || !h.isActive || !member || h.id === userId) throw new LeaverError(400, 'Hand over to an active person in this company.', 'BAD_HANDOVER');
-    handoverTo = h.id;
-  }
-
-  const now = new Date();
-  await platformPrisma.user.update({
-    where: { id: userId },
-    data: {
-      isActive: false,
-      leftAt: now,
-      leftReason: args.reason,
-      leftNote: args.note ? String(args.note).slice(0, 1000) : null,
-      lastWorkingDay: args.lastWorkingDay,
-      leftByUserId: actorUserId,
-      ...(releaseEmail ? { releasedEmail: user.email, email: placeholderEmail(userId), emailVerifiedAt: null } : {}),
-    },
+  const to = args.handoverUserId || null;
+  const handover = await outsideTenant('leaver: check all affected companies before ending sign-in', () =>
+    platformPrisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" IN (${userId}, ${to}) ORDER BY "id" FOR NO KEY UPDATE`;
+      const current = await tx.user.findUnique({ where: { id: userId }, select: { leftAt: true, email: true } });
+      if (!current || current.leftAt || current.email !== user.email) throw new LeaverError(409, 'Their details changed. Check the person again.', 'LEAVER_CHANGED');
+      const orgsFor = async (id: string) => (await tx.userOrgMembership.findMany({ where: { accountId, userId: id }, select: { orgId: true } })).map(m => m.orgId);
+      await guardOwnerDeparture(tx, actorUserId, userId);
+      await guardAdminDeparture(tx, userId);
+      const orgIds = await orgsFor(userId);
+      if (!orgIds.includes(orgId)) throw new LeaverError(409, 'This person no longer works in this company.', 'LEAVER_CHANGED');
+      const coverage = to ? await orgsFor(to) : [];
+      if (to) {
+        const next = await tx.user.findUnique({ where: { id: to }, select: { isActive: true, accountId: true } });
+        const member = await tx.accountMembership.findUnique({ where: { accountId_userId: { accountId, userId: to } }, select: { status: true } });
+        if (to === userId || next?.accountId !== accountId || !next.isActive || !coverage.includes(orgId) || member?.status === 'SUSPENDED')
+          throw new LeaverError(400, 'Hand over to an active person in this company.', 'BAD_HANDOVER');
+      }
+      // The People operation is conditional on the original assignee. A retry
+      // after a platform commit failure cannot transfer the same work twice.
+      const moved = await peopleHandover({ accountId, userId, orgIds }, 'transfer', to ? { userId: to, orgIds: coverage } : undefined);
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          isActive: false, leftAt: new Date(), leftReason: args.reason,
+          leftNote: args.note ? String(args.note).slice(0, 1000) : null,
+          lastWorkingDay: args.lastWorkingDay, leftByUserId: actorUserId,
+          ...(releaseEmail ? { releasedEmail: user.email, email: placeholderEmail(userId), emailVerifiedAt: null } : {}),
+        },
+      });
+      const companies = orgIds.filter(id => coverage.includes(id)).length;
+      return { ...moved, companies, skippedCompanies: to ? orgIds.length - companies : 0 };
+    })
+  ).catch(err => {
+    if (err instanceof LastAdminError) throw new LeaverError(409, 'Assign another active administrator in every company this person runs first.', 'last_admin');
+    if (err instanceof HandoverRefused) throw new LeaverError(409, err.message, err.code);
+    throw err;
   });
   await revokeAllSessions(userId, 'left');
-
-  const handover: Handover = { approvals: 0, deskRequests: 0, exceptions: 0, companies: 0, skippedCompanies: 0 };
-  if (handoverTo) {
-    const orgIds = (await platformPrisma.userOrgMembership.findMany({ where: { accountId, userId }, select: { orgId: true } })).map((m) => m.orgId);
-    for (const o of orgIds) {
-      /* Only where the successor works too: nobody is handed work in a company they cannot open. */
-      const there = await platformPrisma.userOrgMembership.findFirst({ where: { accountId, orgId: o, userId: handoverTo }, select: { id: true } });
-      if (!there) {
-        handover.skippedCompanies += 1;
-        continue;
-      }
-      const moved = await handOverIn(o, userId, handoverTo);
-      handover.approvals += moved.approvals;
-      handover.deskRequests += moved.deskRequests;
-      handover.exceptions += moved.exceptions;
-      handover.companies += 1;
-    }
-  }
   return { handover, releasedEmail: releaseEmail ? user.email : null };
 }
 

@@ -32,6 +32,38 @@ it('assigns a branch role and warehouse together without granting other modules'
   const permissions = await request(app).get(`/api/orgs/${orgId}/permissions/me`).set(clerk).expect(200);
   expect(permissions.body.permissions).toContain('SALES::Invoices::CREATE');
   expect(permissions.body.permissions).not.toContain('PURCHASE::Bills::CREATE');
+  const east = (await request(app).post(`/api/orgs/${orgId}/branches`).set(headers).send({
+    branchName: 'East office', branchCode: 'EAST', branchType: 'SERVICE', city: 'Pune', state: 'Maharashtra',
+    country: 'India', addressLine1: '12 Main Street', gstRegistrationType: 'UNREGISTERED',
+  }).expect(201)).body.branch.id;
+  const exporter = (await request(app).post(`/api/orgs/${orgId}/roles`).set(headers).send({ name: 'Branch analyst', roleType: 'CUSTOM', permissions: [] }).expect(201)).body.role;
+  await request(app).put(`/api/orgs/${orgId}/roles/${exporter.id}/permissions`).set(headers).send({ permissions: ['SETTINGS::Company data::EXPORT'] }).expect(200);
+  const path = `/api/orgs/${orgId}/users/${userId}/access`;
+  const change = { branches: [{ branchId: east, roleId: exporter.id }], expected: access.body.version };
+  expect(access.body.version).toMatch(/^[0-9a-f]{64}$/);
+  await request(app).put(path).set(headers).send(change).expect(200);
+  const stale = await request(app).put(path).set(headers).send({ ...change, branches: [{ branchId, roleId: sales.id }] }).expect(409);
+  expect(stale.body.code).toBe('ACCESS_CHANGED');
+  const updated = (await request(app).get(path).set(headers).expect(200)).body;
+  expect(updated).toMatchObject({ branchIds: [east], warehouseIds: [], warehouseRoles: [] });
+  expect(updated.version).not.toBe(access.body.version);
+  const staleBranches = await request(app).post(`/api/orgs/${orgId}/users/${userId}/branches`).set(headers)
+    .send({ branchIds: [branchId], expectedBranchIds: [branchId] }).expect(409);
+  expect(staleBranches.body.code).toBe('ACCESS_CHANGED');
+  // Keep the same signed-in session, including an old bookmarked branch and warehouse.
+  for (const route of ['branches', 'warehouses', 'permissions/me', 'export?scope=configuration']) {
+    await request(app).get(`/api/orgs/${orgId}/${route}`).set(clerk).expect(403);
+  }
+  const moved = { ...clerk, 'x-branch-id': east };
+  const options = (await request(app).get(`/api/orgs/${orgId}/branches`).set(moved).expect(200)).body.branches;
+  expect(options.map((r: any) => r.id)).toEqual([east]);
+  expect((await request(app).get(`/api/orgs/${orgId}/warehouses`).set(moved).expect(200)).body.warehouses).toEqual([]);
+  const now = await request(app).get(`/api/orgs/${orgId}/permissions/me`).set(moved).expect(200);
+  expect(now.body.permissions).not.toContain('SALES::Invoices::CREATE');
+  const download = await request(app).get(`/api/orgs/${orgId}/export?scope=configuration`).set(moved).expect(403);
+  expect(download.body.code).toBe('COMPANY_EXPORT_SCOPE');
+  expect((await request(app).get(`/api/orgs/${orgId}/branches`).set(headers).expect(200)).body.branches).toHaveLength(2);
+
 });
 
 it('adds a warehouse role only in its assigned warehouse', async () => {

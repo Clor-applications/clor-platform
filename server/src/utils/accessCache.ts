@@ -1,30 +1,9 @@
-/**
- * A short-lived, per-instance memo for "who may do what" lookups.
- *
- * Every tenant request re-derived the same answers from the platform database —
- * membership, branches, warehouses, roles, permissions — about eight queries
- * in a row before the route did any work. The dashboard opens ~25 requests at
- * once, so the same eight queries ran ~25 times concurrently through a small
- * connection pool and queued.
- *
- * Two things make the cache safe enough:
- *
- * - **Any write clears it.** `clearAccessCacheOnWrite` drops everything when a
- *   POST/PUT/PATCH/DELETE finishes on this instance, so a role change, a new
- *   membership or a revoked branch takes effect on the next request here.
- * - **A short TTL bounds the rest.** Another instance (Cloud Run runs up to two)
- *   does not see this instance's writes; its entries expire within the TTL.
- *   A revoked permission can therefore survive for at most ACCESS_CACHE_TTL_MS
- *   on the other instance — the same window a short-lived access token has.
- *
- * Concurrent misses for the same key share one in-flight lookup, which is the
- * case the dashboard's burst of parallel requests produces.
- *
- * Off (TTL 0) outside production unless ACCESS_CACHE_TTL_MS is set, so tests
- * that change memberships straight in the database see the change at once.
- */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Request, Response, NextFunction } from 'express';
 
+// Request-local promises avoid stale permissions across API workers. A new
+// authenticated request must see a branch transfer even with an old token.
+const requestAccess = new AsyncLocalStorage<Map<string, Promise<unknown>> | null>();
 const MAX_ENTRIES = 5000;
 
 type Entry = { value: unknown; expires: number };
@@ -43,6 +22,22 @@ export function accessCacheTtlMs() {
  * `keep` decides whether a result is worth caching (e.g. only grants, never denials).
  */
 export async function cachedAccess<T>(key: string, load: () => Promise<T>, keep: (value: T) => boolean = () => true, maxTtlMs = Infinity): Promise<T> {
+  const local = requestAccess.getStore();
+  if (local === null || maxTtlMs <= 0) return load();
+  if (local) {
+    const existing = local.get(key);
+    if (existing) return existing as Promise<T>;
+    const result = load();
+    local.set(key, result);
+    try {
+      const value = await result;
+      if (!keep(value)) local.delete(key);
+      return value;
+    } catch (err) {
+      local.delete(key);
+      throw err;
+    }
+  }
   const ttl = Math.min(accessCacheTtlMs(), maxTtlMs);
   if (ttl <= 0) return load();
 
@@ -68,6 +63,7 @@ export async function cachedAccess<T>(key: string, load: () => Promise<T>, keep:
 }
 
 export function clearAccessCache() {
+  requestAccess.getStore()?.clear();
   generation++;
   store.clear();
   inflight.clear();
@@ -78,5 +74,5 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 /** Drops the whole cache after any request that may have written something. */
 export function clearAccessCacheOnWrite(req: Request, res: Response, next: NextFunction) {
   if (!READ_METHODS.has(req.method)) res.on('finish', clearAccessCache);
-  next();
+  requestAccess.run(READ_METHODS.has(req.method) ? new Map() : null, next);
 }

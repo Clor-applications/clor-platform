@@ -4,7 +4,7 @@ import { outsideTenant, runInTenant } from '../utils/tenantScope.js';
 import { resolveAccess } from './access.js';
 import { appsOfPermissions } from './accountMembers.js';
 import { enabledAppsByCompany } from './companyApps.js';
-import { refusalOf } from './outsideAccess.js';
+import { appsOf, refusalOf } from './outsideAccess.js';
 
 /**
  * One list of people (docs/admin-center/people-merge-plan-2026-11-30.md, S1).
@@ -68,7 +68,7 @@ export async function peopleList({ accountId, wide, orgId }: PeopleReach) {
     const userIds = wide ? [...new Set([...accountRows.map((r) => r.userId), ...companyUserIds])] : companyUserIds;
     if (!userIds.length) return { reach: wide ? 'account' : 'company', companies: orgs.map((o) => ({ orgId: o.id, name: o.name })), people: [] };
 
-    const [users, assignments, branchRows, outsideRows, appsByOrg] = await Promise.all([
+    const [users, assignments, branchRows, outsideRows, appsByOrg, directoryHistory] = await Promise.all([
       platformPrisma.user.findMany({
         where: { id: { in: userIds } },
         select: { id: true, accountId: true, code: true, fullName: true, email: true, phone: true, isActive: true, leftAt: true, leftReason: true, lastWorkingDay: true, lastLoginAt: true, totpEnabledAt: true, smsTwoFactorEnabledAt: true },
@@ -83,9 +83,17 @@ export async function peopleList({ accountId, wide, orgId }: PeopleReach) {
         select: { userId: true, orgId: true, branch: { select: { id: true, branchName: true } } },
         orderBy: { createdAt: 'asc' },
       }),
-      platformPrisma.outsideAccess.findMany({ where: { accountId, orgId: { in: orgIds }, userId: { in: userIds } }, select: { userId: true, orgId: true, status: true, expiresAt: true } }),
+      platformPrisma.outsideAccess.findMany({ where: { accountId, orgId: { in: orgIds }, userId: { in: userIds } }, select: { userId: true, orgId: true, status: true, expiresAt: true, apps: true } }),
       enabledAppsByCompany(accountId, orgIds),
+      // The directory records account-level activity. A past change doesn't
+      // prove the sync is still connected or applies to a specific company.
+      wide ? platformPrisma.authEvent.groupBy({
+        by: ['userId'], where: { accountId, userId: { in: userIds }, detail: { startsWith: 'SCIM directory sync' },
+          eventType: { in: ['USER_PROVISIONED', 'USER_UPDATED', 'USER_DEACTIVATED', 'USER_REACTIVATED', 'USER_DEPROVISIONED'] } },
+        _max: { createdAt: true },
+      }) : [],
     ]);
+    const synced = new Map(directoryHistory.map(row => [row.userId, row._max.createdAt]));
     const userOf = new Map(users.map((u) => [u.id, u]));
     const key = (userId: string, org: string) => `${userId}|${org}`;
     const group = <T extends { userId: string; orgId: string }>(rows: T[]) => {
@@ -113,15 +121,18 @@ export async function peopleList({ accountId, wide, orgId }: PeopleReach) {
         /* The same resolveAccess every request uses, so the list cannot disagree with what the server allows. */
         const access = await runInTenant(id, () => resolveAccess(accountId, id, userId));
         const enabled = appsByOrg.get(id) || [];
+        const engagement = outsideOf.get(key(userId, id));
+        const outside = own ? null : outsideState(engagement);
+        const allowed = own ? null : outside === 'ACTIVE' ? appsOf(engagement ?? null) : [];
         companies.push({
           orgId: id,
           name: orgOf.get(id)!.name,
           isAdmin: access.isAdmin,
           roles: (rolesOf.get(key(userId, id)) || []).map((a) => ({ id: a.role.id, name: a.role.name, branchId: a.branchId })),
           branches: (branchesOf.get(key(userId, id)) || []).map((b) => ({ id: b.branch.id, name: b.branch.branchName })),
-          apps: appsOfPermissions(access.permissions, access.isAdmin).filter((app) => enabled.includes(app)),
+          apps: appsOfPermissions(access.permissions, access.isAdmin).filter((app) => enabled.includes(app) && (!allowed || allowed.includes(app))),
           /* Only for someone from another account: whether this company lets them in now. */
-          ...(own ? {} : { outsideAccess: outsideState(outsideOf.get(key(userId, id))) }),
+          ...(own ? {} : { outsideAccess: outside, outsideExpiresAt: engagement?.expiresAt ?? null }),
         });
       }
 
@@ -145,6 +156,7 @@ export async function peopleList({ accountId, wide, orgId }: PeopleReach) {
         /* Account-wide facts: for the account's administrators only. */
         ...(wide
           ? {
+              ...(own && synced.has(userId) ? { directoryActivityAt: synced.get(userId) } : {}),
               accountRole: member?.role || null,
               authenticator: own || member ? Boolean(u.totpEnabledAt || u.smsTwoFactorEnabledAt) : null,
               lastSignInAt: own || member ? u.lastLoginAt || null : null,

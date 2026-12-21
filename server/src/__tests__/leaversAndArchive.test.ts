@@ -72,6 +72,30 @@ describe('marking somebody as left', () => {
     expect([400, 409]).toContain(self.status);
   }, 60_000);
 
+  it('keeps work in both companies untouched if the colleague cannot open the second company', async () => {
+    const o = await owner();
+    const leaver = await staff(o, 'Coordinator');
+    const next = await staff(o, 'FirstCompanyOnly');
+    const setup = await request(app).post('/api/auth/setup-company').set('Authorization', `Bearer ${o.token}`)
+      .send({ companyName: `Second Co ${rnd()}`, state: 'Kerala' }).expect(200);
+    const other = setup.body.company.orgId;
+    await request(app).put(`/api/users/${leaver.id}/companies`).set(at(o)).send({ orgIds: [o.orgId, other] }).expect(200);
+    for (const orgId of [o.orgId, other]) {
+      await runInTenant(orgId, () => peoplePrisma.attendanceExceptionState.create({
+        data: { accountId: o.accountId, orgId, key: `MISSING_OUT:${rnd()}`, kind: 'MISSING_OUT', assigneeUserId: leaver.id },
+      }));
+    }
+    const path = `/api/orgs/${o.orgId}/users/${leaver.id}`;
+    const pending = await request(app).get(path + '/leaving').set(at(o)).expect(200);
+    expect(pending.body.pending).toMatchObject({ companies: 2, exceptions: 2 });
+    const denied = await request(app).post(path + '/leave').set(at(o))
+      .send({ reason: 'RESIGNED', lastWorkingDay: '2026-10-31', handoverUserId: next.id }).expect(409);
+    expect(denied.body.code).toBe('HANDOVER_COVERAGE');
+    const after = await request(app).get(path + '/leaving').set(at(o)).expect(200);
+    expect(after.body.pending.exceptions).toBe(2);
+    await request(app).get('/api/auth/me').set('Authorization', `Bearer ${leaver.token}`).expect(200);
+  }, 60_000);
+
   it('hands waiting work to the person named, and releases a shared address for a successor', async () => {
     const o = await owner();
     const leaver = await staff(o, 'Approver');
@@ -85,6 +109,16 @@ describe('marking somebody as left', () => {
 
     const pending = await request(app).get(`/api/orgs/${o.orgId}/users/${leaver.id}/leaving`).set(at(o)).expect(200);
     expect(pending.body.pending).toMatchObject({ approvals: 1, exceptions: 1 });
+
+    const leave = (handoverUserId?: string) => request(app).post(`/api/orgs/${o.orgId}/users/${leaver.id}/leave`).set(at(o))
+      .send({ reason: 'TERMINATED', lastWorkingDay: '2026-10-26', handoverUserId });
+    expect((await leave().expect(409)).body.code).toBe('HANDOVER_REQUIRED');
+    await request(app).post(`/api/account/members/${next.id}/suspend`).set(at(o)).expect(200);
+    expect((await leave(next.id).expect(400)).body.code).toBe('BAD_HANDOVER');
+    await request(app).post(`/api/account/members/${next.id}/reinstate`).set(at(o)).expect(200);
+    expect((await leave(o.userId).expect(409)).body.code).toBe('SELF_APPROVAL');
+    await request(app).get('/api/auth/me').set('Authorization', `Bearer ${leaver.token}`).expect(200);
+    expect((await request(app).get(`/api/orgs/${o.orgId}/users/${leaver.id}/leaving`).set(at(o)).expect(200)).body.pending).toMatchObject({ approvals: 1, exceptions: 1 });
 
     const out = await request(app).post(`/api/orgs/${o.orgId}/users/${leaver.id}/leave`).set(at(o)).send({ reason: 'TERMINATED', lastWorkingDay: '2026-10-26', handoverUserId: next.id, releaseEmail: true }).expect(200);
     expect(out.body.handover).toMatchObject({ approvals: 1, exceptions: 1, companies: 1 });

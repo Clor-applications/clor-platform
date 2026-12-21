@@ -89,10 +89,10 @@ export function changeUserPassword(orgId, userId, password) {
   });
 }
 
-export function assignUserBranches(orgId, userId, branchIds) {
+export function assignUserBranches(orgId, userId, branchIds, expectedBranchIds) {
   return apiFetch(`/orgs/${encodeURIComponent(orgId)}/users/${encodeURIComponent(userId)}/branches`, {
     method: 'POST',
-    body: { branchIds },
+    body: { branchIds, expectedBranchIds },
     skipWarehouseHeader: true,
   });
 }
