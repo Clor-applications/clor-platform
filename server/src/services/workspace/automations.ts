@@ -1,8 +1,9 @@
+import { runReminders } from './reminderReview.js';
 import { X509Certificate } from 'node:crypto';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import { dayWords, istDate } from '../../utils/istDate.js';
 import { sendNotice, type Notice } from '../notifications.js';
-import { companyUsers, defineRecipe, ownerUsers, recipientUsers, type Recipient, type RecipientKind } from '../people/engagement/automations.js';
+import { defineRecipe, recipientUsers, type Recipient, type RecipientKind } from '../people/engagement/automations.js';
 import { adminUserIds } from '../roleGuards.js';
 
 /**
@@ -56,50 +57,12 @@ async function sendReminders(accountId: string, orgId: string, to: Recipient[] |
   return { count, recipients: [...told].map((id) => names.get(id) || 'A user'), failed };
 }
 
-/** The companies an invitation gives access to. */
-const orgsOf = (grants: string): string[] => {
-  try {
-    const g = JSON.parse(grants);
-    return Array.isArray(g) ? g.map((x) => String(x?.orgId || '')).filter(Boolean) : [];
-  } catch {
-    return [];
-  }
-};
-
 export const invitationWaiting = defineRecipe({
   module: 'workspace', key: 'invitationWaiting', group: ACCESS,
   sentence: 'Remind whoever sent an invitation when it is still not accepted after {n} days',
   defaultOn: false, n: { default: 3, min: 1, max: 30 }, ...MORNING,
-  run: async ({ accountId, orgId, n, now }) => {
-    const days = n ?? 3;
-    const waiting = (await platformPrisma.accountInvitation.findMany({ where: { accountId, status: 'PENDING', expiresAt: { gt: now }, lastSentAt: { lte: new Date(now.getTime() - days * DAY) } }, select: { id: true, email: true, grants: true, invitedByUserId: true, sendCount: true, expiresAt: true }, take: 500 }))
-      .filter((i) => orgsOf(i.grants).includes(orgId));
-    if (!waiting.length) return { count: 0, recipients: [] };
-    /* Whoever sent it, while they are still a user of this company; else the owner, so it is not lost. */
-    const here = new Set((await companyUsers(orgId, [...new Set(waiting.map((i) => i.invitedByUserId))])).map((u) => u.id));
-    let owners: string[] | null = null;
-    const told = new Set<string>();
-    let count = 0;
-    let failed = 0;
-    for (const i of waiting) {
-      const ids = here.has(i.invitedByUserId) ? [i.invitedByUserId] : (owners ??= await ownerUsers(accountId, orgId).catch(() => [] as string[]));
-      try {
-        const sent = await sendNotice(accountId, orgId, ids, {
-          kind: 'workspace.invitation_waiting',
-          title: `${i.email} has not accepted the invitation yet`,
-          body: `Sent ${daysWord(days)} or more ago; the link works until ${dayWords(istDate(i.expiresAt))}. Send it again, or check the address.`,
-          link: { app: 'admin', screen: 'invitations' },
-        }, { dedupeKey: `invitation-waiting:${i.id}:${i.sendCount}` });
-        count += sent;
-        if (sent) ids.forEach((id) => told.add(id));
-      } catch (e) {
-        console.error('[automations] workspace notice not sent:', e instanceof Error ? e.message : e);
-        failed += 1;
-      }
-    }
-    const names = await namesOf([...told]);
-    return { count, recipients: [...told].map((id) => names.get(id) || 'A user'), failed };
-  },
+  reviewable: true,
+  run: ({ accountId, orgId, now }) => runReminders({ accountId, orgId }, 'workspace.invitationWaiting', now),
 });
 
 export const adminNoAuthenticator = defineRecipe({
@@ -177,40 +140,8 @@ export const outsideAccessEnding = defineRecipe({
   module: 'workspace', key: 'outsideAccessEnding', group: ACCESS,
   sentence: 'Tell {n} days before an accountant’s access to this company ends',
   defaultOn: false, n: { default: 7, min: 1, max: 30 }, ...MORNING, recipients: TO_OWNER,
-  run: async ({ accountId, orgId, n, now, to }) => {
-    const days = n ?? 7;
-    const ending = await platformPrisma.outsideAccess.findMany({
-      where: { accountId, orgId, status: 'ACTIVE', expiresAt: { gt: now, lte: new Date(now.getTime() + days * DAY) } },
-      select: { id: true, userId: true, expiresAt: true },
-      orderBy: { expiresAt: 'asc' },
-    });
-    if (!ending.length) return { count: 0, recipients: [] };
-    const ids = await recipientUsers({ accountId, orgId }, to, { fallback: TO_OWNER.default });
-    const who = await namesOf(ending.map((e) => e.userId));
-    const told = new Set<string>();
-    let count = 0;
-    let failed = 0;
-    for (const e of ending) {
-      const on = istDate(e.expiresAt!);
-      const left = Math.max(1, Math.ceil((e.expiresAt!.getTime() - now.getTime()) / DAY));
-      try {
-        /* Keyed on the end date: extended and coming up again, it is said again; otherwise once. */
-        const sent = await sendNotice(accountId, orgId, ids, {
-          kind: 'workspace.outside_access_ending',
-          title: `${who.get(e.userId) || 'An accountant'}’s access ends in ${daysWord(left)}`,
-          body: `After ${dayWords(on)} they can no longer open this company. Extend it if their work is not finished; otherwise nothing needs doing.`,
-          link: { app: 'admin', screen: 'outsideAccess' },
-        }, { dedupeKey: `outside-access-ending:${e.id}:${on}` });
-        count += sent;
-        if (sent) ids.forEach((id) => told.add(id));
-      } catch (err) {
-        console.error('[automations] workspace notice not sent:', err instanceof Error ? err.message : err);
-        failed += 1;
-      }
-    }
-    const names = await namesOf([...told]);
-    return { count, recipients: [...told].map((id) => names.get(id) || 'A user'), failed };
-  },
+  reviewable: true,
+  run: ({ accountId, orgId, now }) => runReminders({ accountId, orgId }, 'workspace.outsideAccessEnding', now),
 });
 
 /** At most this many people are named in one morning; the rest follow on the mornings after, each once. */

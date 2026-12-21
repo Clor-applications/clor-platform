@@ -82,6 +82,7 @@ export type RecipeDef = {
   recipients?: { default: Recipient[]; options: RecipientKind[]; label?: string };
   /** The daily job's work for this recipe (`people.automations`, once per company and day), when it has no job of its own. */
   run?: RecipeRun;
+  reviewable?: boolean;
 };
 export type Recipe = RecipeDef & { id: RecipeKey };
 
@@ -145,8 +146,9 @@ people('holidayHeadsUp', CH, 'Tell everyone about a holiday the day before', { d
 /** The People recipes (kept for callers that read the old list). */
 export const RECIPES: Recipe[] = recipesOf('people');
 
-export type Setting = { on: boolean; n: number | null; to: Recipient[] | null; channels: Channel[] };
-type Saved = { on?: boolean; n?: number; to?: string[]; channels?: string[] };
+export type Setting = { version?: number; on: boolean; n: number | null; to: Recipient[] | null; channels: Channel[] };
+type Revision = { version: number; at: string; on: boolean; n: number | null; to: string[] | null };
+type Saved = { version?: number; revisions?: Revision[]; on?: boolean; n?: number; to?: string[]; channels?: string[] };
 
 const saved = async (orgId: string) => ((await peoplePrisma.engagementSettings.findUnique({ where: { orgId }, select: { automations: true } }))?.automations || {}) as Record<string, Saved>;
 
@@ -155,7 +157,7 @@ function settingOf(r: Recipe, mine: Saved = {}): Setting {
   const n = r.n ? Math.max(r.n.min, Math.min(r.n.max, Number.isFinite(Number(mine.n)) ? Math.round(Number(mine.n)) : r.n.default)) : null;
   const to = r.recipients ? (Array.isArray(mine.to) && mine.to.length && mine.to.every((x) => recipientOk(x, r.recipients!.options)) ? mine.to : r.recipients.default) : null;
   const chosen = r.chooseChannels && Array.isArray(mine.channels) ? r.channels.filter((c) => mine.channels!.includes(c)) : [];
-  return { on: typeof mine.on === 'boolean' ? mine.on : r.defaultOn, n, to, channels: chosen.length ? chosen : [...r.channels] };
+  return { ...(r.reviewable && { version: mine.version ?? 0 }), on: typeof mine.on === 'boolean' ? mine.on : r.defaultOn, n, to, channels: chosen.length ? chosen : [...r.channels] };
 }
 
 /** Every recipe's switch, number, recipients and channels for a company: what it saved, else the defaults. */
@@ -173,8 +175,25 @@ export async function automation(orgId: string, key: RecipeKey): Promise<Setting
   return settingOf(r, (await saved(orgId))[key]);
 }
 
+// Use the same company lock as publishing. A pause and a pending notice
+// take effect in a definite order without sharing database models with callers.
+export async function withCurrentRule<T>(orgId: string, key: RecipeKey, work: (setting: Setting) => Promise<T>) {
+  const recipe = RECIPE.get(key);
+  if (!recipe?.reviewable) throw new AutomationError('This rule has no delivery review.', 404);
+  return peoplePrisma.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`automations:${orgId}`}))`;
+    const row = await tx.engagementSettings.findUnique({ where: { orgId }, select: { automations: true } });
+    return work(settingOf(recipe, (row?.automations as Record<string, Saved> | null)?.[key]));
+  }, { timeout: 15_000 });
+}
+
+export async function automationVersions(orgId: string, key: RecipeKey) {
+  return (await saved(orgId))[key]?.revisions ?? [];
+}
+
 export const saveSchema = z.object({
   automations: z.record(z.string(), z.object({
+    version: z.number().int().nonnegative().optional(),
     on: z.boolean().optional(),
     n: z.coerce.number().int().optional().nullable(),
     to: z.array(z.string().max(80)).max(10).optional(),
@@ -247,6 +266,18 @@ export async function saveAutomations(who: { accountId: string; orgId: string; u
       if (!ch.length) throw new AutomationError('Keep at least one way to send it.');
       if (ch.some((c) => !r.channels.includes(c as Channel))) throw new AutomationError('This automation cannot be sent that way.');
       row.channels = ch;
+    }
+    if (r.reviewable) {
+      if (v.version != null && v.version !== (row.version ?? 0)) {
+        throw new AutomationError('Another person changed this rule. Reload before publishing.', 409);
+      }
+      const previous = settingOf(r, current[key]);
+      const updated = settingOf(r, row);
+      if (JSON.stringify(previous) !== JSON.stringify(updated)) {
+        row.version = (row.version ?? 0) + 1;
+        const { on, n, to } = updated;
+        row.revisions = [{ version: row.version, at: new Date().toISOString(), on, n, to }, ...(row.revisions ?? [])].slice(0, 10);
+      }
     }
     next[key] = row;
   }
@@ -407,6 +438,7 @@ export async function listAutomations(orgId: string, opts: { module?: Automation
     const lastChecked = checked.get(r.job) || null;
     return {
       key: r.id,
+      ...(r.reviewable && { version: s.version }),
       module: r.module,
       group: r.group,
       sentence: r.sentence,
