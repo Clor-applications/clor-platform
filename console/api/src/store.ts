@@ -45,6 +45,7 @@ export interface AuditEvent {
 }
 
 export interface AuditFilter {
+  target?: string;
   action?: string;
   memberId?: string;
   limit: number;
@@ -144,7 +145,7 @@ export function memoryStore(now: () => number = Date.now): Store & { audit: Audi
     },
     async listAudit(f) {
       return audit
-        .filter((e) => (!f.action || e.action === f.action) && (!f.memberId || e.memberId === f.memberId))
+        .filter((e) => (!f.target || e.target === f.target) && (!f.action || e.action === f.action) && (!f.memberId || e.memberId === f.memberId))
         .slice()
         .reverse()
         .slice(0, f.limit);
@@ -285,6 +286,7 @@ export function pgStore(pool: Pool): Store {
     async listAudit(f) {
       const where: string[] = [];
       const values: unknown[] = [];
+      if (f.target) where.push(`target = $${values.push(f.target)}`);
       if (f.action) where.push(`action = $${values.push(f.action)}`);
       if (f.memberId) where.push(`member_id = $${values.push(f.memberId)}`);
       values.push(f.limit);

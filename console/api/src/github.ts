@@ -94,7 +94,7 @@ export interface GitHub {
   runSteps(runId: number): Promise<RunStep[]>;
   pendingDeployments(runId: number, userToken: string): Promise<PendingDeployment[]>;
   releaseTags(): Promise<ReleaseTag[]>;
-  waitingSince(tag: string | null): Promise<Waiting>;
+  waitingSince(tag: string | null, head?: string): Promise<Waiting>;
 
   dispatch(userToken: string, workflow: string, inputs: Record<string, string>): Promise<void>;
   approveRun(userToken: string, runId: number, environmentIds: number[], comment: string): Promise<void>;
@@ -305,9 +305,9 @@ export function realGitHub(config: Config, fetcher: typeof fetch = fetch): GitHu
       )).slice(0, 20);
     },
 
-    async waitingSince(tag) {
+    async waitingSince(tag, head = 'main') {
       if (!tag) return { commits: 0, pulls: [], files: [], filesTruncated: false };
-      const j = (await read(`${repo}/compare/${encodeURIComponent(tag)}...main?per_page=100`)) as { total_commits: number; commits: any[]; files?: any[] };
+      const j = (await read(`${repo}/compare/${encodeURIComponent(tag)}...${encodeURIComponent(head)}?per_page=100`)) as { total_commits: number; commits: any[]; files?: any[] };
       const pulls = j.commits
         .map((c) => {
           const [first, , ...rest] = String(c.commit.message).split('\n');

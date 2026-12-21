@@ -1,3 +1,4 @@
+import ReleaseEvidence from './ReleaseEvidence';
 import { MARK } from './releaseMarks';
 import React, { useEffect, useState } from 'react';
 import { Activity, ExternalLink, History } from 'lucide-react';
@@ -68,19 +69,19 @@ export default function Releases({ me, go }) {
   const engineer = can(me, 'ENGINEER');
   const owner = can(me, 'OWNER');
   const primary =
-    data.next === 'TESTS' && engineer ? { label: 'Run full tests', on: () => act.run('tests', api.runTests, 'The full tests have started. They take about 25 minutes.') }
+    data.next === 'TESTS' && engineer ? { label: 'Run full tests', on: () => act.run('tests', api.runTests, 'The full tests have started. Wait for the result on this version.') }
     : data.next === 'STAGE' && engineer ? { label: 'Stage', on: () => act.run('stage', api.stage, 'Staging has started. An owner approves it before anything is built.') }
     : data.next === 'RELEASE' && owner ? { label: 'Release', on: () => setAsk({ kind: 'release' }) }
     : null;
   const destinations = data.pending.filter(p => p.runId === running?.id && p.canApprove).map(p => p.environment);
   const approvable = running?.status === 'waiting' && destinations.length > 0;
   const NEXT_NOTE = {
-    UNKNOWN: data.github === false ? 'GitHub is not connected. Ask the owner to check the connection before starting a release.' : 'GitHub or the hosting service could not be reached, so no step is offered. Ask the engineer on duty to check the connection.',
-    NOTHING: 'No shared service release is waiting. Verify the apps and website separately.',
+    UNKNOWN: data.conflictingTag ? 'The release record and serving version disagree. Ask Engineering to check traffic and rollback history before starting another run.' : data.github === false ? 'GitHub is not connected. Ask the owner to check the connection before starting a release.' : 'GitHub or the hosting service could not be reached, so no step is offered. Ask the engineer on duty to check the connection.',
+    NOTHING: 'No new run is suggested. Check the live versions below before confirming the release.',
     TESTS_RUNNING: 'The full tests are running on this commit.',
     TESTS: 'The full tests have not passed on this commit yet.',
     STAGE: 'Tests passed. Stage prepares a test copy of this version. Customers stay on the current version.',
-    RELEASE: owner ? 'The test copy is responding. Release moves customers to that version after approval.' : 'The test copy is ready. An owner decides when to release it.',
+    RELEASE: owner ? 'A build is available. Check the staging run before requesting a release. An owner must approve the move.' : 'A build is available. Ask the owner to check the staging run before release.',
     BUSY: 'A release is running.',
   };
 
@@ -104,11 +105,11 @@ export default function Releases({ me, go }) {
       {act.done ? <Notice tone="ok">{act.done}</Notice> : null}
 
       <section className="con-section" aria-labelledby="rel-main">
-        <h2 id="rel-main" className="con-h2">On main</h2>
+        <h2 id="rel-main" className="con-h2">Proposed release</h2>
         <dl className="con-facts">
           <div><dt>Proposed version</dt><dd>{data.head ? <><code className="con-key">{data.head.short}</code> {data.head.message}</> : 'Unknown'}</dd></div>
           <div><dt>Full tests</dt><dd>{data.tests ? <><Pill tone={data.tests.status !== 'completed' ? 'warn' : data.tests.conclusion === 'success' ? 'ok' : 'bad'}>{data.tests.status !== 'completed' ? 'Running' : data.tests.conclusion === 'success' ? 'Passed' : 'Failed'}</Pill> <a className="con-link" href={data.tests.url} target="_blank" rel="noreferrer">Open the run</a></> : <Pill tone="warn">Not run</Pill>}</dd></div>
-          <div><dt>Test copy</dt><dd>{data.staged ? <><code className="con-key">{data.staged.revision}</code>, <When at={data.staged.createdAt} /></> : 'No'}</dd></div>
+          <div><dt>Available build</dt><dd>{data.staged ? <><code className="con-key">{data.staged.revision}</code>, <When at={data.staged.createdAt} /></> : 'No'}</dd></div>
           <div id="release-live" tabIndex={-1}><dt>Live service</dt><dd>{data.serving ? <code className="con-key">{data.serving}</code> : 'Unknown'}</dd></div>
         </dl>
         <p className="con-quiet">{NEXT_NOTE[data.next]}</p>
@@ -129,9 +130,11 @@ export default function Releases({ me, go }) {
         </section>
       ) : null}
 
+      <ReleaseEvidence evidence={data.evidence} me={me} act={act} loading={loading} />
+
       <section className="con-section" aria-labelledby="rel-waiting">
         <h2 id="rel-waiting" className="con-h2">Waiting to release{data.waiting?.since ? <span className="con-quiet con-h2-note"> since {data.waiting.since}</span> : null}</h2>
-        {!data.waiting ? <p className="con-quiet">Could not check.</p> : data.waiting.pulls.length === 0 ? <p className="con-quiet">Nothing is waiting.</p> : (
+        {!data.waiting ? <p className="con-quiet">Could not check.</p> : data.waiting.pulls.length === 0 ? <p className="con-quiet">No additional changes are listed since the release record.</p> : (
           <>
             {data.waiting.marks.length ? <p className="con-marks">This release includes: {data.waiting.marks.map((m) => <Pill key={m} tone="warn">{MARK[m]}</Pill>)}</p> : null}
             {!data.waiting.complete ? <p className="con-quiet">More has changed than is listed here. Check on GitHub before releasing.</p> : null}

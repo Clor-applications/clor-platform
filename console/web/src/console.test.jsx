@@ -102,6 +102,45 @@ it('searches the audit log and filters to failed actions', async () => {
 });
 
 describe('Releases', () => {
+  const evidence = {
+    target: 'a'.repeat(40), status: 'PARTIAL',
+    rows: [
+      { id: 'api', status: 'CHECK', live: 'a'.repeat(40), matched: true, history: [], hosts: [], observation: '1'.repeat(64) },
+      { id: 'platform', status: 'MIXED', live: null, history: [], review: { url: 'https://github.com/review/33', status: 'waiting' },
+        hosts: [{ name: 'Ops Portal', id: 'ops', sha: 'b'.repeat(40), status: 'OK', url: 'https://ops.clor.in/' }] },
+      { id: 'connector', status: 'UNKNOWN', live: null, canLeave: true, history: [], hosts: [], observation: '2'.repeat(64) },
+    ],
+  };
+  it('shows the web review and scoped recovery steps to a viewer without offering changes', async () => {
+    api.releases.mockResolvedValue(releases({ next: 'NOTHING', evidence }));
+    const user = userEvent.setup();
+    show(<Releases me={{ role: 'VIEWER' }} />);
+    expect(await screen.findByText('Partial')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Open web review' })).toHaveAttribute('href', 'https://github.com/review/33');
+    await user.click(screen.getByText('Platform apps', { selector: 'span' }));
+    expect(screen.getByRole('link', { name: 'Ops Portal' })).toHaveAttribute('href', 'https://ops.clor.in/');
+    expect(screen.getByText(/restore the previous approved platform build/)).toBeVisible();
+    expect(screen.queryByText('Record a pass')).toBeNull();
+    expect(screen.queryByText('Leave unchanged')).toBeNull();
+  });
+  it('requires an explicit signed-in result and sends the observed version without a release operation', async () => {
+    const user = userEvent.setup();
+    api.releases.mockResolvedValue(releases({ next: 'NOTHING', evidence }));
+    api.recordReleaseCheck.mockResolvedValue({ recorded: true });
+    show(<Releases me={{ role: 'ENGINEER' }} />);
+    await user.click(await screen.findByText('Shared service (API)'));
+    await user.click(screen.getByRole('button', { name: 'Record a pass' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Confirm you signed in');
+    await user.type(within(dialog).getByRole('textbox'), 'Opened the reader report');
+    await user.click(within(dialog).getByRole('button', { name: 'Save signed-in result' }));
+    expect(api.recordReleaseCheck).toHaveBeenCalledWith({ check: 'SIGNED_IN', target: evidence.target, destination: 'api', observation: '1'.repeat(64), note: 'Opened the reader report', result: 'PASSED' });
+    expect(api.approve).not.toHaveBeenCalled();
+    expect(api.release).not.toHaveBeenCalled();
+    expect(screen.queryByText('Leave unchanged')).toBeNull();
+  });
+
+
   it.each([['waiting', 80], ['in_progress', 81]])('hides approvals for %s with pending run %s', async (status, runId) => {
     api.runSteps.mockResolvedValue({ steps: [] });
     api.releases.mockResolvedValue(releases({ next: 'BUSY', runs: [{ id: 81, status }], pending: [{ runId, canApprove: true, environment: 'production' }] }));
@@ -152,7 +191,7 @@ describe('Releases', () => {
   ])('when the next step is %s, a %s is offered %s', async (next, role, label) => {
     api.releases.mockResolvedValue(releases({ next, staged: next === 'RELEASE' ? { revision: 'clor-api-00132-new', tag: 'rel-c5fbc8e', createdAt: new Date().toISOString() } : null }));
     show(<Releases me={{ role }} />);
-    await screen.findByText('On main');
+    await screen.findByRole('heading', { name: 'Proposed release' });
     const offered = ['Run full tests', 'Stage', 'Release'].filter((l) => screen.queryByRole('button', { name: l }));
     expect(offered).toEqual(label ? [label] : []);
   });

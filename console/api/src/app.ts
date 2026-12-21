@@ -17,6 +17,7 @@ import { savedPlatformChecks } from './platformChecks.js';
 import { DATABASES, PLATFORM_SURFACES, checkFrontDoor } from './platformStatus.js';
 import { checkPassword, hashPassword, hashSetupCode, MIN_PASSWORD, newSetupCode, sameHash } from './password.js';
 import { MAX_REPOSITORY_PREVIEW, repositoryPreview } from './repositoryPreview.js';
+import { decision, inspectShell, releaseEvidence } from './releaseEvidence.js';
 import { assessReleaseHealth, RELEASE_ALARMS, RELEASE_LOG_RETENTION_MS, RELEASE_MIN_REQUESTS, RELEASE_SETTLE_MS, RELEASE_WINDOW_MINUTES, RELEASE_WINDOW_MS, type ReleaseTraffic } from './releaseHealth.js';
 import { REQUEST_ID, REQUEST_WINDOWS, type RequestSummary } from './requestLookup.js';
 import { seal, unseal } from './seal.js';
@@ -519,10 +520,10 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       const [a, b] = await Promise.all([github.runs(config.workflows.release, { perPage: 15 }), github.runs(config.workflows.rollback, { perPage: 10 })]);
       return [...a, ...b].sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt));
     });
-  const waiting = async () => {
-    const t = await tags();
+  const waiting = async (tagRead = tags(), headRead = head()) => {
+    const [t, h] = await Promise.all([tagRead, headRead]);
     const last = t.value?.[0]?.name ?? null;
-    return checked(`waiting:${last}`, () => github.waitingSince(last), 60_000);
+    return checked(`waiting:${last}:${h.value?.sha}`, () => github.waitingSince(last, h.value?.sha), 60_000);
   };
   const sha7 = (sha: string) => sha.slice(0, 7);
   const fullRunFor = (runs: Run[] | null, sha: string | undefined) => (runs || []).find((x) => FULL_EVENTS.has(x.event) && x.headSha === sha) || null;
@@ -801,14 +802,19 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
 
   // --- releases -----------------------------------------------------------
   async function releaseState(userToken?: string) {
-    const [h, t, ci, svc, runs, wait] = await Promise.all([head(), tags(), ciRuns(), apiService(), releaseRuns(), waiting()]);
+    const headRead = head();
+    const tagRead = tags();
+    const [h, t, ci, svc, runs, wait] = await Promise.all([headRead, tagRead, ciRuns(), apiService(), releaseRuns(), waiting(tagRead, headRead)]);
     const sha = h.value?.sha;
     const full = fullRunFor(ci.value, sha);
     const testsGreen = Boolean(full && full.status === 'completed' && full.conclusion === 'success');
     const tag = sha ? `rel-${sha7(sha)}` : '';
     const stagedRev = svc.value?.revisions.find((x) => x.tags.includes(tag)) || null;
     const serving = svc.value?.serving[0]?.revision || null;
-    const released = Boolean(stagedRev && stagedRev.name === serving) || Boolean(t.value?.some((x) => x.sha === sha)) || onlyReleaseRecord(wait.value);
+    const tagged = Boolean(sha && t.ok && t.value.some(x => x.sha === sha && x.name === tag));
+    const servingTarget = Boolean(sha && (stagedRev?.name === serving || serving === sha || (tagged && serving === sha7(sha))));
+    const released = Boolean(servingTarget && svc.ok && svc.value.serving.length === 1 && svc.value.serving[0].percent === 100) || (wait.ok && onlyReleaseRecord(wait.value));
+    const conflictingTag = h.ok && svc.ok && !released && tagged;
     const busy = (runs.value || []).find((x) => x.status !== 'completed') || null;
     let pending: Array<{ runId: number; environment: string; canApprove: boolean }> = [];
     if (busy && busy.status === 'waiting' && userToken) {
@@ -820,26 +826,75 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     }
     const reachable = h.ok && ci.ok && svc.ok && runs.ok && t.ok;
     const next: 'UNKNOWN' | 'BUSY' | 'NOTHING' | 'TESTS' | 'TESTS_RUNNING' | 'STAGE' | 'RELEASE' =
-      !reachable ? 'UNKNOWN' : busy ? 'BUSY' : released ? 'NOTHING' : full && full.status !== 'completed' ? 'TESTS_RUNNING' : !testsGreen ? 'TESTS' : !stagedRev ? 'STAGE' : 'RELEASE';
-    return { h, t, ci, svc, runs, wait, sha, full, testsGreen, tag, stagedRev, serving, released, busy, pending, next };
+      !reachable ? 'UNKNOWN' : busy ? 'BUSY' : conflictingTag ? 'UNKNOWN' : released ? 'NOTHING' : full && full.status !== 'completed' ? 'TESTS_RUNNING' : !testsGreen ? 'TESTS' : !stagedRev ? 'STAGE' : 'RELEASE';
+    return { h, t, ci, svc, runs, wait, sha, full, testsGreen, tag, stagedRev, serving, released, conflictingTag, busy, pending, next };
   }
 
+  // A workflow approval is evidence of permission, never proof that a browser received that build.
+  async function publication(s: Awaited<ReturnType<typeof releaseState>>, freshRead = false) {
+    const target = !s.h.ok ? null : s.t.ok && s.wait.ok && onlyReleaseRecord(s.wait.value)
+      ? s.t.value[0]?.sha ?? null : s.h.value.sha;
+    const web = async () => {
+      const runs = await github.runs('release-books-frontend.yml', { branch: 'main', perPage: 20 });
+      const run = runs.find(r => r.headSha === target && r.event === 'workflow_dispatch');
+      if (!run) return null;
+      const steps = await github.runSteps(run.id);
+      return { run, platformBuilt: steps.some(step => step.name === 'Build platform frontend' && step.conclusion !== 'skipped') };
+    };
+    const [front, checks, ready, history] = await Promise.all([
+      ghOn && target ? checked('web-review:' + target, web) : null,
+      checked('release-hosts', () => Promise.all(PLATFORM_SURFACES.map(host =>
+        config.devFakes ? { ...host, sha: null, status: 'NO_VERSION' as const } : inspectShell(host, publicFetch)
+      )), freshRead ? 0 : 15_000),
+      checked('ready', () => cloud.ready(), freshRead ? 0 : 15_000),
+      target ? store.listAudit({ action: 'RELEASE_CHECK', target, limit: 200 }) : [],
+    ]);
+    const review = front?.ok ? front.value : null;
+    const releaseRun = s.runs.ok ? s.runs.value.find(r => r.workflow === config.workflows.release && r.headSha === target) : null;
+    return releaseEvidence({
+      target, service: s.svc.ok ? s.svc.value : null, tags: s.t.ok ? s.t.value : [], ready: ready.ok ? ready.value : null,
+      checkedAt: Math.min(checks.checkedAt ?? now(), ready.checkedAt ?? now(), s.svc.checkedAt ?? now()),
+      hosts: checks.ok ? checks.value : PLATFORM_SURFACES.map(host => ({ ...host, sha: null, status: 'UNAVAILABLE' as const })),
+      webRun: review?.run ?? null, platformBuilt: Boolean(review?.platformBuilt), releaseRun: releaseRun ?? null, history, preview: config.devFakes,
+    });
+  }
+
+  guarded.post('/releases/evidence', ...change('ENGINEER'), wrap(async (req, res) => {
+    const parsed = decision.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Choose the check you performed and describe the result.' });
+    const { target, destination, observation, check, result, note } = parsed.data;
+    if (check === 'PLAN' && me(res).role !== 'OWNER') return res.status(403).json({ error: 'Only an owner may change the release plan.' });
+    forget('head', 'service', 'tags');
+    const state = await releaseState();
+    const evidence = await publication(state, true);
+    const row = evidence.rows.find(item => item.id === destination);
+    if (!row || target !== evidence.target || observation !== row.observation || !state.h.ok
+      || (result === 'UNCHANGED' ? !row.canLeave : result === 'INCLUDE' ? row.status !== 'UNCHANGED' : !row.matched))
+      return res.status(409).json({ error: 'The version or its checks have changed. Check again before recording a result.' });
+    const latest = await github.mainHead().catch(() => null);
+    if (latest?.sha !== state.h.value.sha) return res.status(409).json({ error: 'The proposed version changed. Check again.' });
+    await logLine(me(res), req, 'RELEASE_CHECK', target, { destination, observation, result, check, preview: config.devFakes }, note);
+    res.status(201).json({ recorded: true });
+  }));
+
   guarded.get('/releases', wrap(async (_req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
     const s = await releaseState(sess(res).tok);
+    const evidence = await publication(s).catch(() => null);
     const active = s.svc.ok ? s.svc.value.serving[0] : null;
     const activeTag = s.svc.value?.revisions.find(({ name }) => name === active?.revision)?.tags.find((tag) => tag.startsWith('rel-'));
     res.json({
-      github: ghOn,
+      github: ghOn, evidence, conflictingTag: s.conflictingTag,
       reachable: s.next !== 'UNKNOWN',
       next: s.next,
       head: s.h.value ? { sha: s.h.value.sha, short: sha7(s.h.value.sha), message: s.h.value.message, date: s.h.value.date } : null,
       tests: s.full ? { status: s.full.status, conclusion: s.full.conclusion, url: s.full.url, at: s.full.updatedAt } : null,
       staged: s.stagedRev ? { revision: s.stagedRev.name, tag: s.tag, createdAt: s.stagedRev.createdAt } : null,
-      serving: s.serving,
+      serving: s.svc.ok ? s.serving : null,
       activeDeployment: active?.since ? { revision: active.revision, tag: activeTag || null, at: active.since } : null,
       historyReachable: ghOn && s.t.ok,
       waiting: s.wait.value ? { pulls: onlyReleaseRecord(s.wait.value) ? [] : s.wait.value.pulls, commits: s.wait.value.commits, marks: marksFor(s.wait.value.files), since: s.t.value?.[0]?.name || null, complete: !s.wait.value.filesTruncated } : null,
-      revisions: (s.svc.value?.revisions || []).map((x) => ({ name: x.name, createdAt: x.createdAt, tag: x.tags.find((y) => y.startsWith('rel-')) || null, serving: x.name === s.serving })),
+      revisions: (s.svc.value?.revisions || []).map((x) => ({ name: x.name, createdAt: x.createdAt, tag: x.tags.find((y) => y.startsWith('rel-')) || null, serving: s.svc.ok && x.name === s.serving })),
       runs: (s.runs.value || []).slice(0, 12).map((x) => ({ id: x.id, kind: x.workflow === config.workflows.rollback ? 'Roll back' : 'Release', title: x.title, status: x.status, conclusion: x.conclusion, actor: x.actor, at: x.createdAt, url: x.url })),
       pending: s.pending,
       history: (s.t.value || []).map((x) => ({ tag: x.name, short: sha7(x.sha), by: x.by, at: x.date, message: x.message })),
@@ -1000,7 +1055,9 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       const why = mode === 'go' ? reason.safeParse(req.body?.reason) : null;
       if (why && !why.success) return res.status(400).json({ error: 'Say what this release is, in a few words.' });
       const s = await releaseState();
+      if (s.conflictingTag) return res.status(503).json({ error: 'The release record and the running service disagree. Ask Engineering to check both before continuing.' });
       if (s.next === 'UNKNOWN' || !s.sha) return res.status(503).json({ error: 'GitHub or the cloud could not be reached. Nothing was started.' });
+      if (s.released) return res.status(409).json({ error: 'This release has already been recorded. Verify each site before proceeding.' });
       if (s.busy) return res.status(409).json({ error: 'A release is already running. Wait for it to finish.' });
       if (!s.testsGreen) return res.status(409).json({ error: 'The full tests have not passed on this commit. Run them first.' });
       if (mode === 'go' && !s.stagedRev) return res.status(409).json({ error: 'This commit is not staged yet. Stage it first.' });
