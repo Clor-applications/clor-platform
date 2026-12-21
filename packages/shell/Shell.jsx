@@ -318,6 +318,7 @@ function ShellScreens() {
   const [grants, setGrants] = useState({ key: '', set: null });
   /* Read for the company on screen only: another company's answer is no answer. */
   const granted = grants.key === tenantKey ? grants.set : null;
+  const canEnableApps = granted?.has('SETTINGS::Company Profile::EDIT') && !tenant?.supportGrant;
   useEffect(() => {
     if (!tenantKey) return undefined;
     let off = false;
@@ -1289,7 +1290,7 @@ function ShellScreens() {
       {/* An app may use the rail's foot (manifest `railFoot`): its own item, then Help, which then leaves the bar. */}
       {app?.railFoot && !phone ? (
         <div className="ui-split-rail-foot">
-          {app.railFoot.Component ? <app.railFoot.Component tenant={tenant} goTo={goTo} screen={screen} navItems={nav} /> : null}
+          {app.railFoot.Component ? <app.railFoot.Component tenant={tenant} goTo={goTo} screen={screen} navItems={nav} openApp={openApp} /> : null}
           {app.railFoot.helpIcon ? <HelpMenu variant="rail" icon={app.railFoot.helpIcon} /> : null}
         </div>
       ) : null}
@@ -1628,7 +1629,7 @@ function ShellScreens() {
           <ScreenBoundary appName={app?.name} resetKey={`${app?.id}:${tenant.id}`}>
             {showMoreApps ? (
               <main className="p-6">
-                <MoreApps tenant={tenant} catalog={catalog} onAdd={addApp} onOpen={openApp} payrollNeedsRole={payrollNeedsRole} />
+                <MoreApps tenant={tenant} catalog={catalog} onAdd={canEnableApps ? addApp : undefined} onOpen={openApp} payrollNeedsRole={payrollNeedsRole} />
               </main>
             ) : (
               <>
@@ -1713,7 +1714,7 @@ function ShellScreens() {
               </p>
             ) : null}
             {showMoreApps ? (
-              <MoreApps tenant={tenant} catalog={catalog} onAdd={addApp} onOpen={openApp} payrollNeedsRole={payrollNeedsRole} />
+              <MoreApps tenant={tenant} catalog={catalog} onAdd={canEnableApps ? addApp : undefined} onOpen={openApp} payrollNeedsRole={payrollNeedsRole} />
             ) : platformScreen === 'help' ? (
               helpCentre
             ) : platformScreen === 'profile' ? (
@@ -1873,7 +1874,7 @@ function ShellScreens() {
                           accountName={currentAccount?.name || ''}
                           accountRole={currentAccount?.role}
                           openApp={openApp}
-                          openMoreApps={() => setShowMoreApps(true)}
+                          openMoreApps={canEnableApps ? () => setShowMoreApps(true) : undefined}
                           /* W-R5: the Workspace's Companies page adds a company and switches to one. */
                           addCompany={canAddCompany ? createCompany : undefined}
                           switchCompany={pickCompany}
@@ -2035,8 +2036,10 @@ function MoreApps({ tenant, catalog = APPS, onAdd, onOpen, payrollNeedsRole }) {
                 </button>
               ) : !owned(a.id) ? (
                 <span className="ui-caption">Not on your plan. Contact CLOR to add it.</span>
-              ) : (
+              ) : onAdd ? (
                 <AddAppButton app={a} tenant={tenant} onAdd={onAdd} />
+              ) : (
+                <span className="ui-caption">Ask a company administrator to switch this app on.</span>
               )}
             </div>
           </article>

@@ -12,6 +12,7 @@ import { rupees, seatsByApp, securityOf } from './overviewFigures';
 import { orgId } from '@platform/context';
 import { apiFetch } from '@platform/http';
 import { getPolicy } from '@platform/admin/security';
+import { canStart, peopleCheck } from './setupChecks';
 import { SetupChecklist, setupSteps } from './SetupGuide';
 import { CallMe } from './CallMe';
 import './workspace.css';
@@ -79,6 +80,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   const [invites, setInvites] = useState(null);
   const [setupFacts, setSetupFacts] = useState(null);
   const [today, setToday] = useState({});
+  const [people, setPeople] = useState(null);
   /* The queue can show one subject at a time. */
   const [checklistOpen, setChecklistOpen] = useState(false);
   const [area, setArea] = useState(null);
@@ -113,6 +115,8 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
       setMe(undefined);
       setMeFailed(false);
       setChecks({});
+      setToday({});
+      setPeople(null);
       return getAccountMe();
     }).then((r) => {
         if (!live) return;
@@ -146,11 +150,15 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
          */
         const org = tenant?.id;
         const on = new Set(subsKey.split(',').filter(Boolean));
+        if (on.has('people') && !(r?.apps || []).includes('people')) setPeople({ state: 'restricted' });
         TODAY_SOURCES.filter((x) => org && on.has(x.app) && (r?.apps || []).includes(x.app)).forEach((x) => {
           Promise.resolve()
             .then(() => apiFetch(`/orgs/${encodeURIComponent(org)}/${x.path}`, { skipWarehouseHeader: true }))
-            .then((d) => live && d && setToday((t) => ({ ...t, [x.app]: d })))
-            .catch(() => {});
+            .then((d) => {
+              if (live && d) setToday((t) => ({ ...t, [x.app]: d }));
+              if (live && x.app === 'people') setPeople(peopleCheck(d));
+            })
+            .catch(error => { if (live && x.app === 'people') setPeople(peopleCheck(null, error)); });
         });
       })
       /* No answer hides what depends on it; nothing is guessed. */
@@ -162,7 +170,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
     return () => {
       live = false;
     };
-  }, [tenant?.id, subsKey, attempt]);
+  }, [tenant?.id, tenant?.branchId, subsKey, attempt]);
 
   const loading = me === undefined;
   const role = me?.role || null;
@@ -285,7 +293,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
 
   /* Setup, from the same steps as the rail's Setup guide: owners and administrators only. */
   const steps = isAdmin && ['plan and companies', 'member access', 'setup checks'].every(key => checks[key] === 'ready') && overview && directory && setupFacts && checks.invitations === 'ready'
-    ? setupSteps({ tenantId: tenant?.id, overview, profile: setupFacts.profile, directory: { members: directory }, invitations: invites || [], policy: setupFacts.policy })
+    ? setupSteps({ tenantId: tenant?.id, overview, profile: setupFacts.profile, directory: { members: directory }, invitations: invites || [], policy: setupFacts.policy, people: tenant?.subscriptions?.includes('people') ? people || { state: 'loading' } : null })
     : null;
   const stepsDone = steps ? steps.filter((x) => x.done).length : 0;
 
@@ -298,7 +306,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
   };
 
   /* The setup card opens the first unfinished step. */
-  const nextStep = steps ? steps.find((x) => !x.done && may.has(x.screen)) : null;
+  const nextStep = steps ? steps.find((x) => !x.done && canStart(x, key => may.has(key), openApp)) : null;
   const priority = { danger: 0, warn: 1 };
   const actions = attention
     .map((a) => ({ ...a, area: areaOf(a.key) }))
@@ -380,7 +388,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
           </section>
         </div>
 
-        {steps && checklistOpen && <SetupChecklist steps={steps} open onClose={() => setChecklistOpen(false)}
+        {steps && checklistOpen && <SetupChecklist steps={steps} openApp={openApp} retry={() => setAttempt(n => n + 1)} open onClose={() => setChecklistOpen(false)}
           goTo={openScreen} companyName={tenant?.name} canOpen={key => may.has(key)} />}
 
         <div className="wsh-workboard">
@@ -458,7 +466,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
           </div>
           {showReports ? <div className="wsh-dashboard-aside">
             {showSignIns && <SignIns key={tenant?.id} />}
-            {steps?.length > 0 && <HomeSetupGauge done={stepsDone} total={steps.length} nextStep={nextStep?.title} onContinue={nextStep && go(nextStep.screen, nextStep.params)} />}
+            {steps?.length > 0 && <HomeSetupGauge done={stepsDone} total={steps.length} nextStep={nextStep?.title} onContinue={nextStep?.app ? () => openApp(nextStep.app, nextStep.screen) : nextStep && go(nextStep.screen, nextStep.params)} />}
             {showMembers && <MembersByCompany companies={overview?.companies || []} directory={directory || []} />}
             {companySnapshot.length ? (
               <section aria-labelledby="ws-company-snapshot" className="wsh-snapshot wsh-panel">

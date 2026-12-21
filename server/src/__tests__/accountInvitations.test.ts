@@ -83,6 +83,74 @@ describe('invitations', () => {
     await accept(token).expect(409);
   });
 
+  it('previews and applies the People role only in the chosen workspace, even if another branch is added later', async () => {
+    const o = await owner('people-branches');
+    const base = `/api/orgs/${o.orgId}`;
+    await request(app).put(base + '/features').set(at(o)).send({ features: { people: true } }).expect(200);
+    const { body } = await request(app).post(base + '/branches').set(at(o)).send({
+      branchCode: 'EAST', branchName: 'East office', branchType: 'SERVICE', addressLine1: 'East Street',
+      city: 'Bengaluru', state: 'Karnataka',
+    }).expect(201);
+    const branchId = body.branch.id;
+    const { roles } = (await request(app).get(base + '/roles').set(at(o)).expect(200)).body;
+    const roleId = roles.find((role: any) => role.name === 'HR User').id;
+    const adminId = roles.find((role: any) => role.roleType === 'ADMIN').id;
+    const email = mail('hr');
+    const grant = { orgId: o.orgId, branchIds: [branchId], roleIds: [roleId] };
+    expect((await invite(o, { email, grants: [{ ...grant, roleIds: [adminId] }] }).expect(400)).body.code).toBe('ADMIN_BRANCH_SCOPE');
+    await invite(o, { email, grants: [grant] }).expect(201);
+    const token = tokenFor(email);
+    const info = (await preview(token).expect(200)).body.access;
+    expect(info).toMatchObject([{ branches: ['East office'], roles: ['HR User'], branchRoles: true, allBranches: false }]);
+    for (const id of [branchId, roleId, o.orgId, o.accountId]) expect(JSON.stringify(info)).not.toContain(id);
+    await accept(token).expect(200);
+    const login = await request(app).post('/api/auth/login').send({ email, password: PASSWORD }).expect(200);
+    const hr = { ...o, token: login.body.token, branchId };
+    await request(app).get(base + '/people/employees').set(at(hr)).expect(200);
+    await request(app).get(base + '/people/employees').set(at({ ...hr, branchId: o.branchId })).expect(403);
+    await outsideTenant('test', async () => {
+      const user = await platformPrisma.user.findFirstOrThrow({ where: { email } });
+      const where = { userId: user.id, orgId: o.orgId };
+      const assigned = await platformPrisma.userRoleAssignment.findMany({ where, select: { roleId: true, branchId: true } });
+      expect(assigned).toEqual([{ roleId, branchId }]);
+      await platformPrisma.userBranchMembership.create({ data: { ...where, accountId: o.accountId, branchId: o.branchId } });
+    });
+    const another = { ...hr, branchId: o.branchId };
+    expect((await request(app).get('/api/account/me').set(at(hr)).expect(200)).body.apps).toContain('people');
+    expect((await request(app).get('/api/account/me').set(at(another)).expect(200)).body.apps).not.toContain('people');
+    await request(app).get(base + '/people/employees').set(at(another)).expect(403);
+  });
+
+  it('prevents acceptance after the inviter loses authority', async () => {
+    const o = await owner('handoff');
+    const email = mail('handoff');
+    const pending = await invite(o, { email, grants: [{ orgId: o.orgId }] }).expect(201);
+    await outsideTenant('test', () => platformPrisma.accountMembership.update({
+      where: { accountId_userId: { accountId: o.accountId, userId: o.userId } }, data: { status: 'SUSPENDED' },
+    }));
+    expect((await preview(tokenFor(email)).expect(409)).body.code).toBe('INVITER_CHANGED');
+    expect((await accept(tokenFor(email)).expect(409)).body.code).toBe('INVITER_CHANGED');
+    await outsideTenant('test', async () => {
+      expect(await platformPrisma.user.findFirst({ where: { email } })).toBeNull();
+      const row = await platformPrisma.accountInvitation.findUniqueOrThrow({ where: { id: pending.body.invitation.id } });
+      expect(row.status).toBe('PENDING');
+    });
+  });
+
+  it('keeps a company role distinct from the same role limited to the default branch', async () => {
+    const o = await owner('scope-change');
+    const roles = (await request(app).get(`/api/orgs/${o.orgId}/roles`).set(at(o)).expect(200)).body.roles;
+    const roleId = roles.find((r: any) => r.name === 'HR User').id;
+    const email = mail('scope-change');
+    const grant = { orgId: o.orgId, roleIds: [roleId] };
+    await invite(o, { email, grants: [grant] }).expect(201);
+    const first = tokenFor(email);
+    expect((await preview(first).expect(200)).body.access[0].branchRoles).toBe(false);
+    await invite(o, { email, grants: [{ ...grant, branchIds: [o.branchId] }] }).expect(201);
+    await preview(first).expect(410);
+    expect((await preview(tokenFor(email)).expect(200)).body.access[0].branchRoles).toBe(true);
+  });
+
   it('grants just the selected branch and rejects a retired branch even after the email was sent', async () => {
     const o = await owner('branches');
     const { body } = await request(app).post(`/api/orgs/${o.orgId}/branches`).set(at(o)).send({

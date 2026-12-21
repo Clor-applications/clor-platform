@@ -209,7 +209,7 @@ accountRouter.get('/account/me', async (req, res) => {
    * roles — the launcher shows "Access not assigned" for a switched-on app
    * that is not among them (subscription is not personal access).
    */
-  const access = await resolveAccess(accountId, orgId, req.auth!.userId);
+  const access = await resolveAccess(accountId, orgId, req.auth!.userId, req.tenant!.branchId);
   res.json({ accountId, role, companyAdmin: access.isAdmin, apps: appsOfPermissions(access.permissions, access.isAdmin) });
 });
 
