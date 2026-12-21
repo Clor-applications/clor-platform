@@ -188,6 +188,9 @@ export const opsTicketChange = (id, body) => apiFetch(`/ops/tickets/${encodeURIC
 
 /* Alerts (Ops plan P1; server: routes/opsHealth.ts). */
 export const opsSaveAlertRules = (body) => apiFetch('/ops/alerts/rules', { ...o, method: 'PUT', body });
+export const opsPreviewStaffCheck = body => apiFetch('/ops/alerts/checks/preview', { ...o, method: 'POST', body });
+export const opsPublishStaffCheck = body => apiFetch('/ops/alerts/checks', { ...o, method: 'PUT', body });
+export const opsRetryStaffCheck = body => apiFetch('/ops/alerts/checks/retry', { ...o, method: 'POST', body });
 export const opsAlerts = params => apiFetch(`/ops/alerts${q(params)}`, o);
 export const opsAcknowledgeAlert = (id) => apiFetch(`/ops/alerts/${encodeURIComponent(id)}/acknowledge`, { ...o, method: 'POST', body: {} });
 

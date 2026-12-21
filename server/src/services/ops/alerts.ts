@@ -5,7 +5,8 @@ import { outsideTenant } from '../../utils/tenantScope.js';
 import { exclusive, leaseFor } from '../jobLease.js';
 import { registerJob } from '../jobRegistry.js';
 import { sendTemplate } from '../mailer.js';
-import { READER_OFFLINE_MS, workerLines } from './systemHealth.js';
+import { checks, runStaffCheck, STAFF_PREFIX } from './staffChecks.js';
+import { offlineReaderWhere, workerLines } from './systemHealth.js';
 import { ticketCode } from '../support/tickets.js';
 import { customerTitle } from '../../routes/ops.js';
 import { apiErrorsSince } from './apiErrors.js';
@@ -14,9 +15,10 @@ import { countWords as plural } from '../../utils/istDate.js';
 /**
  * Alerts for CLOR staff (Ops plan P1). Every ten minutes the job looks at what
  * is true now, raises an alert for each new problem, keeps the open ones fresh,
- * and closes those that cleared. New alerts are mailed once, in one message
+ * and closes those that cleared. New standard alerts are mailed once, in one message
  * per person per run, to the staff they concern (owners get every one).
  *
+ * Optional lead and sync checks create in-app alerts only.
  * Each rule reads counts and names only, never a customer's business records.
  */
 
@@ -96,7 +98,7 @@ export async function collectFindings(now = Date.now()): Promise<Finding[]> {
     platformPrisma.emailOutbox.count({ where: { status: 'FAILED', createdAt: { gt: at(HOUR) } } }),
     platformPrisma.emailOutbox.count({ where: { status: 'QUEUED', createdAt: { lt: at(HOUR) } } }),
     peoplePrisma.webhookDelivery.count({ where: { status: { in: ['FAILED', 'DEAD'] }, createdAt: { gt: at(DAY) } } }),
-    peoplePrisma.attendanceDevice.groupBy({ by: ['accountId'], where: { isActive: true, lastSeenAt: { lt: at(READER_OFFLINE_MS) } }, _count: { _all: true } }),
+    peoplePrisma.attendanceDevice.groupBy({ by: ['accountId'], where: await offlineReaderWhere(now), _count: { _all: true } }),
     platformPrisma.orgClosure.count({ where: { purgeError: { not: null }, deletedAt: null } }),
     platformPrisma.billingInvoice.findMany({ where: { status: 'ISSUED', paymentReviewId: null, dueDate: { lt: new Date(now) } }, select: { id: true, number: true, accountId: true, dueDate: true, total: true }, take: 200 }),
     platformPrisma.supportTicket.findMany({ where: { status: 'OPEN' }, select: { id: true, number: true, subject: true, accountId: true, priority: true, lastCustomerAt: true, createdAt: true }, take: 500 }),
@@ -157,12 +159,12 @@ export async function collectFindings(now = Date.now()): Promise<Finding[]> {
  */
 export async function syncAlerts(findings: Finding[], now = new Date()) {
   /* Not the job-health alerts: their own check opens and closes them (JOB_HEALTH_KEY). */
-  const open = await platformPrisma.opsAlert.findMany({ where: { resolvedAt: null, NOT: { key: { startsWith: JOB_HEALTH_KEY } } } });
+  const open = await platformPrisma.opsAlert.findMany({ where: { resolvedAt: null, NOT: [{ key: { startsWith: JOB_HEALTH_KEY } }, { key: { startsWith: STAFF_PREFIX } }] } });
   const byKey = new Map(open.map((a) => [a.key, a]));
   const seen = new Set<string>();
   const opened: typeof open = [];
   for (const f of findings) {
-    if (seen.has(f.key)) continue;
+    if (f.key.startsWith(STAFF_PREFIX) || seen.has(f.key)) continue;
     seen.add(f.key);
     const data = { kind: f.kind, severity: f.severity, audience: f.audience, title: f.title, detail: f.detail ?? null, accountId: f.accountId ?? null, link: (f.link ?? undefined) as any, lastSeenAt: now };
     const was = byKey.get(f.key);
@@ -220,6 +222,16 @@ export async function tellStaff(opened: { title: string; severity: string; audie
 
 export async function runAlerts(now = Date.now()) {
   return outsideTenant('ops: alerts', async () => {
+    // Staff checks are in-app only. Run them separately from the mail digest
+    // so an unresolved queue never generates an email or an automatic replay.
+    for (const key of checks) {
+      try {
+        const result = await runStaffCheck(key, new Date(now));
+        if (result?.failed) console.error('[ops.alerts] staff check failed', key);
+      } catch {
+        console.error('[ops.alerts] could not complete staff check', key);
+      }
+    }
     const findings = await collectFindings(now);
     const r = await syncAlerts(findings, new Date(now));
     const told = await tellStaff(r.opened);

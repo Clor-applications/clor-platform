@@ -1513,7 +1513,7 @@ html[data-portal='ops'] #ops-main .ops-revenue-stats :is(.ws-stat-label, .ws-sta
 }
 html[data-portal='ops'] #ops-main .ops-revenue-stats .ws-stat { height: auto !important; }
 @media (max-width: 760px) {
-  html[data-portal='ops'] #ops-main .ops-alerts-list button { min-height: 44px; height: auto !important; }
+  html[data-portal='ops'] #ops-main :is(.ops-alerts-list, .ops-staff-check, .ops-report-controls) :is(.ws-btn, .ui-select, .ui-input) { min-height: 44px !important; height: auto !important; }
 }
 
 /* The same source records appear in My work and on an account. */
@@ -1557,3 +1557,12 @@ html[data-portal='ops'] #ops-main .ops-revenue-stats .ws-stat { height: auto !im
   .ops-work-table td:nth-child(3) div { text-align: right; }
   .ops-work-table td:last-child button { width: 100%; min-height: 44px; }
 }
+
+.ops-staff-check { border-top: 1px solid rgb(var(--border)); overflow-wrap: anywhere; }
+.ops-staff-check h3 { font-size: 1rem; font-weight: 650; }
+.ops-staff-check :is(h3,p,ul) { margin: 0; }
+.ops-staff-check li { padding-block: 6px; }
+.ops-staff-check .ws-btn { justify-self: start; min-height: 44px; }
+.ops-staff-check .ui-select { width: 100%; min-width: 0; }
+.ops-check-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.ops-check-preview { display: grid; gap: 10px; padding: 14px; background: rgb(var(--accent) / .06); border-radius: 10px; }

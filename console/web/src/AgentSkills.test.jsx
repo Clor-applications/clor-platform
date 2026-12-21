@@ -68,3 +68,44 @@ it('guides a viewer through uncertain results and shared incidents without chang
   fireEvent.click(screen.getByRole('link', { name: 'Check existing incidents' }));
   expect(go).toHaveBeenCalledWith('/monitoring');
 });
+
+it('opens the attendance guide from Ops and resets evidence when the report changes', async () => {
+  window.history.replaceState({}, '', '/integrations?check=backlog&private=hidden');
+  const writeText = vi.fn().mockRejectedValue(new Error('Denied'));
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  vi.spyOn(api, 'integrations').mockRejectedValue(new Error('offline'));
+  try {
+    render(<Integrations go={vi.fn()} />);
+    await screen.findByText(/Alarm access is unknown/);
+    expect(screen.getByText(/Do not clear the queue/)).toBeTruthy();
+    const choose = value => fireEvent.change(screen.getByLabelText('What did Support confirm?'), { target: { value } });
+    choose('empty');
+    fireEvent.click(screen.getByLabelText(/A new punch/));
+    expect(screen.queryByText(/Both checks were ticked/)).toBeNull();
+    fireEvent.click(screen.getByLabelText(/All expected punches/));
+    expect(screen.getByText(/^Both checks were ticked/)).toBeTruthy();
+    choose('stuck');
+    fireEvent.click(screen.getByText('Copy handover'));
+    await screen.findByText(/copy it manually/);
+    expect(writeText.mock.calls[0][0]).toContain('Ask Engineering to investigate now');
+    expect(writeText.mock.calls[0][0]).not.toMatch(/hidden|Both checks/);
+    choose('empty');
+    expect(screen.getByLabelText(/A new punch/).checked).toBe(false);
+    expect(screen.queryByText(/copy it manually/)).toBeNull();
+  } finally { window.history.replaceState({}, '', '/'); }
+});
+
+it('keeps the handover in practice mode when there is only a sample report', async () => {
+  vi.spyOn(api, 'integrations').mockResolvedValue({ preview: true, cloudWatch: 'CONNECTED' });
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  render(<Integrations go={vi.fn()} />);
+  await screen.findByText(/Practice data only/);
+  fireEvent.change(screen.getByLabelText('What did the customer report?'), { target: { value: 'backlog' } });
+  fireEvent.change(screen.getByLabelText('What did Support confirm?'), { target: { value: 'empty' } });
+  screen.getAllByRole('checkbox').forEach(box => fireEvent.click(box));
+  fireEvent.click(screen.getByText('Copy handover'));
+  await screen.findByText(/Nothing was sent/);
+  expect(writeText.mock.calls[0][0]).toMatch(/^Practice only/);
+  expect(writeText.mock.calls[0][0]).not.toContain('Both checks');
+});
