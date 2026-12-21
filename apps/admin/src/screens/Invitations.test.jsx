@@ -94,7 +94,7 @@ describe('Workspace → Invitations', () => {
   it('offers resend and withdraw only while an invitation is open', async () => {
     api.listInvitations.mockResolvedValue({
       invitations: [
-        { id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2026-11-01', lastSentAt: '2026-10-25', companies: [{ orgId: 'c2', name: 'Anand Exports' }] },
+        { id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', sendCount: 1, expiresAt: '2026-11-01', lastSentAt: '2026-10-25', companies: [{ orgId: 'c2', name: 'Anand Exports' }] },
         { id: 'b', email: 'done@x.in', accountRole: 'MEMBER', status: 'ACCEPTED', acceptedAt: '2026-10-25', lastSentAt: '2026-10-24' },
       ],
     });
@@ -111,20 +111,23 @@ describe('Workspace → Invitations', () => {
   it('lists who has not joined yet and sends again to all of them', async () => {
     api.listInvitations.mockResolvedValue({
       invitations: [
-        { id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2026-11-01', lastSentAt: '2026-10-25' },
-        { id: 'b', email: 'late@x.in', accountRole: 'MEMBER', status: 'EXPIRED', lastSentAt: '2026-10-01' },
+        { id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', sendCount: 1, expiresAt: '2026-11-01', lastSentAt: '2026-10-25' },
+        { id: 'b', email: 'late@x.in', accountRole: 'MEMBER', status: 'EXPIRED', sendCount: 2, lastSentAt: '2026-10-01' },
         { id: 'c', email: 'done@x.in', accountRole: 'MEMBER', status: 'ACCEPTED', acceptedAt: '2026-10-25', lastSentAt: '2026-10-24' },
       ],
     });
-    api.resendInvitation.mockResolvedValue({});
+    api.resendInvitation.mockImplementation((id, count) => Promise.resolve({ invitation: { id, sendCount: count + 1, delivery: 'sent' } }));
     render(<Invitations tenant={tenant} companies={companies} />);
     await screen.findByText('open@x.in');
     expect(screen.getByText(/Invited 25 Oct 2026/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Not joined yet/ }));
     expect(screen.queryByText('done@x.in')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Send again to all 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review 2 recipients' }));
+    expect(api.resendInvitation).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Send 2 new links' }));
     await waitFor(() => expect(api.resendInvitation).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText('Sent again to 2 people.')).toBeInTheDocument();
+    expect(api.resendInvitation.mock.calls).toEqual([['a', 1], ['b', 2]]);
+    expect(await screen.findByText(/2 sent to the email service/)).toBeInTheDocument();
   });
 
   it('opens the pending list from Home and can show the full invitation history', async () => {
@@ -153,23 +156,24 @@ describe('Workspace → Invitations', () => {
 
   /* Audit 21 Nov 2026: Withdraw went through on one click. */
   it('asks before withdrawing, and leaves the invitation alone on No', async () => {
-    api.listInvitations.mockResolvedValue({ invitations: [{ id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2026-11-01', lastSentAt: '2026-10-25' }] });
+    api.listInvitations.mockResolvedValue({ invitations: [{ id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', sendCount: 1, expiresAt: '2026-11-01', lastSentAt: '2026-10-25' }] });
     ask.confirmDialog.mockResolvedValueOnce(false);
     render(<Invitations tenant={tenant} companies={companies} />);
     await screen.findByText('open@x.in');
     fireEvent.click(screen.getByRole('button', { name: /Withdraw/ }));
-    await waitFor(() => expect(ask.confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Withdraw the invitation to open@x.in?', message: 'Their link stops working; you can invite them again.', tone: 'danger' })));
+    await waitFor(() => expect(ask.confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'Withdraw the invitation to open@x.in?', message: 'Their link stops working. You can invite them again.', tone: 'danger' })));
     expect(api.revokeInvitation).not.toHaveBeenCalled();
   });
 
   it('holds a row while its resend is out', async () => {
-    api.listInvitations.mockResolvedValue({ invitations: [{ id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2026-11-01', lastSentAt: '2026-10-25' }] });
+    api.listInvitations.mockResolvedValue({ invitations: [{ id: 'a', email: 'open@x.in', accountRole: 'MEMBER', status: 'PENDING', sendCount: 1, expiresAt: '2026-11-01', lastSentAt: '2026-10-25' }] });
     api.resendInvitation.mockImplementation(() => new Promise(() => {}));
     render(<Invitations tenant={tenant} companies={companies} />);
     await screen.findByText('open@x.in');
     fireEvent.click(screen.getByRole('button', { name: /^Resend$/ }));
-    expect(await screen.findByRole('button', { name: /Sending…/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Withdraw/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Send 1 new link' }));
+    expect(await screen.findByText('Sending 1 of 1…')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
   });
 
   it('a failed load offers a retry instead of "No invitations yet"', async () => {
@@ -215,4 +219,80 @@ it('retains the branch through a role retry and blocks an administrator role wit
   await waitFor(() => expect(api.createInvitation).toHaveBeenCalledWith({
     email: 'hr@example.test', accountRole: 'MEMBER', grants: [{ orgId: tenant.id, branchIds: ['east'], roleIds: ['hr'] }],
   }));
+});
+
+const waiting = ['first', 'second', 'third'].map((id, i) => ({
+  id, email: id + '@example.test', status: 'PENDING', accountRole: 'MEMBER', sendCount: i + 1,
+  companies: [{ orgId: tenant.id, name: tenant.name }], delivery: 'waiting',
+}));
+
+it('never includes hidden recipients from an address search or expands a missing match', async () => {
+  api.listInvitations.mockResolvedValue({ invitations: waiting });
+  api.resendInvitation.mockResolvedValue({ invitation: { id: 'second', sendCount: 3, delivery: 'waiting' } });
+  const view = render(<Invitations tenant={tenant} companies={companies} params={{ email: waiting[1].email }} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Resend' }));
+  expect(screen.queryByText(/first@example/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /Review 3/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Send 1 new link' }));
+  expect(await screen.findByText(/second@example.test · Delivery pending/)).toBeInTheDocument();
+  expect(api.resendInvitation.mock.calls).toEqual([['second', 2]]);
+  view.unmount();
+  render(<Invitations tenant={tenant} companies={companies} params={{ email: 'elsewhere@example.test' }} />);
+  expect(await screen.findByText(/No matching invitations/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Review|Resend/ })).toBeNull();
+});
+
+it('respects exclusions and stops the batch on a lost reply, keeping the list locked if refresh fails', async () => {
+  api.listInvitations.mockResolvedValueOnce({ invitations: waiting }).mockRejectedValueOnce(new Error('Offline')).mockResolvedValue({ invitations: waiting });
+  api.resendInvitation.mockRejectedValue({ network: true });
+  render(<Invitations tenant={tenant} companies={companies} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review 3 recipients' }));
+  fireEvent.click(screen.getByLabelText('Send to first@example.test'));
+  fireEvent.click(screen.getByRole('button', { name: 'Send 2 new links' }));
+  expect(await screen.findByText(/second@example.test · Result unknown/)).toBeVisible();
+  expect(screen.getByText(/1 skipped/)).toBeVisible();
+  expect(api.resendInvitation.mock.calls).toEqual([['second', 2]]);
+  expect(await screen.findByText(/list may be out of date/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Review 3 recipients' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh invitations' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Review 3 recipients' })).toBeEnabled());
+  expect(api.resendInvitation).toHaveBeenCalledTimes(1);
+});
+
+it('stops after the current person when asked and keeps a changed invitation out of the success count', async () => {
+  let reject;
+  api.listInvitations.mockResolvedValue({ invitations: waiting });
+  api.resendInvitation.mockImplementation(() => new Promise((_, fail) => { reject = fail; }));
+  render(<Invitations tenant={tenant} companies={companies} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review 3 recipients' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send 3 new links' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Stop after this email' }));
+  reject({ status: 409 });
+  expect(await screen.findByText(/0 sent to the email service. 2 skipped/)).toBeVisible();
+  expect(screen.getByText(/first@example.test · The invitation or access changed/)).toBeVisible();
+  expect(api.resendInvitation).toHaveBeenCalledTimes(1);
+});
+
+it('stops a recipient batch if the company or account changes before the current email returns', async () => {
+  let finish;
+  api.listInvitations.mockResolvedValueOnce({ invitations: waiting }).mockResolvedValue({ invitations: [] });
+  api.resendInvitation.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const view = render(<Invitations tenant={tenant} companies={companies} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review 3 recipients' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send 3 new links' }));
+  view.rerender(<Invitations tenant={{ id: 'other', accountId: 'B' }} />);
+  finish({ invitation: { id: 'first', sendCount: 2, delivery: 'sent' } });
+  await screen.findByText('No invitations yet.');
+  expect(api.resendInvitation.mock.calls).toEqual([['first', 1]]);
+  expect(screen.queryByText(/first@example/)).toBeNull();
+});
+
+it('keeps a queued invitation out of the delivered count', async () => {
+  api.listInvitations.mockResolvedValue({ invitations: waiting.slice(0, 1) });
+  api.resendInvitation.mockResolvedValue({ invitation: { id: 'first', sendCount: 2, delivery: 'waiting' } });
+  render(<Invitations tenant={tenant} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Resend' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send 1 new link' }));
+  expect(await screen.findByText(/0 sent to the email service/)).toBeVisible();
+  expect(screen.getByText(/first@example.test · Delivery pending/)).toBeVisible();
 });

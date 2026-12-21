@@ -3584,7 +3584,7 @@ button.ws-stat:hover {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
   }
   .ws .ws-invitations tbody tr {
-    display: grid; grid-template-columns: minmax(0,1fr) auto;
+    display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr);
     align-items: center; gap: 4px 12px; padding: 12px 16px;
     border-bottom: 1px solid rgb(var(--border));
   }
@@ -3594,7 +3594,7 @@ button.ws-stat:hover {
     width: auto; min-width: 0; height: auto !important; padding: 0 !important; border: 0 !important;
     white-space: normal; overflow-wrap: anywhere;
   }
-  .ws .ws-invitations td:is(:first-child, :nth-child(4), :last-child) { grid-column: 1 / -1; }
+  .ws .ws-invitations td:is(:first-child, :nth-child(4), :nth-child(5), :last-child) { grid-column: 1 / -1; }
   .ws .ws-invitations td:empty { display: none; }
   .ws .ws-invitations td .ws-row-link { min-height: 44px; white-space: nowrap; }
 }
@@ -3678,4 +3678,13 @@ button.ws-stat:hover {
   .ws-guided-step .ws-step-work { margin-inline-start: 0; }
   .ws-step-heading { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 6px 10px; }
   .ws-step-heading .ws-btn { grid-column: 2; justify-self: start; }
+}
+
+.ws-invite-page :is(.ws-notice, .ws-item-sub, .ws-invitations td) { overflow-wrap: anywhere; }
+.ws-invite-page .ws-invitations .ws-cell-sub { display: block; }
+.ws-invite-review label, .ws-invite-review label span { font-size: 14px; line-height: 1.5; }
+.ws-invite-review label { cursor: pointer; }
+@media (max-width: 768px) {
+  .ws-invite-page :is(.ws-btn, .ws-row-link, .ws-tab),
+  [role="dialog"]:has(.ws-invite-review) .ws-btn { min-height: 44px !important; font-size: 14px; }
 }

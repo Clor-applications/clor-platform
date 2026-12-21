@@ -103,6 +103,10 @@ export function useInvitationForm({ tenant, companies, open, close, onSent }) {
         onSent(`An invitation for ${email.trim()} is already pending. The original link still works. Use Resend in Invitations if needed.`);
         return;
       }
+      if (r?.invitation?.delivery && r.invitation.delivery !== 'sent') {
+        onSent('Invitation created for ' + email.trim() + '. Check the email status in Invitations before sending another link.');
+        return;
+      }
       onSent(r?.seatWarning ? `Invitation sent to ${email.trim()}. Note: ${r.seatWarning}` : `Invitation sent to ${email.trim()}.`);
     } catch (err) {
       setError(errorWords(err, 'send the invitation'));

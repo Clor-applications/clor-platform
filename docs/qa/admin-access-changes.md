@@ -2,6 +2,16 @@
 
 Use Admin Centre → Members. Run these checks with disposable users and companies. Keep a second administrator signed in.
 
+## Replace a missing invitation
+
+1. Open **Members → Invited** as the account owner. Search for one address. Confirm that no other recipient appears. A missing address should leave the list empty until you choose **Show all**.
+2. Review the latest request time, company, role and email status before selecting **Resend**. A successful handoff to the email service does not prove inbox delivery. If delivery is pending, check again later. Never ask for a link or code.
+3. With several open invitations, choose **Review recipients**. Uncheck one address and confirm the remaining count. A new link lasts seven days and replaces the previous one. Stop partway through and confirm that skipped links still work.
+4. While the review is open, have authorised Support staff open **Ops → Customers → Users** and replace one of the same links. The old review must leave the new link intact. Confirm a single replacement email and compare both lists. Check that readers cannot send and that a withdrawn invitation stays withdrawn on retry.
+5. Interrupt a response and check the status before acting again. If refresh fails, old rows must remain unavailable for resending until the latest list loads. Check a retired branch and a sender who lost permission. Ask the current administrator to review access before inviting again.
+
+For release, update the service first and refresh both portals. Older tabs cannot confirm which invitation they reviewed. Older email records may show unconfirmed delivery. Verify the newest link with an approved test mailbox after release.
+
 ## Move to another branch
 
 1. Open the person in their company and choose **Roles by branch**. Check the current company and their other branch and warehouse assignments.
