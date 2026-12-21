@@ -13,3 +13,12 @@ Use a disposable account with a second administrator, a member, another company 
 The two platform migrations add company-scoped setup state and enforce company isolation. Apply both before enabling the API. If reverting, revert the web change and API first. Retain assignments, ticket links and existing support history.
 
 When combining with the support escalation review, preserve the separate engineering consent check in the shared ticket creation function. Confirm a setup request gives no engineering permission.
+
+## Follow up from Home
+
+1. As the account owner, assign company details to another account administrator without company settings access. Save a problem internally. Check that the owner is offered an available step assigned to them. Check that Support has no new ticket.
+2. As the second administrator, open My open steps. Verify that the saved problem is visible with directions to a company administrator. The restricted profile and security pages must have no shortcuts. Check that a billing administrator receives no assignment data.
+3. Share the problem after review. Reply once from Ops. On Home check that the ticket appears once under Review steps. Other replies must still be visible in Support. Open the same ticket from Follow-up.
+4. Clear a problem with an outstanding reply. The reply should still appear. Confirm a completed check with an unresolved problem stays in Follow-up. Once the problem and reply are resolved, the step should leave that list. Check keyboard focus after a row disappears.
+5. Remove the responsible administrator from an unfinished step. Use Follow-up to reassign it. Switch companies with the drawer open and check that no names, problems or tickets carry over. Retry an unavailable personal list without presenting another person's steps as yours.
+6. Check narrow, tablet and desktop widths. Verify the active filter by its checkmark, the owner and problem by their text, and that the controls fit without horizontal scrolling.

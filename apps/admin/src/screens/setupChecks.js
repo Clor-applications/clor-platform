@@ -1,4 +1,22 @@
 import { apiFetch } from '@platform/http';
+import { getPolicy } from '@platform/admin/security';
+
+// Account administrators may be allowed to coordinate work without company settings access.
+export async function setupDetails(org) {
+  async function check(read) {
+    try { return await read(); }
+    catch (error) {
+      if (error?.status === 403) return { restricted: true };
+      throw error;
+    }
+  }
+  const [profile, policy] = await Promise.all([
+    check(() => org ? apiFetch(`/orgs/${encodeURIComponent(org)}/company-profile`, { skipWarehouseHeader: true }) : null),
+    check(getPolicy),
+  ]);
+  return { profile: profile?.company, policy: policy?.policy,
+    profileRestricted: !!profile?.restricted, policyRestricted: !!policy?.restricted };
+}
 
 const apps = {
   accounting: {
@@ -72,5 +90,6 @@ export function appSteps(subscriptions = [], checks = {}) {
 }
 
 export function canStart(step, canOpen, openApp) {
+  if (step.state === 'restricted') return false;
   return step.app ? step.state === 'ready' && Boolean(openApp) : canOpen(step.screen);
 }
