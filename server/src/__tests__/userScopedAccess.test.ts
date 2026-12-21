@@ -51,10 +51,16 @@ it('assigns a branch role and warehouse together without granting other modules'
     .send({ branchIds: [branchId], expectedBranchIds: [branchId] }).expect(409);
   expect(staleBranches.body.code).toBe('ACCESS_CHANGED');
   // Keep the same signed-in session, including an old bookmarked branch and warehouse.
-  for (const route of ['branches', 'warehouses', 'permissions/me', 'export?scope=configuration']) {
+  for (const route of ['branches', 'branches?download=1', 'warehouses', 'permissions/me', 'export?scope=configuration']) {
     await request(app).get(`/api/orgs/${orgId}/${route}`).set(clerk).expect(403);
   }
   const moved = { ...clerk, 'x-branch-id': east };
+  const directory = await request(app).get(`/api/orgs/${orgId}/branches?download=1`).set(headers).expect(200);
+  expect(directory.body.download.orgId).toBe(orgId);
+  expect(directory.headers['cache-control']).toContain('no-store');
+  const members = await request(app).get('/api/account/people?download=1').set(headers).expect(200);
+  expect(members.body.download.orgId).toBe(orgId);
+  await request(app).get('/api/account/people?download=1').set(clerk).expect(403);
   const options = (await request(app).get(`/api/orgs/${orgId}/branches`).set(moved).expect(200)).body.branches;
   expect(options.map((r: any) => r.id)).toEqual([east]);
   expect((await request(app).get(`/api/orgs/${orgId}/warehouses`).set(moved).expect(200)).body.warehouses).toEqual([]);

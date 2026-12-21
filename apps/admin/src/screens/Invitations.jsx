@@ -1,3 +1,4 @@
+import AdminImport from './AdminImport';
 import { useInvitationForm } from './useInvitationForm';
 import { ROLE_LABEL } from './invitationRoles';
 import { ListSkeleton, ListMessage } from '@ui/components/ui/ListFeedback';
@@ -37,6 +38,7 @@ export default function Invitations({ tenant, companies = [], params }) {
   const companyNames = new Map([...(tenant ? [tenant] : []), ...companies].map((company) => [company.id, company.name]));
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
+  const [importing, setImporting] = useState(false);
   const [loadError, setLoadError] = useState('');
   /* The row action that is out, as `${id}:resend` or `${id}:withdraw`: that row's buttons wait, nothing is sent twice. */
   const [rowBusy, setRowBusy] = useState('');
@@ -118,12 +120,14 @@ export default function Invitations({ tenant, companies = [], params }) {
           crumbs={['Users & access', 'Invitations']} scope="account"
           title="Invitations"
           description="People invited to this account. They choose their own password; a link lasts 7 days."
-          actions={
+          actions={<>
+            {tenant?.id && rows && !loadError && <button className="ws-btn ws-btn--quiet" onClick={() => setImporting(true)}>Import invitations</button>}
             <button type="button" className="ws-btn ws-btn--primary" onClick={() => { setInviting(true); setNotice(''); setError(''); }}>
               <Plus size={16} aria-hidden="true" /> Invite people
             </button>
-          }
+          </>}
         />
+        {importing && tenant?.id && <AdminImport key={tenant.id} kind="invitations" orgId={tenant.id} companyName={tenant.name} onClose={() => setImporting(false)} onChange={load} />}
 
         {rows?.length ? (
           <CountLine label="Invitation figures" items={[

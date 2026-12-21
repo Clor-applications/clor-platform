@@ -48,6 +48,15 @@ beforeEach(() => {
 
 /* W-4: the account's people, their effective access, and separate acts. */
 describe('Workspace → Members', () => {
+  it('stops a members download if account access changed while the list was open', async () => {
+    render(<Members tenant={{ id: 'c1', name: 'Anand Traders' }} />);
+    await screen.findByText('Kavya');
+    api.accountPeople.mockResolvedValueOnce({ ...DIR, reach: 'company', download: { orgId: 'c1', expiresAt: new Date(Date.now() + 60000) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(api.accountPeople).toHaveBeenLastCalledWith({ download: true });
+  });
+
   it('filters by search, status, company, app and role', () => {
     const f = (x) => filterMembers(DIR.people, x).map((m) => m.userId);
     expect(f({ q: 'kav' })).toEqual(['u2']);
