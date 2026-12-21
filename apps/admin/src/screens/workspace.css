@@ -3714,3 +3714,17 @@ button.ws-stat:hover {
   }
   .ws-support-page .ws-ticket-search input { font-size: 16px !important; }
 }
+
+.ws-ticket-fields { display: grid; gap: 16px; }
+.ws-ticket-fields > .grid { gap: 4px; }
+@media (max-width: 768px) {
+  #ws-ticket :is(input.ui-input, select, textarea),
+  .ws-support-page .ws-support-reply :is(textarea, button),
+  [role='dialog']:has(#ws-ticket) .ws-btn {
+    min-height: 44px !important;
+    height: auto !important;
+  }
+  #ws-ticket :is(input.ui-input, select, textarea), .ws-support-page .ws-support-reply textarea { font-size: 16px !important; }
+}
+
+.ws-support-ticket .ws-msg--staff .ws-msg-head span { color: rgb(var(--ws-ink)); }

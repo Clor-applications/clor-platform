@@ -61,7 +61,8 @@ export const getTicketScreenshot = id => apiFetch(screenshotPath(id), { skipWare
 export const removeTicketScreenshot = id => apiFetch(screenshotPath(id), { method: 'DELETE', skipWarehouseHeader: true });
 export const getTicket = (id) => apiFetch(`/support/tickets/${encodeURIComponent(id)}`, { skipWarehouseHeader: true }).then((r) => r?.ticket);
 export const openTicket = (body) => apiFetch('/support/tickets', { method: 'POST', body, skipWarehouseHeader: true }).then((r) => r?.ticket);
-export const replyTicket = (id, body) => apiFetch(`/support/tickets/${encodeURIComponent(id)}/reply`, { method: 'POST', body: { body }, skipWarehouseHeader: true }).then((r) => r?.ticket);
+export const replyTicket = (id, body, receipt) => apiFetch(`/support/tickets/${encodeURIComponent(id)}/reply`, { method: 'POST', body: { body, ...receipt }, skipWarehouseHeader: true })
+  .then(r => r?.replayed ? { ...r.ticket, replayed: true } : r?.ticket);
 export const ticketSharing = (id, body) => apiFetch(`/support/tickets/${encodeURIComponent(id)}/engineering-consent`, { method: 'POST', body, skipWarehouseHeader: true }).then(r => r.ticket);
 export const ticketCheck = (id, body) => apiFetch(`/support/tickets/${encodeURIComponent(id)}/check`, { method: 'POST', body, skipWarehouseHeader: true }).then(r => r.ticket);
 export const ticketSolved = (id) => apiFetch(`/support/tickets/${encodeURIComponent(id)}/solved`, { method: 'POST', body: {}, skipWarehouseHeader: true }).then((r) => r?.ticket);

@@ -3,6 +3,8 @@ import { Pagination } from '@ui/components/list/ListPageParts';
 import { emoji } from '@ui/components/ui/emoji';
 import { ArrowLeft, ArrowRight, ExternalLink, Plus, Send } from '@ui/components/ui/lineIcons';
 
+import { confirmDialog } from '@ui/components/ui/notify';
+import { closeTicketPrompt, useTicketSend } from '@ui/components/ui/useTicketSend';
 import { TicketScreenshot } from '@ui/components/ui/TicketScreenshot';
 import ScreenshotPicker from './ScreenshotPicker';
 import { getTicketScreenshot, removeTicketScreenshot, getTicket, listTickets, openTicket, replyTicket, ticketSharing, ticketCheck, ticketSolved } from '@platform/admin/account';
@@ -153,7 +155,7 @@ export default function Support({ params }) {
     }
   }, [openId, current]);
 
-  if (openId) return <TicketView id={openId} unsent={unsent} onBack={denied => {
+  if (openId) return <TicketView key={openId} id={openId} unsent={unsent} onBack={denied => {
     if (denied) setResult(null);
     moveFocus.current = true;
     setUnsent('');
@@ -318,6 +320,7 @@ export default function Support({ params }) {
 }
 
 function NewTicket({ open, onClose, onOpened, draft }) {
+  const delivery = useTicketSend();
   const [existing, setExisting] = useState(null);
   const reviewButton = React.useRef(null);
   useEffect(() => { if (existing) reviewButton.current?.focus(); }, [existing]);
@@ -346,7 +349,7 @@ function NewTicket({ open, onClose, onOpened, draft }) {
     setBusy(true);
     setError('');
     try {
-      const t = await openTicket({ ...form, screenshot: form.screenshot?.allow ? form.screenshot : undefined, app: form.app || null, requestId: form.requestId.trim() || null });
+      const t = await delivery.send({ ...form, screenshot: form.screenshot?.allow ? form.screenshot : undefined, app: form.app || null, requestId: form.requestId.trim() || null }, openTicket);
       setForm(emptyTicket);
       onOpened(t);
     } catch (err) {
@@ -361,6 +364,7 @@ function NewTicket({ open, onClose, onOpened, draft }) {
   };
 
   function discardTicket() {
+    delivery.reset();
     setForm(emptyTicket);
     setError('');
     onClose();
@@ -372,74 +376,78 @@ function NewTicket({ open, onClose, onOpened, draft }) {
       onClose={discardTicket}
       busy={busy}
       dirty={dirty}
+      discardPrompt={delivery.retry ? closeTicketPrompt : undefined}
       widthClass="w-[min(36rem,100vw)]"
       title="New ticket"
       description="CLOR support answers by email, usually within one working day."
       footer={
         <div className="ws flex flex-wrap justify-end gap-2">
-          <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={async () => { if (await askDiscard(dirty)) discardTicket(); }}>Cancel</button>
-          <button type="submit" form="ws-ticket" className="ws-btn ws-btn--primary" disabled={!valid || busy || Boolean(existing)} aria-describedby={sendRule ? 'ws-ticket-rule' : undefined}>
-            <Send size={16} aria-hidden="true" /> {busy ? 'Sending…' : 'Send to CLOR'}
+          {delivery.retry && <p className="w-full ui-caption" id="ws-ticket-confirm">Retry here to check if the ticket was saved. After closing, check Support before starting again.</p>}
+          <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={async () => { if (await (delivery.retry ? confirmDialog(closeTicketPrompt) : askDiscard(dirty))) discardTicket(); }}>Cancel</button>
+          <button type="submit" form="ws-ticket" className="ws-btn ws-btn--primary" disabled={!valid || busy || Boolean(existing)} aria-describedby={delivery.retry ? 'ws-ticket-confirm' : sendRule ? 'ws-ticket-rule' : undefined}>
+            <Send size={16} aria-hidden="true" /> {busy ? 'Sending…' : delivery.retry ? 'Retry same ticket' : 'Send to CLOR'}
           </button>
         </div>
       }
     >
-      <form id="ws-ticket" className="ws-support-ticket-form" onSubmit={send}>
+      <form id="ws-ticket" aria-label="Ticket details" tabIndex={delivery.retry || existing ? 0 : undefined} className="ws-support-ticket-form" onSubmit={send}>
         {error ? <LoadError>{error}</LoadError> : null}
         {draft?.invoiceNumber && <p>Billing question for invoice <strong>{draft.invoiceNumber}</strong>. You can edit the subject and message.</p>}
         {existing && <div role="alert" className="grid gap-2">
           <p>Ticket {existing.code} already covers this invoice. No second ticket was sent. Open it to check the conversation. Only new message text carries over as a draft.</p>
           <button type="button" ref={reviewButton} className="ws-btn ws-btn--primary justify-self-start" onClick={() => onOpened(existing, form.body)}>Review ticket {existing.code}</button>
         </div>}
-        {!form.billingInvoiceId && <>
+        <fieldset disabled={busy || Boolean(delivery.retry) || Boolean(existing)} className="ws-ticket-fields min-w-0">
+          {!form.billingInvoiceId && <>
+            <div className="grid">
+              <label htmlFor="ws-ticket-category" className="text-sm">What is it?</label>
+              <select id="ws-ticket-category" className="ui-select" value={form.category} onChange={set('category')} aria-describedby="ws-ticket-category-help">
+                {CATEGORY.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+              <span id="ws-ticket-category-help" className="ui-caption">{CATEGORY.find(([k]) => k === form.category)?.[2]}</span>
+            </div>
+            <div className="grid">
+              <label htmlFor="ws-ticket-app" className="text-sm">Which app</label>
+              <select id="ws-ticket-app" className="ui-select" value={form.app} onChange={set('app')}>
+                {APP.filter(([k]) => k !== 'attendance' || canChooseAttendance).map(([k, l]) => <option key={k || 'none'} value={k}>{k === 'attendance' && attendanceInsidePeople ? 'Attendance in People' : l}</option>)}
+              </select>
+            </div>
+          </>}
+          <label className="grid">
+            <span>Subject</span>
+            <input className="ui-input" value={form.subject} onChange={set('subject')} maxLength={160} placeholder="Payslips show the wrong month" required />
+          </label>
+          <label className="grid">
+            <span>What happened</span>
+            <textarea className="ui-input" rows={6} value={form.body} onChange={set('body')} maxLength={8000} placeholder="What you did, what you expected, and what you saw instead." required />
+          </label>
+          {open && <ScreenshotPicker value={form.screenshot} onChange={setScreenshot} busy={busy} />}
           <div className="grid">
-            <label htmlFor="ws-ticket-category" className="text-sm">What is it?</label>
-            <select id="ws-ticket-category" className="ui-select" value={form.category} onChange={set('category')} aria-describedby="ws-ticket-category-help">
-              {CATEGORY.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
-            <span id="ws-ticket-category-help" className="ui-caption">{CATEGORY.find(([k]) => k === form.category)?.[2]}</span>
+            <label htmlFor="ws-ticket-code" className="text-sm">Error code (if you saw one)</label>
+            <input id="ws-ticket-code" className="ui-input" value={form.requestId} onChange={set('requestId')} maxLength={80} spellCheck={false} aria-describedby="ws-ticket-code-help" />
+            <span id="ws-ticket-code-help" className="ui-caption">
+              It is under the error message. It lets CLOR find exactly what went wrong.
+              {lastCode && !form.requestId ? (
+                <>
+                  {' '}
+                  <button type="button" className="ws-link" onClick={() => setForm((f) => ({ ...f, requestId: lastCode }))}>
+                    Use the code from the last error here
+                  </button>
+                </>
+              ) : null}
+            </span>
           </div>
-          <div className="grid">
-            <label htmlFor="ws-ticket-app" className="text-sm">Which app</label>
-            <select id="ws-ticket-app" className="ui-select" value={form.app} onChange={set('app')}>
-              {APP.filter(([k]) => k !== 'attendance' || canChooseAttendance).map(([k, l]) => <option key={k || 'none'} value={k}>{k === 'attendance' && attendanceInsidePeople ? 'Attendance in People' : l}</option>)}
-            </select>
-          </div>
-        </>}
-        <label className="grid">
-          <span>Subject</span>
-          <input className="ui-input" value={form.subject} onChange={set('subject')} maxLength={160} placeholder="Payslips show the wrong month" required />
-        </label>
-        <label className="grid">
-          <span>What happened</span>
-          <textarea className="ui-input" rows={6} value={form.body} onChange={set('body')} maxLength={8000} placeholder="What you did, what you expected, and what you saw instead." required />
-        </label>
-        {open && <ScreenshotPicker value={form.screenshot} onChange={setScreenshot} busy={busy} />}
-        <div className="grid">
-          <label htmlFor="ws-ticket-code" className="text-sm">Error code (if you saw one)</label>
-          <input id="ws-ticket-code" className="ui-input" value={form.requestId} onChange={set('requestId')} maxLength={80} spellCheck={false} aria-describedby="ws-ticket-code-help" />
-          <span id="ws-ticket-code-help" className="ui-caption">
-            It is under the error message. It lets CLOR find exactly what went wrong.
-            {lastCode && !form.requestId ? (
-              <>
-                {' '}
-                <button type="button" className="ws-link" onClick={() => setForm((f) => ({ ...f, requestId: lastCode }))}>
-                  Use the code from the last error here
-                </button>
-              </>
-            ) : null}
-          </span>
-        </div>
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={form.urgent} onChange={set('urgent')} />
-          <span>Urgent: work has stopped</span>
-        </label>
-        <label className="flex items-start gap-2">
-          <input type="checkbox" checked={form.engineeringConsent} onChange={set('engineeringConsent')} />
-          <span>Allow Support to share a limited report with CLOR Engineering (optional)
-            <span className="block ui-caption">Includes the ticket number, app, time, problem type and any error code you enter. Your messages stay in Support. This gives nobody access to your account.</span>
-          </span>
-        </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={form.urgent} onChange={set('urgent')} />
+            <span>Urgent: work has stopped</span>
+          </label>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={form.engineeringConsent} onChange={set('engineeringConsent')} />
+            <span>Allow Support to share a limited report with CLOR Engineering (optional)
+              <span className="block ui-caption">Includes the ticket number, app, time, problem type and any error code you enter. Your messages stay in Support. This gives nobody access to your account.</span>
+            </span>
+          </label>
+        </fieldset>
         {sendRule ? <p id="ws-ticket-rule" className="ui-caption">{sendRule}</p> : null}
       </form>
     </WsDrawer>
@@ -447,6 +455,8 @@ function NewTicket({ open, onClose, onOpened, draft }) {
 }
 
 function TicketView({ id, onBack, unsent }) {
+  const delivery = useTicketSend();
+  const [receipt, setReceipt] = useState('');
   const [t, setT] = useState(null);
   const [error, setError] = useState('');
   const [editedReply, setReply] = useState(null);
@@ -470,9 +480,13 @@ function TicketView({ id, onBack, unsent }) {
   const act = async (key, fn, what) => {
     if (busy) return;
     setBusy(key);
+    setReceipt('');
     setError('');
     try {
-      setT(await fn());
+      const latest = await fn();
+      setT(latest);
+      if (key === 'reply') setReceipt(latest.replayed ? 'Your reply was already saved. Nothing was sent again.' : 'Your reply was saved.');
+      else setReceipt('');
       if (key === 'reply' || key === 'check') setReply('');
     } catch (e) {
       if ([401, 403, 404].includes(e.status)) {
@@ -492,7 +506,7 @@ function TicketView({ id, onBack, unsent }) {
   }), 'record the check');
 
   async function backToTickets() {
-    if (!busy && await askDiscard(Boolean(reply.trim()))) onBack(denied);
+    if (!busy && await (delivery.retry ? confirmDialog(closeTicketPrompt) : askDiscard(Boolean(reply.trim())))) onBack(denied);
   }
 
   return (
@@ -513,7 +527,7 @@ function TicketView({ id, onBack, unsent }) {
           </div>
           <div className="flex flex-wrap gap-2">
             {t && <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy)} onClick={() => act('refresh', () => getTicket(id), 'refresh this ticket')}>{busy === 'refresh' ? 'Refreshing…' : 'Refresh ticket'}</button>}
-            {t && !checking && (t.status === 'OPEN' || t.status === 'WAITING') ? (
+            {t && !delivery.retry && !checking && (t.status === 'OPEN' || t.status === 'WAITING') ? (
               <Button plain className="ws-btn ws-btn--quiet" loading={busy === 'solved'} disabled={Boolean(busy)} onClick={() => act('solved', () => ticketSolved(t.id), 'mark the ticket solved')}>
                 It is solved
               </Button>
@@ -559,17 +573,20 @@ function TicketView({ id, onBack, unsent }) {
               </button>
             </details>}
             {t.checkState === 'PASSED' && <p role="status" className="ws-notice">You confirmed the task works. This ticket is solved.</p>}
-            {closed ? (
+            {receipt && <p role="status" className="ws-support-notice">{receipt}</p>}
+            {closed && !delivery.retry ? (
               <p className="ws-support-notice">This ticket is closed. If you need more help, open a new ticket and mention {t.code}.</p>
             ) : (
               <form
                 className="ws-support-reply"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (reply.trim()) act('reply', () => replyTicket(t.id, reply.trim()), 'send the reply');
+                  if (reply.trim()) act('reply', () => delivery.send({ body: reply.trim(), reviewedAt: t.updatedAt },
+                    ({ body, ...stamp }) => replyTicket(t.id, body, stamp)), 'send the reply');
                 }}
               >
-                {checking && <div className="grid gap-1">
+                {delivery.retry && <p className="ui-caption">Retry here to check if your reply was saved. If you leave this page, read the latest messages before replying again.</p>}
+                {checking && !delivery.retry && <div className="grid gap-1">
                   <h2 className="ws-h2">{t.checkState === 'FAILED' ? 'With Support again' : 'Check the original task'}</h2>
                   <p role="status">{t.checkState === 'FAILED'
                     ? 'We recorded the failure. Your ticket stays open with the same number. You can add details below.'
@@ -578,15 +595,15 @@ function TicketView({ id, onBack, unsent }) {
                 </div>}
                 <div className="grid">
                   <label htmlFor="ws-support-reply">{t.status === 'SOLVED' ? 'Still not right? Reply and the ticket opens again' : 'Reply'}</label>
-                  <textarea disabled={Boolean(busy)} id="ws-support-reply" className="ui-input" rows={4} value={reply} onChange={(e) => setReply(e.target.value)} maxLength={8000} />
+                  <textarea disabled={Boolean(busy) || Boolean(delivery.retry)} id="ws-support-reply" className="ui-input" rows={4} value={reply} onChange={(e) => setReply(e.target.value)} maxLength={8000} />
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {checking && <>
+                  {checking && !delivery.retry && <>
                     <button type="button" className="ws-btn ws-btn--primary" disabled={Boolean(busy)} onClick={() => report('PASSED')}>It works now</button>
                     {t.checkState === 'PENDING' && <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy)} onClick={() => report('FAILED')}>Still not working</button>}
                   </>}
                   <button type="submit" className={checking ? 'ws-btn ws-btn--quiet' : 'ws-btn ws-btn--primary'} disabled={!reply.trim() || Boolean(busy)}>
-                    <Send size={16} aria-hidden="true" /> {busy === 'reply' ? 'Sending…' : 'Send reply'}
+                    <Send size={16} aria-hidden="true" /> {busy === 'reply' ? 'Sending…' : delivery.retry ? 'Retry same reply' : 'Send reply'}
                   </button>
                 </div>
               </form>

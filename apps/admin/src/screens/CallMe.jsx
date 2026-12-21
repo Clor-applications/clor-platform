@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Phone } from '@ui/components/ui/lineIcons';
 
+import { useTicketSend } from '@ui/components/ui/useTicketSend';
 import { openTicket } from '@platform/admin/account';
 import { errorWords } from '@ui/utils/errorWords';
 import { Button } from '@ui/components/ui/Primitives';
@@ -28,6 +29,7 @@ export function callTicket(phone) {
 }
 
 export function CallMe() {
+  const delivery = useTicketSend();
   const [open, setOpen] = useState(false);
   const [phone, setPhone] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,7 +59,7 @@ export function CallMe() {
     setBusy(true);
     setError('');
     try {
-      const t = await openTicket(callTicket(phone));
+      const t = await delivery.send(callTicket(phone), openTicket);
       setDone(t?.code || 'sent');
     } catch (err) {
       setError(errorWords(err, 'ask for the call'));
@@ -68,12 +70,12 @@ export function CallMe() {
     <form className="ws-call-me" onSubmit={send}>
       <label className="grid">
         <span className="ui-caption">Mobile number to call</span>
-        <input className="ui-input" type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="98450 12345" />
+        <input className="ui-input" type="tel" disabled={busy || Boolean(delivery.retry)} inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="98450 12345" />
       </label>
       <Button plain className="ws-btn ws-btn--quiet ws-btn--small" loading={busy} disabled={!phoneOk(phone)} type="submit">
-        Ask for a call
+        {delivery.retry ? 'Retry same call request' : 'Ask for a call'}
       </Button>
-      <button type="button" className="ws-link" onClick={() => setOpen(false)}>
+      <button type="button" className="ws-link" disabled={busy} onClick={() => setOpen(false)}>
         Cancel
       </button>
       {error ? <p role="alert" className="ui-caption ws-call-me-err">{error}</p> : null}

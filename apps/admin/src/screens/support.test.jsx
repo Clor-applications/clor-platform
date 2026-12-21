@@ -319,3 +319,47 @@ describe('Ticket history', () => {
     expect(screen.queryByText(/Showing the last loaded/)).toBeNull();
   });
 });
+
+it('locks the original request and recovers the same ticket when the confirmation is lost', async () => {
+  api.listTickets.mockResolvedValue({ tickets: [] });
+  api.openTicket.mockRejectedValueOnce({ status: 503 }).mockResolvedValue(T());
+  api.getTicket.mockResolvedValue(T({ messages: [] }));
+  render(<Support />);
+  fireEvent.click(await screen.findByRole('button', { name: /New ticket/ }));
+  fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Where are my hours?' } });
+  fireEvent.change(screen.getByLabelText('What happened'), { target: { value: 'Missing hours on Monday.' } });
+  fireEvent.click(screen.getByRole('button', { name: /Send to CLOR/ }));
+  const retry = await screen.findByRole('button', { name: /Retry same ticket/ });
+  expect(screen.getByLabelText('Subject')).toBeDisabled();
+  expect(screen.getByLabelText(/Allow Support to share/)).toBeDisabled();
+  expect(retry).toHaveAccessibleDescription(/check if the ticket was saved/);
+  fireEvent.click(retry);
+  await screen.findByLabelText('Reply');
+  expect(api.openTicket.mock.calls[0][0].submissionId).toEqual(expect.any(String));
+  expect(api.openTicket.mock.calls[1]).toEqual(api.openTicket.mock.calls[0]);
+});
+
+it('retries the original reply after a refresh and assigns a fresh reference to a later send', async () => {
+  const t = T({ messages: [], updatedAt: '2026-12-01T10:00:00Z' });
+  api.getTicket.mockResolvedValueOnce(t).mockResolvedValue({ ...t, updatedAt: '2026-12-02T10:00:00Z' });
+  api.replyTicket.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ ...t, replayed: true }).mockResolvedValue(t);
+  render(<Support params={{ ticket: t.id }} />);
+  const reply = await screen.findByLabelText('Reply');
+  const type = () => fireEvent.change(reply, { target: { value: 'Please confirm Monday.' } });
+  type();
+  fireEvent.click(screen.getByText('Send reply'));
+  await screen.findByText('Retry same reply');
+  expect(reply).toBeDisabled();
+  expect(screen.queryByText('It is solved')).toBeNull();
+  fireEvent.click(screen.getByText('Refresh ticket'));
+  await waitFor(() => expect(screen.getByText('Retry same reply')).toBeEnabled());
+  fireEvent.click(screen.getByText('Retry same reply'));
+  await screen.findByText(/Your reply was already saved/);
+  expect(api.replyTicket.mock.calls[0][2]).toEqual({ submissionId: expect.any(String), reviewedAt: t.updatedAt });
+  expect(api.replyTicket.mock.calls[1]).toEqual(api.replyTicket.mock.calls[0]);
+  expect(reply).toHaveValue('');
+  type();
+  fireEvent.click(screen.getByText('Send reply'));
+  await screen.findByText('Your reply was saved.');
+  expect(api.replyTicket.mock.calls[2][2].submissionId).not.toBe(api.replyTicket.mock.calls[0][2].submissionId);
+});
