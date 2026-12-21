@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import CloudIncidents from './CloudIncidents';
 import { GuardProvider } from './kit';
 import { api } from './api';
+import { operatorQuestions } from './operatorQuestions';
 import { shiftAdvice } from './operatorStatus';
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
@@ -60,4 +61,15 @@ it('hides edits for older services and hides cached contact advice on failed ref
   expect(screen.queryByText('Take over this incident')).toBeNull();
   expect(screen.queryByText(/Handling this · Mira/)).toBeNull();
   expect(screen.queryByText(/Ask for an update privately now/)).toBeNull();
+});
+
+it('directs team update questions to the incident contact and keeps software questions in Releases', () => {
+  const screens = [{ path: '/monitoring' }, { path: '/releases' }];
+  for (const question of ['update overdue', 'the update is late', 'missed update', 'who is handling this', 'next update']) {
+    const answers = operatorQuestions(question, screens);
+    expect(answers.map(answer => answer.path)).toEqual(['/monitoring']);
+    expect(answers[0].contact).toContain('shift lead');
+    expect(operatorQuestions(question, [])).toEqual([]);
+  }
+  expect(operatorQuestions('next software update', screens)[0].path).toBe('/releases');
 });
