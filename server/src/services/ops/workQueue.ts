@@ -1,16 +1,18 @@
 import { Prisma } from '../../generated/platform/index.js';
 import { renewalCandidates } from '../../billing/renewalCandidates.js';
+import { workload, reportFilter, type Workload } from './workload.js';
 import { z } from 'zod';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 
 export const workFilters = z.object({
   view: z.enum(['all', 'mine', 'unassigned', 'due', 'overdue', 'waiting']).default('all'),
+  report: reportFilter.optional(),
   withRenewals: z.literal('1').optional(),
   kind: z.enum(['all', 'renewal', 'ticket', 'demo', 'invoice', 'approval']).default('all'),
   accountId: z.string().trim().min(1).max(64).optional(),
   page: z.coerce.number().int().min(0).max(10000).default(0),
   q: z.string().trim().max(100).default(''),
-}).strict();
+}).strict().refine(filters => !filters.report || (!filters.accountId && (filters.report === 'summary' || filters.view === 'all')));
 
 type WorkItem = {
   id: string; kind: 'ticket' | 'demo' | 'invoice' | 'approval' | 'renewal'; accountId: string | null;
@@ -22,6 +24,7 @@ type WorkItem = {
 type WorkPage = {
   counts: Record<'all' | 'mine' | 'unassigned' | 'due' | 'overdue' | 'waiting', number>;
   items: WorkItem[];
+  workload?: Workload;
 };
 
 // Read the work from its source. One snapshot keeps counts and ordering consistent
@@ -52,6 +55,7 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
                'contactAt', w."contactAt" AT TIME ZONE 'UTC')
       FROM (${renewalCandidates(now, accountId)}) w WHERE w."refusedAt" IS NULL
     ` : Prisma.empty;
+  const report = workload(filters.report, now);
   const [result] = await platformPrisma.$queryRaw<WorkPage[]>`
     WITH sources AS (
       SELECT t.id, 'ticket' AS kind, t."accountId", 'T-' || t.number || ' · ' || t.subject AS title,
@@ -78,8 +82,8 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
       FROM "OpsApproval" a WHERE a.status = 'PENDING' AND a."expiresAt" > (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')
         AND a."requestedBy" <> ${userId} AND ${canReview}
       ${renewals}
-    ), matched AS (
-      SELECT s.id, s.kind, s."accountId", s.title, s.company AS customer,
+    ), visible AS (
+      SELECT ${report.team} s.id, s.kind, s."accountId", s.title, s.company AS customer,
              coalesce(nullif(u."fullName", ''), u.email) AS owner, coalesce(s.assignee = ${userId}, false) AS mine,
              s.kind IN ('ticket', 'demo', 'renewal') AND s.assignee IS NULL AS unassigned,
              s.urgent, s.waiting, s."dueAt" AT TIME ZONE 'UTC' AS "dueAt", s."updatedAt" AT TIME ZONE 'UTC' AS "updatedAt", s.amount, s."demoMinutes", s."followUp",
@@ -89,11 +93,12 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
       FROM sources s
       LEFT JOIN "Account" ac ON ac.id = s."accountId"
       LEFT JOIN "User" u ON u.id = s.assignee
+      ${report.join}
       WHERE (${accountId ?? null}::text IS NULL OR s."accountId" = ${accountId ?? null})
         AND (${kind} = 'all' OR s.kind = ${kind})
         AND (${q} = '' OR strpos(lower(concat_ws(' ', s.title, s.company, ac.name, ac.code)), lower(${q})) > 0
           OR EXISTS (SELECT 1 FROM "Org" org WHERE org."accountId" = s."accountId" AND strpos(lower(org.name), lower(${q})) > 0))
-    ), selected AS (
+    ), ${report.rows}, selected AS (
       SELECT * FROM matched
       WHERE CASE ${view} WHEN 'mine' THEN mine WHEN 'unassigned' THEN unassigned
         WHEN 'waiting' THEN waiting WHEN 'overdue' THEN timing = 'overdue' WHEN 'due' THEN timing IN ('overdue', 'today') ELSE true END
@@ -101,7 +106,7 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
                "dueAt", "updatedAt", kind, id, "demoMinutes"
       LIMIT ${pageSize} OFFSET ${pageSize * page}
     )
-    SELECT json_build_object('all', count(*), 'mine', count(*) FILTER (WHERE mine),
+    SELECT ${report.summary} json_build_object('all', count(*), 'mine', count(*) FILTER (WHERE mine),
       'unassigned', count(*) FILTER (WHERE unassigned), 'waiting', count(*) FILTER (WHERE waiting),
       'overdue', count(*) FILTER (WHERE timing = 'overdue'), 'due', count(*) FILTER (WHERE timing IN ('overdue', 'today'))) AS counts,
       coalesce((SELECT json_agg(selected) FROM selected), '[]'::json) AS items FROM matched

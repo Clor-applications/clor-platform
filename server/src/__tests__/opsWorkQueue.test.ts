@@ -78,3 +78,61 @@ it('only lets one support operator take a ticket and removes solved work', async
   await request(app).patch(url).set(owner.h).send({ status: 'SOLVED' }).expect(200);
   expect((await mine()).total).toBe(0);
 });
+
+it('explains first ownership from real events and opens the actions behind each overdue total', async ({ onTestFinished }) => {
+  const client = await company('timings'), sales = await staff('SALES'), support = await staff('SUPPORT');
+  const { accountId } = client;
+  const q = 'measure-' + rnd();
+  const url = '/api/ops/my-work';
+  const query = async (report: string, extra = {}) =>
+    (await request(app).get(url).set(support.h).query({ report, q, ...extra }).expect(200)).body;
+  await request(app).get(url).set(at(client)).query({ report: 'summary' }).expect(403);
+  for (const bad of [{ report: 'wrong' }, { report: 'summary', accountId }, { report: 'missing', view: 'mine' }]) {
+    await request(app).get(url).set(support.h).query(bad).expect(400);
+  }
+  const createdAt = new Date(Date.now() - 3 * 86400000);
+  const after = (seconds: number) => new Date(+createdAt + seconds * 1000);
+  onTestFinished(async () => {
+    await db.supportTicket.deleteMany({ where: { accountId } });
+    await db.demoRequest.deleteMany({ where: { name: q } });
+    await db.billingInvoice.deleteMany({ where: { accountId } });
+  });
+  const base = { accountId, openedByUserId: client.userId, subject: q, createdAt };
+  const ticket = await db.supportTicket.create({ data: { ...base, assignedOperatorId: support.userId } });
+  const waiting = await db.supportTicket.create({ data: base });
+  const message = { authorUserId: support.userId, body: 'private text', fromStaff: true };
+  await db.supportMessage.createMany({ data: [
+    { ...message, ticketId: ticket.id, internal: true, createdAt: after(2) },
+    { ...message, ticketId: ticket.id, createdAt: after(600) },
+    { ...message, ticketId: waiting.id, internal: true, createdAt: after(30) },
+  ] });
+  const lead = { name: q, company: 'North Mill', apps: [], createdAt, followUpAt: after(60) };
+  const demo = await db.demoRequest.create({ data: { ...lead, assignedToUserId: sales.userId } });
+  const incomplete = await db.demoRequest.create({ data: { ...lead, assignedToUserId: support.userId } });
+  const unowned = await db.demoRequest.create({ data: lead });
+  const event = { action: 'DEMO_REQUEST_ASSIGNED', operatorUserId: sales.userId };
+  await db.operatorAuditEvent.createMany({ data: [
+    { ...event, at: after(120), detail: { demoRequestId: demo.id, from: null, to: sales.userId } },
+    { ...event, at: after(800), detail: { demoRequestId: demo.id, from: sales.userId, to: support.userId } },
+    { ...event, at: after(800), detail: { demoRequestId: incomplete.id, from: sales.userId, to: support.userId } },
+  ] });
+  const invoice = await db.billingInvoice.create({ data: { accountId, number: q, total: 5000, status: 'ISSUED', dueDate: after(30) } });
+  const summary = await query('summary');
+  expect(summary.workload).toMatchObject({ measured: 2, missing: 1, awaiting: 2, medianSeconds: 360,
+    overdue: { billing: 1, sales: 1, support: 1, unowned: 1 } });
+  expect(JSON.stringify(summary)).not.toContain('private text');
+  for (const [group, ids] of Object.entries({ measured: [ticket.id, demo.id], missing: [incomplete.id],
+    awaiting: [waiting.id, unowned.id], sales: [demo.id], support: [incomplete.id], billing: [invoice.id], unowned: [unowned.id] })) {
+    const result = await query(group);
+    expect(result.items.map((row: { id: string }) => row.id).sort()).toEqual(ids.sort());
+    expect(result.total).toBe(ids.length);
+    expect(result.workload.measured).toBe(2);
+  }
+  expect((await query('summary', { kind: 'invoice' })).workload.medianSeconds).toBeNull();
+  expect((await query('summary', { q: 'absent-' + q })).workload).toMatchObject({ medianSeconds: null, overdue: {}, measured: 0 });
+  await request(app).patch('/api/ops/tickets/' + waiting.id).set(support.h).send({ assignedOperatorId: support.userId }).expect(200);
+  expect((await query('summary')).workload).toMatchObject({ measured: 3, awaiting: 1, medianSeconds: 600 });
+  await db.operatorAuditEvent.create({ data: { ...event, action: 'DEMO_LEAD_CREATED', at: createdAt, detail: { demoRequestId: demo.id } } });
+  expect((await query('summary', { kind: 'demo' })).workload.medianSeconds).toBe(0);
+  expect((await request(app).get(url).query({ q }).set(support.h).expect(200)).body).not.toHaveProperty('workload');
+});

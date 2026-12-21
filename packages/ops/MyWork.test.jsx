@@ -123,3 +123,45 @@ it('keeps the operator on the selected account and removes the declined follow-u
   expect(save).toHaveBeenCalledWith('a1', expect.objectContaining({ action: 'DECLINE', version: 2 }));
   expect(work).toHaveBeenLastCalledWith(expect.objectContaining({ accountId: 'a1' }));
 });
+
+it('opens overdue actions and measured requests, keeps the chosen group on return and clears it on close', async () => {
+  const workload = { asOf: '2026-12-20T19:00:00Z', measured: 1, missing: 1, awaiting: 0, medianSeconds: 0, overdue: { sales: 1 } };
+  const work = vi.spyOn(api, 'opsWork').mockResolvedValueOnce(page()).mockResolvedValue({
+    ...page([{ ...ticket, team: 'sales', measurement: 'measured', assignmentSeconds: 0 }]), workload,
+  });
+  const views = new Map(), go = vi.fn();
+  const first = render(<MyWork me={me} views={views} go={go} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Workload report' }));
+  expect(await screen.findByText('At creation')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Sales 1' }));
+  expect(await screen.findByText('Sales · Overdue (1)')).toBe(document.activeElement);
+  expect(work).toHaveBeenLastCalledWith(expect.objectContaining({ view: 'all', report: 'sales' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Measured 1' }));
+  fireEvent.click(await screen.findByText(ticket.title));
+  expect(go).toHaveBeenCalledWith('tickets', { from: 'my-work' }, 't1');
+  first.unmount();
+  render(<MyWork me={me} views={views} go={go} />);
+  await screen.findByText('First owner · At creation');
+  expect(work).toHaveBeenLastCalledWith(expect.objectContaining({ report: 'measured' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close report' }));
+  await screen.findByRole('button', { name: 'All work 1' });
+  expect(work.mock.lastCall[0]).not.toHaveProperty('report');
+});
+
+it('keeps missing history, a report error and a true zero distinct', async () => {
+  vi.spyOn(api, 'opsWork').mockResolvedValueOnce(page()).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({
+    ...page(), workload: { asOf: '2026-12-20T19:00:00Z', measured: 0, missing: 1, awaiting: 0, medianSeconds: null, overdue: {} },
+  });
+  render(<MyWork me={me} go={vi.fn()} />);
+  await screen.findByText(ticket.title);
+  fireEvent.click(screen.getByRole('button', { name: 'Workload report' }));
+  await screen.findByRole('button', { name: /retry|try again/i });
+  expect(screen.queryByText('No overdue actions')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await screen.findByText('No measured requests');
+  expect(screen.getByText('No overdue actions')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Incomplete history 1' }));
+  await screen.findByText('Incomplete history (1)');
+  fireEvent.click(screen.getByRole('button', { name: 'Clear group' }));
+  await screen.findByRole('button', { name: 'All work 1' });
+});

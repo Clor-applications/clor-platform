@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import { PageHead } from '../../apps/admin/src/screens/wsKit';
+import { Ownership, Workload, ReportLabel } from './Workload';
 import { QueueFollowUp } from './RenewalWork';
 import { opsSaveFollowUp, opsTicketChange, opsWork, opsSetDemoStatus } from './api';
 import { Err, Loading, Pager, countsChanged, errorWords, may } from './kit';
@@ -27,12 +28,12 @@ function nextStep(row, role) {
 
 function WorkList({ accountId, me, go, views, fromWork }) {
   const compact = Boolean(accountId);
-  const [{ view, kind, page, q }, change] = useQueueView(views, compact ? 'customer-work' : 'my-work', accountId || 'queue',
+  const [{ view, kind, page, q, report }, change] = useQueueView(views, compact ? 'customer-work' : 'my-work', accountId || 'queue',
     { view: 'all', kind: 'all', page: 0, q: '' });
   const canFollow = may(me.role, 'SALES', 'BILLING');
   const [follow, setFollow] = useState(null);
   const fetchRows = useCallback(() => opsWork({ accountId, view, kind, page, q: q.trim(),
-    ...(canFollow && { withRenewals: '1' }) }), [accountId, view, kind, page, q, canFollow]);
+    ...(report && { report }), ...(canFollow && { withRenewals: '1' }) }), [accountId, view, kind, page, q, canFollow, report]);
   const { data, error, reload } = useQueue(fetchRows, 'load work', q ? 240 : 0);
   const [taking, setTaking] = useState('');
   const [notice, setNotice] = useState('');
@@ -42,6 +43,8 @@ function WorkList({ accountId, me, go, views, fromWork }) {
     setFailure('');
     change(prev => ({ ...prev, page: 0, ...patch }));
   };
+  const choose = group => update({ view: 'all', report: group });
+  const grouped = report && report !== 'summary';
   const take = async row => {
     setTaking(row.id);
     setNotice('');
@@ -54,7 +57,7 @@ function WorkList({ accountId, me, go, views, fromWork }) {
       else await opsTicketChange(row.id, { assignedOperatorId: me.user.id });
       countsChanged();
       setNotice(row.title + ' is now assigned to you.');
-      if (view === 'unassigned' && data.items.length === 1 && page > 0) change(prev => ({ ...prev, page: page - 1 }));
+      if ((view === 'unassigned' || report === 'awaiting' || report === 'unowned') && data.items.length === 1 && page > 0) change(prev => ({ ...prev, page: page - 1 }));
     } catch (e) {
       setFailure(row.kind === 'renewal' && e.status === 409
         ? 'This follow-up changed. Check the current owner and date before calling.'
@@ -89,28 +92,35 @@ function WorkList({ accountId, me, go, views, fromWork }) {
       <h2 className="ops-h2">Open work{data ? ' (' + data.total + ')' : ''}</h2>
       {refresh}
     </div> : <>
-      <PageHead title="My work" actions={refresh} />
+      <PageHead title="My work" actions={<>
+        <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" aria-expanded={Boolean(report)}
+          onClick={() => grouped ? choose(undefined) : update({ report: report ? undefined : 'summary' })}>
+          {report ? 'Close report' : 'Workload report'}
+        </button>
+        {refresh}
+      </>} />
       <div className="ops-task-tools">
         <label><Search size={17} aria-hidden="true" /><input className="ui-input" type="search" value={q} maxLength={100}
           aria-label="Search work" placeholder="Search customer, reference or subject" onChange={e => update({ q: e.target.value })} /></label>
-        <select className="ui-select" aria-label="Type of work" value={kind} onChange={e => update({ kind: e.target.value, view: 'all' })}>
+        <select className="ui-select" aria-label="Type of work" value={kind} onChange={e => update({ kind: e.target.value, view: 'all', report: report && 'summary' })}>
           <option value="all">All types</option>
           {Object.entries(kinds).filter(([key]) => (key !== 'approval' || canReview) && (key !== 'renewal' || canFollow)).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select>
       </div>
-      <div className="ops-work-filters" role="group" aria-label="Filter work">
+      {report && <Workload data={data} group={report} choose={choose} />}
+      {!grouped && <div className="ops-work-filters" role="group" aria-label="Filter work">
         {Object.entries(viewsList).map(([key, label]) =>
           <button key={key} type="button" aria-pressed={view === key} onClick={() => update({ view: key })}>
             {label} <span>{data?.counts[key] ?? '–'}</span>
           </button>)}
-      </div>
+      </div>}
     </>}
     <Err onRetry={reload}>{error}</Err>
     <Err>{failure}</Err>
     {notice && <p role="status" className="ws-notice">{notice}</p>}
     {!data && !error && <Loading />}
     {data && (data.items.length ? <table className="ops-work-table">
-      <caption className="sr-only">{compact ? 'Work for this account' : viewsList[view]}</caption>
+      <caption className="sr-only">{compact ? 'Work for this account' : grouped ? <ReportLabel group={report} /> : viewsList[view]}</caption>
       <thead><tr><th scope="col">Work item</th><th scope="col">Owner</th><th scope="col">Timing · IST</th><th scope="col">Next action</th></tr></thead>
       <tbody>{data.items.map(row => <tr key={row.kind + row.id + (row.demoMinutes ? '-appointment' : '')}>
         <td>
@@ -126,6 +136,7 @@ function WorkList({ accountId, me, go, views, fromWork }) {
           </button> : <span className="ws-item-sub">{row.customer}</span>)}
         </td>
         <td><span className="ops-work-mobile">Owner</span><div className="ops-work-owner">{row.mine ? 'You' : row.unassigned ? 'Unassigned' : row.owner || (row.kind === 'invoice' || row.kind === 'approval' ? 'Billing team' : 'Staff')}
+          <Ownership row={row} />
           {row.followUp && <div className="ws-item-sub">{row.followUp.contactAt ? 'Last contact ' + date.format(new Date(row.followUp.contactAt)) : 'No contact recorded'}</div>}
           </div>
         </td>
@@ -144,7 +155,7 @@ function WorkList({ accountId, me, go, views, fromWork }) {
         </td>
       </tr>)}</tbody>
     </table> : <div className="ws-empty" role="status">{compact && !page ? 'No open work for this account.' : 'No matching work.'}
-      {!compact && (q || kind !== 'all' || view !== 'all' || page > 0) && <button type="button" className="ws-name-link" onClick={() => update({ q: '', view: 'all', kind: 'all' })}>Clear filters</button>}
+      {!compact && (q || grouped || kind !== 'all' || view !== 'all' || page > 0) && <button type="button" className="ws-name-link" onClick={() => update({ q: '', view: 'all', kind: 'all', report: report && 'summary' })}>Clear filters</button>}
     </div>)}
     {data && <Pager page={page} pages={Math.ceil(data.total / data.pageSize)} onPage={page => update({ page })} />}
     {follow && canFollow && <QueueFollowUp row={follow} onClose={() => finish()} onDone={finish}
