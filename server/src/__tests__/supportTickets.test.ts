@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import sharp from 'sharp';
 import request from 'supertest';
 
 /**
@@ -81,6 +82,71 @@ describe('customer tickets', () => {
     }
   }, 90_000);
 
+  it('saves only a shared, re-encoded image and restricts each view and removal to the ticket', async () => {
+    const owner = await company('screen');
+    const opener = await member(owner);
+    const peer = await member(owner);
+    const other = await company('other');
+    const sup = await staff('SUPPORT');
+    const viewer = await staff('READ_ONLY');
+    const jpeg = await sharp({ create: { width: 64, height: 32, channels: 3, background: '#1a4' } }).withMetadata().jpeg().toBuffer();
+    const photo = Buffer.concat([jpeg, Buffer.from('private trailing content')]).toString('base64');
+    const ticket = (await open(opener, { screenshot: { allow: true, photo } }).expect(201)).body.ticket;
+    expect(ticket).toMatchObject({ hasScreenshot: true, engineeringConsentAt: null });
+    const clientPath = '/api/support/tickets/' + ticket.id + '/screenshot';
+    const staffPath = '/api/ops/tickets/' + ticket.id + '/screenshot';
+    await request(app).get(clientPath).expect(401);
+    for (const user of [other, peer]) {
+      await request(app).get(clientPath).set(at(user)).expect(404);
+      await request(app).delete(clientPath).set(at(user)).expect(404);
+    }
+    await request(app).get(staffPath).set(viewer.h).expect(403);
+    await request(app).get(staffPath).set(at(owner)).expect(403);
+    const grant = (await request(app).post('/api/ops/accounts/' + owner.accountId + '/support-grants').set(sup.h)
+      .send({ orgId: owner.orgId, reason: 'Customer needs help opening a report' }).expect(201)).body.grant;
+    await request(app).post('/api/orgs/' + owner.orgId + '/support-grants/' + grant.id + '/approve').set(at(owner)).send({}).expect(200);
+    const visitor = { ...owner, token: sup.token };
+    await request(app).get(clientPath).set(at(visitor)).expect(403);
+    await request(app).delete(clientPath).set(at(visitor)).expect(403);
+    await open(visitor, { screenshot: { allow: true, photo } }).expect(403);
+    const viewed = await request(app).get(staffPath).set(sup.h).expect(200);
+    expect(viewed.headers['cache-control']).toContain('no-store');
+    const bytes = Buffer.from(viewed.body.photo, 'base64');
+    expect(bytes.includes('private trailing content')).toBe(false);
+    expect((await sharp(bytes).metadata()).exif).toBeUndefined();
+    for (const user of [opener, owner]) {
+      const view = await request(app).get(clientPath).set(at(user)).expect(200);
+      expect(view.headers['cache-control']).toContain('no-store');
+      expect(view.body.photo).toBe(viewed.body.photo);
+    }
+    const audit = await db(() => platformPrisma.operatorAuditEvent.findFirstOrThrow({
+      where: { operatorUserId: sup.userId, action: 'TICKET_SCREENSHOT_VIEWED' },
+    }));
+    expect(audit.detail).toEqual({ ticketId: ticket.id });
+    const clientList = await request(app).get('/api/support/tickets').set(at(owner)).expect(200);
+    const staffView = await request(app).get('/api/ops/tickets/' + ticket.id).set(sup.h).expect(200);
+    expect(staffView.body.ticket.hasScreenshot).toBe(true);
+    const copies = JSON.stringify([mails, clientList.body, staffView.body, ticket]);
+    expect(copies).not.toContain(photo);
+    expect(copies).not.toContain(viewed.body.photo);
+    await request(app).delete(clientPath).set(at(opener)).expect(200);
+    await request(app).get(staffPath).set(sup.h).expect(404);
+    await request(app).get(clientPath).set(at(owner)).expect(404);
+    const saved = (await request(app).get('/api/support/tickets/' + ticket.id).set(at(owner)).expect(200)).body.ticket;
+    expect(saved.hasScreenshot).toBe(false);
+    expect(saved.messages).toEqual(ticket.messages);
+  }, 90_000);
+
+  it('rejects missing permission, unsafe formats, damaged images and excessive dimensions without creating a ticket', async () => {
+    const owner = await company('invalidshot');
+    const large = await sharp({ create: { width: 2049, height: 10, channels: 3, background: 'white' } }).jpeg().toBuffer();
+    for (const screenshot of [
+      { photo: 'AAAA' }, { photo: 'AAAA', allow: false }, { photo: 'A'.repeat(819204), allow: true },
+      ...['/9j/AA==', 'notbase64', Buffer.from('<svg/>').toString('base64'), large.toString('base64')].map(photo => ({ photo, allow: true })),
+    ]) await open(owner, { screenshot }).expect(400);
+    expect((await request(app).get('/api/support/tickets').set(at(owner)).expect(200)).body.tickets).toEqual([]);
+  });
+
   it('checks what is typed: a short subject, an error code that is not one', async () => {
     const o = await company('tkv');
     expect((await open(o, { subject: 'Hi' }).expect(400)).body.error).toMatch(/few words/);
@@ -156,7 +222,9 @@ describe('Support handover and recovery', () => {
     const jwt = (await import('jsonwebtoken')).default;
     const keys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
     const a = await company('report'), b = await company('other'), op = await staff('SUPPORT'), viewer = await staff('READ_ONLY');
-    const from = (await open(a, { requestId: 'sample-error-100', engineeringConsent: true }).expect(201)).body.ticket;
+    const photo = (await sharp({ create: { width: 28, height: 18, channels: 3, background: 'white' } }).jpeg().toBuffer()).toString('base64');
+    const from = (await open(a, { requestId: 'sample-error-100', engineeringConsent: true, screenshot: { allow: true, photo } }).expect(201)).body.ticket;
+    expect(from.hasScreenshot).toBe(true);
     const other = (await open(b).expect(201)).body.ticket;
     const prepare = (t: any, h = op.h) => request(app).post('/api/ops/tickets/' + t.id + '/engineering').set(h)
       .send({ symptom: 'RESULT', reviewedAt: t.updatedAt });
