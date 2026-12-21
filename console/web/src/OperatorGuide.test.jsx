@@ -400,3 +400,11 @@ it('requires an actual later reading before describing a warning as cleared in a
   rerender(show(3000));
   expect(screen.getByText(/Warning cleared/)).toBeInTheDocument();
 });
+
+it('explains how to find an invitation and who can replace it', () => {
+  const [answer] = operatorQuestions('invitation expired', Object.keys(guides).map(path => ({ path })));
+  expect(answer.first).toContain('Search by email');
+  expect(answer.contact).toContain('Support can search waiting and expired links');
+  expect(answer.contact).toContain('Console cannot send links');
+  expect(answer.verify).toContain('cancels the old one');
+});

@@ -87,3 +87,9 @@ Use invented examples. Keep the exercise on screen. Do not contact a client, cha
 4. The client mentions another company’s records. Stop routine checks. Explain what the client should do immediately and who must be alerted privately.
 
 Record any step that required coaching. Check that the operator kept the staff note separate from the words they would use with a caller.
+
+## Help someone who cannot join
+
+Ask a new Viewer to handle a missing invitation. Choose **Invitation link** in the client questions. Can they help an administrator find an older email under **Members → Invited**, check the latest request and explain why a delivery status cannot prove it reached the inbox?
+
+Try again with a withdrawn link, an expired link and a person who already joined. The Viewer should keep codes and links private, explain when a replacement cancels an old link, and prepare an unsent note for Support. Ask who can check the address and status in Ops and what to do if the Viewer has no Ops access.
