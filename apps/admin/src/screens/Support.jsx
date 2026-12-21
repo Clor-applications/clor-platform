@@ -323,7 +323,9 @@ function NewTicket({ open, onClose, onOpened, draft }) {
   const delivery = useTicketSend();
   const [existing, setExisting] = useState(null);
   const reviewButton = React.useRef(null);
-  useEffect(() => { if (existing) reviewButton.current?.focus(); }, [existing]);
+  React.useLayoutEffect(() => {
+    if (existing) reviewButton.current?.focus();
+  }, [existing]);
   const [form, setForm] = useState(() => {
     const { invoiceNumber: _number, ...fields } = draft || {};
     return { ...emptyTicket, ...fields };

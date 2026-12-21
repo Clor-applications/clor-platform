@@ -3720,6 +3720,7 @@ button.ws-stat:hover {
 @media (max-width: 768px) {
   #ws-ticket :is(input.ui-input, select, textarea),
   .ws-support-page .ws-support-reply :is(textarea, button),
+  .ws-support-ticket .ws-head button,
   [role='dialog']:has(#ws-ticket) .ws-btn {
     min-height: 44px !important;
     height: auto !important;
