@@ -11,6 +11,15 @@ export const clientQuestions = [
     note: 'Urgent. A client may have seen another company’s information. Please involve the security lead immediately and confirm who is handling this.',
   },
   {
+    title: 'A client cannot open company setup',
+    match: /\b(company set ?up|set up (?:a |my |the )?company|set ?up (?:link|instructions|checklist)|onboarding|workspace set ?up)\b/,
+    id: 'client-setup', label: 'Company setup', team: 'Sales', workspace: 'Demo requests', destination: 'demos',
+    first: 'The link opens a checklist. It gives no extra access. Ask the account owner or administrator to sign in and check the company code on their own screen. Never ask for a password or sign-in code.',
+    contact: 'If the link is missing or the code differs, ask Sales to check the existing demo request and prepare fresh instructions. If the trial ended, ask Billing to check the plan. Keep the existing account.',
+    verify: 'Ask the owner to open Admin Centre → Home → Company setup. Confirm the company and expected apps are there. If a step is still blocked, contact Support with the step name and time.',
+    note: 'Please confirm the company and current apps with the owner. Check the existing request and prepare setup instructions if available. Ask Billing about an expired plan. No change to access or billing is requested.',
+  },
+  {
     title: 'A client needs a demo or a call back',
     match: /\b(demo|demos|walkthrough|call ?back|reschedule|appointment)\b/,
     id: 'client-demo', label: 'Book a demo', team: 'Sales', workspace: 'Demo requests', destination: 'demos',

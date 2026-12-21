@@ -207,6 +207,10 @@ it('practises a first shift with feedback, a fresh start and no outgoing message
 it.each([
   ['who can approve this quote?', 'Price or approval', 'Billing', 'demos'],
   ['approval for an expired discount', 'Price or approval', 'Billing', 'demos'],
+  ['company setup', 'Company setup', 'Sales', 'demos'],
+  ['set up my company', 'Company setup', 'Sales', 'demos'],
+  ['onboarding checklist', 'Company setup', 'Sales', 'demos'],
+  ['setup link shows another company', 'Wrong company', 'Support', 'tickets'],
   ['demo call back', 'Book a demo', 'Sales', 'demos'],
   ['free trial ending', 'Free trial', 'Sales', 'trials'],
   ['renewal approval', 'Next bill', 'Billing', 'subscriptions'],
@@ -216,6 +220,29 @@ it.each([
   const screens = Object.keys(guides).map(path => ({ path }));
   expect(operatorQuestions(query, screens)).toMatchObject([{ label, team, destination }]);
   expect(operatorQuestions(query, screens.filter(s => s.path !== '/control'))).toEqual([]);
+});
+
+it('puts the company checklist first when the client describes a broken setup link', () => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  const [guide] = operatorQuestions("my setup link won't open after sign-in", screens);
+  expect(guide.id).toBe('client-setup');
+  expect(guide.first).toContain('no extra access');
+  expect(guide.verify).toContain('Admin Centre → Home → Company setup');
+  expect(operatorQuestions('set up my authenticator', screens).some(q => q.id === 'client-setup')).toBe(false);
+});
+
+it('expands the specific setup answer even when a general sign-in answer also matches', async () => {
+  const user = userEvent.setup();
+  const { default: OperatorGuide } = await import('./OperatorGuide');
+  const screens = Object.keys(guides).map(path => ({ path, label: path }));
+  render(<OperatorGuide role="VIEWER" current={screens[0]} screens={screens} go={vi.fn()} />);
+  await user.click(screen.getByText('How to use this page'));
+  await user.type(screen.getByRole('searchbox'), "my setup link won't open after sign-in");
+  expect(screen.getByText(/The link opens a checklist/)).toBeVisible();
+  await user.clear(screen.getByRole('searchbox'));
+  await user.type(screen.getByRole('searchbox'), 'setup link shows another company');
+  expect(screen.queryByText(/The link opens a checklist/)).toBeNull();
+  expect(screen.getByText(/Alert the security lead/)).toBeVisible();
 });
 
 it('copies only the fixed staff note and leaves the search private', async () => {

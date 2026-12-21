@@ -55,7 +55,7 @@ export default function OperatorGuide({ current, screens, role, go }) {
         {answers.length > 0 && <details className="con-questions" key={query.trim() ? `search-${query.trim()}` : 'browse'} open={Boolean(query.trim())}>
           <summary>Common questions<ChevronDown size={16} aria-hidden="true" /></summary>
           {answers.map(({ title, first, contact, verify, path, ...handover }) => (
-            <details key={title} open={Boolean(query.trim()) && answers.length === 1}>
+            <details key={title} open={Boolean(query.trim()) && (answers.length === 1 || (handover.id === 'client-setup' && answers[0].id === handover.id))}>
               <summary>{title}<ChevronDown size={16} aria-hidden="true" /></summary>
               <dl>
                 <dt>Check first</dt><dd>{first}</dd>
