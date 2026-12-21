@@ -78,7 +78,7 @@ describe('Workspace Integrations', () => {
 });
 
 it('looks up a connector by name and distinguishes an unreported queue from zero waiting', async () => {
-  const row = pending => ({ integrations: [{ ...ROWS[0], parts: [{ ...ROWS[0].parts[0], queue: { pending, oldestAt: null, reportedAt: null } }] }] });
+  const row = pending => ({ integrations: [{ ...ROWS[0], parts: [{ ...ROWS[0].parts[0], queue: { pending, oldestAt: null, reportedAt: pending == null ? null : new Date().toISOString() } }] }] });
   http.apiFetch.mockResolvedValueOnce(row(null)).mockResolvedValueOnce(row(0));
   render(<Integrations />);
   fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'head office' } });
@@ -90,4 +90,19 @@ it('looks up a connector by name and distinguishes an unreported queue from zero
   expect(screen.getByText(/Punches waiting at the office · 0/)).toBeVisible();
   expect(screen.queryByText(/Oldest waiting since/)).toBeNull();
   expect(http.apiFetch).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  [5, 'Count unchanged', /Missing punches can affect payroll/],
+  [7, '2 more waiting', /Missing punches can affect payroll/],
+  [2, '3 fewer waiting', /Keep the case open/],
+  [0, '5 fewer waiting', /Check one new punch/],
+])('compares the latest count of %i against the preceding report', async (pending, change, next) => {
+  const queue = { pending, reportedAt: '2026-12-21T12:30:49Z', previous: { pending: 5, reportedAt: '2026-12-21T12:30:09Z' } };
+  http.apiFetch.mockResolvedValue({ integrations: [{ ...ROWS[0], parts: [{ name: 'Gate', queue }] }] });
+  render(<Integrations />);
+  fireEvent.click(await screen.findByLabelText(/Connection details.*On-site connectors/));
+  expect(screen.getByText(change)).toBeVisible();
+  expect(screen.getByText(/Previous report · 5 waiting/)).toHaveTextContent('6:00:09');
+  expect(screen.getByText(next)).toBeVisible();
 });

@@ -9,10 +9,33 @@ export function connectionProblem(error: string | null) {
   return 'The connection reported a problem';
 }
 
-export const queueFields = { pendingLines: true, queueReportedAt: true, oldestQueuedAt: true } as const;
+// Two missed polls even at the longest supported 15 minute interval.
+// Staff automation has its own configurable delay for raising an alert.
+export const QUEUE_MAX_AGE_MS = 30 * 60_000;
+export const queueFields = {
+  pendingLines: true, queueReportedAt: true, oldestQueuedAt: true, previousLines: true, previousQueueAt: true,
+} as const;
 
-export function connectorQueue(a: { pendingLines: number | null; queueReportedAt: Date | null; oldestQueuedAt: Date | null }) {
-  return { pending: a.pendingLines, reportedAt: a.queueReportedAt, oldestAt: a.oldestQueuedAt };
+type QueueReport = {
+  pendingLines: number | null; queueReportedAt: Date | null; oldestQueuedAt: Date | null;
+  previousLines: number | null; previousQueueAt: Date | null;
+};
+
+export function connectorQueue(a: QueueReport, now: number) {
+  const count = a.pendingLines;
+  const at = a.queueReportedAt;
+  const valid = count != null && count >= 0 && at && +at <= now;
+  const fresh = valid && now - +at < QUEUE_MAX_AGE_MS;
+  const priorAt = a.previousQueueAt;
+  const previous = valid && priorAt && +priorAt < +at && a.previousLines != null && a.previousLines >= 0
+    ? { pending: a.previousLines, reportedAt: priorAt } : null;
+  return {
+    pending: fresh ? count : null,
+    reportedAt: valid ? at : null,
+    oldestAt: fresh && count && a.oldestQueuedAt && a.oldestQueuedAt <= at ? a.oldestQueuedAt : null,
+    staleCount: valid && !fresh ? count : null,
+    previous,
+  };
 }
 
 type Reader = { id: string; accountId: string; orgId: string; lastFetchedAt: Date | null; lastReadAttemptAt: Date | null };

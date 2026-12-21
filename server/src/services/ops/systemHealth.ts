@@ -1,5 +1,5 @@
 import { platformPrisma } from '../../utils/platformPrisma.js';
-import { connectorQueue, connectionProblem, needsReview, queueFields, readerFields, readerStatuses, type ReaderStatus } from '../attendance/syncStatus.js';
+import { QUEUE_MAX_AGE_MS, connectorQueue, connectionProblem, needsReview, queueFields, readerFields, readerStatuses, type ReaderStatus } from '../attendance/syncStatus.js';
 import { peoplePrisma } from '../../utils/peoplePrisma.js';
 import { prisma } from '../../utils/prisma.js';
 
@@ -123,7 +123,7 @@ export async function systemHealth(now = Date.now()) {
 export const BROKEN_AFTER_MS = DAY;
 const BROKEN_SHOWN = 300;
 
-export type BrokenConnection = { kind: string; id: string; name: string; accountId: string; customer: string | null; state: 'error' | 'offline' | 'waiting' | 'review'; reader?: ReaderStatus; queue?: ReturnType<typeof connectorQueue>; since: Date | null; error: string | null };
+export type BrokenConnection = { kind: string; id: string; name: string; accountId: string; customer: string | null; state: 'error' | 'offline' | 'waiting' | 'review' | 'unknown'; reader?: ReaderStatus; queue?: ReturnType<typeof connectorQueue>; since: Date | null; error: string | null };
 
 /**
  * Every customer's connection that is not working, for the console's list: one in error (it tried and
@@ -133,6 +133,7 @@ export type BrokenConnection = { kind: string; id: string; name: string; account
  */
 export async function brokenConnections(now = Date.now()) {
   const silentBefore = new Date(now - BROKEN_AFTER_MS);
+  const queueCutoff = new Date(now - QUEUE_MAX_AGE_MS);
   const suspended = await platformPrisma.account.findMany({ where: { suspendedAt: { not: null } }, select: { id: true } });
   const accountId = { notIn: suspended.map(a => a.id) };
   const failed = { lastError: { not: null } };
@@ -149,7 +150,11 @@ export async function brokenConnections(now = Date.now()) {
       select: { id: true, ...readerFields, name: true, vendor: true, lastSeenAt: true, lastError: true }, orderBy: [oldest, { id: 'asc' }], take: BROKEN_SHOWN + 1,
     }),
     peoplePrisma.siteAgent.findMany({
-      where: { accountId, isActive: true, OR: [failed, silent, { pendingLines: { gt: 0 } }] },
+      where: { accountId, isActive: true, OR: [
+        failed, silent, { pendingLines: { not: 0 } },
+        { queueReportedAt: { lte: queueCutoff } }, { queueReportedAt: { gt: new Date(now) } },
+        { createdAt: { lte: queueCutoff }, OR: [{ pendingLines: null }, { queueReportedAt: null }] },
+      ] },
       select: { id: true, accountId: true, ...queueFields, name: true, lastSeenAt: true, lastError: true }, orderBy: [oldest, { id: 'asc' }], take: BROKEN_SHOWN + 1,
     }),
     peoplePrisma.hrConnection.findMany({ where: { accountId, enabled: true, lastError: { not: null } }, select: { id: true, accountId: true, name: true, adapter: true, lastRunAt: true, lastError: true }, orderBy: [{ lastRunAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }], take: BROKEN_SHOWN + 1 }),
@@ -159,7 +164,12 @@ export async function brokenConnections(now = Date.now()) {
   const receipts = await readerStatuses(readers, new Date(now));
   const rows: Omit<BrokenConnection, 'customer'>[] = [
     ...readers.map((r) => ({ kind: 'Attendance reader', id: r.id, name: r.name, accountId: r.accountId, reader: receipts.get(r.id), state: r.lastError ? 'error' as const : r.vendor !== 'FILE' && r.lastSeenAt && r.lastSeenAt < silentBefore ? 'offline' as const : 'review' as const, since: r.lastSeenAt, error: connectionProblem(r.lastError) })),
-    ...agents.map((a) => ({ kind: 'Site agent', id: a.id, name: a.name, accountId: a.accountId, queue: connectorQueue(a), state: a.lastError ? 'error' as const : a.lastSeenAt && a.lastSeenAt < silentBefore ? 'offline' as const : 'waiting' as const, since: a.lastSeenAt, error: connectionProblem(a.lastError) })),
+    ...agents.map((a): Omit<BrokenConnection, 'customer'> => {
+      const queue = connectorQueue(a, now);
+      const state = a.lastError ? 'error' : a.lastSeenAt && a.lastSeenAt < silentBefore ? 'offline'
+        : queue.pending == null ? 'unknown' : 'waiting';
+      return { kind: 'Site agent', id: a.id, name: a.name, accountId: a.accountId, queue, state, since: a.lastSeenAt, error: connectionProblem(a.lastError) };
+    }),
     ...hr.map((h) => ({ kind: 'HR connection', id: h.id, name: `${h.name} (${h.adapter})`, accountId: h.accountId, state: 'error' as const, since: h.lastRunAt, error: connectionProblem(h.lastError) })),
     ...sso.map((s) => ({ kind: 'Single sign-on', id: s.id, name: `${s.name} (${s.kind})`, accountId: s.accountId, state: 'error' as const, since: s.lastUsedAt, error: connectionProblem(s.lastError) })),
     ...einv.map((e) => ({ kind: 'E-invoice', id: e.id, name: `${e.provider} ${e.mode.toLowerCase()}`, accountId: e.accountId, state: 'error' as const, since: e.verifiedAt, error: connectionProblem(e.lastError) })),
@@ -195,7 +205,7 @@ export async function accountConnections(accountId: string, now = Date.now()) {
     peoplePrisma.readerAlert.count({ where: { accountId, resolvedAt: null } }),
   ]);
   const receipts = await readerStatuses(readers, new Date(now));
-  const line = (kind: string, id: string, name: string, state: 'ok' | 'off' | 'error' | 'offline' | 'waiting' | 'review' | 'import', lastAt: Date | null, error: string | null) => ({ kind, id, name, state, lastAt, error: connectionProblem(error) });
+  const line = (kind: string, id: string, name: string, state: 'ok' | 'off' | 'error' | 'offline' | 'waiting' | 'review' | 'unknown' | 'import', lastAt: Date | null, error: string | null) => ({ kind, id, name, state, lastAt, error: connectionProblem(error) });
   const items = [
     ...readers.map(r => {
       const reader = receipts.get(r.id)!;
@@ -203,8 +213,10 @@ export async function accountConnections(accountId: string, now = Date.now()) {
       return { ...line('Attendance reader', r.id, r.name, state, r.lastSeenAt, r.lastError), reader };
     }),
     ...agents.map(a => {
-      const state = !a.isActive ? 'off' : a.lastError ? 'error' : !a.lastSeenAt || a.lastSeenAt.getTime() < offlineBefore ? 'offline' : a.pendingLines ? 'waiting' : 'ok';
-      return { ...line('Site agent', a.id, a.name, state, a.lastSeenAt, a.lastError), queue: connectorQueue(a) };
+      const queue = connectorQueue(a, now);
+      const state = !a.isActive ? 'off' : a.lastError ? 'error' : !a.lastSeenAt || a.lastSeenAt.getTime() < offlineBefore ? 'offline'
+        : queue.pending == null ? 'unknown' : queue.pending ? 'waiting' : 'ok';
+      return { ...line('Site agent', a.id, a.name, state, a.lastSeenAt, a.lastError), queue: a.isActive ? queue : undefined };
     }),
     ...hr.map((h) => line('HR connection', h.id, `${h.name} (${h.adapter})`, !h.enabled ? 'off' : h.lastError ? 'error' : 'ok', h.lastRunAt, h.lastError)),
     ...sso.map((s) => line('Single sign-on', s.id, `${s.name} (${s.kind})`, !s.enabled ? 'off' : s.lastError ? 'error' : 'ok', s.lastUsedAt, s.lastError)),

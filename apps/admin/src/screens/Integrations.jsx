@@ -41,7 +41,7 @@ function nextCheck(kind, part) {
     if (part.status === 'attention') return 'Check power and internet at the reader. Keep it on and refresh after the next scheduled read. Contact support if the time does not advance.';
     if (part.reader?.batch) return 'Check the attendance register before payroll. A saved punch may still need a person or a shift assigned.';
   }
-  if (kind === 'connectors') return 'Keep the office computer online and the connector running. Check that the reported time advances and the waiting count falls to zero. Never clear the queue.';
+  if (kind === 'connectors') return 'Keep the office computer online and the connector running. Never clear the queue.';
   if (kind === 'webhooks') return 'CLOR sends updates to your other app. Check its delivery history before retrying. A second delivery could repeat an action.';
   if (kind === 'scim') return 'Your directory sends staff changes to CLOR. Compare the affected person in both lists before making another change.';
   if (kind === 'sso' && part.status === 'attention') return 'Ask your sign-in administrator to check the provider. Keep a working administrator session open.';

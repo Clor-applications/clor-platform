@@ -1239,6 +1239,7 @@ function Users({ id, role }) {
 
 /* ------------------------------------------------------------ connections */
 const CONNECTION_STATE = {
+  unknown: ['Count unknown', 'ws-pill--warn'],
   waiting: ['Waiting', 'ws-pill--warn'],
   review: ['Check totals', 'ws-pill--warn'],
   import: ['File import', 'ws-pill--off'],
@@ -1270,7 +1271,7 @@ function Connections({ id, role }) {
   if (result?.id !== id || result?.revision !== revision) return <Loading />;
   if (result.error) return <Err onRetry={load}>{result.error}</Err>;
   const d = result.data;
-  const troubled = d.items.filter(i => ['error', 'offline', 'review', 'waiting'].includes(i.state)).length;
+  const troubled = d.items.filter(i => ['error', 'offline', 'review', 'waiting', 'unknown'].includes(i.state)).length;
   return (
     <>
       <Facts
