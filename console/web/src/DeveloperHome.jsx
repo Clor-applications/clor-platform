@@ -5,7 +5,7 @@ import scene from './assets/console-scene.webp';
 import { Activity, ArrowRight, GitPullRequest, History, RefreshCw, Rocket, Search, Siren } from 'lucide-react';
 
 import FirstShift from './FirstShift';
-import { checkTitle, openedBy, releaseOverview, shiftAdvice, checkMeaning } from './operatorStatus';
+import { checkTitle, incidentReading, openedBy, releaseOverview, shiftAdvice, checkMeaning } from './operatorStatus';
 import { api } from './api';
 import { useStatusCheck } from './useStatusCheck';
 import { Notice, PageHead, Pill, When } from './kit';
@@ -31,7 +31,7 @@ function StatusQueue({ alarms, overview, go }) {
   const activeById = new Map(feed?.alarms?.map((alarm) => [alarm.id, alarm]));
   const tracked = open.map((incident) => {
     const alarm = activeById.get(incident.alarmId);
-    const firing = available && alarm?.state === 'ALARM';
+    const firing = available && incidentReading(incident, alarm) === 'ALARM';
     const evidence = incident.events.filter(({ kind }) => kind === 'REQUEST');
     const latest = evidence.at(-1)?.request;
     return {
@@ -42,9 +42,10 @@ function StatusQueue({ alarms, overview, go }) {
       href: `/monitoring?${new URLSearchParams({ incident: incident.id })}`, action: 'Open incident', icon: Siren,
     };
   });
-  const untracked = available ? (feed?.alarms || []).filter((alarm) => alarm.state === 'ALARM' && !open.some(({ alarmId }) => alarmId === alarm.id)) : [];
+  const untracked = available ? (feed?.alarms || []).filter((alarm) => alarm.state === 'ALARM' && !open.some(item => incidentReading(item, alarm) === 'ALARM')) : [];
   const flagged = untracked.map((alarm) => ({
-    key: alarm.id, priority: 0, title: checkTitle(alarm), detail: 'No open incident',
+    key: alarm.id, priority: 0, title: checkTitle(alarm), detail: open.some(item => item.alarmId === alarm.id)
+      ? 'There is a separate open incident for this service. Check both start times.' : 'No open incident',
     time: alarm.changedAt, label: 'Action needed now', tone: 'bad', guide: incidentGuide(alarm.id),
     href: `/monitoring?${new URLSearchParams({ alarm: alarm.id })}`, action: 'Open alert', icon: Siren,
   }));

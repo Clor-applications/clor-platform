@@ -116,3 +116,14 @@ describe('Platform status', () => {
     expect(await screen.findByText('Working')).toBeTruthy();
   });
 });
+
+it('opens the new warning separately from a previous investigation for the same service', async () => {
+  vi.mocked(api.incidents).mockResolvedValue({ ...alarms, alarms: [{ ...alarms.alarms[0], changedAt: at + 5000 }] });
+  render(<DeveloperHome go={vi.fn()} me={{ role: 'VIEWER' }} />);
+  const queue = within(await screen.findByRole('region', { name: 'Needs attention' }));
+  const href = '/monitoring?alarm=clor-api-errors';
+  expect(await queue.findByRole('link', { name: 'Open alert' })).toHaveAttribute('href', href);
+  expect(screen.getByRole('link', { name: 'View warning' })).toHaveAttribute('href', href);
+  expect(queue.getByRole('link', { name: 'Open incident' })).toHaveAttribute('href', '/monitoring?incident=books-demo');
+  expect(queue.getAllByRole('listitem')[0]).toHaveTextContent('Check both start times');
+});
