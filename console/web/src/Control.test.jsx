@@ -78,6 +78,27 @@ describe('platform control page', () => {
     fireEvent.change(choose, { target: { value: 'Free trial' } });
     expect(screen.queryByText(/Please compare the saved quote/)).toBeNull();
     expect(screen.getByRole('link', { name: /Open Trials/ })).toHaveAttribute('href', 'https://ops.clor.in/#/trials');
+    fireEvent.change(choose, { target: { value: 'Company setup' } });
+    expect(screen.getByText(/ask Billing to check the plan/)).toBeVisible();
+    expect(screen.getByRole('link', { name: /Open Demo requests/ })).toHaveAttribute('href', 'https://ops.clor.in/#/demos');
+    fireEvent.click(screen.getByText('Prepare a note for Sales'));
+    expect(screen.getByText(/No change to access or billing/)).toBeVisible();
+    expect(api.stage).not.toHaveBeenCalled();
+  });
+
+  it('accepts only a known question and drops the old handover on navigation', async () => {
+    window.history.replaceState({}, '', '/control?task=operations&question=client-payment');
+    const view = () => <GuardProvider><Control me={{ role: 'VIEWER' }} go={vi.fn()} /></GuardProvider>;
+    const page = render(view());
+    expect(await screen.findByLabelText('What does the client need?')).toHaveValue('Payment problem');
+    expect(screen.getByText(/Please hold off on paying again/)).toBeVisible();
+    expect(screen.getByRole('link', { name: /Open Payments in Ops/ })).toHaveAttribute('href', 'https://ops.clor.in/#/payments');
+    window.history.replaceState({}, '', '/control?task=operations&question=private999');
+    page.rerender(view());
+    expect(screen.getByLabelText('What does the client need?')).toHaveValue('');
+    expect(screen.queryByText(/Please hold off on paying again/)).toBeNull();
+    expect(screen.queryByRole('link', { name: /Open Payments in Ops/ })).toBeNull();
+    expect(screen.queryByText(/private999/)).toBeNull();
     expect(api.stage).not.toHaveBeenCalled();
   });
 

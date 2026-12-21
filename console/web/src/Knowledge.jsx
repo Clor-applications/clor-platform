@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, LifeBuoy, Search } from 'lucide-react';
 
-import { ClientHandover } from './ClientHandover';
-import { clientMatches } from './clientQuestions';
+import { CallerExample, ClientHandover } from './ClientHandover';
 import { PageHead } from './kit';
-import { knowledgeArticles, knowledgeHref } from './knowledgeArticles';
+import { knowledgeArticles, knowledgeHref, suggestedGuides } from './knowledgeArticles';
 import './knowledge.css';
 
 const categories = [
@@ -31,7 +30,10 @@ function Article({ article, go }) {
       <p className="con-lede">{article.summary}</p>
       <ol className="con-knowledge-steps">
         {article.steps.map(([heading, detail], index) => <li key={heading}>
-          <span aria-hidden="true">{index + 1}</span><div><h3>{heading}</h3><p>{detail}</p></div>
+          <span aria-hidden="true">{index + 1}</span><div>
+            <h3>{heading}</h3><p>{detail}</p>
+            {index === 0 && <CallerExample question={article.question} />}
+          </div>
         </li>)}
       </ol>
       {article.verify ? <section className="con-knowledge-verify" aria-labelledby="knowledge-verify-title">
@@ -49,45 +51,54 @@ function Article({ article, go }) {
   );
 }
 
-export default function Knowledge({ go }) {
+export default function Knowledge({ go, initialQuery = '' }) {
   const params = new URLSearchParams(window.location.search);
-  const [query, setQuery] = useState(() => params.get('q') || '');
   const selected = params.get('guide');
   const article = knowledgeArticles.find(({ id }) => id === selected);
+  return (
+    <div className="con-explore con-knowledge">
+      <PageHead title="Knowledge base" titleClassName="con-display-title" />
+      {article ? <Article article={article} go={go} /> : <Browse go={go} initialQuery={initialQuery} params={params} />}
+    </div>
+  );
+}
+
+function Browse({ go, initialQuery, params }) {
+  const [query, setQuery] = useState(initialQuery);
   const category = categories.find(([id]) => id === params.get('section')) || categories[0];
   const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const suggestions = clientMatches(query);
+  const suggestions = suggestedGuides(query);
   const visible = knowledgeArticles.filter((item) => {
+    if (suggestions.includes('client-privacy')) return item.question?.urgent;
     if (category[0] !== 'all' && item.category !== category[1]) return false;
-    if (suggestions.includes(item.question)) return true;
+    if (suggestions.includes(item.id)) return true;
     const searchable = [item.title, item.area, item.category, item.summary, item.keywords, ...item.steps.flat()].join(' ').toLowerCase();
     return terms.every((term) => searchable.includes(term));
   });
 
   return (
-    <div className="con-explore con-knowledge">
-      <PageHead title="Knowledge base" titleClassName="con-display-title" />
-      {article ? <Article article={article} go={go} /> : <>
-        {selected ? <p className="con-notice" role="status">This article is unavailable. Browse the current guides below.</p> : null}
-        <div className="con-knowledge-search" role="search" aria-label="Search the knowledge base">
-          <label htmlFor="knowledge-search">Search articles</label>
-          <div><Search size={17} aria-hidden="true" /><input id="knowledge-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Try sign-in, invoice, or payroll" /></div>
-        </div>
-        <nav className="con-knowledge-filters" aria-label="Article categories">
-          {categories.map(([id, label]) => <ConsoleLink key={id} href={id === 'all' ? '/knowledge' : `/knowledge?section=${id}`} current={id === category[0]} go={go}>{label}</ConsoleLink>)}
-        </nav>
-        <p className="con-quiet con-knowledge-count" role="status">{visible.length === 1 ? '1 article' : `${visible.length} articles`}</p>
-        {visible.length ? <ul className="con-knowledge-grid">
-          {visible.map((item) => <li key={item.id}>
-            <ConsoleLink className="con-knowledge-card" href={knowledgeHref(item.id)} go={go}>
-              <span className="con-knowledge-card-top"><span className="con-explore-icon" data-guide-tone={item.category}>
-                {item.category === 'Troubleshooting' ? <LifeBuoy size={18} aria-hidden="true" /> : <BookOpen size={18} aria-hidden="true" />}
-              </span><span>{item.area}</span><ArrowRight size={16} aria-hidden="true" /></span>
-              <strong>{item.title}</strong><span>{item.summary}</span>
-            </ConsoleLink>
-          </li>)}
-        </ul> : <p className="con-knowledge-empty">No articles match. Try another word or choose All articles.</p>}
-      </>}
-    </div>
+    <>
+      {params.has('guide') ? <p className="con-notice" role="status">This article is unavailable. Browse the current guides below.</p> : null}
+      <div className="con-knowledge-search" role="search" aria-label="Search the knowledge base">
+        <label htmlFor="knowledge-search">Search articles</label>
+        <div><Search size={17} aria-hidden="true" /><input id="knowledge-search" type="search" autoComplete="off" spellCheck={false}
+          aria-describedby="knowledge-hint" maxLength={120} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Try sign-in, invoice, or payroll" /></div>
+        <span className="con-quiet" id="knowledge-hint">Leave out names, codes and payment details.</span>
+      </div>
+      <nav className="con-knowledge-filters" aria-label="Article categories">
+        {categories.map(([id, label]) => <ConsoleLink key={id} href={id === 'all' ? '/knowledge' : `/knowledge?section=${id}`} current={id === category[0]} go={go}>{label}</ConsoleLink>)}
+      </nav>
+      <p className="con-quiet con-knowledge-count" role="status">{visible.length === 1 ? '1 article' : `${visible.length} articles`}</p>
+      {visible.length ? <ul className="con-knowledge-grid">
+        {visible.map((item) => <li key={item.id}>
+          <ConsoleLink className="con-knowledge-card" href={knowledgeHref(item.id)} go={go}>
+            <span className="con-knowledge-card-top"><span className="con-explore-icon" data-guide-tone={item.category}>
+              {item.category === 'Troubleshooting' ? <LifeBuoy size={18} aria-hidden="true" /> : <BookOpen size={18} aria-hidden="true" />}
+            </span><span>{item.area}</span><ArrowRight size={16} aria-hidden="true" /></span>
+            <strong>{item.title}</strong><span>{item.summary}</span>
+          </ConsoleLink>
+        </li>)}
+      </ul> : <p className="con-knowledge-empty">No articles match. Try a shorter phrase or <ConsoleLink href="/control?task=operations" go={go} className="con-link">choose a client question</ConsoleLink>.</p>}
+    </>
   );
 }

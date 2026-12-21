@@ -1,4 +1,4 @@
-import { clientMatches, clientQuestions } from './clientQuestions';
+import { clientMatches, clientQuestions, helpWords, staffLogin } from './clientQuestions';
 
 // Local help only. These are suggested checks, never a diagnosis or a live status.
 const questions = [
@@ -11,14 +11,6 @@ const questions = [
     verify: 'Wait for a new result and ask Support to confirm the original task before telling a client it works.',
   },
   {
-    title: 'A client can’t sign in',
-    match: /\b(log ?in|sign ?in|locked out|password|otp|verification code)\b/,
-    path: '/control',
-    first: 'Ask which app, when it last worked and whether a colleague can still sign in. Never ask for a password or a sign-in code.',
-    contact: 'Ask Support to check one account. If several clients are affected, tell the engineer on duty immediately.',
-    verify: 'Ask the client to sign in themselves and confirm the right company opens.',
-  },
-  {
     title: 'The screen is blank or keeps loading',
     match: /\b(blank|white screen|loading|stuck|slow|offline|wont open|not opening|down|unavailable)\b/,
     path: '/control',
@@ -27,28 +19,20 @@ const questions = [
     verify: 'Ask Support to open the affected screen after sign-in. Check for an existing record before anyone tries to save again.',
   },
   {
-    title: 'A payment looks missing or duplicated',
-    match: /\b(payment|paid|charged|deducted|debited|money|refund|receipt|bank)\b/,
-    path: '/monitoring',
-    first: 'Ask the client to pause. Do not ask them to pay again. Record the time and ticket number. Leave out card details and bank statements.',
-    contact: 'Ask the billing team in Ops to compare the invoice, receipt and payment provider record. Only that team should confirm a charge or refund.',
-    verify: 'Wait for Billing to account for each charge and confirm the balance before updating the client.',
+    title: 'I cannot sign in to Console',
+    match: staffLogin,
+    path: '/sign-in',
+    first: 'Check you are using your own staff account at console.clor.in. Keep any working session open.',
+    contact: 'Ask a Console owner to verify your account and help with recovery. Never share passwords or codes.',
+    verify: 'Confirm you can sign in yourself and see the pages for your role.',
   },
   {
-    title: 'An invoice or record won’t save',
-    match: /\b(invoice|save|saving|saved|duplicate record|record missing)\b/,
-    path: '/monitoring',
-    first: 'Ask Support to search for the record first. A missing reply can still mean the save worked. Repeating it could create a duplicate.',
-    contact: 'For repeated failures, send the app, time and error reference to the engineer on duty. Leave client records in Support.',
-    verify: 'Have Support confirm that exactly one correct record appears in the right company.',
-  },
-  {
-    title: 'Attendance punches or synced records are missing',
-    match: /\b(punch|punches|clock in|clock out|attendance|sync|syncing|reader|device)\b/,
+    title: 'A connection stopped syncing',
+    match: /\b(sync|syncing|device)\b/,
     path: '/integrations',
-    first: 'Ask which branch is affected and when records last arrived. Leave the device connected. Avoid a reset or a second import.',
-    contact: 'Ask Ops to check the branch connection and waiting records. Report several affected companies to the engineer on duty.',
-    verify: 'Ask the branch to confirm the missing time appears once on the correct day before using it for payroll.',
+    first: 'Check the last successful transfer and what is waiting. Keep the connection running and avoid a second import.',
+    contact: 'Ask Support to check the affected connection. If several companies are blocked, contact the engineer on duty.',
+    verify: 'Confirm the missing records arrived once and the next transfer completed.',
   },
   {
     title: 'I lost my phone or authenticator',
@@ -118,7 +102,7 @@ const questions = [
 ];
 
 export function operatorQuestions(query, screens) {
-  const words = query.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const words = helpWords(query);
   const available = question => screens.some(screen => screen.path === question.path);
   if (!query.trim()) return [...clientQuestions, ...questions].filter(available);
   if (!words) return [];
@@ -132,6 +116,7 @@ export function operatorQuestions(query, screens) {
     return questions.filter(q => q.contactQuestion && available(q));
   }
   const other = questions.filter(q => {
+    if (q.path === '/integrations' && client.some(c => c.path === q.path)) return false;
     if (client.length && !explicitRelease && ['/releases', '/pulls', '/sign-in'].includes(q.path)) return false;
     return matches(q);
   });

@@ -88,16 +88,47 @@ describe('Daily overview', () => {
     expect(screen.getByRole('link', { name: /A client needs a demo/ })).toHaveAttribute('href', '/knowledge?guide=client-demo');
   });
 
+  it('opens the payment guide before the renewal guide and passes only a fixed question to Ops', async () => {
+    const go = vi.fn();
+    const home = render(<DeveloperHome go={go} me={{ role: 'VIEWER' }} />);
+    const input = await screen.findByRole('searchbox', { name: 'Search the Knowledge base' });
+    fireEvent.change(input, { target: { value: 'renewal charged twice private999' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(go).toHaveBeenCalledWith('/knowledge?guide=client-payment');
+    home.unmount();
+    window.history.replaceState({}, '', go.mock.calls[0][0]);
+    render(<Knowledge go={go} />);
+    expect(screen.getByText(/Do not ask them to pay again/)).toBeVisible();
+    expect(screen.getByText(/Please hold off on paying again/)).toBeVisible();
+    expect(screen.getByText(/check the conversation before sending another/)).toBeVisible();
+    expect(screen.getByRole('link', { name: /Find Ops shortcuts/ })).toHaveAttribute('href', '/control?task=operations&question=client-payment');
+  });
+
+  it('routes staff sign-in to the Console article without a client handover', async () => {
+    const go = vi.fn();
+    render(<DeveloperHome go={go} me={{ role: 'VIEWER' }} />);
+    const input = await screen.findByRole('searchbox', { name: 'Search the Knowledge base' });
+    fireEvent.change(input, { target: { value: 'Cannot log in to Console private999' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(go).toHaveBeenCalledWith('/knowledge?guide=sign-in');
+  });
+
+  it('puts possible exposure ahead of billing even under a different category', () => {
+    window.history.replaceState({}, '', '/knowledge?section=platform');
+    render(<Knowledge go={vi.fn()} initialQuery="another company payment" />);
+    expect(screen.getByRole('link', { name: /another company’s records/ })).toBeVisible();
+    expect(screen.queryByRole('link', { name: /payment looks missing/ })).toBeNull();
+  });
+
   it('opens Knowledge with the submitted query and shows only matching articles', async () => {
     const go = vi.fn();
     const home = render(<DeveloperHome go={go} me={{ role: 'ENGINEER' }} />);
     await screen.findByText('rel-012abcd');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search the Knowledge base' }), { target: { value: 'invoice save' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search the Knowledge base' }), { target: { value: 'invoice posting' } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    expect(go).toHaveBeenCalledWith('/knowledge?q=invoice+save');
+    expect(go).toHaveBeenCalledWith('/knowledge', { knowledgeQuery: 'invoice posting' });
     home.unmount();
-    window.history.replaceState({}, '', '/knowledge?q=invoice+save');
-    render(<Knowledge go={vi.fn()} />);
+    render(<Knowledge go={vi.fn()} initialQuery={go.mock.calls[0][1].knowledgeQuery} />);
     expect(screen.getByRole('link', { name: /Books invoice won’t save/ })).toBeTruthy();
     expect(screen.queryByRole('link', { name: /Can’t sign in/ })).toBeNull();
   });

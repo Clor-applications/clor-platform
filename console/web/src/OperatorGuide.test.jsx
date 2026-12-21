@@ -81,6 +81,62 @@ it.each([
   expect(operatorQuestions(query, screens.filter(s => s.path !== path))).toEqual([]);
 });
 
+it.each([
+  ['customer login failed', 'client-login', 'tickets'],
+  ['invoice won’t save', 'client-save', 'tickets'],
+  ['reader sync stopped', 'client-attendance', 'tickets'],
+  ['my renewal payment failed', 'client-payment', 'payments'],
+  ['money left my account', 'client-payment', 'payments'],
+  ['two debits for renewal', 'client-payment', 'payments'],
+  ['UPI is pending', 'client-payment', 'payments'],
+  ['Books supplier UPI failed', 'client-books-payment', 'tickets'],
+  ['other client’s records after payment', 'client-privacy', 'tickets'],
+  ['invoice charged twice', 'client-payment', 'payments'],
+  ['Books vendor payment missing', 'client-books-payment', 'tickets'],
+  ['charged twice for Books renewal', 'client-payment', 'payments'],
+  ['wrong company after payment', 'client-privacy', 'tickets'],
+])('gives a specific handover for %s', (query, id, destination) => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  expect(operatorQuestions(query, screens)).toMatchObject([{ id, destination, note: expect.any(String) }]);
+});
+
+it('lists each client call once in help and in the shortcut picker', () => {
+  const calls = operatorQuestions('', Object.keys(guides).map(path => ({ path }))).filter(q => q.team);
+  for (const { caller, note } of calls) {
+    expect(caller).toEqual(expect.any(String));
+    expect(caller).not.toMatch(/https?:|Ops →|incident channel|ticket ID/i);
+    expect(note).not.toContain(caller);
+  }
+  for (const key of ['id', 'label', 'title', 'caller']) expect(new Set(calls.map(q => q[key])).size).toBe(calls.length);
+});
+
+it('keeps staff recovery and unrelated questions out of customer billing', () => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  expect(operatorQuestions('console login failed', screens)).toMatchObject([{ path: '/sign-in' }]);
+  for (const query of ['lost my phone and authenticator', 'paid leave', 'bank reconciliation', 'Books vendor payment']) {
+    expect(operatorQuestions(query, screens).some(q => q.team === 'Billing')).toBe(false);
+  }
+});
+
+it.each(['private999', 'demo trial private999'])('keeps the search in memory for %s and clears it after leaving', async query => {
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  vi.spyOn(api, 'me').mockResolvedValue({ id: 'staff', name: 'Operator', role: 'VIEWER', authenticator: true });
+  vi.spyOn(api, 'notifications').mockResolvedValue({ events: [] });
+  vi.spyOn(api, 'overview').mockResolvedValue(overview.data);
+  vi.spyOn(api, 'incidents').mockResolvedValue(feed.data);
+  vi.spyOn(api, 'releases').mockResolvedValue(releases.data);
+  const user = userEvent.setup();
+  render(<App />);
+  await user.type(await screen.findByRole('searchbox', { name: 'Search the Knowledge base' }), query + '{Enter}');
+  expect(await screen.findByLabelText('Search articles')).toHaveValue(query);
+  expect(window.location.pathname + window.location.search).toBe('/knowledge');
+  expect(window.history.state).toEqual({});
+  expect(document.querySelector('a[href*="private999"]')).toBeNull();
+  await user.click(screen.getByRole('link', { name: 'Daily overview' }));
+  await user.click(screen.getByRole('link', { name: 'Knowledge base' }));
+  expect(await screen.findByLabelText('Search articles')).toHaveValue('');
+});
+
 it('prioritises customer warnings, links to the correct incident, and labels sample data', () => {
   const alarms = { data: { ...feed.data, preview: true, alarms: [{ state: 'ALARM', id: 'clor-api-errors', changedAt: 1000 }],
     incidents: [{ id: 'case 2', alarmId: 'clor-api-errors', detectedAt: 1000, owner: 'Lee', step: 'INVESTIGATING' }] } };
@@ -207,6 +263,10 @@ it('practises a first shift with feedback, a fresh start and no outgoing message
 it.each([
   ['who can approve this quote?', 'Price or approval', 'Billing', 'demos'],
   ['approval for an expired discount', 'Price or approval', 'Billing', 'demos'],
+  ['company setup', 'Company setup', 'Sales', 'demos'],
+  ['set up my company', 'Company setup', 'Sales', 'demos'],
+  ['onboarding checklist', 'Company setup', 'Sales', 'demos'],
+  ['setup link shows another company', 'Wrong company', 'Support', 'tickets'],
   ['demo call back', 'Book a demo', 'Sales', 'demos'],
   ['free trial ending', 'Free trial', 'Sales', 'trials'],
   ['renewal approval', 'Next bill', 'Billing', 'subscriptions'],
@@ -218,6 +278,29 @@ it.each([
   expect(operatorQuestions(query, screens.filter(s => s.path !== '/control'))).toEqual([]);
 });
 
+it('puts the company checklist first when the client describes a broken setup link', () => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  const [guide] = operatorQuestions("my setup link won't open after sign-in", screens);
+  expect(guide.id).toBe('client-setup');
+  expect(guide.first).toContain('no extra access');
+  expect(guide.verify).toContain('Admin Centre → Home → Company setup');
+  expect(operatorQuestions('set up my authenticator', screens).some(q => q.id === 'client-setup')).toBe(false);
+});
+
+it('expands the specific setup answer even when a general sign-in answer also matches', async () => {
+  const user = userEvent.setup();
+  const { default: OperatorGuide } = await import('./OperatorGuide');
+  const screens = Object.keys(guides).map(path => ({ path, label: path }));
+  render(<OperatorGuide role="VIEWER" current={screens[0]} screens={screens} go={vi.fn()} />);
+  await user.click(screen.getByText('How to use this page'));
+  await user.type(screen.getByRole('searchbox'), "my setup link won't open after sign-in");
+  expect(screen.getByText(/The link opens a checklist/)).toBeVisible();
+  await user.clear(screen.getByRole('searchbox'));
+  await user.type(screen.getByRole('searchbox'), 'setup link shows another company');
+  expect(screen.queryByText(/The link opens a checklist/)).toBeNull();
+  expect(screen.getByText(/Alert the security lead/)).toBeVisible();
+});
+
 it('copies only the fixed staff note and leaves the search private', async () => {
   const user = userEvent.setup();
   const { default: OperatorGuide } = await import('./OperatorGuide');
@@ -227,15 +310,19 @@ it('copies only the fixed staff note and leaves the search private', async () =>
   await user.type(screen.getByRole('searchbox'), 'quote approval secret999');
   expect(screen.queryByText('Who can approve a release?')).toBeNull();
   expect(screen.getByText('Demo requests')).toBeVisible();
+  expect(screen.getByText(/Which plan and number of users/)).toBeVisible();
   expect(screen.queryByRole('link', { name: /Open Demo requests/ })).toBeNull();
   await user.click(screen.getByText('Prepare a note for Billing'));
   await user.click(screen.getByRole('button', { name: 'Copy handover' }));
   const note = await navigator.clipboard.readText();
   expect(note).toContain('compare the saved quote');
   expect(note).not.toContain('secret999');
+  expect(note).not.toContain('Which plan and number of users');
   await user.clear(screen.getByRole('searchbox'));
   await user.type(screen.getByRole('searchbox'), 'free trial');
   expect(screen.queryByText('Prepare a note for Billing')).toBeNull();
+  expect(screen.queryByText(/Which plan and number of users/)).toBeNull();
+  expect(screen.getByText(/Please keep your current account/)).toBeVisible();
   await user.click(screen.getByText('Prepare a note for Sales'));
   vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('Denied'));
   await user.click(screen.getByRole('button', { name: 'Copy handover' }));
