@@ -388,7 +388,7 @@ export default function AdminHome({ user, tenant, catalog = [], navItems = [], o
           </section>
         </div>
 
-        {steps && checklistOpen && <SetupChecklist steps={steps} openApp={openApp} retry={() => setAttempt(n => n + 1)} open onClose={() => setChecklistOpen(false)}
+        {steps && checklistOpen && <SetupChecklist orgId={tenant?.id} steps={steps} openApp={openApp} retry={() => setAttempt(n => n + 1)} open onClose={() => setChecklistOpen(false)}
           goTo={openScreen} companyName={tenant?.name} canOpen={key => may.has(key)} />}
 
         <div className="wsh-workboard">

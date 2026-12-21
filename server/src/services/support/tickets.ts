@@ -1,5 +1,5 @@
 import type { SupportTicket } from '../../generated/platform/index.js';
-import { platformPrisma } from '../../utils/platformPrisma.js';
+import { platformPrisma, type PlatformDb } from '../../utils/platformPrisma.js';
 import { outsideTenant } from '../../utils/tenantScope.js';
 import { sendTemplate } from '../mailer.js';
 import { customerTitle } from '../../routes/ops.js';
@@ -92,7 +92,7 @@ export async function staffTicket(t: any) {
 }
 
 /** Tell every active Support (and owner-level) staff member a ticket arrived. Best effort. */
-async function tellStaff(t: { id: string; number: number; subject: string; accountId: string; priority: string }) {
+export async function tellStaff(t: { id: string; number: number; subject: string; accountId: string; priority: string }) {
   const ops = await platformPrisma.platformOperator.findMany({ where: { active: true, role: { in: ['SUPPORT', 'SUPER_ADMIN'] } }, select: { userId: true } });
   const users = ops.length ? await platformPrisma.user.findMany({ where: { id: { in: ops.map((o) => o.userId) }, isActive: true }, select: { email: true, fullName: true } }) : [];
   const account = await platformPrisma.account.findUnique({ where: { id: t.accountId }, select: { name: true } });
@@ -113,27 +113,33 @@ async function tellStaff(t: { id: string; number: number; subject: string; accou
 const APP_URL = () => (process.env.APP_URL || 'http://localhost:5173').replace(/\/$/, '');
 const OPS_URL = () => (process.env.OPS_URL || 'https://ops.clor.in').replace(/\/$/, '');
 
+// A setup handover stores its ticket reference in the same transaction.
+// Send staff notifications only after that transaction commits.
+export async function writeTicket(db: PlatformDb, input: Parameters<typeof openTicket>[0]) {
+  const recent = await db.supportTicket.count({ where: { openedByUserId: input.userId, createdAt: { gte: new Date(Date.now() - 3600_000) } } });
+  if (recent >= OPEN_PER_HOUR) throw new TicketError('You have opened many tickets in the last hour. Add to an open one, or try again later.', 429);
+  const now = new Date();
+  return db.supportTicket.create({
+    data: {
+      accountId: input.accountId,
+      orgId: input.orgId,
+      openedByUserId: input.userId,
+      subject: input.subject,
+      category: input.category,
+      app: input.app,
+      priority: input.urgent ? 'URGENT' : 'NORMAL',
+      requestId: input.requestId,
+      engineeringConsentAt: input.engineeringConsent ? now : null,
+      lastCustomerAt: now,
+      messages: { create: { authorUserId: input.userId, body: input.body } },
+    },
+    include: { messages: { orderBy: { createdAt: 'asc' } } },
+  });
+}
+
 export async function openTicket(input: { accountId: string; orgId: string | null; userId: string; subject: string; body: string; category: string; app: string | null; urgent: boolean; requestId: string | null; engineeringConsent?: boolean }) {
   return outsideTenant('support: open a ticket', async () => {
-    const recent = await platformPrisma.supportTicket.count({ where: { openedByUserId: input.userId, createdAt: { gte: new Date(Date.now() - 3600_000) } } });
-    if (recent >= OPEN_PER_HOUR) throw new TicketError('You have opened many tickets in the last hour. Add to an open one, or try again later.', 429);
-    const now = new Date();
-    const t = await platformPrisma.supportTicket.create({
-      data: {
-        accountId: input.accountId,
-        orgId: input.orgId,
-        openedByUserId: input.userId,
-        subject: input.subject,
-        category: input.category,
-        app: input.app,
-        priority: input.urgent ? 'URGENT' : 'NORMAL',
-        requestId: input.requestId,
-        engineeringConsentAt: input.engineeringConsent ? now : null,
-        lastCustomerAt: now,
-        messages: { create: { authorUserId: input.userId, body: input.body } },
-      },
-      include: { messages: { orderBy: { createdAt: 'asc' } } },
-    });
+    const t = await writeTicket(platformPrisma, input);
     void tellStaff(t).catch(() => {});
     return t;
   });
