@@ -15,6 +15,7 @@ import { financialYear, formatNumber, invoicing, saveBooksLink, saveInvoicing } 
 import { autoSend, booksChoices, sendToBooks, testBooks } from '../billing/booksConnector.js';
 import { onlinePayment } from '../billing/payLinks.js';
 import { invoiceSends, lastSends, recipientFor, sendInvoiceEmail, type SendKind, type SendResult } from '../billing/invoiceEmail.js';
+import { followUps, recordFollowUp, querySchema as followUpQuery, updateSchema as followUpUpdate } from '../billing/renewalWork.js';
 import { dueRenewals, runRenewals } from '../billing/renewals.js';
 import { reminderForecast } from '../billing/invoiceReminders.js';
 import { changesFor, saveSelfServe, selfServeSettings, takeBack } from '../billing/selfServe.js';
@@ -475,6 +476,27 @@ opsInvoicesRouter.post('/ops/add-ons/:id/end', ...BILLING, (req: Request, res) =
 );
 
 /** Renewals coming up in the next 30 days, and whether each one's invoice is out yet. */
+opsInvoicesRouter.get('/ops/invoicing/follow-ups', (req, res) =>
+  outsideTenant('ops: current renewal and trial follow-ups', async () => {
+    const parsed = followUpQuery.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ error: 'Check the follow-up filter and page.' });
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json(await followUps(parsed.data, req.auth!.userId));
+  }),
+);
+
+opsInvoicesRouter.post('/ops/invoicing/follow-ups/:accountId', requireOperatorRole('SALES', 'BILLING'), requireOperatorStepUp, (req, res) =>
+  outsideTenant('ops: record renewal follow-up', async () => {
+    const parsed = followUpUpdate.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Check the action, note and next contact date.' });
+    try {
+      res.json(await recordFollowUp(String(req.params.accountId), req.auth!.userId, parsed.data));
+    } catch (e) {
+      return refused(res, e);
+    }
+  }),
+);
+
 opsInvoicesRouter.get('/ops/invoicing/renewals', (_req, res) =>
   outsideTenant('ops: renewals coming up', async () => {
     const s = await invoicing();

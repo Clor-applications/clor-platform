@@ -1,0 +1,38 @@
+# Renewal follow-up and reminder checks
+
+## For Sales and Finance
+
+Open **Ops → Customers → Renewals** or **Subscriptions → Renewal follow-ups**. Start with **Assigned to me**. Look at **Needs review** before calling a customer about a change in price or access. Dates and contact hours use India time.
+
+1. In **Offers ending**, find the account by company name or account code. Open **View follow-up**. Check the plan, offer end date, next amount, GST, last contact and recent billing emails.
+2. **Assign to me** makes you responsible. **Take over follow-up** replaces the previous owner. Confirm with that person first. A stale change is refused. Close the panel and refresh to see who owns it.
+3. After a conversation, choose **Record a conversation**, enter the next date and a short note, and save. This records your work. It sends no message. Keep passwords, payment credentials and personal documents out of notes.
+4. If the customer declines, record why and close the follow-up. This stops reminders for this period. It leaves the plan and invoices unchanged. Only reopen from **Declined** when the customer asks. Their saved email choices still apply.
+5. For a payment under review, open the invoice and ask Finance to check the existing payment. Avoid a second payment request. For paused access, ask Support to check the account. If the plan or price is unclear, inspect the subscription before quoting any amount.
+6. When payment advances the period, refresh and check that the old work is gone. Cancellation also removes it. A later billing period has a new follow-up. The most recent contact date can come from a previous period.
+
+Sales, Billing and super administrators can change follow-ups after a fresh identity check. Other staff with access can inspect the list. Each change records the operator, account and period. The email history shows the five most recent relevant billing messages, including attempts and any next retry. A sent status confirms handoff to the mail service. Confirm actual receipt separately.
+
+## For account owners
+
+Open **Admin Centre → Billing → Plan & seats**. Check the end date of the free trial or the next billing period. The estimate includes active add-ons and GST. The offer must still apply when the next period starts. Once an invoice is issued its saved amount takes precedence. Open its number to see the document. If the figure looks wrong, contact Support with that number before paying.
+
+Under **Change reminder settings**, choose trial and renewal emails separately. Set an earlier start and a later end between 9 am and 7 pm India time. The end hour is excluded. **Save reminders** changes the whole billing account. If another owner saved first, reload their choices before editing. Billing readers can see settings. Only an owner with the required company settings access can save them.
+
+The earliest date is an estimate. Trial emails use seven, three and one day before expiry and one final step after expiry. Payment reminders follow the Finance schedule and cap. These choices concern reminders. Issued invoices are separate billing documents. No text or WhatsApp messages are sent by this workflow.
+
+## Checks before release
+
+Use a disposable account, captured email and simulated payments. Keep customer delivery disabled.
+
+- Create a yearly plan with an offer ending exactly when the period ends. Compare both portals, including an add-on, to the renewal invoice. Check the exact invoice link as the owner and confirm a different account cannot open it.
+- Race two claims. Only one should succeed. Try a stale save, a reader write, an update without identity confirmation, a declined period, a paused account and a cancelled plan.
+- Check reminders before, inside and after the chosen hours. Repeat the same trial step concurrently. Confirm just one email. Check the forecast after a step is sent, after the cap and after opt-out.
+- Queue a failed message, then change the recipient, settle the invoice or turn off reminders. A retry must stop. A retry outside the window waits without consuming a delivery attempt. Check the email log before any manual resend.
+- Check loading, retry, no matches and read-only access. Exercise the list, drawer, settings and invoice at 320, 390, 768 and 1280 pixels with keyboard and screen reader.
+
+Run the platform web tests for `packages/ops` and `apps/admin`. In the isolated server test environment run `renewalWork`, `trialReminders`, `invoiceReminders`, `invoiceEmail`, `billingAuto`, `emailRetry`, `selfServeApps`, `billingInvoices`, `opsWorkQueue`, `accountHealth`, `billingOperator` and `accountOverview`. Check server types, route inventory and the production web build.
+
+## Rollout and recovery
+
+This change depends on the payment review branch. Apply the additive platform migration `20270111100000_renewal_follow_up` after its dependencies, then deploy the matching server and web app. Keep one version of the reminder workers active. Confirm the account choices and queued emails before enabling delivery. Retain the audit trail and unique email keys. If rollback is needed, pause outbound reminder jobs and retries first. Older workers cannot enforce the new choices. Revert the app and server while retaining the additive data. Reconcile pending messages against current choices and payment status before restarting.

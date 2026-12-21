@@ -15,6 +15,7 @@ const { outsideTenant } = await import('../utils/tenantScope.js');
 const { clearProviderCache } = await import('../billing/providers.js');
 const { INVOICING_KEY, readInvoicing, readReminders } = await import('../billing/invoicing.js');
 const { dueStep, inSendingHours, runInvoiceReminders, reminderForecast } = await import('../billing/invoiceReminders.js');
+const { renewalForCustomer } = await import('../billing/renewalWork.js');
 const { sendInvoiceEmail } = await import('../billing/invoiceEmail.js');
 const { deliver } = await import('../services/mailer.js');
 const { opsKit, lastAudit, bearer } = await import('./opsTestKit.js');
@@ -340,8 +341,17 @@ describe('a run', () => {
     await on();
     const cust = await company('remrenew');
     const id = await issued(cust.accountId, 0);
-    await db(() => platformPrisma.billingInvoice.update({ where: { id }, data: { source: 'RENEWAL', renewalFor: '2026-12-01' } }));
+    await db(() => platformPrisma.billingInvoice.update({ where: { id }, data: { source: 'RENEWAL', renewalFor: istDay(NOON) } }));
+    expect(await runInvoiceReminders(NOON, [cust.accountId])).toMatchObject({ sent: 0 });
+    await db(() => platformPrisma.subscription.update({ where: { accountId: cust.accountId }, data: { status: 'active', currentPeriodEnd: NOON } }));
+    const forecast = async (at: Date) => (await db(() => renewalForCustomer(cust.accountId, at))).dates;
+    expect(await forecast(NOON)).toEqual([istDay(NOON)]);
+    expect(await forecast(at('20:00'))).toEqual([istDay(new Date(+NOON + DAY))]);
     expect(await runInvoiceReminders(NOON, [cust.accountId])).toMatchObject({ sent: 1 });
+    expect(await forecast(NOON)).toEqual([istDay(new Date(+NOON + 7 * DAY))]);
+    await on({ cap: 1 });
+    expect(await forecast(NOON)).toEqual([]);
+    await on();
   }, 120_000);
 });
 

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { reminderGate } from './reminderPolicy.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { sendTemplate } from '../services/mailer.js';
@@ -136,6 +137,7 @@ export type SendOpts = {
   kind: SendKind;
   step?: string;
   auto?: boolean;
+  reminderAt?: Date;
   userId?: string | null;
   /** How the caller writes the log (a route passes its own, which carries the operator's address); without it the event is written here. */
   audit?: (action: string, accountId: string, detail: Record<string, unknown>) => Promise<unknown>;
@@ -151,6 +153,10 @@ export async function sendInvoiceEmail(invoiceId: string, opts: SendOpts): Promi
   const inv = await getInvoice(invoiceId);
   if (inv.status !== 'ISSUED') refuseStatus(inv.status);
   if (inv.paymentReviewId) throw new PaymentsError('Payment is under review. Wait for Finance before sending a payment request.', 409);
+  if (kind === 'REMINDER' && inv.renewalFor) {
+    const gate = await db(() => reminderGate(inv.accountId, 'renewal:' + inv.renewalFor, opts.reminderAt ?? new Date()));
+    if (gate) throw new PaymentsError(typeof gate === 'string' ? gate : 'Wait for the customer’s reminder hours.', 409);
+  }
   /* The switch on the invoice stops the automatic reminders; a person may still send one. */
   if (auto && kind === 'REMINDER' && inv.remindersOff) return { sent: false, skipped: 'REMINDERS_OFF', to: null };
   const to = await recipientFor(inv);
@@ -179,6 +185,7 @@ export async function sendInvoiceEmail(invoiceId: string, opts: SendOpts): Promi
     const late = dueIso ? Math.max(1, Math.round((Date.parse(istDay(new Date())) - Date.parse(dueIso)) / DAY)) : 1;
     template = kind === 'REMINDER' ? (overdue ? 'billing.invoice_overdue' : 'billing.invoice_reminder') : 'billing.invoice_issued';
     return sendTemplate({
+      reminderAt: opts.reminderAt,
       templateKey: template,
       to: to.email,
       toName: to.name,
@@ -200,6 +207,7 @@ export async function sendInvoiceEmail(invoiceId: string, opts: SendOpts): Promi
       },
     });
   });
+  if (!r.skipped && r.delivery === 'SUPPRESSED') return { sent: false, skipped: 'REMINDERS_OFF', to: to.email };
   if (r.skipped) return { sent: false, skipped: 'ALREADY_SENT', to: to.email };
 
   /* The mail is with the mailer: what follows is bookkeeping and never undoes it. */

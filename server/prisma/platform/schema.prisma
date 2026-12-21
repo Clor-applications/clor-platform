@@ -693,9 +693,40 @@ model EmailSetting {
   @@index([accountId, orgId])
 }
 
+/// Reminder choices belong to the paying account, like its subscription.
+/// Delivery hours use India time, with an exclusive end.
+model BillingReminderPreference {
+  accountId    String   @id
+  trials       Boolean  @default(true)
+  renewals     Boolean  @default(true)
+  fromHour     Int      @default(9)
+  untilHour    Int      @default(19)
+  version      Int      @default(1)
+  updatedBy    String
+  updatedAt    DateTime @updatedAt
+}
+
+/// Only human decisions are stored. A change of paid period or trial end
+/// automatically retires the previous task without reusing its decision.
+model RenewalFollowUp {
+  accountId    String
+  cycle        String
+  ownerId      String
+  version      Int       @default(1)
+  contactAt    DateTime?
+  nextAt       DateTime?
+  refusedAt    DateTime?
+  note         String?
+  updatedAt    DateTime  @updatedAt
+
+  @@id([accountId, cycle])
+  @@index([accountId, contactAt])
+}
+
 /// Every message the product tries to send, with its outcome. Doubles as the
 /// retry queue and the "did the customer actually receive it" answer.
 model EmailOutbox {
+  reminderKey String? @unique
   id        String  @id @default(cuid())
   accountId String?
   orgId     String?

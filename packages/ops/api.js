@@ -34,6 +34,8 @@ export const opsCustomPlanArchive = (id) => apiFetch(`/ops/custom-plans/${enc(id
 export const opsDealOptions = (id) => apiFetch(`/ops/accounts/${enc(id)}/deal-options`, o);
 export const opsDealQuote = (id, body) => apiFetch(`/ops/accounts/${enc(id)}/deal/quote`, { ...o, method: 'POST', body });
 export const opsSetDeal = (id, body) => apiFetch(`/ops/accounts/${enc(id)}/deal`, { ...o, method: 'POST', body });
+export const opsFollowUps = params => apiFetch('/ops/invoicing/follow-ups' + q(params), o);
+export const opsSaveFollowUp = (id, body) => apiFetch('/ops/invoicing/follow-ups/' + encodeURIComponent(id), { ...o, method: 'POST', body });
 export const opsSubscriptions = (params) => apiFetch(`/ops/subscriptions${q(params)}`, o);
 /* Two-person approval (server: routes/opsApprovals.ts). */
 export const opsApprovals = (status, page, id) => apiFetch(`/ops/approvals${q({ status, page, id })}`, o);
