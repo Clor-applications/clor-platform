@@ -33,6 +33,7 @@ beforeEach(() => {
 /* W-3: the invited person's door. */
 describe('accepting an invitation', () => {
   it('says who invited whom to what, then makes the login with the password they choose', async () => {
+    api.acceptInvitationNew.mockResolvedValue({ accepted: true, companyCode: '1234567890' });
     render(<InviteAccept token="t1" />);
     expect(await screen.findByText('Rohit invited priya@x.in to join Anand Group (Anand Traders) as a member.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Priya' } });
@@ -40,7 +41,7 @@ describe('accepting an invitation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create my account and join' }));
     await waitFor(() => expect(api.acceptInvitationNew).toHaveBeenCalledWith('t1', 'Priya', 'Passw0rd!23'));
     expect(session.signIn).toHaveBeenCalledWith({ email: 'priya@x.in', password: 'Passw0rd!23' });
-    expect(window.location.replace).toHaveBeenCalledWith('/');
+    expect(window.location.replace).toHaveBeenCalledWith('/o/1234567890/?app=admin&open=apps');
   });
 
   it('lets the invited person, signed in, join with one click', async () => {
@@ -64,7 +65,7 @@ describe('accepting an invitation', () => {
     fireEvent.click(screen.getByRole('button', { name: /Sign in and join/ }));
     await waitFor(() => expect(session.signInWithCode).toHaveBeenCalledWith({ challenge: 'chal-9', code: '123456' }));
     await waitFor(() => expect(api.acceptInvitationSignedIn).toHaveBeenCalledWith('t5'));
-    expect(window.location.replace).toHaveBeenCalledWith('/');
+    expect(window.location.replace).toHaveBeenCalledWith('/?app=admin&open=apps');
   });
 
   it('stops someone signed in as another address', async () => {
@@ -79,4 +80,18 @@ describe('accepting an invitation', () => {
     render(<InviteAccept token="t4" onSignIn={() => {}} />);
     expect(await screen.findByText('This invitation has expired. Ask for a new one.')).toBeInTheDocument();
   });
+});
+
+it.each([true, false])('shows the invited branch and role before accepting, signed in %s', async signedIn => {
+  if (signedIn) session.user = { email: INVITE.email };
+  api.previewInvitation.mockResolvedValue({ ...INVITE, hasLogin: signedIn, access: [
+    { company: 'Anand Traders', branches: ['East office'], roles: ['HR User'], branchRoles: true },
+  ] });
+  render(<InviteAccept token="one" />);
+  const details = await screen.findByRole('region', { name: 'Your access' });
+  expect(details).toHaveTextContent('East office');
+  expect(details).toHaveTextContent('HR User');
+  expect(details).toHaveTextContent('listed branches');
+  expect(api.acceptInvitationNew).not.toHaveBeenCalled();
+  expect(api.acceptInvitationSignedIn).not.toHaveBeenCalled();
 });

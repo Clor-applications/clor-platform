@@ -129,32 +129,43 @@ describe('3. A plan granted by hand', () => {
 });
 
 describe('4. Invitations', () => {
-  const invite = async (accountId: string, grants: unknown[] = []) => {
+  const invite = async ({ accountId, userId }: Ctx, grants: unknown[] = []) => {
     const token = randomBytes(32).toString('base64url');
     const row = await platformPrisma.accountInvitation.create({
-      data: { accountId, email: `invitee.${Date.now()}.${rnd()}@example.com`, grants: JSON.stringify(grants), tokenHash: createHash('sha256').update(token).digest('hex'), expiresAt: new Date(Date.now() + 7 * DAY), invitedByUserId: 'race-inviter' },
+      data: { accountId, email: `invitee.${Date.now()}.${rnd()}@example.com`, grants: JSON.stringify(grants), tokenHash: createHash('sha256').update(token).digest('hex'), expiresAt: new Date(Date.now() + 7 * DAY), invitedByUserId: userId },
     });
     return { row, token };
   };
 
   it('a resend racing a revoke does not make the invitation live again', async () => {
-    const acc = await account();
-    const { row } = await invite(acc);
+    const owner = await company();
+    const { row } = await invite(owner);
     const real = platformPrisma.accountInvitation.findFirst.bind(platformPrisma.accountInvitation);
     vi.spyOn(platformPrisma.accountInvitation, 'findFirst').mockImplementationOnce((async (args: any) => {
       const r = await real(args);
       await platformPrisma.accountInvitation.updateMany({ where: { id: row.id }, data: { status: 'REVOKED', revokedAt: new Date() } });
       return r;
     }) as any);
-    await expect(resendInvitation({ auth: { userId: 'race-operator' } } as any, row.id, { accountId: acc })).rejects.toMatchObject({ code: 'NOT_PENDING' });
+    await expect(resendInvitation({ auth: { userId: 'race-operator' } } as any, row.id, { accountId: owner.accountId })).rejects.toMatchObject({ code: 'NOT_PENDING' });
     expect((await platformPrisma.accountInvitation.findUniqueOrThrow({ where: { id: row.id } })).status).toBe('REVOKED');
   });
 
+  it('refuses an operator resend after the original sender loses access', async () => {
+    const owner = await company();
+    const { row } = await invite(owner);
+    await platformPrisma.accountMembership.update({
+      where: { accountId_userId: { accountId: owner.accountId, userId: owner.userId } }, data: { status: 'SUSPENDED' },
+    });
+    await expect(resendInvitation({ auth: { userId: 'race-operator' } } as any, row.id, { accountId: owner.accountId })).rejects.toMatchObject({ code: 'INVITER_CHANGED' });
+    expect(await platformPrisma.accountInvitation.findUniqueOrThrow({ where: { id: row.id } })).toEqual(row);
+  });
+
   it('accepting is all or nothing: a failure part way leaves it open to try again', async () => {
-    const acc = await account();
-    /* A company that does not exist: the grant fails after the claim. */
-    const { row, token } = await invite(acc, [{ orgId: `no-such-org-${rnd()}`, branchIds: [], roleIds: [] }]);
-    await expect(acceptInvitation({ token, fullName: 'New Person', password: 'Correct-Horse-Battery-9' })).rejects.toThrow();
+    const owner = await company();
+    // An authorised sender gets past the permission check. The missing
+    // branch then fails after the claim and user creation, inside the transaction.
+    const { row, token } = await invite(owner, [{ orgId: owner.orgId, branchIds: [`no-such-branch-${rnd()}`], roleIds: [] }]);
+    await expect(acceptInvitation({ token, fullName: 'New Person', password: 'Correct-Horse-Battery-9' })).rejects.toMatchObject({ code: 'BRANCH_UNAVAILABLE' });
     expect((await platformPrisma.accountInvitation.findUniqueOrThrow({ where: { id: row.id } })).status).toBe('PENDING');
     expect(await platformPrisma.user.count({ where: { email: row.email } })).toBe(0);
   });

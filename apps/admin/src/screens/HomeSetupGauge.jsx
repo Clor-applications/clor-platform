@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChevronRight } from '@ui/components/ui/lineIcons';
 
-export default function HomeSetupGauge({ done, total, onContinue }) {
+export default function HomeSetupGauge({ done, total, nextStep, onContinue }) {
   const percent = Math.round(done * 100 / total);
   return <section className="wsh-panel wsh-setup-gauge" aria-label="Workspace setup">
     <h2 className="wsg-band-title">Workspace setup</h2>
@@ -13,6 +13,6 @@ export default function HomeSetupGauge({ done, total, onContinue }) {
       <strong>{percent}%</strong>
     </div>
     <p>{done} of {total} steps complete</p>
-    {onContinue && <button type="button" className="ws-link" onClick={onContinue}>Continue setup <ChevronRight size={16} /></button>}
+    {onContinue && <button type="button" className="ws-link" onClick={onContinue}>{nextStep || 'Continue setup'} <ChevronRight size={16} /></button>}
   </section>;
 }

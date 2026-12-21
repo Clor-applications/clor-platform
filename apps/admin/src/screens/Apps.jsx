@@ -48,7 +48,8 @@ export default function Apps({ tenant, catalog = [], navItems = [], openScreen, 
   const [read, setRead] = useState(null);
   const [tries, setTries] = useState(0);
   const companyId = tenant?.id ?? null;
-  const current = read?.companyId === companyId && read.tries === tries ? read : null;
+  const branchId = tenant?.branchId ?? null;
+  const current = read?.companyId === companyId && read.branchId === branchId && read.tries === tries ? read : null;
 
   useEffect(() => {
     let live = true;
@@ -56,10 +57,10 @@ export default function Apps({ tenant, catalog = [], navItems = [], openScreen, 
       .then((me) => {
         if (!live) return;
         if (!Array.isArray(me?.apps)) {
-          setRead({ companyId, tries, me: null });
+          setRead({ companyId, branchId, tries, me: null });
           return;
         }
-        setRead({ companyId, tries, me });
+        setRead({ companyId, branchId, tries, me });
         if (['OWNER', 'ADMIN', 'BILLING_ADMIN'].includes(me.role)) {
           getAccountOverview().then((overview) => {
             if (live) setRead((previous) => ({ ...previous, overview }));
@@ -71,18 +72,20 @@ export default function Apps({ tenant, catalog = [], navItems = [], openScreen, 
           }).catch(() => {});
         }
       })
-      .catch(() => { if (live) setRead({ companyId, tries, me: null }); });
+      .catch(() => { if (live) setRead({ companyId, branchId, tries, me: null }); });
     return () => { live = false; };
-  }, [companyId, tries]);
+  }, [companyId, branchId, tries]);
 
   const may = new Set(navItems.map((item) => item.key));
   const toBilling = may.has('billing') && openScreen ? () => openScreen('billing') : null;
   const products = catalog.filter((app) => !app.platform);
   const built = products.filter((app) => app.available);
   const planned = products.filter((app) => !app.available);
-  const rows = current?.me ? built.map((app) => ({ app, state: appState(app, tenant, current.me.apps) })) : [];
+  const rows = current?.me ? built.map((app) => ({ app, state: appState(app, tenant, current.me.apps) }))
+    .sort((a, b) => Number(b.state.key === 'open') - Number(a.state.key === 'open')) : [];
+  const accessible = rows.filter(({ state }) => state.key === 'open').length;
   const inPlan = rows.filter(({ state }) => state.key !== 'plan').length;
-  const seats = current?.directory ? seatsByApp(current.directory, current.overview?.seats, built.map((app) => app.id)) : null;
+  const seats = current?.directory ? seatsByApp(current.directory, current.overview?.seats, rows.map(({ app }) => app.id)) : null;
   const planName = current?.overview?.plan?.name;
 
   return (
@@ -91,7 +94,9 @@ export default function Apps({ tenant, catalog = [], navItems = [], openScreen, 
         <PageHead
           icon={PAGE_ICON}
           title="Apps"
-          counts={current?.me && built.length ? [
+          counts={current?.me && built.length ? current.me.role === 'MEMBER'
+            ? (accessible ? `${accessible} ${accessible === 1 ? 'app' : 'apps'} ready to open` : 'Ask your administrator for app access')
+            : [
             `${inPlan} of ${built.length} ${built.length === 1 ? 'app' : 'apps'} in plan`,
             planName ? `${planName} plan` : '',
           ].filter(Boolean).join(' · ') : null}
