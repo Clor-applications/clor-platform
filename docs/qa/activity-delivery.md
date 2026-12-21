@@ -4,6 +4,20 @@ Open Admin Centre → Company activity. Choose one branch, then open Scheduled a
 
 The bell receives a link to the last completed Indian calendar day, Monday to Sunday week or month. Checks start from 9 am India time, every 15 minutes. A delayed worker posts only the latest completed period. No records travel in email, attachments or the link. Results may change if the underlying activity changes. A muted notification is skipped. The recipient and creator can pause future checks. Older notifications still check access on open.
 
+## When a link is missing
+
+1. In **Admin Centre → Company activity**, choose the branch, open **Scheduled activity links** and select **Refresh schedules**. Check the time in India and the dates. If a check is due, allow the next run. After 30 minutes it appears as delayed.
+2. The recipient can select **Open report** for the dates shown. The report uses the saved filters and checks current permissions. Opening it leaves the schedule and notifications unchanged. If no period is shown, check whether the first check is still ahead or someone lost branch access.
+3. For muted reports, the recipient can select **Review notification settings** and confirm **Turn on notifications**. This affects only that person's company activity alerts across the company's branches. Old links are not posted again. A paused schedule stays paused. Its creator can use **Resume saved schedule** to keep its filters, review the next date and confirm.
+4. In **Console → Platform control → Manage operations**, select **Missing activity report**. Use the suggested caller wording. Keep the report private. Copying the Support note sends nothing.
+5. In **Ops → Background jobs**, check **Scheduled activity reports**. The count is the number of active schedules at least 30 minutes late across the platform. It cannot identify a specific recipient. Share persistent delays and the check time privately with the engineer on duty. Confirm the next link with the recipient before closing the case.
+
+## Recovery checks
+
+Use a disposable branch with a second branch and records outside the date range. Mute only the recipient's company activity alerts. Run a due check and verify the other person cannot view or change that preference. Reopen the missed period, compare filters and export columns, then unmute. No replacement notification should appear. Pause and restart with different filters showing on screen. Confirm the saved filters remain. Cross a first check time during review and verify a new review is required.
+
+Make one active check 42 minutes late. Keep another paused and one seven minutes late. Verify the Ops count increases by one for a read-only staff account. Run the delayed check and refresh. Check the count returns to the baseline and one notice opens the correct branch. Remove branch access, try both links and confirm the previous rows disappear. Test with a keyboard and screen reader. Verify the empty job history gives no assurance about delivery.
+
 ## Release order
 
 1. Review the branch report changes in #675 first. Apply the two platform migrations together. Check that the ActivityDelivery table has forced company isolation and its tenant policy before starting the service. The table starts empty.

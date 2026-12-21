@@ -138,6 +138,16 @@ export const clientQuestions = [
     note: 'Please check the branch connection, last successful transfer and any waiting punches. Confirm the original time appears once before payroll.',
   },
   {
+    title: 'A scheduled activity report is missing',
+    match: /\b(scheduled (?:activity )?(?:reports?|links?)|activity (?:reports?|links?|notifications?)|company activity|report (?:link|notification|missing|late|didnt arrive|hasnt arrived)|missing (?:monthly |weekly |daily )?report)\b/,
+    id: 'client-report', label: 'Missing activity report', team: 'Support', workspace: 'Background jobs', destination: 'health',
+    caller: 'Please open Company activity in Admin Centre. Choose the branch and open Scheduled activity links. What status and dates do you see? You can keep the report private.',
+    first: 'Check the branch and the due date. Checks start from 9 am India time. The link appears in Notifications under Review company activity. No email is sent.',
+    contact: 'Ask the client to refresh schedules. Only the recipient can turn on muted notifications. The person who set up a paused schedule can restart it. Ask an administrator about access changes. For a delay of 30 minutes or more, ask Support to check Background jobs and tell the engineer on duty.',
+    verify: 'Use Open report for the dates shown. Confirm the branch and dates, then check that the next link arrives. Opening a report leaves the schedule unchanged.',
+    note: 'Please check Scheduled activity reports in Ops under Background jobs. Record the time and number of delayed checks. If checks are late, alert the engineer on duty. Confirm the next link with the recipient.',
+  },
+  {
     title: 'A client is waiting for a ticket update',
     match: /\b(tickets?|support case|support reply|support message|support ticket|ticket confirmation|waiting for support|heard back from support|t ?\d+)\b/,
     id: 'client-ticket', label: 'Existing ticket', team: 'Support', workspace: 'Tickets', destination: 'tickets',
