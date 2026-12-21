@@ -1,0 +1,106 @@
+import { z } from 'zod';
+import type { EmailOutbox } from '../generated/platform/index.js';
+import { platformPrisma as db } from '../utils/platformPrisma.js';
+import { outsideTenant } from '../utils/tenantScope.js';
+import { addDays, istDate } from '../utils/istDate.js';
+
+export const reminderSettings = z.object({
+  trials: z.boolean(), renewals: z.boolean(), version: z.number().int().nonnegative(),
+  fromHour: z.number().int().min(9).max(18), untilHour: z.number().int().min(10).max(19),
+}).strict().refine(p => p.fromHour < p.untilHour);
+export type Preferences = z.infer<typeof reminderSettings>;
+export const defaults: Preferences = { trials: true, renewals: true, version: 0, fromHour: 9, untilHour: 19 };
+
+export async function preferences(accountId: string) {
+  return (await db.billingReminderPreference.findUnique({ where: { accountId },
+    select: { trials: true, renewals: true, fromHour: true, untilHour: true, version: true } })) ?? defaults;
+}
+
+export async function savePreferences(accountId: string, actor: string, input: Preferences) {
+  const { version, ...values } = input;
+  return db.$transaction(async tx => {
+    const data = { ...values, updatedBy: actor, version: version + 1 };
+    if (!version) {
+      const inserted = await tx.billingReminderPreference.createMany({ data: [{ accountId, ...data }], skipDuplicates: true });
+      if (!inserted.count) return null;
+    } else {
+      const updated = await tx.billingReminderPreference.updateMany({ where: { accountId, version }, data });
+      if (!updated.count) return null;
+    }
+    await tx.accountAuditEvent.create({ data: { accountId, actorUserId: actor, action: 'BILLING_REMINDERS_CHANGED',
+      targetType: 'BillingReminderPreference', targetId: accountId, metadata: JSON.stringify(values) } });
+    return { ...input, version: version + 1 };
+  });
+}
+
+export const trialSteps = [7, 3, 1] as const;
+export const endedWithinDays = 7;
+export function trialStep(end: Date, now: Date) {
+  const left = (+end - +now) / 86400000;
+  if (left <= 0) return -left <= endedWithinDays ? 'ended' : null;
+  const fits = trialSteps.filter(day => left <= day);
+  return fits.length ? String(Math.min(...fits)) as `${number}` : null;
+}
+
+export function nextWindow(now: Date, pref: Preferences) {
+  const hour = new Date(+now + 330 * 60000).getUTCHours();
+  if (hour >= pref.fromHour && hour < pref.untilHour) return null;
+  const day = addDays(istDate(now), hour >= pref.untilHour ? 1 : 0);
+  return new Date(day + 'T' + String(pref.fromHour).padStart(2, '0') + ':00:00+05:30');
+}
+
+export async function reminderGate(accountId: string, cycle: string, now: Date) {
+  const trial = cycle.startsWith('trial:');
+  const [account, sub, pref, task] = await Promise.all([
+    db.account.findUnique({ where: { id: accountId }, select: { suspendedAt: true } }),
+    db.subscription.findUnique({ where: { accountId } }),
+    preferences(accountId),
+    db.renewalFollowUp.findUnique({ where: { accountId_cycle: { accountId, cycle } } }),
+  ]);
+  const end = trial ? sub?.trialEndsAt : sub?.currentPeriodEnd;
+  if (!account || account.suspendedAt || !sub || sub.cancelAtPeriodEnd || sub.status !== (trial ? 'trialing' : 'active')
+      || !end || !cycle.endsWith(':' + istDate(end))) return 'The plan or billing period changed.';
+  if (task?.refusedAt) return 'The customer declined this follow-up.';
+  if (!(trial ? pref.trials : pref.renewals)) return 'The account turned off these reminders.';
+  return nextWindow(now, pref);
+}
+
+// Check immediately before delivery as well as when scheduling. This path
+// also covers an old outbox row claimed by the retry job after a restart.
+export async function beforeReminder(row: EmailOutbox, now: Date): Promise<Date | string | null> {
+  const { accountId, relatedId, relatedType, templateKey } = row;
+  const trial = relatedType === 'TrialReminder';
+  const renewal = relatedType === 'BillingInvoice' && ['billing.invoice_overdue', 'billing.invoice_reminder', 'billing.renewal_invoice'].includes(templateKey);
+  if (!trial && !renewal) return null;
+  if (!accountId || !relatedId) return 'The account or payment record is missing.';
+  return outsideTenant('billing: verify the reminder before delivery', async () => {
+    let cycle: string;
+    if (trial) {
+      const sub = await db.subscription.findUnique({ where: { accountId } });
+      const end = sub?.trialEndsAt;
+      if (!sub || !end || relatedId !== [sub.id, istDate(end), trialStep(end, now)].join(':')) return 'This trial reminder is out of date.';
+      const owner = await db.accountMembership.findFirst({ where: { accountId, status: 'ACTIVE', role: 'OWNER' }, orderBy: { createdAt: 'asc' } });
+      if (!owner || !(await db.user.count({ where: { id: owner.userId, isActive: true, email: row.toEmail } }))) return 'The trial owner changed.';
+      cycle = 'trial:' + istDate(end);
+    } else {
+      const inv = await db.billingInvoice.findFirst({ where: { accountId, id: relatedId } });
+      if (!inv || inv.status !== 'ISSUED' || inv.paymentReviewId) return 'The invoice no longer requires a payment request.';
+      if (!inv.renewalFor) return null;
+      const { recipientFor } = await import('./invoiceEmail.js');
+      const recipient = await recipientFor(inv);
+      if (!recipient || recipient.email.trim().toLowerCase() !== row.toEmail.trim().toLowerCase()) return 'The billing recipient changed.';
+      // The initial tax invoice is a billing document, separate from reminder preferences.
+      if (templateKey === 'billing.renewal_invoice') {
+        const sub = await db.subscription.findUnique({ where: { accountId } });
+        if (!await db.account.count({ where: { id: accountId, suspendedAt: null } })) return 'Account access is paused.';
+        return !sub || sub.status !== 'active' || sub.cancelAtPeriodEnd || !sub.currentPeriodEnd || istDate(sub.currentPeriodEnd) !== inv.renewalFor
+          ? 'The renewal is no longer current.' : null;
+      }
+      if (inv.remindersOff) return 'Reminders stopped on this invoice.';
+      cycle = 'renewal:' + inv.renewalFor;
+    }
+    const stopped = await db.emailOptOut.findUnique({ where: { email_templateKey: { email: row.toEmail.trim().toLowerCase(), templateKey } } });
+    if (stopped) return 'The recipient stopped these reminders.';
+    return reminderGate(accountId, cycle, now);
+  });
+}

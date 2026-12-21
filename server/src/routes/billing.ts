@@ -1,3 +1,5 @@
+import { renewalForCustomer } from '../billing/renewalWork.js';
+import { reminderSettings, savePreferences } from '../billing/reminderPolicy.js';
 import { ACCOUNT_BILLING, accountRoleOf } from '../services/accountMembership.js';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -200,6 +202,26 @@ const seesAccountInvoices = async (req: Parameters<typeof authorize>[0]) => {
 
 /** Paying makes a payment link, so it needs the right to change the account's settings, not only to see them. */
 const mayPayInvoices = async (req: Parameters<typeof authorize>[0]) => !(await authorize(req, 'SETTINGS', PermissionAction.EDIT, 'Company Profile'));
+
+billingRouter.get('/billing/renewal', async (req, res) => {
+  if (!(await seesAccountInvoices(req))) return res.status(403).json({ error: 'Ask the account owner or billing administrator to check the next bill.' });
+  const accountId = req.tenant!.accountId;
+  const mayEdit = await mayPayInvoices(req) && await isOwner(accountId, req.auth!.userId);
+  const renewal = await outsideTenant('billing: own renewal', () => renewalForCustomer(accountId));
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json({ ...renewal, mayEdit });
+});
+
+billingRouter.put('/billing/renewal/reminders', async (req, res) => {
+  const accountId = req.tenant!.accountId;
+  if (!(await seesAccountInvoices(req)) || !(await mayPayInvoices(req)) || !(await isOwner(accountId, req.auth!.userId)))
+    return res.status(403).json({ error: 'Only the account owner can change reminder delivery.' });
+  const parsed = reminderSettings.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Choose a start and a later end between 9 am and 7 pm India time.' });
+  const saved = await outsideTenant('billing: save own reminder choices', () => savePreferences(accountId, req.auth!.userId, parsed.data));
+  if (!saved) return res.status(409).json({ error: 'Someone changed the reminder settings. Reload before saving.' });
+  res.json({ preferences: saved });
+});
 
 billingRouter.get('/billing/invoices', async (req, res) => {
   if (!(await seesAccountInvoices(req))) return res.status(403).json({ error: 'Only the people who look after this account see its invoices.' });

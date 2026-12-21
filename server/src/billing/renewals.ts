@@ -8,7 +8,8 @@ import { rupees } from '../services/pricing/engine.js';
 import { SYSTEM_OPERATOR } from '../routes/ops.js';
 import { addOnLines } from './addOns.js';
 import { autoSend } from './booksConnector.js';
-import { createDraft, dealLine, issueInvoice } from './invoices.js';
+import { renewalLines } from './renewalPricing.js';
+import { createDraft, issueInvoice } from './invoices.js';
 import { recipientFor, recordedSend } from './invoiceEmail.js';
 import { invoicing } from './invoicing.js';
 import { istDate as istDay } from '../utils/istDate.js';
@@ -79,7 +80,7 @@ async function tellOwner(accountId: string, inv: { id: string; accountId: string
         period: inv.periodStart && inv.periodEnd ? `${words(inv.periodStart)} to ${words(inv.periodEnd)}` : 'the next period',
         renewsOn: inv.periodStart ? words(inv.periodStart) : '',
         dueOn: inv.dueDate ? words(istDay(inv.dueDate)) : '',
-        billingUrl: `${app}/`,
+        billingUrl: `${app}/?app=admin&open=invoices&invoice=${encodeURIComponent(inv.id)}`,
       },
     }),
   )
@@ -93,7 +94,14 @@ export async function runRenewals(now = new Date(), only?: string[]): Promise<Re
     const settings = await invoicing();
     const out: RenewalRun = { issued: 0, skipped: 0, failed: [] };
     if (!settings.renewals.on) return out;
-    for (const sub of await dueRenewals(now, settings.renewals.daysBefore, only)) {
+    const due = await dueRenewals(now, settings.renewals.daysBefore, only);
+    const accounts = await platformPrisma.account.findMany({ where: { id: { in: due.map(s => s.accountId) }, suspendedAt: null }, select: { id: true } });
+    const eligible = new Set(accounts.map(a => a.id));
+    for (const sub of due) {
+      if (!eligible.has(sub.accountId)) {
+        out.skipped += 1;
+        continue;
+      }
       const startIso = istDay(sub.currentPeriodEnd!);
       const period = sub.billingInterval === 'year' ? 'YEARLY' : 'MONTHLY';
       const lastIso = new Date(periodEnd(utcDay(startIso), period).getTime() - 86_400_000).toISOString().slice(0, 10);
@@ -108,9 +116,7 @@ export async function runRenewals(now = new Date(), only?: string[]): Promise<Re
       try {
         if (!draftId) {
           /* The offer's price only if it lasts beyond the moment the paid period ends. */
-          const line = dealLine(sub, sub.currentPeriodEnd!);
-          /* Apps the customer added on their own renew beside the plan, each on its own line (billing/addOns.ts). */
-          const lines = [...(line && line.amount > 0 ? [line] : []), ...(await addOnLines(sub.accountId, sub.billingInterval))];
+          const lines = renewalLines(sub, await addOnLines(sub.accountId, sub.billingInterval));
           if (!lines.length) {
             out.skipped += 1;
             continue;

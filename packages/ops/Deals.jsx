@@ -288,7 +288,7 @@ export function DealDrawer({ open, account, onClose, onDone, openInvoice }) {
 
 const STATUS = { active: ['Active', 'ws-pill ws-pill--ok'], trialing: ['Trial', 'ws-pill ws-pill--warn'], past_due: ['Overdue', 'ws-pill ws-pill--danger'], paused: ['Paused', 'ws-pill ws-pill--off'], cancelled: ['Cancelled', 'ws-pill ws-pill--off'] };
 
-export function Subscriptions({ openCustomer, initialStatus = 'active', views }) {
+export function Subscriptions({ openCustomer, openRenewals, initialStatus = 'active', views }) {
   const [view, setView] = useQueueView(views, 'subscriptions', initialStatus, {
     tab: [...Object.keys(STATUS), 'all', 'renewing', 'ending'].includes(initialStatus) ? initialStatus : 'active',
     page: 0, q: '',
@@ -334,11 +334,12 @@ export function Subscriptions({ openCustomer, initialStatus = 'active', views })
         title="Subscriptions"
         description="Plans, apps and renewals, before GST. Change one from the customer’s Subscription tab; customers see the change the next time they load a page."
         counts={counts}
-        actions={
+        actions={<>
+          {openRenewals && <button type="button" className="ws-btn ws-btn--primary" onClick={openRenewals}>Renewal follow-ups</button>}
           <button type="button" className="ws-btn ws-btn--quiet" onClick={exportCsv} disabled={!d?.subscriptions?.length}>
             {d?.total > d?.pageSize ? 'Export page' : 'Export'}
           </button>
-        }
+        </>}
       />
       <Tabs
         label="Which subscriptions"

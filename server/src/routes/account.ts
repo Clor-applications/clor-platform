@@ -29,6 +29,7 @@ import { InvitationError, createInvitation, listInvitations, resendInvitation, r
 import { entitlementFor } from '../services/entitlements.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { enabledAppsByCompany } from '../services/companyApps.js';
+import { dealRate } from '../billing/renewalPricing.js';
 import { getSubscription } from '../services/subscriptions.js';
 import { accountEntities, dataHealth, monthlyRunRate, subscriptionWatch } from '../services/accountHealth.js';
 
@@ -162,7 +163,7 @@ accountRouter.get('/account/overview', ACCOUNT_VIEW, (req, res) =>
     security: { withAuthenticator, activeUsers: users.filter((u) => u.isActive).length },
     /* Seats bought per app; null where an app is not seat-metered. Seats in use are the Workspace's to count from the directory. */
     seats: subscription ? subscription.items.map((i) => ({ app: i.appCode, bought: i.seats ?? null })) : null,
-    runRate: monthlyRunRate(subscription),
+    runRate: (subscription && await dealRate(subscription)) ?? monthlyRunRate(subscription),
     renewal: subscriptionWatch(subscription, bills),
     dataHealth: health,
     companies: orgs.map((o) => {

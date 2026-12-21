@@ -70,9 +70,19 @@ export function cleanBuyer(input: any, fallbackName: string): { buyer: Buyer; pr
 
 /** What the customer is billed: lines, GST by CLOR's standing and the buyer's state, and the total. */
 export async function totalsFor(lines: Line[], buyerStateCode: string | null) {
+  return invoiceTotals(lines, buyerStateCode, await taxSetting());
+}
+
+export function invoiceTotals(lines: Line[], buyerStateCode: string | null, gst: Awaited<ReturnType<typeof taxSetting>>) {
   const subtotal = lines.reduce((s, l) => s + l.amount, 0);
-  const tax = gstOn(subtotal, await taxSetting(), buyerStateCode);
+  const tax = gstOn(subtotal, gst, buyerStateCode);
   return { subtotal, tax, taxTotal: tax.amount, total: subtotal + tax.amount };
+}
+
+export function buyerLocation(branch?: { state: string | null; gstin: string | null } | null) {
+  const gstin = branch?.gstin && isValidGstinFormat(branch.gstin) ? branch.gstin.toUpperCase() : null;
+  const state = branch?.state || null;
+  return { state, gstin, stateCode: gstin ? gstinStateCode(gstin) : state ? deriveStateCodeFromInput(state) || null : null };
 }
 
 /** The customer as CLOR knows them: the account's name, its first company's head office and the owner's email. */
@@ -85,13 +95,9 @@ export async function buyerFor(accountId: string): Promise<Buyer> {
     const branch = org ? await platformPrisma.branch.findFirst({ where: { orgId: org.id, isActive: true }, orderBy: { createdAt: 'asc' }, select: { addressLine1: true, addressLine2: true, city: true, state: true, gstin: true } }) : null;
     const owner = await platformPrisma.accountMembership.findFirst({ where: { accountId, role: 'OWNER' }, orderBy: { createdAt: 'asc' }, select: { userId: true } });
     const user = owner ? await platformPrisma.user.findUnique({ where: { id: owner.userId }, select: { email: true } }) : null;
-    const gstin = branch?.gstin && isValidGstinFormat(branch.gstin) ? branch.gstin.toUpperCase() : null;
-    const state = branch?.state || null;
     return {
       name: org?.name || account.name,
-      gstin,
-      stateCode: gstin ? gstinStateCode(gstin) : state ? deriveStateCodeFromInput(state) || null : null,
-      state,
+      ...buyerLocation(branch),
       address: [branch?.addressLine1, branch?.addressLine2, branch?.city].filter(Boolean).join(', ') || null,
       email: user?.email || null,
     };
