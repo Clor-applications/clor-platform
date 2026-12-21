@@ -99,7 +99,7 @@ export async function dueReminders(settings: Reminders, now = new Date(), only?:
       where: {
         ...(only ? { accountId: { in: only } } : {}),
         status: 'ISSUED',
-        remindersOff: false,
+        remindersOff: false, paymentReviewId: null,
         issueDate: { gte: since },
         reminderCount: { lt: settings.cap },
         /* A day wider on each side than the furthest step: the day keys below decide exactly. */

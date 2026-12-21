@@ -1,3 +1,4 @@
+import { decisionSchema, reviewPayment } from '../billing/paymentReview.js';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
@@ -43,7 +44,7 @@ async function providersView() {
 
 opsPaymentsRouter.get('/ops/payments', (_req, res) =>
   outsideTenant('ops: payment providers', async () => {
-    res.json({ providers: await providersView(), statuses: EVENT_STATUSES });
+    res.json({ providers: await providersView(), statuses: EVENT_STATUSES, reviewCount: await platformPrisma.paymentEvent.count({ where: { status: 'REVIEW' } }) });
   }),
 );
 
@@ -131,7 +132,22 @@ opsPaymentsRouter.get('/ops/payments/events', (req, res) =>
     const gateway = q.gateway && (isCode(q.gateway) || q.gateway === 'test') ? q.gateway : undefined;
     const beforeId = typeof q.beforeId === 'string' ? q.beforeId : undefined;
     if (beforeId && !before) return res.status(400).json({ error: 'Refresh the payments log.' });
-    res.json(await listEvents({ status: q.status, gateway, before, beforeId, week: q.window === 'week' }));
+    res.json(await listEvents({ actor: req.auth!.userId, finance: ['BILLING', 'SUPER_ADMIN'].includes(res.locals.operatorRole), status: q.status, gateway, before, beforeId, week: q.window === 'week' }));
+  }),
+);
+
+opsPaymentsRouter.post('/ops/payments/events/:id/review', requireOperatorRole('BILLING'), requireOperatorStepUp, (req: Request, res) =>
+  outsideTenant('ops: finance review of a verified payment', async () => {
+    const parsed = decisionSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Check the reference, amount and evidence for this decision.' });
+    const eventId = String(req.params.id);
+    try {
+      const result = await reviewPayment(eventId, req.auth!.userId, parsed.data);
+      await audit(req, 'PAYMENT_REVIEW_' + parsed.data.action, {}, { eventId, note: parsed.data.note, status: result.status });
+      res.json(result);
+    } catch (e) {
+      return refused(res, e);
+    }
   }),
 );
 

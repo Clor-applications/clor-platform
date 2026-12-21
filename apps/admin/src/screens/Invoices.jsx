@@ -34,7 +34,7 @@ export function fyStart(now = new Date()) {
 export function invoiceFigures(invoices, now = new Date()) {
   const from = fyStart(now);
   const paid = invoices.filter((i) => i.status === 'PAID' && new Date(i.paidAt || i.issueDate) >= from);
-  const unpaid = invoices.filter((i) => i.status === 'ISSUED');
+  const unpaid = invoices.filter((i) => i.status === 'ISSUED' && !i.checkingPayment);
   /* GST charged on this year's issued and paid invoices. */
   const thisFy = invoices.filter((i) => (i.status === 'PAID' || i.status === 'ISSUED') && new Date(i.issueDate || i.createdAt) >= from);
   const next = [...unpaid].sort((a, b) => new Date(a.dueDate || a.issueDate) - new Date(b.dueDate || b.issueDate))[0] || null;
@@ -100,6 +100,7 @@ export default function Invoices({ params }) {
             <Empty icon={EMPTY_ICON} compact>No invoices yet. CLOR’s tax invoices for your plan will appear here.</Empty>
           ) : (
             <>
+              {invoices.some(i => i.checkingPayment) && <p className="ws-notice">Finance is checking a payment. Please do not pay the invoice under review again.</p>}
               <p className="ws-foot-note ws-invoice-hint">
                 Open an invoice to print, save as PDF, or see the GST breakdown.
                 {f.unpaidCount ? (

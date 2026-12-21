@@ -150,6 +150,7 @@ export async function sendInvoiceEmail(invoiceId: string, opts: SendOpts): Promi
   if (!(SEND_KINDS as readonly string[]).includes(kind)) throw new PaymentsError('Choose what to send.', 400);
   const inv = await getInvoice(invoiceId);
   if (inv.status !== 'ISSUED') refuseStatus(inv.status);
+  if (inv.paymentReviewId) throw new PaymentsError('Payment is under review. Wait for Finance before sending a payment request.', 409);
   /* The switch on the invoice stops the automatic reminders; a person may still send one. */
   if (auto && kind === 'REMINDER' && inv.remindersOff) return { sent: false, skipped: 'REMINDERS_OFF', to: null };
   const to = await recipientFor(inv);
@@ -171,6 +172,7 @@ export async function sendInvoiceEmail(invoiceId: string, opts: SendOpts): Promi
     /* Read again, last thing: it may have been paid or cancelled since, or found paid while the link was made. */
     const now = await getInvoice(invoiceId);
     if (now.status !== 'ISSUED') refuseStatus(now.status);
+    if (now.paymentReviewId) throw new PaymentsError('Payment is under review. Wait for Finance before sending a payment request.', 409);
     const dueIso = now.dueDate ? istDay(now.dueDate) : null;
     /* Overdue from the day after the due date, in India: on the due date itself the mail says it is due, not that it is a day late. */
     const overdue = Boolean(dueIso && istDay(new Date()) > dueIso);

@@ -293,11 +293,11 @@ export const SCREENS = {
   approvals: ({ route, go, views }) => <Approvals id={route.id} {...workReturn(route, go, () => go('approvals'))} views={views} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
   /* Payments holds the gateways too (keys, test and live) on its Providers tab, so the menu has no Gateways entry of its own. */
   wallet: ({ route, go, me }) => <CreditWallet key={route.id} me={me} go={go} accountId={route.id} />,
-  payments: ({ go, me, route, views }) => <Payments key={route.params.status || 'providers'} views={views} initialStatus={route.params.status} role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
+  payments: ({ go, me, route, views }) => <Payments openInvoice={id => go('invoices', {}, id)} key={route.params.status || 'providers'} views={views} initialStatus={route.params.status} role={me.role} openCustomer={(id) => go('customers', {}, id)} />,
   tax: ({ me }) => <TaxSettings role={me.role} />,
   invoices: ({ route, go, me }) =>
     route.id ? (
-      <InvoicePage key={route.id} id={route.id} role={me.role} {...workReturn(route, go, () => go('invoices'))} openCustomer={(id) => go('customers', {}, id)} />
+      <InvoicePage openReviews={() => go('payments', { status: 'REVIEW' })} key={route.id} id={route.id} role={me.role} {...workReturn(route, go, () => go('invoices'))} openCustomer={(id) => go('customers', {}, id)} />
     ) : (
       <Invoices key={route.params.status || 'all'} role={me.role} initialStatus={route.params.status || 'all'} openInvoice={(id) => go('invoices', {}, id)} />
     ),
