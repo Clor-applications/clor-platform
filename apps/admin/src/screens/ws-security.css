@@ -558,3 +558,13 @@
   .ws-signin-log td[data-caption]::before { content: attr(data-caption); color: rgb(var(--fg-muted)); }
   .ws .ws-signin-log tbody tr td[data-caption]:empty { display: none; }
 }
+
+.ws-audit-report { display: grid; gap: 8px; line-height: 1.5; overflow-wrap: anywhere; }
+.ws-audit-report details[open] > * + * { margin-top: 8px; }
+.ws-audit-report .ws-audit-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ws-audit-report .ws-audit-summary { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ws-audit-report summary, .ws-audit-report .ws-btn { min-height: 44px; cursor: pointer; }
+.ws-audit-report summary { font-weight: 600; padding-block: 10px; }
+.ws-audit-report p { margin: 0; }
+.ws-audit-report fieldset { display: flex; flex-wrap: wrap; column-gap: 16px; min-width: 0; padding-block: 10px; }
+.ws-audit-report label { display: inline-flex; align-items: center; min-height: 44px; gap: 8px; }

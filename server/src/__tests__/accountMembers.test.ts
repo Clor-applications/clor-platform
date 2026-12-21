@@ -236,6 +236,28 @@ describe('the account’s people', () => {
     expect((await request(app).get('/api/account/audit').set(at(other)).expect(200)).body.events.map((e: any) => e.targetId)).not.toContain(p.userId);
   });
 
+  it('counts whole Indian reporting days and binds each audit page to current access and filters', async () => {
+    const o = await owner('report'), other = await owner('separate');
+    const reader = await person(o, 'report-reader');
+    const atTimes = ['2025-01-31T18:29:59.999Z', '2025-01-31T18:30:00Z', '2025-02-28T18:29:59.999Z', '2025-02-28T18:30:00Z'];
+    await outsideTenant('test account audit dates', () => platformPrisma.accountAuditEvent.createMany({
+      data: atTimes.map(createdAt => ({ accountId: o.accountId, targetType: 'Account', action: 'TEST_REPORT', createdAt: new Date(createdAt) })),
+    }));
+    const query = { from: '2025-02-01', to: '2025-02-28', action: 'TEST_REPORT', limit: 1 };
+    const read = (user: Parameters<typeof at>[0], more = {}) => request(app).get('/api/account/audit').set(at(user)).query({ ...query, ...more });
+    const first = (await read(o).expect(200)).body;
+    expect(first).toMatchObject({ total: 2, accountId: o.accountId, viewerId: o.userId, events: [{ at: atTimes[2] }] });
+    const older = { asOf: first.asOf, cursor: first.next };
+    const second = (await read(o, older).expect(200)).body;
+    expect(second).toMatchObject({ next: null, asOf: first.asOf, events: [{ at: '2025-01-31T18:30:00.000Z' }] });
+    await read(reader, older).expect(403);
+    await read(other, older).expect(409);
+    await read(o, { ...older, action: 'MEMBER_SUSPENDED' }).expect(409);
+    await read(o, { to: '2025-02-29' }).expect(400);
+    await read(o, { to: '2025-01-31' }).expect(400);
+    expect((await read(o, { asOf: '2025-02-15T00:00:00.000Z' }).expect(200)).body.total).toBe(1);
+  });
+
   it('signs a member out of every session while keeping their access, and flags who has no authenticator', async () => {
     const o = await owner('signout');
     const p = await person(o, 'laptop-lost', 'Accountant');

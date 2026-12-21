@@ -1,12 +1,16 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const exportRows = vi.hoisted(() => vi.fn());
+vi.mock('@ui/components/ListToolbar', () => ({ exportRows }));
 const accountAudit = vi.hoisted(() => vi.fn());
 vi.mock('@platform/admin/account', () => ({ accountAudit: (...a) => accountAudit(...a) }));
 
 import AccountActivity from './AccountActivity';
 
 beforeEach(() => {
+  exportRows.mockReset();
+  localStorage.clear();
   accountAudit.mockReset().mockResolvedValue({
     events: [
       { id: 'e2', at: '2026-10-25T10:00:00Z', action: 'MEMBER_SUSPENDED', result: 'OK', actor: { id: 'u1', name: 'Rohit' }, targetName: 'Kavya', message: 'Suspended in the account' },
@@ -83,4 +87,73 @@ describe('Workspace → Audit log', () => {
     await waitFor(() => expect(screen.queryByText('Suspended in the account')).toBeNull());
     expect(screen.getByText('Refused: needs an account role')).toBeInTheDocument();
   });
+});
+
+const event = (id, name) => ({ id, at: '2025-02-28T18:29:59.999Z', action: 'ACCOUNT_RENAMED', result: 'OK', actor: { id: 'a', name } });
+const report = { viewerId: 'owner', accountId: 'client', asOf: '2025-03-01T00:00:00.000Z', total: 2, events: [event('one', 'Alex')], next: 'one' };
+const remainder = { ...report, total: undefined, events: [event('two', 'Meera')], next: null };
+
+it('uses the full date range and selection when exporting a match that is on a later page', async () => {
+  accountAudit.mockResolvedValue(report);
+  render(<AccountActivity />);
+  await screen.findByText(/2 events · 1 loaded/);
+  fireEvent.change(screen.getByPlaceholderText('Search loaded events'), { target: { value: 'meera' } });
+  await screen.findByText(/No matches loaded/);
+  accountAudit.mockResolvedValueOnce(report).mockResolvedValueOnce(remainder);
+  fireEvent.click(screen.getByText('Export'));
+  await screen.findByText(/1 matching event exported/);
+  expect(accountAudit).toHaveBeenLastCalledWith(expect.objectContaining({ cursor: 'one', asOf: report.asOf }));
+  expect(exportRows.mock.calls[0][0].rows).toMatchObject([{ who: 'Meera' }]);
+  expect(exportRows.mock.calls[0][0].rows[0].when).toMatch(/28 Feb 2025/);
+});
+
+it.each([{ accountId: 'other' }, { viewerId: 'other' }, { asOf: 'changed' }, { events: report.events }, { events: [] }])('discards the entire download when a page changes %o', async change => {
+  accountAudit.mockResolvedValueOnce(report).mockResolvedValueOnce(report).mockResolvedValueOnce({ ...remainder, ...change });
+  render(<AccountActivity />);
+  await screen.findByText(/2 events · 1 loaded/);
+  fireEvent.click(screen.getByText('Export'));
+  await screen.findByText(/Could not verify the full report/);
+  expect(exportRows).not.toHaveBeenCalled();
+});
+
+it('clears account records when export permission is removed partway through', async () => {
+  accountAudit.mockResolvedValueOnce(report).mockResolvedValueOnce(report).mockRejectedValueOnce({ status: 403 });
+  render(<AccountActivity />);
+  await screen.findByText(/2 events · 1 loaded/);
+  fireEvent.click(screen.getByText('Export'));
+  await screen.findByText(/Access changed/);
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(exportRows).not.toHaveBeenCalled();
+});
+
+it('pins selected columns privately for this viewer and account, with no people or search terms', async () => {
+  accountAudit.mockResolvedValue(report);
+  const first = render(<AccountActivity />);
+  await screen.findByText(/2 events · 1 loaded/);
+  fireEvent.click(screen.getByText(/Default view and export/));
+  fireEvent.click(screen.getByLabelText('Who'));
+  fireEvent.click(screen.getByText('Save as default'));
+  expect(localStorage.getItem('clor.accountAudit.v1.client.owner')).not.toContain('Alex');
+  first.unmount();
+  const again = render(<AccountActivity />);
+  await screen.findByText(/Default view and export columns · Saved/);
+  expect(screen.getByLabelText('Who')).not.toBeChecked();
+  again.unmount();
+  accountAudit.mockResolvedValue({ ...report, accountId: 'new' });
+  render(<AccountActivity />);
+  await screen.findByText(/2 events · 1 loaded/);
+  expect(screen.getByLabelText('Who')).toBeChecked();
+});
+
+it('cancels a pending download on request and discards a late reply', async () => {
+  let finish;
+  accountAudit.mockResolvedValueOnce(report).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  render(<AccountActivity />);
+  await screen.findByText(/2 events · 1 loaded/);
+  fireEvent.click(screen.getByText('Export'));
+  fireEvent.click(screen.getByText('Stop export'));
+  finish(report);
+  await screen.findByText(/Stopped. No file was saved/);
+  expect(accountAudit).toHaveBeenCalledTimes(2);
+  expect(exportRows).not.toHaveBeenCalled();
 });
