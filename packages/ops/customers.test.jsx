@@ -605,3 +605,37 @@ it('requires Support to check an uncertain invitation and refreshes without send
   await waitFor(() => expect(screen.getByRole('button', { name: 'Resend invite' })).toBeEnabled());
   expect(api.opsResendInvitation.mock.calls).toEqual([['a1', 'i1', 'Owner requested replacement', 2]]);
 });
+
+it('finds older invitations by address and expiry without giving a viewer resend rights', async () => {
+  api.opsAccount.mockResolvedValue(detail());
+  api.opsCustomerUsers.mockResolvedValue({ users: [], invitations: Array.from({ length: 12 }, (_, i) => ({
+    id: 'invite' + i, email: 'staff' + i + '@example.test', accountRole: 'MEMBER', status: 'PENDING',
+    expiresAt: '2099-01-01', lastSentAt: '2026-11-01', sendCount: 1, expired: i === 11,
+  })) });
+  render(<CustomerPage id="a1" tab="users" role="READ_ONLY" back={() => {}} setTab={() => {}} />);
+  const search = await screen.findByLabelText('Find invitation by email');
+  expect(screen.queryByText('staff11@example.test')).toBeNull();
+  fireEvent.change(search, { target: { value: 'Staff11' } });
+  expect(screen.getByText('staff11@example.test')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Invitation status'), { target: { value: 'waiting' } });
+  expect(screen.getByText(/No matching invitations/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Invitation status'), { target: { value: 'expired' } });
+  expect(screen.getByText('staff11@example.test')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(screen.getByText('staff0@example.test')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Resend invite' })).toBeNull();
+});
+
+it('removes the previous invitation and address filter when Support loses access', async () => {
+  api.opsAccount.mockResolvedValue(detail());
+  api.opsCustomerUsers.mockResolvedValueOnce({ users: [], invitations: [
+    { id: 'i1', email: 'ravi@rao.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2099-01-01', lastSentAt: '2026-11-01', sendCount: 1 },
+  ] }).mockRejectedValueOnce({ status: 403 });
+  render(<CustomerPage id="a1" tab="users" role="SUPPORT" back={() => {}} setTab={() => {}} />);
+  fireEvent.change(await screen.findByLabelText('Find invitation by email'), { target: { value: 'ravi@rao.in' } });
+  expect(screen.getByText('ravi@rao.in')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh invitations' }));
+  await waitFor(() => expect(screen.queryByText('ravi@rao.in')).toBeNull());
+  expect(screen.queryByLabelText('Find invitation by email')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Resend invite' })).toBeNull();
+});

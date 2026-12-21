@@ -1688,3 +1688,19 @@ html[data-portal='ops'] #ops-main .ops-invite-refresh { justify-self: start; }
   html[data-portal='ops'] #ops-main .ops-account-users .ws-item-sub { white-space: normal; }
   html[data-portal='ops'] #ops-main .ops-account-users .ws-btn { margin: 0 !important; }
 }
+
+.ops-invite-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ops-invite-tools .ui-input { flex: 1 1 220px; min-width: 0; max-width: 26rem; }
+.ops-invite-tools .ui-select { width: auto; max-width: 100%; }
+@media (max-width: 768px) {
+  html[data-portal='ops'] #ops-main .ops-invite-tools :is(.ui-input, .ui-select, .ws-btn) {
+    min-height: 44px !important;
+    font-size: 16px;
+  }
+  .ops-invite-tools .ui-input { flex-basis: 100%; }
+}
+
+.ops-invite-rows + nav { flex-wrap: wrap; }
+@media (max-width: 768px) {
+  html[data-portal='ops'] #ops-main .ops-invite-rows + nav .ws-btn { min-height: 44px !important; }
+}

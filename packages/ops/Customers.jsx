@@ -5,7 +5,7 @@ import { useConnectionCheck } from '@ui/hooks/useConnectionCheck';
 import { SyncReceipt } from '@ui/components/ui/SyncReceipt';
 import { activityLabel } from './connectionActivity';
 import { customerStatus, unpaidOf } from './customerStatus';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, ChevronRight, Search } from '@ui/components/ui/lineIcons';
 
 import { notify } from '@ui/components/ui/notify';
@@ -1121,12 +1121,34 @@ const ACCOUNT_ROLE = { OWNER: 'Owner', ADMIN: 'Administrator', BILLING_ADMIN: 'B
 function Users({ id, role, name }) {
   const [receipt, setReceipt] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const request = useRef(0);
+  const [inviteSearch, setInviteSearch] = useState('');
+  const [inviteStatus, setInviteStatus] = useState('all');
+  const [invitePage, setInvitePage] = useState(0);
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
   const [act, setAct] = useState(null); // { kind, user | invitation }
   const load = useCallback(() => {
+    const attempt = ++request.current;
     setRefreshing(true);
-    opsCustomerUsers(id).then((r) => (setD(r), setError(''))).catch((e) => setError(errorWords(e, 'load the users'))).finally(() => setRefreshing(false));
+    opsCustomerUsers(id).then(r => {
+      if (attempt !== request.current) return;
+      setD(r);
+      setError('');
+    }).catch(e => {
+      if (attempt !== request.current) return;
+      if ([401, 403].includes(e?.status)) {
+        setD(null);
+        setAct(null);
+        setReceipt('');
+        setInviteSearch('');
+        setInvitePage(0);
+        setInviteStatus('all');
+      }
+      setError(errorWords(e, 'load the users'));
+    }).finally(() => {
+      if (attempt === request.current) setRefreshing(false);
+    });
   }, [id]);
   useEffect(load, [load]);
   const support = may(role, 'SUPPORT');
@@ -1170,6 +1192,10 @@ function Users({ id, role, name }) {
 
   if (!d) return error ? <Err onRetry={load}>{error}</Err> : <Loading />;
   const who = act?.user ? act.user.name || act.user.email : act?.invitation?.email;
+  const inviteMatches = d.invitations.filter(i => i.email.toLowerCase().includes(inviteSearch.trim().toLowerCase())
+    && (inviteStatus === 'all' || (inviteStatus === 'expired' ? i.expired : !i.expired)));
+  const invitePages = Math.ceil(inviteMatches.length / 10);
+  const shownPage = Math.max(0, Math.min(invitePage, invitePages - 1));
   return (
     <>
       <div className="ws-table-wrap">
@@ -1214,14 +1240,29 @@ function Users({ id, role, name }) {
         </table>
       </div>
       <Panel title="Invitations not taken up">
-        <button type="button" className="ws-btn ws-btn--quiet ops-invite-refresh" onClick={load} disabled={refreshing}>
-          {refreshing ? 'Refreshing invitations…' : 'Refresh invitations'}
-        </button>
+        <div className="ops-invite-tools" role="search" aria-label="Open invitations">
+          {d.invitations.length > 0 && <>
+            <input type="search" className="ui-input" value={inviteSearch} aria-label="Find invitation by email"
+              placeholder="Find invitation by email" onChange={e => { setInviteSearch(e.target.value); setInvitePage(0); }} />
+            <select className="ui-select" aria-label="Invitation status" value={inviteStatus}
+              onChange={e => { setInviteStatus(e.target.value); setInvitePage(0); }}>
+              <option value="all">Waiting and expired</option>
+              <option value="waiting">Waiting to join</option>
+              <option value="expired">Expired links</option>
+            </select>
+            {(inviteStatus !== 'all' || inviteSearch) && <button type="button" className="ws-btn ws-btn--quiet"
+              onClick={() => { setInviteSearch(''); setInviteStatus('all'); setInvitePage(0); }}>Clear filters</button>}
+          </>}
+          <button type="button" className="ws-btn ws-btn--quiet ops-invite-refresh" onClick={load} disabled={refreshing}>
+            {refreshing ? 'Refreshing invitations…' : 'Refresh invitations'}
+          </button>
+        </div>
         {receipt && <p role="status" className="ws-notice">{receipt}</p>}
         {error && <p role="alert">This list may be out of date. Refresh before resending.</p>}
-        {d.invitations.length ? (
+        {inviteMatches.length > 0 ? <>
+          <p className="ws-card-blurb" role="status">{inviteMatches.length} {inviteMatches.length === 1 ? 'invitation' : 'invitations'} · Only waiting and expired links appear here.</p>
           <ul className="ws-list ops-invite-rows">
-            {d.invitations.map((i) => (
+            {inviteMatches.slice(shownPage * 10, (shownPage + 1) * 10).map((i) => (
               <li key={i.id}>
                 <div className="ws-item">
                   <span className="ws-item-text">
@@ -1237,9 +1278,11 @@ function Users({ id, role, name }) {
               </li>
             ))}
           </ul>
-        ) : (
-          <p className="ws-card-blurb">No invitation is waiting to be accepted.</p>
-        )}
+          <Pager page={shownPage} pages={invitePages} onPage={setInvitePage} />
+        </> : !error && <p className="ws-card-blurb" role="status">
+          {d.invitations.length ? 'No matching invitations. Clear the filters or check the address.' : 'No invitation is waiting to be accepted.'}
+          {' '}For joined or withdrawn invitations, ask the owner to check Admin Centre → Members → Invited.
+        </p>}
       </Panel>
       <ReasonDrawer
         open={Boolean(act)}
