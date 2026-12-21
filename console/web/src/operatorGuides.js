@@ -26,8 +26,8 @@ export const guides = {
     goal: 'Review new alerts and decisions',
     purpose: 'Find warnings, open problems and changes waiting for an owner.',
     steps: [
-      'Read active alarms first, then incidents and approval requests.',
-      'Open the item to see the latest status. Pass urgent items to the named person or the engineer on duty.',
+      'Read active warnings first. An open incident is a problem the team is following. A cleared warning can still need a client check.',
+      'Open the item for its latest status. Ask the person who opened the incident who is investigating now. If they are unavailable, ask your shift lead.',
       'Mark items read once reviewed. This changes your unread list in this browser only.',
     ],
     verify: 'Reopen the original item to check progress. Reading a notice leaves the problem open.',

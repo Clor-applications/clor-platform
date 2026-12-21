@@ -28,7 +28,16 @@
 .con-notification-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.8rem; }
 .con-notification-meta time { color: rgb(var(--fg-subtle)); }
 .con-notification-list h2 { margin: 5px 0 0; font-size: 1rem; }
-.con-notification-list p { margin: 3px 0 0; }
+.con-notification-list p { margin: 6px 0 0; line-height: 1.5; max-width: 72ch; }
+.con-inbox .con-notification-list { margin-block: 14px; }
+.con-inbox .con-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+@media (max-width: 768px) {
+  .con-inbox .con-head-actions .ui-btn { min-height: 44px; }
+}
+@media (max-width: 640px) {
+  .con-notification-list li { grid-template-columns: auto minmax(0, 1fr); row-gap: 2px; }
+  .con-notification-list .con-link { grid-column: 2; justify-self: start; }
+}
 
 
 @media (max-width: 900px) {
