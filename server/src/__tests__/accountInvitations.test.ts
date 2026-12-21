@@ -258,6 +258,9 @@ describe('invitations', () => {
     await accept(tokenFor(email)).expect(200);
     const token = (await request(app).post('/api/auth/login').send({ email, password: PASSWORD }).expect(200)).body.token;
     const m = { token, orgId: o.orgId, branchId: o.branchId };
+    for (const view of ['all', 'search', 'summary']) {
+      await request(app).get('/api/account/invitations').query({ view, ...(view === 'search' ? { q: 'ab' } : {}) }).set(at(m)).expect(403);
+    }
     expect((await request(app).post('/api/account/invitations').set(at(m)).send({ email: mail('x'), grants: [{ orgId: o.orgId }] }).expect(403)).body.code).toBe('ACCOUNT_ROLE_REQUIRED');
   });
 
@@ -318,6 +321,51 @@ describe('invitations', () => {
     await retry(2);
     await accept(tokenFor(email)).expect(410);
   });
+
+  it('searches beyond 200 with literal email punctuation, account scope, stable pages and company setup totals', async () => {
+    const o = await owner('history'), other = await owner('separate');
+    const now = Date.now(), stamp = rnd();
+    const make = (n: number, status: string, email: string, here = false) => ({
+      accountId: o.accountId, email, status, invitedByUserId: o.userId, tokenHash: stamp + '-history-' + n,
+      createdAt: new Date(now - (n > 1 ? 1000 : 86400000)),
+      expiresAt: new Date(now + (n === 1 ? -60000 : 86400000)),
+      grants: JSON.stringify([{ orgId: here ? o.orgId : 'another-company', branchIds: [], roleIds: [] }]),
+    });
+    const oldest = 'north_office+lead@example.test';
+    await outsideTenant('invitation history fixture', () => platformPrisma.accountInvitation.createMany({ data: [
+      make(0, 'PENDING', oldest, true),
+      make(1, 'PENDING', 'lapsed@example.test'),
+      ...Array.from({ length: 201 }, (_, i) => make(i + 2, 'ACCEPTED', 'joined' + i + '@example.test')),
+      make(203, 'PENDING', 'northxoffice@example.test'),
+      make(204, 'EXPIRED', 'manual@example.test'),
+      make(205, 'REVOKED', 'former@example.test'),
+    ] }));
+    const read = (query: object, who = o) => request(app).get('/api/account/invitations').set(at(who)).query(query);
+    const first = (await read({ pageSize: 100 }).expect(200)).body;
+    expect(first).toMatchObject({ total: 206, page: 1, pageSize: 100, counts: { PENDING: 2, EXPIRED: 2, ACCEPTED: 201, REVOKED: 1 } });
+    const second = (await read({ page: 2, pageSize: 100 }).expect(200)).body;
+    const last = (await read({ page: 900, pageSize: 100 }).expect(200)).body;
+    expect(last).toMatchObject({ page: 3, total: 206 });
+    expect(last.invitations).toHaveLength(6);
+    expect(new Set([first, second, last].flatMap(r => r.invitations.map((v: any) => v.id))).size).toBe(206);
+    expect(first.invitations.some((v: any) => v.email === oldest)).toBe(false);
+    const exact = (await read({ email: oldest.toUpperCase() }).expect(200)).body;
+    expect(exact).toMatchObject({ total: 1, invitations: [{ email: oldest, status: 'PENDING' }] });
+    expect((await read({ view: 'search', q: 'NORTH_' }).expect(200)).body.invitations)
+      .toEqual([{ id: exact.invitations[0].id, email: oldest, status: 'PENDING' }]);
+    expect((await read({ view: 'search', q: 'joined' }).expect(200)).body.invitations).toEqual([]);
+    expect((await read({ view: 'search', q: 'north' }, other).expect(200)).body.invitations).toEqual([]);
+    expect((await read({ email: oldest }, other).expect(200)).body.total).toBe(0);
+    expect((await read({ view: 'open' }).expect(200)).body.total).toBe(4);
+    expect((await read({ view: 'pending' }).expect(200)).body.total).toBe(2);
+    expect((await read({ view: 'summary' }).expect(200)).body).toEqual({ pendingHere: true, pendingCount: 2 });
+    await request(app).post('/api/account/invitations/' + exact.invitations[0].id + '/revoke').set(at(o)).expect(200);
+    expect((await read({ view: 'summary' }).expect(200)).body).toEqual({ pendingHere: false, pendingCount: 1 });
+    expect((await read({ view: 'summary' }, other).expect(200)).body).toEqual({ pendingHere: false, pendingCount: 0 });
+    for (const query of [{ pageSize: 201 }, { page: 0 }, { view: 'unknown' }, { view: 'search', q: 'a' }, { email: oldest, q: 'north' }]) {
+      await read(query).expect(400);
+    }
+  }, 90000);
 
   it('records every step in the account’s audit', async () => {
     const o = await owner('audit');

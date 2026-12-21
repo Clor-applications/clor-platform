@@ -62,12 +62,12 @@ const parseGrants = (raw: string): Grant[] => {
 export const shapeInvitation = (i: {
   id: string; email: string; accountRole: string; grants: string; status: string; expiresAt: Date; invitedByUserId: string;
   acceptedAt: Date | null; revokedAt: Date | null; sendCount: number; lastSentAt: Date; createdAt: Date;
-}) => ({
+}, now = new Date()) => ({
   id: i.id,
   email: i.email,
   accountRole: i.accountRole,
   grants: parseGrants(i.grants),
-  status: i.status === 'PENDING' && i.expiresAt < new Date() ? 'EXPIRED' : i.status,
+  status: i.status === 'PENDING' && i.expiresAt <= now ? 'EXPIRED' : i.status,
   expiresAt: i.expiresAt,
   invitedByUserId: i.invitedByUserId,
   acceptedAt: i.acceptedAt,
@@ -230,13 +230,63 @@ export async function createInvitation(req: Request, input: { email?: unknown; a
   });
 }
 
-export async function listInvitations(accountId: string) {
+type InvitationQuery = {
+  view: 'all' | 'open' | 'pending' | 'search' | 'summary';
+  page: number; pageSize: number; email?: string; q?: string;
+};
+
+export async function listInvitations(accountId: string, orgId: string, query: InvitationQuery) {
   return outsideTenant('account invitation: list', async () => {
-    const rows = (await platformPrisma.accountInvitation.findMany({ where: { accountId }, orderBy: { createdAt: 'desc' }, take: 200 })).map(shapeInvitation);
-    const ids = [...new Set(rows.flatMap((r) => r.grants.map((g) => g.orgId)))];
+    const now = new Date();
+    const pending = { status: 'PENDING', expiresAt: { gt: now } };
+    // Prisma uses LIKE for 'contains'. Treat punctuation in an email literally.
+    const part = query.q?.toLowerCase().replace(/[\\%_]/g, '\\$&');
+    const scope = { accountId, ...(query.email ? { email: query.email.toLowerCase() } : part ? { email: { contains: part } } : {}) };
+    const orderBy = [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
+
+    if (query.view === 'search') {
+      const matches = await platformPrisma.accountInvitation.findMany({
+        where: { ...scope, status: { not: 'ACCEPTED' } }, orderBy, take: 5,
+        select: { id: true, email: true, status: true, expiresAt: true },
+      });
+      return { invitations: matches.map(({ id, email, status, expiresAt }) => ({
+        id, email, status: status === 'PENDING' && expiresAt <= now ? 'EXPIRED' : status,
+      })) };
+    }
+
+    if (query.view === 'summary') {
+      // The account count and the current company's setup step have different scopes.
+      const [pendingCount, candidates] = await platformPrisma.$transaction([
+        platformPrisma.accountInvitation.count({ where: { accountId, ...pending } }),
+        platformPrisma.accountInvitation.findMany({
+          where: { accountId, ...pending, grants: { contains: JSON.stringify(orgId) } }, select: { grants: true },
+        }),
+      ], { isolationLevel: 'RepeatableRead' });
+      return { pendingCount, pendingHere: candidates.some(r => parseGrants(r.grants).some(g => g.orgId === orgId)) };
+    }
+
+    const { view, pageSize } = query;
+    const { rows, counts, total, page } = await platformPrisma.$transaction(async tx => {
+      const statuses = await tx.accountInvitation.groupBy({ by: ['status'], where: scope, _count: true });
+      const count = (status: string) => statuses.find(s => s.status === status)?._count ?? 0;
+      const waiting = await tx.accountInvitation.count({ where: { ...scope, ...pending } });
+      const expired = count('EXPIRED') + count('PENDING') - waiting;
+      const counts = { PENDING: waiting, EXPIRED: expired, ACCEPTED: count('ACCEPTED'), REVOKED: count('REVOKED') };
+      const total = view === 'pending' ? waiting : view === 'open' ? waiting + expired : statuses.reduce((sum, s) => sum + s._count, 0);
+      const page = Math.min(query.page, Math.max(1, Math.ceil(total / pageSize)));
+      const state = view === 'pending' ? pending : view === 'open' ? { status: { in: ['PENDING', 'EXPIRED'] } } : {};
+      const rows = await tx.accountInvitation.findMany({
+        where: { ...scope, ...state }, orderBy, skip: (page - 1) * pageSize, take: pageSize,
+      });
+      return { rows: rows.map(row => shapeInvitation(row, now)), counts, total, page };
+    }, { isolationLevel: 'RepeatableRead' });
+    const ids = [...new Set(rows.flatMap(r => r.grants.map(g => g.orgId)))];
     const orgs = ids.length ? await platformPrisma.org.findMany({ where: { accountId, id: { in: ids } }, select: { id: true, name: true } }) : [];
-    const names = new Map(orgs.map((org) => [org.id, org.name]));
-    return withInvitationDelivery(accountId, rows.map((row) => ({ ...row, companies: row.grants.map(({ orgId }) => ({ orgId, name: names.get(orgId) || null })) })));
+    const names = new Map(orgs.map(org => [org.id, org.name]));
+    const invitations = await withInvitationDelivery(accountId, rows.map(row => ({
+      ...row, companies: row.grants.map(({ orgId }) => ({ orgId, name: names.get(orgId) || null })),
+    })));
+    return { invitations, counts, total, page, pageSize };
   });
 }
 

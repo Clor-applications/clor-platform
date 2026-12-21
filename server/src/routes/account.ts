@@ -281,8 +281,21 @@ const invitationError = (res: import('express').Response, e: unknown) => {
   throw e;
 };
 
+const invitationQuery = z.object({
+  view: z.enum(['all', 'open', 'pending', 'search', 'summary']).default('all'),
+  q: z.string().trim().max(254).optional(),
+  email: z.string().trim().min(1).max(254).optional(),
+  page: z.coerce.number().int().positive().max(1_000_000).default(1),
+  pageSize: z.coerce.number().int().positive().max(200).default(200),
+}).refine(({ view, q, email }) => !(q && email) && (view !== 'search' || (q?.length ?? 0) >= 2)
+  && (view !== 'summary' || !(q || email)));
+
 accountRouter.get('/account/invitations', requireAccountRole(...ACCOUNT_ADMINS), async (req, res) => {
-  res.json({ invitations: await listInvitations(req.tenant!.accountId) });
+  const query = invitationQuery.safeParse(req.query);
+  if (!query.success) return res.status(400).json({ error: 'Check the invitation search and page size.' });
+  const { accountId, orgId } = req.tenant!;
+  res.set('Cache-Control', 'private, no-store');
+  res.json(await listInvitations(accountId, orgId, query.data));
 });
 
 accountRouter.post('/account/invitations/import-review', requireAccountRole(...ACCOUNT_ADMINS), async (req, res) => {
