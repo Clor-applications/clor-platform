@@ -58,3 +58,13 @@ export async function readerStatuses(readers: Reader[], now: Date) {
   }
   return result;
 }
+
+// Staff automation reads only active connectors and queue receipts. A later
+// configuration poll does not refresh the age of the queue report.
+export function activeQueueReports() {
+  return peoplePrisma.siteAgent.findMany({
+    where: { isActive: true },
+    select: { id: true, accountId: true, orgId: true, name: true, ...queueFields },
+    orderBy: [{ oldestQueuedAt: 'asc' }, { id: 'asc' }],
+  });
+}
