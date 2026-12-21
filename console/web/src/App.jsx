@@ -7,6 +7,7 @@ import { api } from './api';
 import { GuardProvider, Loading, Notice } from './kit';
 import OperatorGuide from './OperatorGuide';
 import DeveloperHome from './DeveloperHome';
+import Gate from './Gate';
 import Enrol from './Enrol';
 import Notifications, { useNotifications } from './Notifications';
 import SignIn from './SignIn';
@@ -65,10 +66,25 @@ export default function App() {
   const [me, setMe] = useState(undefined);
   const [error, setError] = useState('');
   const [path, go] = usePath();
+  const [leaving, setLeaving] = useState('');
+  const signOut = async () => {
+    if (leaving === 'busy') return;
+    setLeaving('busy');
+    try {
+      const result = await api.signOut();
+      if (!result?.ok) throw new Error('Unconfirmed sign-out');
+      window.location.replace('/');
+    } catch {
+      setLeaving('failed');
+    }
+  };
 
   const load = useCallback(
     () =>
-      api.me().then(setMe, (e) => {
+      api.me().then(value => {
+        if (typeof value?.authenticator === 'boolean') setMe(value);
+        else setError('Could not confirm your account. Check your connection and try again.');
+      }, (e) => {
         if (e.status === 401 || e.status === 403) setMe(null);
         else setError(e.message);
       }),
@@ -78,13 +94,19 @@ export default function App() {
     load();
   }, [load]);
 
+  if (leaving) return <Gate title={leaving === 'busy' ? 'Signing out…' : 'Sign-out could not be confirmed'}>
+    {leaving === 'busy' ? <Loading /> : <div className="space-y-5">
+      <Notice tone="bad">Your account may still be open. Keep this device with you, check your connection and retry. If this continues, contact a Console owner.</Notice>
+      <button type="button" className="ui-btn ui-btn-brand w-full" onClick={signOut}>Retry sign-out</button>
+    </div>}
+  </Gate>;
   if (error) return <main className="con-gate"><div className="con-gate-box"><Notice tone="bad">{error}</Notice><button type="button" className="ui-btn ui-btn-secondary" onClick={() => { setError(''); load(); }}>Try again</button></div></main>;
   if (me === undefined) return <main className="con-gate"><Loading /></main>;
   if (me === null) return <SignIn onDone={load} />;
-  if (!me.authenticator) return <Enrol me={me} onDone={load} />;
-  if (me.needsCode) return <SignInCode me={me} onDone={load} />;
+  if (!me.authenticator) return <Enrol me={me} onDone={load} onSignOut={signOut} />;
+  if (me.needsCode) return <SignInCode me={me} onDone={load} onSignOut={signOut} />;
 
-  return <SignedInConsole key={me.id} me={me} path={path} go={go} load={load} />;
+  return <SignedInConsole key={me.id} me={me} path={path} go={go} load={load} signOut={signOut} />;
 }
 
 // A stale tab may request a screen from a previous release. Leave the
@@ -107,7 +129,7 @@ class ScreenBoundary extends React.Component {
   }
 }
 
-function SignedInConsole({ me, path, go, load }) {
+function SignedInConsole({ me, path, go, load, signOut }) {
   const notifications = useNotifications(me.id);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const screens = SCREENS.filter((s) => !s.owner || me.role === 'OWNER');
@@ -138,7 +160,6 @@ function SignedInConsole({ me, path, go, load }) {
       window.removeEventListener('popstate', onBack);
     };
   }, [mobileNavOpen]);
-  const signOut = () => api.signOut().finally(() => window.location.assign('/'));
 
   return (
     <GuardProvider>

@@ -39,7 +39,9 @@ async function call(method, path, body) {
           : res.status === 409 ? 'Someone else changed this first. Reload the page and try again.'
             : res.status === 429 ? 'Too many tries. Wait a minute and try again.'
               : `The Console server could not do that (error ${res.status}). Try again; if it keeps happening, tell engineering.`;
-    throw new ApiError(data?.error || fallback, res.status, data?.code);
+    const error = new ApiError(data?.error || fallback, res.status, data?.code);
+    if (data?.code === 'CODE_WAIT' && Number.isInteger(data.retryAfter) && data.retryAfter > 0) error.retryAfter = data.retryAfter;
+    throw error;
   }
   return data;
 }

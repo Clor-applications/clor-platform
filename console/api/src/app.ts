@@ -359,7 +359,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     const parsed = z.object({ email: emailField, code: z.string().trim().min(1).max(100), password: z.string().max(500) }).safeParse(req.body);
     if (!pwOn || !parsed.success) return res.status(400).json({ error: 'An email address, your setup code and a new password.' });
     /* Said before anything is checked or counted: a short code is a mix-up (an authenticator code, a PIN), not a guess. */
-    if (parsed.data.code.replace(/[\s-]/g, '').length < 16) return res.status(400).json({ error: 'That is too short to be a setup code. A setup code is a long one-time code (20 characters or more), not an authenticator code.' });
+    if (parsed.data.code.replace(/[\s-]/g, '').length < 16) return res.status(400).json({ error: 'That is too short to be a setup code. Use the long one-time code from your Console owner. The phone code comes later.' });
     if (parsed.data.password.length < MIN_PASSWORD) return res.status(400).json({ error: `Use ${MIN_PASSWORD} characters or more for the password.` });
     const { email } = parsed.data;
     const key = `setup:${email}`;
@@ -470,11 +470,24 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     return true;
   };
 
+  // Preserve the existing rejection status. Help every code prompt explain
+  // the actual waiting time without extending it on a retry.
+  const rejectCode = (res: Response, m: Member) => {
+    const state = wrong.get(m.id);
+    const remaining = state && state.count >= 5 ? Math.ceil((state.until - now()) / 1000) : 0;
+    if (remaining > 0) {
+      const minutes = Math.ceil(remaining / 60);
+      return res.status(400).json({ code: 'CODE_WAIT', retryAfter: remaining,
+        error: `Too many tries. Wait ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} before using a fresh code.` });
+    }
+    return res.status(400).json({ error: 'That code did not work. Wait for the next code under CLOR Console and try again.' });
+  };
+
   r.post('/two-factor/enable', requireMember, wrap(async (req, res) => {
     const m = me(res);
     const parsed = code.safeParse(req.body?.code);
     if (m.totpEnabledAt) return res.status(409).json({ error: 'Your authenticator is already set up.' });
-    if (!parsed.success || !(await checkCode(m, parsed.data))) return res.status(400).json({ error: 'That code is not right. Try the next one.' });
+    if (!parsed.success || !(await checkCode(m, parsed.data))) return rejectCode(res, me(res));
     await store.setTotp(m.id, { secretEnc: m.totpSecretEnc, enabledAt: new Date(now()), lastStep: (await store.getMember(m.id))!.totpLastStep });
     await logLine(m, req, 'AUTHENTICATOR_SET_UP', m.name, { via: sess(res).via });
     setSession(res, { ...sess(res), stepUpAt: now() });
@@ -483,7 +496,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
 
   r.post('/step-up', requireMember, requireEnrolled, wrap(async (req, res) => {
     const parsed = code.safeParse(req.body?.code);
-    if (!parsed.success || !(await checkCode(me(res), parsed.data))) return res.status(400).json({ error: 'That code is not right. Try the next one.' });
+    if (!parsed.success || !(await checkCode(me(res), parsed.data))) return rejectCode(res, me(res));
     setSession(res, { ...sess(res), stepUpAt: now() });
     res.json({ steppedUpUntil: now() + STEP_UP_MS });
   }));
