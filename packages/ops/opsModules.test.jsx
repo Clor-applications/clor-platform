@@ -199,3 +199,45 @@ describe('operator console: forms on clor.in', () => {
     expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
   });
 });
+
+describe('Insights supporting records', () => {
+  const summary = {
+    mrr: 0, byApp: [], byState: {}, byPlan: [], asOf: '2026-11-14T05:00:00Z',
+    months: [{ month: '2026-11', signups: 0, collected: 122, cancellations: 0 }],
+    checks: { 'collected.2026-11': 'first', 'collected.last12': 'period' },
+  };
+  const page = { version: 'first', amount: 122, count: 1, offset: 0, next: null,
+    rows: [{ id: 'inv1', invoice: 'Q-001', customer: { name: 'West office' }, at: summary.asOf, amount: 122 }] };
+  const drill = async () => fireEvent.click(await screen.findByRole('button', { name: /Collected · Nov 2026/ }));
+
+  it('opens the invoice behind the selected amount and rechecks its version before exporting', async () => {
+    const go = vi.fn();
+    api.opsInsights.mockResolvedValueOnce(summary).mockResolvedValueOnce(page).mockRejectedValueOnce({ status: 409 });
+    render(<Insights go={go} />);
+    await drill();
+    expect(await screen.findByText('1 record · ₹1.22')).toBeVisible();
+    expect(api.opsInsights).toHaveBeenLastCalledWith({ records: 'first', offset: 0 });
+    fireEvent.click(screen.getByText('Open invoice'));
+    expect(go).toHaveBeenCalledWith('invoices', {}, 'inv1');
+    fireEvent.click(screen.getByText('Download all records'));
+    expect(await screen.findByText(/These records changed/)).toBeVisible();
+    expect(screen.queryByText('West office')).toBeNull();
+  });
+
+  it('refuses a mismatched total and handles a removed staff member', async () => {
+    api.opsInsights.mockResolvedValueOnce(summary).mockResolvedValueOnce({ ...page, amount: 123 }).mockRejectedValueOnce({ status: 403 });
+    render(<Insights />);
+    await drill();
+    expect(await screen.findByText(/These records changed/)).toBeVisible();
+    fireEvent.click(screen.getByText('Try again'));
+    expect(await screen.findByText(/Access has changed/)).toBeVisible();
+    expect(screen.queryByText('Download all records')).toBeNull();
+  });
+
+  it('cancels a monthly export if the records change under the same totals', async () => {
+    api.opsInsights.mockResolvedValueOnce(summary).mockResolvedValueOnce({ ...summary, checks: { 'collected.last12': 'newer' } });
+    render(<Insights />);
+    fireEvent.click(await screen.findByText('Download monthly CSV'));
+    expect(await screen.findByText(/These figures changed/)).toBeVisible();
+  });
+});

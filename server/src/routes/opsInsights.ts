@@ -1,3 +1,4 @@
+import { insightRecords } from '../services/ops/insightRecords.js';
 import { currentPrice, monthlyPaise } from '../services/ops/recurringRevenue.js';
 import { istDate } from '../utils/istDate.js';
 import { collectedInvoiceRows } from '../billing/invoices.js';
@@ -37,16 +38,21 @@ export function lastMonths(now = new Date(), n = MONTHS) {
   return Array.from({ length: n }, (_, i) => new Date(Date.UTC(year, month - n + i, 1)).toISOString().slice(0, 7));
 }
 
-opsInsightsRouter.get('/ops/insights', (_req, res) =>
+opsInsightsRouter.get('/ops/insights', (req, res) =>
   outsideTenant('ops: insights', async () => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const query = z.object({ records: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+      offset: z.coerce.number().int().nonnegative().safe().default(0) }).strict().safeParse(req.query);
+    if (!query.success || (query.data.offset && !query.data.records)) return res.status(400).json({ error: 'Choose a total from Insights.' });
+    const records = insightRecords();
     const now = new Date();
     const months = lastMonths(now);
     const since = new Date(`${months[0]}-01T00:00:00+05:30`);
     const [subs, accounts, paid, cancelled] = await Promise.all([
-      platformPrisma.subscription.findMany({ select: { status: true, periodAmount: true, listAmount: true, offerEndsAt: true, billingInterval: true, planName: true, trialEndsAt: true, items: { select: { appCode: true } } } }),
-      platformPrisma.account.findMany({ where: { createdAt: { gte: since } }, select: { createdAt: true } }),
-      collectedInvoiceRows(since),
-      platformPrisma.operatorAuditEvent.findMany({ where: { action: 'SUBSCRIPTION_CANCELLED', at: { gte: since } }, select: { at: true } }),
+      platformPrisma.subscription.findMany({ select: { id: true, accountId: true, status: true, periodAmount: true, listAmount: true, offerEndsAt: true, billingInterval: true, planName: true, trialEndsAt: true, items: { select: { appCode: true } } } }),
+      platformPrisma.account.findMany({ where: { createdAt: { gte: since, lte: now } }, select: { id: true, createdAt: true } }),
+      collectedInvoiceRows(since, new Date(+now + 1)),
+      platformPrisma.operatorAuditEvent.findMany({ where: { action: 'SUBSCRIPTION_CANCELLED', at: { gte: since, lte: now } }, select: { id: true, targetAccountId: true, at: true } }),
     ]);
 
     const byState: Record<string, number> = { trialing: 0, active: 0, past_due: 0, paused: 0, cancelled: 0 };
@@ -60,18 +66,24 @@ opsInsightsRouter.get('/ops/insights', (_req, res) =>
       if (s.status === 'trialing' && s.trialEndsAt && s.trialEndsAt.getTime() - now.getTime() <= 7 * 86_400_000 && s.trialEndsAt >= now) trialsEndingSoon += 1;
       const live = s.status === 'active';
       const m = live ? monthlyPaise({ periodAmount: currentPrice(s, now), billingInterval: s.billingInterval }) : 0;
+      const plan = s.planName || 'Priced by hand';
+      const subscription = { id: s.id, accountId: s.accountId, status: s.status, plan, amount: m };
+      records.add('state.' + s.status, subscription);
       if (m) {
         mrr += m;
         paying += 1;
-        const plan = s.planName || 'Priced by hand';
+        records.add('paying', subscription);
+        records.add('plan.' + plan, subscription);
         byPlan[plan] = { customers: (byPlan[plan]?.customers || 0) + 1, mrr: (byPlan[plan]?.mrr || 0) + m };
       }
       if (!live && s.status !== 'trialing') continue;
       /* A subscription's money is shared evenly across its apps: there is no price per app on a bundle. */
       const apps = [...new Set(s.items.map((i) => i.appCode))].sort();
+      if (!apps.length && m) apps.push('unassigned');
       // Give leftover paise to the first apps in a stable order so the breakdown reconciles.
       for (const [index, app] of apps.entries()) {
         const share = Math.floor(m / apps.length) + (index < m % apps.length ? 1 : 0);
+        records.add('app.' + app, { ...subscription, amount: share });
         byApp[app] = { customers: (byApp[app]?.customers || 0) + 1, mrr: (byApp[app]?.mrr || 0) + share };
       }
     }
@@ -80,18 +92,35 @@ opsInsightsRouter.get('/ops/insights', (_req, res) =>
     const at = new Map(series.map((r) => [r.month, r]));
     for (const a of accounts) {
       const r = at.get(monthKey(a.createdAt));
-      if (r) r.signups += 1;
+      if (r) {
+        r.signups += 1;
+        records.add('signups.' + r.month, { id: a.id, accountId: a.id, at: a.createdAt });
+      }
     }
     for (const p of paid) {
       const r = p.paidAt && at.get(monthKey(p.paidAt));
-      if (r) r.collected += p.paidAmount ?? p.total;
+      if (r) {
+        const amount = p.paidAmount ?? p.total;
+        r.collected += amount;
+        records.add('collected.' + r.month, { id: p.id, accountId: p.accountId, invoice: p.number, at: p.paidAt, amount });
+      }
     }
     for (const c of cancelled) {
       const r = at.get(monthKey(c.at));
-      if (r) r.cancellations += 1;
+      if (r) {
+        r.cancellations += 1;
+        records.add('cancellations.' + r.month, { id: c.id, accountId: c.targetAccountId, at: c.at });
+      }
     }
 
+    const checks = records.versions(months);
+    if (query.data.records) {
+      const detail = await records.page(checks, query.data.records, query.data.offset);
+      if (!detail) return res.status(409).json({ error: 'The records behind this total changed. Refresh Insights before continuing.' });
+      return res.json(detail);
+    }
     res.json({
+      checks,
       currency: 'INR',
       mrr,
       arr: mrr * 12,

@@ -1449,7 +1449,7 @@ html[data-portal='ops'] #ops-main .ops-report-controls > input { flex: 1 1 16rem
   transition: height 180ms ease-out;
 }
 .ops-trend-bars > div:last-child span { background: #134b4b; }
-.ops-trend-bars small { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); font-size: 13px; font-weight: 600; }
+.ops-trend-bars small { white-space: nowrap; position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); font-size: 13px; font-weight: 600; }
 .ops-rule-form, .ops-rule-grid, .ops-rule-grid > div { display: grid; gap: 12px; min-width: 0; }
 .ops-rule-form { padding-block: 16px; }
 .ops-rule-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }

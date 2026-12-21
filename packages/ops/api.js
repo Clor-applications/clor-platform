@@ -213,7 +213,7 @@ export const opsSavedReplies = (ticket) => apiFetch(`/ops/saved-replies${q({ tic
 export const opsSaveSavedReply = (id, body) => apiFetch(id ? `/ops/saved-replies/${enc(id)}` : '/ops/saved-replies', { ...o, method: id ? 'PATCH' : 'POST', body });
 export const opsRemoveSavedReply = (id) => apiFetch(`/ops/saved-replies/${enc(id)}`, { ...o, method: 'DELETE' });
 /* Insights and switches (server: routes/opsInsights.ts). */
-export const opsInsights = () => apiFetch('/ops/insights', o);
+export const opsInsights = (params) => apiFetch('/ops/insights' + q(params), o);
 export const opsSwitches = () => apiFetch('/ops/switches', o);
 export const opsSetSwitch = (name, body) => apiFetch(`/ops/switches/${enc(name)}`, { ...o, method: 'PUT', body });
 /* Every support grant the signed-in operator has asked for, across accounts: the console's Access requests page. */

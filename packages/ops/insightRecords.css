@@ -1,0 +1,10 @@
+.ops-insight-number { min-height: 36px; font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: 3px; }
+.ops-insight-records { display: grid; gap: 16px; min-width: 0; font-size: 14px; }
+.ops-insight-records ul { margin: 0; padding: 0; list-style: none; min-width: 0; }
+.ops-insight-records li { display: flex; gap: 10px; padding: 14px 0; align-items: center; flex-wrap: wrap; border-top: 1px solid rgb(var(--border)); }
+.ops-insight-records li > div { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.ops-insight-records li p { color: rgb(var(--fg-muted)); margin: 4px 0 0; }
+@media (max-width: 760px) {
+  .ops-insight-number, .ops-insight-records .ws-btn, html[data-portal='ops'] #ops-main .ops-report-controls > :is(select,button) { min-height: 44px !important; }
+  .ops-insight-records .ops-report-controls > button:first-child { flex-basis: 100%; }
+}
