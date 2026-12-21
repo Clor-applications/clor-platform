@@ -77,7 +77,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     if (req.headers.origin === config.webOrigin) {
       res.setHeader('Access-Control-Allow-Origin', config.webOrigin);
       res.setHeader('Access-Control-Allow-Credentials', 'true');
-      res.setHeader('Access-Control-Allow-Headers', 'content-type, x-console');
+      res.setHeader('Access-Control-Allow-Headers', 'content-type, x-console, x-console-view');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH');
     }
     if (req.method === 'OPTIONS') return res.status(204).end();
@@ -311,7 +311,18 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     });
   }
 
-  r.post('/auth/sign-out', (_req, res) => {
+  // The browser shares its session across tabs. A page can pin the member and
+  // role it showed. This can only refuse a request, never establish permission.
+  // Keep older clients working through the service-first rollout.
+  const changedAccount = (res: Response) =>
+    res.status(409).json({ code: 'ACCOUNT_CHANGED', error: 'A different account is signed in. Close this tab and check your sign-in.' });
+  const wrongAccount = (req: Request, session: Session) => {
+    const view = req.get('x-console-view');
+    return view !== undefined && view.split(':')[0] !== session.mid;
+  };
+  r.post('/auth/sign-out', (req, res) => {
+    const session = readSession(req);
+    if (session && wrongAccount(req, session)) return changedAccount(res);
     res.clearCookie(COOKIE, cookieOptions);
     res.json({ ok: true });
   });
@@ -384,12 +395,19 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
 
   const requireMember = (req: Request, res: Response, next: NextFunction) =>
     (async () => {
+      res.set('Cache-Control', 'private, no-store');
       const s = readSession(req);
       if (!s) return res.status(401).json({ error: 'Sign in.', code: 'SIGN_IN' });
+      if (wrongAccount(req, s)) return changedAccount(res);
       const row = await store.getMember(s.mid);
       if (!row || !effective(row).active) return res.status(403).json({ error: 'You are not a member of the Console.', code: 'NOT_A_MEMBER' });
+      const member = effective(row);
+      const view = req.get('x-console-view');
+      if (view !== undefined && view !== member.id + ':' + member.role) {
+        return res.status(409).json({ code: 'ROLE_CHANGED', error: 'Your Console role changed. Reload to check your access.' });
+      }
       res.locals.session = s;
-      res.locals.member = effective(row);
+      res.locals.member = member;
       next();
     })().catch(next);
   const requireEnrolled = (_req: Request, res: Response, next: NextFunction) =>

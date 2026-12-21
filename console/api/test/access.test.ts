@@ -178,3 +178,46 @@ describe('who may change what', () => {
     expect((await w.store.getMember(self.id))!.active).toBe(true);
   });
 });
+
+describe('a Console tab opened before the current sign-in or role', () => {
+  it('does not read, save or sign another member out from an older tab', async () => {
+    const w = await world();
+    const { agent } = await w.as('OWNER');
+    const previous = w.ids.viewer + ':VIEWER';
+    const current = await agent.get('/api/me').expect(200);
+    expect(current.headers['cache-control']).toBe('private, no-store');
+    for (const read of ['/me', '/members', '/notifications']) {
+      const blocked = await agent.get('/api' + read).set('x-console-view', previous).expect(409);
+      expect(blocked.body.code).toBe('ACCOUNT_CHANGED');
+      expect(JSON.stringify(blocked.body)).not.toContain(current.body.id);
+    }
+    for (const write of ['/releases/tests', '/step-up', '/auth/sign-out']) {
+      const blocked = await w.post(agent, write).set('x-console-view', previous).expect(409);
+      expect(blocked.body.code).toBe('ACCOUNT_CHANGED');
+      expect(blocked.headers['set-cookie']).toBeUndefined();
+    }
+    await w.patch(agent, '/members/' + w.ids.engineer, { active: false, reason: 'Old tab' })
+      .set('x-console-view', previous).expect(409);
+    expect((await w.store.getMember(w.ids.engineer))?.active).toBe(true);
+    expect(w.github.calls).toEqual([]);
+    await agent.get('/api/members').set('x-console-view', current.body.id + ':OWNER').expect(200);
+  });
+
+  it('requires a fresh page even for a promotion and never treats the page as authority', async () => {
+    const w = await world();
+    const { agent } = await w.as('VIEWER');
+    const view = w.ids.viewer + ':VIEWER';
+    await request(w.app).get('/api/me').set('x-console-view', view).expect(401);
+    await agent.get('/api/members').set('x-console-view', view).expect(403);
+    await agent.get('/api/members').set('x-console-view', w.ids.viewer + ':OWNER').expect(409);
+    await w.store.updateMember(w.ids.viewer, { role: 'ENGINEER' });
+    const blocked = await w.post(agent, '/releases/tests').set('x-console-view', view).expect(409);
+    expect(blocked.body.code).toBe('ROLE_CHANGED');
+    expect(w.github.calls).toEqual([]);
+    await agent.get('/api/me').set('x-console-view', w.ids.viewer + ':ENGINEER').expect(200);
+    await w.store.updateMember(w.ids.viewer, { active: false });
+    expect((await agent.get('/api/me').set('x-console-view', view).expect(403)).body.code).toBe('NOT_A_MEMBER');
+    await w.post(agent, '/auth/sign-out').set('x-console-view', view).expect(200);
+    await agent.get('/api/me').expect(401);
+  });
+});
