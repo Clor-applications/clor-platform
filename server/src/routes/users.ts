@@ -934,7 +934,7 @@ usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE
    * An account with no entitlement row is on the default plan, which is
    * unlimited, so this refuses nobody until a plan is deliberately assigned.
    */
-  /* W-6.1: the seat check and the new login happen under the account's quota lock; released when the response ends, whatever path it takes. */
+  /* W-6.1: the seat check and the new login happen under the account's quota lock; release before replying, even if the client leaves mid-request. */
   let releaseQuota: () => Promise<void>;
   try {
     releaseQuota = await lockQuota(accountId, 'USERS');
@@ -942,148 +942,153 @@ usersRouter.post('/users', requirePermission('SETTINGS', PermissionAction.CREATE
     if (e instanceof QuotaBusyError) return res.status(e.status).json({ error: e.message, code: e.code });
     throw e;
   }
-  res.once('close', () => void releaseQuota().catch(() => {}));
-  const seatsFull = await userLimitReason(accountId);
-  if (seatsFull) return res.status(403).json({ error: seatsFull, code: 'USER_LIMIT' });
+  // The connection may close before the write finishes. Keep ownership
+  // through the seat check and login commit, including refusals and errors.
+  const prepareLogin = async () => {
+    const seatsFull = await userLimitReason(accountId);
+    if (seatsFull) return { status: 403, payload: { error: seatsFull, code: 'USER_LIMIT' } };
 
-  /*
-   * An email is one person, everywhere.
-   *
-   * A person already registered is INVITED into this company rather than
-   * refused: the accountant a client brings in, or a colleague who already has
-   * a login from another business, should not need a second identity with the
-   * same address. Their existing login is given a membership here.
-   *
-   * This used to answer 409 for an email registered under another account, so
-   * the only person who could ever be added to a company was somebody who had
-   * never used the product before.
-   *
-   * The reply deliberately does NOT echo the existing user's details when they
-   * come from elsewhere. Confirming that an address is registered is a small
-   * leak, and returning the name attached to it is a larger one.
-   */
-  const existing = staffUsername ? null : await platformPrisma.user.findFirst({
-    where: { email },
-    select: { id: true, email: true, fullName: true, accountId: true, isActive: true, emailVerifiedAt: true },
-  });
-
-  let invited: { id: string; email: string; fullName: string | null; accountId: string } | null = null;
-  if (existing) {
-    if (!existing.isActive) {
-      return res.status(409).json({ error: 'That email address belongs to a deactivated user.' });
-    }
     /*
-     * A-02: signing up never proves the address. Somebody could register
-     * cfo@yourclient.com first and inherit the access an administrator later
-     * gives that address. A login from another account is attached only once
-     * its owner has confirmed the email; ours (made by this account) are ours.
+     * An email is one person, everywhere.
+     *
+     * A person already registered is INVITED into this company rather than
+     * refused: the accountant a client brings in, or a colleague who already has
+     * a login from another business, should not need a second identity with the
+     * same address. Their existing login is given a membership here.
+     *
+     * This used to answer 409 for an email registered under another account, so
+     * the only person who could ever be added to a company was somebody who had
+     * never used the product before.
+     *
+     * The reply deliberately does NOT echo the existing user's details when they
+     * come from elsewhere. Confirming that an address is registered is a small
+     * leak, and returning the name attached to it is a larger one.
      */
-    if (existing.accountId !== accountId && !existing.emailVerifiedAt) {
-      return res.status(409).json({
-        error: 'That address already has a CLOR sign-in that has not been confirmed. Ask the person to confirm their email from the link CLOR sent them, then add them again.',
-        code: 'unverified_identity',
-      });
-    }
-    const already = await platformPrisma.userOrgMembership.findFirst({
-      where: { orgId: req.tenant!.orgId, userId: existing.id },
-      select: { id: true },
+    const existing = staffUsername ? null : await platformPrisma.user.findFirst({
+      where: { email },
+      select: { id: true, email: true, fullName: true, accountId: true, isActive: true, emailVerifiedAt: true },
     });
-    if (already) {
+
+    let invited: { id: string; email: string; fullName: string | null; accountId: string } | null = null;
+    if (existing) {
+      if (!existing.isActive) {
+        return { status: 409, payload: { error: 'That email address belongs to a deactivated user.' } };
+      }
       /*
-       * GAP-006: an outside person whose access here was ended or paused is
-       * added again by a fresh grant — the administrator's act, recorded.
+       * A-02: signing up never proves the address. Somebody could register
+       * cfo@yourclient.com first and inherit the access an administrator later
+       * gives that address. A login from another account is attached only once
+       * its owner has confirmed the email; ours (made by this account) are ours.
        */
-      if (existing.accountId !== accountId) {
-        const row = await platformPrisma.outsideAccess.findUnique({ where: { orgId_userId: { orgId: req.tenant!.orgId, userId: existing.id } } });
-        if (refusalOf(row)) {
-          try {
-            await grantOutsideAccess({ accountId, orgId: req.tenant!.orgId, userId: existing.id, homeAccountId: existing.accountId, byUserId: createdByUserId, apps: body.outsideAccess?.apps, expiresAt: body.outsideAccess?.expiresAt });
-          } catch (e) {
-            if (e instanceof OutsideAccessError) return res.status(e.status).json({ error: e.message });
-            throw e;
+      if (existing.accountId !== accountId && !existing.emailVerifiedAt) {
+        return { status: 409, payload: {
+          error: 'That address already has a CLOR sign-in that has not been confirmed. Ask the person to confirm their email from the link CLOR sent them, then add them again.',
+          code: 'unverified_identity',
+        } };
+      }
+      const already = await platformPrisma.userOrgMembership.findFirst({
+        where: { orgId: req.tenant!.orgId, userId: existing.id },
+        select: { id: true },
+      });
+      if (already) {
+        /*
+         * GAP-006: an outside person whose access here was ended or paused is
+         * added again by a fresh grant — the administrator's act, recorded.
+         */
+        if (existing.accountId !== accountId) {
+          const row = await platformPrisma.outsideAccess.findUnique({ where: { orgId_userId: { orgId: req.tenant!.orgId, userId: existing.id } } });
+          if (refusalOf(row)) {
+            try {
+              await grantOutsideAccess({ accountId, orgId: req.tenant!.orgId, userId: existing.id, homeAccountId: existing.accountId, byUserId: createdByUserId, apps: body.outsideAccess?.apps, expiresAt: body.outsideAccess?.expiresAt });
+            } catch (e) {
+              if (e instanceof OutsideAccessError) return { status: e.status, payload: { error: e.message } };
+              throw e;
+            }
+            if (req.res) req.res.locals.audited = true;
+            await platformPrisma.auditLog.create({ data: { accountId, orgId: req.tenant!.orgId, branchId: req.tenant!.branchId, entity: 'User', entityId: existing.id, action: 'OUTSIDE_ACCESS_GRANTED', message: `Let ${existing.email} in again from another account`, createdByUserId } });
+            return { status: 200, payload: { user: { id: existing.id, email: existing.email }, regranted: true } };
           }
-          if (req.res) req.res.locals.audited = true;
-          await platformPrisma.auditLog.create({ data: { accountId, orgId: req.tenant!.orgId, branchId: req.tenant!.branchId, entity: 'User', entityId: existing.id, action: 'OUTSIDE_ACCESS_GRANTED', message: `Let ${existing.email} in again from another account`, createdByUserId } });
-          return res.status(200).json({ user: { id: existing.id, email: existing.email }, regranted: true });
         }
+        return { status: 409, payload: { error: 'That person already has access to this company.' } };
       }
-      return res.status(409).json({ error: 'That person already has access to this company.' });
+      invited = {
+        id: existing.id,
+        email: existing.email,
+        fullName: existing.accountId === accountId ? existing.fullName : null,
+        accountId: existing.accountId,
+      };
     }
-    invited = {
-      id: existing.id,
-      email: existing.email,
-      fullName: existing.accountId === accountId ? existing.fullName : null,
-      accountId: existing.accountId,
-    };
-  }
 
-  /*
-   * #4: each company the person is added to must allow their address's
-   * domain. Only this account's companies are read (review S5: another
-   * account's list must not show through), and an owner, or someone from
-   * another account let in by an engagement, is not held to it (S2, S3).
-   */
-  {
-    const domainRefused = await domainRefusalForPerson(invited?.id, accountId, orgIds, email);
-    if (staffUsername) {
-      const policy = await getAuthPolicy(accountId, req.tenant!.orgId);
-      if (domainRefused || policy.requireVerifiedEmail) return res.status(400).json({
-        error: 'This company requires an email address for sign-in. Invite this person by email instead.',
-        code: 'STAFF_EMAIL_REQUIRED',
-      });
-    } else if (domainRefused) return res.status(400).json({ error: domainRefused, code: 'EMAIL_DOMAIN_NOT_ALLOWED' });
-  }
-
-  /* A new login meets the adding company's password rules (SX-13). */
-  if (!invited) {
-    const weak = validatePassword(body.password, await getAuthPolicy(accountId, req.tenant!.orgId));
-    if (weak) return res.status(400).json({ error: weak, code: 'WEAK_PASSWORD' });
-  }
-
-  /*
-   * An invited person keeps the login they already have. Setting a password for
-   * somebody else's existing identity would be an account takeover dressed as
-   * an invitation.
-   */
-  const user = invited ?? await outsideTenant('user creation: global username', () =>
-    platformPrisma.$transaction(async (tx) => {
-      if (username) {
-        /* Both variants share one lock so the old username field and staff logins cannot collide. */
-        const loginKey = staffLoginKey(username);
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${loginKey}, 0))::text`;
-        const taken = await tx.user.findFirst({
-          where: { OR: [{ username: staffUsername ? { equals: username, mode: 'insensitive' } : username }, { email: loginKey }] },
-          select: { id: true },
-        });
-        if (taken) return null;
-      }
-      const created = await tx.user.create({
-        data: {
-          accountId,
-          email,
-          username,
-          fullName: body.fullName,
-          phone: body.mobile?.trim() || null,
-          passwordHash: await bcrypt.hash(body.password, Number(process.env.BCRYPT_ROUNDS || 12)),
-        },
-        select: { id: true, email: true, fullName: true, accountId: true },
-      });
+    /*
+     * #4: each company the person is added to must allow their address's
+     * domain. Only this account's companies are read (review S5: another
+     * account's list must not show through), and an owner, or someone from
+     * another account let in by an engagement, is not held to it (S2, S3).
+     */
+    {
+      const domainRefused = await domainRefusalForPerson(invited?.id, accountId, orgIds, email);
       if (staffUsername) {
-        const orgId = req.tenant!.orgId;
-        const membership = { accountId, orgId, userId: created.id };
-        await tx.accountMembership.create({
-          data: { accountId, userId: created.id, role: 'MEMBER', addedByUserId: createdByUserId },
+        const policy = await getAuthPolicy(accountId, req.tenant!.orgId);
+        if (domainRefused || policy.requireVerifiedEmail) return { status: 400, payload: {
+          error: 'This company requires an email address for sign-in. Invite this person by email instead.',
+          code: 'STAFF_EMAIL_REQUIRED',
+        } };
+      } else if (domainRefused) return { status: 400, payload: { error: domainRefused, code: 'EMAIL_DOMAIN_NOT_ALLOWED' } };
+    }
+
+    /* A new login meets the adding company's password rules (SX-13). */
+    if (!invited) {
+      const weak = validatePassword(body.password, await getAuthPolicy(accountId, req.tenant!.orgId));
+      if (weak) return { status: 400, payload: { error: weak, code: 'WEAK_PASSWORD' } };
+    }
+
+    /*
+     * An invited person keeps the login they already have. Setting a password for
+     * somebody else's existing identity would be an account takeover dressed as
+     * an invitation.
+     */
+    const user = invited ?? await outsideTenant('user creation: global username', () =>
+      platformPrisma.$transaction(async (tx) => {
+        if (username) {
+          /* Both variants share one lock so the old username field and staff logins cannot collide. */
+          const loginKey = staffLoginKey(username);
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${loginKey}, 0))::text`;
+          const taken = await tx.user.findFirst({
+            where: { OR: [{ username: staffUsername ? { equals: username, mode: 'insensitive' } : username }, { email: loginKey }] },
+            select: { id: true },
+          });
+          if (taken) return null;
+        }
+        const created = await tx.user.create({
+          data: {
+            accountId,
+            email,
+            username,
+            fullName: body.fullName,
+            phone: body.mobile?.trim() || null,
+            passwordHash: await bcrypt.hash(body.password, Number(process.env.BCRYPT_ROUNDS || 12)),
+          },
+          select: { id: true, email: true, fullName: true, accountId: true },
         });
-        await tx.userOrgMembership.create({ data: membership });
-        const requested = body.branchIdsByOrg[orgId];
-        const branchIds = requested?.length ? [...new Set(requested)] : [req.tenant!.branchId];
-        await tx.userBranchMembership.createMany({ data: branchIds.map((branchId) => ({ ...membership, branchId })) });
-      }
-      return created;
-    }));
-  if (!user) return res.status(409).json({ error: 'That username is already taken. Choose another.' });
-  /* The login now exists and counts: the next request may check. */
-  await releaseQuota();
+        if (staffUsername) {
+          const orgId = req.tenant!.orgId;
+          const membership = { accountId, orgId, userId: created.id };
+          await tx.accountMembership.create({
+            data: { accountId, userId: created.id, role: 'MEMBER', addedByUserId: createdByUserId },
+          });
+          await tx.userOrgMembership.create({ data: membership });
+          const requested = body.branchIdsByOrg[orgId];
+          const branchIds = requested?.length ? [...new Set(requested)] : [req.tenant!.branchId];
+          await tx.userBranchMembership.createMany({ data: branchIds.map((branchId) => ({ ...membership, branchId })) });
+        }
+        return created;
+      }));
+    if (!user) return { status: 409, payload: { error: 'That username is already taken. Choose another.' } };
+    return { user, invited };
+  };
+  const login = await prepareLogin().finally(releaseQuota);
+  if (login.status !== undefined) return res.status(login.status).json(login.payload);
+  const { user, invited } = login;
   /* A new login belongs to this account (W-1.1); an invited person from elsewhere keeps their own account. */
   if (!invited && !staffUsername) await ensureAccountMembership(accountId, user.id, 'MEMBER', createdByUserId);
   // A new person is numbered in the company that added them; someone who
