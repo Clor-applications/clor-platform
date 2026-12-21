@@ -65,3 +65,35 @@ describe('CloudWatch incidents', () => {
     expect(second.body).toMatchObject({ reachable: false, checkedAt: first.body.checkedAt, alarms: first.body.alarms });
   });
 });
+
+it('links two signed reports to one incident without client identity and requires evidence of a check before closure', async () => {
+  const w = await world();
+  const { agent } = await w.as('ENGINEER'), viewer = await w.as('VIEWER');
+  const alarm = w.cloud.state.alarms[0];
+  const incidentId = (await w.post(agent, path, { alarmId: alarm.id, detectedAt: alarm.changedAt }).expect(201)).body.id;
+  const endpoint = '/monitoring/support-report';
+  const who = { id: 'private-id', email: 'private@example.com' };
+  const report = { code: 'T-124', app: 'people', symptom: 'LOAD', reportedAt: w.clock.at, requestId: 'request-1234' };
+  const sign = (fields = {}) => w.pass('', who, { aud: 'clor-console-support', ...report, ...fields });
+  const handover = sign();
+  await w.post(viewer.agent, endpoint, { handover }).expect(403);
+  await w.post(agent, endpoint, { handover: w.pass('login', who) }).expect(400);
+  await w.post(agent, endpoint, { handover: sign({ exp: Math.floor(w.clock.at / 1000) }) }).expect(400);
+  await w.post(agent, endpoint, { handover: sign({ code: 'customer@example.com' }) }).expect(400);
+  expect((await w.post(agent, endpoint, { handover }).expect(200)).body).toEqual({ report });
+  expect((await w.store.getIncident(incidentId))!.events).toHaveLength(1);
+  await w.post(agent, endpoint, { handover, incidentId }).expect(201);
+  await w.post(agent, endpoint, { handover, incidentId }).expect(409);
+  await w.post(agent, endpoint, { handover: sign({ code: 'T-125', requestId: null }), incidentId }).expect(201);
+  const saved = (await w.store.getIncident(incidentId))!;
+  expect(saved.events).toHaveLength(3);
+  expect(JSON.stringify(saved)).not.toMatch(/private-id|private@example/);
+  const url = path + '/' + incidentId;
+  await w.patch(agent, url, { step: 'INVESTIGATING' }).expect(200);
+  await w.patch(agent, url, { step: 'FIX_IN_PROGRESS', note: 'Restored the last release' }).expect(200);
+  alarm.state = 'OK';
+  alarm.changedAt = w.clock.at;
+  await w.patch(agent, url, { step: 'VERIFIED' }).expect(400);
+  await w.patch(agent, url, { step: 'VERIFIED', note: 'Test employee directory opened' }).expect(200);
+  await w.post(agent, endpoint, { handover: sign({ code: 'T-126' }), incidentId }).expect(409);
+});

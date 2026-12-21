@@ -3,6 +3,7 @@ import { Activity, Check, RefreshCw } from 'lucide-react';
 
 import { api } from './api';
 import { Loading, Notice, Pill, When, exact, useAction } from './kit';
+import SupportReport, { LinkedReports } from './SupportReport';
 import useTargetFocus from './useTargetFocus';
 import './cloud-incidents.css';
 
@@ -22,6 +23,8 @@ function AlarmStatus({ state }) {
 function Timeline({ incident, canEdit, action, busy }) {
   const [note, setNote] = useState('');
   const next = STEPS[STEPS.findIndex(({ id }) => id === incident.step) + 1];
+  const reports = incident.events.filter(({ kind }) => kind === 'SUPPORT');
+  const verifyTask = reports.length > 0 && next?.id === 'VERIFIED';
   const evidence = incident.events.filter(({ kind }) => kind === 'REQUEST');
   return (
     <div className="con-incident-timeline">
@@ -42,6 +45,7 @@ function Timeline({ incident, canEdit, action, busy }) {
           );
         })}
       </ol>
+      {reports.length > 0 && <LinkedReports reports={reports} verified={incident.step === 'VERIFIED'} />}
       {evidence.length ? <div className="con-incident-evidence">
         <h4>Request evidence</h4>
         <ul>{evidence.map(({ requestId, request, actor }) => <li key={`${requestId}-${request.at}`}>
@@ -57,8 +61,12 @@ function Timeline({ incident, canEdit, action, busy }) {
               <textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} required rows={2} />
             </label>
           ) : null}
-          {next.id === 'VERIFIED' ? <small>Console checks CloudWatch again before closing.</small> : null}
-          <button type="submit" className="ui-btn ui-btn-secondary con-btn-primary" disabled={busy || (next.id === 'FIX_IN_PROGRESS' && !note.trim())}>{next.action}</button>
+          {verifyTask && <label>Which task did you test and what worked?
+            <textarea value={note} onChange={event => setNote(event.target.value)} rows={2} maxLength={500} required />
+            <small>Use test data. Leave out names and private records. If the task still fails, keep investigating.</small>
+          </label>}
+          {next.id === 'VERIFIED' ? <small>Console checks the service again. Closing the incident leaves client tickets with Support.</small> : null}
+          <button type="submit" className="ui-btn ui-btn-secondary con-btn-primary" disabled={busy || ((next.id === 'FIX_IN_PROGRESS' || verifyTask) && !note.trim())}>{next.action}</button>
         </form>
       ) : null}
     </div>
@@ -90,7 +98,8 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
       <li className="con-incident-item" key={incident.id}>
         <button type="button" className="con-incident-expand" aria-expanded={expanded} id={`incident-trigger-${incident.id}`}
           aria-controls={`incident-${incident.id}`} onClick={() => setSelectedId(expanded ? '' : incident.id)}>
-          <span><strong>{alarm?.title || incident.alarmId}</strong><small>{alarm?.area} · {incident.owner}</small></span>
+          <span><strong>{alarm?.title || incident.alarmId}</strong><small>{alarm?.area} · {incident.owner}</small>
+            {incident.events.some(e => e.kind === 'SUPPORT') && <small>{incident.events.filter(e => e.kind === 'SUPPORT').map(e => e.code).join(' · ')}</small>}</span>
           <Pill tone={incident.step === 'VERIFIED' ? 'ok' : 'warn'}>{step.label}</Pill>
         </button>
         <div id={`incident-${incident.id}`} hidden={!expanded}>
@@ -120,6 +129,7 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
       {error || (data && !data.reachable) ? <Notice tone="bad">Cloud alerts could not be refreshed. {data?.checkedAt ? 'Showing the last available alarm states.' : 'Try again shortly.'}</Notice> : null}
       {action.error ? <Notice tone="bad">{action.error}</Notice> : null}
       {action.done ? <Notice tone="ok">{action.done}</Notice> : null}
+      {data && <SupportReport incidents={open} alarms={byId} canEdit={canEdit} reload={reload} available={Boolean(data.reachable && !error && !loading)} />}
       {!data && loading ? <Loading /> : null}
       {data ? <>
         <p className="con-incident-totals">{data.checkedAt ? `${active.length} firing · ` : ''}{open.length} open {open.length === 1 ? 'incident' : 'incidents'}</p>

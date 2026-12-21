@@ -11,7 +11,7 @@ import { cloudflareOn, githubOn, passwordOn, type Config } from './config.js';
 import { exploreGuide, guideRevision, visibleRepoPath } from './explore.js';
 import { GitHubError, onlyReleaseRecord, type GitHub, type Run } from './github.js';
 import { ALARMS, INCIDENT_STEPS } from './incidents.js';
-import { verifyGrant, type Grant } from './grant.js';
+import { supportPayload, verifyGrant, type Grant } from './grant.js';
 import { blocksConsoleMerge, marksFor, writtenBy } from './marks.js';
 import { savedPlatformChecks } from './platformChecks.js';
 import { DATABASES, PLATFORM_SURFACES, checkFrontDoor } from './platformStatus.js';
@@ -575,6 +575,28 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
   const evidencePurpose = 'incident-request-evidence';
   const lookups = new Map<string, { start: number; count: number; running: boolean }>();
 
+  // Verify on both preview and attachment. Only these fields can reach the
+  // incident. Neither the signed report nor customer text is kept here.
+  const reportFields = z.object({
+    code: z.string().regex(/^T-[1-9][0-9]{0,9}$/), reportedAt: z.number().int().positive(),
+    app: z.enum(['accounting', 'people', 'attendance', 'payroll', 'workspace']).nullable(),
+    symptom: z.enum(['SIGN_IN', 'LOAD', 'SAVE', 'RESULT', 'SYNC', 'OTHER']),
+    requestId: z.string().regex(REQUEST_ID).nullable(),
+  });
+  guarded.post('/monitoring/support-report', changeIncident, wrap(async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    if (!clorOn) return res.status(503).json({ error: 'Ask the Console owner to set up the CLOR connection.' });
+    const input = z.strictObject({ handover: z.string().trim().max(2000), incidentId: z.uuid().optional() }).safeParse(req.body);
+    if (!input.success) return res.status(400).json({ error: 'Check the handover and the incident you chose.' });
+    const report = reportFields.safeParse(supportPayload(input.data.handover, config.clor.grantPublicKey, now()));
+    if (!report.success) return res.status(400).json({ error: 'This handover is invalid or expired. Ask Support for a fresh copy.' });
+    const id = input.data.incidentId;
+    if (!id) return res.json({ report: report.data });
+    const saved = await store.attachRequest(id, { kind: 'SUPPORT', at: now(), actor: me(res).name, ...report.data });
+    if (!saved) return res.status(409).json({ error: 'This ticket is already linked or the incident is no longer open. Refresh the incident list.' });
+    res.status(201).json({ code: report.data.code });
+  }));
+
   guarded.post('/monitoring/request-lookup', changeIncident, wrap(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     const parsed = z.object({ id: z.string().trim().regex(REQUEST_ID), window: z.enum(REQUEST_WINDOWS) }).safeParse(req.body);
@@ -671,6 +693,8 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     }
     let recoveredAt: number | undefined;
     if (step === 'VERIFIED') {
+      if (!note && current.events.some(e => 'kind' in e && e.kind === 'SUPPORT'))
+        return res.status(400).json({ error: 'Record the task you checked and the result before closing. Leave out customer details.' });
       const alarm = await freshAlarm(current.alarmId, res);
       if (!alarm) return;
       if (alarm.state !== 'OK' || alarm.changedAt == null || alarm.changedAt <= current.detectedAt) {

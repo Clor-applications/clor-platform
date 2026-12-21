@@ -36,13 +36,24 @@ export interface RequestEvidence {
   request: RequestSummary;
 }
 
+export interface SupportEvidence {
+  kind: 'SUPPORT';
+  at: number;
+  actor: string;
+  code: string;
+  app: string | null;
+  reportedAt: number;
+  symptom: string;
+  requestId: string | null;
+}
+
 export interface Incident {
   id: string;
   alarmId: AlarmId;
   detectedAt: number;
   owner: string;
   step: IncidentStep;
-  events: Array<IncidentEvent | RequestEvidence>;
+  events: Array<IncidentEvent | RequestEvidence | SupportEvidence>;
 }
 
 export function readAlarms(raw: unknown): Alarm[] {

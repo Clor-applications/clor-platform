@@ -1,3 +1,4 @@
+import type { SupportTicket } from '../../generated/platform/index.js';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 import { outsideTenant } from '../../utils/tenantScope.js';
 import { sendTemplate } from '../mailer.js';
@@ -41,6 +42,10 @@ export async function customerTicket(t: any) {
     app: t.app,
     status: t.status,
     requestId: t.requestId,
+    engineeringConsentAt: t.engineeringConsentAt,
+    checkState: t.checkState,
+    checkRequestedAt: t.checkRequestedAt,
+    checkedAt: t.checkedAt,
     openedBy: who.get(t.openedByUserId) || 'Someone',
     createdAt: t.createdAt,
     updatedAt: t.updatedAt,
@@ -66,8 +71,13 @@ export async function staffTicket(t: any) {
     category: t.category,
     app: t.app,
     priority: t.priority,
+    handoverAt: t.handoverAt,
     status: t.status,
     requestId: t.requestId,
+    engineeringConsentAt: t.engineeringConsentAt,
+    checkState: t.checkState,
+    checkRequestedAt: t.checkRequestedAt,
+    checkedAt: t.checkedAt,
     /* The business, not the owner's name (the same rule as the console's search box). */
     account: account ? { id: account.id, name: customerTitle(account.name, ownerName, account.orgs[0]?.name), code: account.code } : { id: t.accountId, name: 'Unknown', code: null },
     openedBy: { id: t.openedByUserId, name: who.get(t.openedByUserId) || 'Someone', email: opener?.email || null, phone: opener?.phone || null },
@@ -103,7 +113,7 @@ async function tellStaff(t: { id: string; number: number; subject: string; accou
 const APP_URL = () => (process.env.APP_URL || 'http://localhost:5173').replace(/\/$/, '');
 const OPS_URL = () => (process.env.OPS_URL || 'https://ops.clor.in').replace(/\/$/, '');
 
-export async function openTicket(input: { accountId: string; orgId: string | null; userId: string; subject: string; body: string; category: string; app: string | null; urgent: boolean; requestId: string | null }) {
+export async function openTicket(input: { accountId: string; orgId: string | null; userId: string; subject: string; body: string; category: string; app: string | null; urgent: boolean; requestId: string | null; engineeringConsent?: boolean }) {
   return outsideTenant('support: open a ticket', async () => {
     const recent = await platformPrisma.supportTicket.count({ where: { openedByUserId: input.userId, createdAt: { gte: new Date(Date.now() - 3600_000) } } });
     if (recent >= OPEN_PER_HOUR) throw new TicketError('You have opened many tickets in the last hour. Add to an open one, or try again later.', 429);
@@ -118,6 +128,7 @@ export async function openTicket(input: { accountId: string; orgId: string | nul
         app: input.app,
         priority: input.urgent ? 'URGENT' : 'NORMAL',
         requestId: input.requestId,
+        engineeringConsentAt: input.engineeringConsent ? now : null,
         lastCustomerAt: now,
         messages: { create: { authorUserId: input.userId, body: input.body } },
       },
@@ -143,39 +154,70 @@ export async function ticketForCustomer(accountId: string, userId: string, whole
   return t;
 }
 
-/** The customer writes back. A solved ticket opens again; a closed one is final (open a new one). */
-export async function customerReply(t: { id: string; status: string }, userId: string, body: string) {
+// Advance even when two writes land in the same millisecond.
+export const nextTime = (t: SupportTicket) => new Date(Math.max(Date.now(), +t.updatedAt + 1));
+export const needsCheck = (t: SupportTicket) => t.checkState === 'PENDING' || t.checkState === 'FAILED';
+export const ticketChanged = () => new TicketError('This ticket changed. Refresh it before continuing.', 409);
+
+export async function customerReply(t: SupportTicket, userId: string, body: string) {
   if (t.status === 'CLOSED') throw new TicketError('This ticket is closed. Open a new one and mention its number.', 409);
-  return outsideTenant('support: customer reply', async () => {
-    const now = new Date();
-    await platformPrisma.$transaction([
-      platformPrisma.supportMessage.create({ data: { ticketId: t.id, authorUserId: userId, body } }),
-      platformPrisma.supportTicket.update({ where: { id: t.id }, data: { status: 'OPEN', lastCustomerAt: now, solvedAt: null } }),
-    ]);
-  });
+  return outsideTenant('support: customer reply', () => platformPrisma.$transaction(async tx => {
+    const now = nextTime(t);
+    const changed = await tx.supportTicket.updateMany({
+      where: { id: t.id, updatedAt: t.updatedAt },
+      data: { status: 'OPEN', lastCustomerAt: now, solvedAt: null, updatedAt: now,
+        ...(t.checkState === 'PASSED' ? { checkState: null, checkedAt: null, checkRequestedAt: null } : {}) },
+    });
+    if (!changed.count) throw ticketChanged();
+    await tx.supportMessage.create({ data: { ticketId: t.id, authorUserId: userId, body } });
+  }));
 }
 
-export async function customerSolved(t: { id: string; status: string }) {
+export async function customerSolved(t: SupportTicket) {
   if (t.status === 'CLOSED' || t.status === 'SOLVED') return;
-  await outsideTenant('support: customer says solved', () => platformPrisma.supportTicket.update({ where: { id: t.id }, data: { status: 'SOLVED', solvedAt: new Date() } }));
+  if (needsCheck(t)) throw new TicketError('Use the check on this ticket to tell us whether it works.', 409);
+  const changed = await outsideTenant('support: customer says solved', () => platformPrisma.supportTicket.updateMany({
+    where: { id: t.id, updatedAt: t.updatedAt }, data: { status: 'SOLVED', solvedAt: new Date(), updatedAt: nextTime(t) },
+  }));
+  if (!changed.count) throw ticketChanged();
 }
 
-/**
- * Staff answer. A reply goes to the customer by email and waits on them; an
- * internal note changes nothing the customer sees.
- */
-export async function staffReply(t: { id: string; number: number; subject: string; openedByUserId: string; accountId: string; status: string; assignedOperatorId: string | null }, operatorId: string, body: string, internal: boolean, solve: boolean) {
+export async function customerCheck(t: SupportTicket, userId: string, result: 'PASSED' | 'FAILED', reviewedAt: string, note?: string) {
+  if (!needsCheck(t) || t.status === 'CLOSED' || +t.updatedAt !== Date.parse(reviewedAt)
+      || (result === 'FAILED' && t.checkState === 'FAILED')) throw ticketChanged();
+  const passed = result === 'PASSED';
+  return outsideTenant('support: customer checked the original task', () => platformPrisma.$transaction(async tx => {
+    const now = nextTime(t);
+    const changed = await tx.supportTicket.updateMany({
+      where: { id: t.id, updatedAt: t.updatedAt },
+      data: { status: passed ? 'SOLVED' : 'OPEN', solvedAt: passed ? now : null, checkState: result,
+        checkedAt: now, lastCustomerAt: now, updatedAt: now },
+    });
+    if (!changed.count) throw ticketChanged();
+    const outcome = passed ? 'I checked the original task and it works now.' : 'I checked the original task and it still fails.';
+    await tx.supportMessage.create({ data: { ticketId: t.id, authorUserId: userId, body: note ? outcome + '\n' + note : outcome } });
+  }));
+}
+
+/** A private note never changes customer status or sends mail. */
+export async function staffReply(t: SupportTicket, operatorId: string, body: string, internal: boolean, solve: boolean, requestCheck = false) {
   return outsideTenant('support: staff reply', async () => {
-    const now = new Date();
-    const status = internal ? t.status : solve ? 'SOLVED' : 'WAITING';
-    await platformPrisma.$transaction([
-      platformPrisma.supportMessage.create({ data: { ticketId: t.id, authorUserId: operatorId, body, fromStaff: true, internal } }),
-      platformPrisma.supportTicket.update({
-        where: { id: t.id },
-        /* Whoever answers first owns it, unless someone already does. */
-        data: internal ? {} : { status, lastStaffAt: now, solvedAt: solve ? now : null, assignedOperatorId: t.assignedOperatorId || operatorId },
-      }),
-    ]);
+    if (requestCheck && (internal || solve || t.status === 'SOLVED' || t.checkState === 'PENDING')) throw ticketChanged();
+    if (solve && needsCheck(t)) throw new TicketError('Wait for the customer to confirm the original task works.', 409);
+    const now = nextTime(t);
+    const status = solve ? 'SOLVED' : t.checkState === 'FAILED' && !requestCheck ? 'OPEN' : 'WAITING';
+    await platformPrisma.$transaction(async tx => {
+      if (!internal) {
+        const changed = await tx.supportTicket.updateMany({
+          where: { id: t.id, updatedAt: t.updatedAt, status: { not: 'CLOSED' } },
+          data: { status, lastStaffAt: now, solvedAt: solve ? now : null, updatedAt: now,
+            assignedOperatorId: t.assignedOperatorId || operatorId,
+            ...(requestCheck ? { checkState: 'PENDING', checkRequestedAt: now, checkedAt: null } : {}) },
+        });
+        if (!changed.count) throw ticketChanged();
+      }
+      await tx.supportMessage.create({ data: { ticketId: t.id, authorUserId: operatorId, body, fromStaff: true, internal } });
+    });
     if (internal) return { told: false };
     const u = await platformPrisma.user.findUnique({ where: { id: t.openedByUserId }, select: { email: true, fullName: true, isActive: true } });
     if (!u?.isActive) return { told: false };
@@ -186,7 +228,7 @@ export async function staffReply(t: { id: string; number: number; subject: strin
       transactional: true,
       relatedType: 'SupportTicket',
       relatedId: t.id,
-      data: { userName: u.fullName || '', ticket: ticketCode(t.number), subject: t.subject, reply: body, ticketUrl: `${APP_URL()}/?app=admin&open=support&ticket=${t.id}`, solved: solve ? 'We think this is solved. If it is not, reply and the ticket opens again.' : 'Reply from the Admin center (Help and support) if you need anything else.' },
+      data: { userName: u.fullName || '', ticket: ticketCode(t.number), subject: t.subject, reply: body, ticketUrl: `${APP_URL()}/?app=admin&open=support&ticket=${t.id}`, solved: requestCheck ? 'Please open this ticket in Admin Centre and tell us whether the original task works now.' : solve ? 'We think this is solved. If it is not, reply and the ticket opens again.' : 'Reply from the Admin center (Help and support) if you need anything else.' },
     }).catch(() => null);
     return { told: sent?.status === 'SENT' };
   });

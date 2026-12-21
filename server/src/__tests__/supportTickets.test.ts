@@ -142,3 +142,79 @@ describe('customer tickets', () => {
     expect((await request(app).post(`/api/support/tickets/${t.id}/solved`).set(at(o)).expect(200)).body.ticket.status).toBe('SOLVED');
   });
 });
+
+describe('Support handover and recovery', () => {
+  it('requires permission, shares only a short-lived report and keeps the customer conversation private', async () => {
+    const { generateKeyPairSync } = await import('node:crypto');
+    const jwt = (await import('jsonwebtoken')).default;
+    const keys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const a = await company('report'), b = await company('other'), op = await staff('SUPPORT'), viewer = await staff('READ_ONLY');
+    const from = (await open(a, { requestId: 'sample-error-100', engineeringConsent: true }).expect(201)).body.ticket;
+    const other = (await open(b).expect(201)).body.ticket;
+    const prepare = (t: any, h = op.h) => request(app).post('/api/ops/tickets/' + t.id + '/engineering').set(h)
+      .send({ symptom: 'RESULT', reviewedAt: t.updatedAt });
+    await prepare(other).expect(403);
+    await prepare(from, viewer.h).expect(403);
+    await prepare(from, { Authorization: op.h.Authorization } as typeof op.h).expect(403);
+    await request(app).get('/api/support/tickets/' + from.id).set(at(b)).expect(404);
+    await request(app).get('/api/support/tickets/' + other.id).set(at(a)).expect(404);
+    try {
+      vi.stubEnv('CONSOLE_GRANT_PRIVATE_KEY', '');
+      await prepare(from).expect(503);
+      vi.stubEnv('CONSOLE_GRANT_PRIVATE_KEY', keys.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString());
+      const { handover } = (await prepare(from).expect(200)).body;
+      const report = jwt.verify(handover, keys.publicKey, { algorithms: ['ES256'], audience: 'clor-console-support', issuer: 'clor-api' }) as any;
+      expect(report).toEqual({ code: from.code, app: 'payroll', symptom: 'RESULT', requestId: from.requestId,
+        reportedAt: Date.parse(from.createdAt), iat: expect.any(Number), exp: report.iat + 600, iss: 'clor-api', aud: 'clor-console-support' });
+      expect(() => jwt.verify(handover, keys.publicKey, { audience: 'clor-console' })).toThrow();
+      await prepare(from).expect(409);
+      const seen = (await request(app).get('/api/support/tickets/' + from.id).set(at(a)).expect(200)).body.ticket;
+      expect(seen).not.toHaveProperty('handoverAt');
+      expect(seen).not.toHaveProperty('handover');
+      const choice = (reviewedAt: string, allow: boolean, user = a) => request(app).post('/api/support/tickets/' + from.id + '/engineering-consent')
+        .set(at(user)).send({ allow, reviewedAt });
+      await choice(seen.updatedAt, false, b).expect(404);
+      await choice(from.updatedAt, false).expect(409);
+      const stopped = (await choice(seen.updatedAt, false).expect(200)).body.ticket;
+      expect(stopped.engineeringConsentAt).toBeNull();
+      await prepare(stopped).expect(403);
+      const allowed = (await choice(stopped.updatedAt, true).expect(200)).body.ticket;
+      await prepare(allowed).expect(200);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('keeps a failed check active until the customer verifies recovery, with one outcome per attempt', async () => {
+    const c = await company('retest'), other = await company('elsewhere'), op = await staff('SUPPORT');
+    const t = (await open(c).expect(201)).body.ticket;
+    const ops = '/api/ops/tickets/' + t.id;
+    const client = '/api/support/tickets/' + t.id;
+    const ask = (reviewedAt: string) => request(app).post(ops + '/reply').set(op.h)
+      .send({ body: 'View the original payslip and check the month.', requestCheck: true, reviewedAt });
+    const check = (reviewedAt: string, result: string, user = c) => request(app).post(client + '/check').set(at(user)).send({ reviewedAt, result });
+    const first = (await ask(t.updatedAt).expect(200)).body.ticket;
+    expect(first).toMatchObject({ checkState: 'PENDING', status: 'WAITING' });
+    await ask(t.updatedAt).expect(409);
+    await check(first.updatedAt, 'PASSED', other).expect(404);
+    await request(app).post(client + '/solved').set(at(c)).send({}).expect(409);
+    const failed = (await check(first.updatedAt, 'FAILED').expect(200)).body.ticket;
+    expect(failed).toMatchObject({ checkState: 'FAILED', status: 'OPEN' });
+    expect(failed.messages.at(-1).body).toContain('still fails');
+    await check(first.updatedAt, 'PASSED').expect(409);
+    for (const status of ['SOLVED', 'CLOSED', 'WAITING']) await request(app).patch(ops).set(op.h).send({ status }).expect(409);
+    await request(app).post(ops + '/reply').set(op.h).send({ body: 'Closing', solve: true }).expect(409);
+    await request(app).post(ops + '/reply').set(op.h).send({ body: 'Private investigation', internal: true }).expect(200);
+    const queue = async () => (await request(app).get('/api/ops/my-work').query({ accountId: c.accountId, view: 'mine' }).set(op.h).expect(200)).body;
+    expect((await queue()).total).toBe(1);
+    const second = (await ask(failed.updatedAt).expect(200)).body.ticket;
+    const outcomes = await Promise.all([check(second.updatedAt, 'PASSED'), check(second.updatedAt, 'PASSED')]);
+    expect(outcomes.map(r => r.status).sort()).toEqual([200, 409]);
+    const confirmed = outcomes.find(r => r.status === 200)!.body.ticket;
+    expect(confirmed).toMatchObject({ code: t.code, status: 'SOLVED', checkState: 'PASSED' });
+    expect(JSON.stringify(confirmed)).not.toContain('Private investigation');
+    expect(confirmed.messages.filter((m: any) => m.body.includes('works now'))).toHaveLength(1);
+    expect((await queue()).total).toBe(0);
+    await request(app).post(client + '/reply').set(at(c)).send({ body: 'A different issue with the same report' }).expect(200);
+    await request(app).patch(ops).set(op.h).send({ status: 'CLOSED', reviewedAt: confirmed.updatedAt }).expect(409);
+    expect((await queue()).total).toBe(1);
+  });
+});
