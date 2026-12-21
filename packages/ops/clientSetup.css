@@ -20,6 +20,6 @@
   max-width: 100%;
   white-space: normal;
 }
-.ops-client-setup select { display: block; width: 100%; font: inherit; border: 1px solid rgb(var(--ws-muted)); border-radius: 8px; padding-inline: 8px; }
+.ops-client-setup select { display: block; width: 100%; }
 .ops-client-setup .ws-btn { justify-self: start; }
 .ops-client-setup [role=status]:empty { display: none; }
