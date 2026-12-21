@@ -74,7 +74,7 @@ export default function AdminHome(props) {
   return <CompanyHome key={JSON.stringify([tenant?.id, tenant?.branchId, user?.id])} {...props} />;
 }
 
-function CompanyHome({ user, tenant, catalog = [], navItems = [], openScreen, openApp, accountName = '', pageHelp }) {
+function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItems = [], openScreen, openApp, accountName = '', pageHelp }) {
   const [me, setMe] = useState(undefined);
   const [overview, setOverview] = useState(null);
   const [members, setMembers] = useState(null);
@@ -89,6 +89,9 @@ function CompanyHome({ user, tenant, catalog = [], navItems = [], openScreen, op
   const [appResults, setAppResults] = useState({});
   /* The queue can show one subject at a time. */
   const [checklist, setChecklist] = useState(null);
+  const setupRequested = Boolean(params?.setup);
+  const setupMatches = setupRequested && params.setup === tenant?.code && !tenant?.archivedAt;
+  const checklistView = checklist || (setupMatches ? 'all' : null);
   const [area, setArea] = useState(null);
   /* Who this is could not be read: the queue says so, with a retry, instead of "Nothing needs your action". */
   const [meFailed, setMeFailed] = useState(false);
@@ -404,7 +407,15 @@ function CompanyHome({ user, tenant, catalog = [], navItems = [], openScreen, op
           </section>
         </div>
 
-        {steps && checklist && <SetupChecklist assignments={assignments} initialView={checklist} orgId={tenant?.id} steps={steps} openApp={openApp} retry={() => setAttempt(n => n + 1)} open onClose={() => setChecklist(null)}
+        {setupRequested && !loading && !meFailed && (!setupMatches || !isAdmin) && (
+          <p role="status" className="ws-notice">{!setupMatches
+            ? 'This setup link does not match an active company here. Check the company code with the account owner.'
+            : 'Ask the account owner or an account administrator to open Company setup. Your access stays the same.'}</p>
+        )}
+        {steps && checklistView && <SetupChecklist assignments={assignments} initialView={checklistView} orgId={tenant?.id} steps={steps} openApp={openApp} retry={() => setAttempt(n => n + 1)} open onClose={() => {
+          setChecklist(null);
+          if (setupRequested) updateParams?.({ setup: null });
+        }}
           goTo={openScreen} companyName={tenant?.name} canOpen={key => may.has(key)} />}
 
         <div className="wsh-workboard">

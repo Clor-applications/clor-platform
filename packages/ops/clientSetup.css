@@ -1,0 +1,25 @@
+.ops-client-setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.ops-client-setup p { margin: 0; }
+.ops-client-setup .ops-client-note {
+  padding: 12px;
+  background: rgb(var(--ws-stone));
+  border-radius: 8px;
+  white-space: pre-line;
+  user-select: text;
+}
+.ops-client-setup .ws-btn, .ops-client-setup select {
+  min-height: 44px !important;
+  height: auto;
+  max-width: 100%;
+  white-space: normal;
+}
+.ops-client-setup select { display: block; width: 100%; font: inherit; border: 1px solid rgb(var(--ws-muted)); border-radius: 8px; padding-inline: 8px; }
+.ops-client-setup .ws-btn { justify-self: start; }
+.ops-client-setup [role=status]:empty { display: none; }

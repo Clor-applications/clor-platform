@@ -1,3 +1,4 @@
+import ClientSetup from './ClientSetup';
 import { SavedQuote, LinkTrial } from './SavedQuote';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Err, Loading, countsChanged, errorWords } from './kit';
@@ -415,6 +416,8 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
         <div className="ws-main">
           {error && <Err onRetry={load}>{error}</Err>}
           {d.quote && <SavedQuote key={d.quote.id} preview={changed || saving ? null : preview} data={d} billing={may(role, 'BILLING')} reload={load} />}
+          {closed && d.account && mayCreate && <ClientSetup key={r.id + ':' + d.account.id + ':' + (d.quote?.convertedAt || '')}
+            requestId={r.id} account={d.account} />}
           <Panel title="What they asked for">
             <dl className="ops-facts">
               {r.sourceDetail?.audience === 'firm' && <><dt>Walkthrough</dt><dd>Accounting firm</dd></>}

@@ -1,3 +1,6 @@
+import { appAccess } from '../services/subscriptions.js';
+import { isDisplayCode } from '../services/displayCodes.js';
+import { isSellableApp } from '../constants/appCatalog.js';
 import { waitingFor } from '../services/ops/approvals.js';
 import { expired, type SavedQuote } from '../services/ops/demoQuotes.js';
 import { APP_OF, publishedPlans, trialLengths, trialOffer, withImplied } from '../services/trialPlan.js';
@@ -567,6 +570,34 @@ opsDemoRequestsRouter.post('/ops/demo-requests/:id/link-trial', requireOperatorR
     }
     await audit(req, 'DEMO_TRIAL_LINKED', { accountId }, { demoRequestId: id, reason }, { customerLog: false });
     res.json({ linked: true });
+  }),
+);
+
+// A setup link names an active company. No invitation, access grant or
+// customer session is created. Derive the account solely from the linked lead.
+opsDemoRequestsRouter.get('/ops/demo-requests/:id/setup', requireOperatorRole('SALES', 'BILLING'), (req, res) =>
+  outsideTenant('ops: prepare company setup instructions', async () => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const lead = await platformPrisma.demoRequest.findUnique({
+      where: { id: String(req.params.id) }, select: { status: true, accountId: true },
+    });
+    if (lead?.status !== 'ACCOUNT_CREATED' || !lead.accountId)
+      return res.status(409).json({ error: 'Confirm the account on this request before preparing setup instructions.' });
+    const [account, access] = await Promise.all([
+      platformPrisma.account.findUnique({
+        where: { id: lead.accountId },
+        select: { suspendedAt: true, orgs: { where: { archivedAt: null }, orderBy: [{ name: 'asc' }, { code: 'asc' }],
+          select: { name: true, code: true } } },
+      }),
+      appAccess(lead.accountId),
+    ]);
+    const apps = access.entitledApps.filter(isSellableApp).sort();
+    if (!account || account.suspendedAt || !access.inGoodStanding || !apps.length ||
+        (access.status !== 'trialing' && access.status !== 'active')) {
+      return res.status(409).json({ error: 'Setup is unavailable. Ask Billing to check the current subscription and account access.' });
+    }
+    const companies = account.orgs.filter(org => isDisplayCode(org.code));
+    res.json({ accountId: lead.accountId, status: access.status, apps, companies });
   }),
 );
 

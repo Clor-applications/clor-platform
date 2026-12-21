@@ -57,6 +57,7 @@ export const opsExportDemos = body => apiFetch('/ops/demo-requests/export', { ..
 export const opsFindLeads = (body) => apiFetch('/ops/demo-requests/find', { ...o, method: 'POST', body });
 export const opsAddLead = (body) => apiFetch('/ops/demo-requests', { ...o, method: 'POST', body });
 export const opsDemoTeam = () => apiFetch('/ops/demo-requests/team', o);
+export const opsClientSetup = id => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}/setup`, o);
 export const opsDemoRequest = (id) => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}`, o);
 export const opsSetDemoStatus = (id, body) => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}`, { ...o, method: 'PATCH', body });
 export const opsCreateDemoAccount = (id, body) => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}/create-account`, { ...o, method: 'POST', body });
