@@ -673,15 +673,16 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
 
   guarded.get('/monitoring/incidents', wrap(async (_req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
-    if (!readAlarms) return res.json({ connected: false });
+    // A missing alarm feed must not hide open work. A failed incident read
+    // must not turn a real alarm into a clean report or an invitation to duplicate it.
     const [source, incidents] = await Promise.all([
-      checked(alarmCacheKey, readAlarms, 30_000),
-      store.listIncidents(),
+      readAlarms ? checked(alarmCacheKey, readAlarms, 30_000) : null,
+      store.listIncidents().catch(() => null),
     ]);
-    const statuses = new Map(source.value?.map((alarm) => [alarm.id, alarm]));
+    const statuses = new Map(source?.value?.map((alarm) => [alarm.id, alarm]));
     const alarms = alarmId.options.map((id) => ({ id, ...ALARMS[id], state: statuses.get(id)?.state ?? null, changedAt: statuses.get(id)?.changedAt ?? null }));
-    res.json({ connected: true, preview: config.devFakes, reachable: source.ok, checkedAt: source.checkedAt, alarms,
-      contactEnabled: true, incidents: await Promise.all(incidents.map(row => incidentView(row, me(res)))) });
+    res.json({ connected: Boolean(readAlarms), preview: config.devFakes, reachable: Boolean(source?.ok), checkedAt: source?.checkedAt ?? null, alarms,
+      contactEnabled: true, incidents: incidents && await Promise.all(incidents.map(row => incidentView(row, me(res)))) });
   }));
 
   async function freshAlarm(id: keyof typeof ALARMS, res: Response) {
@@ -960,7 +961,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     const active = s.svc.ok ? s.svc.value.serving[0] : null;
     const activeTag = s.svc.value?.revisions.find(({ name }) => name === active?.revision)?.tags.find((tag) => tag.startsWith('rel-'));
     res.json({
-      github: ghOn, evidence, conflictingTag: s.conflictingTag,
+      github: ghOn, preview: config.devFakes, evidence, conflictingTag: s.conflictingTag,
       reachable: s.next !== 'UNKNOWN',
       next: s.next,
       head: s.h.value ? { sha: s.h.value.sha, short: sha7(s.h.value.sha), message: s.h.value.message, date: s.h.value.date } : null,

@@ -278,3 +278,20 @@
 @media (max-width: 768px) {
   .con-home-task-actions a { min-height: 44px; font-size: 14px; }
 }
+
+.con-shift-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.con-shift-tools > .con-practice {
+  flex: 1 1 320px;
+  min-width: 0;
+  margin: 0;
+}
+.con-shift-tools > .con-practice:has(> button[aria-expanded="true"]) { flex-basis: 100%; }
+.con-shift-note .con-handover { font-size: 15px; margin: 0; }
+.con-shift-note pre { margin-bottom: 10px; }
+.con-shift-note .ui-btn { white-space: normal; max-width: 100%; }

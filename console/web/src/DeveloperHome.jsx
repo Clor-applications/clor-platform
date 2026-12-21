@@ -6,6 +6,7 @@ import scene from './assets/console-scene.webp';
 import { Activity, ArrowRight, GitPullRequest, History, RefreshCw, Rocket, Search, Siren } from 'lucide-react';
 
 import FirstShift from './FirstShift';
+import ShiftHandover from './ShiftHandover';
 import { checkTitle, contactSummary, incidentReading, openedBy, releaseOverview, shiftAdvice, checkMeaning } from './operatorStatus';
 import { api } from './api';
 import { useStatusCheck } from './useStatusCheck';
@@ -45,7 +46,7 @@ function StatusQueue({ alarms, overview, go }) {
   const untracked = available ? (feed?.alarms || []).filter((alarm) => alarm.state === 'ALARM' && !open.some(item => incidentReading(item, alarm) === 'ALARM')) : [];
   const flagged = untracked.map((alarm) => ({
     key: alarm.id, priority: 0, title: checkTitle(alarm), detail: open.some(item => item.alarmId === alarm.id)
-      ? 'There is a separate open incident for this service. Check both start times.' : 'No open incident',
+      ? 'There is a separate open incident for this service. Check both start times.' : Array.isArray(feed.incidents) ? 'No open incident' : 'Check whether someone is already investigating.',
     time: alarm.changedAt, label: 'Action needed now', tone: 'bad', guide: incidentGuide(alarm.id),
     href: `/monitoring?${new URLSearchParams({ alarm: alarm.id })}`, action: 'Open alert', icon: Siren,
   }));
@@ -86,6 +87,7 @@ function StatusQueue({ alarms, overview, go }) {
     </header>
     {!loading && interrupted ? <Notice>{alarms.expired || overview.expired
       ? (tracked.length ? 'These incidents were open at the last check. Refresh to confirm their status.' : 'Current alerts and checks need a refresh.')
+      : available && !Array.isArray(feed.incidents) ? 'The incident list is unavailable. Ask the engineer on duty to check existing work.'
       : available && !alarmsUnknown ? 'Some checks are unavailable.' : 'Cloud alarm status is unavailable.'}</Notice> : null}
     {queue.length > 0 && <div className="con-queue-filters" role="group" aria-label="Filter attention items">
       {groups.map(([key, label, items]) => <button key={key} type="button" aria-pressed={group === key} onClick={() => setGroup(key)}>
@@ -160,16 +162,16 @@ function CheckSummary({ overview, go }) {
   </ul>;
 }
 
-export default function DeveloperHome({ me, go }) {
+export default function DeveloperHome({ me, go, notifications }) {
   const overview = useStatusCheck(api.overview);
   const alarms = useStatusCheck(api.incidents);
   const releases = useStatusCheck(api.releases);
   useContactDeadline(alarms.data?.incidents);
-  const advice = shiftAdvice(overview, alarms, releases, me.role);
+  const advice = shiftAdvice(overview, alarms, releases, me.role, notifications);
   const canLookup = me.role === 'OWNER' || me.role === 'ENGINEER';
   const checking = overview.loading || alarms.loading || releases.loading;
   const lastRead = Math.min(overview.started, alarms.started, releases.started);
-  const refresh = () => { overview.reload(); alarms.reload(); releases.reload(); };
+  const refresh = () => { overview.reload(); alarms.reload(); releases.reload(); notifications?.reload(); };
   return <div className="con-developer-home">
     <div className="con-scene-band">
     <PageHead title="Daily overview" titleClassName="con-display-title">
@@ -190,7 +192,10 @@ export default function DeveloperHome({ me, go }) {
     </section>
     {!checking && Number.isFinite(lastRead) && ![overview, alarms, releases].some(check => check.error) &&
       <p className="con-quiet">Page loaded at {new Date(lastRead).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })} on this device. Refresh for changes.</p>}
-    <FirstShift />
+    <div className="con-shift-tools">
+      <FirstShift />
+      <ShiftHandover notifications={notifications} overview={overview} alarms={alarms} releases={releases} refresh={refresh} />
+    </div>
     <CheckSummary overview={overview} go={go} />
     <div className="con-home-quick">
       {canLookup ? <HomeLink go={go} href="/monitoring?focus=request" className="con-home-quick-link"><Search size={18} aria-hidden="true" /> Find request <ArrowRight size={16} aria-hidden="true" /></HomeLink> : null}

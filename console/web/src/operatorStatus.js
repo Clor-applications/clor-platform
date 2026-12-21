@@ -22,8 +22,12 @@ const checks = {
   'clor-db-connections-high': 'Simultaneous access to records',
 };
 
+export function serviceName(id, fallback = 'Service check') {
+  return Object.hasOwn(checks, id) ? checks[id] : fallback;
+}
+
 export function checkTitle(alarm, id = alarm?.id) {
-  return Object.hasOwn(checks, id) ? checks[id] : alarm?.title || id || 'Service check';
+  return serviceName(id, alarm?.title || id || 'Service check');
 }
 
 // A service can raise another warning before its previous incident is closed.
@@ -117,24 +121,28 @@ export function contactAdvice(contact) {
     : 'Check back then. If clients are blocked, contact this person privately now.');
 }
 
-export function shiftAdvice(overview, alarms, releases, role) {
+export function shiftAdvice(overview, alarms, releases, role, notifications) {
   const feed = alarms.error || alarms.loading ? null : alarms.data;
   const status = overview.error || overview.loading ? null : overview.data;
-  const release = releases.error ? null : releases.data;
+  const release = releases.error || releases.loading ? null : releases.data;
   const rows = status?.rows || [];
   const alarm = feed?.reachable && feed.alarms?.find(a => a.state === 'ALARM');
   const incidents = feed?.incidents?.filter(item => item.step !== 'VERIFIED') || [];
   const api = rows.find(r => r.key === 'api');
-  const preview = Boolean(overview.data?.preview || alarms.data?.preview || releases.data?.preview);
+  const preview = Boolean(overview.data?.preview || alarms.data?.preview || releases.data?.preview || releases.data?.evidence?.preview || notifications?.data?.preview);
   const advice = (title, detail, href, action, tone = 'warn') => ({ title, detail, href, action, tone, preview });
   if (alarm) {
     const incident = incidents.find(item => incidentReading(item, alarm) === 'ALARM');
     const contact = incident?.owner?.trim() || 'the engineer on duty';
     return advice('Check a service warning now', alertImpact(alarm.id, alarm.state) + (preview
       ? ` Practice only. ${incident ? openedBy(incident) + '. ' : ''}Keep this example here.`
+      : !Array.isArray(feed.incidents) ? ' Ask the engineer on duty to check for an existing incident. The list is unavailable.'
       : incident?.contact ? ' ' + contactSummary(incident.contact) + ' ' + contactAdvice(incident.contact)
       : ` Ask ${contact} who is investigating and when to check again.`),
     incident ? `/monitoring?incident=${encodeURIComponent(incident.id)}` : `/monitoring?alarm=${encodeURIComponent(alarm.id)}`, 'View warning', 'bad');
+  }
+  if (notifications?.events.some(event => event.kind === 'ALARM' || event.alarmState === 'ALARM')) {
+    return advice('Check a warning in Notifications', 'Open the warning now. Refresh Daily overview to check its latest status.', '/notifications', 'Review warning', 'bad');
   }
   if (api?.tone === 'bad') return advice('Check whether clients can work', nextCheck(api), '/control?task=health', 'Check apps', 'bad');
   if (overview.loading || alarms.loading || releases.loading) return advice('Checking for urgent work…', 'Wait for current results before making a decision.', null, null, 'none');
@@ -164,5 +172,8 @@ export function shiftAdvice(overview, alarms, releases, role) {
   if (update.needsReview) return advice('Check the change list',
     'Console could not confirm the full list. Ask the owner to compare versions on GitHub before reporting what changed.', '/releases', 'Review changes');
   if (rows.some(r => r.tone === 'warn')) return advice('Review pending checks', 'Some results still need review. Check their time and status before reporting completion.', '/overview', 'Review checks');
+  if (notifications?.loading) return advice('Checking notifications…', 'Wait for the latest warnings and decisions.', null, null, 'none');
+  if (notifications?.error || notifications?.data?.incomplete) return advice('Some notifications may be missing', 'Refresh Notifications and confirm outstanding work with your shift lead.', '/notifications', 'Review messages');
+  if (notifications?.events.length) return advice('Review open work in Notifications', 'Check recent warnings, saved platform checks and decisions before handing over.', '/notifications', 'Review messages');
   return advice('No urgent issue reported', 'Check new messages and client reports. These checks cannot confirm every signed-in task.', '/notifications', 'Review messages', 'ok');
 }

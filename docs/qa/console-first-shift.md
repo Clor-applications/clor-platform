@@ -31,6 +31,16 @@ On a practice instance, use the warning in Daily overview to open Monitoring & f
 
 Record the build, role, device, any assistance given, the participant’s words and the first confusing step. Leave personal and client information out of the record. A completed scripted exercise alone does not demonstrate independent operation.
 
+## Hand over a shift
+
+Ask the Viewer to prepare for a colleague taking over. Observe the first attempt before explaining the controls. Use only fictional data and keep the exercise private.
+
+- On Daily overview, choose **Prepare shift handover**. A practice service should identify itself and withhold the copy button. If a real result cannot be confirmed, ask the operator who should check it and what they can safely say.
+- In the isolated browser rehearsal, use a test account with synthetic results and a local clipboard substitute. Open the note with Enter while the queue is filtered. Check the incident link, possible customer impact, update time in India, team to contact and approval waiting for an owner. Compare the note with the original record. Exclude names, ticket text, private searches and request details.
+- Open the copied incident link in the signed-in Console. It should focus and expand that incident. Confirm responsibility in the record. Copying a note neither contacts the next person nor changes who is handling the problem.
+- Simulate an overdue update, an unavailable incident list and a disconnected alarm service separately. Confirm the operator can still find known warnings or open work, with missing information clearly marked. Avoid opening another incident. Recover and refresh.
+- After five minutes the note should disappear. Ask the Viewer to refresh before copying and confirm the next person has acknowledged the handover privately.
+
 ## Old results and a failed check
 
 Let the operator use a Viewer account on a practice service. Leave Daily overview open for five minutes or use a test clock. Explain that the page time is on this device. The time next to a check is when its source was checked. Refreshing a page can return a recent saved answer from a provider.

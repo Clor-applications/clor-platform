@@ -17,6 +17,29 @@ describe('CloudWatch incidents', () => {
     await w.post(agent, path, { alarmId: 'clor-api-errors', detectedAt: w.cloud.state.alarms[0].changedAt }).expect(403);
   });
 
+  it('retains open incidents for viewers when alerts are disconnected', async () => {
+    const w = await world({ noAlarms: true });
+    const { agent } = await w.as('VIEWER');
+    await w.store.openIncident({ id: 'prior', alarmId: 'clor-api-errors', detectedAt: w.clock.at, owner: 'staff', step: 'OPEN', events: [] });
+    const result = await agent.get('/api' + path).expect(200);
+    expect(result.body).toMatchObject({ connected: false, reachable: false, checkedAt: null, incidents: [{ id: 'prior' }] });
+    expect(result.body.alarms.every((alarm: { state: string | null }) => alarm.state === null)).toBe(true);
+    expect((await agent.get('/api/releases').expect(200)).body.preview).toBe(false);
+    w.config.devFakes = true;
+    expect((await agent.get('/api/releases').expect(200)).body.preview).toBe(true);
+  });
+
+  it('retains warnings without reporting an empty incident list during a failed read', async () => {
+    const w = await world();
+    const { agent } = await w.as('VIEWER');
+    w.store.listIncidents = async () => { throw new Error('private connection details'); };
+    const result = await agent.get('/api' + path).expect(200);
+    expect(result.body).toMatchObject({ reachable: true, incidents: null, alarms: expect.arrayContaining([
+      expect.objectContaining({ id: 'clor-api-errors', state: 'ALARM' }),
+    ]) });
+    expect(result.text).not.toContain('private connection details');
+  });
+
   it('records one incident and closes it only after a fresh confirmed recovery', async () => {
     const w = await world();
     const { agent } = await w.as('ENGINEER');

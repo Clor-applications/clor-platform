@@ -6,7 +6,7 @@ export const guides = {
     steps: [
       'Select Refresh when you start and before sharing an update. After five minutes, refresh to see current results. Preview data is for practice only.',
       'Start with urgent alerts. Open the matching incident and look for Handling this and the next team update. An incident is the team’s record of a problem.',
-      'Check Notifications for updates and decisions. At handover, give the next person the open reference, last check and next action.',
+      'Check Notifications for updates and decisions. Choose Prepare shift handover, review the fresh results and share the note privately. Ask the next person to confirm they will follow up.',
     ],
     verify: 'An alert can clear before a client recovers. Ask support to confirm the original task works before sharing an all-clear.',
     help: 'If a service stops responding or several clients report the same problem, contact the engineer on duty immediately.',

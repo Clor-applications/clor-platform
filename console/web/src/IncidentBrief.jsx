@@ -43,16 +43,17 @@ export default function IncidentBrief({ alarm, incident, preview, available }) {
   </div>;
 }
 
-export function CopyHandover({ brief, preview = false }) {
+export function CopyHandover({ brief, preview = false, ready }) {
   const [copy, setCopy] = useState('');
   return <>
     <pre>{brief}</pre>
     <button type="button" className="ui-btn ui-btn-secondary" onClick={async () => {
+      if (ready && !ready()) { setCopy('refresh'); return; }
       try { await navigator.clipboard.writeText(brief); setCopy(brief); }
       catch { setCopy('manual'); }
     }}>Copy handover</button>
     <span role="status">{copy === brief
       ? preview ? 'Practice copy only. Nothing was sent. Keep it private.' : 'Copied. Nothing was sent. Use your private staff channel.'
-      : copy === 'manual' ? 'Select and copy the text above.' : ''}</span>
+      : copy === 'refresh' ? 'The handover changed. Refresh before copying.' : copy === 'manual' ? 'Select and copy the text above.' : ''}</span>
   </>;
 }

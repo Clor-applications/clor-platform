@@ -106,8 +106,8 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
   const linkedIncident = incidentId || data?.incidents?.find(item =>
     item.step !== 'VERIFIED' && incidentReading(item, requestedAlarm) === 'ALARM')?.id;
   const selectedId = selected === null ? linkedIncident : selected;
-  useTargetFocus(linkedIncident ? `incident-trigger-${linkedIncident}` : alarmId ? `alarm-${alarmId}` : null, Boolean(data?.connected));
-  if (data?.connected === false) return <Notice>Cloud alerts are not connected. Check app availability under Platform control and ask engineering to connect alerts.</Notice>;
+  useTargetFocus(linkedIncident ? `incident-trigger-${linkedIncident}` : alarmId ? `alarm-${alarmId}` : null, Boolean(data));
+  const listed = Array.isArray(data?.incidents);
   const available = !error && !loading && data?.reachable;
   const alarms = available ? data.alarms || [] : [];
   const incidents = data?.incidents || [];
@@ -161,7 +161,7 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
         <div className="con-incident-heading">
           <span className="con-explore-icon"><Activity size={18} aria-hidden="true" /></span>
           <div><h2 id="cloud-incidents-title">Cloud alerts & incidents</h2>
-            <span className="con-quiet">{data?.preview ? 'Simulated alarm' : 'AWS CloudWatch'}{data?.checkedAt ? <> · Checked <When at={data.checkedAt} /></> : null}</span>
+            <span className="con-quiet">{data?.connected === false ? 'Alerts disconnected' : data?.preview ? 'Simulated alarm' : 'AWS CloudWatch'}{data?.checkedAt ? <> · Checked <When at={data.checkedAt} /></> : null}</span>
           </div>
         </div>
         <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm con-monitor-refresh" onClick={reload} disabled={loading}>
@@ -169,18 +169,20 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
         </button>
       </header>
       {expired ? <Notice>These alerts are at least five minutes old. Select Refresh alerts before updating an incident or sharing its status.</Notice>
+        : data?.connected === false ? <Notice>Cloud alerts are not connected. Check app availability under Platform control and ask engineering to connect alerts. Follow up on any open records below.</Notice>
         : error || (data && !data.reachable) ? <Notice tone="bad">Cloud alerts could not be refreshed. {data?.checkedAt ? 'Showing previous incident records only. Refresh before making changes.' : 'Try again shortly.'}</Notice> : null}
+      {data && !listed && <Notice tone="bad">The incident list is unavailable. Ask the engineer on duty to check for an existing record before opening a new one. Refresh alerts to try again.</Notice>}
       {action.error ? <Notice tone="bad">{action.error}</Notice> : null}
       {action.done ? <Notice tone="ok">{action.done}</Notice> : null}
-      {data && <SupportReport incidents={open} alarms={byId} canEdit={canEdit} reload={reload} available={Boolean(data.reachable && !error && !loading)} />}
+      {listed && <SupportReport incidents={open} alarms={byId} canEdit={canEdit} reload={reload} available={Boolean(data.reachable && !error && !loading)} />}
       {!data && loading ? <Loading /> : null}
       {data ? <>
-        <p className="con-incident-totals">{!available ? 'Last known · ' : data.checkedAt ? `${active.length} active ${active.length === 1 ? 'warning' : 'warnings'} · ` : ''}{open.length} open {open.length === 1 ? 'incident' : 'incidents'}</p>
+        <p className="con-incident-totals">{!available ? 'Last known · ' : data.checkedAt ? `${active.length} active ${active.length === 1 ? 'warning' : 'warnings'} · ` : ''}{listed ? `${open.length} open ${open.length === 1 ? 'incident' : 'incidents'}` : 'Open incident count unknown'}</p>
         {available && !alarms.length && <Notice>No alert readings were returned. Refresh alerts and ask engineering to confirm service health.</Notice>}
         {available && unknown && <Notice>Some alerts have no current result. Check with the engineer on duty before reporting recovery.</Notice>}
-        {available && alarms.length > 0 && !unknown && !active.length && !open.length
+        {listed && available && alarms.length > 0 && !unknown && !active.length && !open.length
           ? <p>No active warnings or open incidents. If someone still needs help, check their original task with support.</p> : null}
-        {available && incidentId && !incidents.some(item => item.id === incidentId) && <Notice>This incident is outside the current list. Ask the engineer on duty to check the reference.</Notice>}
+        {listed && available && incidentId && !incidents.some(item => item.id === incidentId) && <Notice>This incident is outside the current list. Ask the engineer on duty to check the reference.</Notice>}
         {available && alarmId && !linkedIncident && byId.get(alarmId)?.state === 'OK' && <Notice>This warning has cleared. Check the original task with support before reporting recovery.</Notice>}
         {untracked.length ? <ul className="con-incident-list" aria-label="Alerts that need attention">
           {untracked.map((alarm) => <li className="con-incident-item con-incident-alert" key={alarm.id} id={`alarm-${alarm.id}`} tabIndex={-1}>
@@ -197,7 +199,7 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
                 setSelectedId(id);
                 document.getElementById(`incident-trigger-${id}`)?.focus();
               }}>Open existing incident</button>
-            </> : canEdit && !error && data.reachable && alarm.changedAt ? <button type="button" className="ui-btn ui-btn-secondary con-btn-primary" disabled={Boolean(action.busy)}
+            </> : listed && canEdit && !error && data.reachable && alarm.changedAt ? <button type="button" className="ui-btn ui-btn-secondary con-btn-primary" disabled={Boolean(action.busy)}
               onClick={() => action.run(alarm.id, async () => {
                 const incident = await api.trackIncident(alarm.id, alarm.changedAt);
                 setSelectedId(incident.id);
