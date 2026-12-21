@@ -34,7 +34,7 @@ function WorkControls({ row, work }) {
   const save = change => work.save(row, change);
   return <fieldset disabled={work.busy} aria-label="Manage this step">
     <label>Who will follow up?
-      <select value={owner} onChange={e => setOwner(e.target.value)}>
+      <select className="ui-select" value={owner} onChange={e => setOwner(e.target.value)}>
         {!row.ownerId && <option value="">Choose an administrator</option>}
         {members.map(person => <option key={person.id} value={person.id}>{person.name}{me === person.id ? ' (you)' : ''}</option>)}
       </select>
@@ -43,7 +43,7 @@ function WorkControls({ row, work }) {
     <button type="button" className="ws-btn ws-btn--small" disabled={!owner || owner === row.ownerId}
       onClick={() => save({ action: 'assign', ownerId: owner })}>Assign step</button>
     <label>What is stopping you?
-      <select value={issue} onChange={e => { setIssue(e.target.value); setReview(false); setConsent(false); }}>
+      <select className="ui-select" value={issue} onChange={e => { setIssue(e.target.value); setReview(false); setConsent(false); }}>
         {!row.issue && <option value="">Choose a problem</option>}
         {Object.entries(issues).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
