@@ -98,7 +98,7 @@ it('searches the audit log and filters to failed actions', async () => {
   expect(screen.getByText('Platform apps · Task failed')).toBeVisible();
   expect(screen.queryByText('Shared service · Task passed')).toBeNull();
   expect(screen.getByText('#182')).toBeTruthy();
-  await user.type(screen.getByRole('searchbox', { name: /Search the latest/ }), 'no matches');
+  await user.type(screen.getByRole('searchbox', { name: /Search loaded audit entries/ }), 'no matches');
   expect(screen.getByText('No matching audit entries.')).toBeTruthy();
   await user.click(screen.getByRole('button', { name: 'Clear filters' }));
   expect(screen.getByRole('searchbox')).toHaveFocus();
@@ -387,5 +387,50 @@ describe('signing in', () => {
     await user.click(screen.getByRole('button', { name: 'Use a Console password instead' }));
     expect(screen.getByLabelText('Password')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+  });
+});
+
+describe('Review Console history', () => {
+  const checkedAt = '2026-01-31T18:30:00Z';
+  const event = { id: '11', who: 'Operator', at: checkedAt, action: 'RELEASE_STARTED', target: 'test-change' };
+  it('keeps a failed earlier search incomplete and drops results when access is lost', async () => {
+    const user = userEvent.setup();
+    api.audit.mockResolvedValueOnce({ events: [event], checkedAt, next: '11' })
+      .mockRejectedValueOnce(new Error('Offline')).mockRejectedValueOnce(new ApiError('Sign in again.', 401));
+    render(<Audit />);
+    await user.click(await screen.findByRole('button', { name: 'Load earlier entries' }));
+    expect(screen.getByText(/The search is incomplete/)).toBeVisible();
+    expect(screen.getByText('test-change')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(api.audit).toHaveBeenLastCalledWith({ before: '11' });
+    expect(screen.queryByText('test-change')).toBeNull();
+    expect(screen.getByText('Sign in again.')).toBeVisible();
+  });
+
+  it('searches newly loaded rows and explains why a recorded request needs verification', async () => {
+    const user = userEvent.setup();
+    api.audit.mockResolvedValueOnce({ events: [event], checkedAt, next: '11' }).mockResolvedValueOnce({
+      events: [{ ...event, id: '10', target: 'earlier' }], checkedAt, next: null,
+    });
+    render(<Audit />);
+    await user.type(await screen.findByRole('searchbox'), 'earlier');
+    expect(screen.getByText(/No matches in the entries loaded/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Load earlier entries' }));
+    await user.click(screen.getByRole('button', { name: /earlier/ }));
+    expect(screen.getByText(/recorded before work began/)).toBeVisible();
+    expect(screen.getByText(/Entry 10 · 1 Feb 2026/)).toBeVisible();
+  });
+
+  it('shows practice failures separately from live impact and avoids giving a viewer owner controls', async () => {
+    const user = userEvent.setup();
+    api.audit.mockResolvedValue({ checkedAt, events: [
+      { ...event, action: 'RELEASE_CHECK', detail: { result: 'FAILED', preview: true, destination: 'website' } },
+      { ...event, id: '10', action: 'MEMBER_CHANGED', target: 'Member' },
+    ] });
+    render(<Audit me={{ role: 'VIEWER' }} />);
+    await user.click(await screen.findByRole('button', { name: /Practice · Website/ }));
+    expect(screen.getByText(/This was a practice check/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Next record' }));
+    expect(screen.getByText(/Ask a Console owner/)).toBeVisible();
   });
 });
