@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { Pool } from 'pg';
-import type { Incident, IncidentEvent, IncidentStep, RequestEvidence } from './incidents.js';
+import type { Incident, IncidentEvent, IncidentStep, RequestEvidence, SupportEvidence } from './incidents.js';
 
 export type Role = 'OWNER' | 'ENGINEER' | 'VIEWER';
 export const ROLES: Role[] = ['VIEWER', 'ENGINEER', 'OWNER'];
@@ -73,7 +73,7 @@ export interface Store {
   getIncident(id: string): Promise<Incident | null>;
   openIncident(incident: Incident): Promise<boolean>;
   advanceIncident(id: string, from: IncidentStep, event: IncidentEvent): Promise<boolean>;
-  attachRequest(id: string, event: RequestEvidence): Promise<boolean>;
+  attachRequest(id: string, event: RequestEvidence | SupportEvidence): Promise<boolean>;
 }
 
 const same = (a: string | null, b: string) => (a || '').toLowerCase() === b.toLowerCase();
@@ -166,13 +166,15 @@ export function memoryStore(now: () => number = Date.now): Store & { audit: Audi
     async advanceIncident(id, from, event) {
       const current = incidents.get(id);
       if (!current || current.step !== from) return false;
+      if (event.step === 'VERIFIED' && !event.note && current.events.some(row => 'kind' in row && row.kind === 'SUPPORT')) return false;
       incidents.set(id, { ...current, step: event.step, events: [...current.events, event] });
       return true;
     },
     async attachRequest(id, event) {
       const current = incidents.get(id);
       if (!current || current.step === 'VERIFIED' || current.events.some((row) => 'kind' in row
-        && row.requestId === event.requestId && row.request.at === event.request.at)) return false;
+        && (event.kind === 'SUPPORT' ? row.kind === 'SUPPORT' && row.code === event.code
+          : row.kind === 'REQUEST' && row.requestId === event.requestId && row.request.at === event.request.at))) return false;
       incidents.set(id, { ...current, events: [...current.events, event] });
       return true;
     },
@@ -306,11 +308,13 @@ export function pgStore(pool: Pool): Store {
     },
     async advanceIncident(id, from, event) {
       const result = await q(`UPDATE console_incident SET step = $3, events = events || jsonb_build_array($4::jsonb)
-        WHERE id = $1 AND step = $2`, [id, from, event.step, JSON.stringify(event)]);
+        WHERE id = $1 AND step = $2
+        AND ($3 <> 'VERIFIED' OR $5::boolean OR NOT (events @> '[{"kind":"SUPPORT"}]'::jsonb))`,
+        [id, from, event.step, JSON.stringify(event), Boolean(event.note)]);
       return result.rowCount === 1;
     },
     async attachRequest(id, event) {
-      const duplicate = [{ kind: event.kind, requestId: event.requestId, request: { at: event.request.at } }];
+      const duplicate = event.kind === 'SUPPORT' ? [{ kind: event.kind, code: event.code }] : [{ kind: event.kind, requestId: event.requestId, request: { at: event.request.at } }];
       const result = await q(`UPDATE console_incident SET events = events || jsonb_build_array($2::jsonb)
         WHERE id = $1 AND step <> 'VERIFIED' AND NOT (events @> $3::jsonb)`, [id, JSON.stringify(event), JSON.stringify(duplicate)]);
       return result.rowCount === 1;

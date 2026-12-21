@@ -1,12 +1,14 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ listTickets: vi.fn(), getTicket: vi.fn(), openTicket: vi.fn(), replyTicket: vi.fn(), ticketSolved: vi.fn() }));
+const api = vi.hoisted(() => ({ listTickets: vi.fn(), ticketCheck: vi.fn(), ticketSharing: vi.fn(), getTicket: vi.fn(), openTicket: vi.fn(), replyTicket: vi.fn(), ticketSolved: vi.fn() }));
 vi.mock('@platform/admin/account', () => ({
   listTickets: (...a) => api.listTickets(...a),
   getTicket: (...a) => api.getTicket(...a),
   openTicket: (...a) => api.openTicket(...a),
   replyTicket: (...a) => api.replyTicket(...a),
+  ticketSharing: (...a) => api.ticketSharing(...a),
+  ticketCheck: (...a) => api.ticketCheck(...a),
   ticketSolved: (...a) => api.ticketSolved(...a),
 }));
 const last = vi.hoisted(() => ({ code: null }));
@@ -47,9 +49,12 @@ describe('Help and support', () => {
     fireEvent.change(screen.getByLabelText('Which app'), { target: { value: 'payroll' } });
     fireEvent.click(screen.getByRole('button', { name: 'Use the code from the last error here' }));
     expect(screen.getByLabelText(/Error code/)).toHaveValue('req_7Hk2mQ9xLp3vT8wZ');
+    const consent = screen.getByLabelText(/Allow Support to share/);
+    expect(consent).not.toBeChecked();
+    fireEvent.click(consent);
     fireEvent.click(screen.getByRole('button', { name: /Send to CLOR/ }));
     await waitFor(() => expect(api.openTicket).toHaveBeenCalled());
-    expect(api.openTicket.mock.calls[0][0]).toMatchObject({ subject: 'Payslips show the wrong month', app: 'payroll', requestId: 'req_7Hk2mQ9xLp3vT8wZ', category: 'QUESTION', urgent: false });
+    expect(api.openTicket.mock.calls[0][0]).toMatchObject({ engineeringConsent: true, subject: 'Payslips show the wrong month', app: 'payroll', requestId: 'req_7Hk2mQ9xLp3vT8wZ', category: 'QUESTION', urgent: false });
     expect(await screen.findByText('Every payslip says September.')).toBeInTheDocument();
   });
 
@@ -112,4 +117,36 @@ describe('Help and support', () => {
     expect(send).toBeDisabled();
     expect(send).toHaveAccessibleDescription('Write a subject of at least 4 characters.');
   });
+});
+
+it('keeps a failed check on the same ticket and sends optional context with the result', async () => {
+  const t = T({ checkState: 'PENDING', messages: [] });
+  api.listTickets.mockResolvedValue({ tickets: [t] });
+  api.getTicket.mockResolvedValue(t);
+  api.ticketCheck.mockResolvedValue({ ...t, status: 'OPEN', checkState: 'FAILED' });
+  render(<Support />);
+  fireEvent.click(await screen.findByRole('button', { name: /T-1001/ }));
+  const fail = await screen.findByRole('button', { name: 'Still not working' });
+  expect(screen.queryByText('It is solved')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Reply'), { target: { value: 'The month is still wrong.' } });
+  fireEvent.click(fail);
+  expect(await screen.findByText('With Support again')).toBeInTheDocument();
+  expect(api.ticketCheck).toHaveBeenCalledWith('t1', { result: 'FAILED', reviewedAt: t.updatedAt, note: 'The month is still wrong.' });
+  expect(screen.getByLabelText('Reply')).toHaveValue('');
+  expect(api.ticketSolved).not.toHaveBeenCalled();
+});
+
+it('lets the client stop future reports on an existing ticket without losing an unfinished reply', async () => {
+  const ticket = T({ messages: [], engineeringConsentAt: new Date().toISOString() });
+  api.listTickets.mockResolvedValue({ tickets: [ticket] });
+  api.getTicket.mockResolvedValue(ticket);
+  api.ticketSharing.mockResolvedValue({ ...ticket, engineeringConsentAt: null });
+  render(<Support />);
+  fireEvent.click(await screen.findByRole('button', { name: /T-1001/ }));
+  fireEvent.change(await screen.findByLabelText('Reply'), { target: { value: 'In progress' } });
+  fireEvent.click(screen.getByText(/Engineering reports · Allowed/));
+  fireEvent.click(screen.getByText('Stop future reports'));
+  expect(await screen.findByText(/Engineering reports · Off/)).toBeInTheDocument();
+  expect(screen.getByLabelText('Reply')).toHaveValue('In progress');
+  expect(api.ticketSharing).toHaveBeenCalledWith('t1', { allow: false, reviewedAt: ticket.updatedAt });
 });

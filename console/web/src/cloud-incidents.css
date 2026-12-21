@@ -132,3 +132,21 @@
   padding-block: 8px;
   font-weight: 600;
 }
+
+.con-support-reports {
+  min-width: 0;
+  margin-block: 14px;
+  padding: 14px;
+  border: 1px solid var(--border, #d6dfe8);
+  border-radius: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.con-support-reports summary { cursor: pointer; font-weight: 600; }
+.con-support-reports p { margin-block: 6px; }
+.con-support-reports .con-request-form { display: grid; grid-template-columns: minmax(0, 1fr); }
+.con-support-reports .con-request-form button { justify-self: start; }
+.con-support-reports .con-request-results { margin-top: 0; }
+.con-support-reports :is(input, select, code) { min-width: 0; max-width: 100%; }
+.con-support-reports code { white-space: normal; }
+.con-support-reports .con-request-form select { white-space: nowrap; text-overflow: ellipsis; }

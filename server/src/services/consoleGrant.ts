@@ -42,3 +42,11 @@ export function consoleGrantUrl(who: { userId: string; email: string; name: stri
   });
   return `${consoleApi()}/api/auth/clor/callback?${new URLSearchParams({ grant: pass, state })}`;
 }
+
+/** A short-lived report for an already signed-in engineer. No identity
+ * claims or sign-in state. The login callback requires a different audience. */
+export function signSupportReport(report: { code: string; app: string | null; symptom: string; reportedAt: number; requestId: string | null }) {
+  const key = privateKey();
+  if (!key) return null;
+  return jwt.sign(report, key, { algorithm: 'ES256', issuer: 'clor-api', audience: 'clor-console-support', expiresIn: 600 });
+}

@@ -176,6 +176,7 @@ export const opsTickets = (params) => apiFetch(`/ops/tickets${q(params)}`, o);
 export const opsOpenTicket = (body) => apiFetch('/ops/tickets', { ...o, method: 'POST', body }).then((r) => r.ticket);
 export const opsTicket = (id) => apiFetch(`/ops/tickets/${encodeURIComponent(id)}`, o).then((r) => r?.ticket);
 export const opsTicketReply = (id, body) => apiFetch(`/ops/tickets/${encodeURIComponent(id)}/reply`, { ...o, method: 'POST', body });
+export const opsReportTicket = (id, body) => apiFetch(`/ops/tickets/${encodeURIComponent(id)}/engineering`, { ...o, method: 'POST', body });
 export const opsTicketChange = (id, body) => apiFetch(`/ops/tickets/${encodeURIComponent(id)}`, { ...o, method: 'PATCH', body }).then((r) => r?.ticket);
 
 /* Alerts (Ops plan P1; server: routes/opsHealth.ts). */

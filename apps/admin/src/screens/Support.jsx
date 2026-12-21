@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { emoji } from '@ui/components/ui/emoji';
 import { ArrowLeft, ArrowRight, ExternalLink, Plus, Send } from '@ui/components/ui/lineIcons';
 
-import { getTicket, listTickets, openTicket, replyTicket, ticketSolved } from '@platform/admin/account';
+import { getTicket, listTickets, openTicket, replyTicket, ticketSharing, ticketCheck, ticketSolved } from '@platform/admin/account';
 import { lastErrorRef } from '@platform/http';
 import { hasApp, requestOpenHelp } from '@platform/context';
 import { Avatar, LoadError, Loading, PageHead, WsDrawer, ago, askDiscard } from './wsKit';
@@ -53,7 +53,7 @@ const SHOW = [
   { key: 'done', label: 'Resolved' },
 ];
 
-const emptyTicket = { subject: '', body: '', category: 'QUESTION', app: '', requestId: '', urgent: false };
+const emptyTicket = { subject: '', body: '', category: 'QUESTION', app: '', requestId: '', urgent: false, engineeringConsent: false };
 
 const ticketFromUrl = () => {
   try {
@@ -239,7 +239,7 @@ function NewTicket({ open, onClose, onOpened }) {
   /* Why Send is off, said beside it. */
   const sendRule = form.subject.trim().length < 4 ? 'Write a subject of at least 4 characters.' : form.body.trim().length < 10 ? 'Say what happened in at least 10 characters.' : '';
   /* Typed into the form: closing it asks before the words are lost. */
-  const dirty = !busy && Boolean(form.subject.trim() || form.body.trim() || form.requestId.trim() || form.urgent || form.app || form.category !== 'QUESTION');
+  const dirty = !busy && Boolean(form.subject.trim() || form.body.trim() || form.requestId.trim() || form.urgent || form.engineeringConsent || form.app || form.category !== 'QUESTION');
 
   const send = async (e) => {
     e.preventDefault();
@@ -323,6 +323,12 @@ function NewTicket({ open, onClose, onOpened }) {
           <input type="checkbox" checked={form.urgent} onChange={set('urgent')} />
           <span>Urgent: work has stopped</span>
         </label>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" checked={form.engineeringConsent} onChange={set('engineeringConsent')} />
+          <span>Allow Support to share a limited report with CLOR Engineering (optional)
+            <span className="block ui-caption">Includes the ticket number, app, time, problem type and any error code you enter. Your messages stay in Support. This gives nobody access to your account.</span>
+          </span>
+        </label>
         {sendRule ? <p id="ws-ticket-rule" className="ui-caption">{sendRule}</p> : null}
       </form>
     </WsDrawer>
@@ -339,7 +345,7 @@ function TicketView({ id, onBack }) {
   const [loadError, setLoadError] = useState('');
 
   const loadTicket = useCallback(() => {
-    getTicket(id).then(setT).catch((e) => setLoadError(e.status === 404 ? 'This ticket is not yours to see, or no longer exists.' : errorWords(e, 'load the ticket')));
+    getTicket(id).then(ticket => { setT(ticket); setLoadError(''); }).catch((e) => setLoadError(e.status === 404 ? 'This ticket is not yours to see, or no longer exists.' : errorWords(e, 'load the ticket')));
   }, [id]);
   useEffect(loadTicket, [loadTicket]);
 
@@ -350,7 +356,7 @@ function TicketView({ id, onBack }) {
     setError('');
     try {
       setT(await fn());
-      if (key === 'reply') setReply('');
+      if (key === 'reply' || key === 'check') setReply('');
     } catch (e) {
       setError(errorWords(e, what));
     } finally {
@@ -359,6 +365,10 @@ function TicketView({ id, onBack }) {
   };
 
   const closed = t?.status === 'CLOSED';
+  const checking = t?.checkState === 'PENDING' || t?.checkState === 'FAILED';
+  const report = result => act('check', () => ticketCheck(t.id, {
+    reviewedAt: t.updatedAt, result, note: reply.trim() || undefined,
+  }), 'record the check');
 
   async function backToTickets() {
     if (!busy && await askDiscard(Boolean(reply.trim()))) onBack();
@@ -380,15 +390,18 @@ function TicketView({ id, onBack }) {
               </p>
             ) : null}
           </div>
-          {t && (t.status === 'OPEN' || t.status === 'WAITING') ? (
-            <Button plain className="ws-btn ws-btn--quiet" loading={busy === 'solved'} disabled={Boolean(busy)} onClick={() => act('solved', () => ticketSolved(t.id), 'mark the ticket solved')}>
-              It is solved
-            </Button>
-          ) : null}
+          <div className="flex flex-wrap gap-2">
+            {t && <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy)} onClick={() => act('refresh', () => getTicket(id), 'refresh this ticket')}>{busy === 'refresh' ? 'Refreshing…' : 'Refresh ticket'}</button>}
+            {t && !checking && (t.status === 'OPEN' || t.status === 'WAITING') ? (
+              <Button plain className="ws-btn ws-btn--quiet" loading={busy === 'solved'} disabled={Boolean(busy)} onClick={() => act('solved', () => ticketSolved(t.id), 'mark the ticket solved')}>
+                It is solved
+              </Button>
+            ) : null}
+          </div>
         </header>
 
-        {error ? <LoadError>{error}</LoadError> : null}
-        {!t && loadError ? <LoadError onRetry={() => { setLoadError(''); loadTicket(); }}>{loadError}</LoadError> : null}
+        {error ? <LoadError onRetry={() => act('refresh', () => getTicket(id), 'refresh this ticket')}>{error}</LoadError> : null}
+        {loadError ? <LoadError onRetry={() => { setLoadError(''); loadTicket(); }}>{loadError}</LoadError> : null}
         {!t && !loadError ? <Loading shape="card" label="Loading the ticket…" /> : null}
 
         {t ? (
@@ -403,6 +416,16 @@ function TicketView({ id, onBack }) {
                 </li>
               ))}
             </ol>
+            {(!closed && t.status !== 'SOLVED' || t.engineeringConsentAt) && <details className="my-3 text-sm">
+              <summary className="cursor-pointer font-semibold">Engineering reports · {t.engineeringConsentAt ? 'Allowed' : 'Off'}</summary>
+              <p className="my-2">Support can share the ticket number, app, report time, problem type and any error code with CLOR Engineering. Your messages stay in Support. This gives nobody access to your account.</p>
+              {t.engineeringConsentAt && <p className="my-2">Stopping future reports leaves existing reports in place. A code already prepared can be used for up to 10 minutes.</p>}
+              <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy)}
+                onClick={() => act('sharing', () => ticketSharing(t.id, { allow: !t.engineeringConsentAt, reviewedAt: t.updatedAt }), 'change report sharing')}>
+                {t.engineeringConsentAt ? 'Stop future reports' : 'Allow limited reports'}
+              </button>
+            </details>}
+            {t.checkState === 'PASSED' && <p role="status" className="ws-notice">You confirmed the task works. This ticket is solved.</p>}
             {closed ? (
               <p className="ws-support-notice">This ticket is closed. If you need more help, open a new ticket and mention {t.code}.</p>
             ) : (
@@ -413,12 +436,23 @@ function TicketView({ id, onBack }) {
                   if (reply.trim()) act('reply', () => replyTicket(t.id, reply.trim()), 'send the reply');
                 }}
               >
+                {checking && <div className="grid gap-1">
+                  <h2 className="ws-h2">{t.checkState === 'FAILED' ? 'With Support again' : 'Check the original task'}</h2>
+                  <p role="status">{t.checkState === 'FAILED'
+                    ? 'We recorded the failure. Your ticket stays open with the same number. You can add details below.'
+                    : 'Read the latest reply and check the result. Avoid repeating a payment or creating a record twice. If you’re unsure, send a question instead.'}</p>
+                  <p className="ws-card-blurb">Your answer includes any text below. Confirming success marks the ticket solved.</p>
+                </div>}
                 <div className="grid">
                   <label htmlFor="ws-support-reply">{t.status === 'SOLVED' ? 'Still not right? Reply and the ticket opens again' : 'Reply'}</label>
-                  <textarea id="ws-support-reply" className="ui-input" rows={4} value={reply} onChange={(e) => setReply(e.target.value)} maxLength={8000} />
+                  <textarea disabled={Boolean(busy)} id="ws-support-reply" className="ui-input" rows={4} value={reply} onChange={(e) => setReply(e.target.value)} maxLength={8000} />
                 </div>
-                <div>
-                  <button type="submit" className="ws-btn ws-btn--primary" disabled={!reply.trim() || Boolean(busy)}>
+                <div className="flex flex-wrap gap-2">
+                  {checking && <>
+                    <button type="button" className="ws-btn ws-btn--primary" disabled={Boolean(busy)} onClick={() => report('PASSED')}>It works now</button>
+                    {t.checkState === 'PENDING' && <button type="button" className="ws-btn ws-btn--quiet" disabled={Boolean(busy)} onClick={() => report('FAILED')}>Still not working</button>}
+                  </>}
+                  <button type="submit" className={checking ? 'ws-btn ws-btn--quiet' : 'ws-btn ws-btn--primary'} disabled={!reply.trim() || Boolean(busy)}>
                     <Send size={16} aria-hidden="true" /> {busy === 'reply' ? 'Sending…' : 'Send reply'}
                   </button>
                 </div>

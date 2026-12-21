@@ -1368,6 +1368,16 @@
     },
     {
       "method": "POST",
+      "path": "/api/support/tickets/:id/check",
+      "reason": "Customer self-service. requireAuth and requireTenantContext run on /support. Support grants are refused. ticketForCustomer requires the signed-in account and the opener, or an account owner or admin. customerCheck checks the pending or failed result and the reviewed ticket version before writing."
+    },
+    {
+      "method": "POST",
+      "path": "/api/support/tickets/:id/engineering-consent",
+      "reason": "Customer self-service. requireAuth and requireTenantContext run on /support. Support grants are refused. ticketForCustomer requires the signed-in account and the opener, or an account owner or admin. Sharing changes are conditional on account, ticket and reviewed version."
+    },
+    {
+      "method": "POST",
       "path": "/api/support/tickets/:id/solved",
       "reason": "Customer support tickets (support.ts): any signed-in member of the account may ask CLOR for help, like the Help link; requireAuth and requireTenantContext; a member reaches only tickets they opened (owners and admins: their own account), never another account; opening is limited to 10 an hour per person; no business records are read or changed."
     },

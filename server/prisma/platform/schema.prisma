@@ -1887,6 +1887,13 @@ model SupportTicket {
   status             String           @default("OPEN")
   /// The error code the customer saw, if they had one.
   requestId          String?
+  /// Opt-in to share a limited, signed report with Engineering. No customer access.
+  engineeringConsentAt DateTime?
+  handoverAt           DateTime?
+  /// PENDING, FAILED or PASSED. Only a customer can confirm a requested check.
+  checkState           String?
+  checkRequestedAt     DateTime?
+  checkedAt            DateTime?
   assignedOperatorId String?
   lastCustomerAt     DateTime?
   lastStaffAt        DateTime?
