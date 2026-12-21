@@ -10,9 +10,25 @@ const effects = {
   'clor-db-connections-high': 'Many apps are accessing records at once. New requests may have to wait.',
 };
 
+// Use neutral names because cleared checks also appear in history.
+const checks = {
+  'clor-api-errors': 'Failed actions in CLOR apps',
+  'clor-api-silent': 'Updates from CLOR apps',
+  'clor-server-down': 'App availability',
+  'clor-server-busy': 'App response times',
+  'clor-db-busy': 'Work waiting on shared records',
+  'clor-db-disk-low': 'Space for new records',
+  'clor-db-memory-low': 'Memory for reports and searches',
+  'clor-db-connections-high': 'Simultaneous access to records',
+};
+
+export function checkTitle(alarm, id = alarm?.id) {
+  return Object.hasOwn(checks, id) ? checks[id] : alarm?.title || id || 'Service check';
+}
+
 export function alertImpact(id, state) {
   if (state === 'OK') return 'The warning has cleared. Ask support to confirm the original task works before reporting recovery.';
-  if (state !== 'ALARM') return 'The current warning level is unknown. Check again with the incident owner before reporting recovery.';
+  if (state !== 'ALARM') return 'The current warning level is unknown. Check again with the engineer on duty before reporting recovery.';
   return Object.hasOwn(effects, id) ? effects[id] : 'Client impact is unknown. Ask the engineer on duty to investigate.';
 }
 
@@ -59,6 +75,12 @@ export function releaseOverview(release) {
   return { next: releaseSteps[release.next], waiting: release.runs.find(run => run.status === 'waiting') };
 }
 
+// The service records who opened the incident. A later step can be
+// recorded by another operator, and request attachments are not handoffs.
+export function openedBy(incident) {
+  return incident?.owner?.trim() ? 'Opened by ' + incident.owner.trim() : 'Opening staff member unknown';
+}
+
 export function shiftAdvice(overview, alarms, releases, role) {
   const feed = alarms.error || alarms.loading ? null : alarms.data;
   const status = overview.error || overview.loading ? null : overview.data;
@@ -71,15 +93,17 @@ export function shiftAdvice(overview, alarms, releases, role) {
   const advice = (title, detail, href, action, tone = 'warn') => ({ title, detail, href, action, tone, preview });
   if (alarm) {
     const incident = incidents.find(item => item.alarmId === alarm.id);
-    return advice('Check a service warning now', alertImpact(alarm.id, alarm.state) + (incident
-      ? ` Follow up with ${incident.owner || 'the incident owner'}.` : ' Contact the engineer on duty.'),
+    const contact = incident?.owner?.trim() || 'the engineer on duty';
+    return advice('Check a service warning now', alertImpact(alarm.id, alarm.state) + (preview
+      ? ` Practice only. ${incident ? openedBy(incident) + '. ' : ''}Keep this example here.`
+      : ` Ask ${contact} who is investigating and when to check again.`),
     incident ? `/monitoring?incident=${encodeURIComponent(incident.id)}` : `/monitoring?alarm=${encodeURIComponent(alarm.id)}`, 'View warning', 'bad');
   }
   if (api?.tone === 'bad') return advice('Check whether clients can work', nextCheck(api), '/control?task=health', 'Check apps', 'bad');
   if (overview.loading || alarms.loading || releases.loading) return advice('Checking for urgent work…', 'Wait for current results before making a decision.', null, null, 'none');
   if (overview.expired || alarms.expired || releases.expired) return advice('Refresh before sharing an update',
     'This page has been open for five minutes. Select Refresh. If results are still missing, ask the engineer on duty to check directly.', null, null);
-  if (incidents.length) return advice('Follow up on an open incident', 'Review the last update with the person investigating. Confirm recovery with support.', '/monitoring', 'Review incidents');
+  if (incidents.length) return advice('Follow up on an open incident', 'Check who recorded the last step. Confirm who is investigating and ask Support to verify the original task.', '/monitoring', 'Review incidents');
   const failed = rows.find(r => r.tone === 'bad');
   if (failed) return advice(`${failed.name} needs attention`, checkMeaning(failed.key) + ' Ask engineering to review the result.', '/overview', 'Review checks');
   if (!feed?.reachable || !Array.isArray(feed.incidents) || !feed.alarms?.length || feed.alarms.some(a => a.state !== 'OK')) {

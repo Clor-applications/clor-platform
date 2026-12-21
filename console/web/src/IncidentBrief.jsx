@@ -6,6 +6,9 @@ export default function IncidentBrief({ alarm, incident, preview, available }) {
   const time = incident?.detectedAt || alarm?.changedAt;
   const state = available ? alarm?.state : null;
   const impact = alertImpact(id, state);
+  const opener = incident?.owner?.trim();
+  const progress = incident?.events?.filter(event =>
+    event.kind !== 'REQUEST' && ['INVESTIGATING', 'FIX_IN_PROGRESS'].includes(event.step) && event.actor?.trim()).at(-1);
   const reference = incident ? `Incident ${incident.id}` : `Alert ${id}`;
   // Use only service references, never request details, staff notes or client identifiers.
   const brief = [
@@ -17,10 +20,19 @@ export default function IncidentBrief({ alarm, incident, preview, available }) {
   ].filter(Boolean).join('\n');
   return <div className="con-handover">
     <p>{impact}</p>
+    {incident && <p>{progress
+      ? <><strong>{progress.actor}</strong> recorded the latest progress. </> : 'No investigation update is recorded here. '}
+      {preview ? 'Practice only. The person who opened the incident may have asked someone else to investigate.'
+        : 'Confirm who is investigating and when to check again before updating Support.'}</p>}
     <details>
       <summary>Prepare an internal handover</summary>
       {preview ? <p>Practice only. Keep this example here. Do not send it to staff or clients.</p>
-        : <p>Share this with {incident?.owner || 'the engineer on duty'} through your staff channel. Copying sends nothing. Leave out client records and sign-in codes.</p>}
+        : <>
+          <p>{opener ? <>Ask <strong>{opener}</strong> privately who is handling this. If they are unavailable, contact the engineer on duty.</>
+            : 'Contact the engineer on duty through your private staff channel.'}</p>
+          <p>If you cannot find the engineer or get a reply, ask your shift lead to reach them. If several clients are blocked, do this now. Keep one incident reference.</p>
+          <p>Copying sends nothing. Leave out client records and sign-in codes.</p>
+        </>}
       <CopyHandover brief={brief} preview={preview} />
     </details>
   </div>;
@@ -35,7 +47,7 @@ export function CopyHandover({ brief, preview = false }) {
       catch { setCopy('manual'); }
     }}>Copy handover</button>
     <span role="status">{copy === brief
-      ? preview ? 'Practice copy only. Nothing was sent. Keep it private.' : 'Copied. Send it privately to the person on duty.'
+      ? preview ? 'Practice copy only. Nothing was sent. Keep it private.' : 'Copied. Nothing was sent. Use your private staff channel.'
       : copy === 'manual' ? 'Select and copy the text above.' : ''}</span>
   </>;
 }
