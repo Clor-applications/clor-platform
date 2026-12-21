@@ -502,6 +502,9 @@ it('suggests my available step and counts each setup reply only once', async () 
   expect(await gauge.findByRole('button', { name: 'Protect admin sign-in' })).toBeVisible();
   expect(gauge.getByRole('button', { name: 'My open steps (2)' })).toBeVisible();
   expect(screen.getByText('CLOR replied to T99')).toBeVisible();
+  expect(api.listTickets).toHaveBeenCalledWith({ view: 'waiting' });
+  fireEvent.click(screen.getByRole('button', { name: /CLOR replied to T99/ }));
+  expect(openScreen).toHaveBeenCalledWith('support', { ticket: 'other' });
   fireEvent.click(screen.getByRole('button', { name: /Review steps.*needs follow-up/ }));
   const drawer = within(screen.getByRole('dialog'));
   await drawer.findByRole('button', { name: /CLOR replied · T4/ });
@@ -575,4 +578,12 @@ it('shows the full number waiting even when there are more than 200 invitations'
   const actions = within(screen.getByRole('region', { name: 'Needs attention' }));
   expect(await actions.findByText('211 pending invitations')).toBeVisible();
   expect(api.listInvitations).toHaveBeenCalledWith({ view: 'summary' });
+});
+
+it('opens the waiting queue with the complete count across ticket pages', async () => {
+  api.listTickets.mockResolvedValue({ tickets: Array.from({ length: 25 }, (_, i) => ({ id: 'w' + i, status: 'WAITING' })), total: 103 });
+  const openScreen = vi.fn();
+  render(<AdminHome tenant={{ ...tenant, subscriptions: [] }} navItems={[...NAV, { key: 'support' }]} openScreen={openScreen} />);
+  fireEvent.click(await screen.findByRole('button', { name: /CLOR replied to 103 tickets/ }));
+  expect(openScreen).toHaveBeenCalledWith('support', { waiting: true });
 });

@@ -125,6 +125,7 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
       setMeFailed(false);
       setChecks({});
       setToday({});
+      setTickets(null);
       setAppResults({});
       return getAccountMe();
     }).then((r) => {
@@ -148,7 +149,7 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
           read('member access', memberDirectory, (result) => setDirectory(result?.members || []));
           read('outside access', listOutsideAccess, (result) => setOutside(result ? { ...result, readAt: Date.now() } : null));
         }
-        read('support tickets', listTickets, (result) => setTickets(result?.tickets || []));
+        read('support tickets', () => listTickets({ view: 'waiting' }), setTickets);
         if (Array.isArray(r?.apps) && r.apps.length) read('waiting work', getWaiting, (result) => setWaiting(result || null));
         /*
          * Today in each app this person can open here: the app's own overview, read as that app's
@@ -302,10 +303,19 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
       go: () => showChecklist('follow'),
     });
   }
-  const repliedTo = (tickets || []).filter((t) => t.status === 'WAITING' && !replies.has(t.id));
+  const waitingTickets = tickets?.tickets || [];
+  const repliedTo = waitingTickets.filter(t => t.status === 'WAITING' && !replies.has(t.id));
+  // For longer queues the full count includes setup, even if a linked step is on another page.
+  const includesSetup = tickets?.total > waitingTickets.length;
+  const replyCount = includesSetup ? tickets.total : repliedTo.length;
   /* CLOR answered and waits on the customer: after the urgent items, before the routine ones. */
   const firstCalm = attention.findIndex((a) => a.tone !== 'danger' && a.tone !== 'warn');
-  if (repliedTo.length) attention.splice(firstCalm < 0 ? attention.length : firstCalm, 0, { key: 'tickets', tag: 'Support', action: 'Reply', icon: ICON.chat, tone: 'brand', title: repliedTo.length === 1 ? `CLOR replied to ${repliedTo[0].code}` : `CLOR replied to ${repliedTo.length} tickets`, sub: repliedTo.length === 1 ? repliedTo[0].subject : 'They are waiting for your answer.', go: go('support') });
+  if (replyCount) attention.splice(firstCalm < 0 ? attention.length : firstCalm, 0, {
+    key: 'tickets', tag: 'Support', action: 'Reply', icon: ICON.chat, tone: 'brand',
+    title: replyCount === 1 ? `CLOR replied to ${repliedTo[0].code}` : `CLOR replied to ${replyCount} tickets`,
+    sub: replyCount === 1 ? repliedTo[0].subject : includesSetup && replies.size ? 'Includes replies about setup.' : 'They are waiting for your answer.',
+    go: go('support', replyCount === 1 ? { ticket: repliedTo[0].id } : { waiting: true }),
+  });
   const urgent = attention.filter((a) => a.tone === 'danger' || a.tone === 'warn').length;
 
   const name = firstName(user);

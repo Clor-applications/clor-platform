@@ -3704,3 +3704,13 @@ button.ws-stat:hover {
   }
   .ws-invitation-search .ui-input { font-size: 16px !important; }
 }
+
+.ws-ticket-range:not(:empty) { margin-block: 12px; }
+.ws-ticket-range { scroll-margin-top: 104px; }
+.ws-ticket-pages { min-width: 0; }
+@media (max-width: 768px) {
+  .ws-support-page :is(.ws-ticket-pages button, .ws-ticket-pages select, .ws-ticket-search input, .ws-support-filters button, .ws-row-link) {
+    min-height: 44px !important;
+  }
+  .ws-support-page .ws-ticket-search input { font-size: 16px !important; }
+}

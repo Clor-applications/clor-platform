@@ -4,7 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({ getTicketScreenshot: vi.fn(), listTickets: vi.fn(), ticketCheck: vi.fn(), ticketSharing: vi.fn(), getTicket: vi.fn(), openTicket: vi.fn(), replyTicket: vi.fn(), ticketSolved: vi.fn() }));
 vi.mock('@platform/admin/account', () => ({
   getTicketScreenshot: (...a) => api.getTicketScreenshot(...a),
-  listTickets: (...a) => api.listTickets(...a),
+  listTickets: async (...a) => {
+    const response = await api.listTickets(...a);
+    const counts = { WAITING: 0, OPEN: 0, SOLVED: 0, CLOSED: 0 };
+    response.tickets.forEach(t => { counts[t.status]++; });
+    return { counts, total: response.tickets.length, ...response };
+  },
   getTicket: (...a) => api.getTicket(...a),
   openTicket: (...a) => api.openTicket(...a),
   replyTicket: (...a) => api.replyTicket(...a),
@@ -262,4 +267,55 @@ it('lets the client stop future reports on an existing ticket without losing an 
   expect(await screen.findByText(/Engineering reports · Off/)).toBeInTheDocument();
   expect(screen.getByLabelText('Reply')).toHaveValue('In progress');
   expect(api.ticketSharing).toHaveBeenCalledWith('t1', { allow: false, reviewedAt: ticket.updatedAt });
+});
+
+describe('Ticket history', () => {
+  it('opens a reply from beyond the first hundred and corrects a last page that no longer exists', async () => {
+    const counts = { WAITING: 1, OPEN: 0, SOLVED: 0, CLOSED: 100 };
+    api.listTickets.mockResolvedValueOnce({ tickets: [T({ status: 'CLOSED', id: 'new', code: 'T-1200' })], total: 101, counts })
+      .mockResolvedValueOnce({ tickets: [T()], total: 101, counts })
+      .mockResolvedValueOnce({ tickets: [], total: 100, counts: { ...counts, WAITING: 0 } })
+      .mockResolvedValue({ tickets: [T({ id: 'prev', code: 'T-1070', status: 'CLOSED' })], total: 100, counts: { ...counts, WAITING: 0 } });
+    api.getTicket.mockResolvedValue(T({ messages: [] }));
+    render(<Support />);
+    fireEvent.click(await screen.findByLabelText('Last page'));
+    expect(await screen.findByText(/Page 5 of 5/)).toHaveFocus();
+    expect(api.listTickets).toHaveBeenLastCalledWith({ page: 4, pageSize: 25, view: 'all', q: '' });
+    fireEvent.click(screen.getByRole('button', { name: /Open T-1001/ }));
+    fireEvent.click(await screen.findByText('Back to tickets'));
+    expect(await screen.findByText(/Page 4 of 4/)).toHaveFocus();
+    expect(api.listTickets).toHaveBeenLastCalledWith(expect.objectContaining({ page: 3 }));
+    expect(screen.getByText('T-1070')).toBeVisible();
+  });
+
+  it('keeps the last search when results arrive out of order and can include a closed ticket', async () => {
+    let finish;
+    const counts = { WAITING: 0, OPEN: 0, SOLVED: 0, CLOSED: 1 };
+    api.listTickets.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ tickets: [], counts, total: 0 })
+      .mockResolvedValue({ tickets: [T({ status: 'CLOSED' })], counts });
+    render(<Support params={{ waiting: true }} />);
+    await waitFor(() => expect(api.listTickets).toHaveBeenCalledWith(expect.objectContaining({ view: 'waiting' })));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search tickets' }), { target: { value: ' T-1001 ' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Check all statuses (1)' }));
+    await screen.findByText('T-1001');
+    finish({ tickets: [T({ code: 'T-9999' })] });
+    expect(api.listTickets).toHaveBeenLastCalledWith({ page: 0, pageSize: 25, view: 'all', q: 'T-1001' });
+    expect(screen.queryByText('T-9999')).toBeNull();
+    expect(screen.getByText('T-1001')).toBeInTheDocument();
+  });
+
+  it('removes the conversation and old results when a refresh finds access revoked', async () => {
+    api.listTickets.mockResolvedValueOnce({ tickets: [T()] }).mockRejectedValue({ status: 403 });
+    api.getTicket.mockResolvedValueOnce(T({ messages: [] })).mockRejectedValue({ status: 404 });
+    render(<Support />);
+    fireEvent.click(await screen.findByRole('button', { name: /Open T-1001/ }));
+    fireEvent.click(await screen.findByText('Refresh ticket'));
+    await screen.findByText(/Access to this ticket could not/);
+    expect(screen.queryByText(T().subject)).toBeNull();
+    fireEvent.click(screen.getByText('Back to tickets'));
+    await screen.findByRole('alert');
+    expect(screen.queryByText(T().subject)).toBeNull();
+    expect(screen.queryByText(/Showing the last loaded/)).toBeNull();
+  });
 });

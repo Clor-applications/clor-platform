@@ -47,7 +47,15 @@ export const signOutMember = (userId) => apiFetch(`/account/members/${encodeURIC
 export const renameAccount = (name) => apiFetch('/account', { method: 'PATCH', body: { name }, ...opts });
 
 /* Help and support (Ops plan P1): this person's tickets to CLOR, or the whole account's for owners and admins. */
-export const listTickets = () => apiFetch('/support/tickets', { skipWarehouseHeader: true });
+export const listTickets = async (filters = {}) => {
+  const page = await apiFetch('/support/tickets/search', { ...opts, method: 'POST', body: filters });
+  if (!Array.isArray(page?.tickets) || page.page !== (filters.page ?? 0) || page.pageSize !== (filters.pageSize ?? 25)
+    || !Number.isSafeInteger(page.total) || page.total < 0 || typeof page.wholeAccount !== 'boolean'
+    || !['OPEN', 'WAITING', 'SOLVED', 'CLOSED'].every(k => Number.isSafeInteger(page.counts?.[k]) && page.counts[k] >= 0)) {
+    throw new Error('Could not confirm the ticket list.');
+  }
+  return page;
+};
 const screenshotPath = id => `/support/tickets/${encodeURIComponent(id)}/screenshot`;
 export const getTicketScreenshot = id => apiFetch(screenshotPath(id), { skipWarehouseHeader: true });
 export const removeTicketScreenshot = id => apiFetch(screenshotPath(id), { method: 'DELETE', skipWarehouseHeader: true });

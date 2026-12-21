@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Pagination } from '@ui/components/list/ListPageParts';
 import { emoji } from '@ui/components/ui/emoji';
 import { ArrowLeft, ArrowRight, ExternalLink, Plus, Send } from '@ui/components/ui/lineIcons';
 
@@ -27,7 +28,7 @@ const EMPTY_ICON = emoji('speech-balloon');
  * gets an email; replies show as "CLOR support".
  */
 
-export const STATUS = {
+const STATUS = {
   OPEN: { label: 'With CLOR', pill: 'ws-pill ws-pill--warn', tone: 'info' },
   WAITING: { label: 'Waiting for you', pill: 'ws-pill ws-pill--warn', tone: 'warn' },
   SOLVED: { label: 'Solved', pill: 'ws-pill ws-pill--ok', tone: 'ok' },
@@ -52,6 +53,7 @@ const APP_NAME = Object.fromEntries(APP.filter(([k]) => k));
 const SHOW = [
   { key: 'all', label: 'All' },
   { key: 'open', label: 'Open' },
+  { key: 'waiting', label: 'Needs your reply' },
   { key: 'done', label: 'Resolved' },
 ];
 
@@ -98,39 +100,80 @@ function PaymentQuestion({ invoiceId, onOpen, onPrepare }) {
 }
 
 export default function Support({ params }) {
-  const [rows, setRows] = useState(null);
-  const [whole, setWhole] = useState(false);
-  const [error, setError] = useState('');
   const [openId, setOpenId] = useState(() => params?.ticket || ticketFromUrl());
   const [asking, setAsking] = useState(false);
-  const [show, setShow] = useState('all');
-  const [query, setQuery] = useState('');
-
-  const load = useCallback(() => {
-    listTickets()
-      .then((r) => {
-        setRows(r?.tickets || []);
-        setWhole(Boolean(r?.wholeAccount));
-        setError('');
-      })
-      .catch((e) => setError(errorWords(e, 'load your tickets')));
-  }, []);
-  useEffect(load, [load]);
-
+  const [filters, setFilters] = useState(() => ({
+    view: params?.waiting ? 'waiting' : 'all', q: '', page: 0, pageSize: 25,
+  }));
+  const [result, setResult] = useState(null);
+  const [attempt, setAttempt] = useState(0);
   const [unsent, setUnsent] = useState('');
-  if (openId) return <TicketView id={openId} unsent={unsent} onBack={() => { setUnsent(''); setOpenId(null); load(); }} />;
+  const heading = React.useRef(null);
+  const moveFocus = React.useRef(false);
+  const { view: show, q: query, page, pageSize } = filters;
+  const needle = query.trim();
+  const change = patch => setFilters(old => ({ ...old, page: 0, ...patch }));
+  const move = patch => {
+    moveFocus.current = true;
+    change(patch);
+  };
+  const retry = () => setAttempt(n => n + 1);
+  const current = result?.filters === filters && result?.attempt === attempt;
+  const error = current ? result.error : '';
+  const data = current ? result.data : null;
 
-  const all = rows || [];
-  const waiting = all.filter((t) => t.status === 'WAITING').length;
-  const filteredStatus = all.filter((t) => show === 'all' || (show === 'open' ? t.status === 'OPEN' || t.status === 'WAITING' : t.status === 'SOLVED' || t.status === 'CLOSED'));
-  const needle = query.trim().toLowerCase();
-  const shown = filteredStatus.filter(ticket => [ticket.subject, ticket.code].some(value => value?.toLowerCase().includes(needle)));
-  const n = (k) => all.filter((t) => (k === 'open' ? t.status === 'OPEN' || t.status === 'WAITING' : k === 'done' ? t.status === 'SOLVED' || t.status === 'CLOSED' : true)).length;
-  const counts = [
-    { label: all.length === 1 ? 'ticket' : 'tickets', value: all.length },
-    { label: 'open', value: n('open') },
-  ];
-  const byStatus = Object.keys(STATUS).map((k) => ({ k, n: all.filter((t) => t.status === k).length })).filter((x) => x.n);
+  useEffect(() => {
+    if (openId) return undefined;
+    let live = true;
+    const timer = setTimeout(() => {
+      listTickets({ ...filters, q: filters.q.trim() }).then(response => {
+        if (!live) return;
+        const last = Math.max(0, Math.ceil(response.total / filters.pageSize) - 1);
+        if (filters.page > last) {
+          setFilters({ ...filters, page: last });
+          return;
+        }
+        setResult({ filters, attempt, data: response });
+      }).catch(e => {
+        if (!live) return;
+        const denied = [401, 403, 404].includes(e.status);
+        setResult(previous => ({
+          filters, attempt, error: errorWords(e, 'load your tickets'),
+          data: !denied && previous?.filters === filters ? previous.data : null,
+        }));
+      });
+    }, filters.q.trim() ? 220 : 0);
+    return () => { live = false; clearTimeout(timer); };
+  }, [openId, filters, attempt]);
+  useEffect(() => {
+    if (!openId && current && moveFocus.current && heading.current) {
+      moveFocus.current = false;
+      heading.current.focus();
+      heading.current.scrollIntoView?.({ block: 'center' });
+    }
+  }, [openId, current]);
+
+  if (openId) return <TicketView id={openId} unsent={unsent} onBack={denied => {
+    if (denied) setResult(null);
+    moveFocus.current = true;
+    setUnsent('');
+    setOpenId(null);
+    retry();
+  }} />;
+
+  const shown = data?.tickets;
+  const whole = data?.wholeAccount;
+  const numbers = data?.counts;
+  const waiting = numbers?.WAITING ?? 0;
+  const open = (numbers?.OPEN ?? 0) + waiting;
+  const done = (numbers?.SOLVED ?? 0) + (numbers?.CLOSED ?? 0);
+  const totals = { all: open + done, open, waiting, done };
+  const counts = numbers && !needle ? [
+    { label: totals.all === 1 ? 'ticket' : 'tickets', value: totals.all },
+    { label: 'open', value: open },
+  ] : [];
+  const byStatus = Object.keys(STATUS).map(k => ({ k, n: numbers?.[k] })).filter(x => x.n);
+  const pageCount = Math.ceil((data?.total || 0) / pageSize);
 
   return (
     <div className="ws ws-support-page">
@@ -154,110 +197,120 @@ export default function Support({ params }) {
 
         {typeof params?.payment?.invoiceId === 'string' &&
           <PaymentQuestion key={params.payment.invoiceId} invoiceId={params.payment.invoiceId} onOpen={setOpenId} onPrepare={setAsking} />}
-        {waiting ? (
+        {waiting && !needle && !error && show === 'all' ? (
           <p role="status" className="ws-support-notice">
-            CLOR replied to {waiting === 1 ? 'one ticket' : `${waiting} tickets`} and is waiting for you.
+            CLOR replied to {waiting === 1 ? 'one ticket' : `${waiting} tickets`} and is waiting for you.{' '}
+            <button type="button" className="ws-row-link" onClick={() => move({ view: 'waiting' })}>See replies</button>
           </p>
         ) : null}
-        {error ? <LoadError onRetry={() => { setError(''); load(); }}>{error}{rows ? ' Showing the last loaded tickets.' : ''}</LoadError> : null}
-        {rows === null && !error ? (
-          <Loading shape="rows" rows={3} label="Loading your tickets…" />
-        ) : rows ? (
-          <div className="ws-activity-layout">
-            <div className="ws-activity-main">
-              {/* Filter chips that say which is on (aria-pressed): they filter one list, they are not tabs with panels. */}
-              {all.length > 0 && <label className="ws-search ws-ticket-search"><span className="sr-only">Search tickets</span>
-                <input type="search" className="ui-input" placeholder="Search by ticket or subject" value={query} onChange={event => setQuery(event.target.value)} />
-              </label>}
-              <div className="ws-support-filters" role="group" aria-label="Show tickets">
-                {SHOW.map((s) => (
-                  <button key={s.key} type="button" aria-pressed={show === s.key} className="ui-chip" onClick={() => setShow(s.key)}>
-                    {s.label}
-                    {n(s.key) ? <span className="ws-support-filter-count">{n(s.key)}</span> : null}
-                  </button>
-                ))}
-              </div>
-              {!shown.length ? (
-                <div className="ws-inbox-empty">
-                  <EMPTY_ICON size={28} aria-hidden="true" />
-                  <div>
-                    <p className="ws-inbox-empty-title">{needle ? 'No tickets match your search.' : all.length ? 'No tickets here.' : 'No tickets yet.'}</p>
-                    <p className="ws-card-blurb">Ask a question and CLOR answers here and by email.</p>
-                  </div>
-                </div>
-              ) : (
-                <div className="ws-table-wrap">
-                  <table className="ws-table ws-sec-table ws-activity-table ws-ticket-table" role="table">
-                    <caption className="sr-only">Tickets</caption>
-                    <colgroup>
-                      <col className="ws-ticket-subject" />
-                      <col className="ws-ticket-person" />
-                      <col className="ws-ticket-status" />
-                      <col className="ws-ticket-updated" />
-                      <col className="ws-ticket-action" />
-                    </colgroup>
-                    <thead role="rowgroup">
-                      <tr role="row">
-                        <th role="columnheader" scope="col" className="ws-ticket-subject">Ticket</th>
-                        <th role="columnheader" scope="col" className="ws-ticket-person">{whole ? 'Opened by' : 'App'}</th>
-                        <th role="columnheader" scope="col" className="ws-mid">Status</th>
-                        <th role="columnheader" scope="col" className="ws-mid">Updated</th>
-                        <th role="columnheader" scope="col"><span className="sr-only">Open</span></th>
-                      </tr>
-                    </thead>
-                    <tbody role="rowgroup">
-                      {shown.map((t) => (
-                        <tr key={t.id} role="row">
-                          <td className="ws-ticket-subject" role="cell">
-                            <strong>{t.subject}</strong>
-                            <div className="ws-card-blurb">
-                              <span className="ui-num">{t.code}</span>
-                              {t.app && whole ? ` · ${APP_NAME[t.app]}` : ''}
-                            </div>
-                          </td>
-                          <td className="ws-ticket-person" role="cell">
-                            {whole ? (
-                              t.openedBy ? <span className="ws-sec-who"><Avatar name={t.openedBy} /><span>{t.openedBy}</span></span> : '—'
-                            ) : (t.app ? APP_NAME[t.app] : 'Not about one app')}
-                          </td>
-                          <td className="ws-mid ws-ticket-status" role="cell"><span className="ws-state" data-tone={STATUS[t.status]?.tone}>{STATUS[t.status]?.label || t.status}</span></td>
-                          <td className="ws-mid ws-sec-when ws-ticket-updated" role="cell">{ago(t.updatedAt)}</td>
-                          <td className="num ws-ticket-action" role="cell">
-                            <button type="button" className="ws-row-link" onClick={() => setOpenId(t.id)} aria-label={`Open ${t.code} ${t.subject}`}>
-                              Open <ArrowRight size={14} aria-hidden="true" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+        <div className="ws-activity-layout">
+          <div className="ws-activity-main">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="ws-search ws-ticket-search"><span className="sr-only">Search tickets</span>
+                <input type="search" className="ui-input" placeholder="Ticket number or subject" maxLength={160}
+                  value={query} onChange={event => change({ q: event.target.value })} />
+              </label>
+              {query && <button type="button" className="ws-row-link" onClick={() => move({ q: '' })}>Clear search</button>}
             </div>
-
-            <aside className="ws-activity-side" aria-label="Support summary">
-              {byStatus.length ? <section className="ws-activity-box">
-                <h2 className="ws-h2">Tickets by status</h2>
-                <ul className="ws-activity-bars ws-activity-bars--wide" aria-label="By status">
-                    {byStatus.map((x) => (
-                      <li key={x.k} data-tone={x.k === 'WAITING' ? 'danger' : x.k === 'SOLVED' ? 'ok' : undefined}>
-                        <span className="ws-activity-bar-label">{STATUS[x.k].label}</span>
-                        <span className="ws-activity-bar"><span style={{ width: `${Math.max(6, Math.round((x.n / all.length) * 100))}%` }} /></span>
-                        <span className="ws-activity-bar-n ui-num">{x.n}</span>
-                      </li>
-                    ))}
-                </ul>
-              </section> : null}
-              <section className="ws-activity-box">
-                <h2 className="ws-h2">Help centre</h2>
-                <p className="ws-side-note">Most answers are already in the help centre, with steps for every app.</p>
-                <button type="button" className="ws-row-link" onClick={() => requestOpenHelp('welcome')}>
-                  Open the help centre <ArrowRight size={14} aria-hidden="true" />
+            <div className="ws-support-filters" role="group" aria-label="Show tickets">
+              {SHOW.map((s) => (
+                <button key={s.key} type="button" aria-pressed={show === s.key} className="ui-chip" onClick={() => change({ view: s.key })}>
+                  {s.label}
+                  {totals[s.key] ? <span className="ws-support-filter-count">{totals[s.key]}</span> : null}
                 </button>
-              </section>
-            </aside>
+              ))}
+            </div>
+            {error && <LoadError onRetry={retry}>{error}{data ? ' Showing the last loaded tickets.' : ''}</LoadError>}
+            {!current && <Loading shape="rows" rows={3} label="Loading your tickets…" />}
+            <p ref={heading} tabIndex={-1} aria-live="polite" className="ws-ticket-range ws-card-blurb">
+              {data && <>{whole ? 'Account tickets' : 'Tickets you opened'} · {data.total} {data.total === 1 ? 'result' : 'results'}
+                {pageCount > 1 && ` · Page ${page + 1} of ${pageCount}`}</>}
+            </p>
+            {shown && !shown.length ? (
+              <div className="ws-inbox-empty">
+                <EMPTY_ICON size={28} aria-hidden="true" />
+                <div>
+                  <p className="ws-inbox-empty-title">{needle ? 'No tickets match your search.' : show !== 'all' ? 'No tickets here.' : 'No tickets yet.'}</p>
+                  {show !== 'all' && totals.all ? <button type="button" className="ws-row-link" onClick={() => move({ view: 'all' })}>
+                    Check all statuses ({totals.all})
+                  </button> : <p className="ws-card-blurb">{needle ? 'Check the ticket number and account, or try another subject.' : 'Ask a question and CLOR answers here and by email.'}</p>}
+                </div>
+              </div>
+            ) : shown && (
+              <div className="ws-table-wrap">
+                <table className="ws-table ws-sec-table ws-activity-table ws-ticket-table" role="table">
+                  <caption className="sr-only">Tickets</caption>
+                  <colgroup>
+                    <col className="ws-ticket-subject" />
+                    <col className="ws-ticket-person" />
+                    <col className="ws-ticket-status" />
+                    <col className="ws-ticket-updated" />
+                    <col className="ws-ticket-action" />
+                  </colgroup>
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th role="columnheader" scope="col" className="ws-ticket-subject">Ticket</th>
+                      <th role="columnheader" scope="col" className="ws-ticket-person">{whole ? 'Opened by' : 'App'}</th>
+                      <th role="columnheader" scope="col" className="ws-mid">Status</th>
+                      <th role="columnheader" scope="col" className="ws-mid">Updated</th>
+                      <th role="columnheader" scope="col"><span className="sr-only">Open</span></th>
+                    </tr>
+                  </thead>
+                  <tbody role="rowgroup">
+                    {shown.map((t) => (
+                      <tr key={t.id} role="row">
+                        <td className="ws-ticket-subject" role="cell">
+                          <strong>{t.subject}</strong>
+                          <div className="ws-card-blurb">
+                            <span className="ui-num">{t.code}</span>
+                            {t.app && whole ? ` · ${APP_NAME[t.app]}` : ''}
+                          </div>
+                        </td>
+                        <td className="ws-ticket-person" role="cell">
+                          {whole ? (
+                            t.openedBy ? <span className="ws-sec-who"><Avatar name={t.openedBy} /><span>{t.openedBy}</span></span> : '—'
+                          ) : (t.app ? APP_NAME[t.app] : 'Not about one app')}
+                        </td>
+                        <td className="ws-mid ws-ticket-status" role="cell"><span className="ws-state" data-tone={STATUS[t.status]?.tone}>{STATUS[t.status]?.label || t.status}</span></td>
+                        <td className="ws-mid ws-sec-when ws-ticket-updated" role="cell">{ago(t.updatedAt)}</td>
+                        <td className="num ws-ticket-action" role="cell">
+                          <button type="button" className="ws-row-link" onClick={() => setOpenId(t.id)} aria-label={`Open ${t.code} ${t.subject}`}>
+                            Open <ArrowRight size={14} aria-hidden="true" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {data && !error && (pageCount > 1 || pageSize !== 25) && <Pagination
+              className="ws-ticket-pages" total={data.total} page={page + 1} perPage={pageSize} pageCount={pageCount}
+              onPage={target => move({ page: target - 1 })} onPerPage={size => move({ pageSize: size })} noun="tickets" />}
           </div>
-        ) : null}
+
+          <aside className="ws-activity-side" aria-label="Support summary">
+            {byStatus.length ? <section className="ws-activity-box">
+              <h2 className="ws-h2">{needle ? 'Matches by status' : 'Tickets by status'}</h2>
+              <ul className="ws-activity-bars ws-activity-bars--wide" aria-label="By status">
+                  {byStatus.map((x) => (
+                    <li key={x.k} data-tone={x.k === 'WAITING' ? 'danger' : x.k === 'SOLVED' ? 'ok' : undefined}>
+                      <span className="ws-activity-bar-label">{STATUS[x.k].label}</span>
+                      <span className="ws-activity-bar"><span style={{ width: `${Math.max(6, Math.round((x.n / totals.all) * 100))}%` }} /></span>
+                      <span className="ws-activity-bar-n ui-num">{x.n}</span>
+                    </li>
+                  ))}
+              </ul>
+            </section> : null}
+            <section className="ws-activity-box">
+              <h2 className="ws-h2">Help centre</h2>
+              <p className="ws-side-note">Most answers are already in the help centre, with steps for every app.</p>
+              <button type="button" className="ws-row-link" onClick={() => requestOpenHelp('welcome')}>
+                Open the help centre <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            </section>
+          </aside>
+        </div>
       </div>
       <NewTicket key={asking?.subject || 'new'} draft={asking?.subject ? asking : null} open={Boolean(asking)} onClose={() => setAsking(false)} onOpened={(t, message = '') => { setAsking(false); setUnsent(message); setOpenId(t.id); }} />
     </div>
@@ -403,9 +456,13 @@ function TicketView({ id, onBack, unsent }) {
   const [busy, setBusy] = useState('');
   /* A ticket that did not load: kept apart from an action's error, which leaves the ticket on screen. */
   const [loadError, setLoadError] = useState('');
+  const [denied, setDenied] = useState(false);
 
   const loadTicket = useCallback(() => {
-    getTicket(id).then(ticket => { setT(ticket); setLoadError(''); }).catch((e) => setLoadError(e.status === 404 ? 'This ticket is not yours to see, or no longer exists.' : errorWords(e, 'load the ticket')));
+    getTicket(id).then(ticket => { setT(ticket); setDenied(false); setLoadError(''); }).catch(e => {
+      if ([401, 403, 404].includes(e.status)) setDenied(true);
+      setLoadError(e.status === 404 ? 'This ticket is not yours to see, or no longer exists.' : errorWords(e, 'load the ticket'));
+    });
   }, [id]);
   useEffect(loadTicket, [loadTicket]);
 
@@ -418,7 +475,11 @@ function TicketView({ id, onBack, unsent }) {
       setT(await fn());
       if (key === 'reply' || key === 'check') setReply('');
     } catch (e) {
-      setError(errorWords(e, what));
+      if ([401, 403, 404].includes(e.status)) {
+        setT(null);
+        setDenied(true);
+        setLoadError('Access to this ticket could not be confirmed. Check your account or ask your administrator.');
+      } else setError(errorWords(e, what));
     } finally {
       setBusy('');
     }
@@ -431,7 +492,7 @@ function TicketView({ id, onBack, unsent }) {
   }), 'record the check');
 
   async function backToTickets() {
-    if (!busy && await askDiscard(Boolean(reply.trim()))) onBack();
+    if (!busy && await askDiscard(Boolean(reply.trim()))) onBack(denied);
   }
 
   return (
@@ -465,7 +526,7 @@ function TicketView({ id, onBack, unsent }) {
         {!t && !loadError ? <Loading shape="card" label="Loading the ticket…" /> : null}
 
         {repeated && <p role="status" className="ws-support-notice">This message is already in the conversation. You don’t need to send it again.</p>}
-        {unsent && editedReply === null && reply && (
+        {!denied && unsent && editedReply === null && reply && (
           <div role="status" className="ws-support-notice">
             <p>Your message is still a draft. Check the conversation before sending a reply.</p>
             {(!t || closed) && <p>{reply}</p>}
