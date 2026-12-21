@@ -43,7 +43,8 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
       UNION ALL
       SELECT i.id, 'invoice', i."accountId", coalesce(i.number, 'Invoice'), NULL, NULL, false, false,
              i."dueDate", i."updatedAt", i.total
-      FROM "BillingInvoice" i WHERE i.status = 'ISSUED' AND i."paymentReviewId" IS NULL AND i."dueDate" < (${tomorrow.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+      FROM "BillingInvoice" i WHERE i.status = 'ISSUED' AND i."dueDate" < (${tomorrow.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+        AND i."paymentReviewId" IS NULL
       UNION ALL
       SELECT a.id, 'approval', a."accountId", a.summary, NULL, NULL, false, false,
              a."expiresAt", a."updatedAt", NULL
