@@ -88,11 +88,15 @@ it('searches the audit log and filters to failed actions', async () => {
   api.audit.mockResolvedValue({ events: [
     { id: '1', who: 'Operator', at, action: 'RELEASE_STAGED', target: 'rel-012abcd', reason: 'Scheduled release' },
     { id: '2', who: 'Operator', at, action: 'PR_MERGED_FAILED', target: '#182', reason: 'Required checks' },
+    { id: '3', who: 'Operator', at, action: 'RELEASE_CHECK', target: 'a'.repeat(40), detail: { destination: 'platform', result: 'FAILED' } },
+    { id: '4', who: 'Operator', at, action: 'RELEASE_CHECK', target: 'a'.repeat(40), detail: { destination: 'api', result: 'PASSED' } },
   ] });
   render(<Audit />);
   await screen.findByText('Scheduled release');
   await user.click(screen.getByRole('checkbox', { name: 'Failed actions only' }));
   expect(screen.queryByText('Scheduled release')).toBeNull();
+  expect(screen.getByText('Platform apps · Task failed')).toBeVisible();
+  expect(screen.queryByText('Shared service · Task passed')).toBeNull();
   expect(screen.getByText('#182')).toBeTruthy();
   await user.type(screen.getByRole('searchbox', { name: /Search the latest/ }), 'no matches');
   expect(screen.getByText('No matching audit entries.')).toBeTruthy();
@@ -116,6 +120,7 @@ describe('Releases', () => {
     const user = userEvent.setup();
     show(<Releases me={{ role: 'VIEWER' }} />);
     expect(await screen.findByText('Partial')).toBeVisible();
+    expect(screen.getByText('Check Ops Portal.')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Open web review' })).toHaveAttribute('href', 'https://github.com/review/33');
     await user.click(screen.getByText('Platform apps', { selector: 'span' }));
     expect(screen.getByRole('link', { name: 'Ops Portal' })).toHaveAttribute('href', 'https://ops.clor.in/');

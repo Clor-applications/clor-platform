@@ -45,6 +45,13 @@ function Review({ row }) {
   </div>;
 }
 
+function affectedSites(row, target) {
+  if (!target || row.status === 'UNCHANGED') return null;
+  const sites = row.hosts.filter(host => host.status !== 'OK' || host.sha !== target);
+  if (!sites.length) return null;
+  return <strong>Check {sites.map(site => site.name).join(', ')}. </strong>;
+}
+
 function nextStep(row) {
   if (row.status === 'UNCHANGED') return 'An owner left this out of the plan. Its installed version may still be unknown.';
   if (row.status === 'FAILED' || row.status === 'FAULT') return 'Keep the issue open. Give the time and affected task to the engineer on duty. Retest after the fix.';
@@ -80,20 +87,20 @@ export default function ReleaseEvidence({ evidence, me, act, loading }) {
         'Wait for evidence before telling customers the release is complete.'}
     </p>
     {priority && <div className="con-proof-next">
-      <strong>{AREAS[priority.id][0]}</strong> · {nextStep(priority)}
+      {affectedSites(priority, target) || <strong>{AREAS[priority.id][0]} · </strong>}{nextStep(priority)}
       <Review row={priority} />
     </div>}
-    <p className="con-proof-help">Open a row to check the live version and next step. A sign-in screen alone cannot confirm that a task works. <a href="/log" className="con-link">All decisions in the audit log</a></p>
+    <p className="con-proof-help">Open a row to check the live version and next step. A sign-in screen alone cannot confirm that a task works. <a href="/log" className="con-link">View recent decisions</a></p>
     {rows.map(row => {
       const [name, task, recovery] = AREAS[row.id];
       const pick = result => setAsk({ result, row, target, name, task });
       return <details key={row.id} className="con-proof-row">
-        <summary>
+        <summary><span className="con-proof-columns">
           <span className="con-proof-name"><ChevronDown size={16} aria-hidden="true" />{name}</span>
           <span className="con-proof-live">Live · {row.status === 'MIXED' ? 'Multiple' : <Version sha={row.live} />}</span>
           <Badge status={row.status} />
-          <span className="con-proof-time">{row.checkedAt ? <>Checked <When at={row.checkedAt} /></> : 'Office check needed'}</span>
-        </summary>
+          <span className="con-proof-time">{row.checkedAt ? <>Checked <When at={row.checkedAt} /></> : row.status === 'UNCHANGED' ? 'Outside this release' : 'Office check needed'}</span>
+        </span></summary>
         <div className="con-proof-body">
           <p>{nextStep(row)}</p>
           {row !== priority && <Review row={row} />}
