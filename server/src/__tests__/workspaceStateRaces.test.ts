@@ -146,8 +146,22 @@ describe('4. Invitations', () => {
       await platformPrisma.accountInvitation.updateMany({ where: { id: row.id }, data: { status: 'REVOKED', revokedAt: new Date() } });
       return r;
     }) as any);
-    await expect(resendInvitation({ auth: { userId: 'race-operator' } } as any, row.id, { accountId: owner.accountId })).rejects.toMatchObject({ code: 'NOT_PENDING' });
+    await expect(resendInvitation({ auth: { userId: 'race-operator' }, body: { reviewedSendCount: row.sendCount } } as any, row.id, { accountId: owner.accountId })).rejects.toMatchObject({ code: 'INVITATION_CHANGED' });
     expect((await platformPrisma.accountInvitation.findUniqueOrThrow({ where: { id: row.id } })).status).toBe('REVOKED');
+  });
+
+  it('does not accept a link replaced between opening it and joining', async () => {
+    const owner = await company();
+    const { row, token } = await invite(owner, [{ orgId: owner.orgId, branchIds: [owner.branchId], roleIds: [] }]);
+    const real = platformPrisma.accountInvitation.findUnique.bind(platformPrisma.accountInvitation);
+    vi.spyOn(platformPrisma.accountInvitation, 'findUnique').mockImplementationOnce((async (args: any) => {
+      const opened = await real(args);
+      await resendInvitation({ auth: { userId: 'race-operator' }, body: { reviewedSendCount: 1 } } as any, row.id, { accountId: owner.accountId });
+      return opened;
+    }) as any);
+    await expect(acceptInvitation({ token, fullName: 'New Person', password: 'Correct-Horse-Battery-9' })).rejects.toMatchObject({ code: 'INVITATION_CHANGED' });
+    expect(await platformPrisma.accountInvitation.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ status: 'PENDING', sendCount: 2 });
+    expect(await platformPrisma.user.count({ where: { email: row.email } })).toBe(0);
   });
 
   it('refuses an operator resend after the original sender loses access', async () => {
@@ -156,7 +170,7 @@ describe('4. Invitations', () => {
     await platformPrisma.accountMembership.update({
       where: { accountId_userId: { accountId: owner.accountId, userId: owner.userId } }, data: { status: 'SUSPENDED' },
     });
-    await expect(resendInvitation({ auth: { userId: 'race-operator' } } as any, row.id, { accountId: owner.accountId })).rejects.toMatchObject({ code: 'INVITER_CHANGED' });
+    await expect(resendInvitation({ auth: { userId: 'race-operator' }, body: { reviewedSendCount: row.sendCount } } as any, row.id, { accountId: owner.accountId })).rejects.toMatchObject({ code: 'INVITER_CHANGED' });
     expect(await platformPrisma.accountInvitation.findUniqueOrThrow({ where: { id: row.id } })).toEqual(row);
   });
 

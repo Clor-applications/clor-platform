@@ -1,3 +1,5 @@
+import { istDate } from '../utils/istDate.js';
+import { invitationDelivery, invitationIssue, withInvitationDelivery } from './invitationDelivery.js';
 import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcrypt';
 import type { Request } from 'express';
@@ -118,27 +120,28 @@ async function checkGrants(accountId: string, inviterId: string, grants: Grant[]
   return out;
 }
 
-async function sendInvitationEmail(accountId: string, inviterId: string, email: string, token: string, expiresAt: Date, grants: Grant[]) {
+async function sendInvitationEmail(accountId: string, inviterId: string, email: string, token: string, issue: { id: string; sendCount: number; expiresAt: Date }, grants: Grant[]) {
   const [account, inviter, orgs] = await Promise.all([
     platformPrisma.account.findUnique({ where: { id: accountId }, select: { name: true } }),
     platformPrisma.user.findUnique({ where: { id: inviterId }, select: { fullName: true, email: true } }),
     platformPrisma.org.findMany({ where: { accountId, id: { in: grants.map((g) => g.orgId) } }, select: { id: true, name: true } }),
   ]);
-  await sendTemplate({
+  const mail = await sendTemplate({
     templateKey: 'account.invited',
     to: email,
     accountId,
     relatedType: 'AccountInvitation',
+    relatedId: invitationIssue(issue),
     transactional: true,
     data: {
       inviterName: inviter?.fullName || inviter?.email || 'Your administrator',
       accountName: account?.name || 'their account',
       companies: orgs.length ? ` (${orgs.map((o) => o.name).join(', ')})` : '',
       inviteUrl: `${APP_URL.replace(/\/$/, '')}/invite?token=${token}`,
-      expiresOn: expiresAt.toISOString().slice(0, 10),
+      expiresOn: istDate(issue.expiresAt),
     },
   });
-  return orgs;
+  return { companies: orgs, delivery: invitationDelivery(mail) };
 }
 
 // Requests can list companies, branches and roles in different orders. Compare
@@ -215,15 +218,15 @@ export async function createInvitation(req: Request, input: { email?: unknown; a
         return { row: pending, reused: true };
       }
       /* One live invitation per person: a new one replaces the old. */
-      await tx.accountInvitation.updateMany({ where: { accountId, email, status: 'PENDING' }, data: { status: 'REVOKED', revokedAt: new Date(), revokedByUserId: inviterId } });
+      await tx.accountInvitation.updateMany({ where: { accountId, email, status: { in: ['PENDING', 'EXPIRED'] } }, data: { status: 'REVOKED', revokedAt: new Date(), revokedByUserId: inviterId } });
       const created = await tx.accountInvitation.create({ data: { accountId, email, accountRole, grants: JSON.stringify(grants), tokenHash: sha256(token), expiresAt, invitedByUserId: inviterId } });
       return { row: created, reused: false };
     });
     if (reused) return { invitation: shapeInvitation(row), seatWarning, alreadyPending: true };
-    const companies = await sendInvitationEmail(accountId, inviterId, email, token, expiresAt, grants);
+    const { companies, delivery } = await sendInvitationEmail(accountId, inviterId, email, token, row, grants);
     const scope = companies.map((o) => o.name);
     await recordAccountEvent({ accountId, actorUserId: inviterId, action: 'INVITATION_SENT', targetType: 'AccountInvitation', targetId: row.id, message: `Invited ${email} as ${accountRole}${scope.length ? ` in ${scope.join(', ')}` : ''}`, metadata: { accountRole, companies: grants.map((g) => g.orgId), companyNames: scope }, requestId });
-    return { invitation: shapeInvitation(row), seatWarning };
+    return { invitation: { ...shapeInvitation(row), delivery }, seatWarning };
   });
 }
 
@@ -233,7 +236,7 @@ export async function listInvitations(accountId: string) {
     const ids = [...new Set(rows.flatMap((r) => r.grants.map((g) => g.orgId)))];
     const orgs = ids.length ? await platformPrisma.org.findMany({ where: { accountId, id: { in: ids } }, select: { id: true, name: true } }) : [];
     const names = new Map(orgs.map((org) => [org.id, org.name]));
-    return rows.map((row) => ({ ...row, companies: row.grants.map(({ orgId }) => ({ orgId, name: names.get(orgId) || null })) }));
+    return withInvitationDelivery(accountId, rows.map((row) => ({ ...row, companies: row.grants.map(({ orgId }) => ({ orgId, name: names.get(orgId) || null })) })));
   });
 }
 
@@ -249,25 +252,39 @@ export async function resendInvitation(req: Request, id: string, asOperator?: { 
   return outsideTenant('account invitation: resend', async () => {
     const row = await platformPrisma.accountInvitation.findFirst({ where: { id, accountId } });
     if (!row) throw new InvitationError(404, 'No such invitation.', 'NOT_FOUND');
-    if (row.status !== 'PENDING' && row.status !== 'EXPIRED') throw new InvitationError(409, `This invitation was already ${statusWords(row.status)}. Send a new one instead.`, 'NOT_PENDING');
-    if (!await stillAuthorised(platformPrisma, accountId, row.invitedByUserId, parseGrants(row.grants))) {
-      throw new InvitationError(409, 'The original sender can no longer grant this access. Ask a current administrator to send a new invitation.', 'INVITER_CHANGED');
-    }
+    if (row.status !== 'PENDING' && row.status !== 'EXPIRED') throw new InvitationError(409, `This invitation was already ${statusWords(row.status)}. Check the latest status in Invitations.`, 'NOT_PENDING');
+    const changed = () => new InvitationError(409, 'The invitation changed. Check the latest email status and time before resending.', 'INVITATION_CHANGED');
+    if (req.body?.reviewedSendCount !== row.sendCount) throw changed();
+    const grants = parseGrants(row.grants);
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + INVITE_DAYS * 86_400_000);
-    /* Only while it is still open: a revoke or an accept that landed since the read above must not be undone. */
-    const done = await platformPrisma.accountInvitation.updateMany({
-      where: { id, accountId, status: { in: ['PENDING', 'EXPIRED'] } },
-      data: { tokenHash: sha256(token), expiresAt, status: 'PENDING', sendCount: { increment: 1 }, lastSentAt: new Date() },
+    const domainRefused = await domainRefusalFor(grants.map(g => g.orgId), row.email);
+    if (domainRefused) throw new InvitationError(403, domainRefused, 'EMAIL_DOMAIN_NOT_ALLOWED');
+    const updated = await platformPrisma.$transaction(async tx => {
+      // Both portals confirm the issue they saw. Only one can replace it.
+      const done = await tx.accountInvitation.updateMany({
+        where: { id, accountId, sendCount: row.sendCount, status: { in: ['PENDING', 'EXPIRED'] } },
+        data: { tokenHash: sha256(token), expiresAt, status: 'PENDING', sendCount: { increment: 1 }, lastSentAt: new Date() },
+      });
+      if (!done.count) throw changed();
+      if (!await stillAuthorised(tx, accountId, row.invitedByUserId, grants)) throw changedInviter();
+      // Do not replace a link when its access can no longer be granted.
+      for (const g of grants) {
+        const within = { accountId, orgId: g.orgId };
+        const active = await tx.branch.count({ where: { ...within, isActive: true, id: { in: g.branchIds } } });
+        const roles = await tx.role.findMany({ where: { ...within, id: { in: g.roleIds } }, select: { roleType: true } });
+        if (active !== g.branchIds.length || roles.length !== g.roleIds.length ||
+            (g.roleScope === 'branches' && (!g.branchIds.length || roles.some(r => r.roleType === 'ADMIN')))) {
+          throw new InvitationError(409, 'The branch or role changed. Ask a company administrator to review access and send a new invitation.', 'ACCESS_CHANGED');
+        }
+      }
+      return tx.accountInvitation.findUniqueOrThrow({ where: { id } });
     });
-    if (!done.count) throw new InvitationError(409, 'This invitation was accepted or withdrawn a moment ago; send a new one instead.', 'NOT_PENDING');
-    const updated = await platformPrisma.accountInvitation.findUniqueOrThrow({ where: { id } });
-    const grants = parseGrants(row.grants);
-    const companies = await sendInvitationEmail(accountId, asOperator ? row.invitedByUserId : actor, row.email, token, expiresAt, grants);
-    if (asOperator) return shapeInvitation(updated);
+    const { companies, delivery } = await sendInvitationEmail(accountId, asOperator ? row.invitedByUserId : actor, row.email, token, updated, grants);
+    if (asOperator) return { ...shapeInvitation(updated), delivery };
     const scope = companies.map((o) => o.name);
-    await recordAccountEvent({ accountId, actorUserId: actor, action: 'INVITATION_RESENT', targetType: 'AccountInvitation', targetId: id, message: `Sent the invitation to ${row.email} again${scope.length ? ` for ${scope.join(', ')}` : ''}`, metadata: { companies: grants.map((g) => g.orgId), companyNames: scope } });
-    return shapeInvitation(updated);
+    await recordAccountEvent({ accountId, actorUserId: actor, action: 'INVITATION_RESENT', targetType: 'AccountInvitation', targetId: id, message: `Requested a replacement invitation for ${row.email}${scope.length ? ` for ${scope.join(', ')}` : ''}`, metadata: { delivery, companies: grants.map((g) => g.orgId), companyNames: scope } });
+    return { ...shapeInvitation(updated), delivery };
   });
 }
 
@@ -396,8 +413,12 @@ export async function acceptInvitation(input: { token?: unknown; signedInUserId?
        */
       userId = await platformPrisma.$transaction(async (tx) => {
         /* The guard: exactly one request moves it to ACCEPTED. */
-        const claimed = await tx.accountInvitation.updateMany({ where: { id: row.id, status: 'PENDING', expiresAt: { gt: new Date() } }, data: { status: 'ACCEPTED', acceptedAt: new Date() } });
-        if (!claimed.count) throw new InvitationError(409, 'This invitation has already been used.', 'ALREADY_ACCEPTED');
+        const claimed = await tx.accountInvitation.updateMany({ where: { id: row.id, sendCount: row.sendCount, status: 'PENDING', expiresAt: { gt: new Date() } }, data: { status: 'ACCEPTED', acceptedAt: new Date() } });
+        if (!claimed.count) {
+          const current = await tx.accountInvitation.findUnique({ where: { id: row.id }, select: { status: true } });
+          if (current?.status === 'ACCEPTED') throw new InvitationError(409, 'This invitation has already been used.', 'ALREADY_ACCEPTED');
+          throw new InvitationError(409, 'This link is no longer current. Check the latest invitation with your administrator.', 'INVITATION_CHANGED');
+        }
         if (!await stillAuthorised(tx, row.accountId, row.invitedByUserId, grants)) throw changedInviter();
         const uid = known
           ? known.id

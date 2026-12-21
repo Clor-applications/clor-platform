@@ -1,3 +1,4 @@
+import { beforeInvitation } from './invitationDelivery.js';
 import { beforeReminder } from '../billing/reminderPolicy.js';
 import { staffUsernameOf } from '../utils/staffLogin.js';
 import { assertPublicHost, isBlockedHost } from './outbound.js';
@@ -488,13 +489,14 @@ async function attempt(row: OutboxRow, accountId?: string | null, orgId?: string
   const transport = resolved.source === 'system' ? { ...resolved, ...(await platformSender(row, resolved.from)) } : resolved;
 
   try {
-    const gate = await beforeReminder(row, reminderAt ?? new Date());
+    const gate = await beforeInvitation(row) ?? await beforeReminder(row, reminderAt ?? new Date());
     if (gate) {
       const deferred = gate instanceof Date;
       return await platformPrisma.emailOutbox.update({ where: { id: row.id }, data: {
         status: deferred ? 'FAILED' : 'SUPPRESSED', claimedAt: null,
         nextAttemptAt: deferred ? gate : null,
         lastError: deferred ? 'Waiting for the account’s reminder hours.' : gate,
+        ...(!deferred && row.templateKey === 'account.invited' ? { bodyText: withoutLinkTokens(row.bodyText) } : {}),
       } });
     }
     if (transport.kind === 'smtp') {

@@ -1,3 +1,4 @@
+import { withInvitationDelivery } from '../services/invitationDelivery.js';
 import { Router } from 'express';
 import type { Request } from 'express';
 import { z } from 'zod';
@@ -200,7 +201,7 @@ opsCustomersRouter.get('/ops/accounts/:id/users', (req, res) =>
           wrongPasswords: u?.failedLoginCount || 0,
         };
       }),
-      invitations: invites.map((i) => ({ ...i, expired: i.status === 'EXPIRED' || i.expiresAt.getTime() < Date.now() })),
+      invitations: await withInvitationDelivery(id, invites.map((i) => ({ ...i, expired: i.status === 'EXPIRED' || i.expiresAt.getTime() < Date.now() }))),
     });
   }),
 );
@@ -340,7 +341,7 @@ opsCustomersRouter.post('/ops/accounts/:id/invitations/:invitationId/resend', re
     if (!parsed.success) return res.status(400).json({ error: SAY_WHY });
     try {
       const inv = await resendInvitation(req, String(req.params.invitationId), { accountId: id });
-      await audit(req, 'USER_INVITE_RESENT', { accountId: id }, { email: inv.email, invitationId: inv.id, reason: parsed.data.reason });
+      await audit(req, 'USER_INVITE_RESENT', { accountId: id }, { email: inv.email, invitationId: inv.id, delivery: inv.delivery, reason: parsed.data.reason });
       res.json({ invitation: inv });
     } catch (e) {
       if (e instanceof InvitationError) return res.status(e.status).json({ error: e.message, code: e.code });

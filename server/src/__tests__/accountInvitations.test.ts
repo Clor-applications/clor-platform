@@ -198,6 +198,9 @@ describe('invitations', () => {
     const existing = await invite(o, { email: pending, grants }).expect(201);
     await outsideTenant('test', () => platformPrisma.branch.update({ where: { id: branchId }, data: { isActive: false } }));
     await invite(o, { email: mail('inactive'), grants }).expect(400);
+    const retry = await request(app).post('/api/account/invitations/' + existing.body.invitation.id + '/resend').set(at(o)).send({ reviewedSendCount: 1 }).expect(409);
+    expect(retry.body.code).toBe('ACCESS_CHANGED');
+    expect(sent.filter(r => r.to === pending)).toHaveLength(1);
     await accept(tokenFor(pending)).expect(409);
     const status = await outsideTenant('test', () => platformPrisma.accountInvitation.findUniqueOrThrow({ where: { id: existing.body.invitation.id } }));
     expect(status.status).toBe('PENDING');
@@ -240,7 +243,7 @@ describe('invitations', () => {
     const e3 = mail('resent');
     const r3 = await invite(o, { email: e3, grants: [{ orgId: o.orgId }] }).expect(201);
     const old = tokenFor(e3);
-    await request(app).post(`/api/account/invitations/${r3.body.invitation.id}/resend`).set(at(o)).expect(200);
+    await request(app).post(`/api/account/invitations/${r3.body.invitation.id}/resend`).set(at(o)).send({ reviewedSendCount: 1 }).expect(200);
     const fresh = tokenFor(e3);
     expect(fresh).not.toBe(old);
     expect((await preview(old).expect(404)).body.code).toBe('INVALID_TOKEN');
@@ -289,13 +292,40 @@ describe('invitations', () => {
     expect(r.body.code).toBe('WRONG_PERSON');
   });
 
+  it('keeps a single replacement link and stops old mail retries after replacement or withdrawal', async () => {
+    const o = await owner('review');
+    const email = mail('review');
+    const { invitation } = (await invite(o, { email, grants: [{ orgId: o.orgId }] }).expect(201)).body;
+    expect(invitation).toMatchObject({ sendCount: 1, delivery: 'sent' });
+    const path = '/api/account/invitations/' + invitation.id;
+    const resend = () => request(app).post(path + '/resend').set(at(o)).send({ reviewedSendCount: 1 });
+    await request(app).post(path + '/resend').set(at(o)).expect(409);
+    const pair = await Promise.all([resend(), resend()]);
+    expect(pair.map(r => r.status).sort()).toEqual([200, 409]);
+    await resend().expect(409);
+    expect(sent.filter(r => r.to === email)).toHaveLength(2);
+    expect((await request(app).get('/api/account/invitations').set(at(o)).expect(200)).body.invitations)
+      .toMatchObject([{ id: invitation.id, delivery: 'sent', sendCount: 2 }]);
+    const retry = (n: number) => outsideTenant('test invitation retry', async () => {
+      const { deliver } = await import('../services/mailer.js');
+      const mail = await platformPrisma.emailOutbox.findFirstOrThrow({ where: { accountId: o.accountId, relatedId: invitation.id + ':' + n } });
+      await platformPrisma.emailOutbox.update({ where: { id: mail.id }, data: { status: 'FAILED', claimedAt: null } });
+      expect((await deliver(mail.id))?.status).toBe('SUPPRESSED');
+    });
+    await retry(1);
+    await preview(tokenFor(email)).expect(200);
+    await request(app).post(path + '/revoke').set(at(o)).expect(200);
+    await retry(2);
+    await accept(tokenFor(email)).expect(410);
+  });
+
   it('records every step in the account’s audit', async () => {
     const o = await owner('audit');
     const email = mail('aud');
     const r = await invite(o, { email, grants: [{ orgId: o.orgId }] }).expect(201);
     const listed = (await request(app).get('/api/account/invitations').set(at(o)).expect(200)).body.invitations;
     expect(listed).toMatchObject([{ id: r.body.invitation.id, companies: [{ orgId: o.orgId, name: expect.stringContaining('INV audit') }] }]);
-    await request(app).post(`/api/account/invitations/${r.body.invitation.id}/resend`).set(at(o)).expect(200);
+    await request(app).post(`/api/account/invitations/${r.body.invitation.id}/resend`).set(at(o)).send({ reviewedSendCount: 1 }).expect(200);
     await accept(tokenFor(email)).expect(200);
     const events = await outsideTenant('test', () => platformPrisma.accountAuditEvent.findMany({ where: { accountId: o.accountId }, orderBy: { createdAt: 'asc' } }));
     expect(events.map((e) => e.action)).toEqual(['INVITATION_SENT', 'INVITATION_RESENT', 'INVITATION_ACCEPTED']);

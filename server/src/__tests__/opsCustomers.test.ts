@@ -190,11 +190,33 @@ describe('a customer’s page in the operator console', () => {
     const inv = await platformPrisma.accountInvitation.create({
       data: { accountId: c.accountId, email: `new.${Date.now()}@example.com`, grants: JSON.stringify([{ orgId: c.orgId, branchIds: [c.branchId], roleIds: [] }]), tokenHash: `h${Date.now()}${Math.random()}`, expiresAt: new Date(Date.now() - 1000), invitedByUserId: c.userId },
     });
-    const again = (await request(app).post(`/api/ops/accounts/${c.accountId}/invitations/${inv.id}/resend`).set(sup.h).send({ reason: 'Never got it' }).expect(200)).body;
+    const again = (await request(app).post(`/api/ops/accounts/${c.accountId}/invitations/${inv.id}/resend`).set(sup.h).send({ reason: 'Never got it', reviewedSendCount: inv.sendCount }).expect(200)).body;
     expect(again.invitation.email).toBe(inv.email);
     expect((await platformPrisma.accountInvitation.findUnique({ where: { id: inv.id } }))?.sendCount).toBe(2);
     expect(await lastAudit(sup.userId, 'USER_INVITE_RESENT')).not.toBeNull();
   }, 90_000);
+
+  it('shares a resend review between Support and the owner without granting resend rights to a reader', async () => {
+    const c = await company('review'), sup = await staff('SUPPORT'), reader = await staff('READ_ONLY');
+    const email = 'resend.' + Date.now() + '@example.com';
+    const created = (await request(app).post('/api/account/invitations').set(at(c)).send({ email, grants: [{ orgId: c.orgId }] }).expect(201)).body.invitation;
+    const base = '/api/ops/accounts/' + c.accountId;
+    const path = base + '/invitations/' + created.id + '/resend';
+    const body = { reviewedSendCount: created.sendCount, reason: 'Client requested a new link' };
+    await request(app).post(path).set(reader.h).send(body).expect(403);
+    await request(app).post(path).set(sup.h).send({ reason: body.reason }).expect(409);
+    const pair = await Promise.all([
+      request(app).post(path).set(sup.h).send(body),
+      request(app).post('/api/account/invitations/' + created.id + '/resend').set(at(c)).send(body),
+    ]);
+    expect(pair.map(r => r.status).sort()).toEqual([200, 409]);
+    const invites = (await request(app).get(base + '/users').set(sup.h).expect(200)).body.invitations;
+    expect(invites).toMatchObject([{ id: created.id, sendCount: 2, delivery: 'sent' }]);
+    expect(invites[0]).not.toHaveProperty('grants');
+    expect(invites[0]).not.toHaveProperty('tokenHash');
+    await request(app).post(path).set(sup.h).send(body).expect(409);
+    expect(await platformPrisma.emailOutbox.count({ where: { accountId: c.accountId, toEmail: email, templateKey: 'account.invited' } })).toBe(2);
+  }, 90000);
 
   it('shows the customer’s demo request on Requests and their payments, empty until there are some', async () => {
     const reader = await staff('READ_ONLY');
