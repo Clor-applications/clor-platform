@@ -62,8 +62,8 @@ async function candidates(scope: Scope, rule: Rule, setting: Setting, now: Date,
       for (const recipientId of ids) rows.push({
         subjectId: grant.id, recipientId, dedupeKey: 'outside-access-ending:' + grant.id + ':' + on,
         notice: { kind: 'workspace.outside_access_ending', title: (who.get(grant.userId) || 'An accountant') + '’s access ends in ' + daysWord(left),
-          body: 'After ' + dayWords(on) + ' they can no longer open this company. Check whether their work is finished before extending access.',
-          link: { app: 'admin', screen: 'outsideAccess' } },
+          body: 'Access stops on ' + dayWords(on) + ' at ' + grant.expiresAt!.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST. Check whether their work is finished before extending access.',
+          link: { app: 'admin', screen: 'outsideAccess', params: { grant: grant.id } } },
       });
     }
   }

@@ -320,7 +320,7 @@ describe('Workspace recipes', () => {
     const told = await bells(f, 'workspace.outside_access_ending');
     expect(told.map((t) => t.userId)).toEqual([f.userId]);
     expect(told[0].title).toBe('Farah Firm’s access ends in 5 days');
-    expect(JSON.parse(told[0].linkJson!)).toEqual({ app: 'admin', screen: 'outsideAccess' });
+    expect(JSON.parse(told[0].linkJson!)).toEqual({ app: 'admin', screen: 'outsideAccess', params: { grant: grant.id } });
     expect((await run(f, morning(12)))['workspace.outsideAccessEnding']).toBe(0);
     /* Extended, and coming up again: said again. Ended by hand: nothing. */
     await runInTenant(f.orgId, () => platformPrisma.outsideAccess.update({ where: { id: grant.id }, data: { expiresAt: new Date(morning(13).getTime() + 6 * DAY) } }));

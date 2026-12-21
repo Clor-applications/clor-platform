@@ -213,3 +213,79 @@ describe('at deploy', () => {
     expect(rows[0]?.relforcerowsecurity).toBe(true);
   });
 });
+
+describe('reviewing accountant access in Admin Centre', () => {
+  it('requires an active verified external sign-in, preserves branch scope and cannot reopen an ended grant by replay', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    const body = { email: firm.email, branchId: client.branchId, apps: ['accounting'], expiresAt: new Date(Date.now() + 86400000).toISOString() };
+    const add = (extra = {}) => request(app).post('/api/orgs/' + client.orgId + '/outside-access').set(at(client)).send({ ...body, ...extra });
+    const unknown = 'unknown-' + rnd() + '@example.com';
+    for (const email of [unknown, client.email, firm.email]) expect((await add({ email }).expect(409)).body.code).toBe('OUTSIDE_EMAIL');
+    await outsideTenant('test', async () => {
+      expect(await platformPrisma.user.count({ where: { email: unknown } })).toBe(0);
+      await platformPrisma.user.update({ where: { id: firm.userId }, data: { emailVerifiedAt: new Date() } });
+    });
+    await add({ branchId: firm.branchId }).expect(409);
+    await add({ apps: [] }).expect(400);
+    await add({ expiresAt: '2020-01-01T00:00:00.000Z' }).expect(400);
+    expect(await engagementOf(client, firm)).toBeNull();
+    const { id } = (await add().expect(201)).body;
+    expect((await admin(client).list()).body.outsideAccess[0].hasRole).toBe(false);
+    const access = async () => (await request(app).get('/api/orgs/' + client.orgId + '/users/' + firm.userId + '/access').set(at(client)).expect(200)).body;
+    expect(await access()).toMatchObject({ branchIds: [client.branchId], roles: [], isAdmin: false });
+    const acc = await asAccountant(client, firm);
+    await books(acc).expect(403);
+    await payroll(acc).expect(403);
+    const roles = (await request(app).get('/api/orgs/' + client.orgId + '/roles').set(at(client)).expect(200)).body.roles;
+    const viewer = roles.find((r: { name: string }) => r.name === 'Viewer');
+    await request(app).put('/api/orgs/' + client.orgId + '/users/' + firm.userId + '/role').set(at(client)).send({ roleId: viewer.id }).expect(200);
+    await books(acc).expect(200);
+    expect((await payroll(acc).expect(403)).body.code).toBe('APP_NOT_IN_ENGAGEMENT');
+    expect((await admin(client).list()).body.outsideAccess[0].hasRole).toBe(true);
+    await admin(client).post(id, 'revoke').expect(200);
+    await add().expect(409);
+    const previous = { id, reviewedAt: (await engagementOf(client, firm))!.updatedAt.toISOString(), version: (await access()).version };
+    await add({ previous: { ...previous, version: 'outdated' } }).expect(409);
+    await books(acc).expect(403);
+    await add({ previous }).expect(201);
+    await add({ previous }).expect(409);
+    await books(acc).expect(200);
+    await outsideTenant('test', async () => {
+      expect(await platformPrisma.auditLog.count({ where: { entityId: id, action: 'OUTSIDE_ACCESS_GRANTED' } })).toBe(2);
+    });
+  }, 90000);
+
+  it('allows a removed member to return only after an explicit new review with no retained roles', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    await invite(client, firm);
+    await request(app).delete('/api/orgs/' + client.orgId + '/users/' + firm.userId).set(at(client)).expect(200);
+    const [row] = (await admin(client).list().expect(200)).body.outsideAccess;
+    expect(row).toMatchObject({ member: false, status: 'REVOKED', branches: [] });
+    await request(app).post('/api/orgs/' + client.orgId + '/outside-access').set(at(client)).send({
+      email: firm.email, branchId: client.branchId, apps: ['accounting'], expiresAt: new Date(Date.now() + 86400000).toISOString(),
+      previous: { id: row.id, reviewedAt: row.updatedAt, version: 'removed' },
+    }).expect(201);
+    await books(await asAccountant(client, firm)).expect(403);
+  }, 90000);
+
+  it('rejects an old review, leaves an unchanged end time alone, and requires a new date before resuming', async () => {
+    const [client, firm] = await Promise.all([company('client'), company('firm')]);
+    const expiresAt = new Date(Date.now() + 86400000).toISOString();
+    await invite(client, firm, { apps: ['accounting'], expiresAt });
+    const current = async () => (await admin(client).list().expect(200)).body.outsideAccess[0];
+    const { id, updatedAt: reviewedAt } = await current();
+    expect(reviewedAt).toBeTruthy();
+    await admin(client).patch(id, { apps: ['people'], reviewedAt }).expect(200);
+    expect((await current()).expiresAt).toBe(expiresAt);
+    expect((await admin(client).patch(id, { apps: null, reviewedAt }).expect(409)).body.code).toBe('ACCESS_CHANGED');
+    await admin(client).post(id, 'revoke', { reviewedAt }).expect(409);
+    await admin(client).post(id, 'suspend', { reviewedAt: (await current()).updatedAt }).expect(200);
+    await outsideTenant('test', () => platformPrisma.outsideAccess.update({ where: { id }, data: { expiresAt: new Date(0) } }));
+    expect((await admin(client).post(id, 'resume').expect(409)).body.code).toBe('ACCESS_EXPIRED');
+    await admin(client).patch(id, { expiresAt: null }).expect(400);
+    await admin(client).patch(id, { expiresAt }).expect(200);
+    expect((await current()).effective).toBe('SUSPENDED');
+    await admin(client).post(id, 'resume', { reviewedAt: (await current()).updatedAt }).expect(200);
+    expect(await current()).toMatchObject({ effective: 'ACTIVE', apps: ['people'], expiresAt });
+  }, 90000);
+});
