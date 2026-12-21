@@ -17,7 +17,7 @@ import { publishedBook } from '../services/pricing/books.js';
 import { taxSetting } from '../services/pricing/settings.js';
 import { PRICE_PERIODS, PRICE_UNITS, PRICEABLE_APPS, appName, rupees, type PricePeriod } from '../services/pricing/engine.js';
 import { DealError, fromBookPlan, fromCustom, offerProblem, offerWords, periodEnd, priceDeal, unitWord, type DealOffer, type DealPlan } from '../services/pricing/deals.js';
-import { ALREADY_WAITING, approvalSettings, askApproval, waitingFor } from '../services/ops/approvals.js';
+import { ALREADY_WAITING, approvalSettings, askApproval, saveApprovalDecision, type ApprovalDecision, waitingFor } from '../services/ops/approvals.js';
 import { expectPlanUnchanged, planVersion } from '../services/ops/grants.js';
 import { buyerFor, createDraft } from '../billing/invoices.js';
 import { SELLABLE_APP_CODES } from '../constants/appCatalog.js';
@@ -615,11 +615,12 @@ export const discountShare = (d: { discount: number; listAmount: number }) => (d
  * (services/ops/grants.ts). A plan changed directly since is refused, 409,
  * and nothing is written.
  */
-export async function applyDeal(id: string, v: DealBody, operatorUserId: string, opts: { basedOn?: string | null; reviewedPrice?: unknown } = {}) {
+export async function applyDeal(id: string, v: DealBody, operatorUserId: string, opts: { basedOn?: string | null; reviewedPrice?: unknown; reviewedRenewal?: unknown; approval?: ApprovalDecision } = {}) {
   const q = await quoteFor(id, v);
   const { plan, offer, deal, held: sameOffer } = q;
 
   if (opts.reviewedPrice !== undefined && !isDeepStrictEqual(opts.reviewedPrice, priceTerms(deal))) throw changedPrice();
+  if (opts.reviewedRenewal !== undefined && opts.reviewedRenewal !== q.renewal) throw changedPrice();
   let demoRequestId: string | undefined;
   /* Today as it is in India, not in UTC: a deal set at 1 am IST starts that day. */
   const start = v.startsOn || new Date(new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10) + 'T00:00:00.000Z');
@@ -691,6 +692,9 @@ export async function applyDeal(id: string, v: DealBody, operatorUserId: string,
           ...(v.status === 'active' ? { trialEndsAt: null } : {}),
         },
       });
+      // A draft is produced after commit. If that step is interrupted, the
+      // decision still shows that Billing must check for an existing invoice.
+      if (opts.approval) await saveApprovalDecision(tx, id, opts.approval, { invoiceId: null, invoiceCheck: v.draftInvoice });
     },
     { maxWait: 10_000, timeout: 30_000 },
   );
@@ -756,7 +760,7 @@ opsDealsRouter.post('/ops/accounts/:id/deal', ...BILLING, (req, res) =>
         if (await waitingFor(id)) return res.status(409).json({ error: ALREADY_WAITING });
         const customerName = (await accountNames([id])).get(id) || 'A customer';
         /* With the plan's version now, so one changed directly before it is approved is refused then. */
-        const payload = { ...v, startsOn: v.startsOn?.toISOString().slice(0, 10) ?? null, reviewedPrice, basedOn: { subscriptionUpdatedAt: v.quoteId ? v.reviewedSubscription : await planVersion(id) } };
+        const payload = { ...v, startsOn: v.startsOn?.toISOString().slice(0, 10) ?? null, reviewedPrice, reviewedRenewal: q.renewal, basedOn: { subscriptionUpdatedAt: v.quoteId ? v.reviewedSubscription : await planVersion(id) } };
         const summary = v.quoteId
           ? `End trial. ${rupees(q.deal.total)} including GST where applicable${q.renewal != null ? ', then ' + rupees(q.renewal) : ''}. ${dealSummary(q)}`.slice(0, 300)
           : dealSummary(q);

@@ -49,11 +49,11 @@ describe('operator console: approvals', () => {
 
   it('says why an approved request could not be set', async () => {
     api.opsApprovals.mockResolvedValue(
-      page([{ ...base, id: 'f1', status: 'FAILED', statusWord: 'Approved, could not be applied', decidedBy: 'Arjun', decidedAt: '2026-11-12T05:00:00Z', result: { error: 'The customer’s plan was changed after this was asked, so nothing was set. Ask again with the plan as it is now.' }, askedBy: 'Priya Raman', mine: false, canDecide: false, canWithdraw: false }]),
+      page([{ ...base, id: 'f1', status: 'FAILED', statusWord: 'Change not applied', decidedBy: 'Arjun', decidedAt: '2026-11-12T05:00:00Z', result: { error: 'The customer’s plan was changed after this was asked, so nothing was set. Ask again with the plan as it is now.' }, askedBy: 'Priya Raman', mine: false, canDecide: false, canWithdraw: false }]),
     );
     render(<Approvals openCustomer={() => {}} />);
     expect(await screen.findByText(/plan was changed after this was asked/)).toBeTruthy();
-    expect(screen.getByText('Approved, could not be applied')).toBeTruthy();
+    expect(screen.getByText('Change not applied')).toBeTruthy();
   });
 
   it('ignores a late waiting list once the operator moves to decided requests', async () => {
@@ -65,6 +65,52 @@ describe('operator console: approvals', () => {
     expect(await screen.findByText('Nothing has been decided yet.')).toBeInTheDocument();
     await act(async () => resolve(page([{ ...base, id: 'late', canDecide: true }])));
     expect(screen.queryByText(base.customer)).toBeNull();
+  });
+
+  it('opens one decision and shows the amounts, apps and invoice consequence inside confirmation', async () => {
+    api.opsApprovals.mockResolvedValue(page([{ ...base, id: 'a1', askedBy: 'Priya', canDecide: true, terms: {
+      units: '25 users', renewal: 1180000, endsTrial: true, draftInvoice: true, reviewedPrice: { period: 'MONTHLY', plan: { name: 'Growth', apps: ['people'] }, listAmount: 1000000, discount: 400000, tax: { amount: 108000 }, total: 708000 },
+    } }]));
+    render(<Approvals id="a1" back={() => {}} />);
+    expect(await screen.findByText('₹7,080 per month')).toBeVisible();
+    expect(api.opsApprovals).toHaveBeenCalledWith('all', 0, 'a1');
+    expect(screen.getByText('People (with Attendance)')).toBeVisible();
+    expect(screen.getByText(/First invoice draft requested/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /Approve the request/ }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('₹7,080 per month');
+    expect(screen.getByRole('dialog')).toHaveTextContent('₹1,080');
+    expect(screen.getByRole('dialog')).toHaveTextContent('₹11,800 per month');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Approval ends the trial');
+  });
+
+  it('reads the exact decision after a lost reply, keeps actions off and recovers from a failed check', async () => {
+    const row = { ...base, id: 'a1', askedBy: 'Priya', canDecide: true };
+    api.opsApprovals.mockResolvedValueOnce(page([row])).mockRejectedValueOnce(new Error('Offline'))
+      .mockResolvedValueOnce(page([{ ...row, status: 'APPROVED', statusWord: 'Approved', result: { invoiceCheck: true } }]));
+    api.opsApprovalStep.mockRejectedValueOnce({ status: 503 });
+    render(<Approvals />);
+    fireEvent.click(await screen.findByRole('button', { name: /Approve the request/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText(/Check the decision before/)).toBeVisible();
+    await screen.findByRole('button', { name: 'Try again' });
+    expect(api.opsApprovals).toHaveBeenLastCalledWith('all', 0, 'a1');
+    expect(screen.queryByRole('button', { name: /Approve the request/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Check status again' }));
+    expect(await screen.findByText(/The first invoice is unconfirmed/)).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('Approved · Meridian Facilities');
+    expect(screen.getByRole('link', { name: 'Check Invoices' })).toHaveAttribute('href', '#/invoices');
+    expect(screen.queryByRole('button', { name: /Approve the request/ })).toBeNull();
+    expect(api.opsApprovalStep).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a draft invoice reachable after the initial notice and explains an expired request', async () => {
+    api.opsApprovals.mockResolvedValue(page([
+      { ...base, id: 'complete', status: 'APPROVED', statusWord: 'Approved', result: { invoiceId: 'inv-1' } },
+      { ...base, id: 'expired', status: 'EXPIRED', statusWord: 'Expired' },
+    ]));
+    render(<Approvals />);
+    expect(await screen.findByRole('link', { name: 'Check the first invoice' })).toHaveAttribute('href', '#/invoices/inv-1');
+    expect(screen.getByText(/Check today’s prices/)).toBeVisible();
   });
 
   it('lets the owner change the limit, with a reason', async () => {

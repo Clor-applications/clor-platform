@@ -10,6 +10,16 @@ Use a disposable company, a trial and a published price of ₹900 per month befo
 4. Repeat with an expired quote and an available offer. **Compare current price** can show the same amount. Starting the subscription still requires a new quote. When a plan or period disappears, the calculator must wait for a choice. Sample prices must never enable a save.
 5. Check an unavailable offer, changed tax, a pending decision, a second approver and a changed trial. Sales can save a replacement. Only Billing or a super admin can start a subscription. Never approve your own request. If a price check fails, retry or reopen the request. If a sale is uncertain, check the account and Approvals before trying again.
 
+## Approval and recovery
+
+Use a second disposable trial. Keep the monthly list price at ₹900, set a 40% offer for two months with no GST and use a 20% approval limit. Use distinct Sales, Billing and second reviewer accounts.
+
+1. Have Billing review the saved quote and request approval. Open **Check approvals** from the quote as Sales. Confirm the exact request opens with no decision buttons. The requester can withdraw but cannot approve. Check the link in the test notification too.
+2. As a different Billing reviewer, compare the apps, ₹900 list price, ₹360 discount and ₹540 monthly total with the quote. Check the later price and when the trial will end. Confirm the same terms remain visible in the approval dialog.
+3. Simulate a missing reply after saving. Use **Check status again**. A status check only reads the decision. Confirm one change to the subscription and one use of the offer. If the result is still unclear, check the customer's subscription and contact the Billing lead before taking further action.
+4. Test a deal that requests an invoice draft. Interrupt the result update after the draft is created. The plan must remain approved. Check Invoices for the customer and period before drafting anything. Never repeat the plan change to produce an invoice.
+5. Race two reviewers, withdraw a pending request, change an offer and let a grant expire during the write. The competing action must leave no extra plan changes or offer uses. For a failed request, check the current subscription and agree any new terms with the customer before asking again.
+
 ## Release and recovery
 
 Review after #662. Release the API before the web client. There is no new migration. The earlier API can refuse a comparison for an expired quote or unavailable offer. If the comparison is incorrect, pause conversions and restore the previous client and API. Review any completed sale with Billing using the account code and audit log. Reverting the software does not reverse a subscription.

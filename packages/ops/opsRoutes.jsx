@@ -297,7 +297,7 @@ export const SCREENS = {
   users: ({ go }) => <Users openAccount={(id) => go('customers', {}, id, 'users')} />,
   denials: ({ route, go }) => <Denials account={route.params.account || ''} openAccount={(id) => go('customers', {}, id)} clearAccount={() => go('denials', {}, '', '', true)} />,
   switches: ({ go }) => <FeatureSwitches openAccount={(id) => go('customers', {}, id, 'limits')} />,
-  approvals: ({ route, go, views }) => <Approvals id={route.id} {...workReturn(route, go, () => go('approvals'))} views={views} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
+  approvals: ({ route, go, views }) => <Approvals key={route.id || 'list'} id={route.id} {...workReturn(route, go, () => go('approvals'))} views={views} openCustomer={(id) => go('customers', {}, id, 'subscription')} />,
   /* Payments holds the gateways too (keys, test and live) on its Providers tab, so the menu has no Gateways entry of its own. */
   wallet: ({ route, go, me }) => <CreditWallet key={route.id} me={me} go={go} accountId={route.id} />,
   payments: ({ go, me, route, views }) => <Payments openInvoice={id => go('invoices', {}, id)} key={route.params.status || 'providers'} views={views} initialStatus={route.params.status} role={me.role} openCustomer={(id) => go('customers', {}, id)} />,

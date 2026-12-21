@@ -50,9 +50,10 @@ it('shows the difference and withholds confirmation after a failed price check o
 it('keeps pending, converted and expired quotes out of the sale flow and limits conversion to Billing', () => {
   const view = render(<SavedQuote data={data} billing={false} />);
   expect(screen.getByText(/Ask Billing/)).toBeInTheDocument();
-  for (const [change, message] of [[{ expired: true }, /Quote expired/], [{ pending: true }, /Another decision/], [{ convertedAt: quote.createdAt }, /Subscription started/]]) {
+  for (const [change, message] of [[{ expired: true }, /Quote expired/], [{ pending: true, approvalId: 'decision-1' }, /Another decision/], [{ convertedAt: quote.createdAt }, /Subscription started/]]) {
     view.rerender(<SavedQuote data={{ ...data, quote: { ...quote, ...change } }} billing />);
     expect(screen.getByText(message)).toBeInTheDocument();
+    if (change.pending) expect(screen.getByRole('link', { name: 'Check approvals' })).toHaveAttribute('href', '#/approvals/decision-1');
     expect(screen.queryByText('Review subscription')).toBeNull();
   }
 });

@@ -1,6 +1,6 @@
 import type { Request } from 'express';
 
-import { platformPrisma } from '../../utils/platformPrisma.js';
+import { platformPrisma, type PlatformDb } from '../../utils/platformPrisma.js';
 import { sendTemplate } from '../mailer.js';
 import { audit } from '../../routes/ops.js';
 
@@ -45,10 +45,30 @@ export async function saveApprovalSettings(discountPercent: number, userId: stri
   return value;
 }
 
-export const STATUS_WORDS: Record<string, string> = { PENDING: 'Waiting', APPROVED: 'Approved', REJECTED: 'Turned down', CANCELLED: 'Withdrawn', EXPIRED: 'Expired', FAILED: 'Approved, could not be applied' };
+export const STATUS_WORDS: Record<string, string> = { PENDING: 'Waiting', APPROVED: 'Approved', REJECTED: 'Turned down', CANCELLED: 'Withdrawn', EXPIRED: 'Expired', FAILED: 'Change not applied' };
 
 /** The status as people should see it: a waiting request past its time is expired. */
 export const statusOf = (a: { status: string; expiresAt: Date }, now = new Date()) => (a.status === 'PENDING' && a.expiresAt <= now ? 'EXPIRED' : a.status);
+
+export type ApprovalDecision = { id: string; reviewer: string; note: string | null };
+export class DecisionUnavailable extends Error {}
+
+// Called from the same transaction as the plan write. A competing decision,
+// withdrawal or expiry rolls back every change, including offer redemption.
+export async function saveApprovalDecision(
+  tx: PlatformDb, accountId: string, decision: ApprovalDecision,
+  result: { apps: string[] } | { invoiceId: null; invoiceCheck: boolean },
+) {
+  const decidedAt = new Date();
+  const saved = await tx.opsApproval.updateMany({
+    where: {
+      id: decision.id, accountId, kind: 'apps' in result ? 'GRANT' : 'DEAL',
+      status: 'PENDING', expiresAt: { gt: decidedAt }, requestedBy: { not: decision.reviewer },
+    },
+    data: { status: 'APPROVED', decidedBy: decision.reviewer, decidedAt, decisionNote: decision.note, result },
+  });
+  if (!saved.count) throw new DecisionUnavailable();
+}
 
 const OPS_URL = () => (process.env.OPS_URL || 'https://ops.clor.in').replace(/\/$/, '');
 
@@ -68,7 +88,7 @@ async function tellApprovers(askedBy: string, a: { id: string; summary: string; 
       transactional: true,
       relatedType: 'OpsApproval',
       relatedId: a.id,
-      data: { userName: u.fullName || '', askedBy: asker?.fullName || asker?.email || 'A colleague', customer: customerName, summary: a.summary, reason: a.reason, opsUrl: `${OPS_URL()}/#/approvals` },
+      data: { userName: u.fullName || '', askedBy: asker?.fullName || asker?.email || 'A colleague', customer: customerName, summary: a.summary, reason: a.reason, opsUrl: `${OPS_URL()}/#/approvals/${encodeURIComponent(a.id)}` },
     })
       .then(() => (sent += 1))
       .catch(() => null);

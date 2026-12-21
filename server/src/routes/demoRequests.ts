@@ -615,8 +615,9 @@ opsDemoRequestsRouter.get('/ops/demo-requests/:id', (req, res) =>
     // Staff may check a trial against this enquiry. An email match alone never associates the records.
     const trialAccount = !r.accountId && r.email ? (await matchingTrial(r.email))?.account ?? null : null;
     const saved = r.quote as SavedQuote | null;
+    const waiting = saved && r.quoteId && r.accountId && !r.quoteConvertedAt ? await waitingFor(r.accountId) : null;
     const quote = saved && r.quoteId ? { ...saved, id: r.quoteId, convertedAt: r.quoteConvertedAt,
-      expired: expired(saved.validThrough), pending: Boolean(r.accountId && !r.quoteConvertedAt && await waitingFor(r.accountId)) } : null;
+      expired: expired(saved.validThrough), pending: Boolean(waiting), approvalId: waiting?.id ?? null } : null;
     const daysBySelection = r.accountId || trialAccount ? null : trialLengths(await publishedPlans());
     const [withName] = await withOwners([r]);
     res.json({ request: shape(withName), account, trialAccount, trialLinkedAt: r.trialLinkedAt, quote, daysBySelection, explore: passSummary(pass), history: events.map((e) => ({ id: e.id, action: e.action, at: e.at, operatorName: who.get(e.operatorUserId) || null, detail: e.detail })) });
