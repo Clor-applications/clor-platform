@@ -273,6 +273,7 @@ describe('Home', () => {
     expect(screen.queryByRole('button', { name: /Invite people/ })).toBeNull();
     expect(screen.queryByRole('region', { name: 'App access' })).toBeNull();
     expect(api.memberDirectory).not.toHaveBeenCalled();
+    expect(http.apiFetch.mock.calls.some(([path]) => path.endsWith('/setup-work'))).toBe(false);
   });
 
   it('says plainly when the subscription is about to end', () => {
@@ -365,17 +366,19 @@ it('reports an unavailable invitation check and retries just that source', async
 it('resumes only a permitted company setup task on a Books-only account', async () => {
   const openScreen = vi.fn();
   api.getAccountMe.mockResolvedValue({ role: 'OWNER', apps: ['accounting'] });
+  http.apiFetch.mockImplementation(async path => path.endsWith('/setup-work')
+    ? { orgId: 'c1', me: 'owner', members: [{ id: 'owner', name: 'Owner' }], issues: {}, steps: [{ step: 'invite', ownerId: 'owner' }] } : {});
   api.listInvitations.mockResolvedValue({ invitations: [{ status: 'PENDING', grants: [{ orgId: 'c2' }] }] });
   render(<AdminHome tenant={{ ...tenant, subscriptions: ['accounting'] }} catalog={CATALOG}
     navItems={[{ key: 'home' }, { key: 'members' }]} openScreen={openScreen} />);
   const panel = await screen.findByRole('region', { name: 'Workspace setup' });
-  fireEvent.click(within(panel).getByRole('button', { name: 'Invite your team' }));
+  fireEvent.click(await within(panel).findByRole('button', { name: 'Invite your team' }));
   expect(openScreen).toHaveBeenCalledWith('members', { add: 'people' });
   fireEvent.click(screen.getByRole('button', { name: /Company setup/ }));
   const drawer = within(await screen.findByRole('dialog'));
   expect(drawer.queryByRole('button', { name: /Add company details/ })).toBeNull();
   expect(drawer.queryByText(/Attendance/i)).toBeNull();
-  expect(drawer.getByRole('button', { name: /Continue · Invite your team/ })).toBeEnabled();
+  expect(await drawer.findByRole('button', { name: /Continue · Invite your team/ })).toBeEnabled();
 });
 
 it('does not treat a failed setup check as an invitation to add members again', async () => {
@@ -478,4 +481,54 @@ it('keeps disabled, restricted, failed and missing app data separate in the setu
   expect(guide.queryByText(/No employee is in payroll/)).toBeNull();
   expect(http.apiFetch.mock.calls.some(([path]) => /customers|people/.test(path))).toBe(false);
   expect(openApp).not.toHaveBeenCalled();
+});
+
+it('suggests my available step and counts each setup reply only once', async () => {
+  const ticket = { id: 't4', status: 'WAITING', code: 'T4' };
+  const setup = {
+    orgId: 'c1', me: 'one', issues: { information: 'Missing details' },
+    members: [{ id: 'one', name: 'Kavi' }, { id: 'two', name: 'Anu' }],
+    steps: [
+      { step: 'company', ownerId: 'two' }, { step: 'invite', ownerId: 'one', issue: 'information', ticket },
+      { step: 'access', ownerId: 'two' }, { step: 'secure', ownerId: 'one' },
+    ],
+  };
+  http.apiFetch.mockImplementation(async path => path.endsWith('/setup-work') ? setup : {});
+  api.listTickets.mockResolvedValue({ tickets: [ticket, { id: 'other', code: 'T99', status: 'WAITING' }] });
+  const openScreen = vi.fn();
+  const props = { tenant: { ...tenant, subscriptions: [] }, navItems: [...NAV, { key: 'company' }, { key: 'support' }], openScreen };
+  const page = render(<AdminHome {...props} />);
+  const gauge = within(await screen.findByRole('region', { name: 'Workspace setup' }));
+  expect(await gauge.findByRole('button', { name: 'Protect admin sign-in' })).toBeVisible();
+  expect(gauge.getByRole('button', { name: 'My open steps (2)' })).toBeVisible();
+  expect(screen.getByText('CLOR replied to T99')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /Review steps.*needs follow-up/ }));
+  const drawer = within(screen.getByRole('dialog'));
+  await drawer.findByRole('button', { name: /CLOR replied · T4/ });
+  expect(drawer.queryByText('Add company details')).toBeNull();
+  expect(drawer.getByRole('button', { name: 'Follow-up (1)' })).toHaveAttribute('aria-pressed', 'true');
+  page.rerender(<AdminHome {...props} tenant={{ ...props.tenant, id: 'c2' }} />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await screen.findByText(/Could not check assignments/);
+  expect(screen.queryByText(/My open steps/)).toBeNull();
+  expect(screen.queryByText(/setup step needs follow-up/)).toBeNull();
+});
+
+it('keeps the assignment visible without recommending a restricted company profile', async () => {
+  api.getAccountMe.mockResolvedValue({ role: 'ADMIN', apps: [] });
+  http.apiFetch.mockImplementation(async path => {
+    if (path.endsWith('/company-profile')) throw Object.assign(new Error(), { status: 403 });
+    if (path.endsWith('/setup-work')) return {
+      orgId: 'c1', me: 'one', issues: {}, members: [{ id: 'one', name: 'Kavi' }],
+      steps: [{ step: 'company', ownerId: 'one' }],
+    };
+    return {};
+  });
+  render(<AdminHome tenant={tenant} navItems={[...NAV, { key: 'company' }]} openScreen={vi.fn()} />);
+  const gauge = within(await screen.findByRole('region', { name: 'Workspace setup' }));
+  fireEvent.click(await gauge.findByRole('button', { name: 'My open steps (1)' }));
+  const drawer = within(screen.getByRole('dialog'));
+  expect(await drawer.findByText(/Ask a company administrator to check the PAN/)).toBeVisible();
+  expect(drawer.queryByRole('button', { name: /Add company details/ })).toBeNull();
+  expect(gauge.queryByRole('button', { name: /Add company details/ })).toBeNull();
 });

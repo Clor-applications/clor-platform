@@ -1,21 +1,24 @@
 import React, { useState } from 'react';
+import { followUpText } from './setupFollowUp';
 
 const ticketState = { OPEN: 'With CLOR', WAITING: 'CLOR replied', SOLVED: 'Solved', CLOSED: 'Closed' };
 
-export function StepWork({ work, step, openTicket }) {
+export function StepWork({ work, step, done, openTicket }) {
   const row = work.data?.steps.find(item => item.step === step);
   if (!row) return null;
   const owner = work.data.members.find(person => person.id === row.ownerId);
   const { ticket } = row;
+  const guidance = followUpText(row, done);
   return <div className="ws-step-work">
     {work.data.readOnly ? <span>{owner ? 'Responsible · ' + owner.name : 'Unassigned'}{row.issue && ' · Blocked'}</span> : <details>
       <summary>
-        {owner ? 'Responsible · ' + owner.name : 'Choose someone responsible'}
-        {row.issue && <strong> · Blocked</strong>}
+        <span>{owner ? 'Responsible · ' + owner.name : 'Choose someone responsible'}
+          {row.issue && <strong> · Blocked</strong>}</span>
         <span className="ws-step-manage">Manage</span>
       </summary>
       <WorkControls key={row.version} row={row} work={work} />
     </details>}
+    {guidance && <span>{guidance}</span>}
     {work.notice?.step === step && <span role="status">{work.notice.text}</span>}
     {ticket && (openTicket
       ? <button type="button" className="ws-btn ws-btn--small" onClick={() => openTicket(ticket.id)}>

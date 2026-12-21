@@ -3604,6 +3604,29 @@ button.ws-stat:hover {
   grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
+.ws-setup-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 14px;
+}
+.ws-setup-filters .ws-btn[aria-pressed="true"] {
+  color: rgb(var(--ws-surface)) !important;
+  background: rgb(var(--ws-ink)) !important;
+  border-color: rgb(var(--ws-ink)) !important;
+}
+.ws-setup-filters .ws-btn[aria-pressed="true"] svg { color: inherit !important; }
+.ws-setup-filters .ws-btn:focus-visible, .ws-step-work summary:focus-visible {
+  outline: 2px solid rgb(var(--ws-accent));
+  outline-offset: 2px;
+}
+@media (max-width: 768px) {
+  .ws-setup-filters .ws-btn, .ws-step-work summary, .ws-step-work .ws-btn,
+  .ws-guided-step .ws-step-heading .ws-btn, .wsh-setup-gauge .ws-link {
+    min-height: 44px !important;
+    height: auto !important;
+  }
+}
 .ws-step-heading {
   display: flex;
   gap: 12px;
@@ -3624,13 +3647,18 @@ button.ws-stat:hover {
   margin-inline-start: 34px;
 }
 .ws-step-work summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   padding: 6px 0;
   cursor: pointer;
   color: rgb(var(--ws-ink));
 }
+.ws-step-work summary > span:first-child { flex: 1 1 130px; min-width: 0; }
+.ws-step-work summary strong, .ws-step-manage { white-space: nowrap; }
 .ws-step-manage {
-  display: inline-block;
-  margin-inline-start: 10px;
+  flex: none;
   font-weight: 600;
   color: rgb(var(--ws-accent));
 }
