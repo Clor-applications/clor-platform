@@ -303,6 +303,12 @@ accountRouter.post('/account/invitations/import-review', requireAccountRole(...A
 });
 
 accountRouter.post('/account/invitations', requireAccountRole(...ACCOUNT_ADMINS), async (req, res) => {
+  // A sign-in or company can change in another tab during a multi-row import.
+  // The reviewer is a consistency check only. Always enforce the normal grant checks below.
+  if (req.body?.reviewedBy !== undefined && (req.body.reviewedBy !== req.auth!.userId ||
+      req.body.createOnly !== true || req.body.grants?.length !== 1 || req.body.grants[0]?.orgId !== req.tenant!.orgId)) {
+    return res.status(403).json({ error: 'The company or sign-in changed. Review the file again.' });
+  }
   try {
     res.status(201).json(await createInvitation(req, req.body || {}));
   } catch (e) {

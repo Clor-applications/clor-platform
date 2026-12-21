@@ -89,7 +89,7 @@ it('waits for review and confirmation, then sends only new branch-scoped invitat
   fireEvent.click(button('Send invitations (1)'));
   await screen.findByText('Import results');
   expect(api.createInvitation).toHaveBeenCalledTimes(1);
-  expect(api.createInvitation).toHaveBeenCalledWith({ createOnly: true, accountRole: 'MEMBER', email: 'one@example.test', grants: [{ orgId: 'one', roleIds: ['viewer'], branchIds: ['east'] }] });
+  expect(api.createInvitation).toHaveBeenCalledWith({ reviewedBy: 'staff', createOnly: true, accountRole: 'MEMBER', email: 'one@example.test', grants: [{ orgId: 'one', roleIds: ['viewer'], branchIds: ['east'] }] });
   api.reviewAdminImport.mockRejectedValueOnce(Object.assign(new Error('Access ended'), { status: 403 }));
   fireEvent.click(button('Download corrections (1)'));
   await screen.findByRole('alert');
@@ -136,4 +136,89 @@ it('blocks unsafe text and oversized files', () => {
   const records = mapped('branches', [columns, ['BAD', '=SUM(A1)', 'Road', 'Kerala']]);
   expect(reviewRows('branches', records, context)[0].state).toBe('issue');
   expect(() => readGrid([columns, ...Array.from({ length: 501 }, (_,i) => valid(i))])).toThrow(/500/);
+});
+
+const reviewInvites = async content => {
+  upload('Email,Branch code,Company role\n' + content);
+  await screen.findByText(/Match columns/);
+  fireEvent.click(button('Review rows'));
+  await screen.findByText('Review changes');
+};
+const confirmSend = async n => {
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(button('Send invitations (' + n + ')'));
+  await screen.findByText('Import results');
+};
+
+it('edits just a rejected row, keeps the first creation and requires another confirmation', async () => {
+  open();
+  await reviewInvites('first@example.test,E,Viewer\nsecond@example.test,E,Owner');
+  await confirmSend(1);
+  fireEvent.click(button('Correct row 3'));
+  fireEvent.change(screen.getByLabelText('Company role'), { target: { value: ' Viewer ' } });
+  fireEvent.click(button('Check correction'));
+  await screen.findByText('Review changes');
+  expect(button('Created 1')).toBeVisible();
+  expect(button('Ready 1')).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(button('Download corrections (1)'));
+  await waitFor(() => expect(csv).toHaveBeenCalledOnce());
+  expect(csv.mock.calls[0][0].rows).toMatchObject([{ number: 3, email: 'second@example.test', role: 'Viewer' }]);
+  expect(button('Send invitations (1)')).toBeDisabled();
+  expect(api.createInvitation).toHaveBeenCalledTimes(1);
+  await confirmSend(1);
+  expect(button('Created 2')).toBeVisible();
+  expect(api.createInvitation.mock.calls.map(([input]) => input.email)).toEqual(['first@example.test', 'second@example.test']);
+});
+
+it('keeps a ready invitation ahead of an edited duplicate and clears previous consent', async () => {
+  open();
+  await reviewInvites('bad,E,Viewer\nsecond@example.test,E,Viewer');
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(button('Correct row 2'));
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'SECOND@example.test' } });
+  fireEvent.click(button('Check correction'));
+  await screen.findByText('Review changes');
+  expect(button('Skipped 1')).toBeVisible();
+  expect(button('Send invitations (1)')).toBeDisabled();
+  expect(api.createInvitation).not.toHaveBeenCalled();
+});
+
+it('reconciles a lost reply before continuing and skips the email that actually succeeded', async () => {
+  open();
+  await reviewInvites('first@example.test,E,Viewer\nsecond@example.test,E,Viewer');
+  api.createInvitation.mockRejectedValueOnce(new Error('offline'));
+  await confirmSend(2);
+  expect(button('Unprocessed 2')).toBeVisible();
+  api.reviewAdminImport.mockResolvedValueOnce({ ...receipt(), existing: ['first@example.test'] });
+  fireEvent.click(button('Recheck unfinished rows'));
+  await screen.findByText('Review changes');
+  expect(button('Skipped 1')).toBeVisible();
+  expect(button('Send invitations (1)')).toBeDisabled();
+  await confirmSend(1);
+  expect(api.createInvitation.mock.calls.map(([input]) => input.email)).toEqual(['first@example.test','second@example.test']);
+});
+
+it('checks role identity again before submit and stops a stale batch before its first write', async () => {
+  open();
+  await reviewInvites('first@example.test,E,Viewer');
+  api.listRoles.mockResolvedValue({ roles: [{ id: 'new-viewer', name: 'Viewer' }] });
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(button('Send invitations (1)'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('directory or access changed');
+  expect(api.createInvitation).not.toHaveBeenCalled();
+  expect(button('Send invitations (1)')).toBeDisabled();
+});
+
+it('keeps edits on a failed recheck and lets the operator cancel without applying them', async () => {
+  open();
+  await reviewInvites('bad,E,Viewer');
+  fireEvent.click(button('Correct row 2'));
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@example.test' } });
+  api.reviewAdminImport.mockRejectedValueOnce(new Error('Disconnected'));
+  fireEvent.click(button('Check correction'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Disconnected');
+  expect(screen.getByLabelText('Email')).toHaveValue('new@example.test');
+  fireEvent.click(button('Discard edit'));
+  expect(screen.getByText(/Row 2 · bad/)).toBeVisible();
+  expect(api.createInvitation).not.toHaveBeenCalled();
 });
