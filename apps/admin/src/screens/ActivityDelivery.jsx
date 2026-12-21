@@ -1,13 +1,42 @@
 import React, { useEffect, useState } from 'react';
+import { setMute } from '@ui/api/notifications';
+import { activityUrl } from './activityReport';
 import { activityDeliveries, pauseActivity, scheduleActivity } from '@platform/admin/audit';
 
 const choices = { daily: 'Every day', weekly: 'Every Monday', monthly: 'First day of each month' };
 const intervals = { daily: 'Daily for yesterday', weekly: 'Mondays for the previous week', monthly: 'First of each month for the previous month' };
-const outcomes = { delivered: 'Link posted', skipped: 'Skipped because muted or already posted', access_changed: 'Stopped because access changed' };
+const outcomes = { delivered: 'Link posted', skipped: 'No new link', access_changed: 'Stopped because access changed' };
 const date = value => new Date(value).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
+
+function checkScope(result, orgId, branchId, viewerId) {
+  if (result?.orgId !== orgId || result.branchId !== branchId || result.me !== viewerId ||
+      !Array.isArray(result.recipients) || !Array.isArray(result.schedules) || !result.periods) {
+    throw new Error('Could not confirm the current branch.');
+  }
+  return result;
+}
+
+function ScheduleResult({ row, report, branchId, disabled, mine, muted }) {
+  const { period } = row;
+  const link = mine && period && report.orgId && !disabled && activityUrl({
+    ...row.filters, org: report.orgId, branchId, span: 'custom', from: period.from, to: period.to,
+  });
+  return <>
+    {row.enabled && (row.delayed
+      ? <p><strong>Check delayed.</strong> At least 30 minutes late. Refresh schedules and contact Support if it stays late.</p>
+      : row.due ? <p>The check is due. Refresh schedules in a few minutes.</p> : <p>Next check {date(row.nextAt)} from 9 am IST.</p>)}
+    <p>{row.lastAt ? (outcomes[row.outcome] || 'Result unavailable') + ' on ' + date(row.lastAt) + '.' : 'No checks yet.'}</p>
+    {row.outcome === 'skipped' && <p>Notifications were muted or the link was already posted.</p>}
+    {row.outcome === 'access_changed' && !row.enabled && <p>Ask a company administrator to check branch access for both people before restarting.</p>}
+    {mine && row.enabled && !muted && row.outcome === 'delivered' && <p>Look for “Review company activity” under Notifications.</p>}
+    {link && <p><a className="ws-link" href={link}>Open report for {date(period.from)}{period.to !== period.from && ' to ' + date(period.to)}</a>
+      <span className="block ui-caption">Uses the saved filters and your current access. No new notification is sent.</span></p>}
+  </>;
+}
 
 function Settings({ report, filters, columns, disabled, describe }) {
   const { branchId, app, entity, action } = filters;
+  const { orgId, viewerId } = report;
   const [data, setData] = useState(null);
   const [recipient, setRecipient] = useState('');
   const [cadence, setCadence] = useState('monthly');
@@ -16,18 +45,23 @@ function Settings({ report, filters, columns, disabled, describe }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [review, setReview] = useState(null);
+  const reviewPanel = React.useRef(null);
+  const restoreFocus = React.useRef(null);
+  useEffect(() => {
+    if (review) reviewPanel.current?.focus();
+  }, [review]);
   useEffect(() => {
     let live = true;
     activityDeliveries(branchId).then(result => {
       if (live) {
-        setData(result);
+        setData(checkScope(result, orgId, branchId, viewerId));
         setRecipient(prev => result.recipients.some(r => r.id === prev) ? prev : result.me);
       }
     }).catch(e => {
       if (live) setError(e?.status === 403 ? 'Scheduling requires an active company membership and branch access.' : 'Could not check report delivery. Try again.');
     });
     return () => { live = false; };
-  }, [branchId, version]);
+  }, [branchId, orgId, viewerId, version]);
   function reload() {
     setReview(null);
     setError('');
@@ -38,9 +72,17 @@ function Settings({ report, filters, columns, disabled, describe }) {
   const period = data?.periods[cadence];
   const person = id => id === data.me ? 'You' : data.recipients.find(p => p.id === id)?.name || 'Former recipient';
   const branch = report.branches.find(b => b.id === branchId);
-  const configure = () => {
+  const prepare = (event, draft) => {
+    restoreFocus.current = event.currentTarget;
     setNotice('');
-    setReview({ branchId, cadence, recipientId: recipient, filters: { app, entity, action, columns },
+    setReview(draft);
+  };
+  const confirmLabel = review?.unmute ? 'Turn on notifications'
+    : review?.resume ? 'Confirm restart'
+    : review?.pause ? 'Confirm pause'
+    : existing ? 'Replace schedule' : 'Confirm schedule';
+  const configure = event => {
+    prepare(event, { branchId, cadence, recipientId: recipient, reviewedNextAt: period.nextAt, filters: { app, entity, action, columns },
       ...(existing ? { replace: { id: existing.id, updatedAt: existing.updatedAt } } : {}) });
   };
   async function save() {
@@ -48,18 +90,33 @@ function Settings({ report, filters, columns, disabled, describe }) {
     setBusy(true);
     setNotice('');
     try {
+      if (review.unmute) {
+        await setMute('workspace.activity_report', false);
+        const current = checkScope(await activityDeliveries(branchId), orgId, branchId, viewerId);
+        if (current.muted !== false) throw new Error();
+        setReview(null);
+        setData(current);
+        setRecipient(prev => current.recipients.some(r => r.id === prev) ? prev : current.me);
+        setNotice('Notifications are on for future activity reports in this company. Previous links were not sent again.');
+        return;
+      }
       if (review.pause) {
-        await pauseActivity(review.pause.id, { branchId, updatedAt: review.pause.updatedAt });
+        const result = await pauseActivity(review.pause.id, { branchId, updatedAt: review.pause.updatedAt });
+        if (!result?.paused) throw new Error();
         setNotice('Paused. Previous links still check access when opened.');
       } else {
-        const saved = await scheduleActivity(review);
+        const saved = await scheduleActivity(review.resume ? {
+          branchId, recipientId: review.resume.recipientId, cadence: review.resume.cadence, filters: review.resume.filters,
+          reviewedNextAt: review.reviewedNextAt, replace: { id: review.resume.id, updatedAt: review.resume.updatedAt },
+        } : review);
+        if (saved?.nextAt !== review.reviewedNextAt || saved?.scheduled !== true) throw new Error();
         setNotice('Saved. Next check on ' + date(saved.nextAt) + ' from 9 am IST.');
       }
       reload();
     } catch (e) {
       setReview(null);
       setData(null);
-      setError(e?.status === 409 ? 'Another change came first. Reload to review the current schedule.'
+      setError(e?.status === 409 ? 'Another change came first or the report date moved. Reload to review the current schedule.'
         : e?.status === 403 ? 'Access changed. Reload and check who can receive this report.'
         : 'Could not confirm the change. Reload before trying again.');
     } finally { setBusy(false); }
@@ -69,6 +126,16 @@ function Settings({ report, filters, columns, disabled, describe }) {
     {error ? <div role="alert">{error} <button className="ws-btn" onClick={reload}>Reload schedules</button></div>
       : !data ? <p role="status">Checking who can receive the report…</p> : <>
         <p>From 9 am India time, look for a private link under Notifications. CLOR checks access before posting and when the link opens. No email or attachment.</p>
+        <div className="ws-report-buttons">
+          <button className="ws-btn ws-btn--quiet" disabled={busy || disabled || Boolean(review)}
+            onClick={() => { setNotice(''); reload(); }}>Refresh schedules</button>
+          {data.checkedAt && <span className="ui-caption">Checked {new Date(data.checkedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} IST</span>}
+        </div>
+        {data.muted && <div className="ws-delivery-muted">
+          <p><strong>Your report notifications are muted.</strong> Active schedules still run. You won’t get new links in Notifications.</p>
+          <button className="ws-btn ws-btn--quiet" disabled={busy || disabled || Boolean(review)}
+            onClick={event => prepare(event, { unmute: true })}>Review notification settings</button>
+        </div>}
         <div className="ws-delivery-fields">
           <label>Who receives the link
             <select className="ui-select" disabled={busy || Boolean(review)} value={recipient} onChange={e => setRecipient(e.target.value)}>
@@ -84,26 +151,36 @@ function Settings({ report, filters, columns, disabled, describe }) {
         <p>{data.admin ? 'Only internal staff with branch activity access appear here.' : 'You can schedule your own reminders. A branch administrator can choose other eligible staff.'}</p>
         {filters.q || filters.userId ? <p>Clear the search and person filters to schedule this view.</p> : !review &&
           <button className="ws-btn" disabled={busy || disabled || !recipient} onClick={configure}>Review schedule</button>}
-        {review && <div className="ws-delivery-review">
-          {review.pause ? <p>Stop future {review.pause.cadence} links for {person(review.pause.recipientId)} at {branch?.name}? Existing notifications stay in the bell.</p> : <>
+        {review && <div className="ws-delivery-review" tabIndex={-1} ref={reviewPanel} role="group" aria-label="Review change">
+          {review.unmute ? <p>Turn on your company activity notifications for all branches in this company? This affects only you. Paused schedules stay paused.</p>
+            : review.resume ? <>
+              <strong>Resume {review.resume.cadence} links for {person(review.resume.recipientId)} at {branch?.name}?</strong>
+              <p>{describe(review.resume.filters)}</p>
+              <p>Next check {date(review.reviewedNextAt)} from 9 am IST. This keeps the saved filters and skips missed notifications.</p>
+            </> : review.pause ? <p>Stop future {review.pause.cadence} links for {person(review.pause.recipientId)} at {branch?.name}? Existing notifications stay in the bell.</p> : <>
             <strong>{person(recipient)} · {branch?.name} · {intervals[cadence]}</strong>
             <p>First check {date(period.nextAt)} for {date(period.from)} to {date(period.to)}. Each check uses the last full period.</p>
             <p>{describe(review.filters)}</p>
             {existing && <p>This replaces your {cadence} schedule for this recipient and branch{existing.enabled ? '.' : ' and resumes delivery.'}</p>}
           </>}
+          {data.muted && !review.unmute && !review.pause && (review.resume?.recipientId || recipient) === data.me &&
+            <p>Your report notifications will stay muted.</p>}
           <div className="ws-report-buttons">
-            <button className="ws-btn ws-btn--primary" disabled={busy || disabled} onClick={save}>{busy ? 'Saving…' : review.pause ? 'Confirm pause' : existing ? 'Replace schedule' : 'Confirm schedule'}</button>
-            <button className="ws-btn ws-btn--quiet" disabled={busy} onClick={() => setReview(null)}>Cancel</button>
+            <button className="ws-btn ws-btn--primary" disabled={busy || disabled} onClick={save}>{busy ? 'Saving…' : confirmLabel}</button>
+            <button className="ws-btn ws-btn--quiet" disabled={busy} onClick={() => { setReview(null); requestAnimationFrame(() => restoreFocus.current?.focus()); }}>Cancel</button>
           </div>
         </div>}
         {data.schedules.length === 0 ? <p>No scheduled links for this branch yet.</p> :
           <ul aria-label="Scheduled activity links">{data.schedules.map(s => <li key={s.id}>
             <strong>{person(s.recipientId)} · {s.cadence} · {s.enabled ? 'On' : 'Paused'}</strong>
             <p>{describe(s.filters)}</p>
-            <p>{s.creatorId !== data.me && 'Scheduled for you. '}{s.enabled && 'Next check ' + date(s.nextAt) + '. '}
-              {s.lastAt ? outcomes[s.outcome] + ' on ' + date(s.lastAt) + '.' : 'No checks yet.'}</p>
-            {s.enabled && <button className="ws-btn ws-btn--quiet" disabled={busy || disabled || Boolean(review)}
-              onClick={() => { setNotice(''); setReview({ pause: s }); }}>Pause links</button>}
+            {s.creatorId !== data.me && <p>Scheduled for you.{!s.enabled && ' Ask the person who scheduled it to restart it.'}</p>}
+            <ScheduleResult row={s} report={report} branchId={branchId} mine={s.recipientId === data.me} muted={data.muted} disabled={disabled || busy || Boolean(review)} />
+            {s.enabled ? <button className="ws-btn ws-btn--quiet" disabled={busy || disabled || Boolean(review)}
+              onClick={event => prepare(event, { pause: s })}>Pause links</button>
+              : s.creatorId === data.me && data.recipients.some(r => r.id === s.recipientId) &&
+                <button className="ws-btn ws-btn--quiet" disabled={busy || disabled || Boolean(review)}
+                  onClick={event => prepare(event, { resume: s, reviewedNextAt: data.periods[s.cadence].nextAt })}>Resume saved schedule</button>}
           </li>)}</ul>}
       </>}
   </div>;
@@ -113,6 +190,6 @@ export default function ActivityDelivery(props) {
   const [open, setOpen] = useState(false);
   return <details className="ws-report-options" onToggle={e => setOpen(e.currentTarget.open)}>
     <summary>Scheduled activity links</summary>
-    {open && (props.filters.branchId ? <Settings key={JSON.stringify([props.filters, props.columns])} {...props} /> : <p>Choose one branch to review its schedules and recipients.</p>)}
+    {open && (props.filters.branchId ? <Settings key={JSON.stringify([props.report.orgId, props.report.viewerId, props.filters, props.columns])} {...props} /> : <p>Choose one branch to review its schedules and recipients.</p>)}
   </details>;
 }

@@ -1,18 +1,20 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { setMute } from '@ui/api/notifications';
 import ActivityDelivery from './ActivityDelivery';
 
 const api = vi.hoisted(() => ({ activityDeliveries: vi.fn(), scheduleActivity: vi.fn(), pauseActivity: vi.fn() }));
+vi.mock('@ui/api/notifications', () => ({ setMute: vi.fn() }));
 vi.mock('@platform/admin/audit', () => api);
 const nextAt = '2027-01-01T03:30:00.000Z';
 const filters = { app: 'company', branchId: 'west', entity: 'Role', action: 'UPDATE' };
 const data = {
-  me: 'me', admin: false, recipients: [{ id: 'me', name: 'Kim' }], schedules: [],
+  orgId: 'org', branchId: 'west', me: 'me', admin: false, recipients: [{ id: 'me', name: 'Kim' }], schedules: [],
   periods: { monthly: { nextAt, from: '2026-12-01', to: '2026-12-31' } },
 };
 const row = { id: 'id1', creatorId: 'me', recipientId: 'me', updatedAt: '2026-12-01T03:30:00.000Z', enabled: true, cadence: 'monthly', nextAt, filters };
 const start = (custom = {}) => {
-  const props = { report: { branches: [{ id: 'west', name: 'West' }] }, columns: ['action'], filters, describe: () => 'Company · Roles', ...custom };
+  const props = { report: { orgId: 'org', viewerId: 'me', branches: [{ id: 'west', name: 'West' }] }, columns: ['action'], filters, describe: () => 'Company · Roles', ...custom };
   render(<ActivityDelivery {...props} />);
   fireEvent.click(screen.getByText('Scheduled activity links'));
 };
@@ -36,7 +38,7 @@ it('prevents sending personal searches and lets a viewer see their own schedules
 
 it('requires confirmation and saves only the selected colleague and permitted filters', async () => {
   api.activityDeliveries.mockResolvedValue({ ...data, admin: true, recipients: [...data.recipients, { id: 'staff', name: 'Ash' }] });
-  api.scheduleActivity.mockResolvedValue({ nextAt });
+  api.scheduleActivity.mockResolvedValue({ scheduled: true, nextAt });
   start();
   fireEvent.change(await screen.findByLabelText('Who receives the link'), { target: { value: 'staff' } });
   fireEvent.click(screen.getByText('Review schedule'));
@@ -44,7 +46,7 @@ it('requires confirmation and saves only the selected colleague and permitted fi
   expect(api.scheduleActivity).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Confirm schedule'));
   await screen.findByText(/Saved. Next check/);
-  expect(api.scheduleActivity).toHaveBeenCalledWith({ branchId: 'west', cadence: 'monthly', recipientId: 'staff',
+  expect(api.scheduleActivity).toHaveBeenCalledWith({ branchId: 'west', cadence: 'monthly', reviewedNextAt: nextAt, recipientId: 'staff',
     filters: { app: 'company', action: 'UPDATE', entity: 'Role', columns: ['action'] } });
 });
 
@@ -62,6 +64,7 @@ it('warns before replacing a paused schedule and requires reload on a conflict',
 });
 
 it('recovers from missing access and allows recipients to cancel or confirm a pause', async () => {
+  api.pauseActivity.mockResolvedValue({ paused: true });
   api.activityDeliveries.mockRejectedValueOnce({ status: 403 }).mockResolvedValueOnce({ ...data, schedules: [{ ...row, creatorId: 'admin' }] });
   start();
   await screen.findByText(/Scheduling requires/);
@@ -73,4 +76,71 @@ it('recovers from missing access and allows recipients to cancel or confirm a pa
   fireEvent.click(screen.getByText('Confirm pause'));
   await screen.findByText(/Paused. Previous/);
   expect(api.pauseActivity).toHaveBeenCalledWith(row.id, { branchId: 'west', updatedAt: row.updatedAt });
+});
+
+it('checks a mute change before confirming it and opens the missed period with only saved filters', async () => {
+  const missed = { ...row, filters: { app: 'company', entity: 'Role', action: '', columns: ['action'] },
+    outcome: 'skipped', lastAt: row.updatedAt, period: { from: '2026-11-01', to: '2026-11-30' } };
+  const settings = { ...data, schedules: [missed] };
+  api.activityDeliveries.mockResolvedValueOnce({ ...settings, muted: true }).mockResolvedValue({ ...settings, muted: false });
+  start({ filters: { ...filters, q: 'private text' } });
+  fireEvent.click(await screen.findByText('Review notification settings'));
+  expect(screen.getByRole('group', { name: 'Review change' })).toHaveFocus();
+  expect(setMute).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Turn on notifications'));
+  await screen.findByText(/Notifications are on for future/);
+  expect(setMute).toHaveBeenCalledWith('workspace.activity_report', false);
+  const link = new URL(screen.getByRole('link', { name: /Open report/ }).href);
+  expect(JSON.parse(link.searchParams.get('s.activity'))).toEqual({ org: 'org', branchId: 'west', span: 'custom', ...missed.period, ...missed.filters });
+  expect(api.scheduleActivity).not.toHaveBeenCalled();
+});
+
+it('withholds success when CLOR cannot verify a notification change', async () => {
+  api.activityDeliveries.mockResolvedValue({ ...data, muted: true });
+  start();
+  fireEvent.click(await screen.findByText('Review notification settings'));
+  fireEvent.click(screen.getByText('Turn on notifications'));
+  await screen.findByText(/Could not confirm the change/);
+  expect(screen.queryByText(/Notifications are on for future/)).toBeNull();
+});
+
+it('resumes the selected saved schedule with its own filters even when the current report differs', async () => {
+  const saved = { ...row, enabled: false, filters: { app: 'people', action: 'CREATE', entity: '', columns: ['action'] } };
+  api.activityDeliveries.mockResolvedValueOnce({ ...data, schedules: [saved] });
+  api.scheduleActivity.mockResolvedValueOnce({ scheduled: true, nextAt });
+  start();
+  fireEvent.click(await screen.findByText('Resume saved schedule'));
+  expect(api.scheduleActivity).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Confirm restart'));
+  await screen.findByText(/Saved. Next check/);
+  expect(api.scheduleActivity).toHaveBeenCalledWith({ branchId: 'west', cadence: saved.cadence,
+    recipientId: saved.recipientId, filters: saved.filters, reviewedNextAt: nextAt, replace: { id: saved.id, updatedAt: saved.updatedAt } });
+});
+
+it('keeps restart with the original creator and does not open a different recipient’s report', async () => {
+  api.activityDeliveries.mockResolvedValue({ ...data, schedules: [
+    { ...row, id: 'theirs', creatorId: 'admin', enabled: false },
+    { ...row, recipientId: 'other', due: true, delayed: true, period: { from: '2026-12-01', to: '2026-12-31' } },
+  ] });
+  start();
+  await screen.findByText(/Check delayed/);
+  expect(screen.queryByText('Resume saved schedule')).toBeNull();
+  expect(screen.queryByRole('link', { name: /Open report/ })).toBeNull();
+});
+
+it('withholds confirmation when the returned date differs from the preview', async () => {
+  api.scheduleActivity.mockResolvedValueOnce({ scheduled: true, nextAt: '2027-02-01T03:30:00.000Z' });
+  start();
+  fireEvent.click(await screen.findByText('Review schedule'));
+  fireEvent.click(screen.getByText('Confirm schedule'));
+  await screen.findByText(/Could not confirm the change/);
+  expect(screen.queryByText(/Saved. Next check/)).toBeNull();
+});
+
+it.each([{ me: 'another' }, { orgId: 'another' }, { branchId: 'another' }])('hides schedules when the report context changed %o', async change => {
+  api.activityDeliveries.mockResolvedValue({ ...data, schedules: [row], ...change });
+  start();
+  await screen.findByText(/Could not check report delivery/);
+  expect(screen.queryByText('Pause links')).toBeNull();
+  expect(screen.queryByText('Review schedule')).toBeNull();
 });
