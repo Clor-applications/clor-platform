@@ -68,6 +68,18 @@ describe.skipIf(!server)('the Postgres store', () => {
     expect(await store.listAudit({ memberId: 'm-42', limit: 10 })).toEqual([]);
   });
 
+  it('keeps only one contact for the same reviewed incident history', async () => {
+    const at = Date.now();
+    const id = 'contact-fixture';
+    await store.openIncident({ id, alarmId: 'clor-db-memory-low', detectedAt: at, owner: 'opener',
+      step: 'OPEN', events: [{ step: 'OPEN', at, actor: 'opener' }] });
+    const confirm = (memberId: string) => store.confirmContact(id, 1, {
+      kind: 'CONTACT', actor: memberId, memberId, at, nextAt: at + 900_000,
+    });
+    expect((await Promise.all([confirm('one'), confirm('two')])).sort()).toEqual([false, true]);
+    expect((await store.getIncident(id))?.events).toHaveLength(2);
+  });
+
   it('attaches request evidence once without overwriting an incident step', async () => {
     const at = Date.now();
     await store.openIncident({ id: 'incident-one', alarmId: 'clor-api-errors', detectedAt: at,

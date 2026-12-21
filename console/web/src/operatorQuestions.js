@@ -100,10 +100,11 @@ const questions = [
   },
   {
     title: 'Who should I contact about a warning?',
+    contactQuestion: true,
     match: /\b(on duty|on call|who (?:do i|should i|can i|to) (?:call|ask|contact|tell|notify)|who is investigating|whos investigating|no reply|no one answered|no response|escalate|escalation|handover)\b/,
     path: '/monitoring',
     first: 'Find the warning in Monitoring & fixes. Open the existing incident. The name beside Opened by tells you who started the record. Someone else may be investigating.',
-    contact: 'Ask that person privately who is handling it. If there is no name or no reply, contact the engineer on duty. Ask your shift lead to reach them if needed. Act now if several clients are blocked.',
+    contact: 'Look for Handling this. If the update is overdue, ask that person privately now. If nobody has taken it, ask whoever opened it. If there is no name or no reply, contact the engineer on duty. Ask your shift lead to reach them if needed. Act now if several clients are blocked.',
     verify: 'Get confirmation of who is taking it and when to check back. Keep the same reference. Copying the note alone does not alert anyone.',
   },
   {
@@ -126,6 +127,10 @@ export function operatorQuestions(query, screens) {
   // Give possible exposure of another company's records priority over routine checks.
   if (client.some(q => q.urgent)) return client.filter(q => q.urgent && available(q));
   const explicitRelease = /\b(software|release|deployment|deploy|production|staging|pull request|github)\b/.test(words);
+  const teamUpdate = /\b((overdue|missed|next|late|team|incident) update|update (?:is )?(?:overdue|late|missed)|who is handling|handling this)\b/.test(words);
+  if (teamUpdate && !explicitRelease && !client.length) {
+    return questions.filter(q => q.contactQuestion && available(q));
+  }
   const other = questions.filter(q => {
     if (client.length && !explicitRelease && ['/releases', '/pulls', '/sign-in'].includes(q.path)) return false;
     return matches(q);

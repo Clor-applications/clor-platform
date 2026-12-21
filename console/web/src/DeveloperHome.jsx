@@ -1,3 +1,4 @@
+import { useContactDeadline } from './useContactDeadline';
 import React, { useState } from 'react';
 import { DashboardArt } from '@ui/components/brand/DashboardArt';
 import { ListSkeleton } from '@ui/components/ui/ListFeedback';
@@ -5,7 +6,7 @@ import scene from './assets/console-scene.webp';
 import { Activity, ArrowRight, GitPullRequest, History, RefreshCw, Rocket, Search, Siren } from 'lucide-react';
 
 import FirstShift from './FirstShift';
-import { checkTitle, incidentReading, openedBy, releaseOverview, shiftAdvice, checkMeaning } from './operatorStatus';
+import { checkTitle, contactSummary, incidentReading, openedBy, releaseOverview, shiftAdvice, checkMeaning } from './operatorStatus';
 import { api } from './api';
 import { useStatusCheck } from './useStatusCheck';
 import { Notice, PageHead, Pill, When } from './kit';
@@ -36,7 +37,7 @@ function StatusQueue({ alarms, overview, go }) {
     const latest = evidence.at(-1)?.request;
     return {
       key: incident.id, priority: firing ? 0 : 1, title: checkTitle(alarm, incident.alarmId),
-      detail: [latest?.operation, openedBy(incident), firing && incidentLabels[incident.step]].filter(Boolean).join(' · '),
+      detail: [latest?.operation, openedBy(incident), available && !feed.preview && contactSummary(incident.contact), firing && incidentLabels[incident.step]].filter(Boolean).join(' · '),
       time: incident.detectedAt, label: firing ? 'Action needed now' : incidentLabels[incident.step], tone: firing ? 'bad' : 'warn',
       guide: incidentGuide(incident.alarmId, evidence),
       href: `/monitoring?${new URLSearchParams({ incident: incident.id })}`, action: 'Open incident', icon: Siren,
@@ -164,6 +165,7 @@ export default function DeveloperHome({ me, go }) {
   const overview = useStatusCheck(api.overview);
   const alarms = useStatusCheck(api.incidents);
   const releases = useStatusCheck(api.releases);
+  useContactDeadline(alarms.data?.incidents);
   const advice = shiftAdvice(overview, alarms, releases, me.role);
   const canLookup = me.role === 'OWNER' || me.role === 'ENGINEER';
   const checking = overview.loading || alarms.loading || releases.loading;

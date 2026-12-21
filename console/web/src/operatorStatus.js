@@ -91,6 +91,27 @@ export function openedBy(incident) {
   return incident?.owner?.trim() ? 'Opened by ' + incident.owner.trim() : 'Opening staff member unknown';
 }
 
+export function updateTime(at) {
+  return new Date(at).toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
+  }) + ' IST';
+}
+
+export function contactSummary(contact) {
+  if (!contact) return '';
+  if (!contact.available) return 'The current contact could not be confirmed.';
+  const due = contact.overdue || Date.now() >= contact.nextAt;
+  return `Handling this · ${contact.name}. ${due ? 'Update overdue since' : 'Next update by'} ${updateTime(contact.nextAt)}.`;
+}
+
+export function contactAdvice(contact) {
+  if (!contact.available) return 'Ask the engineer on duty to take over. If nobody replies, tell your shift lead now.';
+  if (contact.mine) return 'Update the team privately, then set the next update time. Ask another engineer to take over before you leave.';
+  return (contact.overdue || Date.now() >= contact.nextAt
+    ? 'Ask for an update privately now. If nobody replies, tell your shift lead.'
+    : 'Check back then. If clients are blocked, contact this person privately now.');
+}
+
 export function shiftAdvice(overview, alarms, releases, role) {
   const feed = alarms.error || alarms.loading ? null : alarms.data;
   const status = overview.error || overview.loading ? null : overview.data;
@@ -106,6 +127,7 @@ export function shiftAdvice(overview, alarms, releases, role) {
     const contact = incident?.owner?.trim() || 'the engineer on duty';
     return advice('Check a service warning now', alertImpact(alarm.id, alarm.state) + (preview
       ? ` Practice only. ${incident ? openedBy(incident) + '. ' : ''}Keep this example here.`
+      : incident?.contact ? ' ' + contactSummary(incident.contact) + ' ' + contactAdvice(incident.contact)
       : ` Ask ${contact} who is investigating and when to check again.`),
     incident ? `/monitoring?incident=${encodeURIComponent(incident.id)}` : `/monitoring?alarm=${encodeURIComponent(alarm.id)}`, 'View warning', 'bad');
   }
@@ -113,6 +135,10 @@ export function shiftAdvice(overview, alarms, releases, role) {
   if (overview.loading || alarms.loading || releases.loading) return advice('Checking for urgent work…', 'Wait for current results before making a decision.', null, null, 'none');
   if (overview.expired || alarms.expired || releases.expired) return advice('Refresh before sharing an update',
     'This page has been open for five minutes. Select Refresh. If results are still missing, ask the engineer on duty to check directly.', null, null);
+  const followUp = feed?.reachable && !preview && incidents.find(({ contact }) =>
+    contact && (!contact.available || contact.overdue || Date.now() >= contact.nextAt));
+  if (followUp) return advice('Follow up on an open incident', contactSummary(followUp.contact) + ' ' + contactAdvice(followUp.contact),
+    '/monitoring?incident=' + encodeURIComponent(followUp.id), 'Open incident');
   if (incidents.length) return advice('Follow up on an open incident', 'Check who recorded the last step. Confirm who is investigating and ask Support to verify the original task.', '/monitoring', 'Review incidents');
   const failed = rows.find(r => r.tone === 'bad');
   if (failed) return advice(`${failed.name} needs attention`, checkMeaning(failed.key) + ' Ask engineering to review the result.', '/overview', 'Review checks');

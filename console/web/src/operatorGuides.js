@@ -5,7 +5,7 @@ export const guides = {
     purpose: 'Check whether clients can work and who needs your help.',
     steps: [
       'Select Refresh when you start and before sharing an update. After five minutes, refresh to see current results. Preview data is for practice only.',
-      'Start with urgent alerts. Open the matching incident and check who recorded the last step. An incident is the team’s record of a problem.',
+      'Start with urgent alerts. Open the matching incident and look for Handling this and the next team update. An incident is the team’s record of a problem.',
       'Check Notifications for updates and decisions. At handover, give the next person the open reference, last check and next action.',
     ],
     verify: 'An alert can clear before a client recovers. Ask support to confirm the original task works before sharing an all-clear.',
@@ -27,7 +27,7 @@ export const guides = {
     purpose: 'Find warnings, open problems and changes waiting for an owner.',
     steps: [
       'Read active warnings first. An open incident is a problem the team is following. A cleared warning can still need a client check.',
-      'Open the item for its latest status. Ask the person who opened the incident who is investigating now. If they are unavailable, ask your shift lead.',
+      'Open the item for its latest status. Look for Handling this and the next update time. If overdue, ask privately now. If nobody replies, tell your shift lead.',
       'Mark items read once reviewed. This changes your unread list in this browser only.',
     ],
     verify: 'Reopen the original item to check progress. Reading a notice leaves the problem open.',
@@ -53,7 +53,7 @@ export const guides = {
       'Include the app, time with time zone and request ID if shown. An engineer can look it up. Leave out passwords, sign-in codes and private records.',
     ],
     verify: 'Check for a clear alarm and ask support to retest the original action. For payments, check the receipt before anyone retries.',
-    help: 'Ask the person who opened the incident who is investigating. If you cannot reach them, ask your shift lead to find the engineer on duty.',
+    help: 'Handling this shows who is investigating. If blank, ask the engineer on duty. Engineers and owners can take responsibility and set the next team update. Ask your shift lead if nobody replies.',
   },
   '/integrations': {
     goal: 'Check a service connection',
