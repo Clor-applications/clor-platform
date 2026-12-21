@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { ArrowUpRight, CreditCard, Mail, Plug, RefreshCw, Smartphone } from 'lucide-react';
+import { useConnectionCheck } from '@ui/hooks/useConnectionCheck';
 import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
 import { PLUGINS } from '../shell/registry';
 import { opsBrokenConnections, opsEmailSenders, opsPayments, opsSms } from './api';
@@ -7,47 +8,60 @@ import { Err, errorWords, APP_NAMES } from './kit';
 
 // Each integration is independent. Keep credentials and personal details out of the overview.
 const services = [
-  { path: 'payments', label: 'Payments', icon: CreditCard, load: () => opsPayments(), summary: ({ providers }) => {
-    const provider = providers.find(p => p.active);
-    if (!provider) return ['No active provider', 'warn'];
-    if (provider.code === 'manual') return ['Manual payments', 'off'];
-    return [provider.name + (provider.mode === 'LIVE' ? ' · Live' : ' · Test mode'), provider.mode === 'LIVE' ? 'ok' : 'warn'];
-  } },
+  { path: 'payments', label: 'Payments', icon: CreditCard, load: () => opsPayments(),
+    hint: 'Check the original payment before asking a client to pay again. For a manual payment, ask Billing to confirm receipt.',
+    summary: ({ providers }) => {
+      const provider = providers.find(p => p.active);
+      if (!provider) return ['No active provider', 'warn'];
+      if (provider.code === 'manual') return ['Manual payments', 'off'];
+      if (!['LIVE', 'TEST'].includes(provider.mode)) return ['Mode unknown', 'warn'];
+      return [provider.name + (provider.mode === 'LIVE' ? ' · Live' : ' · Test mode'), provider.mode === 'LIVE' ? 'ok' : 'warn'];
+    } },
   { path: 'textMessages', label: 'SMS sign-in codes', icon: Smartphone, load: () => opsSms(),
-    summary: ({ sms }) => sms.ready ? ['Ready', 'ok'] : sms.enabled ? ['Setup incomplete', 'warn'] : ['Off', 'off'] },
+    hint: 'Ask whether the code arrived. Never ask for the code itself. If sending is off, check the other sign-in options.',
+    summary: ({ sms }) => sms.ready ? ['Ready', 'ok'] : sms.enabled ? ['Setup incomplete', 'warn']
+      : sms.enabled === false ? ['Off', 'off'] : ['Status unknown', 'warn'] },
   { path: 'emailAddresses', label: 'Email senders', icon: Mail, load: () => opsEmailSenders(),
-    summary: ({ senders, sending }) => !sending ? ['Delivery off', 'warn'] : [senders.filter(s => s.set).length + ' of ' + senders.length + ' customised', 'off'] },
+    hint: 'Sender settings do not confirm delivery. Check the email log before resending an invitation.',
+    summary: ({ senders, sending }) => sending === false ? ['Delivery off', 'warn'] : sending === true
+      ? [senders.filter(s => s.set).length + ' of ' + senders.length + ' customised', 'off'] : ['Status unknown', 'warn'] },
   { path: 'connections', label: 'Customer connections', icon: Plug, load: () => opsBrokenConnections(),
-    summary: ({ items }) => items.length ? [items.length + ' to review', 'warn'] : ['No reported faults', 'ok'] },
+    hint: 'Check failed connections, delayed uploads and day-long outages. A recent reader outage may appear only in Offline readers.',
+    summary: ({ items, truncated }) => truncated ? [items.length + ' shown · Partial list', 'warn']
+      : items.length ? [items.length + ' to review', 'warn'] : ['No reported faults in this list', 'ok'] },
+  { path: 'connections', label: 'Attendance readers', icon: Plug, params: { view: 'readers-offline' }, load: () => opsBrokenConnections('readers-offline'),
+    hint: 'Readers silent for over 30 minutes can delay payroll. Ask the office to check power and internet, then confirm the next punch.',
+    summary: ({ total }) => !Number.isSafeInteger(total) || total < 0 ? ['Count unknown', 'warn']
+      : total ? [total + ' offline', 'warn'] : ['None reported offline', 'ok'] },
 ];
 
+async function checkService(item) {
+  const [text, tone] = item.summary(await item.load());
+  return { text, tone };
+}
+
 function Service({ item, go }) {
-  const [result, setResult] = useState(null);
-  const [attempt, retry] = useState(0);
-  const { icon: Icon, label, path, load, summary } = item;
-  useEffect(() => {
-    let live = true;
-    load().then(summary).then(([text, tone]) => { if (live) setResult({ text, tone }); })
-      .catch(e => { if (live) setResult({ error: errorWords(e, 'check ' + label.toLowerCase()) }); });
-    return () => { live = false; };
-  }, [attempt, load, summary, label]);
+  const { icon: Icon, label, path, params, hint } = item;
+  const { data, error, refresh } = useConnectionCheck(checkService, item);
   return <li className="ops-service">
     <Icon size={19} aria-hidden="true" />
     <strong>{label}</strong>
-    {!result ? <span role="status">Checking…</span> : result.error ?
-      <Err onRetry={() => { setResult(null); retry(n => n + 1); }}>{result.error}</Err> :
-      <span className={'ws-pill ws-pill--' + result.tone}>{result.text}</span>}
-    <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" aria-label={'Open ' + label} onClick={() => go(path)}>Open <ArrowUpRight size={14} aria-hidden="true" /></button>
+    {error ? <Err onRetry={refresh}>{errorWords(error, 'check ' + label.toLowerCase())}</Err> :
+      data ? <span className={'ws-pill ws-pill--' + data.tone}>{data.text}</span> : <span role="status">Checking…</span>}
+    <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" aria-label={'Open ' + label} onClick={() => params ? go(path, params) : go(path)}>Open <ArrowUpRight size={14} aria-hidden="true" /></button>
+    <p className="ws-card-blurb">{hint}</p>
   </li>;
 }
 
 export function Integrations({ go, has }) {
   const [revision, refresh] = useState(0);
+  const visible = services.filter(s => has(s.path));
   return <>
     <PageHead crumbs={['Platform']} title="Plugins and integrations"
-      actions={<button className="ws-btn ws-btn--quiet" onClick={() => refresh(n => n + 1)}><RefreshCw size={15} aria-hidden="true" /> Refresh status</button>} />
+      actions={visible.length > 0 && <button className="ws-btn ws-btn--quiet" onClick={() => refresh(n => n + 1)}><RefreshCw size={15} aria-hidden="true" /> Refresh status</button>} />
     <Panel title="Connected services">
-      <ul className="ops-services">{services.filter(s => has(s.path)).map(s => <Service key={revision + s.path} item={s} go={go} />)}</ul>
+      {visible.length ? <ul className="ops-services">{visible.map(s => <Service key={revision + s.label} item={s} go={go} />)}</ul>
+        : <p className="ws-card-blurb">Your role cannot check these services. Ask a staff member with access to review the affected service.</p>}
       <div className="ops-inline-actions">
         {has('emailLog') && <button className="ws-name-link" onClick={() => go('emailLog', { status: 'FAILED' })}>Failed emails</button>}
         {has('connections') && <button className="ws-name-link" onClick={() => go('connections', { view: 'readers-offline' })}>Offline readers</button>}

@@ -1,3 +1,4 @@
+import { useConnectionCheck } from '@ui/hooks/useConnectionCheck';
 import { SyncReceipt } from '@ui/components/ui/SyncReceipt';
 import { activityLabel } from './connectionActivity';
 import { customerStatus, unpaidOf } from './customerStatus';
@@ -424,7 +425,7 @@ export function CustomerPage({ id, tab: asked, role, back, backLabel = 'Accounts
             <Users id={id} role={role} />
           </>
         ) : null}
-        {tab === 'connections' ? <Connections id={id} role={role} /> : null}
+        {tab === 'connections' ? <Connections key={id} id={id} role={role} /> : null}
         {tab === 'access' ? <SupportAccess id={id} companies={d.companies} role={role} /> : null}
         {tab === 'notes' ? <CustomerNotes id={id} role={role} /> : null}
         {tab === 'activity' ? <Timeline id={id} openLink={openLink} /> : null}
@@ -1263,28 +1264,46 @@ const CREDENTIAL_KIND = { API_KEY: 'API keys', SCIM: 'Directory sync tokens', AG
  * and sign-on connections, e-invoicing — and whether each last worked; and
  * their failed email, which Support can send again. Names and errors only.
  */
+async function checkCustomer(id) {
+  const data = await opsCustomerConnections(id);
+  if (!Array.isArray(data?.items) || !Array.isArray(data.credentials)) throw new Error('Could not check this customer’s connections.');
+  return data;
+}
+
 function Connections({ id, role }) {
   const [retry, setRetry] = useState(false);
-  const [revision, refresh] = useState(0);
-  const [result, setResult] = useState(null);
-  const load = () => refresh(n => n + 1);
-  useEffect(() => {
-    let current = true;
-    opsCustomerConnections(id)
-      .then(data => { if (current) setResult({ id, revision, data }); })
-      .catch(error => { if (current) setResult({ id, revision, error: errorWords(error, 'load the connections') }); });
-    return () => { current = false; };
-  }, [id, revision]);
+  const { data: d, loading, error, refresh } = useConnectionCheck(checkCustomer, id);
+  const canRetry = Boolean(d?.emailsFailedThisWeek && may(role, 'SUPPORT'));
+  return (
+    <>
+      {loading && <Loading />}
+      {error && <Err onRetry={refresh}>{errorWords(error, 'load the connections')}</Err>}
+      {d && <ConnectionList d={d} role={role} load={refresh} onRetry={() => setRetry(true)} />}
+      <ReasonDrawer
+        open={retry}
+        ready={canRetry}
+        title="Send failed emails again"
+        what={!canRetry ? 'This check is out of date or unavailable. Close this window and refresh the connections before sending.' : `Every email to this customer that failed in the last week (${d.emailsFailedThisWeek}, at most 50) is tried once more, as it was.`}
+        confirmLabel="Send again"
+        onClose={() => setRetry(false)}
+        onConfirm={async (reason) => {
+          const r = await opsRetryEmails(id, reason);
+          notify.success(r.tried ? `${r.sent} of ${r.tried} went. ${r.stillFailing ? `${r.stillFailing} still failing; see Platform, Email log.` : ''}` : 'Nothing was waiting.');
+          setRetry(false);
+          refresh();
+        }}
+      />
+    </>
+  );
+}
 
-  if (result?.id !== id || result?.revision !== revision) return <Loading />;
-  if (result.error) return <Err onRetry={load}>{result.error}</Err>;
-  const d = result.data;
+function ConnectionList({ d, role, load, onRetry }) {
   const troubled = d.items.filter(i => ['error', 'offline', 'review', 'waiting', 'unknown'].includes(i.state)).length;
   return (
     <>
       <Facts
         rows={[
-          ['Connections', d.items.length ? `${d.items.length}${troubled ? `, ${troubled} need${troubled === 1 ? 's' : ''} a look` : ', no issues reported'}` : 'None set up'],
+          ['Connections', d.items.length ? `${d.items.length}${troubled ? `, ${troubled} need${troubled === 1 ? 's' : ''} a look` : ', no issues reported in this list'}` : 'None set up'],
           ['Emails that failed this week', <span key="m" className="tabular-nums">{d.emailsFailedThisWeek}</span>],
           ['Webhook deliveries that failed this week', <span key="w" className="tabular-nums">{d.webhooksFailedThisWeek}</span>],
           ['Open reader alerts', <span key="r" className="tabular-nums">{d.openReaderAlerts}</span>],
@@ -1292,7 +1311,7 @@ function Connections({ id, role }) {
       />
       {d.emailsFailedThisWeek && may(role, 'SUPPORT') ? (
         <div>
-          <button type="button" className="ws-btn ws-btn--quiet" onClick={() => setRetry(true)}>Send failed emails again</button>
+          <button type="button" className="ws-btn ws-btn--quiet" onClick={onRetry}>Send failed emails again</button>
         </div>
       ) : null}
       <button type="button" className="ws-btn ws-btn--quiet" onClick={load}>Refresh connections</button>
@@ -1340,19 +1359,6 @@ function Connections({ id, role }) {
           </ul>
         </Panel>
       ) : null}
-      <ReasonDrawer
-        open={retry}
-        title="Send failed emails again"
-        what={`Every email to this customer that failed in the last week (${d.emailsFailedThisWeek}, at most 50) is tried once more, as it was.`}
-        confirmLabel="Send again"
-        onClose={() => setRetry(false)}
-        onConfirm={async (reason) => {
-          const r = await opsRetryEmails(id, reason);
-          notify.success(r.tried ? `${r.sent} of ${r.tried} went. ${r.stillFailing ? `${r.stillFailing} still failing; see Platform, Email log.` : ''}` : 'Nothing was waiting.');
-          setRetry(false);
-          load();
-        }}
-      />
     </>
   );
 }

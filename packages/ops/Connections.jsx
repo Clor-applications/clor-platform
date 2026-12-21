@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
+import { useConnectionCheck } from '@ui/hooks/useConnectionCheck';
 import { PageHead } from '../../apps/admin/src/screens/wsKit';
 import { SyncReceipt, SyncTime } from '@ui/components/ui/SyncReceipt';
 import { CountLine } from '@ui/components/ui/CountLine';
@@ -25,24 +26,17 @@ function nextCheck(r) {
   return 'Ask the company admin to compare one staff record in both systems. Avoid a full import.';
 }
 
-export function BrokenConnections({ openCustomer, readers = false, go }) {
-  const [result, setResult] = useState(null);
-  const d = result?.readers === readers ? result.data : null;
-  const [failure, setFailure] = useState(null);
-  const error = failure?.readers === readers ? failure.message : '';
-  const [kind, setKind] = useState('');
-  const [tick, setTick] = useState(0);
-  const refresh = () => { setFailure(null); setResult(null); setTick(n => n + 1); };
-  useEffect(() => {
-    let live = true;
-    opsBrokenConnections(readers ? 'readers-offline' : undefined)
-      .then((r) => live && (setResult({ readers, data: r }), setFailure(null)))
-      .catch((e) => live && setFailure({ readers, message: errorWords(e, 'load the broken connections') }));
-    return () => {
-      live = false;
-    };
-  }, [tick, readers]);
+async function checkConnections(readers) {
+  const data = await opsBrokenConnections(readers ? 'readers-offline' : undefined);
+  if (!Array.isArray(data?.items) || (!data.items.length && (data.total || data.truncated))) {
+    throw new Error('The list is incomplete. Refresh to check the connections again.');
+  }
+  return data;
+}
 
+export function BrokenConnections({ openCustomer, readers = false, go }) {
+  const { data: d, error, refresh } = useConnectionCheck(checkConnections, readers);
+  const [kind, setKind] = useState('');
   const kinds = Object.entries(d?.kinds || {}).sort((a, b) => b[1] - a[1]);
   const selected = d?.kinds?.[kind] ? kind : '';
   const rows = (d?.items || []).filter((r) => !selected || r.kind === selected);
@@ -67,7 +61,7 @@ export function BrokenConnections({ openCustomer, readers = false, go }) {
             ]}
           />
         ) : null}
-        <Err onRetry={refresh}>{error}</Err>
+        <Err onRetry={refresh}>{error && errorWords(error, 'load the broken connections')}</Err>
         {!d ? (
           error ? null : <Loading />
         ) : !d.items.length ? (

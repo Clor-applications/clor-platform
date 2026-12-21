@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => Object.fromEntries(
@@ -501,4 +501,26 @@ it('opens the saved trial quote from Subscription and keeps a different plan an 
   expect(openDemo).toHaveBeenCalledWith('linked-request');
   expect(screen.getByRole('button', { name: 'Choose a different plan' })).toBeEnabled();
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('requires a new connection check before confirming a stale email retry', async () => {
+  vi.useFakeTimers();
+  try {
+    api.opsAccount.mockResolvedValue(detail());
+    api.opsCustomerConnections.mockResolvedValue({
+      items: [], credentials: [], emailsFailedThisWeek: 2, webhooksFailedThisWeek: 0, openReaderAlerts: 0,
+    });
+    await act(async () => { render(<CustomerPage id="a1" tab="connections" role="SUPPORT" back={() => {}} setTab={() => {}} />); });
+    fireEvent.click(screen.getByRole('button', { name: 'Send failed emails again' }));
+    fireEvent.change(screen.getByPlaceholderText('One sentence, for the Staff audit log'), { target: { value: 'Office confirmed delivery is restored' } });
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeEnabled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(300000); });
+    expect(screen.getByText(/Close this window and refresh/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeDisabled();
+    expect(api.opsRetryEmails).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    expect(api.opsCustomerConnections).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'Send failed emails again' })).toBeVisible();
+  } finally { vi.useRealTimers(); }
 });
