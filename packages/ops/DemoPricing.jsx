@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
 import { opsDemoPricing, opsDemoQuote, opsDemoRequest, opsSaveDemoQuote } from './api';
 import { Err, Loading, PageFeedback, appsText, errorWords } from './kit';
+import { QuoteToReplace } from './SavedQuote';
 import { inr } from './money';
 
 export function DemoPricing({ go, role, initial = {} }) {
@@ -40,20 +41,21 @@ function Calculator({ data, initial, go, role }) {
   const plans = sample ? data.samples : data.plans;
   const wanted = saved?.offer?.code || initial.offer;
   const requested = data.offers.find(o => o.code === wanted);
-  const preset = !sample && plans.find(p => p.ref === saved?.plan.ref);
-  const start = preset || plans.find(p => requested
+  const preset = data.plans.find(p => p.ref === saved?.plan.ref);
+  const start = saved && !sample ? preset : plans.find(p => requested
     ? (p.monthly && applies(requested, p, 'MONTHLY')) || (p.yearly && applies(requested, p, 'YEARLY'))
     : p.apps.includes(initial.app)) || plans[0];
   const [ref, setRef] = useState(start?.ref);
   const plan = plans.find(p => p.ref === ref);
-  const [period, setPeriod] = useState(preset && start[saved.period.toLowerCase()] ? saved.period : requested && start?.yearly && !applies(requested, start, 'MONTHLY') ? 'YEARLY' : firstPeriod(start));
+  const [period, setPeriod] = useState(preset ? (start[saved.period.toLowerCase()] ? saved.period : '') : requested && start?.yearly && !applies(requested, start, 'MONTHLY') ? 'YEARLY' : firstPeriod(start));
   const [quantity, setQuantity] = useState(preset ? String(saved.quantity) : start?.unit === 'USER' && initial.users ? initial.users : '1');
   const [code, setCode] = useState(requested?.code || '');
   const offers = sample ? [] : data.offers.filter(o => applies(o, plan, period));
   const offerCode = offers.find(o => o.code === code)?.code || null;
   const [answer, setAnswer] = useState(null);
   const [retry, setRetry] = useState(0);
-  const valid = Boolean(plan && /^[1-9]\d*$/.test(quantity) && Number(quantity) <= 100000);
+  const selection = Boolean(plan && period);
+  const valid = Boolean(selection && /^[1-9]\d*$/.test(quantity) && Number(quantity) <= 100000);
   const version = sample ? null : data.version;
   const key = JSON.stringify([sample, version, ref, period, quantity, offerCode, retry]);
   const current = answer?.key === key ? answer : null;
@@ -73,6 +75,14 @@ function Calculator({ data, initial, go, role }) {
     setCode('');
     if (p?.unit !== plan?.unit) setQuantity('1');
   }
+  function published() {
+    setSample(false);
+    if (!saved) return choose(data.plans[0]);
+    setRef(preset?.ref);
+    setPeriod(preset?.[saved.period.toLowerCase()] ? saved.period : '');
+    setQuantity(String(saved.quantity));
+    setCode(requested?.code || '');
+  }
   const deal = current?.deal;
   async function save() {
     if (saving || !deal || sample || !validThrough) return;
@@ -91,7 +101,7 @@ function Calculator({ data, initial, go, role }) {
   return <>
     <div className="ops-price-actions">
       <div className="ops-segment" role="group" aria-label="Price source">
-        <button disabled={saving || !data.plans.length} aria-pressed={!sample} onClick={() => { if (sample) { setSample(false); choose(data.plans[0]); } }}>Published prices</button>
+        <button disabled={saving || !data.plans.length} aria-pressed={!sample} onClick={() => { if (sample) published(); }}>Published prices</button>
         <button disabled={saving} aria-pressed={sample} onClick={() => { if (!sample) { setSample(true); choose(data.samples[0]); } }}>Sample prices</button>
       </div>
       <button className="ws-name-link" onClick={() => go('pricing')}>Open price books</button>
@@ -102,14 +112,16 @@ function Calculator({ data, initial, go, role }) {
       <Panel title="Plan details">
         <fieldset disabled={saving} className="ops-quote-fields">
           <label>Plan<select className="ui-select" value={ref || ''} onChange={e => choose(plans.find(p => p.ref === e.target.value))}>
+            {!plan && <option value="">Choose a replacement plan</option>}
             {plans.map(p => <option key={p.ref} value={p.ref}>{p.name}</option>)}
           </select></label>
           {plan && <p className="ws-card-blurb">{appsText(plan.apps)} · {plan.includedUnits} {plan.includedUnits === 1 ? plan.unit.toLowerCase() : units[plan.unit].toLowerCase()} included</p>}
           <label className="ops-price-input">Billing period<select className="ui-select" value={period} onChange={e => { setPeriod(e.target.value); setCode(''); }}>
+            {!period && <option value="">Choose a new billing period</option>}
             <option value="MONTHLY" disabled={!plan?.monthly}>Monthly</option><option value="YEARLY" disabled={!plan?.yearly}>Yearly</option>
           </select></label>
-          <label className="ops-price-input">{units[plan?.unit] || 'Quantity'}<input className="ui-input ui-num" inputMode="numeric" value={quantity} aria-invalid={!valid} aria-describedby={!valid ? 'demo-units-error' : undefined} onChange={e => setQuantity(e.target.value)} /></label>
-          {!valid && <span id="demo-units-error" role="alert">Enter a whole number from 1 to 100,000.</span>}
+          <label className="ops-price-input">{units[plan?.unit] || 'Quantity'}<input className="ui-input ui-num" inputMode="numeric" value={quantity} aria-invalid={selection && !valid} aria-describedby={selection && !valid ? 'demo-units-error' : undefined} onChange={e => setQuantity(e.target.value)} /></label>
+          {selection && !valid && <span id="demo-units-error" role="alert">Enter a whole number from 1 to 100,000.</span>}
           {!sample && <label>Offer<select className="ui-select" value={offerCode || ''} onChange={e => setCode(e.target.value)}>
             <option value="">No offer</option>{offers.map(o => <option key={o.code} value={o.code}>{o.code} · {o.words}</option>)}
           </select></label>}
@@ -118,7 +130,9 @@ function Calculator({ data, initial, go, role }) {
       </Panel>
       <Panel title={sample ? 'Sample estimate' : 'Price estimate'}>
         <div className="ops-quote-summary" aria-live="polite">
-          {!valid ? <p>Check the quantity to see an estimate.</p> : current?.error ? <Err onRetry={() => setRetry(n => n + 1)}>{current.error}</Err> : !deal ? <Loading label="Calculating price…" /> :
+          {!plan ? <p>The saved plan is no longer published. Choose a replacement with the client.</p> :
+          !period ? <p>The saved billing period is unavailable. Choose a new period with the client.</p> :
+          !valid ? <p>Check the quantity to see an estimate.</p> : current?.error ? <Err onRetry={() => setRetry(n => n + 1)}>{current.error}</Err> : !deal ? <Loading label="Calculating price…" /> :
             <>
               <div><strong>{inr(deal.total)}</strong> per {per}</div>
               <p className="ws-card-blurb">{deal.plan.name} · {sample ? 'Practice only' : 'Price book v' + version}</p>
@@ -136,14 +150,30 @@ function Calculator({ data, initial, go, role }) {
         {data.lead && !sample && !previous?.convertedAt && !previous?.pending && data.lead.request.status !== 'NOT_A_FIT' &&
           ['SALES', 'BILLING', 'SUPER_ADMIN'].includes(role) && (
           <div className="ops-quote-fields mt-4">
-            {saved && <p className="ws-notice">Replacing {saved.plan.name} · {saved.quantity} × {saved.plan.unit.toLowerCase()} · {inr(saved.total)} {saved.period.toLowerCase()} · {saved.offer?.code || 'No offer'}. Confirm any changes with the client.</p>}
+            {saved && <QuoteToReplace previous={previous} current={current} />}
             <label>Valid through (India)<input className="ui-input" type="date" disabled={saving} value={validThrough} onChange={e => setValidThrough(e.target.value)} /></label>
             <p className="ws-card-blurb">Only staff can see this quote for {data.lead.request.company}. Prices and offer availability are checked again before sale.</p>
             {saveError?.key === key && <Err>{saveError.text}</Err>}
-            <button className="ws-btn ws-btn--primary" disabled={saving || !deal || !validThrough} onClick={save}>{saving ? 'Saving…' : saved ? 'Replace quote' : 'Save quote'}</button>
+            {saved ? deal && <Replacement key={JSON.stringify([key, validThrough, deal, current.renewal])}
+              saving={saving} validThrough={validThrough} save={save} /> :
+              <button className="ws-btn ws-btn--primary" disabled={saving || !deal || !validThrough} onClick={save}>{saving ? 'Saving…' : 'Save quote'}</button>}
           </div>
         )}
       </Panel>
     </div>
+  </>;
+}
+
+// Remount for any change to the estimate or validity date. A previous agreement
+// cannot carry over to another price, even if someone switches back.
+function Replacement({ saving, validThrough, save }) {
+  const [agreed, setAgreed] = useState(false);
+  return <>
+    <label className="ops-replace-check">
+      <input type="checkbox" className="ui-checkbox" disabled={saving || !validThrough}
+        checked={agreed} onChange={e => setAgreed(e.target.checked)} />
+      I confirmed the price, offer and end date with the client.
+    </label>
+    <button className="ws-btn ws-btn--primary" disabled={saving || !validThrough || !agreed} onClick={save}>{saving ? 'Saving…' : 'Replace quote'}</button>
   </>;
 }

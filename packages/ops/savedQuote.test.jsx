@@ -24,6 +24,13 @@ it('prefills the previous quote and saves a new revision only after reviewing pu
   expect(screen.getByLabelText('Offer')).toHaveValue(offer.code);
   expect(screen.getByRole('button', { name: 'Replace quote' })).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Valid through (India)'), { target: { value: '2027-02-28' } });
+  expect(screen.getByRole('button', { name: 'Replace quote' })).toBeDisabled();
+  const confirm = () => screen.getByLabelText(/I confirmed the price/);
+  fireEvent.click(confirm());
+  fireEvent.change(screen.getByLabelText('Valid through (India)'), { target: { value: '2027-03-01' } });
+  expect(confirm()).not.toBeChecked();
+  fireEvent.change(screen.getByLabelText('Valid through (India)'), { target: { value: '2027-02-28' } });
+  fireEvent.click(confirm());
   click('Replace quote');
   await waitFor(() => expect(go).toHaveBeenCalledWith('demos', {}, 'd1'));
   expect(save).toHaveBeenCalledWith('d1', { version: 2, sample: false, ref: 'books', period: 'MONTHLY', quantity: 3, offerCode: 'START20', previousId: 'q1', reviewed: deal, reviewedRenewal: 90000, validThrough: '2027-02-28' });
@@ -63,4 +70,35 @@ it('requires confirmation of the reviewed trial and sends an exception to a diff
   expect(await screen.findByText(/Sent for approval/)).toBeInTheDocument();
   expect(submit).toHaveBeenCalledWith('a1', expect.objectContaining({ quoteId: 'q1', reviewedSubscription: 'seen', reviewedApproval: true, reason: 'Client agreed' }));
   expect(reload).toHaveBeenCalledOnce();
+});
+
+it('compares an expired quote without opening a sale and shows why the offer was removed', async () => {
+  const submit = vi.spyOn(api, 'opsSetDeal');
+  vi.spyOn(api, 'opsDealQuote').mockResolvedValue({
+    matches: false, unavailable: 'START20 has ended.', quoteExpired: true, renewal: null,
+    deal: { ...deal, total: 90000, offer: null, discount: 0 },
+  });
+  render(<SavedQuote data={{ ...data, quote: { ...quote, expired: true } }} billing />);
+  click('Compare current price');
+  expect(await screen.findByText('START20 has ended.')).toBeInTheDocument();
+  expect(screen.getByText('Was ₹720. Now ₹900.')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it.each([
+  [{ ...plan, ref: 'different' }, 'Plan', 'Choose a replacement plan'],
+  [{ ...plan, monthly: null }, 'Billing period', 'Choose a new billing period'],
+])('requires a choice when the old plan or period disappears', async (replacement, label, prompt) => {
+  vi.spyOn(api, 'opsDemoPricing').mockResolvedValue({ version: 2, plans: [replacement], samples: [plan], offers: [] });
+  vi.spyOn(api, 'opsDemoRequest').mockResolvedValue(data);
+  const price = vi.spyOn(api, 'opsDemoQuote').mockResolvedValue({ deal: { ...deal, offer: null, discount: 0, total: 90000 } });
+  render(<DemoPricing initial={{ request: 'd1' }} role="SALES" go={vi.fn()} />);
+  expect(await screen.findByText(prompt)).toBeInTheDocument();
+  expect(screen.getByLabelText(label)).toHaveValue('');
+  expect(price).not.toHaveBeenCalled();
+  expect(screen.queryByText('Replace quote')).toBeNull();
+  fireEvent.change(screen.getByLabelText(label), { target: { value: label === 'Plan' ? replacement.ref : 'YEARLY' } });
+  expect(await screen.findByText('Was ₹720. Now ₹900.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Replace quote' })).toBeDisabled();
 });

@@ -253,6 +253,7 @@ export function DemoRequestDetail({ id, role, back, openAccount, quote }) {
     }
   };
 
+  const preview = quote && (() => quote({ request: r.id, app: r.apps?.[0], users: r.users }));
   return (
     <>
       <div>
@@ -266,7 +267,8 @@ export function DemoRequestDetail({ id, role, back, openAccount, quote }) {
         counts={<>{r.name} · asked {day(r.createdAt)}</>}
         actions={
           <div className="ops-inline-actions">
-            {quote && <button className="ws-btn ws-btn--quiet" onClick={() => quote({ request: r.id, app: r.apps?.[0], users: r.users })}>Preview price</button>}
+            {preview && <button className="ws-btn ws-btn--quiet" disabled={changed || saving} onClick={preview}>Preview price</button>}
+            {preview && changed && <span className="ws-card-blurb">Save your edits before previewing a price.</span>}
             {closed && d.account ? (
               <button type="button" className="ws-btn ws-btn--quiet" onClick={() => openAccount(d.account.id)}>Open the account</button>
             ) : d.trialAccount ? (
@@ -292,7 +294,7 @@ export function DemoRequestDetail({ id, role, back, openAccount, quote }) {
       <div className="ws-layout">
         <div className="ws-main">
           {error && <Err onRetry={load}>{error}</Err>}
-          {d.quote && <SavedQuote key={d.quote.id} data={d} billing={may(role, 'BILLING')} reload={load} />}
+          {d.quote && <SavedQuote key={d.quote.id} preview={changed || saving ? null : preview} data={d} billing={may(role, 'BILLING')} reload={load} />}
           <Panel title="What they asked for">
             <dl className="ops-facts">
               {r.sourceDetail?.audience === 'firm' && <><dt>Walkthrough</dt><dd>Accounting firm</dd></>}

@@ -381,11 +381,16 @@ async function dealPlan(accountId: string, source: 'book' | 'custom', ref: strin
   return fromCustom(c);
 }
 
+async function findOffer(code: string | null | undefined) {
+  if (!code) return null;
+  return await platformPrisma.offer.findUnique({ where: { code } }) as DealOffer | null;
+}
+
 async function dealOffer(code: string | null | undefined) {
   if (!code) return null;
-  const o = await platformPrisma.offer.findUnique({ where: { code } });
+  const o = await findOffer(code);
   if (!o) throw new DealError(`There is no offer ${code}.`, 404);
-  return o as DealOffer;
+  return o;
 }
 
 // A demonstration has no customer, private plan, held discount or invoice.
@@ -473,10 +478,10 @@ opsDealsRouter.post('/ops/demo-pricing/requests/:id', requireOperatorRole('SALES
   }),
 );
 
-export async function quoteFor(accountId: string, body: z.infer<typeof dealFields>) {
+async function accountPricing(accountId: string, body: z.infer<typeof dealFields>) {
   const [plan, offer, gst, buyer, sub] = await Promise.all([
     dealPlan(accountId, body.source, body.ref),
-    dealOffer(body.offerCode),
+    findOffer(body.offerCode),
     taxSetting(),
     buyerFor(accountId),
     platformPrisma.subscription.findUnique({ where: { accountId }, select: { offerId: true } }),
@@ -489,9 +494,19 @@ export async function quoteFor(accountId: string, body: z.infer<typeof dealField
   const held = Boolean(offer && sub?.offerId === offer.id);
   const asked = offer && held ? { ...offer, pausedAt: null, endsAt: null, maxRedemptions: null, startsAt: new Date(0) } : offer;
   const pricing = { plan, period: body.period as PricePeriod, quantity: body.quantity, gst, buyerStateCode: buyer.stateCode };
-  const deal = priceDeal({ ...pricing, offer: asked });
+  return { plan, offer, held, asked, pricing };
+}
+
+function pricedAccount({ plan, offer, held, asked, pricing }: Awaited<ReturnType<typeof accountPricing>>, now: Date) {
+  const deal = priceDeal({ ...pricing, offer: asked, now });
   const renewal = deal.offer?.periodsLeft != null ? priceDeal(pricing).total : null;
   return { plan, offer, held, deal, renewal };
+}
+
+export async function quoteFor(accountId: string, body: z.infer<typeof dealFields>) {
+  const input = await accountPricing(accountId, body);
+  if (body.offerCode && !input.offer) throw new DealError(`There is no offer ${body.offerCode}.`, 404);
+  return pricedAccount(input, new Date());
 }
 
 /** What can be sold to this customer now: published plans, custom plans for them or anyone, and offers in force. */
@@ -522,17 +537,32 @@ opsDealsRouter.post('/ops/accounts/:id/deal/quote', (req, res) =>
     const p = dealFields.extend({ quoteId: z.string().uuid().optional() }).safeParse(req.body);
     if (!p.success) return res.status(400).json({ error: p.error.issues[0]?.message || 'Pick a plan, a period and how many.' });
     try {
-      const q = await quoteFor(id, p.data);
       const limit = (await approvalSettings()).discountPercent;
-      /* Whether setting it will need a second person (Approvals), so the drawer can say so before it is sent. */
-      const result = { deal: q.deal, needsApproval: overLimit(q.deal, limit), limit };
-      if (!p.data.quoteId) return res.json(result);
+      const result = (deal: ReturnType<typeof priceDeal>) => ({ deal, needsApproval: overLimit(deal, limit), limit });
+      if (!p.data.quoteId) return res.json(result((await quoteFor(id, p.data)).deal));
+
+      // Only this read-only comparison may show a price without the saved discount.
       const row = await platformPrisma.demoRequest.findFirst({ where: { accountId: id, quoteId: p.data.quoteId, quoteConvertedAt: null }, select: { quote: true } });
-      const matches = checkQuote(row?.quote, q.deal, q.renewal);
+      const saved = row?.quote as SavedQuote | null;
+      if (!saved) throw new DealError('This quote was replaced, used or belongs to another account. Reopen the demo request.', 409);
+      const { plan, period, quantity, offer } = saved.deal;
+      if (p.data.source !== 'book' || p.data.ref !== plan.ref || p.data.period !== period ||
+          p.data.quantity !== quantity || (p.data.offerCode ?? null) !== (offer?.code ?? null)) throw changedPrice();
+      const input = await accountPricing(id, p.data);
+      const now = new Date();
+      const unavailable = input.asked ? offerProblem(input.asked, input.plan, period, now)
+        : offer ? `${offer.code} is no longer available.` : null;
+      const quoteExpired = expired(saved.validThrough);
+      if (unavailable) {
+        const deal = priceDeal(input.pricing);
+        return res.json({ ...result(deal), matches: false, unavailable, quoteExpired, renewal: null });
+      }
+      const q = pricedAccount(input, now);
+      const matches = !quoteExpired && checkQuote(saved, q.deal, q.renewal);
       const current = await platformPrisma.subscription.findUnique({
         where: { accountId: id }, select: { status: true, trialEndsAt: true, updatedAt: true, items: { select: { appCode: true } } },
       });
-      res.json({ ...result, matches, current, renewal: q.renewal });
+      res.json({ ...result(q.deal), matches, quoteExpired, current, renewal: q.renewal });
     } catch (e) {
       return fail(res, e);
     }
