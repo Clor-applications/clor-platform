@@ -1,3 +1,4 @@
+import { trialEndLabel } from './adminHomeData';
 import { RenewalPanel } from './RenewalPanel';
 import React, { useEffect, useState } from 'react';
 
@@ -80,7 +81,7 @@ export default function BillingPreview() {
   const renewal = overview?.renewal || null;
   const billedTo = invoices?.[0]?.buyerName || overview?.account?.name || null;
   const planStatus = renewal?.status || plan?.status;
-  const planWhen = renewal?.renewsAt ? `renews ${invoiceDay(renewal.renewsAt)}` : renewal?.endsAt ? `${renewal.status === 'trialing' ? 'trial ends' : 'ends'} ${invoiceDay(renewal.endsAt)}` : null;
+  const planWhen = renewal?.renewsAt ? `renews ${invoiceDay(renewal.renewsAt)}` : renewal?.endsAt ? (renewal.status === 'trialing' ? trialEndLabel(renewal) : 'ends ' + invoiceDay(renewal.endsAt)) : null;
 
   return (
     <div className="ws ws-billing-plan">

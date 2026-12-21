@@ -277,7 +277,7 @@ describe('Home', () => {
   });
 
   it('says plainly when the subscription is about to end', () => {
-    expect(renewalNotice({ warn: 'trial-ending', daysLeft: 1, endsAt: '2026-11-12' }).title).toBe('Your trial ends tomorrow');
+    expect(renewalNotice({ warn: 'trial-ending', daysLeft: 1, endsAt: '2026-11-12' }).title).toBe('Your trial ends within 24 hours');
     expect(renewalNotice({ warn: 'ending', daysLeft: 0, endsAt: '2026-11-11' }).title).toBe('Your plan stops today');
     expect(renewalNotice({ warn: 'lapsed' }, true)).toBeNull();
     expect(renewalNotice({ warn: null })).toBeNull();
@@ -559,5 +559,11 @@ describe('Company setup links', () => {
     await screen.findByText(/Your access stays the same/);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(api.memberDirectory).not.toHaveBeenCalled();
+  });
+});
+
+it.each([0, -2])('explains an ended trial and the next step in India time (%i days left)', daysLeft => {
+  expect(renewalNotice({ warn: 'trial-ending', daysLeft, endsAt: '2026-11-12T20:00:00Z' })).toMatchObject({
+    tone: 'danger', title: 'Your trial has ended', sub: expect.stringMatching(/13 Nov 2026.*IST.*Open Billing/),
   });
 });

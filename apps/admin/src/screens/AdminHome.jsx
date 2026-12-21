@@ -1,4 +1,4 @@
-import { appState, todayLines, renewalNotice, areaOf, dateWords } from './adminHomeData';
+import { appState, todayLines, renewalNotice, areaOf, dateWords, trialEndLabel } from './adminHomeData';
 import { CountLine } from '@ui/components/ui/CountLine';
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, UserPlus } from '@ui/components/ui/lineIcons';
@@ -593,7 +593,7 @@ function CompanyHome({ user, tenant, params, updateParams, catalog = [], navItem
                       emptyFigure={runRate?.unpriced?.length ? `Not priced yet (${runRate.unpriced.map((a) => APP_NAME[a] || a).join(', ')})` : runRate !== undefined ? 'Not priced yet' : null}
                       note={[
                         plan.name,
-                        renewal?.endsAt ? `${renewal.status === 'trialing' ? 'trial ends' : 'ends'} ${dateWords(renewal.endsAt)}` : renewal?.renewsAt ? `renews ${dateWords(renewal.renewsAt)}` : null,
+                        renewal?.endsAt ? (renewal.status === 'trialing' ? trialEndLabel(renewal) : 'ends ' + dateWords(renewal.endsAt)) : renewal?.renewsAt ? `renews ${dateWords(renewal.renewsAt)}` : null,
                         seesPlan && bills ? (bills.unpaid ? `${rupees(bills.due)} to pay` : 'nothing to pay') : null,
                       ].filter(Boolean).join(' · ')}
                       link={{ label: 'Manage billing', go: go('billing') || go('account') }}
