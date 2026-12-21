@@ -1,0 +1,15 @@
+# Changed quotes in Ops
+
+Use a disposable company, a trial and a published price of ₹900 per month before GST. Give the trial a saved quote with a 20% discount for two months. Turn off GST in this test fixture. Keep the company and all offer settings separate from live customers.
+
+## Staff walkthrough
+
+1. As Billing, end the offer after the quote is saved. Open Demo requests and the linked request. Choose **Review subscription**. Check for the reason, ₹720 changing to ₹900, and ₹180 more per month. Repeat the check. The trial, approval queue and redemption count must stay unchanged.
+2. Choose **Preview updated price**. Confirm the same plan, three users, monthly billing and no offer. Review the differences. Enter a future end date in India. **Replace quote** should stay unavailable until the client agreement box is checked. Check it, then change the date or quantity. Confirm that a new agreement is required.
+3. Save a replacement only after the client agrees. Saving alone must leave the trial in place. Review the replacement as Billing, check apps and access, enter a reason and start the subscription once. Verify ₹900 per month and zero uses of the expired offer. Opening the old quote again must fail. With the renewal changes in #671, sign in as the owner and verify the same amount in Admin Centre under Billing.
+4. Repeat with an expired quote and an available offer. **Compare current price** can show the same amount. Starting the subscription still requires a new quote. When a plan or period disappears, the calculator must wait for a choice. Sample prices must never enable a save.
+5. Check an unavailable offer, changed tax, a pending decision, a second approver and a changed trial. Sales can save a replacement. Only Billing or a super admin can start a subscription. Never approve your own request. If a price check fails, retry or reopen the request. If a sale is uncertain, check the account and Approvals before trying again.
+
+## Release and recovery
+
+Review after #662. Release the API before the web client. There is no new migration. The earlier API can refuse a comparison for an expired quote or unavailable offer. If the comparison is incorrect, pause conversions and restore the previous client and API. Review any completed sale with Billing using the account code and audit log. Reverting the software does not reverse a subscription.
