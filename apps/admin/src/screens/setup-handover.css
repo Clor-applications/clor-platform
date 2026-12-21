@@ -1,0 +1,35 @@
+.ws-setup-handover {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.ws-setup-handover fieldset { min-inline-size: 0; padding: 0; border: 0; }
+.ws-setup-handover legend, .ws-setup-handover > label { font-weight: 600; }
+.ws-setup-handover fieldset label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+.ws-setup-handover fieldset input { width: 18px; height: 18px; flex: none; }
+.ws-setup-handover p { margin: 0; }
+.ws-setup-handover [role="alert"] { color: rgb(var(--neg)); }
+.ws-setup-handover .ui-select { min-width: 0; max-width: 100%; font-size: 16px; }
+.ws-setup-handover .ws-btn, .ws-setup-handover .ui-select { min-height: 44px; }
+
+@media (max-width: 768px) {
+  .ws-member-panel :is(button, .ui-select), .ws-setup-handover fieldset label {
+    min-height: 44px !important;
+    height: auto !important;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .ws-member-panel .ui-select { font-size: 16px !important; }
+  .ws-member-panel .ws-kicker { font-size: 14px; }
+}

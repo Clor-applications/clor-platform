@@ -6,6 +6,7 @@ import { resolveAccess } from './access.js';
 import { availableAdmins, guardAdminDeparture, LastAdminError } from './roleGuards.js';
 import { appsForModule } from '../middleware/rbac.js';
 import { accessInWords } from './accessWords.js';
+import { setupStepKeys } from './companySetup/setupTasks.js';
 import { enabledAppsByCompany } from './companyApps.js';
 import { peoplePrisma } from '../utils/peoplePrisma.js';
 import { clearAccessCache } from '../utils/accessCache.js';
@@ -111,7 +112,27 @@ export async function memberAccess(accountId: string, userId: string) {
     const user = await platformPrisma.user.findUnique({ where: { id: userId }, select: { fullName: true, email: true, lastLoginAt: true, totpEnabledAt: true, smsTwoFactorEnabledAt: true } });
     const orgs = await companiesOf(accountId);
     const memberOf = new Set((await platformPrisma.userOrgMembership.findMany({ where: { accountId, userId }, select: { orgId: true } })).map((x) => x.orgId));
-    const appsByOrg = await enabledAppsByCompany(accountId, orgs.filter((org) => memberOf.has(org.id)).map((org) => org.id));
+    // Explicit setup responsibilities can outlast company access. Read only
+    // step keys for this account member, never the saved issue or ticket.
+    const assigned = await platformPrisma.companySetupWork.findMany({
+      where: { accountId, ownerId: userId, org: { accountId, archivedAt: null } },
+      select: { orgId: true, step: true },
+    });
+    const byCompany = new Map<string, Set<string>>();
+    for (const row of assigned) {
+      const steps = byCompany.get(row.orgId) ?? new Set<string>();
+      steps.add(row.step);
+      byCompany.set(row.orgId, steps);
+    }
+    const appsByOrg = await enabledAppsByCompany(accountId, [...new Set([...memberOf, ...byCompany.keys()])]);
+    const handover = await memberHandover(accountId, userId, orgs.filter(o => memberOf.has(o.id)));
+    for (const o of orgs) {
+      const steps = byCompany.get(o.id);
+      if (!steps) continue;
+      const count = setupStepKeys(appsByOrg.get(o.id) || []).filter(key => steps.has(key)).length;
+      if (count) handover.push({ key: 'setup:' + o.id, screen: 'home', orgId: o.id,
+        text: many(count, 'setup step is', 'setup steps are') + ' assigned to this person in ' + o.name + '. Review who should take over.' });
+    }
     const companies = [];
     for (const o of orgs) {
       if (!memberOf.has(o.id)) continue;
@@ -163,7 +184,7 @@ export async function memberAccess(accountId: string, userId: string) {
       status: m.status,
       memberSince: m.createdAt,
       companies,
-      handover: await memberHandover(accountId, userId, orgs.filter((o) => memberOf.has(o.id))),
+      handover,
     };
   });
 }

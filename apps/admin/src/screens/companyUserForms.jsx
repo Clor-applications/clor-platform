@@ -54,7 +54,7 @@ const nameOf = (u) => u?.fullName || u?.name || u?.email || '';
 const EMPTY_FORM = { fullName: '', email: '', username: '', mobile: '', password: '', roleId: '', isActive: true };
 const EMPTY_ACCESS = { branches: [], warehouseIds: [], warehouseRoles: [] };
 
-export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel, allowStaffLogin = false, createOnOpen = false, removeUser = deleteUser } = {}) {
+export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel, allowStaffLogin = false, createOnOpen = false, removeUser = deleteUser, setupWarning = '' } = {}) {
   const { isEnabled } = useFeatures();
   const branchesEnabled = isEnabled('branches');
   const [roles, setRoles] = useState([]);
@@ -415,7 +415,7 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
   const suspend = async (u) => {
     if (rowBusy || !(await confirmDialog({
       title: `Suspend sign-in for ${nameOf(u)}?`,
-      message: 'They can’t sign in to CLOR until reactivated. Their roles and records stay.',
+      message: 'They can’t sign in to CLOR until reactivated. Their roles and records stay.' + setupWarning,
       confirmLabel: 'Suspend sign-in',
       tone: 'danger',
     }))) return;
@@ -434,7 +434,7 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
 
   const remove = async (u) => {
     if (rowBusy) return;
-    if (!(await confirmDialog({ title: `Remove ${nameOf(u)} from this company?`, message: 'They can no longer open this company, every role they hold here goes, and their seats here are freed. You can add them again later.', confirmLabel: 'Remove from company', tone: 'danger' }))) return;
+    if (!(await confirmDialog({ title: `Remove ${nameOf(u)} from this company?`, message: 'They can no longer open this company, every role they hold here goes, and their seats here are freed. You can add them again later.' + setupWarning, confirmLabel: 'Remove from company', tone: 'danger' }))) return;
     setRowBusy(`${u.id}:remove`);
     try {
       await removeUser(orgId, u.id);
@@ -662,6 +662,7 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
       body: (
         <form id="ws-user-leave" onSubmit={submitLeave} className="grid gap-4">
           {errorNote}
+          {setupWarning && <p className="ws-notice">{setupWarning.trim()}</p>}
           <label className="grid gap-1">
             <span className="text-sm font-semibold">Why they left</span>
             <select className="ui-select w-full" required value={leave.reason} onChange={(e) => setLeave((l) => ({ ...l, reason: e.target.value }))}>
