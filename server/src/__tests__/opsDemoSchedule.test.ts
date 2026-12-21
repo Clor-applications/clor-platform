@@ -83,3 +83,56 @@ it('accepts a single claim from My work and keeps appointments visible after the
   expect((await queue(host, lead.name)).total).toBe(0);
   expect((await db.demoRequest.findUniqueOrThrow({ where: { id: lead.id } })).status).toBe('ACCOUNT_CREATED');
 });
+
+it('takes a staff lead into My work once, with a private note and no customer communication', async () => {
+  const a = await staff('SALES'), b = await staff('SUPPORT');
+  const email = rnd() + '@example.com';
+  const lead = { name: 'Devi ' + rnd(), company: 'West Silk', email: email.toUpperCase(), phone: '080 1234 5678',
+    apps: ['people'], users: 3, note: 'Needs a call', followUp: '2035-04-02' };
+  const attempts = await Promise.all([request(app).post(url).set(a.h).send(lead),
+    request(app).post(url).set(b.h).send({ ...lead, email: undefined, phone: '+918012345678' })]);
+  expect(attempts.map(r => r.status).sort()).toEqual([201, 409]);
+  const winner = attempts[0].status === 201 ? a : b;
+  const id = attempts.find(r => r.status === 201)!.body.id;
+  expect(attempts.find(r => r.status === 409)!.body).toMatchObject({ code: 'LEAD_MATCH', matches: [{ id }] });
+  const rows = await db.demoRequest.findMany({ where: { phone: '+918012345678' } });
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ id, accountId: null, assignedToUserId: winner.userId, apps: ['people'], users: 3,
+    source: 'staff', note: lead.note, followUpAt: new Date('2035-04-01T18:30:00Z') });
+  expect((await queue(winner, lead.name)).total).toBe(1);
+  const detail = (await request(app).get(url + id).set(winner.h).expect(200)).body;
+  expect(detail.history).toHaveLength(1);
+  expect(detail.history[0]).toMatchObject({ action: 'DEMO_LEAD_CREATED', detail: { demoRequestId: id } });
+  expect(JSON.stringify(detail.history)).not.toContain(lead.note);
+  expect(await db.explorePass.count({ where: { demoRequestId: id } })).toBe(0);
+  expect(await db.emailOutbox.count({ where: { relatedId: id } })).toBe(0);
+});
+
+it('finds earlier enquiries without overwriting them and requires review to reuse a shared contact for another company', async () => {
+  const op = await staff('BILLING');
+  const lead = { email: rnd() + '@example.com', name: 'Meena Rao', company: 'Oak Mill' };
+  const first = await db.demoRequest.create({ data: { ...lead, note: 'Private', apps: [], status: 'NOT_A_FIT' } });
+  const result = await request(app).post(url + 'find').set(bearer(op)).send({ email: ' ' + lead.email.toUpperCase() + ' ' }).expect(200);
+  expect(result.body.matches).toMatchObject([{ id: first.id, status: first.status }]);
+  expect(result.body.matches[0]).not.toHaveProperty('note');
+  const create = (data: object) => request(app).post(url).set(op.h).send({ ...lead, ...data });
+  await create({ company: 'Cedar Mill' }).expect(409);
+  await create({ company: 'oAk  MILL', reviewed: [first.id] }).expect(409);
+  await create({ company: 'Cedar Mill', reviewed: [first.id] }).expect(201);
+  expect(await db.demoRequest.findUnique({ where: { id: first.id } })).toEqual(first);
+  expect((await request(app).post(url + 'find').set(op.h).send({ email: lead.email }).expect(200)).body.matches).toHaveLength(2);
+});
+
+it('enforces staff roles, a fresh code, valid contact details and server-controlled ownership', async () => {
+  const op = await staff('SALES'), reader = await staff('READ_ONLY'), client = await opsKit(app).company();
+  const lead = { name: 'Asha Rao', company: 'Hill Mill', email: rnd() + '@example.com' };
+  for (const path of [url, url + 'find']) {
+    await request(app).post(path).set(bearer(client)).send(lead).expect(403);
+    await request(app).post(path).set(reader.h).send(lead).expect(403);
+  }
+  await request(app).post(url).set(bearer(op)).send(lead).expect(403);
+  for (const bad of [{ email: undefined }, { phone: 'bad' }, { assignedToUserId: reader.userId }, { followUp: '2020-01-01' }, { apps: ['fake'] }]) {
+    await request(app).post(url).set(op.h).send({ ...lead, ...bad }).expect(400);
+  }
+  expect(await db.demoRequest.count({ where: { email: lead.email } })).toBe(0);
+});

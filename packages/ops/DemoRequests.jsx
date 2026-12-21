@@ -2,6 +2,7 @@ import { SavedQuote, LinkTrial } from './SavedQuote';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Err, Loading, countsChanged, errorWords } from './kit';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
+import { LeadEntry } from './LeadEntry';
 import { ArrowLeft } from '@ui/components/ui/lineIcons';
 
 import { confirmDialog, notify } from '@ui/components/ui/notify';
@@ -12,7 +13,7 @@ import { Button } from '@ui/components/ui/Primitives';
 import { SelectField } from '@ui/components/ui/SelectField';
 
 /**
- * Demo requests from clor.in/demo (server: routes/demoRequests.ts). The team
+ * Demo requests from clor.in/demo and leads entered by staff (server: routes/demoRequests.ts). The team
  * calls, holds the demo, then makes the account from here: Create account
  * makes the owner and company with the chosen apps on a trial and emails the
  * owner a link to set their password. A second click returns the same account.
@@ -63,7 +64,9 @@ export function DemoPill({ status }) {
 }
 
 /* ------------------------------------------------------------------ list */
-export function DemoRequests({ openRequest, initial = {}, onFilters }) {
+export function DemoRequests({ openRequest, role, initial = {}, onFilters }) {
+  const [entryDay, setEntryDay] = useState('');
+  const canAdd = may(role, 'SALES', 'SUPPORT', 'BILLING');
   const [local, setLocal] = useState({ status: 'all', page: 0, view: 'all', source: '' });
   const controlled = Boolean(onFilters);
   const view = React.useMemo(() => controlled ? {
@@ -95,7 +98,10 @@ export function DemoRequests({ openRequest, initial = {}, onFilters }) {
   const waiting = data?.counts?.NEW || 0;
   return (
     <>
-      <PageHead crumbs={['Customers and sales']} title="Demo requests" counts={data ? (waiting ? `${waiting} new` : 'None new') : null} />
+      <PageHead crumbs={['Customers and sales']} title="Demo requests" counts={data ? (waiting ? `${waiting} new` : 'None new') : null}
+        actions={canAdd && <button type="button" className="ws-btn ws-btn--primary" onClick={() => setEntryDay(istDay(Date.now()))}>Find or add a lead</button>} />
+      {canAdd && entryDay && <LeadEntry onClose={() => setEntryDay('')} products={APPS} statuses={DEMO_STATUS}
+        today={entryDay} openRequest={id => { setEntryDay(''); openRequest(id); }} />}
       <div className="flex flex-wrap gap-2 items-center ops-lead-filters">
         <select className="ui-select" style={{ width: 'auto' }} aria-label="Whose" value={view.view} onChange={(e) => setView((v) => ({ ...v, view: e.target.value, page: 0 }))}>
           {VIEWS.map(([k, l]) => (
@@ -300,7 +306,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
       <PageHead
         crumbs={['Customers and sales', 'Demo requests']}
         title={r.company}
-        counts={<>{r.name} · asked {day(r.createdAt)}</>}
+        counts={<>{r.name} · {r.sourceDetail?.channel === 'staff' ? 'added in Ops' : 'asked'} {day(r.createdAt)}</>}
         actions={
           <div className="ops-inline-actions">
             {quote && <button className="ws-btn ws-btn--quiet" onClick={() => quote({ request: r.id, app: r.apps?.[0], users: r.users })}>Preview price</button>}
@@ -453,7 +459,9 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
                     <div className="ws-item">
                       <span className="ws-item-text">
                         <span className="ws-item-title">
-                          {e.action === 'DEMO_APPOINTMENT'
+                          {e.action === 'DEMO_LEAD_CREATED'
+                            ? e.detail?.followUp ? `Lead added in Ops · Follow up on ${day(e.detail.followUp)}` : 'Lead added in Ops'
+                            : e.action === 'DEMO_APPOINTMENT'
                             ? e.detail?.at ? `${e.detail.previous ? 'Rescheduled' : 'Scheduled'} for ${appointmentTime(e.detail.at)} · ${e.detail.minutes} min`
                               : `${e.detail?.completed ? 'Held' : 'Cancelled'} demo for ${appointmentTime(e.detail?.previous)}`
                             : e.action === 'DEMO_REQUEST_ASSIGNED'

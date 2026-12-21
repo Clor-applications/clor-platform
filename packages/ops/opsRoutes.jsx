@@ -275,7 +275,7 @@ export const SCREENS = {
     route.id ? (
       <DemoRequestDetail id={route.id} role={me.role} {...workReturn(route, go, () => go('demos', route.params))} quote={(params) => go('demoPricing', params)} openAccount={(id) => go('customers', {}, id)} />
     ) : (
-      <DemoRequests initial={route.params} onFilters={(params) => go('demos', params, '', '', true)}
+      <DemoRequests role={me.role} initial={route.params} onFilters={(params) => go('demos', params, '', '', true)}
         openRequest={(id) => go('demos', route.params, id)} />
     ),
   /* `ending`: Overview's "See all" opens the trials ending within that many days, not the whole list. */

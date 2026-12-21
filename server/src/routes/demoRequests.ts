@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
 import { requireOperator, requireOperatorRole } from '../middleware/operator.js';
 import { demoRequestLimiter } from '../middleware/rateLimit.js';
-import { platformPrisma } from '../utils/platformPrisma.js';
+import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { clientIp, recordAuthEvent } from '../services/auth.js';
 import { sendTemplate } from '../services/mailer.js';
@@ -287,6 +287,74 @@ const endOfTodayIst = (now = new Date()) => {
 };
 const OPEN_STATUSES = ['NEW', 'CONTACTED', 'DEMO_DONE'];
 const PAGE = 25;
+
+// Keep contact details out of URLs and browser history. The public form has
+// its own mail and Explore workflow, neither of which belongs to staff entry.
+const fields = leadFields(false);
+const contact = { email: fields.email, phone: fields.phone };
+const findLead = z.strictObject(contact).superRefine(needsContact);
+const addLead = z.strictObject({
+  ...contact,
+  name: text('the contact’s name', 2, 120),
+  company: text('the company name', 2, 160),
+  apps: z.array(z.enum(['accounting', 'payroll', 'people', 'attendance'])).max(4).default([]),
+  users: fields.users,
+  note: z.string().trim().max(1000).optional(),
+  followUp: z.iso.date().optional(),
+  reviewed: z.array(z.string().min(1).max(64)).max(25).default([]),
+}).superRefine(needsContact);
+const contactMatches = (db: PlatformDb, { email, phone }: z.infer<typeof findLead>) =>
+  db.demoRequest.findMany({
+    where: { OR: [...(email ? [{ email }] : []), ...(phone ? [{ phone }] : [])] },
+    select: { id: true, name: true, company: true, email: true, phone: true, status: true, assignedToUserId: true, createdAt: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 26,
+  });
+const leadWriters = requireOperatorRole('SALES', 'SUPPORT', 'BILLING');
+opsDemoRequestsRouter.post('/ops/demo-requests/find', leadWriters, (req, res) =>
+  outsideTenant('ops: check existing leads', async () => {
+    const parsed = findLead.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
+    const rows = await contactMatches(platformPrisma, parsed.data);
+    res.json({ matches: await withOwners(rows.slice(0, 25)), more: rows.length > 25 });
+  }),
+);
+
+opsDemoRequestsRouter.post('/ops/demo-requests', leadWriters, requireOperatorStepUp, (req, res) =>
+  outsideTenant('ops: add a lead from a conversation', async () => {
+    const parsed = addLead.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message });
+    const { email, phone, name, company, apps, users, note, followUp, reviewed } = parsed.data;
+    const followUpAt = followUp ? new Date(followUp + 'T00:00:00+05:30') : null;
+    if (followUpAt && +followUpAt < +endOfTodayIst() - DAY) return res.status(400).json({ error: 'Choose today or a later date in India.' });
+    const operatorUserId = req.auth!.userId;
+    const result = await platformPrisma.$transaction(async tx => {
+      // Staff may enter just one of the two contacts. Always lock email
+      // before phone so overlapping submissions wait in the same order.
+      for (const value of [email, phone]) {
+        if (value) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'ops-lead:' + value}, 0))`;
+      }
+      const matches = await contactMatches(tx, parsed.data);
+      const key = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+      if (matches.some(m => !reviewed.includes(m.id) || key(m.company) === key(company))) return { matches };
+      const row = await tx.demoRequest.create({
+        data: { name, company, email, phone, apps: [...new Set(apps)], users, note: note || null, followUpAt,
+          assignedToUserId: operatorUserId, source: 'staff', sourceDetail: { channel: 'staff' } },
+        select: { id: true },
+      });
+      await tx.operatorAuditEvent.create({ data: {
+        operatorUserId, action: 'DEMO_LEAD_CREATED', ip: clientIp(req) ?? null,
+        userAgent: req.headers['user-agent']?.slice(0, 300) ?? null,
+        detail: { demoRequestId: row.id, followUp: followUp ?? null },
+      } });
+      return row;
+    });
+    if ('matches' in result) return res.status(409).json({
+      error: 'Check the matching leads before continuing.', code: 'LEAD_MATCH',
+      matches: await withOwners(result.matches.slice(0, 25)), more: result.matches.length > 25,
+    });
+    res.status(201).json(result);
+  }),
+);
 
 /** Every request, newest first, by status. */
 opsDemoRequestsRouter.get('/ops/demo-requests', (req, res) =>
