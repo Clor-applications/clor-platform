@@ -10,18 +10,27 @@
 .con-proof-review { margin-top: 6px; }
 .con-proof-help, .con-proof-live, .con-proof-time { color: rgb(var(--fg-muted)); }
 .con-proof-row { border-bottom: 1px solid rgb(var(--border)); }
-.con-proof-row summary { display: grid; grid-template-columns: minmax(10rem, 1.45fr) 1fr minmax(11rem,1fr) minmax(9rem,1fr); align-items: center; gap: 8px; min-height: 52px; padding-block: 8px; cursor: pointer; list-style: none; }
+.con-proof .con-key { white-space: nowrap; }
+.con-proof-row summary { list-style: none; cursor: pointer; }
+.con-proof-columns { display: grid; width: 100%; grid-template-columns: minmax(10rem, 1.45fr) 1fr minmax(11rem,1fr) minmax(9rem,1fr); align-items: center; gap: 8px; min-height: 52px; padding-block: 8px; }
 .con-proof-row summary::-webkit-details-marker { display: none; }
 .con-proof-row summary:hover { background: rgb(var(--surface-sunken)); }
 .con-proof-row summary:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .con-proof .con-pill { justify-self: start; height: auto; min-height: 24px; white-space: normal; }
-.con-proof-body { margin: 0 0 16px 22px; max-width: 72ch; }
+.con-proof-body { margin: 0 12px 16px 34px; max-width: 72ch; }
 .con-proof-body ul, .con-proof-body ol { list-style: none; margin: 12px 0; padding: 0; }
 .con-proof-body ul li { display: flex; justify-content: space-between; gap: 6px; flex-wrap: wrap; padding-block: 6px; }
 .con-proof-body ol li { padding: 8px 12px; border-inline-start: 2px solid rgb(var(--border)); }
 @media (max-width: 1020px) {
-  .con-proof-row summary { grid-template-columns: 1fr 1fr; padding-block: 12px; }
+  .con-proof-columns { grid-template-columns: 1fr auto; padding-block: 10px; }
+  .con-proof .con-pill { justify-self: end; }
+  .con-proof-columns .con-pill { max-width: 10rem; }
   .con-proof-name { grid-column: 1 / -1; }
   .con-proof-time { grid-column: 1 / -1; }
-  .con-proof-body { margin-left: 0; }
+  .con-proof-body { margin-inline: 12px; }
+}
+
+@media (max-width: 374px) {
+  .con-proof-columns { grid-template-columns: 1fr; gap: 5px; }
+  .con-proof-columns .con-pill { justify-self: start; }
 }
