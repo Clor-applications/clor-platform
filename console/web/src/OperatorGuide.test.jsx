@@ -12,6 +12,7 @@ import IncidentBrief from './IncidentBrief';
 import { GuardProvider, useLoad } from './kit';
 import { useNotifications } from './Notifications';
 import { guides, roleNotes } from './operatorGuides';
+import { operatorQuestions } from './operatorQuestions';
 import { shiftAdvice } from './operatorStatus';
 
 const overview = { data: {
@@ -39,13 +40,19 @@ it.each(['VIEWER', 'ENGINEER', 'OWNER'])('offers help for exactly the screens av
   await user.click(await screen.findByText('How to use this page'));
   const guide = within(screen.getByText(roleNotes[role]).closest('details'));
   const paths = Object.keys(guides).filter(path => path !== '/' && (role === 'OWNER' || path !== '/members'));
-  expect(guide.getAllByRole('link').map(a => a.getAttribute('href')).sort()).toEqual(paths.sort());
+  const directory = within(guide.getByRole('group', { name: 'Guide pages and definitions' }));
+  expect(directory.getAllByRole('link').map(a => a.getAttribute('href')).sort()).toEqual(paths.sort());
+  for (const link of guide.getAllByRole('link')) expect(paths).toContain(link.getAttribute('href'));
   for (const path of paths) {
     expect(guides[path].steps).toHaveLength(3);
     expect(guides[path].verify).toBeTruthy();
     expect(guides[path].help).toBeTruthy();
   }
   const input = guide.getByRole('searchbox');
+  await user.type(input, 'money deducted twice');
+  expect(guide.getByText(/Do not ask them to pay again/)).toBeVisible();
+  expect(guide.getByRole('link', { name: 'Open Monitoring & fixes' })).toHaveAttribute('href', '/monitoring');
+  await user.clear(input);
   await user.type(input, 'request id');
   expect(guide.getByText('Request ID')).toBeVisible();
   expect(guide.getByRole('link')).toHaveAttribute('href', '/monitoring');
@@ -57,6 +64,21 @@ it.each(['VIEWER', 'ENGINEER', 'OWNER'])('offers help for exactly the screens av
   expect(window.location.pathname).toBe('/notifications');
   expect(screen.getByRole('main')).toHaveFocus();
   expect(screen.getByText('How to use this page').closest('details').open).toBe(false);
+});
+
+it.each([
+  ["a client can't log in", '/control'], ['screen is blank', '/control'],
+  ['money deducted twice', '/monitoring'], ['invoice won’t save', '/monitoring'],
+  ['attendance punches missing', '/integrations'], ['lost my phone', '/sign-in'],
+  ['button is disabled', '/sign-in'], ['why is it in draft?', '/pulls'],
+  ['why staging?', '/releases'], ['how to approve it', '/releases'],
+  ['is it live?', '/releases'], ['can I say it is fixed?', '/monitoring'],
+])('answers “%s” only with an available screen', (query, path) => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  const answers = operatorQuestions(query, screens);
+  expect(answers).toHaveLength(1);
+  expect(answers[0]).toMatchObject({ path, first: expect.any(String), contact: expect.any(String), verify: expect.any(String) });
+  expect(operatorQuestions(query, screens.filter(s => s.path !== path))).toEqual([]);
 });
 
 it('prioritises customer warnings, links to the correct incident, and labels sample data', () => {

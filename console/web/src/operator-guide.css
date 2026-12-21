@@ -38,6 +38,14 @@
 .con-guide-search { position: relative; margin: 6px 0 8px; }
 .con-guide-search svg { position: absolute; left: 12px; top: 12px; }
 .con-guide-search input { padding-left: 34px; }
+.con-questions { margin-top: 10px; }
+.con-questions summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 6px; min-height: 44px; }
+.con-questions summary::-webkit-details-marker { display: none; }
+.con-questions[open] > summary svg, .con-questions details[open] > summary svg { transform: rotate(180deg); }
+.con-questions > details { border-top: 1px solid rgb(var(--border)); }
+.con-questions > details[open] { background: rgb(var(--surface-sunken)); border-radius: 8px; padding: 0 8px 10px; }
+.con-questions dl { padding: 0 6px; }
+.con-questions a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px; color: inherit; text-decoration: underline; font-weight: 600; }
 .con-guide-results { max-height: min(312px, 45svh); overflow-y: auto; }
 .con-guide-results :is(a, summary, p) { padding: 10px 6px; }
 .con-guide-results a { justify-content: space-between; font-weight: 600; border-top: 1px solid rgb(var(--border)); }
