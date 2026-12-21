@@ -12,7 +12,7 @@ import { PageHead, ago } from '../../apps/admin/src/screens/wsKit';
 import { APP_NAMES, Pager, REASON, reasonShort, when, errorWords } from './kit';
 import { opsDenials, opsFeatureSwitches, opsOrganisations, opsUsers } from './api';
 import './lists.css';
-import { Button } from '@ui/components/ui/Primitives';
+import { FilteredExport } from './FilteredExport';
 
 /**
  * The console's lists across every account (R&D OPS-05, 06, 08, 09; server:
@@ -296,44 +296,18 @@ const USER_STATUS = {
   'no-membership': ['No membership', 'ws-pill ws-pill--off'],
 };
 const signInWords = (s) => [s.method === 'sso' ? `Single sign-on${s.provider ? ` (${s.provider})` : ''}` : 'Password', s.twoFactor ? 'authenticator' : null].filter(Boolean).join(' · ');
-const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+const userColumns = [
+  ['Name', 'name'], ['Email', 'email'], ['Accounts', u => u.accounts.join('; ')], ['Companies', 'companies'],
+  ['Highest role', u => ROLE_WORD[u.role] || u.role], ['Sign-in', u => signInWords(u.signIn)],
+  ['Last sign-in', u => dayTimeText(u.lastLoginAt)], ['Status', u => USER_STATUS[u.status]?.[0] || u.status],
+];
 
 export function Users({ openAccount }) {
   const [view, setView] = useState({ q: '', signIn: 'all', status: 'all', sort: 'recent', page: 0 });
   const { data, error, retry, searchRef, resultsRef, goToPage, clear } = useList(opsUsers, view, setView);
   const review = usePageReview(data?.users);
-  const [exporting, setExporting] = useState(false);
   const set = (patch) => setView((v) => ({ ...v, ...patch, page: 0 }));
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
-
-  /* Export what the filters show, every page of it (up to 5,000 people). */
-  const exportCsv = async () => {
-    setExporting(true);
-    try {
-      const rows = [];
-      for (let page = 0; page < 100; page++) {
-        const r = await opsUsers({ ...view, page });
-        rows.push(...r.users);
-        if ((page + 1) * r.pageSize >= r.total) break;
-      }
-      const lines = [['Name', 'Email', 'Accounts', 'Companies', 'Highest role', 'Sign-in', 'Last sign-in', 'Status'].map(csvCell).join(',')];
-      for (const u of rows) {
-        lines.push(
-          [u.name, u.email, u.accounts.map((a) => a.name).join('; '), u.companies, ROLE_WORD[u.role] || u.role || '', signInWords(u.signIn), dayTimeText(u.lastLoginAt), USER_STATUS[u.status]?.[0] || u.status]
-            .map(csvCell)
-            .join(','),
-        );
-      }
-      const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'clor-users.csv';
-      a.click();
-      URL.revokeObjectURL(url);
-    } finally {
-      setExporting(false);
-    }
-  };
 
   return (
     <>
@@ -341,11 +315,10 @@ export function Users({ openAccount }) {
         title="Users"
         description="People who can sign in, across all accounts. One person can belong to many accounts, for example a CA firm."
         counts={data ? `${data.total.toLocaleString('en-IN')} ${data.total === 1 ? 'person' : 'people'}` : null}
-        actions={
-          <Button plain className="ws-btn ws-btn--quiet" loading={exporting} disabled={!data?.total} onClick={exportCsv}>
-            Export
-          </Button>
-        }
+        actions={data && <FilteredExport data={data} visible={data.users} refresh={retry}
+          fileName="clor-users" subject={data.total === 1 ? 'user' : 'users'} columns={userColumns}
+          description="It contains email addresses and sign-in details."
+          load={() => opsUsers({ ...view, page: 0, exportCount: data.total })} />}
       />
       <div className="ops-list-panel" role="region" aria-label={`Users, page ${view.page + 1}`} tabIndex={-1} ref={resultsRef}>
         <div className="ops-filters" role="search">
