@@ -322,8 +322,8 @@ export async function collectedInvoiceRows(from: Date, before?: Date) {
   // Prisma stores paidAt as a UTC timestamp without a time zone. Comparing it to
   // a timestamptz would shift the boundary by the PostgreSQL session offset.
   const end = before ? Prisma.sql`AND invoice."paidAt" < ${before.toISOString()}::timestamp` : Prisma.empty;
-  return platformPrisma.$queryRaw<{ paidAt: Date; paidAmount: number | null; total: number }[]>`
-    SELECT invoice."paidAt", invoice."paidAmount", invoice.total
+  return platformPrisma.$queryRaw<{ id: string; accountId: string; number: string | null; paidAt: Date; paidAmount: number | null; total: number }[]>`
+    SELECT invoice.id, invoice."accountId", invoice.number, invoice."paidAt", invoice."paidAmount", invoice.total
     FROM "BillingInvoice" invoice
     WHERE invoice."paidAt" >= ${from.toISOString()}::timestamp ${end} AND invoice."voidedAt" IS NULL
       AND NOT EXISTS (SELECT 1 FROM "BillingCreditEntry" credit WHERE credit."invoiceId" = invoice.id)
