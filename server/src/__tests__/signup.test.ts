@@ -385,7 +385,8 @@ describe('Trials in the operator console', () => {
     await setup(b.token, { companyName: name }).expect(201);
     const result = (await search('CONFIRMED', name.toUpperCase())).body;
     expect(result.total).toBe(1);
-    const demo = await platformPrisma.demoRequest.create({ data: { name: 'Asha Rao', company: name, apps: ['accounting'], email: b.email } });
+    const due = new Date(Date.now() - 86400000);
+    const demo = await platformPrisma.demoRequest.create({ data: { name: 'Asha Rao', company: name, apps: ['accounting'], email: b.email, followUpAt: due } });
     const details = () => request(app).get('/api/ops/demo-requests/' + demo.id).set(bearer(op.token)).expect(200);
     expect((await details()).body).toMatchObject({ account: null, trialAccount: { id: result.signups[0].accountId }, request: { accountId: null } });
     await platformPrisma.demoRequest.update({ where: { id: demo.id }, data: { email: a.email } });
@@ -397,6 +398,9 @@ describe('Trials in the operator console', () => {
     await link('unrelated').expect(409);
     await link(accountId).expect(200);
     await link(accountId).expect(200);
+    const calls = (await request(app).get('/api/ops/my-work').set(h).query({ accountId, kind: 'demo' }).expect(200)).body;
+    expect(calls.items).toMatchObject([{ id: demo.id }]);
+    expect(Date.parse(calls.items[0].dueAt)).toBe(+due);
     expect((await details()).body).toMatchObject({ trialAccount: null, account: { id: accountId }, trialLinkedAt: expect.any(String) });
     expect((await request(app).post(`/api/ops/signups/${b.row.id}/resend`).set(h).expect(409)).body.code).toBe('CONFIRMED');
     const confirmed = (await request(app).get('/api/ops/signups').query({ status: 'CONFIRMED' }).set(bearer(op.token)).expect(200)).body.signups;

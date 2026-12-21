@@ -66,8 +66,9 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
       UNION ALL
       SELECT d.id, 'demo', d."accountId", d.name, d.company, d."assignedToUserId", false, false,
              d."followUpAt", d."updatedAt", NULL, NULL, NULL, NULL
-      FROM "DemoRequest" d WHERE d.status IN ('NEW', 'CONTACTED', 'DEMO_DONE')
-        AND (d."followUpAt" IS NOT NULL OR d."demoAt" IS NULL)
+      FROM "DemoRequest" d WHERE
+        (d.status IN ('NEW', 'CONTACTED', 'DEMO_DONE') AND (d."followUpAt" IS NOT NULL OR d."demoAt" IS NULL))
+        OR (d.status = 'ACCOUNT_CREATED' AND d."followUpAt" IS NOT NULL)
       UNION ALL
       SELECT d.id, 'demo', d."accountId", d.name, d.company, d."assignedToUserId", false, false,
              d."demoAt", d."updatedAt", NULL, d."demoMinutes", NULL, NULL

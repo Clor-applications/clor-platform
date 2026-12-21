@@ -136,3 +136,71 @@ it('enforces staff roles, a fresh code, valid contact details and server-control
   }
   expect(await db.demoRequest.count({ where: { email: lead.email } })).toBe(0);
 });
+
+it('keeps a linked callback in every queue, records one outcome and retains the separate appointment', async () => {
+  const sales = await staff('SALES'), read = await staff('READ_ONLY'), next = await staff('SUPPORT');
+  const lead = await make(rnd());
+  const source = 'call-' + rnd();
+  const due = at(-2880);
+  const record = await db.demoRequest.update({ where: { id: lead.id }, data: {
+    source, status: 'ACCOUNT_CREATED', accountId: sales.accountId, followUpAt: new Date(due),
+  } });
+  const list = async (view: string, op = sales) => (await request(app).get(url).set(op.h).query({ source, view }).expect(200)).body;
+  const home = async () => (await request(app).get('/api/ops/home').set(sales.h).expect(200)).body.followUpsDue;
+  const before = await home();
+  expect(before).toBeGreaterThan(0);
+  expect((await list('unassigned')).total).toBe(1);
+  const claim = (await patch(sales, lead.id, record.updatedAt, { assignedToUserId: sales.userId }).expect(200)).body.request;
+  expect((await list('mineOverdue'))).toMatchObject({ total: 1, views: { due: 1, mine: 1, unassigned: 0 } });
+  const report = await request(app).post(url + 'export').set(sales.h).send({ source, view: 'due', expected: 1, hidden: [] }).expect(200);
+  expect(report.body.rows[0]).toMatchObject({ id: lead.id, followUpAt: due });
+  const account = async () => (await request(app).get('/api/ops/my-work').set(sales.h)
+    .query({ accountId: sales.accountId, kind: 'demo', q: lead.name }).expect(200)).body;
+  const work = await account();
+  expect(work.items).toMatchObject([{ id: lead.id, timing: 'overdue' }]);
+  expect(Date.parse(work.items[0].dueAt)).toBe(Date.parse(due));
+  const call = (h: object, body: object) => request(app).post(url + lead.id + '/callback').set(h).send(body);
+  const answered = { reviewedAt: claim.updatedAt, outcome: 'REACHED', next: null, note: 'Confirmed setup' };
+  await call(read.h, answered).expect(403);
+  await call(bearer(sales), answered).expect(403);
+  await call(sales.h, { ...answered, outcome: 'NO_ANSWER' }).expect(400);
+  await call(sales.h, { ...answered, next: '2000-01-01' }).expect(400);
+  await call(sales.h, { ...answered, outcome: 'CLOSED', next: '2099-09-01' }).expect(400);
+  await call(sales.h, { ...answered, status: 'NEW' }).expect(400);
+  await request(app).patch(url + lead.id).set(sales.h).send({ followUpAt: null }).expect(409);
+  const appointment = { at: at(300), minutes: 30 };
+  const moved = (await patch(sales, lead.id, claim.updatedAt, { assignedToUserId: next.userId, appointment }).expect(200)).body.request;
+  await call(sales.h, answered).expect(409);
+  expect((await queue(next, lead.name)).total).toBe(2);
+  const retry = { reviewedAt: moved.updatedAt, outcome: 'NO_ANSWER', next: '2099-09-01' };
+  const results = await Promise.all([call(next.h, retry), call(next.h, retry)]);
+  expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+  const follow = results.find(r => r.status === 200)!.body.callback;
+  expect(follow).toMatchObject({ status: 'ACCOUNT_CREATED', followUpAt: '2099-08-31T18:30:00.000Z' });
+  expect((await list('mineOverdue', next)).total).toBe(0);
+  expect(await home()).toBe(before - 1);
+  const contact = { ...answered, reviewedAt: follow.updatedAt };
+  await call(next.h, contact).expect(200);
+  await call(next.h, contact).expect(409);
+  expect((await account()).items).toMatchObject([{ id: lead.id, demoMinutes: 30 }]);
+  const detail = (await request(app).get(url + lead.id).set(read.h).expect(200)).body;
+  expect(detail.request).toMatchObject({ status: 'ACCOUNT_CREATED', accountId: sales.accountId, demoAt: appointment.at, followUpAt: null, note: null });
+  const history = detail.history.filter(e => e.action === 'DEMO_CALLBACK_RECORDED');
+  expect(history).toHaveLength(2);
+  expect(history[0].detail).toMatchObject({ outcome: 'REACHED', note: 'Confirmed setup', at: null });
+  await patch(next, lead.id, detail.request.updatedAt, { appointment: 'done' }).expect(200);
+  expect((await account()).total).toBe(0);
+  expect((await list('mine', next)).total).toBe(0);
+}, 90000);
+
+it('records first contact and can close only the next call without closing the lead', async () => {
+  const op = await staff('BILLING');
+  const lead = await make(rnd());
+  const row = (await patch(op, lead.id, lead.updatedAt, { followUpAt: at(120) }).expect(200)).body.request;
+  const call = (body: object) => request(app).post(url + lead.id + '/callback').set(op.h).send(body);
+  const result = await call({ reviewedAt: row.updatedAt, outcome: 'REACHED', next: '2099-02-01' }).expect(200);
+  expect(result.body.callback).toMatchObject({ status: 'CONTACTED', followUpAt: '2099-01-31T18:30:00.000Z' });
+  const done = await call({ reviewedAt: result.body.callback.updatedAt, outcome: 'CLOSED', next: null }).expect(200);
+  expect(done.body.callback).toMatchObject({ status: 'CONTACTED', followUpAt: null });
+  await call({ reviewedAt: done.body.callback.updatedAt, outcome: 'REACHED', next: null }).expect(409);
+});

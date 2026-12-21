@@ -317,6 +317,7 @@ const endOfTodayIst = (now = new Date()) => {
   return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + 1) - 330 * 60_000);
 };
 const OPEN_STATUSES = ['NEW', 'CONTACTED', 'DEMO_DONE'];
+const CALLBACK_STATUSES = [...OPEN_STATUSES, 'ACCOUNT_CREATED'];
 const PAGE = 25;
 
 // Keep contact details out of URLs and browser history. The public form has
@@ -427,14 +428,15 @@ function demoFilters(filters: z.infer<typeof listQuery>, me: string) {
   const range = !from && !to ? {} : dateBy === 'demo' ? { demoAt: bounds } : dateBy === 'followUp'
     ? { followUpAt: bounds } : { createdAt: bounds };
   const active = { status: { in: OPEN_STATUSES } };
+  const callback = { status: { in: CALLBACK_STATUSES }, followUpAt: { not: null } };
   const scheduled = { demoAt: { not: null } };
   const subsets = {
     all: {},
-    mine: { assignedToUserId: me, OR: [active, scheduled] },
-    unassigned: { ...active, assignedToUserId: null },
+    mine: { assignedToUserId: me, OR: [active, scheduled, callback] },
+    unassigned: { OR: [active, callback], assignedToUserId: null },
     scheduled,
-    due: { ...active, followUpAt: { lt: dueBy } },
-    mineOverdue: { ...active, assignedToUserId: me, followUpAt: { lt: new Date(+dueBy - DAY) } },
+    due: { ...callback, followUpAt: { lt: dueBy } },
+    mineOverdue: { ...callback, assignedToUserId: me, followUpAt: { lt: new Date(+dueBy - DAY) } },
     minePast: { assignedToUserId: me, demoAt: { lt: checkedAt } },
   };
   const byStatus = status === 'all' ? {} : { status };
@@ -481,7 +483,7 @@ opsDemoRequestsRouter.post('/ops/demo-requests/export', leadWriters, requireOper
       return named.map(({ email, phone, assignedToUserId, assignedToName, followUpAt, ...lead }) => ({
         ...lead, contact: email || phone,
         ...(!hidden.includes('owner') && { assignedToName }),
-        followUpAt: OPEN_STATUSES.includes(lead.status) ? followUpAt : null,
+        followUpAt: CALLBACK_STATUSES.includes(lead.status) ? followUpAt : null,
       }));
     }, { isolationLevel: 'RepeatableRead' });
     if (!rows) return res.status(409).json({ error: 'The list changed. Refresh and check it again.' });
@@ -624,6 +626,46 @@ opsDemoRequestsRouter.get('/ops/demo-requests/:id', (req, res) =>
   }),
 );
 
+const callbackBody = z.strictObject({
+  reviewedAt: z.string().datetime({ offset: true }),
+  outcome: z.enum(['REACHED', 'NO_ANSWER', 'CLOSED']),
+  next: z.iso.date().nullable(),
+  note: z.string().trim().max(500).optional(),
+});
+
+// Recording a call changes only this request. Keep appointments and billing
+// work separate and commit the staff history and next date together.
+opsDemoRequestsRouter.post('/ops/demo-requests/:id/callback', leadWriters, requireOperatorStepUp, (req, res) =>
+  outsideTenant('ops: record demo callback', async () => {
+    const parsed = callbackBody.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Check the call result, note and next date.' });
+    const { reviewedAt, outcome, next, note } = parsed.data;
+    const id = String(req.params.id);
+    const followUpAt = next ? new Date(next + 'T00:00:00+05:30') : null;
+    if ((outcome === 'CLOSED' && next) || (outcome === 'NO_ANSWER' && !next) ||
+      (followUpAt && +followUpAt < +endOfTodayIst() - DAY)) {
+      return res.status(400).json({ error: 'For another call, choose today or later in India. Leave the date empty when closing.' });
+    }
+    const saved = await platformPrisma.$transaction(async tx => {
+      const r = await tx.demoRequest.findUnique({ where: { id } });
+      if (!r?.followUpAt || !CALLBACK_STATUSES.includes(r.status) || +r.updatedAt !== Date.parse(reviewedAt)) return null;
+      const status = outcome === 'REACHED' && r.status === 'NEW' ? 'CONTACTED' : r.status;
+      const updatedAt = new Date(Math.max(Date.now(), +r.updatedAt + 1));
+      const changed = await tx.demoRequest.updateMany({
+        where: { id, status: r.status, updatedAt: r.updatedAt, followUpAt: r.followUpAt, provisioningAt: null },
+        data: { followUpAt, updatedAt, ...(status !== r.status && { status, statusChangedAt: updatedAt, statusChangedByUserId: req.auth!.userId }) },
+      });
+      if (!changed.count) return null;
+      await audit(req, 'DEMO_CALLBACK_RECORDED', {}, {
+        demoRequestId: id, outcome, previous: r.followUpAt, at: followUpAt, from: r.status, to: status, note: note || undefined,
+      }, { tx, customerLog: false });
+      return { id, updatedAt, outcome, followUpAt, status };
+    });
+    if (!saved) return res.status(409).json({ code: 'REQUEST_CHANGED', error: 'This request changed. Check the latest call history before trying again.' });
+    res.json({ callback: saved });
+  }),
+);
+
 const statusBody = z
   .object({
     status: z.enum(SETTABLE).optional(),
@@ -656,6 +698,7 @@ opsDemoRequestsRouter.patch('/ops/demo-requests/:id', requireOperatorRole('SALES
     const host = b.assignedToUserId === undefined ? r.assignedToUserId : b.assignedToUserId;
     const handingOff = host !== r.assignedToUserId;
     const linked = r.status === 'ACCOUNT_CREATED';
+    if (linked && b.followUpAt !== undefined && !b.reviewedAt) return stale();
     if (linked && b.status !== undefined) return res.status(409).json({ error: 'The account is made. Its status stays closed.', code: 'ACCOUNT_CREATED' });
     if (b.reviewedAt ? Date.parse(b.reviewedAt) !== r.updatedAt.getTime()
       : b.appointment !== undefined || (handingOff && r.assignedToUserId) || (r.demoAt && b.status !== undefined)) return stale();

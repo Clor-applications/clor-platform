@@ -794,8 +794,8 @@ opsRouter.get('/ops/home', (req, res) =>
     const [newDemos, demosToday, followUpsDue, trialsEnding, failedPayments, failedEmails, suspended, overdue, alertsOpen, alertsCritical, ticketsOpen] = await Promise.all([
       platformPrisma.demoRequest.count({ where: { status: 'NEW' } }),
       platformPrisma.demoRequest.count({ where: { createdAt: { gte: startOfDay } } }),
-      /* Leads with a call due today or earlier, still open. */
-      platformPrisma.demoRequest.count({ where: { followUpAt: { lt: endOfDay }, status: { in: ['NEW', 'CONTACTED', 'DEMO_DONE'] } } }),
+      /* Promised calls stay due when the demo becomes a trial. */
+      platformPrisma.demoRequest.count({ where: { followUpAt: { lt: endOfDay }, status: { in: ['NEW', 'CONTACTED', 'DEMO_DONE', 'ACCOUNT_CREATED'] } } }),
       platformPrisma.subscription.count({ where: { status: 'trialing', trialEndsAt: { gte: new Date(now), lte: new Date(now + 7 * DAY) } } }),
       /* A payment the gateway told us about that could not be applied, this week. */
       platformPrisma.paymentEvent.count({ where: { status: 'FAILED', receivedAt: { gte: weekAgo } } }),

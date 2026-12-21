@@ -228,6 +228,8 @@ describe('Demo requests in the operator console', () => {
     const { id } = await platformPrisma.demoRequest.findFirstOrThrow({ where: { email: body.email } });
 
     await request(app).post(`/api/ops/demo-requests/${id}/create-account`).set(h).send({}).expect(400);
+    const due = new Date(Date.now() - 86400000);
+    await platformPrisma.demoRequest.update({ where: { id }, data: { followUpAt: due } });
     const first = await request(app).post(`/api/ops/demo-requests/${id}/create-account`).set(h).send({ state: 'Karnataka' }).expect(201);
     expect(first.body.created).toBe(true);
     const accountId = first.body.account.id;
@@ -251,7 +253,10 @@ describe('Demo requests in the operator console', () => {
     expect(switches.filter((s) => s.enabled).map((s) => s.key).sort()).toEqual(['attendance', 'payroll']);
 
     const row = await platformPrisma.demoRequest.findUniqueOrThrow({ where: { id } });
-    expect(row).toMatchObject({ status: 'ACCOUNT_CREATED', accountId });
+    expect(row).toMatchObject({ status: 'ACCOUNT_CREATED', accountId, followUpAt: due });
+    const calls = (await request(app).get('/api/ops/my-work').set(h).query({ accountId, kind: 'demo' }).expect(200)).body;
+    expect(calls.items).toMatchObject([{ id }]);
+    expect(Date.parse(calls.items[0].dueAt)).toBe(+due);
     expect((await request(app).patch(`/api/ops/demo-requests/${id}`).set(h).send({ status: 'NEW' }).expect(409)).body.code).toBe('ACCOUNT_CREATED');
 
     /* One set-password email, and the link in it sets a password the owner can sign in with. */
