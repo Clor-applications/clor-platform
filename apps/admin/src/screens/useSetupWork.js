@@ -10,14 +10,19 @@ export function useSetupWork(orgId) {
   const path = orgId && '/orgs/' + encodeURIComponent(orgId) + '/setup-work';
   const read = useCallback(async () => {
     const result = await apiFetch(path, { skipWarehouseHeader: true });
-    if (result?.orgId !== orgId || !Array.isArray(result.steps) || !Array.isArray(result.members) || !result.issues) {
+    if (result?.orgId !== orgId || !result.me || !Array.isArray(result.steps) || !Array.isArray(result.members) || !result.issues) {
       throw new Error('Setup unavailable');
     }
     return result;
   }, [orgId, path]);
 
   useEffect(() => {
-    if (!path) return undefined;
+    if (!path) {
+      setData(null);
+      setError('');
+      setNotice(null);
+      return undefined;
+    }
     let live = true;
     read().then(result => { if (live) setData(result); }, () => {
       if (live) setError('Could not check assignments. You can still follow the setup steps.');
@@ -49,6 +54,13 @@ export function useSetupWork(orgId) {
       setBusy(false);
     }
   }
-  return { data, error, busy, notice, save, loading: Boolean(path && !data && !error),
-    reload: () => { setError(''); setAttempt(n => n + 1); } };
+  const current = path && data?.orgId === orgId ? data : null;
+  return { data: current, error: path ? error : '', busy, notice, save, loading: Boolean(path && !current && !error),
+    reload: () => {
+      if (busy) return;
+      setNotice(null);
+      setData(null);
+      setError('');
+      setAttempt(n => n + 1);
+    } };
 }
