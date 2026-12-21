@@ -199,3 +199,41 @@ it('practises a first shift with feedback, a fresh start and no outgoing message
   expect(copy).not.toHaveBeenCalled();
   expect(request).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['who can approve this quote?', 'Price or approval', 'Billing', 'demos'],
+  ['approval for an expired discount', 'Price or approval', 'Billing', 'demos'],
+  ['demo call back', 'Book a demo', 'Sales', 'demos'],
+  ['free trial ending', 'Free trial', 'Sales', 'trials'],
+  ['renewal approval', 'Next bill', 'Billing', 'subscriptions'],
+  ['client lost access', 'Missing access', 'Support', 'tickets'],
+  ['client sees another company after login', 'Wrong company', 'Support', 'tickets'],
+])('routes %s to the right team without suggesting software approval', (query, label, team, destination) => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  expect(operatorQuestions(query, screens)).toMatchObject([{ label, team, destination }]);
+  expect(operatorQuestions(query, screens.filter(s => s.path !== '/control'))).toEqual([]);
+});
+
+it('copies only the fixed staff note and leaves the search private', async () => {
+  const user = userEvent.setup();
+  const { default: OperatorGuide } = await import('./OperatorGuide');
+  const screens = Object.keys(guides).map(path => ({ path, label: path }));
+  render(<OperatorGuide role="VIEWER" current={screens[0]} screens={screens} go={vi.fn()} />);
+  await user.click(screen.getByText('How to use this page'));
+  await user.type(screen.getByRole('searchbox'), 'quote approval secret999');
+  expect(screen.queryByText('Who can approve a release?')).toBeNull();
+  expect(screen.getByText('Demo requests')).toBeVisible();
+  expect(screen.queryByRole('link', { name: /Open Demo requests/ })).toBeNull();
+  await user.click(screen.getByText('Prepare a note for Billing'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  const note = await navigator.clipboard.readText();
+  expect(note).toContain('compare the saved quote');
+  expect(note).not.toContain('secret999');
+  await user.clear(screen.getByRole('searchbox'));
+  await user.type(screen.getByRole('searchbox'), 'free trial');
+  expect(screen.queryByText('Prepare a note for Billing')).toBeNull();
+  await user.click(screen.getByText('Prepare a note for Sales'));
+  vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('Denied'));
+  await user.click(screen.getByRole('button', { name: 'Copy handover' }));
+  expect(await screen.findByText(/Select and copy the text above/)).toBeVisible();
+});

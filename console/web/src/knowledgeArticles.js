@@ -1,7 +1,16 @@
+import { clientQuestions } from './clientQuestions';
+
 const guide = 'Platform guides';
 const troubleshoot = 'Troubleshooting';
 
 export const knowledgeArticles = [
+  ...clientQuestions.map(question => ({
+    id: question.id, title: question.title, category: troubleshoot, area: question.team,
+    summary: 'Client call · ' + question.label, keywords: question.workspace, question,
+    steps: [['Check first', question.first], ['Who can help', question.contact]],
+    verify: question.verify, links: [['Find Ops shortcuts', '/control?task=operations']],
+    related: ['ops-portal', 'admin-centre'],
+  })),
   {
     id: 'find-a-request', category: troubleshoot, area: 'Console', title: 'Find what happened to a request',
     summary: 'Use the request ID shown with a CLOR error to identify the failed operation.',
