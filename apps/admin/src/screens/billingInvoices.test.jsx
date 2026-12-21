@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 /* The customer's side of roadmap item 8: CLOR's invoices in Workspace, Billing, and how to pay one. */
@@ -99,6 +100,74 @@ describe('invoices in Workspace, Billing', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/Paid/)));
     expect(window.location.search).toBe('');
     expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  it('holds payment options after a failed return check until a fresh check and explicit confirmation', async () => {
+    window.history.replaceState(null, '', '/?paid=i1#/billing');
+    fetches.call.mockReset();
+    let offline = true;
+    const started = { ...invoice, payOnline: true, paymentStarted: true };
+    fetches.call.mockImplementation(async path => {
+      if (path.endsWith('/pay/check')) {
+        if (offline) throw new Error();
+        return { paid: false, status: 'ISSUED', canResume: true };
+      }
+      return path === '/billing/invoices' ? { invoices: [started], payOnline: true } : started;
+    });
+    render(<StrictMode><BillingPreview /></StrictMode>);
+    expect(await screen.findByText('Payment status unavailable.')).toBeVisible();
+    expect(window.location.search).toBe('');
+    expect(fetches.call.mock.calls.filter(([p]) => p.endsWith('/pay/check'))).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Pay .* online/ })).toBeNull();
+    expect(screen.queryByAltText(/UPI QR/)).toBeNull();
+    expect(screen.queryByText(/pay online by card/)).toBeNull();
+    offline = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Check payment status' }));
+    const confirm = await screen.findByRole('button', { name: 'I checked and did not pay' });
+    expect(screen.queryByRole('button', { name: /Pay .* online/ })).toBeNull();
+    fireEvent.click(confirm);
+    expect(screen.getByRole('button', { name: /Pay .* online/ })).toBeVisible();
+    expect(fetches.call.mock.calls.some(([p]) => p.endsWith('/pay'))).toBe(false);
+    fireEvent.click(screen.getByText('Close'));
+    fireEvent.click(screen.getByRole('button', { name: invoice.number }));
+    expect(await screen.findByText('Payment not confirmed.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Pay .* online/ })).toBeNull();
+  });
+
+  it('does not claim a charge failed after a lost response or send a second payment to check it', async () => {
+    fetches.call.mockReset();
+    let settled = false;
+    fetches.call.mockImplementation(async path => {
+      if (path.endsWith('/pay')) throw new Error();
+      if (path.endsWith('/pay/check')) { settled = true; return { paid: true }; }
+      const row = settled ? { ...invoice, status: 'PAID', receipt: 'RCPT-7', paidAmount: invoice.total } : { ...invoice, payOnline: true };
+      return path === '/billing/invoices' ? { invoices: [row] } : row;
+    });
+    render(<BillingPreview />);
+    fireEvent.click(await screen.findByRole('button', { name: invoice.number }));
+    fireEvent.click(await screen.findByRole('button', { name: /Pay .* online/ }));
+    expect(await screen.findByText('Payment status unavailable.')).toBeVisible();
+    expect(screen.queryByText(/Nothing was charged/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Check payment status' }));
+    expect(await screen.findByText(/Payment receipt · RCPT-7/)).toBeVisible();
+    expect(fetches.call.mock.calls.filter(([p]) => p.endsWith('/pay'))).toHaveLength(1);
+  });
+
+  it('keeps a closed invoice closed if its reply arrives after a different invoice', async () => {
+    let complete;
+    const second = { ...invoice, id: 'i2', number: 'OTHER' };
+    fetches.call.mockImplementation(async path => {
+      if (path === '/billing/invoices') return { invoices: [invoice, second] };
+      if (path.endsWith('/i1')) return new Promise(resolve => { complete = resolve; });
+      return second;
+    });
+    render(<BillingPreview />);
+    fireEvent.click(await screen.findByRole('button', { name: invoice.number }));
+    fireEvent.click(screen.getByText('Close'));
+    fireEvent.click(screen.getByRole('button', { name: 'OTHER' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Invoice OTHER' });
+    await act(async () => complete(invoice));
+    expect(dialog).toHaveAccessibleName('Invoice OTHER');
   });
 
   it('the link in an invoice email opens that invoice once, and leaves the address clean', async () => {

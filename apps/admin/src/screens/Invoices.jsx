@@ -103,7 +103,7 @@ export default function Invoices({ params }) {
               {invoices.some(i => i.checkingPayment) && <p className="ws-notice">Finance is checking a payment. Please do not pay the invoice under review again.</p>}
               <p className="ws-foot-note ws-invoice-hint">
                 Open an invoice to print, save as PDF, or see the GST breakdown.
-                {f.unpaidCount ? (
+                {invoices.some(i => i.paymentStarted) ? <span>Open the invoice to check the payment before paying again.</span> : f.unpaidCount ? (
                   <span>{payOnline ? 'Pay an unpaid invoice online, by UPI QR, or by bank transfer.' : 'Card payments are unavailable. Open an unpaid invoice to see the UPI QR and bank details.'}</span>
                 ) : null}
               </p>

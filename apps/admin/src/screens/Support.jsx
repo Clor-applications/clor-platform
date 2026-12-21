@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, ExternalLink, Plus, Send } from '@ui/components/
 import { TicketScreenshot } from '@ui/components/ui/TicketScreenshot';
 import ScreenshotPicker from './ScreenshotPicker';
 import { getTicketScreenshot, removeTicketScreenshot, getTicket, listTickets, openTicket, replyTicket, ticketSharing, ticketCheck, ticketSolved } from '@platform/admin/account';
-import { lastErrorRef } from '@platform/http';
+import { apiFetch, lastErrorRef } from '@platform/http';
 import { hasApp, requestOpenHelp } from '@platform/context';
 import { Avatar, LoadError, Loading, PageHead, WsDrawer, ago, askDiscard } from './wsKit';
 import './workspace.css';
@@ -65,6 +65,36 @@ const ticketFromUrl = () => {
   }
 };
 
+function PaymentQuestion({ invoiceId, tickets, onOpen, onPrepare }) {
+  const [number, setNumber] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch('/billing/invoices/' + encodeURIComponent(invoiceId))
+      .then(inv => {
+        if (!cancelled) setNumber(inv?.id === invoiceId && inv.number ? inv.number : '');
+      })
+      .catch(() => { if (!cancelled) setNumber(''); });
+    return () => { cancelled = true; };
+  }, [invoiceId]);
+  if (number === null) return <p role="status">Checking invoice access…</p>;
+  if (!number) return <p role="alert">We could not open this invoice. Ask the account owner to check Billing before paying again.</p>;
+  const subject = 'Check payment for invoice ' + number;
+  const existing = tickets.find(t => t.subject === subject && t.status !== 'CLOSED' && t.status !== 'SOLVED');
+  return <section className="ws-section grid gap-2" aria-label="Payment question">
+    <h2 className="ws-h2">{subject}</h2>
+    {existing ? <>
+      <p>There is already a ticket for this payment. Check the latest reply or add a message there.</p>
+      <button type="button" className="ws-btn ws-btn--primary justify-self-start" onClick={() => onOpen(existing.id)}>Open ticket {existing.code}</button>
+    </> : <>
+      <p>Review the invoice number and message before sending. Leave out card details, bank statements and sign-in codes.</p>
+      <button type="button" className="ws-btn ws-btn--primary justify-self-start" onClick={() => onPrepare({
+        subject, category: 'BILLING',
+        body: 'Please check the payment for invoice ' + number + ' and confirm the balance before I pay again.',
+      })}>Prepare billing ticket</button>
+    </>}
+  </section>;
+}
+
 export default function Support({ params }) {
   const [rows, setRows] = useState(null);
   const [whole, setWhole] = useState(false);
@@ -119,6 +149,8 @@ export default function Support({ params }) {
           }
         />
 
+        {typeof params?.payment?.invoiceId === 'string' && rows && !error &&
+          <PaymentQuestion key={params.payment.invoiceId} invoiceId={params.payment.invoiceId} tickets={rows} onOpen={setOpenId} onPrepare={setAsking} />}
         {waiting ? (
           <p role="status" className="ws-support-notice">
             CLOR replied to {waiting === 1 ? 'one ticket' : `${waiting} tickets`} and is waiting for you.
@@ -224,13 +256,13 @@ export default function Support({ params }) {
           </div>
         ) : null}
       </div>
-      <NewTicket open={asking} onClose={() => setAsking(false)} onOpened={(t) => { setAsking(false); setOpenId(t.id); }} />
+      <NewTicket key={asking?.subject || 'new'} draft={asking?.subject ? asking : null} open={Boolean(asking)} onClose={() => setAsking(false)} onOpened={(t) => { setAsking(false); setOpenId(t.id); }} />
     </div>
   );
 }
 
-function NewTicket({ open, onClose, onOpened }) {
-  const [form, setForm] = useState(emptyTicket);
+function NewTicket({ open, onClose, onOpened, draft }) {
+  const [form, setForm] = useState(() => ({ ...emptyTicket, ...draft }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const attendanceInsidePeople = hasApp('people');
@@ -277,13 +309,13 @@ function NewTicket({ open, onClose, onOpened }) {
       widthClass="w-[min(36rem,100vw)]"
       title="New ticket"
       description="CLOR support answers by email, usually within one working day."
-      actions={
-        <>
+      footer={
+        <div className="ws flex flex-wrap justify-end gap-2">
           <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={async () => { if (await askDiscard(dirty)) discardTicket(); }}>Cancel</button>
           <button type="submit" form="ws-ticket" className="ws-btn ws-btn--primary" disabled={!valid || busy} aria-describedby={sendRule ? 'ws-ticket-rule' : undefined}>
             <Send size={16} aria-hidden="true" /> {busy ? 'Sending…' : 'Send to CLOR'}
           </button>
-        </>
+        </div>
       }
     >
       <form id="ws-ticket" className="ws-support-ticket-form" onSubmit={send}>

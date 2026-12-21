@@ -12,8 +12,8 @@ vi.mock('@platform/admin/account', () => ({
   ticketCheck: (...a) => api.ticketCheck(...a),
   ticketSolved: (...a) => api.ticketSolved(...a),
 }));
-const last = vi.hoisted(() => ({ code: null }));
-vi.mock('@platform/http', () => ({ lastErrorRef: () => last.code }));
+const last = vi.hoisted(() => ({ code: null, fetch: vi.fn() }));
+vi.mock('@platform/http', () => ({ lastErrorRef: () => last.code, apiFetch: last.fetch }));
 
 import Support from './Support';
 
@@ -26,6 +26,30 @@ beforeEach(() => {
 
 /* Ops plan P1: customers ask CLOR from the Workspace and follow the answer there. */
 describe('Help and support', () => {
+  it('prepares a billing request only after checking access, without submitting it', async () => {
+    api.listTickets.mockResolvedValue({ tickets: [] });
+    last.fetch.mockResolvedValue({ id: 'my-id', number: 'INV-22', paymentReference: 'private123' });
+    render(<Support params={{ payment: { invoiceId: 'my-id' } }} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Prepare billing ticket' }));
+    expect(last.fetch).toHaveBeenCalledWith('/billing/invoices/my-id');
+    expect(screen.getByLabelText('What is it?')).toHaveValue('BILLING');
+    expect(screen.getByLabelText('Subject')).toHaveValue('Check payment for invoice INV-22');
+    expect(screen.getByLabelText('What happened').value).not.toContain('private123');
+    expect(api.openTicket).not.toHaveBeenCalled();
+  });
+
+  it('offers the matching open ticket and refuses an inaccessible invoice', async () => {
+    api.listTickets.mockResolvedValue({ tickets: [T({ subject: 'Check payment for invoice INV-22' })] });
+    last.fetch.mockResolvedValueOnce({ id: 'my-id', number: 'INV-22' }).mockRejectedValueOnce({ status: 403 });
+    const view = render(<Support params={{ payment: { invoiceId: 'my-id' } }} />);
+    expect(await screen.findByRole('button', { name: 'Open ticket T-1001' })).toBeVisible();
+    expect(screen.queryByText('Prepare billing ticket')).toBeNull();
+    view.rerender(<Support params={{ payment: { invoiceId: 'other-id' } }} />);
+    expect(await screen.findByText(/We could not open this invoice/)).toBeVisible();
+    expect(screen.queryByText('Prepare billing ticket')).toBeNull();
+    expect(api.openTicket).not.toHaveBeenCalled();
+  });
+
   it('lists tickets with plain statuses and says when CLOR is waiting for an answer', async () => {
     api.listTickets.mockResolvedValue({ wholeAccount: true, tickets: [T(), T({ id: 't2', code: 'T-1002', status: 'OPEN', subject: 'Export fails' })] });
     render(<Support />);
