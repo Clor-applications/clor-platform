@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { Activity, Check, RefreshCw } from 'lucide-react';
 
-import { checkTitle, incidentReading, openedBy } from './operatorStatus';
+import { checkTitle, contactSummary, incidentReading, openedBy } from './operatorStatus';
+import { useContactDeadline } from './useContactDeadline';
+import IncidentContact from './IncidentContact';
 import IncidentBrief from './IncidentBrief';
 import { api } from './api';
 import { Loading, Notice, Pill, When, exact, useAction } from './kit';
@@ -77,6 +79,7 @@ function Timeline({ incident, canEdit, action, busy }) {
 
 export default function CloudIncidents({ canEdit, result, incidentId, alarmId }) {
   const { data, error, expired, loading, reload } = result;
+  useContactDeadline(data?.incidents);
   const action = useAction(reload, result.validUntil);
   const [selected, setSelectedId] = useState(null);
   const requestedAlarm = data?.alarms?.find(item => item.id === alarmId);
@@ -106,7 +109,10 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
       <li className="con-incident-item" key={incident.id}>
         <button type="button" className="con-incident-expand" aria-expanded={expanded} id={`incident-trigger-${incident.id}`}
           aria-controls={`incident-${incident.id}`} onClick={() => setSelectedId(expanded ? '' : incident.id)}>
-          <span><strong>{checkTitle(alarm, incident.alarmId)}</strong><small>{openedBy(incident)}</small></span>
+          <span><strong>{checkTitle(alarm, incident.alarmId)}</strong><small>{openedBy(incident)}</small>
+            {available && incident.step !== 'VERIFIED' && (incident.contact || data.contactEnabled) &&
+              <small className="con-contact-summary">{data.preview && 'Practice · '}{contactSummary(incident.contact) || 'No one has confirmed responsibility yet.'}</small>}
+          </span>
           <Pill tone={incident.step === 'VERIFIED' ? 'ok' : 'warn'}>{step.label}</Pill>
         </button>
         <div id={`incident-${incident.id}`} hidden={!expanded}>
@@ -116,6 +122,10 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
               : <AlarmStatus state={reading} />}
           </p> : null}
           {expanded && incident.step !== 'VERIFIED' && <IncidentBrief incident={incident} alarm={alarm} preview={data.preview} available={available} />}
+          {expanded && <IncidentContact key={incident.id + ':' + incident.events.length} incident={incident}
+            editable={canEdit && available && data.contactEnabled && incident.step !== 'VERIFIED'} busy={Boolean(action.busy)}
+            preview={data.preview} confirm={minutes => action.run(incident.id + '-contact',
+              () => api.confirmContact(incident.id, incident.events.length, minutes), 'Team update time saved. No message was sent.')} />}
           {expanded && incident.step !== 'VERIFIED' && <EngineeringCheck alarm={alarm} />}
           {expanded ? <Timeline key={`${incident.id}:${incident.step}`} incident={incident} canEdit={canEdit && available && Boolean(alarm)} busy={Boolean(action.busy)}
             action={(next, note) => action.run(incident.id, () => api.advanceIncident(incident.id, next, note), next === 'VERIFIED' ? 'Recovery verified. Incident closed.' : 'Incident updated.')} /> : null}

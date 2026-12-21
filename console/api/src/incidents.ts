@@ -36,13 +36,23 @@ export interface RequestEvidence {
   request: RequestSummary;
 }
 
+// The opener remains part of the record. Only a personal acknowledgement
+// identifies the current contact, independently of who recorded progress.
+export interface IncidentContact {
+  kind: 'CONTACT';
+  memberId: string;
+  actor: string;
+  at: number;
+  nextAt: number;
+}
+
 export interface Incident {
   id: string;
   alarmId: AlarmId;
   detectedAt: number;
   owner: string;
   step: IncidentStep;
-  events: Array<IncidentEvent | RequestEvidence>;
+  events: Array<IncidentEvent | RequestEvidence | IncidentContact>;
 }
 
 export function readAlarms(raw: unknown): Alarm[] {
