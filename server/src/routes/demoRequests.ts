@@ -273,13 +273,40 @@ async function withOwners<T extends { assignedToUserId?: string | null }>(rows: 
   return rows.map((r) => ({ ...r, assignedToName: r.assignedToUserId ? name.get(r.assignedToUserId) || null : null }));
 }
 
+const demoView = z.enum(['all', 'mine', 'due', 'unassigned', 'scheduled', 'mineOverdue', 'minePast']);
+const rangeFields = {
+  dateBy: z.enum(['received', 'followUp', 'demo']).optional(),
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+};
+const validRange = (input: { from?: string; to?: string }) => !input.from || !input.to || input.from <= input.to;
 const listQuery = z.object({
   status: z.enum(['all', ...DEMO_STATUSES]).optional(),
   page: z.coerce.number().int().min(0).max(10_000).optional(),
-  /** mine: assigned to the caller; due: a follow-up today or before; unassigned: nobody looks after it yet. */
-  view: z.enum(['all', 'mine', 'due', 'unassigned', 'scheduled']).optional(),
+  view: demoView.optional(),
   source: z.string().trim().max(60).optional(),
-});
+  ...rangeFields,
+}).refine(validRange);
+
+const savedView = z.strictObject({
+  id: z.uuid(),
+  name: z.string().trim().min(1).max(48),
+  status: z.enum(['all', ...DEMO_STATUSES]),
+  view: demoView,
+  source: z.string().trim().max(60),
+  hidden: z.array(z.enum(['date', 'apps', 'size', 'users', 'owner'])).max(5)
+    .refine(values => new Set(values).size === values.length),
+  ...rangeFields,
+}).refine(validRange);
+const savedSettings = z.strictObject({
+  views: z.array(savedView).max(12),
+  pinned: z.uuid().nullable(),
+}).refine(({ views, pinned }) =>
+  new Set(views.map(v => v.id)).size === views.length &&
+  new Set(views.map(v => JSON.stringify([v.view, v.status, v.source, v.dateBy, v.from, v.to, [...v.hidden].sort()]))).size === views.length &&
+  new Set(views.map(v => v.name.toLowerCase())).size === views.length &&
+  (!pinned || views.some(v => v.id === pinned)));
+const saveSettings = z.strictObject({ revision: z.number().int().min(0).max(2147483646), settings: savedSettings });
 /** End of today in India: a follow-up "today" is due all day. */
 const endOfTodayIst = (now = new Date()) => {
   const ist = new Date(now.getTime() + 330 * 60_000);
@@ -356,42 +383,84 @@ opsDemoRequestsRouter.post('/ops/demo-requests', leadWriters, requireOperatorSte
   }),
 );
 
+// Keep personal preferences separate from lead data. Never accept a staff ID or role from the browser.
+opsDemoRequestsRouter.get('/ops/demo-requests/views', leadWriters, (req, res) =>
+  outsideTenant('ops: read my demo views', async () => {
+    res.set('Cache-Control', 'private, no-store');
+    const owner = { userId: req.auth!.userId, role: res.locals.operatorRole };
+    const row = await platformPrisma.operatorDemoViews.findUnique({ where: { userId_role: owner } });
+    res.json(row ? { revision: row.revision, settings: savedSettings.parse(row.settings) }
+      : { revision: 0, settings: { views: [], pinned: null } });
+  }),
+);
+
+opsDemoRequestsRouter.put('/ops/demo-requests/views', leadWriters, requireOperatorStepUp, (req, res) =>
+  outsideTenant('ops: update my demo views', async () => {
+    const parsed = saveSettings.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Check the view names, dates and columns. Use a different name for each view.' });
+    const { settings, revision } = parsed.data;
+    const owner = { userId: req.auth!.userId, role: res.locals.operatorRole };
+    const saved = await platformPrisma.$transaction(async tx => {
+      const changed = revision === 0
+        ? await tx.operatorDemoViews.createMany({ data: [{ ...owner, settings }], skipDuplicates: true })
+        : await tx.operatorDemoViews.updateMany({ where: { ...owner, revision }, data: { settings, revision: { increment: 1 } } });
+      if (!changed.count) return false;
+      await tx.operatorAuditEvent.create({ data: { operatorUserId: owner.userId, action: 'DEMO_VIEWS_CHANGED',
+        detail: { count: settings.views.length, hasDefault: Boolean(settings.pinned), revision: revision + 1 } } });
+      return true;
+    });
+    if (!saved) return res.status(409).json({ error: 'Your saved views changed in another window. Reload them and try again.' });
+    res.json({ revision: revision + 1, settings });
+  }),
+);
+
 /** Every request, newest first, by status. */
 opsDemoRequestsRouter.get('/ops/demo-requests', (req, res) =>
   outsideTenant('ops: demo requests', async () => {
     const parsed = listQuery.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: 'Those filters are not right. Clear them and try again.' });
-    const { status = 'all', page = 0, view = 'all', source } = parsed.data;
+    const { status = 'all', page = 0, view = 'all', source, dateBy, from, to } = parsed.data;
     const me = req.auth!.userId;
-    const dueBy = endOfTodayIst();
-    const where = {
-      ...(status !== 'all' ? { status } : {}),
-      ...(view === 'all' ? {} : view === 'scheduled' ? { demoAt: { not: null } }
-        : view === 'mine' ? { OR: [{ status: { in: OPEN_STATUSES } }, { demoAt: { not: null } }] }
-        : { AND: [{ status: { in: OPEN_STATUSES } }] }),
-      ...(source ? { source } : {}),
-      ...(view === 'mine' ? { assignedToUserId: me } : {}),
-      ...(view === 'unassigned' ? { assignedToUserId: null } : {}),
-      ...(view === 'due' ? { followUpAt: { lt: dueBy } } : {}),
+    const checkedAt = new Date();
+    const dueBy = endOfTodayIst(checkedAt);
+    const dayStart = (date: string) => new Date(date + 'T00:00:00+05:30');
+    const bounds = { ...(from ? { gte: dayStart(from) } : {}), ...(to ? { lt: new Date(+dayStart(to) + DAY) } : {}) };
+    const range = !from && !to ? {} : dateBy === 'demo' ? { demoAt: bounds } : dateBy === 'followUp'
+      ? { followUpAt: bounds } : { createdAt: bounds };
+    const active = { status: { in: OPEN_STATUSES } };
+    const scheduled = { demoAt: { not: null } };
+    const subsets = {
+      all: {},
+      mine: { assignedToUserId: me, OR: [active, scheduled] },
+      unassigned: { ...active, assignedToUserId: null },
+      scheduled,
+      due: { ...active, followUpAt: { lt: dueBy } },
+      mineOverdue: { ...active, assignedToUserId: me, followUpAt: { lt: new Date(+dueBy - DAY) } },
+      minePast: { assignedToUserId: me, demoAt: { lt: checkedAt } },
     };
-    /* Due follow-ups come first, the most overdue at the top; otherwise newest first. */
-    const orderBy = view === 'scheduled' ? [{ demoAt: 'asc' as const }, { id: 'asc' as const }] : view === 'due' ? [{ followUpAt: 'asc' as const }, { id: 'asc' as const }] : [{ createdAt: 'desc' as const }, { id: 'asc' as const }];
-    const [total, rows, counts, due, mine, unassigned, scheduled, sources] = await Promise.all([
+    const byStatus = status === 'all' ? {} : { status };
+    const bySource = source ? { source } : {};
+    const where = { AND: [range, subsets[view], byStatus, bySource] };
+    const sort = view === 'scheduled' || view === 'minePast' ? { demoAt: 'asc' as const }
+      : view === 'due' || view === 'mineOverdue' ? { followUpAt: 'asc' as const } : { createdAt: 'desc' as const };
+    const count = (key: keyof typeof subsets) => platformPrisma.demoRequest.count({ where: { AND: [range, byStatus, bySource, subsets[key]] } });
+    const byState = platformPrisma.demoRequest.groupBy({ by: ['status'], _count: true, where: { AND: [range, bySource, subsets[view]] } });
+    const byOrigin = platformPrisma.demoRequest.groupBy({ by: ['source'], _count: true, where: { source: { not: null }, AND: [range, byStatus, subsets[view]] } });
+    // Each menu shows counts within the other filters. Read one snapshot for totals and rows.
+    const [total, rows, counts, due, mine, unassigned, appointments, mineOverdue, minePast, sources] = await platformPrisma.$transaction([
       platformPrisma.demoRequest.count({ where }),
-      platformPrisma.demoRequest.findMany({ where, orderBy, skip: page * PAGE, take: PAGE }),
-      platformPrisma.demoRequest.groupBy({ by: ['status'], _count: true }),
-      platformPrisma.demoRequest.count({ where: { followUpAt: { lt: dueBy }, status: { in: OPEN_STATUSES } } }),
-      platformPrisma.demoRequest.count({ where: { assignedToUserId: me, OR: [{ status: { in: OPEN_STATUSES } }, { demoAt: { not: null } }] } }),
-      platformPrisma.demoRequest.count({ where: { assignedToUserId: null, status: { in: OPEN_STATUSES } } }),
-      platformPrisma.demoRequest.count({ where: { demoAt: { not: null } } }),
-      platformPrisma.demoRequest.groupBy({ by: ['source'], _count: true, where: { source: { not: null } } }),
-    ]);
+      platformPrisma.demoRequest.findMany({ where, orderBy: [sort, { id: 'asc' }], skip: page * PAGE, take: PAGE }),
+      byState,
+      count('due'), count('mine'), count('unassigned'), count('scheduled'), count('mineOverdue'), count('minePast'),
+      byOrigin,
+    ], { isolationLevel: 'RepeatableRead' });
     res.json({
       total,
       page,
       pageSize: PAGE,
       counts: Object.fromEntries(counts.map((c) => [c.status, Number(c._count) || 0])),
-      views: { due, mine, unassigned, scheduled },
+      checkedAt,
+      views: { due, mine, unassigned, scheduled: appointments, mineOverdue, minePast },
       sources: sources.map((x) => ({ source: x.source, count: Number(x._count) || 0 })).sort((a, b) => b.count - a.count),
       requests: (await withOwners(rows)).map(shape),
     });

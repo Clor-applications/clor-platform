@@ -2,6 +2,9 @@ import { SavedQuote, LinkTrial } from './SavedQuote';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Err, Loading, countsChanged, errorWords } from './kit';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
+import { dateChoices, dateFilters, emptyList, hiddenColumns, savedFilters } from './demoView';
+import { DemoViewControls } from './DemoViewControls';
+import { opsDemoViews } from './api';
 import { LeadEntry } from './LeadEntry';
 import { ArrowLeft } from '@ui/components/ui/lineIcons';
 
@@ -46,6 +49,8 @@ const VIEWS = [
   ['all', 'Everyone’s'],
   ['mine', 'Mine'],
   ['due', 'Follow up today'],
+  ['mineOverdue', 'My overdue follow-ups'],
+  ['minePast', 'My demos awaiting an outcome'],
   ['scheduled', 'Scheduled demos'],
   ['unassigned', 'Nobody’s yet'],
 ];
@@ -64,21 +69,58 @@ export function DemoPill({ status }) {
 }
 
 /* ------------------------------------------------------------------ list */
-export function DemoRequests({ openRequest, role, initial = {}, onFilters }) {
+export function DemoRequests(props) {
+  if (!props.onFilters || !may(props.role, 'SALES', 'SUPPORT', 'BILLING')) return <DemoList {...props} />;
+  return <PersonalDemoList key={props.role} {...props} />;
+}
+
+function PersonalDemoList(props) {
+  const [preferences, setPreferences] = useState(null);
+  const [failure, setFailure] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const reload = () => { setPreferences(null); setFailure(''); setAttempt(n => n + 1); };
+  useEffect(() => {
+    let live = true;
+    opsDemoViews().then(result => {
+      if (live) setPreferences(result);
+    }).catch(e => { if (live) setFailure(errorWords(e, 'load your saved demo views')); });
+    return () => { live = false; };
+  }, [attempt]);
+  const explicit = Object.keys(props.initial || {}).length > 0;
+  const pinned = preferences?.settings.views.find(item => item.id === preferences.settings.pinned);
+  if (!preferences && !failure) return <Loading label="Loading your demo views…" />;
+  if (failure && !explicit) return <>
+    <PageHead crumbs={['Customers and sales']} title="Demo requests" />
+    <Err onRetry={reload}>{failure} We could not check your default view.</Err>
+    <button type="button" className="ws-link" onClick={() => props.onFilters({ view: 'all' })}>Show all demo requests</button>
+  </>;
+  return <>
+    {failure && <Err onRetry={reload}>{failure} Saved views are unavailable. Using the filters in this link.</Err>}
+    <DemoList {...props} initial={pinned && !explicit ? savedFilters(pinned) : props.initial}
+      preferences={preferences} update={setPreferences} reload={reload} />
+  </>;
+}
+
+function DemoList({ openRequest, role, initial = {}, onFilters, preferences, update, reload }) {
   const [entryDay, setEntryDay] = useState('');
   const canAdd = may(role, 'SALES', 'SUPPORT', 'BILLING');
-  const [local, setLocal] = useState({ status: 'all', page: 0, view: 'all', source: '' });
+  const [local, setLocal] = useState(emptyList);
   const controlled = Boolean(onFilters);
   const view = React.useMemo(() => controlled ? {
     status: Object.hasOwn(DEMO_STATUS, initial.status) ? initial.status : 'all',
     page: /^\d+$/.test(initial.page) && Number(initial.page) <= 10000 ? Number(initial.page) : 0,
     view: VIEWS.some(([key]) => key === initial.view) ? initial.view : 'all',
     source: (initial.source || '').slice(0, 60),
-  } : local, [initial.status, initial.page, initial.view, initial.source, local, controlled]);
-  const setView = (update) => {
-    const next = update(view);
+    ...dateFilters({ dateBy: initial.dateBy, from: initial.from, to: initial.to }),
+    ...(initial.hide ? { hide: hiddenColumns(initial.hide).join(',') } : {}),
+  } : local, [initial.status, initial.page, initial.view, initial.source, initial.hide, initial.from, initial.to, initial.dateBy, local, controlled]);
+  const hidden = hiddenColumns(view.hide);
+  const summary = [VIEWS.find(([key]) => key === view.view)?.[1], DEMO_STATUS[view.status] || 'Every status', view.source || 'Every source'].join(' · ');
+  const setView = (change) => {
+    const next = change(view);
     if (!onFilters) return setLocal(next);
-    onFilters({ ...next, view: next.view === 'all' ? '' : next.view, status: next.status === 'all' ? '' : next.status });
+    // An explicit all view bypasses the operator’s pinned filters, including after refresh.
+    onFilters({ ...next, status: next.status === 'all' ? '' : next.status });
   };
   const [data, setData] = useState(null);
   const [failure, setFailure] = useState(null);
@@ -87,7 +129,7 @@ export function DemoRequests({ openRequest, role, initial = {}, onFilters }) {
   useEffect(() => {
     let live = true;
     /* Only the filters in use go on the address. */
-    opsDemoRequests({ status: view.status, page: view.page, ...(view.view !== 'all' ? { view: view.view } : {}), ...(view.source ? { source: view.source } : {}) })
+    opsDemoRequests({ status: view.status, page: view.page, ...dateFilters(view), ...(view.view !== 'all' ? { view: view.view } : {}), ...(view.source ? { source: view.source } : {}) })
       .then((r) => live && (setData({ ...r, filter: view }), setFailure(null)))
       .catch((e) => live && setFailure({ view, message: errorWords(e, 'load the demo requests') }));
     return () => {
@@ -95,10 +137,11 @@ export function DemoRequests({ openRequest, role, initial = {}, onFilters }) {
     };
   }, [view, tick]);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  const ready = data?.filter === view && !error;
   const waiting = data?.counts?.NEW || 0;
   return (
     <>
-      <PageHead crumbs={['Customers and sales']} title="Demo requests" counts={data ? (waiting ? `${waiting} new` : 'None new') : null}
+      <PageHead crumbs={['Customers and sales']} title="Demo requests" counts={ready && view.status === 'all' && view.view === 'all' && !view.source && !view.dateBy ? (waiting ? `${waiting} new` : 'None new') : null}
         actions={canAdd && <button type="button" className="ws-btn ws-btn--primary" onClick={() => setEntryDay(istDay(Date.now()))}>Find or add a lead</button>} />
       {canAdd && entryDay && <LeadEntry onClose={() => setEntryDay('')} products={APPS} statuses={DEMO_STATUS}
         today={entryDay} openRequest={id => { setEntryDay(''); openRequest(id); }} />}
@@ -107,7 +150,7 @@ export function DemoRequests({ openRequest, role, initial = {}, onFilters }) {
           {VIEWS.map(([k, l]) => (
             <option key={k} value={k}>
               {l}
-              {k !== 'all' && data?.views?.[k] ? ` (${data.views[k]})` : ''}
+              {k !== 'all' && ready && data.views?.[k] ? ` (${data.views[k]})` : ''}
             </option>
           ))}
         </select>
@@ -116,26 +159,42 @@ export function DemoRequests({ openRequest, role, initial = {}, onFilters }) {
           {Object.entries(DEMO_STATUS).map(([k, v]) => (
             <option key={k} value={k}>
               {v}
-              {data?.counts?.[k] ? ` (${data.counts[k]})` : ''}
+              {ready && data.counts?.[k] ? ` (${data.counts[k]})` : ''}
             </option>
           ))}
         </select>
-        {data?.sources?.length ? (
+        {view.source || data?.sources?.length ? (
           <select className="ui-select" style={{ width: 'auto' }} aria-label="Source" value={view.source} onChange={(e) => setView((v) => ({ ...v, source: e.target.value, page: 0 }))}>
             <option value="">Every source</option>
-            {data.sources.map((x) => (
-              <option key={x.source} value={x.source}>{x.source} ({x.count})</option>
+            {view.source && !data?.sources?.some(x => x.source === view.source) && <option value={view.source}>{view.source}</option>}
+            {(data?.sources || []).map((x) => (
+              <option key={x.source} value={x.source}>{x.source}{ready ? ` (${x.count})` : ''}</option>
             ))}
           </select>
         ) : null}
+        <DemoViewControls current={view} preferences={preferences} apply={next => setView(() => next)} update={update} reload={reload} summary={summary} />
+      </div>
+      <div className="ops-lead-summary">
+        <div>
+          {ready && <p role="status"><strong>{data.total} {data.total === 1 ? 'request' : 'requests'}</strong>
+            {data.checkedAt && <span className="ws-item-sub"> · Checked {appointmentTime(data.checkedAt)}</span>}</p>}
+          {view.dateBy && <p>{dateChoices[view.dateBy]} · {view.from && day(view.from)}{view.from && view.to ? ' – ' : view.from ? ' onwards' : 'Through '}{view.to && day(view.to)} IST</p>}
+          {view.view === 'mineOverdue' && <p>Open calls assigned to you, due before today in India. Oldest first.</p>}
+          {view.view === 'minePast' && <p>Your scheduled start time has passed. Check the outcome before marking a demo held.</p>}
+        </div>
+        {ready && <button type="button" className="ws-link" onClick={() => { setData(null); setTick(n => n + 1); }}>Refresh list</button>}
       </div>
       <Err onRetry={() => { setFailure(null); setTick((n) => n + 1); }}>{error}</Err>
-      {data?.filter !== view ? (
+      {!ready ? (
         error ? null : <Loading />
       ) : data.requests.length === 0 ? (
         <div className="ws-empty">
           <p>
-            {view.view === 'scheduled' ? 'No scheduled demos match these filters.' : view.view === 'due'
+            {view.page > 0 ? 'No requests on this page. Go back to the previous page.' :
+              view.view === 'mineOverdue' ? 'No overdue follow-ups match these filters.' :
+              view.view === 'minePast' ? 'No past demo starts match these filters.' :
+              view.dateBy ? 'No requests match these dates. Change the dates or clear the filters.' :
+              view.view === 'scheduled' ? 'No scheduled demos match these filters.' : view.view === 'due'
               ? 'No follow-up is due today.'
               : view.view === 'mine'
                 ? 'No open request is yours.'
@@ -149,16 +208,16 @@ export function DemoRequests({ openRequest, role, initial = {}, onFilters }) {
       ) : (
         <div className="ws-table-wrap">
           <table className="ws-table ops-stack ops-leads">
-            <caption className="sr-only">{view.view === 'scheduled' ? 'Demo appointments, earliest first' : view.view === 'due' ? 'Demo requests, earliest follow-up first' : 'Demo requests, newest first'}</caption>
+            <caption className="sr-only">{['scheduled', 'minePast'].includes(view.view) ? 'Demo appointments, earliest first' : ['due', 'mineOverdue'].includes(view.view) ? 'Demo requests, earliest follow-up first' : 'Demo requests, newest first'}</caption>
             <thead>
               <tr>
-                <th>Date</th>
+                {!hidden.includes('date') && <th>Date</th>}
                 <th>Name</th>
                 <th>Company</th>
-                <th>Apps</th>
-                <th>Size</th>
-                <th className="num">Users</th>
-                <th>Looked after by</th>
+                {!hidden.includes('apps') && <th>Apps</th>}
+                {!hidden.includes('size') && <th>Size</th>}
+                {!hidden.includes('users') && <th className="num">Users</th>}
+                {!hidden.includes('owner') && <th>Looked after by</th>}
                 <th>Next dates</th>
                 <th>Status</th>
               </tr>
@@ -166,10 +225,10 @@ export function DemoRequests({ openRequest, role, initial = {}, onFilters }) {
             <tbody>
               {data.requests.map((r) => (
                 <tr key={r.id}>
-                  <td data-label="Date">
+                  {!hidden.includes('date') && <td data-label="Date">
                     {day(r.createdAt)}
                     <div className="ws-item-sub">{ago(r.createdAt)}</div>
-                  </td>
+                  </td>}
                   <td data-label="Contact">
                     <button type="button" className="ws-name-link" onClick={() => openRequest(r.id)}>{r.name}</button>
                     <div className="ws-item-sub">{r.email || phone(r.phone)}</div>
@@ -178,10 +237,10 @@ export function DemoRequests({ openRequest, role, initial = {}, onFilters }) {
                     <div>{r.company}</div>
                     <div className="ws-item-sub">{[r.sourceDetail?.kind === 'enquiry' ? 'Enquiry' : '', r.city, r.source].filter(Boolean).join(' · ')}</div>
                   </td>
-                  <td data-label="Apps">{appsText(r.apps)}</td>
-                  <td data-label="Size">{SIZE[r.companySize] || r.companySize || '—'}</td>
-                  <td data-label="Users" className="num">{r.users ?? '—'}</td>
-                  <td data-label="Owner">{r.assignedToName || <span className="ws-item-sub">Nobody yet</span>}</td>
+                  {!hidden.includes('apps') && <td data-label="Apps">{appsText(r.apps)}</td>}
+                  {!hidden.includes('size') && <td data-label="Size">{SIZE[r.companySize] || r.companySize || '—'}</td>}
+                  {!hidden.includes('users') && <td data-label="Users" className="num">{r.users ?? '—'}</td>}
+                  {!hidden.includes('owner') && <td data-label="Owner">{r.assignedToName || <span className="ws-item-sub">Nobody yet</span>}</td>}
                   <td data-label="Next dates">
                     {r.demoAt && <div><b>Demo</b> {appointmentTime(r.demoAt)} · {r.demoMinutes} min</div>}
                     {r.followUpAt && !['ACCOUNT_CREATED', 'NOT_A_FIT'].includes(r.status)
@@ -195,7 +254,7 @@ export function DemoRequests({ openRequest, role, initial = {}, onFilters }) {
           </table>
         </div>
       )}
-      {data?.filter === view && (pages > 1 || view.page > 0) ? (
+      {ready && (pages > 1 || view.page > 0) ? (
         <nav className="flex items-center gap-2" aria-label="Pages">
           <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" disabled={view.page === 0} onClick={() => setView((v) => ({ ...v, page: v.page - 1 }))}>Previous</button>
           <span className="ws-head-meta">{view.page >= pages ? 'This page is empty' : `Page ${view.page + 1} of ${pages}`}</span>
