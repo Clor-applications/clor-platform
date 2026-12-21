@@ -18,3 +18,9 @@
 ## Rollout
 
 Release the platform API before the web app. No new database migration. Existing document callers retain UTC date filtering. The reporting screen requests whole Indian days. Existing masking rules still apply. Verify response times for large companies and browser memory on large downloads, then repeat with approved signed-in users. This change does not send scheduled messages.
+
+## Events with no recorded branch
+
+Some employee app approvals have no branch on the original event. Leave Branch at All available to review them. These entries show “No branch recorded” only for readers with company-wide audit permission and access to every branch. Export also requires company-wide export permission. A single branch report always excludes them.
+
+Verify the original manager is named on an approval in the employee app. Remove access to a branch and check that unassigned events disappear from the report, search results, filter choices and downloads. If company permissions change during export, discard the incomplete file even when the branch list stays the same.

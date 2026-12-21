@@ -192,3 +192,26 @@ it('refuses a link for another company without loading a broader report', async 
     await screen.findByText('Invoice INV-7 edited');
   } finally { window.history.replaceState(null, '', '/'); }
 });
+
+it('labels a company entry without a recorded branch in the list and authorised export', async () => {
+  const entries = [{ ...entry('company', 'Employee decision'), branchId: '' }];
+  const snapshot = report(entries, { entries, includesCompany: true });
+  api.listAudit.mockResolvedValue(snapshot);
+  render(<AuditTrail />);
+  await screen.findByText('No branch recorded');
+  fireEvent.click(screen.getByText('Export'));
+  await waitFor(() => expect(exportRows).toHaveBeenCalledWith(expect.objectContaining({
+    rows: [expect.objectContaining({ branch: 'No branch recorded' })],
+  })));
+});
+
+it('stops a download if company permission changes even with the same listed branches', async () => {
+  const rows = [entry('a', 'West activity')];
+  api.listAudit.mockResolvedValueOnce(report(rows, { includesCompany: true }))
+    .mockResolvedValueOnce(report(rows, { includesCompany: false }));
+  render(<AuditTrail />);
+  await screen.findByText('West activity');
+  fireEvent.click(screen.getByText('Export'));
+  await screen.findByText(/No file was saved/);
+  expect(exportRows).not.toHaveBeenCalled();
+});

@@ -55,6 +55,7 @@ export function initialActivity(org, key, apps, param) {
 export function sameActivity(snapshot, response) {
   return response?.asOf === snapshot.asOf && response?.viewerId === snapshot.viewerId &&
     response?.accountId === snapshot.accountId && response?.orgId === snapshot.orgId &&
+    response?.includesCompany === snapshot.includesCompany &&
     Array.isArray(response?.branchIds) && response.branchIds.join('|') === snapshot.branchIds.join('|');
 }
 
@@ -66,7 +67,8 @@ export async function exportActivity(snapshot, filters, live, progress) {
     if (!live()) return null;
     if (!page.canExport || !sameActivity(snapshot, page)) throw Object.assign(new Error('Access changed'), { status: 403 });
     for (const item of page.entries) {
-      if (entries.has(item.id) || !item.id || !page.branchIds.includes(item.branchId)) throw new Error('Invalid activity');
+      const companyEntry = !filters.branchId && page.includesCompany === true && item.branchId === '';
+      if (entries.has(item.id) || !item.id || (!companyEntry && !page.branchIds.includes(item.branchId))) throw new Error('Invalid activity');
       entries.set(item.id, item);
     }
     cursor = page.nextCursor;

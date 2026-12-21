@@ -289,7 +289,7 @@ export default function AuditTrail({ tenant, menuLabel, openApp, params, updateP
   const resetDownload = useCallback(() => { ++operation.current; }, []);
   const drill = useRef(null);
   const resultsRef = useRef(null);
-  const branchName = id => branches.find(b => b.id === id)?.name || '';
+  const branchName = id => id === '' ? 'No branch recorded' : branches.find(b => b.id === id)?.name || '';
   const selectApp = (app) => {
     setFilters((previous) => ({ ...previous, app }));
     rememberApp(app);
