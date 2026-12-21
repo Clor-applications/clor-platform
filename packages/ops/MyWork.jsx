@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import { PageHead } from '../../apps/admin/src/screens/wsKit';
-import { opsTicketChange, opsWork } from './api';
+import { opsTicketChange, opsWork, opsSetDemoStatus } from './api';
 import { Err, Loading, Pager, countsChanged, errorWords, may } from './kit';
 import { inr } from './money';
 import { useQueue, useQueueView } from './useQueue';
@@ -11,12 +11,15 @@ const kinds = { ticket: 'Ticket', demo: 'Demo', invoice: 'Invoice', approval: 'A
 const targets = { ticket: 'tickets', demo: 'demos', invoice: 'invoices', approval: 'approvals' };
 const date = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
+const clock = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+
 function nextStep(row, role) {
   if (role === 'READ_ONLY') return 'View ' + kinds[row.kind].toLowerCase();
   if (row.waiting) return 'Check reply';
   if (row.kind === 'ticket') return may(role, 'SUPPORT') && row.mine ? 'Reply' : 'View ticket';
   if (row.kind === 'approval') return 'Review decision';
   if (row.kind === 'invoice') return may(role, 'BILLING') ? 'Check payment' : 'View invoice';
+  if (row.demoMinutes) return row.timing === 'overdue' ? 'Record outcome' : 'Review demo';
   return row.dueAt ? 'Follow up' : 'Review lead';
 }
 
@@ -39,12 +42,13 @@ function WorkList({ accountId, me, go, views, fromWork }) {
     setNotice('');
     setFailure('');
     try {
-      await opsTicketChange(row.id, { assignedOperatorId: me.user.id });
+      if (row.kind === 'demo') await opsSetDemoStatus(row.id, { assignedToUserId: me.user.id, reviewedAt: row.updatedAt });
+      else await opsTicketChange(row.id, { assignedOperatorId: me.user.id });
       countsChanged();
       setNotice(row.title + ' is now assigned to you.');
       if (view === 'unassigned' && data.items.length === 1 && page > 0) change(prev => ({ ...prev, page: page - 1 }));
     } catch (e) {
-      setFailure(errorWords(e, 'take this ticket'));
+      setFailure(errorWords(e, 'take this ' + row.kind));
     } finally {
       setTaking('');
       reload();
@@ -84,9 +88,9 @@ function WorkList({ accountId, me, go, views, fromWork }) {
     {data && (data.items.length ? <table className="ops-work-table">
       <caption className="sr-only">{compact ? 'Work for this account' : viewsList[view]}</caption>
       <thead><tr><th scope="col">Work item</th><th scope="col">Owner</th><th scope="col">Timing · IST</th><th scope="col">Next action</th></tr></thead>
-      <tbody>{data.items.map(row => <tr key={row.kind + row.id}>
+      <tbody>{data.items.map(row => <tr key={row.kind + row.id + (row.demoMinutes ? '-appointment' : '')}>
         <td>
-          <div className="ops-work-tags"><span>{kinds[row.kind]}</span>
+          <div className="ops-work-tags"><span>{row.demoMinutes ? 'Scheduled demo' : row.kind === 'demo' && row.dueAt ? 'Follow-up' : kinds[row.kind]}</span>
             {row.urgent && <span className="ws-pill ws-pill--danger">Urgent</span>}
             {row.waiting && <span className="ws-pill ws-pill--warn">Waiting on client</span>}
             {row.amount != null && <strong>{inr(row.amount)}</strong>}
@@ -98,13 +102,15 @@ function WorkList({ accountId, me, go, views, fromWork }) {
         </td>
         <td><span className="ops-work-mobile">Owner</span>{row.mine ? 'You' : row.unassigned ? 'Unassigned' : row.owner || (row.kind === 'invoice' || row.kind === 'approval' ? 'Billing team' : 'Staff')}</td>
         <td><span className="ops-work-mobile">Timing · IST</span>
-          <div>{row.timing === 'overdue' ? <strong className="ws-pill ws-pill--danger">Overdue</strong> : row.timing === 'today' ? 'Due today' : row.dueAt ? 'Due' : 'Updated'}
-            <span className="ws-item-sub">{date.format(new Date(row.dueAt || row.updatedAt))}</span></div>
+          <div>{row.timing === 'overdue' ? <strong className="ws-pill ws-pill--danger">Overdue</strong> : row.timing === 'today' ? 'Due today' : row.demoMinutes ? 'Booked' : row.dueAt ? 'Due' : 'Updated'}
+            <span className="ws-item-sub">{date.format(new Date(row.dueAt || row.updatedAt))}</span>
+            {row.demoMinutes && <span className="ws-item-sub">{clock.format(new Date(row.dueAt))} · {row.demoMinutes} min</span>}</div>
         </td>
         <td>
-          {row.kind === 'ticket' && row.unassigned && !row.waiting && may(me.role, 'SUPPORT') ?
-            <button type="button" className="ws-btn ws-btn--primary ws-btn--small" aria-label={'Take ticket ' + row.title} disabled={Boolean(taking)} onClick={() => take(row)}>
-              {taking === row.id ? 'Taking…' : 'Take ticket'}
+          {row.unassigned && !row.waiting && ((row.kind === 'ticket' && may(me.role, 'SUPPORT')) ||
+            (row.kind === 'demo' && may(me.role, 'SALES', 'SUPPORT', 'BILLING'))) ?
+            <button type="button" className="ws-btn ws-btn--primary ws-btn--small" aria-label={'Take ' + row.kind + ' ' + row.title} disabled={Boolean(taking)} onClick={() => take(row)}>
+              {taking === row.id ? 'Taking…' : 'Take ' + row.kind}
             </button> :
             <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => open(row)}>{nextStep(row, me.role)}</button>}
         </td>

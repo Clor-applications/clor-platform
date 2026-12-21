@@ -244,7 +244,7 @@ describe('4. Demo requests', () => {
     }) as any);
     const r = await request(app).patch(`/api/ops/demo-requests/${d.id}`).set(ops.h).send({ status: 'CONTACTED', note: 'Called' }).expect(409);
     expect(r.body.code).toBe('REQUEST_CHANGED');
-    expect(r.body.error).toMatch(/changed this request a moment ago/);
+    expect(r.body.error).toMatch(/changed this request.*reload it before saving again/i);
     expect((await platformPrisma.demoRequest.findUniqueOrThrow({ where: { id: d.id } })).status).toBe('ACCOUNT_CREATED');
   }, 90_000);
 
