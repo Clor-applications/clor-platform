@@ -1988,10 +1988,19 @@ model SupportTicket {
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
   messages           SupportMessage[]
+  screenshot         SupportScreenshot?
 
   @@index([accountId, status])
   @@index([status, updatedAt])
   @@index([openedByUserId])
+}
+
+/// Kept off ordinary ticket queries. Only the private screenshot routes read the image.
+model SupportScreenshot {
+  ticketId   String        @id
+  ticket     SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  image      Bytes
+  createdAt  DateTime      @default(now())
 }
 
 /// One message on a ticket. An internal note is staff only and never shown to the customer.

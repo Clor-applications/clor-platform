@@ -23,6 +23,11 @@ export class TicketError extends Error {
   }
 }
 
+export const ticketDetails = {
+  messages: { orderBy: { createdAt: 'asc' as const } },
+  screenshot: { select: { createdAt: true } },
+};
+
 export const ticketCode = (n: number) => `T-${n}`;
 
 async function names(ids: string[]) {
@@ -46,6 +51,7 @@ export async function customerTicket(t: any) {
     checkState: t.checkState,
     checkRequestedAt: t.checkRequestedAt,
     checkedAt: t.checkedAt,
+    hasScreenshot: Boolean(t.screenshot),
     openedBy: who.get(t.openedByUserId) || 'Someone',
     createdAt: t.createdAt,
     updatedAt: t.updatedAt,
@@ -78,6 +84,7 @@ export async function staffTicket(t: any) {
     checkState: t.checkState,
     checkRequestedAt: t.checkRequestedAt,
     checkedAt: t.checkedAt,
+    hasScreenshot: Boolean(t.screenshot),
     /* The business, not the owner's name (the same rule as the console's search box). */
     account: account ? { id: account.id, name: customerTitle(account.name, ownerName, account.orgs[0]?.name), code: account.code } : { id: t.accountId, name: 'Unknown', code: null },
     openedBy: { id: t.openedByUserId, name: who.get(t.openedByUserId) || 'Someone', email: opener?.email || null, phone: opener?.phone || null },
@@ -130,14 +137,15 @@ export async function writeTicket(db: PlatformDb, input: Parameters<typeof openT
       priority: input.urgent ? 'URGENT' : 'NORMAL',
       requestId: input.requestId,
       engineeringConsentAt: input.engineeringConsent ? now : null,
+      screenshot: input.screenshot ? { create: { image: input.screenshot } } : undefined,
       lastCustomerAt: now,
       messages: { create: { authorUserId: input.userId, body: input.body } },
     },
-    include: { messages: { orderBy: { createdAt: 'asc' } } },
+    include: ticketDetails,
   });
 }
 
-export async function openTicket(input: { accountId: string; orgId: string | null; userId: string; subject: string; body: string; category: string; app: string | null; urgent: boolean; requestId: string | null; engineeringConsent?: boolean }) {
+export async function openTicket(input: { accountId: string; orgId: string | null; userId: string; subject: string; body: string; category: string; app: string | null; urgent: boolean; requestId: string | null; engineeringConsent?: boolean; screenshot?: Buffer }) {
   return outsideTenant('support: open a ticket', async () => {
     const t = await writeTicket(platformPrisma, input);
     void tellStaff(t).catch(() => {});
@@ -154,7 +162,7 @@ export async function ticketsFor(accountId: string, userId: string, wholeAccount
 
 export async function ticketForCustomer(accountId: string, userId: string, wholeAccount: boolean, id: string) {
   const t = await outsideTenant('support: one ticket', () =>
-    platformPrisma.supportTicket.findFirst({ where: { id, accountId, ...(wholeAccount ? {} : { openedByUserId: userId }) }, include: { messages: { orderBy: { createdAt: 'asc' } } } }),
+    platformPrisma.supportTicket.findFirst({ where: { id, accountId, ...(wholeAccount ? {} : { openedByUserId: userId }) }, include: ticketDetails }),
   );
   if (!t) throw new TicketError('No such ticket.', 404);
   return t;

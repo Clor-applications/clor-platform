@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
 
 import { requireAuth } from '../middleware/auth.js';
@@ -7,6 +7,7 @@ import { accountRoleOf } from '../services/accountMembership.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { REQUEST_ID } from '../utils/log.js';
+import { cleanScreenshot, screenshotInput } from '../services/support/screenshot.js';
 import { APPS, CATEGORIES, TicketError, customerCheck, customerReply, customerSolved, customerTicket, nextTime, openTicket, ticketForCustomer, ticketsFor } from '../services/support/tickets.js';
 
 /**
@@ -35,6 +36,7 @@ const openSchema = z.object({
   app: z.enum(APPS).nullable().optional(),
   urgent: z.boolean().optional(),
   engineeringConsent: z.boolean().optional(),
+  screenshot: screenshotInput.optional(),
   requestId: z
     .string()
     .trim()
@@ -54,9 +56,12 @@ supportRouter.get('/support/tickets', async (req, res) => {
 supportRouter.post('/support/tickets', async (req, res) => {
   const parsed = openSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Check the form.' });
-  if (parsed.data.engineeringConsent && req.tenant!.supportGrant) return res.status(403).json({ error: 'Only the customer can approve sharing.' });
+  if ((parsed.data.engineeringConsent || parsed.data.screenshot) && req.tenant!.supportGrant) return res.status(403).json({ error: 'Only the customer can approve sharing.' });
   try {
-    const t = await openTicket({ accountId: req.tenant!.accountId, orgId: req.tenant!.orgId || null, userId: req.auth!.userId, ...parsed.data, app: parsed.data.app ?? null, urgent: Boolean(parsed.data.urgent) });
+    const { screenshot, ...fields } = parsed.data;
+    const image = screenshot && await cleanScreenshot(screenshot.photo);
+    if (image === null) return res.status(400).json({ error: 'We could not read the screenshot. Choose a smaller image or remove it and send the ticket again.' });
+    const t = await openTicket({ accountId: req.tenant!.accountId, orgId: req.tenant!.orgId || null, userId: req.auth!.userId, ...fields, screenshot: image, app: parsed.data.app ?? null, urgent: Boolean(parsed.data.urgent) });
     res.status(201).json({ ticket: await customerTicket(t) });
   } catch (e) {
     fail(res, e);
@@ -70,6 +75,37 @@ supportRouter.get('/support/tickets/:id', async (req, res) => {
   } catch (e) {
     fail(res, e);
   }
+});
+
+// Current membership is checked on every view and removal. Temporary support
+// access never grants access to an attachment through the customer portal.
+async function screenshotScope(req: Request) {
+  const accountId = req.tenant!.accountId;
+  const ticket = await wholeAccount(req) ? { accountId } : { accountId, openedByUserId: req.auth!.userId };
+  return { ticketId: String(req.params.id), ticket };
+}
+
+supportRouter.get('/support/tickets/:id/screenshot', async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  if (req.tenant!.supportGrant) return res.sendStatus(403);
+  const where = await screenshotScope(req);
+  const row = await outsideTenant('support: read own screenshot', () =>
+    platformPrisma.supportScreenshot.findFirst({
+      where, select: { image: true },
+    }),
+  );
+  if (!row) return res.status(404).json({ error: 'Screenshot unavailable.' });
+  res.json({ photo: row.image.toString('base64') });
+});
+
+supportRouter.delete('/support/tickets/:id/screenshot', async (req, res) => {
+  if (req.tenant!.supportGrant) return res.sendStatus(403);
+  const where = await screenshotScope(req);
+  const removed = await outsideTenant('support: remove own screenshot', () =>
+    platformPrisma.supportScreenshot.deleteMany({ where }),
+  );
+  if (!removed.count) return res.status(404).json({ error: 'Screenshot unavailable.' });
+  res.json({ removed: true });
 });
 
 const replySchema = z.object({ body: z.string().trim().min(1, 'Write a reply.').max(8000) });

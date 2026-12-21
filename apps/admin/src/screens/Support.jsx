@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { emoji } from '@ui/components/ui/emoji';
 import { ArrowLeft, ArrowRight, ExternalLink, Plus, Send } from '@ui/components/ui/lineIcons';
 
-import { getTicket, listTickets, openTicket, replyTicket, ticketSharing, ticketCheck, ticketSolved } from '@platform/admin/account';
+import { TicketScreenshot } from '@ui/components/ui/TicketScreenshot';
+import ScreenshotPicker from './ScreenshotPicker';
+import { getTicketScreenshot, removeTicketScreenshot, getTicket, listTickets, openTicket, replyTicket, ticketSharing, ticketCheck, ticketSolved } from '@platform/admin/account';
 import { lastErrorRef } from '@platform/http';
 import { hasApp, requestOpenHelp } from '@platform/context';
 import { Avatar, LoadError, Loading, PageHead, WsDrawer, ago, askDiscard } from './wsKit';
@@ -235,11 +237,14 @@ function NewTicket({ open, onClose, onOpened }) {
   const canChooseAttendance = attendanceInsidePeople || hasApp('attendance');
   const lastCode = open ? lastErrorRef() : null;
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
-  const valid = form.subject.trim().length >= 4 && form.body.trim().length >= 10;
+  const setScreenshot = screenshot => setForm(f => ({ ...f, screenshot }));
   /* Why Send is off, said beside it. */
-  const sendRule = form.subject.trim().length < 4 ? 'Write a subject of at least 4 characters.' : form.body.trim().length < 10 ? 'Say what happened in at least 10 characters.' : '';
+  const sendRule = form.subject.trim().length < 4 ? 'Write a subject of at least 4 characters.' : form.body.trim().length < 10 ? 'Say what happened in at least 10 characters.' :
+    form.screenshot?.loading ? 'Wait for the preview.' :
+    form.screenshot?.photo && !form.screenshot.allow ? 'Confirm sharing or remove the screenshot.' : '';
+  const valid = !sendRule;
   /* Typed into the form: closing it asks before the words are lost. */
-  const dirty = !busy && Boolean(form.subject.trim() || form.body.trim() || form.requestId.trim() || form.urgent || form.engineeringConsent || form.app || form.category !== 'QUESTION');
+  const dirty = !busy && Boolean(form.screenshot || form.subject.trim() || form.body.trim() || form.requestId.trim() || form.urgent || form.engineeringConsent || form.app || form.category !== 'QUESTION');
 
   const send = async (e) => {
     e.preventDefault();
@@ -247,7 +252,7 @@ function NewTicket({ open, onClose, onOpened }) {
     setBusy(true);
     setError('');
     try {
-      const t = await openTicket({ ...form, app: form.app || null, requestId: form.requestId.trim() || null });
+      const t = await openTicket({ ...form, screenshot: form.screenshot?.allow ? form.screenshot : undefined, app: form.app || null, requestId: form.requestId.trim() || null });
       setForm(emptyTicket);
       onOpened(t);
     } catch (err) {
@@ -304,6 +309,7 @@ function NewTicket({ open, onClose, onOpened }) {
           <span>What happened</span>
           <textarea className="ui-input" rows={6} value={form.body} onChange={set('body')} maxLength={8000} placeholder="What you did, what you expected, and what you saw instead." required />
         </label>
+        {open && <ScreenshotPicker value={form.screenshot} onChange={setScreenshot} busy={busy} />}
         <div className="grid">
           <label htmlFor="ws-ticket-code" className="text-sm">Error code (if you saw one)</label>
           <input id="ws-ticket-code" className="ui-input" value={form.requestId} onChange={set('requestId')} maxLength={80} spellCheck={false} aria-describedby="ws-ticket-code-help" />
@@ -416,6 +422,11 @@ function TicketView({ id, onBack }) {
                 </li>
               ))}
             </ol>
+            {t.hasScreenshot && t.id === id && <TicketScreenshot key={t.id} busy={Boolean(busy)} load={() => getTicketScreenshot(t.id)}
+              remove={() => act('remove', async () => {
+                await removeTicketScreenshot(t.id);
+                return { ...t, hasScreenshot: false };
+              }, 'remove the screenshot')} />}
             {(!closed && t.status !== 'SOLVED' || t.engineeringConsentAt) && <details className="my-3 text-sm">
               <summary className="cursor-pointer font-semibold">Engineering reports · {t.engineeringConsentAt ? 'Allowed' : 'Off'}</summary>
               <p className="my-2">Support can share the ticket number, app, report time, problem type and any error code with CLOR Engineering. Your messages stay in Support. This gives nobody access to your account.</p>

@@ -45,6 +45,9 @@ export const renameAccount = (name) => apiFetch('/account', { method: 'PATCH', b
 
 /* Help and support (Ops plan P1): this person's tickets to CLOR, or the whole account's for owners and admins. */
 export const listTickets = () => apiFetch('/support/tickets', { skipWarehouseHeader: true });
+const screenshotPath = id => `/support/tickets/${encodeURIComponent(id)}/screenshot`;
+export const getTicketScreenshot = id => apiFetch(screenshotPath(id), { skipWarehouseHeader: true });
+export const removeTicketScreenshot = id => apiFetch(screenshotPath(id), { method: 'DELETE', skipWarehouseHeader: true });
 export const getTicket = (id) => apiFetch(`/support/tickets/${encodeURIComponent(id)}`, { skipWarehouseHeader: true }).then((r) => r?.ticket);
 export const openTicket = (body) => apiFetch('/support/tickets', { method: 'POST', body, skipWarehouseHeader: true }).then((r) => r?.ticket);
 export const replyTicket = (id, body) => apiFetch(`/support/tickets/${encodeURIComponent(id)}/reply`, { method: 'POST', body: { body }, skipWarehouseHeader: true }).then((r) => r?.ticket);

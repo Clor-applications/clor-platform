@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ listTickets: vi.fn(), ticketCheck: vi.fn(), ticketSharing: vi.fn(), getTicket: vi.fn(), openTicket: vi.fn(), replyTicket: vi.fn(), ticketSolved: vi.fn() }));
+const api = vi.hoisted(() => ({ getTicketScreenshot: vi.fn(), listTickets: vi.fn(), ticketCheck: vi.fn(), ticketSharing: vi.fn(), getTicket: vi.fn(), openTicket: vi.fn(), replyTicket: vi.fn(), ticketSolved: vi.fn() }));
 vi.mock('@platform/admin/account', () => ({
+  getTicketScreenshot: (...a) => api.getTicketScreenshot(...a),
   listTickets: (...a) => api.listTickets(...a),
   getTicket: (...a) => api.getTicket(...a),
   openTicket: (...a) => api.openTicket(...a),
@@ -56,6 +57,43 @@ describe('Help and support', () => {
     await waitFor(() => expect(api.openTicket).toHaveBeenCalled());
     expect(api.openTicket.mock.calls[0][0]).toMatchObject({ engineeringConsent: true, subject: 'Payslips show the wrong month', app: 'payroll', requestId: 'req_7Hk2mQ9xLp3vT8wZ', category: 'QUESTION', urgent: false });
     expect(await screen.findByText('Every payslip says September.')).toBeInTheDocument();
+  });
+
+  it('only loads a screenshot on request and lets the client retry without losing the conversation', async () => {
+    api.listTickets.mockResolvedValue({ tickets: [T()] });
+    api.getTicket.mockResolvedValue(T({ hasScreenshot: true, messages: [] }));
+    api.getTicketScreenshot.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ photo: 'AAAA' });
+    render(<Support />);
+    fireEvent.click(await screen.findByRole('button', { name: /T-1001/ }));
+    const view = await screen.findByRole('button', { name: 'View screenshot' });
+    expect(api.getTicketScreenshot).not.toHaveBeenCalled();
+    fireEvent.click(view);
+    expect(await screen.findByText(/could not be opened/)).toBeInTheDocument();
+    fireEvent.click(view);
+    expect(await screen.findByAltText(/Screenshot shared/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide screenshot' }));
+    expect(screen.queryByAltText(/Screenshot shared/)).not.toBeInTheDocument();
+    fireEvent.click(view);
+    await screen.findByAltText(/Screenshot shared/);
+    expect(api.getTicketScreenshot).toHaveBeenCalledTimes(3);
+    expect(api.getTicketScreenshot).toHaveBeenCalledWith('t1');
+  });
+
+  it('discards unreadable files and still allows a message without an image', async () => {
+    api.listTickets.mockResolvedValue({ tickets: [] });
+    api.openTicket.mockResolvedValue(T());
+    api.getTicket.mockResolvedValue(T({ messages: [] }));
+    render(<Support />);
+    fireEvent.click(await screen.findByRole('button', { name: /New ticket/ }));
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Check report' } });
+    fireEvent.change(screen.getByLabelText('What happened'), { target: { value: 'I cannot find the report.' } });
+    const file = new File(['hidden'], 'file.txt', { type: 'text/plain' });
+    fireEvent.change(screen.getByLabelText('Choose screenshot'), { target: { files: [file] } });
+    await screen.findByText(/No image attached/);
+    fireEvent.click(screen.getByRole('button', { name: /Send to CLOR/ }));
+    await waitFor(() => expect(api.openTicket).toHaveBeenCalled());
+    expect(api.openTicket.mock.calls[0][0].screenshot).toBeUndefined();
+    expect(await screen.findByText('Back to tickets')).toBeInTheDocument();
   });
 
   it('shows CLOR’s reply, lets the person answer or say it is solved; a closed ticket cannot be answered', async () => {

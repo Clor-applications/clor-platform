@@ -7,7 +7,7 @@ import { requireOperatorStepUp } from '../services/stepUp.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { signSupportReport } from '../services/consoleGrant.js';
-import { nextTime, needsCheck, TicketError, PRIORITIES, STATUSES, staffReply, staffTicket, ticketCode } from '../services/support/tickets.js';
+import { nextTime, needsCheck, TicketError, PRIORITIES, STATUSES, staffReply, staffTicket, ticketDetails, ticketCode } from '../services/support/tickets.js';
 import { audit } from './ops.js';
 
 /**
@@ -64,9 +64,25 @@ opsTicketsRouter.get('/ops/tickets', (req, res) =>
 
 opsTicketsRouter.get('/ops/tickets/:id', (req, res) =>
   outsideTenant('ops: one ticket', async () => {
-    const t = await platformPrisma.supportTicket.findUnique({ where: { id: String(req.params.id) }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
+    const t = await platformPrisma.supportTicket.findUnique({ where: { id: String(req.params.id) }, include: ticketDetails });
     if (!t) return res.status(404).json({ error: 'No such ticket.' });
     res.json({ ticket: await staffTicket(t) });
+  }),
+);
+
+opsTicketsRouter.get('/ops/tickets/:id/screenshot', requireOperatorRole('SUPPORT'), (req, res) =>
+  outsideTenant('ops: view a shared ticket screenshot', async () => {
+    res.set('Cache-Control', 'private, no-store');
+    const ticketId = String(req.params.id);
+    const row = await platformPrisma.supportScreenshot.findUnique({
+      where: { ticketId }, select: { image: true, ticket: { select: { accountId: true } } },
+    });
+    if (!row) return res.status(404).json({ error: 'Screenshot unavailable.' });
+    await platformPrisma.operatorAuditEvent.create({ data: {
+      operatorUserId: req.auth!.userId, action: 'TICKET_SCREENSHOT_VIEWED',
+      targetAccountId: row.ticket.accountId, detail: { ticketId },
+    } });
+    res.json({ photo: row.image.toString('base64') });
   }),
 );
 
@@ -86,7 +102,7 @@ opsTicketsRouter.post('/ops/tickets', requireOperatorRole('SUPPORT'), requireOpe
     const made = await platformPrisma.$transaction(async (tx) => {
       const accounts = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Account" WHERE id = ${accountId} FOR UPDATE`;
       if (!accounts.length) return { status: 404, error: 'No such customer.' } as const;
-      const earlier = await tx.supportTicket.findUnique({ where: { id }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
+      const earlier = await tx.supportTicket.findUnique({ where: { id }, include: ticketDetails });
       if (earlier) {
         if (earlier.accountId !== accountId || earlier.subject !== subject || !earlier.messages.some((message) =>
           message.fromStaff && message.authorUserId === operatorUserId && message.body === body)) {
@@ -100,7 +116,7 @@ opsTicketsRouter.post('/ops/tickets', requireOperatorRole('SUPPORT'), requireOpe
       const ticket = await tx.supportTicket.create({
         data: { id, accountId, openedByUserId: owner.id, category: 'PROBLEM', subject, priority, lastStaffAt: new Date(),
           messages: { create: { body, fromStaff: true, authorUserId: operatorUserId } } },
-        include: { messages: { orderBy: { createdAt: 'asc' } } },
+        include: ticketDetails,
       });
       await tx.operatorAuditEvent.create({ data: { operatorUserId, action: 'TICKET_OPENED_BY_STAFF', targetAccountId: accountId,
         detail: { ticket: ticketCode(ticket.number), ticketId: id } } });
@@ -172,7 +188,7 @@ opsTicketsRouter.post('/ops/tickets/:id/reply', requireOperatorRole('SUPPORT'), 
     }
     if (parsed.data.savedReplyId) await platformPrisma.supportSavedReply.updateMany({ where: { id: parsed.data.savedReplyId }, data: { usedCount: { increment: 1 } } });
     await audit(req, internal ? 'TICKET_NOTE' : 'TICKET_REPLIED', { accountId: t.accountId }, { ticket: ticketCode(t.number), solved: !internal && Boolean(parsed.data.solve), requestCheck: Boolean(requestCheck), told: r.told }, { customerLog: false });
-    const fresh = await platformPrisma.supportTicket.findUnique({ where: { id: t.id }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
+    const fresh = await platformPrisma.supportTicket.findUnique({ where: { id: t.id }, include: ticketDetails });
     res.json({ ticket: await staffTicket(fresh), told: r.told });
   }),
 );
@@ -217,7 +233,7 @@ opsTicketsRouter.patch('/ops/tickets/:id', requireOperatorRole('SUPPORT'), requi
     const updated = await platformPrisma.$transaction(async (tx) => {
       const changed = await tx.supportTicket.updateMany({ where: { id: t.id, updatedAt: t.updatedAt, ...guard }, data });
       if (!changed.count) return null;
-      return tx.supportTicket.findUniqueOrThrow({ where: { id: t.id }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
+      return tx.supportTicket.findUniqueOrThrow({ where: { id: t.id }, include: ticketDetails });
     });
     if (!updated) return res.status(409).json({ error: 'The ticket changed. Refresh to see the current owner and status.' });
     await audit(req, 'TICKET_CHANGED', { accountId: t.accountId }, { ticket: ticketCode(t.number), from: { status: t.status, priority: t.priority, assigned: t.assignedOperatorId }, to: d }, { customerLog: false });
