@@ -85,6 +85,11 @@ it.each([
 it.each([
   ['customer login failed', 'client-login', 'tickets'],
   ['invoice won’t save', 'client-save', 'tickets'],
+  ['company role did not save', 'client-role', 'tickets'],
+  ['employee lost permission after role change', 'client-role', 'tickets'],
+  ['branch roles', 'client-role', 'tickets'],
+  ['wrong company after role change', 'client-privacy', 'tickets'],
+  ['accountant role change', 'client-accountant', 'tickets'],
   ['client accountant lost access', 'client-accountant', 'tickets'],
   ['invitation for auditor', 'client-accountant', 'tickets'],
   ['CA firm access', 'client-accountant', 'tickets'],
@@ -463,4 +468,8 @@ it.each(['waiting for support', 'ticket update', 'ticket confirmation', 'T-9499'
 it('prioritises privacy over ticket search', () => {
   expect(operatorQuestions('wrong company on my ticket', Object.keys(guides).map(path => ({ path }))))
     .toMatchObject([{ id: 'client-privacy' }]);
+});
+
+it('keeps Console team roles separate from client company roles', () => {
+  expect(operatorQuestions('Console role change', Object.keys(guides).map(path => ({ path }))).some(q => q.id === 'client-role')).toBe(false);
 });

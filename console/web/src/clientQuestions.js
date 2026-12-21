@@ -106,6 +106,16 @@ export const clientQuestions = [
     note: 'Please check the invitation status and last email request with the account administrator. Verify the intended role and branch. Check for an existing replacement before resending. Keep links and codes private.',
   },
   {
+    title: 'A company role changed or did not save',
+    match: /\b(company roles?|change role|save role|role change|role review|review role|branch roles?|lost permissions?|new permissions?|wrong role|staff roles?|member roles?)\b/,
+    id: 'client-role', label: 'Company role change', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    caller: 'Which task did you expect to do, in which company and branch? Please leave the role as it is while we check. Keep sign-in codes private.',
+    first: 'A role is a set of tasks someone may do. Ask the client administrator to open Admin Centre → Members, choose the person and check the company. Change role → Review role shows what they gain and lose. A review changes nothing.',
+    contact: 'Only the client should save. Saving replaces all direct company roles. Branch roles and roles from a group can still give access. Never suggest administrator access as a quick fix. If the change was unexpected, alert Support.',
+    verify: 'If saving was interrupted, choose Check latest role. If the form closed, reopen Members. Confirm the saved role, then ask the person to check the intended task. For a mismatch, keep the same ticket and agree on a follow-up time.',
+    note: 'Please check the saved company role with the client administrator, including branch and group permissions. Confirm the intended task and who will follow up. No permission change is requested.',
+  },
+  {
     title: 'A client cannot open an app or branch',
     match: /\b(client|customer|employee|member|user|branch)\b.*\b(access|permission|permissions|denied|disabled)\b|\b(missing|no access to|cannot open|cant open)\b.*\b(branch|company|app)\b/,
     id: 'client-access', label: 'Missing access', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
@@ -179,6 +189,7 @@ export function clientMatches(query) {
   const booksPayment = paymentWords.test(words) && booksWords.test(words) && !/\b(plan|subscription|renewal)\b/.test(words);
   const matches = clientQuestions.filter(q => {
     if (!q.match.test(words)) return false;
+    if (q.id === 'client-role' && /\b(console|github)\b/.test(words)) return false;
     if (q.id === 'client-login' && /\b(console|staff|authenticator|2fa|two factor|my phone)\b/.test(words)) return false;
     if (q.id === 'client-books-payment') return booksPayment;
     if (q.id === 'client-payment' && (booksPayment || /\bbank reconciliation\b/.test(words))) return false;
@@ -186,6 +197,7 @@ export function clientMatches(query) {
   });
   // Stop possible exposure first. A reported charge also takes precedence over routine renewal advice.
   const priority = matches.find(q => q.urgent) || matches.find(q => q.id === 'client-payment' || q.id === 'client-books-payment')
-    || matches.find(q => q.id === 'client-accountant');
+    || matches.find(q => q.id === 'client-accountant')
+    || matches.find(q => q.id === 'client-role');
   return priority ? [priority] : matches;
 }
