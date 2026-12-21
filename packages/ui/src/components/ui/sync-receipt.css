@@ -1,0 +1,14 @@
+.ui-sync-receipt {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin-block: 8px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: rgb(var(--fg));
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.ui-sync-receipt strong { font-weight: 600; }
+.ui-sync-receipt .ui-sync-issue { color: rgb(var(--neg)); font-weight: 600; }

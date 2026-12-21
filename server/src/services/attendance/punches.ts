@@ -147,10 +147,18 @@ export const FUTURE_TOLERANCE_MS = 15 * 60_000;
 export const HELD_REASON = { FUTURE: 'FUTURE' } as const;
 
 /** What a channel knows about each line besides the line: the vendor's own record and event id, and records it set aside. */
-export type IngestMeta = { sources?: string[]; ids?: Array<string | null>; aside?: Array<{ original: string; reason: string; id?: string | null }> };
+export type IngestMeta = {
+  connector?: { sourceCount: number | null; replayed: boolean };
+  sources?: string[]; ids?: Array<string | null>; aside?: Array<{ original: string; reason: string; id?: string | null }>;
+};
 
-/** Store a batch of punch lines from one reader; returns how many were new. */
-export async function ingestPunches(device: { id: string; accountId: string; orgId: string; serialNumber: string; direction: string; vendor?: string; areaId?: string | null }, body: string, meta: IngestMeta = {}) {
+type PunchDevice = { id: string; accountId: string; orgId: string; serialNumber: string; direction: string; vendor?: string; areaId?: string | null };
+/** Store a reader batch and return how many punches were new. */
+export async function ingestPunches(device: PunchDevice, body: string, meta: IngestMeta = {}) {
+  return (await storePunchBatch(device, body, meta)).added;
+}
+
+export async function storePunchBatch(device: PunchDevice, body: string, meta: IngestMeta = {}) {
   const match = await pinMatcher(device.orgId);
   const lines = body
     .split(/\r?\n/)
@@ -160,16 +168,23 @@ export async function ingestPunches(device: { id: string; accountId: string; org
   const parsed = all.filter((x): x is { raw: string; i: number; p: NonNullable<ReturnType<typeof parseAttlogLine>> } => Boolean(x.p));
   /* One row per batch, whatever the channel: what came, what was new, what was a repeat, what could not be read. */
   const trace = { traceId: randomUUID(), received: lines.length, rejected: lines.length - parsed.length, errors: all.filter((x) => !x.p).slice(0, 5).map((x) => x.raw.slice(0, 120)) };
-  const record = (accepted: number, duplicates: number, extraRejected = 0) =>
-    peoplePrisma.ingestRun
+  let conflictingIds = 0;
+  const record = async (accepted: number, duplicates: number, extraRejected = 0) => {
+    await peoplePrisma.ingestRun
       .create({
         data: {
           accountId: device.accountId, orgId: device.orgId, deviceId: device.id, channel: device.vendor || 'ADMS', traceId: trace.traceId,
           received: trace.received, accepted, duplicates, rejected: trace.rejected + extraRejected,
+          ...meta.connector, setAside: meta.aside?.length ?? 0, invalidTimes: extraRejected - conflictingIds, conflictingIds,
           errorsJson: trace.errors.length ? JSON.stringify(trace.errors) : null,
         },
       })
-      .catch((e) => console.error('[ingest-run]', e instanceof Error ? e.message : e));
+      .catch((e) => {
+        if (meta.connector) throw e;
+        console.error('[ingest-run]', e instanceof Error ? e.message : e);
+      });
+    return { received: trace.received, added: accepted, duplicates, rejected: trace.rejected + extraRejected, setAside: meta.aside?.length ?? 0 };
+  };
 
   /*
    * The original of every line that becomes a punch, cannot be read, or is set
@@ -187,8 +202,22 @@ export async function ingestPunches(device: { id: string; accountId: string; org
     });
   for (const x of all) if (!x.p) keep('REJECTED', meta.sources?.[x.i] ?? x.raw, { reason: 'Could not be read', id: meta.ids?.[x.i] });
   for (const a of meta.aside || []) keep('IGNORED', a.original, { reason: a.reason, id: a.id });
-  const saveEvidence = () => (evidence.length ? peoplePrisma.readerEvent.createMany({ data: evidence }).catch((e) => console.error('[reader-event]', e instanceof Error ? e.message : e)) : null);
+  const saveEvidence = () => (evidence.length ? peoplePrisma.readerEvent.createMany({ data: evidence }).catch((e) => {
+    if (meta.connector) throw e;
+    console.error('[reader-event]', e instanceof Error ? e.message : e);
+  }) : null);
 
+  // Some vendors reuse sequence numbers after a reset. A changed person or time needs a check,
+  // while an exact replay is still counted by the usual person/time rule below.
+  const bySource = new Map<string, { pin: string | null; localTime: string | null }>();
+  const sourceIds = meta.connector ? [...new Set(meta.ids?.filter((id): id is string => !!id))] : [];
+  for (let i = 0; i < sourceIds.length; i += 1000) {
+    const prior = await peoplePrisma.readerEvent.findMany({
+      where: { accountId: device.accountId, orgId: device.orgId, deviceId: device.id, channel, outcome: { in: ['NEW', 'HELD'] }, sourceEventId: { in: sourceIds.slice(i, i + 1000) } },
+      select: { sourceEventId: true, pin: true, localTime: true },
+    });
+    for (const row of prior) if (row.sourceEventId) bySource.set(row.sourceEventId, row);
+  }
   const rows: any[] = [];
   const heldAfter = Date.now() + FUTURE_TOLERANCE_MS;
   for (const { raw, i, p } of parsed) {
@@ -196,6 +225,16 @@ export async function ingestPunches(device: { id: string; accountId: string; org
     if (!at) {
       keep('REJECTED', meta.sources?.[i] ?? raw, { reason: 'Not a real date and time', id: meta.ids?.[i], pin: p.pin, localTime: p.localTime });
       continue;
+    }
+    const id = meta.connector && meta.ids?.[i];
+    if (id) {
+      const prior = bySource.get(id);
+      if (prior && (prior.pin !== p.pin || prior.localTime !== p.localTime)) {
+        conflictingIds++;
+        keep('REJECTED', meta.sources?.[i] ?? raw, { reason: 'Reader reference already used for a different punch', id, pin: p.pin, localTime: p.localTime });
+        continue;
+      }
+      bySource.set(id, p);
     }
     /* Ahead of now: stored (so a resend is a repeat) but held, with no shift day, until someone looks (#11). */
     const held = at.getTime() > heldAfter;
@@ -225,12 +264,13 @@ export async function ingestPunches(device: { id: string; accountId: string; org
   }
   if (!rows.length) {
     await saveEvidence();
-    if (lines.length) await record(0, 0, parsed.length);
-    return 0;
+    if (lines.length || meta.aside?.length || meta.connector?.sourceCount) return record(0, 0, parsed.length);
+    return { received: 0, added: 0, duplicates: 0, rejected: 0, setAside: 0 };
   }
 
   /* Readers resend (Stamp=0 asks for everything; outages replay). Only new punches change a day. */
   const fresh: typeof rows = [];
+  const batchKeys = new Set<string>();
   for (let i = 0; i < rows.length; i += 500) {
     const chunk = rows.slice(i, i + 500);
     /*
@@ -252,18 +292,11 @@ export async function ingestPunches(device: { id: string; accountId: string; org
     ]);
     for (const r of chunk) {
       const keys = [`p|${r.pin}|${r.at.getTime()}`, ...(r.employeeId ? [`e|${r.employeeId}|${r.at.getTime()}`] : [])];
-      if (keys.some((k) => have.has(k))) continue;
-      for (const k of keys) have.add(k);
+      if (keys.some((k) => have.has(k) || batchKeys.has(k))) continue;
+      for (const k of keys) batchKeys.add(k);
       fresh.push(r);
     }
   }
-  for (const r of fresh) keep(r._held ? 'HELD' : 'NEW', r._src.original, { id: r._src.id, pin: r.pin, localTime: r.localTime, ...(r._held ? { reason: 'Time ahead of the server: the reader’s clock may be wrong' } : {}) });
-  await saveEvidence();
-  if (!fresh.length) {
-    await record(0, rows.length, parsed.length - rows.length);
-    return 0;
-  }
-  await record(fresh.length, rows.length - fresh.length, parsed.length - rows.length);
   /* Shift days only for new punches: a reader resending its whole log costs one lookup per person-hour, not one per line. */
   const dayOf = new Map<string, string>();
   for (const r of fresh) {
@@ -272,24 +305,32 @@ export async function ingestPunches(device: { id: string; accountId: string; org
     if (!dayOf.has(k)) dayOf.set(k, await shiftDayFor(device.orgId, r._emp.id, r.localTime));
     r.shiftDate = dayOf.get(k)!;
   }
-  await peoplePrisma.devicePunch.createMany({ data: fresh.map(({ _emp, _src, _held, ...r }) => r), skipDuplicates: true });
+  // Concurrent uploads can both pass the initial lookup. Only publish rows this write actually inserted.
+  const inserted = fresh.length ? await peoplePrisma.devicePunch.createManyAndReturn({
+    data: fresh.map(({ _emp, _src, _held, ...r }) => r), skipDuplicates: true, select: { pin: true, at: true },
+  }) : [];
+  const stored = new Set(inserted.map(r => JSON.stringify([r.pin, r.at.getTime()])));
+  const added = fresh.filter(r => stored.has(JSON.stringify([r.pin, r.at.getTime()])));
+  for (const r of added) keep(r._held ? 'HELD' : 'NEW', r._src.original, { id: r._src.id, pin: r.pin, localTime: r.localTime, ...(r._held ? { reason: 'Time ahead of the server: the reader’s clock may be wrong' } : {}) });
+  await saveEvidence();
+  const receipt = await record(added.length, rows.length - added.length, parsed.length - rows.length);
   /* Held punches go nowhere yet: not to webhooks, not to a connected HR tool, not onto a day. */
-  const counted = fresh.filter((r) => !r._held);
-  if (counted.length) {
+  const counted = added.filter((r) => !r._held);
+  if (counted.length) afterPeopleCommit(() => {
     emitWebhook(device.orgId, 'punch', {
       reader: device.serialNumber,
       punches: counted.map((r) => ({ readerId: r.pin, employeeId: r.employeeId, time: r.localTime, direction: r.kind, verifyMode: r.verifyMode })),
     });
     /* And to any HR tool the company connected (services/hr/sync.ts); never waits. */
     void enqueuePunches(device.orgId, counted.map((r) => ({ employeeId: r.employeeId, code: r._emp?.code || r._emp?.devicePin || null, readerId: r.pin, time: r.localTime, direction: r.kind, verifyMode: r.verifyMode })));
-  }
+  });
 
   const days = new Map<string, { emp: any; date: string }>();
   for (const r of counted) if (r._emp && r.shiftDate) days.set(`${r._emp.id}|${r.shiftDate}`, { emp: r._emp, date: r.shiftDate });
   for (const { emp, date } of days.values()) {
     await recomputeDeviceDay(device.accountId, device.orgId, { id: emp.id, branchId: emp.branchId, areaId: emp.areaId }, date);
   }
-  return fresh.length;
+  return receipt;
 }
 
 /**

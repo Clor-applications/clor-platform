@@ -42,7 +42,7 @@ describe('the connector spool', () => {
     expect(fs.existsSync(file)).toBe(false);
   });
 
-  it('keeps everything from the first network error, 5xx or 429 on, and counts the attempt', async () => {
+  it('keeps everything from the first network error, access denial, 5xx or 429 on, and counts the attempt', async () => {
     appendSpool(file, batch('r1'));
     appendSpool(file, batch('r2'));
     appendSpool(file, batch('r3'));
@@ -55,14 +55,14 @@ describe('the connector spool', () => {
     expect(res).toMatchObject({ sent: 1, waiting: 2, waitingLines: 4, stoppedBy: 'fetch failed' });
     expect(readSpool(file).map((b) => [b.readerId, b.attempts])).toEqual([['r2', 2], ['r3', 1]]);
 
-    for (const status of [503, 429]) {
+    for (const status of [503, 429, 401, 403]) {
       const r = await flushSpool(file, async () => status);
       expect(r).toMatchObject({ sent: 0, dropped: 0, waiting: 2, stoppedBy: `CLOR answered ${status}` });
     }
-    expect(readSpool(file).map((b) => [b.readerId, b.attempts])).toEqual([['r2', 4], ['r3', 1]]);
+    expect(readSpool(file).map((b) => [b.readerId, b.attempts])).toEqual([['r2', 6], ['r3', 1]]);
   });
 
-  it('drops a batch CLOR refuses with a 4xx other than 429, says so, and goes on', async () => {
+  it('drops a permanently refused batch, says so, and goes on', async () => {
     appendSpool(file, batch('gone'));
     appendSpool(file, batch('r2'));
     const logs: string[] = [];

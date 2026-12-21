@@ -47,3 +47,24 @@ it('reveals a selectable request when clipboard permission is denied', async () 
   expect(writing.querySelector('details').open).toBe(true);
   expect(within(writing).getByText(/Use \$scientific-writing/)).toBeTruthy();
 });
+
+it('guides a viewer through uncertain results and shared incidents without changing customer data', async () => {
+  const read = vi.spyOn(api, 'integrations').mockResolvedValue({ github: 'CONNECTED' });
+  const go = vi.fn();
+  render(<Integrations go={go} />);
+  await screen.findByText('Alarm access is unknown. Check with Engineering.');
+  expect(screen.getAllByText('Status unknown').length).toBeGreaterThan(0);
+  const choice = screen.getByRole('combobox', { name: 'What did the customer report?' });
+  fireEvent.change(choice, { target: { value: 'money' } });
+  expect(screen.getByText(/Stop before sending again/)).toBeTruthy();
+  fireEvent.change(choice, { target: { value: 'office' } });
+  expect(screen.getByText(/Do not clear its queue/)).toBeTruthy();
+  fireEvent.change(choice, { target: { value: 'access' } });
+  expect(screen.getByText(/Never request a password/)).toBeTruthy();
+  fireEvent.change(choice, { target: { value: 'shared' } });
+  expect(screen.getByText(/If any check fails/)).toBeTruthy();
+  expect(go).not.toHaveBeenCalled();
+  expect(read).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('link', { name: 'Check existing incidents' }));
+  expect(go).toHaveBeenCalledWith('/monitoring');
+});

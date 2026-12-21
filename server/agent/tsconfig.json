@@ -17,6 +17,8 @@
     "../src/services/attendance/pull/*.ts",
     "../src/services/attendance/digest.ts",
     "../src/services/attendance/punchMapping.ts",
-    "../src/services/outbound.ts"
+    "../src/services/outbound.ts",
+    "../src/middleware/auth.ts",
+    "../src/middleware/tenantContext.ts"
   ]
 }
