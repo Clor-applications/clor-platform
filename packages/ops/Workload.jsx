@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 
 const teams = { sales: 'Sales', billing: 'Billing', support: 'Support', other: 'Other staff', unowned: 'No owner' };
 const samples = { measured: 'Measured', awaiting: 'Awaiting an owner', missing: 'Incomplete history' };
@@ -33,7 +33,9 @@ export function Workload({ data, group, choose }) {
     pendingFocus.current = true;
     choose(next);
   }
-  useEffect(() => {
+  // Restore keyboard focus as the result appears. A later effect can leave
+  // focus on the document for a frame or interrupt the operator's next action.
+  useLayoutEffect(() => {
     if (!data || !pendingFocus.current) return;
     pendingFocus.current = false;
     if (document.activeElement === document.body) (scope.current || section.current)?.focus();
