@@ -49,6 +49,7 @@ export const opsDemoQuote = (body) => apiFetch('/ops/demo-pricing/quote', { ...o
 export const opsDemoViews = () => apiFetch('/ops/demo-requests/views', o);
 export const opsSaveDemoViews = body => apiFetch('/ops/demo-requests/views', { ...o, method: 'PUT', body });
 export const opsDemoRequests = (params) => apiFetch(`/ops/demo-requests${q(params)}`, o);
+export const opsExportDemos = body => apiFetch('/ops/demo-requests/export', { ...o, method: 'POST', body });
 export const opsFindLeads = (body) => apiFetch('/ops/demo-requests/find', { ...o, method: 'POST', body });
 export const opsAddLead = (body) => apiFetch('/ops/demo-requests', { ...o, method: 'POST', body });
 export const opsDemoTeam = () => apiFetch('/ops/demo-requests/team', o);

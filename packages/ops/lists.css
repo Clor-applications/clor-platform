@@ -205,7 +205,6 @@ div.ops-kpi:hover {
 @media (max-width: 767px) {
   .ops-row-link.ops-mobile-account { display: block; margin-top: 4px; text-decoration: underline; text-underline-offset: 3px; }
   #ops-main .ops-list-panel .ops-filter, #ops-main .ops-list-panel .ops-filter select, #ops-main .ops-list-panel .ops-search-field { width: 100%; max-width: 100%; min-width: 0; flex-basis: 100%; }
-  #ops-main .ops-user-table .ops-person .ws-item-sub { white-space: normal; overflow-wrap: anywhere; }
   #ops-main .ops-list-panel .ws-table .ws-pill { height: auto !important; min-height: 24px; white-space: normal !important; text-align: left; overflow-wrap: anywhere; }
 }
 @media (max-width: 480px) {
@@ -250,3 +249,8 @@ div.ops-kpi:hover {
 @media (max-width: 849px) {
   #ops-main .ops-list-panel th.ops-check-cell { position: relative; }
 }
+
+/* Keep the status column in view alongside long email addresses and sign-in labels. */
+#ops-main .ops-user-table .ops-person .ws-item-sub,
+#ops-main .ops-user-table .ops-row-link,
+#ops-main .ops-user-table td:not(.num) { white-space: normal; overflow-wrap: anywhere; }

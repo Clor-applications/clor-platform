@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 import { requireAuth } from '../middleware/auth.js';
 import { requireOperator } from '../middleware/operator.js';
-import { platformPrisma } from '../utils/platformPrisma.js';
+import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { appAccess, appStanding, getSubscription } from '../services/subscriptions.js';
 import { appOfFeature, splitKeys } from '../services/entitlements.js';
@@ -22,7 +22,7 @@ import { customerTitle } from './ops.js';
  * console's other pages (an authenticator is required to be here at all).
  * Account metadata only — never a password hash, an authenticator secret,
  * recovery codes, or anything inside a customer's books, people or payroll.
- * Every list is paged.
+ * Lists are paged. User downloads require a matching count and are capped at 5,000.
  */
 export const opsListsRouter = Router();
 opsListsRouter.use(['/ops/organisations', '/ops/users', '/ops/denials', '/ops/feature-switches', '/ops/accounts/:id/entitlements'], requireAuth, requireOperator);
@@ -34,14 +34,14 @@ const text = z.string().trim().max(120).optional();
 const id = z.string().trim().max(64).optional();
 
 /** Customers by the name the console shows them under (as on Accounts). */
-async function accountTitles(ids: string[]) {
+async function accountTitles(ids: string[], db: PlatformDb = platformPrisma) {
   const list = [...new Set(ids.filter(Boolean))];
   if (!list.length) return new Map<string, { name: string; code: string | null; suspended: boolean }>();
   const [rows, owners] = await Promise.all([
-    platformPrisma.account.findMany({ where: { id: { in: list } }, select: { id: true, name: true, code: true, suspendedAt: true, orgs: { select: { name: true }, orderBy: { createdAt: 'asc' }, take: 1 } } }),
-    platformPrisma.accountMembership.findMany({ where: { accountId: { in: list }, role: 'OWNER' }, select: { accountId: true, userId: true }, orderBy: { createdAt: 'asc' } }),
+    db.account.findMany({ where: { id: { in: list } }, select: { id: true, name: true, code: true, suspendedAt: true, orgs: { select: { name: true }, orderBy: { createdAt: 'asc' }, take: 1 } } }),
+    db.accountMembership.findMany({ where: { accountId: { in: list }, role: 'OWNER' }, select: { accountId: true, userId: true }, orderBy: { createdAt: 'asc' } }),
   ]);
-  const users = owners.length ? await platformPrisma.user.findMany({ where: { id: { in: owners.map((o) => o.userId) } }, select: { id: true, fullName: true } }) : [];
+  const users = owners.length ? await db.user.findMany({ where: { id: { in: owners.map((o) => o.userId) } }, select: { id: true, fullName: true } }) : [];
   const fullName = new Map(users.map((u) => [u.id, u.fullName]));
   const owner = new Map<string, string | undefined>();
   for (const o of owners) if (!owner.has(o.accountId)) owner.set(o.accountId, fullName.get(o.userId));
@@ -143,6 +143,7 @@ const userQuery = z.object({
   account: id,
   status: z.enum(['all', 'active', 'locked', 'deactivated', 'never']).optional(),
   sort: z.enum(['recent', 'oldest', 'nameAsc', 'nameDesc']).default('recent'),
+  exportCount: z.coerce.number().int().min(1).max(5000).optional(),
   signIn: z.enum(['all', 'twofactor', 'password', 'sso']).optional(),
   page,
 });
@@ -153,53 +154,58 @@ opsListsRouter.get('/ops/users', (req, res) =>
   outsideTenant('ops: users', async () => {
     const parsed = userQuery.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: 'Those filters are not right. Clear them and try again.' });
-    const { q = '', account, status = 'all', signIn = 'all', sort, page: p = 0 } = parsed.data;
-    const now = new Date();
-    const and: any[] = [];
-    if (q) and.push({ OR: [{ email: { contains: q, mode: 'insensitive' } }, { fullName: { contains: q, mode: 'insensitive' } }, { code: { contains: q, mode: 'insensitive' } }, { id: q }] });
-    if (account) {
-      const members = await platformPrisma.accountMembership.findMany({ where: { accountId: account }, select: { userId: true } });
-      and.push({ OR: [{ accountId: account }, { id: { in: members.map((m) => m.userId) } }] });
-    }
-    if (status === 'active') and.push({ isActive: true, OR: [{ lockedUntil: null }, { lockedUntil: { lte: now } }] });
-    if (status === 'locked') and.push({ lockedUntil: { gt: now } });
-    if (status === 'deactivated') and.push({ isActive: false });
-    if (status === 'never') and.push({ lastLoginAt: null });
-    if (signIn === 'twofactor') and.push({ OR: [{ totpEnabledAt: { not: null } }, { smsTwoFactorEnabledAt: { not: null } }] });
-    if (signIn === 'password') and.push({ totpEnabledAt: null, smsTwoFactorEnabledAt: null });
-    if (signIn === 'sso') {
-      const sso = await platformPrisma.authEvent.findMany({ where: { eventType: 'LOGIN_SUCCESS', detail: { startsWith: 'SSO ' } }, distinct: ['userId'], select: { userId: true }, take: 5000 });
-      and.push({ id: { in: sso.map((e) => e.userId).filter(Boolean) as string[] } });
-    }
-    const where = and.length ? { AND: and } : {};
-    const [total, users] = await Promise.all([
-      platformPrisma.user.count({ where }),
-      /* Named fields only: never the password hash, the authenticator secret or recovery codes. */
-      platformPrisma.user.findMany({
-        where,
-        orderBy: sort === 'nameAsc' || sort === 'nameDesc'
-          ? [{ fullName: sort === 'nameAsc' ? 'asc' : 'desc' }, { id: 'asc' }]
-          : [{ lastLoginAt: { sort: sort === 'oldest' ? 'asc' : 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
-        skip: p * PAGE,
-        take: PAGE,
-        select: { id: true, fullName: true, email: true, code: true, accountId: true, isActive: true, leftAt: true, lockedUntil: true, lastLoginAt: true, totpEnabledAt: true, smsTwoFactorEnabledAt: true, emailVerifiedAt: true, createdAt: true, platformOperator: { select: { role: true } } },
-      }),
-    ]);
-    const ids = users.map((u) => u.id);
-    const [memberships, companies, logins] = await Promise.all([
-      platformPrisma.accountMembership.findMany({ where: { userId: { in: ids } }, select: { userId: true, accountId: true, role: true, status: true } }),
-      platformPrisma.userOrgMembership.groupBy({ by: ['userId'], where: { userId: { in: ids } }, _count: true }),
-      platformPrisma.authEvent.findMany({ where: { userId: { in: ids }, eventType: 'LOGIN_SUCCESS' }, orderBy: { createdAt: 'desc' }, distinct: ['userId'], select: { userId: true, detail: true } }),
-    ]);
-    const titles = await accountTitles([...memberships.map((m) => m.accountId), ...users.map((u) => u.accountId)]);
-    const companiesBy = new Map(companies.map((c) => [c.userId, Number(c._count) || 0]));
-    const loginBy = new Map(logins.map((l) => [l.userId, l.detail]));
-    res.json({
-      total,
-      page: p,
-      pageSize: PAGE,
-      users: users.map((u) => {
-        const mine = memberships.filter((m) => m.userId === u.id);
+    const { q = '', account, status = 'all', signIn = 'all', sort, exportCount, page: p = 0 } = parsed.data;
+    res.set('Cache-Control', 'private, no-store');
+    const read = async (db: PlatformDb) => {
+      const now = new Date();
+      const and: any[] = [];
+      if (q) and.push({ OR: [{ email: { contains: q, mode: 'insensitive' } }, { fullName: { contains: q, mode: 'insensitive' } }, { code: { contains: q, mode: 'insensitive' } }, { id: q }] });
+      if (account) {
+        const members = await db.accountMembership.findMany({ where: { accountId: account }, select: { userId: true } });
+        and.push({ OR: [{ accountId: account }, { id: { in: members.map((m) => m.userId) } }] });
+      }
+      if (status === 'active') and.push({ isActive: true, OR: [{ lockedUntil: null }, { lockedUntil: { lte: now } }] });
+      if (status === 'locked') and.push({ lockedUntil: { gt: now } });
+      if (status === 'deactivated') and.push({ isActive: false });
+      if (status === 'never') and.push({ lastLoginAt: null });
+      if (signIn === 'twofactor') and.push({ OR: [{ totpEnabledAt: { not: null } }, { smsTwoFactorEnabledAt: { not: null } }] });
+      if (signIn === 'password') and.push({ totpEnabledAt: null, smsTwoFactorEnabledAt: null });
+      if (signIn === 'sso') {
+        const sso = await db.authEvent.groupBy({ by: ['userId'], where: { eventType: 'LOGIN_SUCCESS', detail: { startsWith: 'SSO ' }, userId: { not: null } } });
+        and.push({ id: { in: sso.map((e) => e.userId).filter(Boolean) as string[] } });
+      }
+      const where = and.length ? { AND: and } : {};
+      const [total, users] = await Promise.all([
+        db.user.count({ where }),
+        /* Named fields only: never the password hash, the authenticator secret or recovery codes. */
+        db.user.findMany({
+          where,
+          orderBy: sort === 'nameAsc' || sort === 'nameDesc'
+            ? [{ fullName: sort === 'nameAsc' ? 'asc' : 'desc' }, { id: 'asc' }]
+            : [{ lastLoginAt: { sort: sort === 'oldest' ? 'asc' : 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
+          skip: exportCount ? 0 : p * PAGE,
+          take: exportCount ?? PAGE,
+          select: { id: true, fullName: true, email: true, code: true, accountId: true, isActive: true, leftAt: true, lockedUntil: true, lastLoginAt: true, totpEnabledAt: true, smsTwoFactorEnabledAt: true, emailVerifiedAt: true, createdAt: true, platformOperator: { select: { role: true } } },
+        }),
+      ]);
+      if (exportCount && total !== exportCount) return null;
+      const ids = users.map((u) => u.id);
+      const [memberships, companies, logins] = await Promise.all([
+        db.accountMembership.findMany({ where: { userId: { in: ids } }, select: { userId: true, accountId: true, role: true, status: true } }),
+        db.userOrgMembership.groupBy({ by: ['userId'], where: { userId: { in: ids } }, _count: true }),
+        db.authEvent.findMany({ where: { userId: { in: ids }, eventType: 'LOGIN_SUCCESS' }, orderBy: { createdAt: 'desc' }, distinct: ['userId'], select: { userId: true, detail: true } }),
+      ]);
+      const titles = await accountTitles([...memberships.map((m) => m.accountId), ...users.map((u) => u.accountId)], db);
+      const companiesBy = new Map(companies.map((c) => [c.userId, Number(c._count) || 0]));
+      const loginBy = new Map(logins.map((l) => [l.userId, l.detail]));
+      const byUser = new Map<string, typeof memberships>();
+      for (const membership of memberships) {
+        const group = byUser.get(membership.userId) ?? [];
+        group.push(membership);
+        byUser.set(membership.userId, group);
+      }
+      const rows = users.map((u) => {
+        const mine = byUser.get(u.id) ?? [];
         const live = mine.filter((m) => m.status !== 'SUSPENDED');
         const roles = (live.length ? live : mine).map((m) => m.role);
         const highest = ROLE_RANK.find((r) => roles.includes(r)) || roles[0] || null;
@@ -232,8 +238,20 @@ opsListsRouter.get('/ops/users', (req, res) =>
           staff: u.platformOperator?.role || null,
           status: state,
         };
-      }),
-    });
+      });
+      if (!exportCount) return { users: rows, total, page: p, pageSize: PAGE };
+      await db.operatorAuditEvent.create({ data: {
+        operatorUserId: req.auth!.userId, action: 'USER_LIST_EXPORTED',
+        detail: { rows: total, status, signIn, sort, account, searched: Boolean(q) },
+      } });
+      return { rows: rows.map(({ id, name, email, accounts, companies, role, signIn, lastLoginAt, status }) => ({
+        id, name, email, accounts: accounts.map(a => a.name), companies, role, signIn, lastLoginAt, status,
+      })) };
+    };
+    // Resolve all memberships and names against the same snapshot for the download.
+    const result = exportCount ? await platformPrisma.$transaction(read, { isolationLevel: 'RepeatableRead' }) : await read(platformPrisma);
+    if (!result) return res.status(409).json({ error: 'The list changed. Refresh and check it again.' });
+    res.json(result);
   }),
 );
 
