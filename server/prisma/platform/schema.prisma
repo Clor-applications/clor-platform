@@ -1100,6 +1100,27 @@ model CredentialEvent {
   @@index([orgId, createdAt])
 }
 
+/// One in-app reminder per company, event and recipient. Keep the identity
+/// and outcome here. Rebuild messages from current records at delivery.
+model WorkspaceReminder {
+  id          String   @id @default(cuid())
+  accountId   String
+  orgId       String
+  rule        String
+  version     Int
+  subjectId   String
+  dedupeKey   String
+  recipientId String
+  status      String
+  reason      String
+  attempts    Int      @default(0)
+  retriedBy   String?
+  updatedAt   DateTime @updatedAt
+
+  @@unique([orgId, recipientId, dedupeKey])
+  @@index([orgId, rule, updatedAt])
+}
+
 /// Something a person should know, shown in the bell every app shares:
 /// an approval waiting, a reader gone quiet, a bank change to review, a
 /// person provisioned by the directory. One row per person; read state is
