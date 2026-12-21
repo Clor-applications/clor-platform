@@ -1,0 +1,85 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { TicketPage } from './Tickets';
+import * as api from './api';
+
+vi.mock('@ui/components/ui/notify', () => ({ confirmDialog: vi.fn(), notify: { success: vi.fn() } }));
+const me = { role: 'SUPPORT', user: { id: 's1' } };
+const ticket = { id: 'a', account: { id: 'x', name: 'Mill' }, openedBy: { name: 'Customer' }, messages: [],
+  code: 'T-1002', subject: 'My record', status: 'OPEN', priority: 'NORMAL', category: 'OTHER',
+  assignedTo: { id: 's1', name: 'Meena' }, updatedAt: '2026-12-21T03:15:00.000Z' };
+const plan = { action: 'CALL', dueAt: '2031-03-03T05:30:00.000Z' };
+const saved = { ...ticket, assignedTo: { id: 's2', name: 'Dev' }, followUp: plan, updatedAt: '2026-12-21T03:25:00.000Z' };
+const button = name => screen.findByRole('button', { name });
+beforeEach(() => {
+  vi.restoreAllMocks();
+  vi.spyOn(api, 'opsTicket').mockResolvedValue(ticket);
+  vi.spyOn(api, 'opsTicketOwners').mockResolvedValue({ owners: [ticket.assignedTo, saved.assignedTo] });
+  vi.spyOn(api, 'opsPlanTicket').mockResolvedValue({ ticket: saved });
+  vi.spyOn(api, 'opsAccount').mockResolvedValue({});
+  vi.spyOn(api, 'opsInvoices').mockResolvedValue({});
+  vi.spyOn(api, 'opsTickets').mockResolvedValue({});
+  vi.spyOn(api, 'opsSavedReplies').mockResolvedValue({ replies: [] });
+});
+async function choose() {
+  fireEvent.click(await button('Plan follow-up'));
+  fireEvent.change(await screen.findByLabelText('Who will follow up?'), { target: { value: 's2' } });
+  fireEvent.change(screen.getByLabelText('Next action'), { target: { value: 'CALL' } });
+  fireEvent.change(screen.getByLabelText('Due in India (IST)'), { target: { value: '2031-03-03T11:00' } });
+}
+it('reviews the owner and deadline in IST and refreshes the ticket after saving', async () => {
+  render(<TicketPage me={me} id="a" />);
+  await choose();
+  fireEvent.click(await button('Review follow-up'));
+  expect(await screen.findByRole('heading', { name: /Save follow-up for/ })).toHaveFocus();
+  expect(screen.getByText(/11:00.*IST/)).toBeVisible();
+  expect(screen.getByText(/Current owner/)).toHaveTextContent('Meena');
+  expect(screen.getByText('Dev')).toBeVisible();
+  fireEvent.click(await button('Keep editing'));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Review follow-up' })).toHaveFocus());
+  expect(api.opsPlanTicket).not.toHaveBeenCalled();
+  fireEvent.click(await button('Review follow-up'));
+  fireEvent.click(await button('Save follow-up'));
+  await button('Edit follow-up');
+  expect(api.opsPlanTicket).toHaveBeenCalledWith('a', { reviewedAt: ticket.updatedAt, assignedOperatorId: 's2', action: 'schedule', task: 'CALL', dueAt: plan.dueAt });
+  fireEvent.click(await button('Edit follow-up'));
+  expect(await screen.findByLabelText('Due in India (IST)')).toHaveValue('2031-03-03T11:00');
+  fireEvent.change(screen.getByLabelText('Due in India (IST)'), { target: { value: '2020-01-01T11:00' } });
+  expect(await button('Review follow-up')).toBeDisabled();
+  fireEvent.click(await button('Cancel'));
+  api.opsPlanTicket.mockResolvedValueOnce({ ticket: { ...saved, followUp: null, updatedAt: '2026-12-21T04:00:00.000Z' } });
+  fireEvent.click(await button('Remove follow-up'));
+  fireEvent.click(await button('Confirm removal'));
+  await button('Plan follow-up');
+  expect(api.opsPlanTicket).toHaveBeenLastCalledWith('a', { reviewedAt: saved.updatedAt, action: 'clear' });
+});
+it('requires a fresh ticket after a competing change and preserves a typed reply', async () => {
+  api.opsPlanTicket.mockRejectedValueOnce({ status: 409 });
+  render(<TicketPage me={me} id="a" />);
+  await choose();
+  const reply = screen.getAllByRole('textbox').find(el => el.tagName === 'TEXTAREA');
+  fireEvent.change(reply, { target: { value: 'Keep this draft' } });
+  fireEvent.click(await button('Review follow-up'));
+  fireEvent.click(await button('Save follow-up'));
+  const check = await button('Check latest ticket');
+  expect(screen.queryByRole('button', { name: 'Review follow-up' })).toBeNull();
+  api.opsTicket.mockResolvedValueOnce(saved);
+  fireEvent.click(check);
+  await button('Edit follow-up');
+  expect(reply).toHaveValue('Keep this draft');
+});
+it('retries a failed team lookup without submitting', async () => {
+  api.opsTicketOwners.mockRejectedValueOnce(new Error());
+  render(<TicketPage me={me} id="a" />);
+  fireEvent.click(await button('Plan follow-up'));
+  fireEvent.click(await button('Try again'));
+  expect(await screen.findByLabelText('Who will follow up?')).toBeEnabled();
+  expect(api.opsPlanTicket).not.toHaveBeenCalled();
+});
+it('allows a read-only colleague to see the next step without editing or loading staff', async () => {
+  api.opsTicket.mockResolvedValue(saved);
+  render(<TicketPage me={{ ...me, role: 'READ_ONLY' }} id="a" />);
+  expect(await screen.findByText('Call the client')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Edit follow-up' })).toBeNull();
+  expect(api.opsTicketOwners).not.toHaveBeenCalled();
+});

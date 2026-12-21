@@ -1895,6 +1895,9 @@ model SupportTicket {
   checkRequestedAt     DateTime?
   checkedAt            DateTime?
   assignedOperatorId String?
+  /// One internal next step for the current ticket owner. Never included in customer messages.
+  followUpAction     String?
+  followUpAt         DateTime?
   lastCustomerAt     DateTime?
   lastStaffAt        DateTime?
   solvedAt           DateTime?

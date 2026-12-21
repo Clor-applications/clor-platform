@@ -165,6 +165,11 @@ export async function accountTimeline(accountId: string, before?: Date, now = ne
 
   for (const o of ops) {
     const d = (o.detail || {}) as Record<string, unknown>;
+    if (o.action === 'TICKET_CHANGED' && typeof d.ticketId === 'string' && typeof d.ticket === 'string' && typeof d.note === 'string') {
+      add({ id: 'op-' + o.id, kind: 'support', at: o.at, who: (who(o.operatorUserId) || 'Staff') + ', CLOR',
+        what: d.ticket + ' follow-up', detail: d.note, link: { page: 'tickets', id: d.ticketId } });
+      continue;
+    }
     /* Taking on an alert reads as what it was about, not its internal key. */
     const onIt = o.action === 'ALERT_ACKNOWLEDGED' && typeof d.title === 'string';
     add({ id: `op-${o.id}`, kind: 'clor', at: o.at, who: `${who(o.operatorUserId) || 'Staff'}, CLOR`, what: onIt ? `On it: ${plain(String(d.title))}` : typeof d.feature === 'string' ? `${operatorActionLabel(o.action)}: ${d.feature}` : operatorActionLabel(o.action), detail: onIt ? '' : auditSummary(o.detail) || auditDetails(o.detail) });
