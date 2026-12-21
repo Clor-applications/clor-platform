@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, BookOpen, ChevronDown, Search } from 'lucide-react';
 import { ClientHandover } from './ClientHandover';
+import { clientHelpHref } from './clientQuestions';
 import { guides, roleNotes, terms } from './operatorGuides';
 import { operatorQuestions } from './operatorQuestions';
 import './operator-guide.css';
@@ -22,6 +23,8 @@ export default function OperatorGuide({ current, screens, role, go }) {
   const follow = path => event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    event.currentTarget.closest('.con-guide').open = false;
+    setQuery('');
     go(path);
   };
   return <details className="con-guide">
@@ -55,15 +58,18 @@ export default function OperatorGuide({ current, screens, role, go }) {
         {answers.length > 0 && <details className="con-questions" key={query.trim() ? `search-${query.trim()}` : 'browse'} open={Boolean(query.trim())}>
           <summary>Common questions<ChevronDown size={16} aria-hidden="true" /></summary>
           {answers.map(({ title, first, contact, verify, path, ...handover }) => (
-            <details key={title} open={Boolean(query.trim()) && (answers.length === 1 || (handover.id === 'client-setup' && answers[0].id === handover.id))}>
+            <details key={title} open={Boolean(query.trim()) && (answers.length === 1 || (handover.team && answers[0].id === handover.id))}>
               <summary>{title}<ChevronDown size={16} aria-hidden="true" /></summary>
               <dl>
                 <dt>Check first</dt><dd>{first}</dd>
                 <dt>Who can help</dt><dd>{contact}</dd>
                 <dt>Before you finish</dt><dd>{verify}</dd>
               </dl>
-              {handover.team ? <ClientHandover question={handover} /> : current.path === path ? <p className="con-quiet">You’re on the right page. Close the guide to continue.</p> :
-                <a href={path} onClick={follow(path)}>Open {screens.find(screen => screen.path === path).label}<ArrowRight size={16} aria-hidden="true" /></a>}
+              {handover.team && <ClientHandover question={handover} />}
+              {handover.team && query.trim() && screens.some(s => s.path === '/control') &&
+                <a href={clientHelpHref(handover)} onClick={follow(clientHelpHref(handover))}>Find Ops shortcuts<ArrowRight size={16} aria-hidden="true" /></a>}
+              {(!handover.team || path !== '/control') && (current.path === path ? <p className="con-quiet">You’re on the right page. Close the guide to continue.</p> :
+                <a href={path} onClick={follow(path)}>Open {screens.find(screen => screen.path === path).label}<ArrowRight size={16} aria-hidden="true" /></a>)}
             </details>
           ))}
         </details>}

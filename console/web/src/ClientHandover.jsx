@@ -18,8 +18,8 @@ export function ClientHandover({ question, link = false }) {
   </div>;
 }
 
-export function ClientHelp() {
-  const [choice, setChoice] = useState('');
+export function ClientHelp({ initialQuestion }) {
+  const [choice, setChoice] = useState(() => clientQuestions.find(q => q.id === initialQuestion)?.label || '');
   const question = clientQuestions.find(q => q.label === choice);
   return <div className="con-client-picker">
     <label className="con-control-field">What does the client need?

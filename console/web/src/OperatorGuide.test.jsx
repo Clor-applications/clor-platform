@@ -81,6 +81,52 @@ it.each([
   expect(operatorQuestions(query, screens.filter(s => s.path !== path))).toEqual([]);
 });
 
+it.each([
+  ['customer login failed', 'client-login', 'tickets'],
+  ['invoice won’t save', 'client-save', 'tickets'],
+  ['reader sync stopped', 'client-attendance', 'tickets'],
+  ['my renewal payment failed', 'client-payment', 'payments'],
+  ['invoice charged twice', 'client-payment', 'payments'],
+  ['Books vendor payment missing', 'client-books-payment', 'tickets'],
+  ['charged twice for Books renewal', 'client-payment', 'payments'],
+  ['wrong company after payment', 'client-privacy', 'tickets'],
+])('gives a specific handover for %s', (query, id, destination) => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  expect(operatorQuestions(query, screens)).toMatchObject([{ id, destination, note: expect.any(String) }]);
+});
+
+it('lists each client call once in help and in the shortcut picker', () => {
+  const calls = operatorQuestions('', Object.keys(guides).map(path => ({ path }))).filter(q => q.team);
+  for (const key of ['id', 'label', 'title']) expect(new Set(calls.map(q => q[key])).size).toBe(calls.length);
+});
+
+it('keeps staff recovery and unrelated questions out of customer billing', () => {
+  const screens = Object.keys(guides).map(path => ({ path }));
+  expect(operatorQuestions('console login failed', screens)).toMatchObject([{ path: '/sign-in' }]);
+  for (const query of ['lost my phone and authenticator', 'paid leave', 'bank reconciliation', 'Books vendor payment']) {
+    expect(operatorQuestions(query, screens).some(q => q.team === 'Billing')).toBe(false);
+  }
+});
+
+it.each(['private999', 'demo trial private999'])('keeps the search in memory for %s and clears it after leaving', async query => {
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  vi.spyOn(api, 'me').mockResolvedValue({ id: 'staff', name: 'Operator', role: 'VIEWER', authenticator: true });
+  vi.spyOn(api, 'notifications').mockResolvedValue({ events: [] });
+  vi.spyOn(api, 'overview').mockResolvedValue(overview.data);
+  vi.spyOn(api, 'incidents').mockResolvedValue(feed.data);
+  vi.spyOn(api, 'releases').mockResolvedValue(releases.data);
+  const user = userEvent.setup();
+  render(<App />);
+  await user.type(await screen.findByRole('searchbox', { name: 'Search the Knowledge base' }), query + '{Enter}');
+  expect(await screen.findByLabelText('Search articles')).toHaveValue(query);
+  expect(window.location.pathname + window.location.search).toBe('/knowledge');
+  expect(window.history.state).toEqual({});
+  expect(document.querySelector('a[href*="private999"]')).toBeNull();
+  await user.click(screen.getByRole('link', { name: 'Daily overview' }));
+  await user.click(screen.getByRole('link', { name: 'Knowledge base' }));
+  expect(await screen.findByLabelText('Search articles')).toHaveValue('');
+});
+
 it('prioritises customer warnings, links to the correct incident, and labels sample data', () => {
   const alarms = { data: { ...feed.data, preview: true, alarms: [{ state: 'ALARM', id: 'clor-api-errors', changedAt: 1000 }],
     incidents: [{ id: 'case 2', alarmId: 'clor-api-errors', detectedAt: 1000, owner: 'Lee', step: 'INVESTIGATING' }] } };

@@ -1,4 +1,4 @@
-import { clientQuestions } from './clientQuestions';
+import { clientHelpHref, clientMatches, clientQuestions, helpWords, staffLogin } from './clientQuestions';
 
 const guide = 'Platform guides';
 const troubleshoot = 'Troubleshooting';
@@ -8,8 +8,8 @@ export const knowledgeArticles = [
     id: question.id, title: question.title, category: troubleshoot, area: question.team,
     summary: 'Client call · ' + question.label, keywords: question.workspace, question,
     steps: [['Check first', question.first], ['Who can help', question.contact]],
-    verify: question.verify, links: [['Find Ops shortcuts', '/control?task=operations']],
-    related: ['ops-portal', 'admin-centre'],
+    verify: question.verify, links: [['Find Ops shortcuts', clientHelpHref(question)]],
+    related: [question.relatedGuide || 'ops-portal', 'admin-centre'],
   })),
   {
     id: 'find-a-request', category: troubleshoot, area: 'Console', title: 'Find what happened to a request',
@@ -172,6 +172,12 @@ export const knowledgeArticles = [
     links: [['Open Platform control', '/control'], ['Open Monitoring & fixes', '/monitoring'], ['Open Releases', '/releases']], related: ['architecture', 'release-failure'],
   },
 ];
+
+export function suggestedGuides(query) {
+  const calls = clientMatches(query);
+  if (!calls.length && staffLogin.test(helpWords(query))) return ['sign-in'];
+  return calls.map(q => q.id);
+}
 
 export const knowledgeHref = (id) => `/knowledge${id ? `?${new URLSearchParams({ guide: id })}` : ''}`;
 

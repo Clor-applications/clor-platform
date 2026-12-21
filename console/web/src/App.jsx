@@ -48,24 +48,24 @@ const SCREENS = [
 ];
 const ROLE = { OWNER: 'Owner', ENGINEER: 'Engineer', VIEWER: 'Viewer' };
 function usePath() {
-  const [path, setPath] = useState(window.location.pathname + window.location.search);
+  // Only the path enters browser history. A help search lasts for one navigation.
+  const [{ path, knowledgeQuery }, setRoute] = useState(() => ({ path: window.location.pathname + window.location.search }));
   useEffect(() => {
-    const on = () => setPath(window.location.pathname + window.location.search);
+    const on = () => setRoute({ path: window.location.pathname + window.location.search });
     window.addEventListener('popstate', on);
     return () => window.removeEventListener('popstate', on);
   }, []);
-  const go = useCallback((to) => {
+  const go = useCallback((to, { knowledgeQuery } = {}) => {
     if (to !== window.location.pathname + window.location.search) window.history.pushState({}, '', to);
-    setPath(to);
+    setRoute({ path: to, knowledgeQuery });
     window.scrollTo(0, 0);
   }, []);
-  return [path, go];
+  return [path, go, knowledgeQuery];
 }
 
 export default function App() {
   const [me, setMe] = useState(undefined);
   const [error, setError] = useState('');
-  const [path, go] = usePath();
   const [leaving, setLeaving] = useState('');
   const signOut = async () => {
     if (leaving === 'busy') return;
@@ -106,7 +106,7 @@ export default function App() {
   if (!me.authenticator) return <Enrol me={me} onDone={load} onSignOut={signOut} />;
   if (me.needsCode) return <SignInCode me={me} onDone={load} onSignOut={signOut} />;
 
-  return <SignedInConsole key={me.id} me={me} path={path} go={go} load={load} signOut={signOut} />;
+  return <SignedInConsole key={me.id} me={me} load={load} signOut={signOut} />;
 }
 
 // A stale tab may request a screen from a previous release. Leave the
@@ -129,7 +129,8 @@ class ScreenBoundary extends React.Component {
   }
 }
 
-function SignedInConsole({ me, path, go, load, signOut }) {
+function SignedInConsole({ me, load, signOut }) {
+  const [path, go, knowledgeQuery] = usePath();
   const notifications = useNotifications(me.id);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const screens = SCREENS.filter((s) => !s.owner || me.role === 'OWNER');
@@ -200,7 +201,8 @@ function SignedInConsole({ me, path, go, load, signOut }) {
           <ScreenBoundary key={current.path} label={current.label}>
             <OperatorGuide current={current} screens={screens} role={me.role} go={go} />
             <React.Suspense fallback={<Loading />}>
-              <Screen me={me} go={go} reloadMe={load} notifications={notifications} />
+              <Screen me={me} go={go} reloadMe={load} notifications={notifications}
+                initialQuery={knowledgeQuery} />
             </React.Suspense>
           </ScreenBoundary>
         </main>

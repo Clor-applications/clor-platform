@@ -1,14 +1,36 @@
+const paymentWords = /\b(payments?|paid(?! leave| time off)|charged|double charge|duplicate charge|deducted|debited|refund|receipt missing|missing receipt)\b/;
+const booksWords = /\b(books|vendor|supplier|sales invoice)\b/;
+
 // Only fixed wording and Ops destinations. Never put the operator's search
 // text, case history or client details into a link or a copied handover.
 export const clientQuestions = [
   {
     urgent: true, title: 'A client sees another company’s records',
-    match: /\b(wrong company|another company|someone elses|other company|data leak|wrong client|wrong account)\b/,
+    match: /\b(wrong company|another company|different company|someone elses|other company|data leak|wrong client|wrong account)\b/,
     id: 'client-privacy', label: 'Wrong company', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
     first: 'Ask the client to stop using that screen. Do not open more records or ask for screenshots. Note the app and time.',
     contact: 'Alert the security lead and Support immediately through the private incident channel. Do not wait for more reports.',
     verify: 'Wait for the security lead to confirm access is safe. Support should check the correct company with the client before they resume.',
     note: 'Urgent. A client may have seen another company’s information. Please involve the security lead immediately and confirm who is handling this.',
+  },
+  {
+    title: 'A CLOR payment looks missing or duplicated',
+    match: paymentWords,
+    id: 'client-payment', label: 'Payment problem', team: 'Billing', workspace: 'Payments', destination: 'payments',
+    path: '/monitoring',
+    first: 'Ask the client to pause. Do not ask them to pay again. Check whether this was for a CLOR plan or a sale in Books. Never ask for a card number, bank statement or sign-in code.',
+    contact: 'For a CLOR plan, ask Billing to open Ops → Payments → Payments log. Clear filters and compare the invoice and receipt with the payment provider’s record. A missing entry alone does not mean payment failed. For a sale in Books, ask Support to check the original record.',
+    verify: 'Confirm who will follow up and when. Wait for Billing to explain each CLOR charge and confirm the balance. Do not promise a refund.',
+    note: 'Please check the original CLOR payment and any repeat charge against the invoice and provider record. Confirm the balance and who will update the client. No payment or refund is requested.',
+  },
+  {
+    title: 'A payment in Books looks wrong',
+    match: booksWords,
+    id: 'client-books-payment', label: 'Payment in Books', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    first: 'Ask the client to pause. Do not repeat the payment or enter a second receipt. Check whether the issue is a sale, a purchase or a bank entry.',
+    contact: 'Ask Support to check the original record in the right company with the client. Keep bank statements, card details and sign-in codes out of the handover.',
+    verify: 'Have Support confirm the payment appears once against the correct record and the balance agrees. Leave any correction to the authorised person for that company.',
+    note: 'Please check the original Books entry and any matching payment before advising a retry. Confirm the balance and who will update the client. No change to the CLOR plan is requested.',
   },
   {
     title: 'A client cannot open company setup',
@@ -64,12 +86,53 @@ export const clientQuestions = [
     verify: 'Ask the client to sign in again and confirm only the intended company, app and branch are available.',
     note: 'Please check the invitation, role, branch and subscribed apps with the company administrator. Confirm the smallest access needed and how the client can verify it.',
   },
-].map(question => ({ ...question, path: '/control' }));
+  {
+    title: 'A client can’t sign in',
+    match: /\b(log ?in|sign ?in|locked out|password|otp|verification code)\b/,
+    id: 'client-login', label: 'Client sign-in', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    first: 'Ask which app, when it last worked and whether a colleague can still sign in. Never ask for a password or a sign-in code.',
+    contact: 'Ask Support to check one account. If several clients are affected, tell the engineer on duty immediately.',
+    verify: 'Ask the client to sign in themselves and confirm the right company opens.',
+    note: 'Please check the existing sign-in issue and confirm whether other clients are affected. Confirm who will follow up. No change to access is requested.',
+  },
+  {
+    title: 'An invoice or record won’t save',
+    match: /\b(duplicate record|record missing|missing invoice|invoice missing|not saved|save failed|error saving)\b|\b(invoice|record|document|wont|cannot|cant|didnt|failed to|unable to)\b.*\bsav(e|ing)\b/,
+    id: 'client-save', label: 'Save failed', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    path: '/monitoring', relatedGuide: 'books-save',
+    first: 'Ask Support to search for the record first. A missing reply can still mean the save worked. Repeating it could create a duplicate.',
+    contact: 'For repeated failures, send the app, time and error reference to the engineer on duty. Leave client records in Support.',
+    verify: 'Have Support confirm that exactly one correct record appears in the right company.',
+    note: 'Please check whether the original record was saved before advising a retry. Confirm the correct company and check for duplicates.',
+  },
+  {
+    title: 'Attendance punches are missing',
+    match: /\b(punch|punches|clock in|clock out|attendance|biometric|reader|time clock)\b/,
+    id: 'client-attendance', label: 'Missing attendance', team: 'Support', workspace: 'Support tickets', destination: 'tickets',
+    path: '/integrations', relatedGuide: 'missing-punch',
+    first: 'Ask which branch is affected and when records last arrived. Leave the device connected. Avoid a reset or a second import.',
+    contact: 'Ask Support to check the branch in Ops → Broken connections and check for waiting records. Report several affected companies to the engineer on duty.',
+    verify: 'Ask the branch to confirm the missing time appears once on the correct day before using it for payroll.',
+    note: 'Please check the branch connection, last successful transfer and any waiting punches. Confirm the original time appears once before payroll.',
+  },
+].map(question => ({ path: '/control', ...question }));
 
+export const clientHelpHref = question => `/control?task=operations&question=${question.id}`;
+
+export const helpWords = query => query.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+export const staffLogin = /\b(console|staff)\b.*\b(log ?in|sign ?in|locked out|password|otp)\b|\b(log ?in|sign ?in|locked out|password|otp)\b.*\b(console|staff)\b/;
 
 export function clientMatches(query) {
-  const words = query.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-  const matches = clientQuestions.filter(q => q.match.test(words));
-  const urgent = matches.find(q => q.urgent);
-  return urgent ? [urgent] : matches;
+  const words = helpWords(query);
+  const booksPayment = paymentWords.test(words) && booksWords.test(words) && !/\b(plan|subscription|renewal)\b/.test(words);
+  const matches = clientQuestions.filter(q => {
+    if (!q.match.test(words)) return false;
+    if (q.id === 'client-login' && /\b(console|staff|authenticator|2fa|two factor|my phone)\b/.test(words)) return false;
+    if (q.id === 'client-books-payment') return booksPayment;
+    if (q.id === 'client-payment' && (booksPayment || /\bbank reconciliation\b/.test(words))) return false;
+    return true;
+  });
+  // Stop possible exposure first. A reported charge also takes precedence over routine renewal advice.
+  const priority = matches.find(q => q.urgent) || matches.find(q => q.id === 'client-payment' || q.id === 'client-books-payment');
+  return priority ? [priority] : matches;
 }

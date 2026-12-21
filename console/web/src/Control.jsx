@@ -258,12 +258,12 @@ function ReleaseGuide({ release, action, submittedStep, startStep, me, go }) {
   );
 }
 
-function Operations({ go, me }) {
+function Operations({ go, me, question }) {
   return (
     <section aria-labelledby="control-ops">
       <h2 id="control-ops">Manage operations</h2>
       <p className="con-lede">For a client call, choose a question to see who can help. Console access does not grant access to Ops.</p>
-      <ClientHelp />
+      <ClientHelp key={question} initialQuestion={question} />
       <ul className="con-control-operations">
         {OPS.map(({ path, label, detail, Icon }) => (
           <li key={path}>
@@ -326,7 +326,7 @@ export default function Control({ me, go }) {
       <div className="con-control-panel">
         {task === 'release' ? <ReleaseGuide release={release} action={action} submittedStep={submittedStep} startStep={startStep} me={me} go={go} /> : null}
         {task === 'checks' ? <SavedPlatformChecks key={params.get('run')} runId={params.get('run')} /> : null}
-        {task === 'operations' ? <Operations go={go} me={me} /> : null}
+        {task === 'operations' ? <Operations go={go} me={me} question={params.get('question')} /> : null}
         {task === 'health' || task === 'issue' ? <>
           {health.loading ? <Loading /> : health.error ? <Notice tone={health.expired ? 'warn' : 'bad'}>{health.error.message}</Notice>
             : !hasChecks ? <Notice>Some checks did not come back. Check status again or ask the engineer on duty for help.</Notice> : null}
