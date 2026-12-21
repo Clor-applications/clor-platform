@@ -12,7 +12,7 @@ import { Empty, Err, Loading, errorWords } from './kit';
  * jobs counted these; nothing listed them, so finding the customer meant opening accounts one by one.
  * A row opens that customer's Connections tab, where Support acts. Read only.
  */
-const STATE = { review: ['Check totals', 'warn'], waiting: ['Waiting', 'warn'], error: ['Failing', 'danger'], offline: ['Silent', 'warn'] };
+const STATE = { unknown: ['Count unknown', 'warn'], review: ['Check totals', 'warn'], waiting: ['Waiting', 'warn'], error: ['Failing', 'danger'], offline: ['Silent', 'warn'] };
 
 function nextCheck(r) {
   if (r.kind === 'E-invoice') return 'Ask Finance to check the invoice reference with the provider before submitting again.';
@@ -50,7 +50,7 @@ export function BrokenConnections({ openCustomer, readers = false, go }) {
     <div className="ws">
       <div className="ws-inner">
         <PageHead crumbs={['Platform']} title={readers ? 'Offline readers' : 'Broken connections'}
-          description={readers ? 'Active readers last seen more than 30 minutes ago, earliest contact first.' : 'Errors, waiting punches, rejections in the last week and day-long outages. Open the customer to check progress.'}
+          description={readers ? 'Active readers last seen more than 30 minutes ago, earliest contact first.' : 'Errors, missing or old queue reports, waiting punches, recent rejections and day-long outages. Open the customer to check progress.'}
           actions={<div className="ops-inline-actions">
             {go && <button className="ws-name-link" onClick={() => go('connections', readers ? {} : { view: 'readers-offline' })}>{readers ? 'All broken connections' : 'Offline readers'}</button>}
             <button className="ws-btn ws-btn--quiet" onClick={refresh}>Refresh</button>
@@ -71,7 +71,7 @@ export function BrokenConnections({ openCustomer, readers = false, go }) {
         {!d ? (
           error ? null : <Loading />
         ) : !d.items.length ? (
-          <Empty>{readers ? 'No active readers have been silent for more than 30 minutes.' : 'No errors, waiting punches, recent rejections or day-long outages reported.'}</Empty>
+          <Empty>{readers ? 'No active readers have been silent for more than 30 minutes.' : 'No errors, overdue queue reports, waiting punches, recent rejections or day-long outages reported.'}</Empty>
         ) : (
           <div className="ws-table-wrap">
             <table className="ws-table ops-stack">
@@ -98,7 +98,7 @@ export function BrokenConnections({ openCustomer, readers = false, go }) {
                         <div className="ws-item-sub">{r.kind}</div>
                       </td>
                       <td data-label="State"><span className={`ws-pill ws-pill--${tone}`}>{word}</span></td>
-                      <td data-label="Details" style={{ whiteSpace: 'normal' }}>{r.error || (r.state === 'offline' ? readers ? 'No contact for over 30 minutes' : 'Has not called in for a day or more' : r.state === 'review' ? 'Punches need review' : 'Punches waiting')}
+                      <td data-label="Details" style={{ whiteSpace: 'normal' }}>{r.error || (r.state === 'unknown' ? 'Check the latest queue report' : r.state === 'offline' ? readers ? 'No contact for over 30 minutes' : 'Has not called in for a day or more' : r.state === 'review' ? 'Punches need review' : 'Punches waiting')}
                         <details>
                           <summary>Check {r.name}</summary>
                           <SyncReceipt reader={r.reader} queue={r.queue} />

@@ -107,7 +107,8 @@ export async function workspaceIntegrations(req: Request, now = new Date()): Pro
     const quietSince = new Date(now.getTime() - DAY);
     const parts: IntegrationPart[] = agents.map((a) => {
       const quiet = !a.lastSeenAt || a.lastSeenAt < quietSince;
-      return { name: a.name, queue: connectorQueue(a), status: quiet || a.lastError || a.pendingLines ? 'attention' : 'ok', note: connectionProblem(a.lastError) || (a.lastSeenAt ? (quiet ? 'Not heard from in over a day' : a.version ? `Version ${a.version}` : null) : 'Not connected yet'), lastSeenAt: iso(a.lastSeenAt) };
+      const queue = connectorQueue(a, +now);
+      return { name: a.name, queue, status: quiet || a.lastError || queue.pending !== 0 ? 'attention' : 'ok', note: connectionProblem(a.lastError) || (a.lastSeenAt ? (quiet ? 'Not heard from in over a day' : a.version ? `Version ${a.version}` : null) : 'Not connected yet'), lastSeenAt: iso(a.lastSeenAt) };
     });
     out.push({
       key: 'connectors', label: 'On-site connectors', about: 'The small program on your office computer that links readers and Tally to CLOR.',

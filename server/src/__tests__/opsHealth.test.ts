@@ -127,6 +127,34 @@ describe('system health', () => {
     await request(app).get('/api/ops/accounts/nope/connections').set(ro.h).expect(404);
   }, 60_000);
 
+  it('treats a stale zero as unknown even when a connector keeps calling in', async () => {
+    const { peoplePrisma } = await import('../utils/peoplePrisma.js');
+    const ro = await staff('READ_ONLY');
+    const c = await company('report');
+    const past = new Date(Date.now() - 31 * 60000);
+    const create = (name: string, pendingLines: number | null, queueReportedAt: Date | null, isActive = true) =>
+      db(() => peoplePrisma.siteAgent.create({ data: {
+        name, accountId: c.accountId, orgId: c.orgId, createdByUserId: c.userId, isActive,
+        tokenHash: randomUUID(), tokenPrefix: 'test', lastSeenAt: new Date(), createdAt: past,
+        pendingLines, queueReportedAt, lastSummary: 'sensitive data',
+      } }));
+    const old = await create('Old', 0, past);
+    const absent = await create('Absent', null, null);
+    await create('Current', 0, new Date());
+    await create('Disabled', 5, past, false);
+    const broken = async () => (await request(app).get('/api/ops/connections/broken').set(ro.h).expect(200))
+      .body.items.filter((i: any) => i.accountId === c.accountId);
+    const issues = await broken();
+    expect(issues.map((i: any) => i.name).sort()).toEqual(['Absent', 'Old']);
+    expect(issues.every((i: any) => i.state === 'unknown' && i.queue.pending === null)).toBe(true);
+    expect(JSON.stringify(issues)).not.toContain('sensitive data');
+    const list = (await request(app).get('/api/ops/accounts/' + c.accountId + '/connections').set(ro.h).expect(200)).body.items;
+    expect(list.find((i: any) => i.id === old.id)).toMatchObject({ state: 'unknown', queue: { pending: null, staleCount: 0 } });
+    expect(list.find((i: any) => i.id === absent.id)).toMatchObject({ state: 'unknown', queue: { pending: null, staleCount: null } });
+    await db(() => peoplePrisma.siteAgent.updateMany({ where: { accountId: c.accountId, isActive: true }, data: { pendingLines: 0, queueReportedAt: new Date() } }));
+    expect(await broken()).toEqual([]);
+  }, 60_000);
+
   it('lists every customer’s connection that is not working, longest broken first, and leaves out what is switched off', async () => {
     const { peoplePrisma } = await import('../utils/peoplePrisma.js');
     const ro = await staff('READ_ONLY');
