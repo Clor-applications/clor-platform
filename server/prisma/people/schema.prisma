@@ -2667,6 +2667,9 @@ model SiteAgent {
   lastSeenAt      DateTime?
   lastError       String?
   lastSummary     String?
+  /// The preceding report is retained for comparison, without employee data.
+  previousQueueAt DateTime?
+  previousLines   Int?
   queueReportedAt DateTime?
   pendingLines    Int?
   oldestQueuedAt  DateTime?

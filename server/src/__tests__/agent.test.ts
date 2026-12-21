@@ -47,6 +47,44 @@ const person = async (c: Ctx, body: Record<string, unknown>) =>
   (await request(app).post(`/api/orgs/${c.orgId}/people/employees`).set(at(c)).send({ dateOfJoining: '2026-01-01', ...body }).expect(201)).body.employee;
 
 describe('an on-site connector', () => {
+  it('uses the exact report age, ignores future dates and avoids a comparison without two ordered reports', async () => {
+    const { connectorQueue, QUEUE_MAX_AGE_MS } = await import('../services/attendance/syncStatus.js');
+    const now = Date.now();
+    const at = new Date(now - QUEUE_MAX_AGE_MS);
+    const row = { pendingLines: 0, queueReportedAt: at, oldestQueuedAt: null, previousQueueAt: at, previousLines: 5 };
+    expect(connectorQueue(row, now - 1)).toMatchObject({ pending: 0, previous: null, staleCount: null });
+    expect(connectorQueue(row, now)).toMatchObject({ pending: null, staleCount: 0 });
+    expect(connectorQueue({ ...row, queueReportedAt: new Date(now + 1) }, now))
+      .toMatchObject({ pending: null, previous: null, staleCount: null, reportedAt: null });
+  });
+
+  it('compares consecutive reports from one connector and cannot refresh a count through a config poll', async () => {
+    const c = await makeOwner();
+    const made = (await api(c).post('/integrations/agents', { name: 'Central gate' }).expect(201)).body;
+    const a = agent(made.token);
+    const url = '/api/orgs/' + c.orgId + '/workspace/integrations';
+    const list = async () => (await request(app).get(url).set(at(c)).expect(200)).body.integrations;
+    const part = async () => (await list()).find((r: any) => r.key === 'connectors').parts[0];
+    await a.post('/report', { spooled: 9, summary: 'private-source' }).expect(200);
+    const [one, two] = await Promise.all([a.post('/report', { spooled: 8 }), a.post('/report', { spooled: 7 })]);
+    expect([one.status, two.status]).toEqual([200, 200]);
+    const pair = await peoplePrisma.siteAgent.findUniqueOrThrow({ where: { id: made.agent.id },
+      select: { pendingLines: true, previousLines: true } });
+    expect([pair.pendingLines, pair.previousLines].sort()).toEqual([7, 8]);
+    await a.post('/report', { spooled: 0 }).expect(200);
+    expect(await part()).toMatchObject({ status: 'ok', queue: { pending: 0, previous: { pending: pair.pendingLines } } });
+    const old = new Date(Date.now() - 31 * 60_000);
+    await peoplePrisma.siteAgent.update({ where: { id: made.agent.id }, data: { queueReportedAt: old } });
+    await a.get('/config').expect(200);
+    expect(await part()).toMatchObject({ status: 'attention', queue: { pending: null, staleCount: 0, reportedAt: old.toISOString(), previous: null } });
+    await a.post('/report', {}).expect(200);
+    await a.post('/report', { spooled: 2, summary: 'private-source' }).expect(200);
+    expect(await part()).toMatchObject({ queue: { pending: 2, previous: null } });
+    expect(JSON.stringify(await list())).not.toContain('private-source');
+    const other = await makeOwner();
+    await request(app).get(url).set(at(other)).expect(403);
+  }, 60_000);
+
   it('recovers a lost acknowledgement twice and keeps rejections visible without exposing the source', async () => {
     const { appendSpool, flushSpool } = await import('../../agent/src/spool.js');
     const { mkdtempSync, rmSync } = await import('node:fs');

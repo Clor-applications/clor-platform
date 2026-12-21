@@ -218,13 +218,26 @@ agentRouter.post('/jobs/:id/result', async (req, res) => {
 // A configuration poll also updates lastSeenAt. Only a report can confirm the queue size.
 agentRouter.post('/report', async (req, res) => {
   const a = req.agent!;
-  const now = new Date();
   const pendingLines = countOrNull(req.body?.spooled);
   const oldest = pendingLines && typeof req.body.oldestQueuedAt === 'string' ? new Date(req.body.oldestQueuedAt) : null;
-  await peoplePrisma.siteAgent.update({ where: { id: a.id }, data: {
-    lastSeenAt: now, lastSummary: String(req.body?.summary || '').slice(0, 500) || null, lastError: req.body?.error ? String(req.body.error).slice(0, 500) : null,
-    pendingLines, queueReportedAt: pendingLines == null ? null : now, oldestQueuedAt: oldest && oldest.getTime() > 0 && oldest <= now ? oldest : null,
-  } });
+  // Authentication can run concurrently for two reports. Read the previous
+  // count under the row lock, never from the snapshot taken at sign-in.
+  const saved = await peoplePrisma.$transaction(async tx => {
+    const [prior] = await tx.$queryRaw<{ pendingLines: number | null; queueReportedAt: Date | null }[]>`
+      SELECT "pendingLines", "queueReportedAt" FROM "SiteAgent"
+      WHERE "id" = ${a.id} AND "orgId" = ${a.orgId} AND "accountId" = ${a.accountId}
+        AND "isActive" AND "tokenHash" = ${a.tokenHash}
+      FOR UPDATE`;
+    if (!prior) return false;
+    const now = new Date();
+    await tx.siteAgent.update({ where: { id: a.id }, data: {
+      lastSeenAt: now, lastSummary: String(req.body?.summary || '').slice(0, 500) || null, lastError: req.body?.error ? String(req.body.error).slice(0, 500) : null,
+      previousLines: prior.pendingLines, previousQueueAt: prior.queueReportedAt,
+      pendingLines, queueReportedAt: pendingLines == null ? null : now, oldestQueuedAt: oldest && oldest.getTime() > 0 && oldest <= now ? oldest : null,
+    } });
+    return true;
+  });
+  if (!saved) return fail(res, 403, 'This connector is no longer active.');
   res.json({ ok: true });
 });
 

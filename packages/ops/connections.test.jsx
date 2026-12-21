@@ -59,7 +59,7 @@ describe('Broken connections', () => {
   it('describes the time window of an empty outage list', async () => {
     api.opsBrokenConnections.mockResolvedValue({ items: [], kinds: {}, customers: 0 });
     render(<BrokenConnections openCustomer={() => {}} />);
-    expect(await screen.findByText('No errors, waiting punches, recent rejections or day-long outages reported.')).toBeInTheDocument();
+    expect(await screen.findByText('No errors, overdue queue reports, waiting punches, recent rejections or day-long outages reported.')).toBeInTheDocument();
   });
 });
 
@@ -75,4 +75,16 @@ it('keeps a selected kind on refresh and separates last contact from a replay', 
   expect(screen.getByText(/Resent batch/)).toBeVisible();
   expect(screen.getByText(/reused reader reference/)).toBeVisible();
   expect(screen.getByText(/before payroll/)).toBeVisible();
+});
+
+it('marks an old zero unknown and keeps it out of current waiting totals', async () => {
+  const queue = { pending: null, staleCount: 0, reportedAt: '2026-12-20T06:00:00Z' };
+  api.opsBrokenConnections.mockResolvedValue({ items: [{ ...items[0], kind: 'Site agent', state: 'unknown', queue }], kinds: { 'Site agent': 1 }, customers: 1 });
+  render(<BrokenConnections />);
+  expect(await screen.findByText('Count unknown')).toBeVisible();
+  fireEvent.click(screen.getByText('Check Gate reader'));
+  expect(screen.getByText(/Punches waiting at the office · Unknown/)).toBeVisible();
+  expect(screen.getByText(/last report showed 0 waiting/)).toBeVisible();
+  expect(screen.queryByText(/Punches waiting at the office · 0/)).toBeNull();
+  expect(screen.queryByText(/Count unchanged/)).toBeNull();
 });
