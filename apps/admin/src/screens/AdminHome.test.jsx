@@ -411,7 +411,7 @@ it('keeps restricted employee counts unknown and retries an unavailable People c
   const company = { ...tenant, subscriptions: ['people'] };
   api.getAccountMe.mockResolvedValue({ role: 'ADMIN', apps: [] });
   http.apiFetch.mockResolvedValue({});
-  const view = render(<SetupGuide tenant={company} screen="home" openApp={openApp} />);
+  const view = render(<SetupGuide tenant={company} screen="company" openApp={openApp} />);
   fireEvent.click(await screen.findByRole('button', { name: /Setup.*of.*done/ }));
   expect(await screen.findByText(/Ask someone with access to Employees/)).toBeVisible();
   expect(screen.queryByRole('button', { name: /Check employees in People/ })).toBeNull();
@@ -428,5 +428,54 @@ it('keeps restricted employee counts unknown and retries an unavailable People c
   expect(screen.queryByText(/No current employees/)).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: 'Retry People check' }));
   expect(await screen.findByText('People shows 2 current employees in your view.')).toBeVisible();
+  expect(openApp).not.toHaveBeenCalled();
+});
+
+it('checks only the chosen apps, shares overview requests on Home and opens the right empty list', async () => {
+  const openApp = vi.fn();
+  const subscriptions = ['accounting', 'people', 'attendance', 'payroll'];
+  api.getAccountMe.mockResolvedValue({ role: 'ADMIN', apps: subscriptions });
+  http.apiFetch.mockImplementation(async path => {
+    if (path.endsWith('/payroll/overview')) return { overview: { people: { inPayroll: 1 } } };
+    if (path.endsWith('/attendance/overview')) return { headcount: 2 };
+    if (path.endsWith('/attendance/setup-check')) return { hasRecord: true };
+    if (path.endsWith('/customers/setup-check')) return { hasCustomer: false };
+    if (path.endsWith('/people/overview')) return { headcount: 2 };
+    return {};
+  });
+  render(<>
+    <AdminHome tenant={{ ...tenant, subscriptions }} catalog={CATALOG} navItems={NAV} openApp={openApp} />
+    <SetupGuide tenant={{ ...tenant, subscriptions }} screen="home" navItems={NAV} openApp={openApp} />
+  </>);
+  fireEvent.click(await screen.findByRole('button', { name: /Company setup/ }));
+  const guide = within(await screen.findByRole('dialog'));
+  expect(await guide.findByText(/1 person is in payroll/)).toBeVisible();
+  expect(guide.getByText(/at least one attendance record/)).toBeVisible();
+  expect(guide.getByText(/No active customer is visible online/)).toBeVisible();
+  for (const app of ['payroll', 'people', 'attendance']) {
+    expect(http.apiFetch.mock.calls.filter(([path]) => path.endsWith('/' + app + '/overview'))).toHaveLength(1);
+  }
+  fireEvent.click(guide.getByRole('button', { name: /Check customers in Books/ }));
+  expect(openApp).toHaveBeenCalledWith('accounting', 'customers');
+});
+
+it('keeps disabled, restricted, failed and missing app data separate in the setup guide', async () => {
+  api.getAccountMe.mockResolvedValue({ role: 'OWNER', apps: ['payroll', 'attendance'] });
+  http.apiFetch.mockImplementation(async path => {
+    if (path.endsWith('/attendance/setup-check')) throw { status: 403 };
+    if (path.endsWith('/payroll/overview')) return { overview: { people: { inPayroll: null } } };
+    return {};
+  });
+  const openApp = vi.fn();
+  const subscriptions = ['accounting', 'attendance', 'payroll'];
+  render(<SetupGuide tenant={{ ...tenant, subscriptions }} screen="company" openApp={openApp} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Setup.*of.*done/ }));
+  const guide = within(await screen.findByRole('dialog'));
+  expect(guide.queryByText('Check employees in People')).toBeNull();
+  expect(guide.getByText(/Ask someone with access to Customers/)).toBeVisible();
+  expect(guide.getByText(/Ask someone with access to Attendance/)).toBeVisible();
+  expect(guide.getByRole('button', { name: 'Retry Payroll check' })).toBeVisible();
+  expect(guide.queryByText(/No employee is in payroll/)).toBeNull();
+  expect(http.apiFetch.mock.calls.some(([path]) => /customers|people/.test(path))).toBe(false);
   expect(openApp).not.toHaveBeenCalled();
 });

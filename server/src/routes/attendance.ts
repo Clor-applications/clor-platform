@@ -146,6 +146,19 @@ attendanceRouter.post('/orgs/:orgId/attendance/setup', can(PermissionAction.EDIT
 // Overview and records
 // ---------------------------------------------------------------------------
 
+// A first record can be from a previous day. Respect the same team as the records screen.
+attendanceRouter.get('/orgs/:orgId/attendance/setup-check', can(PermissionAction.VIEW, R.records), async (req, res) => {
+  if (!(await attendanceRouteOk(req, res))) return;
+  const { accountId, orgId } = req.tenant!;
+  const scope = await teamScope(req);
+  const record = await peoplePrisma.attendanceRecord.findFirst({
+    where: { accountId, orgId, date: { lte: today() }, ...(scope.all ? {} : { employeeId: { in: scope.ids } }) },
+    select: { id: true },
+  });
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json({ hasRecord: Boolean(record) });
+});
+
 attendanceRouter.get('/orgs/:orgId/attendance/overview', can(PermissionAction.VIEW, R.records), async (req, res) => {
   if (!(await attendanceRouteOk(req, res))) return;
   const { accountId, orgId } = req.tenant!;

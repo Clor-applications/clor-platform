@@ -78,6 +78,20 @@ async function punchOf(k: string) {
   return (await inTenant(() => peoplePrisma.devicePunch.findFirstOrThrow({ where: { orgId: hr.orgId, employeeId: E[k].id }, orderBy: { createdAt: 'desc' } }))).id;
 }
 
+it('confirms only a record visible to the team through today and sends no details', async () => {
+  const check = async (who: Ctx) => (await att(who).get('/setup-check').expect(200)).body;
+  expect(await check(lead)).toEqual({ hasRecord: false });
+  const record = (employeeId: string, date: string) => inTenant(() => peoplePrisma.attendanceRecord.create({
+    data: { accountId: hr.accountId, orgId: hr.orgId, employeeId, date, status: 'PRESENT', source: 'MANUAL', createdByUserId: hr.userId },
+  }));
+  await record(E.other.id, addDays(todayIst(), -100));
+  await record(E.mine.id, addDays(todayIst(), 1));
+  expect(await check(hr)).toEqual({ hasRecord: true });
+  expect(await check(lead)).toEqual({ hasRecord: false });
+  await record(E.mine.id, addDays(todayIst(), -100));
+  expect(await check(lead)).toEqual({ hasRecord: true });
+});
+
 describe('single overtime and field punch decisions stay inside a team-scoped role’s team', () => {
   it('overtime: refused (404) outside the team, nothing written; inside it, decided; HR decides anyone', async () => {
     const out = await overtimeOf('other');
