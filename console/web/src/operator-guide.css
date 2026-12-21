@@ -109,3 +109,7 @@
 .con-client-picker .con-state-change { margin-top: 12px; }
 .con-client-picker .con-state-change p { margin: 8px 0; }
 .con-client-picker .con-client-help { padding: 0; }
+@media (max-width: 768px) {
+  /* Shared form styles otherwise shrink the note control to 40px. */
+  .con-client-picker :is(summary, select, button) { min-height: 44px !important; }
+}

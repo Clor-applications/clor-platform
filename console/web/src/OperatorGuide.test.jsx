@@ -271,6 +271,7 @@ it.each([
   ['onboarding checklist', 'Company setup', 'Sales', 'demos'],
   ['setup link shows another company', 'Wrong company', 'Support', 'tickets'],
   ['demo call back', 'Book a demo', 'Sales', 'demos'],
+  ['we were promised more free days', 'Free trial', 'Sales', 'trials'],
   ['free trial ending', 'Free trial', 'Sales', 'trials'],
   ['renewal approval', 'Next bill', 'Billing', 'subscriptions'],
   ['client lost access', 'Missing access', 'Support', 'tickets'],
@@ -326,6 +327,9 @@ it('copies only the fixed staff note and leaves the search private', async () =>
   expect(screen.queryByText('Prepare a note for Billing')).toBeNull();
   expect(screen.queryByText(/Which plan and number of users/)).toBeNull();
   expect(screen.getByText(/Please keep your current account/)).toBeVisible();
+  expect(screen.getByText(/IST means India time/)).toBeVisible();
+  expect(screen.getByText(/check the latest date before anyone adds days again/)).toBeVisible();
+  expect(screen.getByText(/If the dates disagree or access still fails/)).toBeVisible();
   await user.click(screen.getByText('Prepare a note for Sales'));
   vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('Denied'));
   await user.click(screen.getByRole('button', { name: 'Copy handover' }));

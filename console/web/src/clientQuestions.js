@@ -57,13 +57,13 @@ export const clientQuestions = [
   },
   {
     title: 'A free trial is ending or will not open',
-    match: /\b(trial|trials|try for free|try it free|free access)\b/,
+    match: /\b(trial|trials|try for free|try it free|free access|extra free days|more free days|extend (?:my |our |the )?free period)\b/,
     id: 'client-trial', label: 'Free trial', team: 'Sales', workspace: 'Trials', destination: 'trials',
     caller: 'Which app are you trying, and when did it last open? Please keep your current account while we check the trial dates.',
-    first: 'A trial lets the client use an app for a limited time. Ask which app they tried and when it last worked. Avoid creating a second account.',
-    contact: 'Ask Sales to check the existing trial and end date. If it should still work, ask Support to check access. Leave extensions and paid changes to authorised staff.',
-    verify: 'Confirm the date and next step with Sales. For an access problem, ask the client to open the right company and app themselves.',
-    note: 'Please check the existing trial, included apps and end date. Confirm who will follow up and when. No change to the subscription is requested.',
+    first: 'A trial gives temporary access. Ask the owner to open Admin Centre → Billing → Plan & seats and read the trial end date and time. IST means India time. Keep the same account.',
+    contact: 'Ask Sales to check the app and date in Ops. If an extension was interrupted, check the latest date before anyone adds days again. Only authorised Sales or Billing staff can extend a trial. An extension is free.',
+    verify: 'Ask the owner to refresh Plan & seats and open the app in the right company. If the dates disagree or access still fails, ask Support to check. Agree who will call back and when.',
+    note: 'Please check the existing trial, included apps, end time in India and any extension already recorded. Keep the agreed callback and reminder choices. No subscription change is requested.',
   },
   {
     title: 'The price changed or a quote needs approval',
