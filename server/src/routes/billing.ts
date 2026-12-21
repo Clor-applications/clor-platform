@@ -246,7 +246,8 @@ billingRouter.get('/billing/invoices/:id', async (req, res) => {
  * provider sends them back to `returnTo` when it is CLOR's own page.
  */
 billingRouter.post('/billing/invoices/:id/pay', async (req, res) => {
-  if (!(await mayPayInvoices(req))) return res.status(403).json({ error: 'Only the people who may change this account’s settings pay its invoices.' });
+  if (!(await seesAccountInvoices(req)) || !(await mayPayInvoices(req)))
+    return res.status(403).json({ error: 'Ask an account owner or billing administrator with permission to pay this invoice.' });
   try {
     res.json(await payLinkFor(req.tenant!.accountId, String(req.params.id), { returnTo: req.body?.returnTo, userId: req.auth?.userId ?? null }));
   } catch (e) {

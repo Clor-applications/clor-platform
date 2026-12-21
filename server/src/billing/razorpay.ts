@@ -103,10 +103,15 @@ export class RazorpayGateway implements PaymentGateway {
   async paymentLinkStatus(linkId: string): Promise<PayLinkStatus> {
     const r = await call(this.fetcher, `${RAZORPAY_BASE}/payment_links/${encodeURIComponent(linkId)}`, { method: 'GET', headers: this.headers() });
     if (r.status < 200 || r.status >= 300) throw new PayLinkError('Razorpay did not answer about this payment. Try again in a minute.');
-    const paid = r.body?.status === 'paid';
+    if (r.body?.id !== linkId) throw new PayLinkError('The payment page could not be verified. Do not pay again.');
+    const paid = r.body.status === 'paid';
     const payments = Array.isArray(r.body?.payments) ? r.body.payments : [];
     const ok = payments.find((p: any) => p?.status === 'captured');
-    return { paid, currency: r.body?.currency ?? null, amountPaid: Number.isInteger(r.body?.amount_paid) ? r.body.amount_paid : null, paymentId: ok?.payment_id ? String(ok.payment_id) : null };
+    const unpaid = r.body.amount_paid === 0 && r.body.currency === 'INR'
+      && (r.body.payments == null || (Array.isArray(r.body.payments) && payments.length === 0));
+    const unpaidPage = !unpaid ? undefined : r.body.status === 'created' ? 'open'
+      : ['cancelled', 'expired'].includes(r.body.status) ? 'closed' : undefined;
+    return { paid, unpaidPage, currency: r.body?.currency ?? null, amountPaid: Number.isInteger(r.body?.amount_paid) ? r.body.amount_paid : null, paymentId: ok?.payment_id ? String(ok.payment_id) : null };
   }
 
   async cancelPaymentLink(linkId: string): Promise<void> {

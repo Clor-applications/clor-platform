@@ -1,7 +1,7 @@
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { applyGatewayEvent } from './events.js';
-import { PayLinkError, type NormalizedEvent, type PaymentGateway } from './gateway.js';
+import { PayLinkError, type NormalizedEvent } from './gateway.js';
 import { activeGateway, gatewayNamed, PaymentsError } from './providers.js';
 import { buyerFor } from './invoices.js';
 
@@ -64,6 +64,22 @@ async function payerFor(accountId: string, userId: string | null) {
   return { name: buyer.name, email: me?.email || buyer.email, phone: me?.phone || null };
 }
 
+const uncertain = () => new PaymentsError('We could not confirm the earlier payment. Do not pay again. Check the invoice or contact Support.', 409);
+
+async function readPaymentPage(inv: Awaited<ReturnType<typeof ownInvoice>>) {
+  if (!inv.payLinkId || !inv.payLinkGateway) throw uncertain();
+  const gateway = await gatewayNamed(inv.payLinkGateway);
+  if (gateway.name !== inv.payLinkGateway || !gateway.paymentLinkStatus) throw uncertain();
+  try {
+    const page = await gateway.paymentLinkStatus(inv.payLinkId);
+    if (page.paid) await applyGatewayEvent(linkPaidEvent(gateway.name, inv, page));
+    return { gateway, page };
+  } catch (error) {
+    if (error instanceof PayLinkError) throw new PaymentsError(error.message, 502);
+    throw error;
+  }
+}
+
 /** The page to pay this invoice on. */
 export async function payLinkFor(accountId: string, invoiceId: string, opts: { returnTo?: unknown; userId?: string | null } = {}) {
   const inv = await ownInvoice(accountId, invoiceId);
@@ -73,20 +89,25 @@ export async function payLinkFor(accountId: string, invoiceId: string, opts: { r
   const g = await activeGateway();
   if (!g.external || !g.createPaymentLink) throw new PaymentsError('Online payment is not open yet. Pay by UPI or bank transfer, as the invoice shows.', 409);
   const fresh = inv.payLinkAt && Date.now() - inv.payLinkAt.getTime() < (LINK_DAYS - 1) * 86_400_000;
-  if (inv.payLinkUrl && inv.payLinkGateway === g.name && inv.payLinkAmount === inv.total && fresh) return { url: inv.payLinkUrl, gateway: g.name, reused: true };
   /*
    * One live link per invoice: an earlier one (run out, another amount or
    * gateway) is checked first, in case it was paid, and cancelled, so the
    * customer cannot pay the invoice twice.
    */
-  if (inv.payLinkId && inv.payLinkGateway) {
-    const old: PaymentGateway = await gatewayNamed(inv.payLinkGateway).catch(() => null as unknown as PaymentGateway);
-    const s = old?.paymentLinkStatus ? await old.paymentLinkStatus(inv.payLinkId).catch(() => null) : null;
-    if (s?.paid) {
-      await applyGatewayEvent(linkPaidEvent(old.name, inv, s));
-      throw new PaymentsError('A payment was reported for this invoice. Open Billing to check its status before paying again.', 409);
+  if (inv.payLinkId || inv.payLinkUrl) {
+    const { gateway: old, page } = await readPaymentPage(inv);
+    if (page.paid || !page.unpaidPage || !inv.payLinkId) throw uncertain();
+    if (page.unpaidPage === 'open') {
+      if (inv.payLinkUrl && inv.payLinkGateway === g.name && inv.payLinkAmount === inv.total && fresh) {
+        const now = await ownInvoice(accountId, invoiceId);
+        if (now.status !== 'ISSUED' || now.paymentReviewId || now.payLinkId !== inv.payLinkId || now.total !== inv.total) throw uncertain();
+        return { url: inv.payLinkUrl, gateway: g.name, reused: true };
+      }
+      if (!old.cancelPaymentLink) throw uncertain();
+      await old.cancelPaymentLink(inv.payLinkId).catch(() => { throw uncertain(); });
+      const after = await readPaymentPage(inv);
+      if (after.page.unpaidPage !== 'closed') throw uncertain();
     }
-    if (old?.cancelPaymentLink) await old.cancelPaymentLink(inv.payLinkId).catch(() => null);
   }
   const customer = await payerFor(accountId, opts.userId ?? null);
   let link;
@@ -105,18 +126,16 @@ export async function payLinkFor(accountId: string, invoiceId: string, opts: { r
     if (e instanceof PayLinkError) throw new PaymentsError(e.message, 502);
     throw e;
   }
-  /* Kept only if no one made another link meanwhile; otherwise that one is used and this one cancelled. */
+  /* Never return another request's link without checking that page. */
   const kept = await outsideTenant('billing: keep the payment link', () =>
     platformPrisma.billingInvoice.updateMany({
-      where: { id: inv.id, status: 'ISSUED', paymentReviewId: null, payLinkId: inv.payLinkId },
+      where: { id: inv.id, accountId, total: inv.total, status: 'ISSUED', paymentReviewId: null, payLinkId: inv.payLinkId },
       data: { payLinkGateway: g.name, payLinkId: link.id, payLinkUrl: link.url, payLinkAmount: inv.total, payLinkAt: new Date() },
     }),
   );
   if (!kept.count) {
     if (g.cancelPaymentLink) await g.cancelPaymentLink(link.id).catch(() => null);
-    const now = await ownInvoice(accountId, invoiceId);
-    if (now.status !== 'ISSUED' || now.paymentReviewId || !now.payLinkUrl) throw new PaymentsError('This invoice changed a moment ago. Open Billing again.', 409);
-    return { url: now.payLinkUrl, gateway: now.payLinkGateway || g.name, reused: true };
+    throw uncertain();
   }
   return { url: link.url, gateway: g.name, reused: false };
 }
@@ -141,21 +160,14 @@ export function linkPaidEvent(gateway: string, inv: { id: string; accountId: str
  * The customer is back from the payment page: ask the provider whether the
  * link was paid, and if it was, apply it now rather than wait for the webhook.
  */
-export async function checkPayLink(accountId: string, invoiceId: string): Promise<{ status: string; paid: boolean }> {
+export async function checkPayLink(accountId: string, invoiceId: string) {
   const inv = await ownInvoice(accountId, invoiceId);
-  if (inv.status === 'PAID') return { status: inv.status, paid: true };
-  if (inv.status !== 'ISSUED' || !inv.payLinkId || !inv.payLinkGateway) return { status: inv.status, paid: false };
-  const g: PaymentGateway = await gatewayNamed(inv.payLinkGateway);
-  if (!g.paymentLinkStatus) return { status: inv.status, paid: false };
-  let s;
-  try {
-    s = await g.paymentLinkStatus(inv.payLinkId);
-  } catch (e) {
-    if (e instanceof PayLinkError) throw new PaymentsError(e.message, 502);
-    throw e;
+  if (inv.status !== 'ISSUED' || inv.paymentReviewId || !inv.payLinkId) {
+    return { status: inv.status, paid: inv.status === 'PAID', canResume: false };
   }
-  if (!s.paid) return { status: inv.status, paid: false };
-  await applyGatewayEvent(linkPaidEvent(g.name, inv, s));
-  const after = await outsideTenant('billing: the invoice after paying', () => platformPrisma.billingInvoice.findUnique({ where: { id: inv.id }, select: { status: true } }));
-  return { status: after?.status || inv.status, paid: after?.status === 'PAID' };
+  const { page } = await readPaymentPage(inv);
+  const after = await ownInvoice(accountId, invoiceId);
+  const canResume = !page.paid && Boolean(page.unpaidPage) && after.status === 'ISSUED'
+    && !after.paymentReviewId && after.payLinkId === inv.payLinkId && after.total === inv.total;
+  return { status: after.status, paid: after.status === 'PAID', canResume };
 }
