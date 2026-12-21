@@ -1,0 +1,106 @@
+// Local help only. These are suggested checks, never a diagnosis or a live status.
+const questions = [
+  {
+    title: 'A client can’t sign in',
+    match: /\b(log ?in|sign ?in|locked out|password|otp|verification code)\b/,
+    path: '/control',
+    first: 'Ask which app, when it last worked and whether a colleague can still sign in. Never ask for a password or a sign-in code.',
+    contact: 'Ask Support to check one account. If several clients are affected, tell the engineer on duty immediately.',
+    verify: 'Ask the client to sign in themselves and confirm the right company opens.',
+  },
+  {
+    title: 'The screen is blank or keeps loading',
+    match: /\b(blank|white screen|loading|stuck|slow|offline|wont open|not opening|down|unavailable)\b/,
+    path: '/control',
+    first: 'Check when the app last opened for the service check. Ask which screen stopped and whether the client had just saved something.',
+    contact: 'Tell Support the app, screen and time. If several clients are blocked, contact the engineer on duty now.',
+    verify: 'Ask Support to open the affected screen after sign-in. Check for an existing record before anyone tries to save again.',
+  },
+  {
+    title: 'A payment looks missing or duplicated',
+    match: /\b(payment|paid|charged|deducted|debited|money|refund|receipt|bank)\b/,
+    path: '/monitoring',
+    first: 'Ask the client to pause. Do not ask them to pay again. Record the time and ticket number. Leave out card details and bank statements.',
+    contact: 'Ask the billing team in Ops to compare the invoice, receipt and payment provider record. Only that team should confirm a charge or refund.',
+    verify: 'Wait for Billing to account for each charge and confirm the balance before updating the client.',
+  },
+  {
+    title: 'An invoice or record won’t save',
+    match: /\b(invoice|save|saving|saved|duplicate record|record missing)\b/,
+    path: '/monitoring',
+    first: 'Ask Support to search for the record first. A missing reply can still mean the save worked. Repeating it could create a duplicate.',
+    contact: 'For repeated failures, send the app, time and error reference to the engineer on duty. Leave client records in Support.',
+    verify: 'Have Support confirm that exactly one correct record appears in the right company.',
+  },
+  {
+    title: 'Attendance punches or synced records are missing',
+    match: /\b(punch|punches|clock in|clock out|attendance|sync|syncing|reader|device)\b/,
+    path: '/integrations',
+    first: 'Ask which branch is affected and when records last arrived. Leave the device connected. Avoid a reset or a second import.',
+    contact: 'Ask Ops to check the branch connection and waiting records. Report several affected companies to the engineer on duty.',
+    verify: 'Ask the branch to confirm the missing time appears once on the correct day before using it for payroll.',
+  },
+  {
+    title: 'I lost my phone or authenticator',
+    match: /\b(phone|authenticator|lost access|2fa|two factor)\b/,
+    path: '/sign-in',
+    first: 'Keep any current session open. If a phone is missing, report it immediately through the approved staff channel.',
+    contact: 'Ask a Console owner to verify your identity and help recover access. Never use another person’s sign-in code.',
+    verify: 'Confirm that your own sign-in works and the owner has checked access from the lost device.',
+  },
+  {
+    title: 'I can’t see a button or page',
+    match: /\b(button|permission|permissions|access denied|greyed out|disabled|forbidden|no access|missing page)\b/,
+    path: '/sign-in',
+    first: 'Check your account name and role. A Viewer can check results but some actions are hidden or unavailable.',
+    contact: 'Give the page name and task to a Console owner. Ask who should do it before requesting more access.',
+    verify: 'Confirm the authorised person can do the task using their own account.',
+  },
+  {
+    title: 'Why is the change still a draft?',
+    match: /\b(draft|pull request|pr|merge|merged)\b/,
+    path: '/pulls',
+    first: 'A draft is a proposed change the author is preparing. Look up the proposal number and check the test results.',
+    contact: 'Ask the author what remains before review. Leave closing or merging the proposal to the person responsible.',
+    verify: 'Check that review has started. Even after acceptance, use Releases to confirm what reached clients.',
+  },
+  {
+    title: 'Why is it in staging?',
+    match: /\b(staging|stage|staged)\b/,
+    path: '/releases',
+    first: 'Staging prepares a version for checks before moving clients. Compare the proposed version with the one serving clients.',
+    contact: 'Ask the release owner which checks remain. Moving customers can interrupt their work.',
+    verify: 'Only report a live change after checking each destination and getting a signed-in test result.',
+  },
+  {
+    title: 'Who can approve a release?',
+    match: /\b(approve|approval|approvals|waiting for review)\b/,
+    path: '/releases',
+    first: 'Read what will change and which customers or sites it affects. An approval can start a live change.',
+    contact: 'Give the version and waiting request to the designated owner. If the version differs or a check failed, leave it waiting and tell them why.',
+    verify: 'Check the result of that request. Approval alone does not confirm the release finished.',
+  },
+  {
+    title: 'Is the update live?',
+    match: /\b(live|released|deployed|deploy|published|production|update)\b/,
+    path: '/releases',
+    first: 'Compare the expected version with the service, apps and website that changed. A completed build only means the files were prepared.',
+    contact: 'Give the release owner any missing or different versions. Report which destinations are verified and which are still unknown.',
+    verify: 'Ask an authorised tester to sign in and repeat the changed task. A working sign-in page alone is insufficient.',
+  },
+  {
+    title: 'Can I tell clients the problem is fixed?',
+    match: /\b(fixed|recovered|all clear|resolved|incident|alarm|alert|outage)\b/,
+    path: '/monitoring',
+    first: 'Open the matching incident. Check who owns it and when the last result came in. A cleared warning can precede recovery.',
+    contact: 'Ask the incident owner for a fresh check and Support for the outcome of the original task. Keep client messages with Support.',
+    verify: 'Wait for both checks. If either is missing, say that recovery is still being checked.',
+  },
+];
+
+export function operatorQuestions(query, screens) {
+  const words = query.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  return questions.filter(({ match, path, title }) =>
+    screens.some(screen => screen.path === path) &&
+    (!query.trim() || (words && (match.test(words) || (words.length >= 4 && title.toLowerCase().includes(words))))));
+}
