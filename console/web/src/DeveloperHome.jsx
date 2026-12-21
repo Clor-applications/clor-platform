@@ -10,8 +10,7 @@ import { checkTitle, contactSummary, incidentReading, openedBy, releaseOverview,
 import { api } from './api';
 import { useStatusCheck } from './useStatusCheck';
 import { Notice, PageHead, Pill, When } from './kit';
-import { clientMatches } from './clientQuestions';
-import { incidentGuide, knowledgeHref } from './knowledgeArticles';
+import { incidentGuide, knowledgeHref, suggestedGuides } from './knowledgeArticles';
 import './developer-home.css';
 
 const incidentLabels = { OPEN: 'Open', INVESTIGATING: 'Investigating', FIX_IN_PROGRESS: 'Fix in progress' };
@@ -197,15 +196,17 @@ export default function DeveloperHome({ me, go }) {
       {canLookup ? <HomeLink go={go} href="/monitoring?focus=request" className="con-home-quick-link"><Search size={18} aria-hidden="true" /> Find request <ArrowRight size={16} aria-hidden="true" /></HomeLink> : null}
       <form role="search" aria-label="Search the Knowledge base" onSubmit={(event) => {
         event.preventDefault();
-        const query = String(new FormData(event.currentTarget).get('q') || '').trim();
-        const matches = clientMatches(query);
-        if (matches.length === 1) return go(knowledgeHref(matches[0].id));
-        go(query ? `/knowledge?${new URLSearchParams({ q: query })}` : '/knowledge');
+        const query = event.currentTarget.elements.namedItem('developer-knowledge-search').value.trim();
+        const matches = suggestedGuides(query);
+        if (matches.length === 1) return go(knowledgeHref(matches[0]));
+        go('/knowledge', { knowledgeQuery: query });
       }}>
         <label className="sr-only" htmlFor="developer-knowledge-search">Search the Knowledge base</label>
-        <div><input name="q" id="developer-knowledge-search" type="search" placeholder="Search guides, for example “invoice won’t save”" maxLength={120} />
+        <div><input id="developer-knowledge-search" type="search" placeholder="Try “invoice won’t save”" maxLength={120}
+          autoComplete="off" spellCheck={false} aria-describedby="home-search-hint" />
           <button type="submit" className="ui-btn ui-btn-secondary ui-btn-sm">Search</button>
         </div>
+        <span className="con-quiet" id="home-search-hint">Leave out names, codes and payment details.</span>
       </form>
     </div>
     <div className="con-home-grid">
