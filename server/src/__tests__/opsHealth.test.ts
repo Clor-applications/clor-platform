@@ -151,7 +151,7 @@ describe('system health', () => {
     const mine = d.items.filter((i: any) => i.name.startsWith(tag));
     expect(mine.map((i: any) => [i.name, i.state])).toEqual([[`${tag} gate`, 'offline'], [`${tag} HR (keka)`, 'error'], [`${tag} dock`, 'error']]);
     expect(mine[0]).toMatchObject({ kind: 'Attendance reader', accountId: c.accountId, id: silent.id, error: null });
-    expect(mine[2]).toMatchObject({ id: failing.id, error: 'Wrong password' });
+    expect(mine[2]).toMatchObject({ id: failing.id, error: 'Access refused' });
     expect(mine.every((i: any) => i.customer)).toBe(true);
     expect(d.kinds['Attendance reader']).toBeGreaterThanOrEqual(2);
     expect(d.customers).toBeGreaterThanOrEqual(1);

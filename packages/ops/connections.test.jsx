@@ -16,20 +16,20 @@ const items = [
 
 /* 20 Nov 2026: Background jobs counted failing connections; nothing listed whose they were. */
 describe('Broken connections', () => {
-  it('lists each one with its customer, what it said and when it last worked, and opens the customer’s Connections', async () => {
+  it('lists each one with its customer, what it said and when it last reported, and opens the customer’s Connections', async () => {
     api.opsBrokenConnections.mockResolvedValue({ items, kinds: { 'Attendance reader': 2, 'HR connection': 1 }, customers: 2 });
     const openCustomer = vi.fn();
     render(<BrokenConnections openCustomer={openCustomer} />);
-    const rows = within(await screen.findByRole('table', { name: /not working/ })).getAllByRole('row');
+    const rows = within(await screen.findByRole('table', { name: /to review/ })).getAllByRole('row');
     expect(rows).toHaveLength(4);
     expect(rows[1]).toHaveTextContent('Kaveri Foods');
     expect(rows[1]).toHaveTextContent('Silent');
     expect(rows[1]).toHaveTextContent('Has not called in for a day or more');
     expect(rows[2]).toHaveTextContent('Failing');
     expect(rows[2]).toHaveTextContent('Token expired');
-    expect(rows[3]).toHaveTextContent('Never');
+    expect(rows[3]).toHaveTextContent('Unknown');
     const figures = screen.getByLabelText('Broken connection figures');
-    expect(figures).toHaveTextContent('3 connections not working');
+    expect(figures).toHaveTextContent('3 connections to review');
     expect(figures).toHaveTextContent('2 customers');
     fireEvent.click(within(rows[2]).getByRole('button', { name: 'Nila Traders' }));
     expect(openCustomer).toHaveBeenCalledWith('a2');
@@ -38,12 +38,12 @@ describe('Broken connections', () => {
   it('shows one kind when its figure is picked, and all again on a second click', async () => {
     api.opsBrokenConnections.mockResolvedValue({ items, kinds: { 'Attendance reader': 2, 'HR connection': 1 }, customers: 2 });
     render(<BrokenConnections openCustomer={() => {}} />);
-    await screen.findByRole('table', { name: /not working/ });
+    await screen.findByRole('table', { name: /to review/ });
     const pick = within(screen.getByLabelText('Broken connection figures')).getByRole('button', { name: /HR connection/ });
     fireEvent.click(pick);
-    expect(within(screen.getByRole('table', { name: /not working/ })).getAllByRole('row')).toHaveLength(2);
+    expect(within(screen.getByRole('table', { name: /to review/ })).getAllByRole('row')).toHaveLength(2);
     fireEvent.click(pick);
-    expect(within(screen.getByRole('table', { name: /not working/ })).getAllByRole('row')).toHaveLength(4);
+    expect(within(screen.getByRole('table', { name: /to review/ })).getAllByRole('row')).toHaveLength(4);
   });
 
   it('requests only offline readers and keeps the general outage view accessible', async () => {
@@ -59,6 +59,20 @@ describe('Broken connections', () => {
   it('describes the time window of an empty outage list', async () => {
     api.opsBrokenConnections.mockResolvedValue({ items: [], kinds: {}, customers: 0 });
     render(<BrokenConnections openCustomer={() => {}} />);
-    expect(await screen.findByText('No connection errors or day-long outages reported.')).toBeInTheDocument();
+    expect(await screen.findByText('No errors, waiting punches, recent rejections or day-long outages reported.')).toBeInTheDocument();
   });
+});
+
+it('keeps a selected kind on refresh and separates last contact from a replay', async () => {
+  const reader = { batch: { replayed: true, sourceCount: 3, received: 3, accepted: 0, duplicates: 2, rejected: 1, invalidTimes: 0, conflictingIds: 1, setAside: 0 } };
+  api.opsBrokenConnections.mockResolvedValue({ items: [{ ...items[0], reader, state: 'review' }, items[1]], kinds: { 'Attendance reader': 1, 'HR connection': 1 }, customers: 2 });
+  render(<BrokenConnections />);
+  fireEvent.click(await screen.findByRole('button', { name: /attendance reader/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  fireEvent.click(await screen.findByText('Check Gate reader'));
+  expect(screen.queryByText('Token expired')).toBeNull();
+  expect(screen.getByText('Last contact')).toBeVisible();
+  expect(screen.getByText(/Resent batch/)).toBeVisible();
+  expect(screen.getByText(/reused reader reference/)).toBeVisible();
+  expect(screen.getByText(/before payroll/)).toBeVisible();
 });

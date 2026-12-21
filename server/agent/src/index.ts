@@ -168,7 +168,7 @@ const unreachable = (e: any) => typeof e?.status !== 'number' || retryableStatus
 
 /** Send one spooled batch again. `replay` keeps CLOR from moving the reader's pull cursor: these lines are old. */
 async function sendSpooled(b: SpoolBatch): Promise<number> {
-  const r = await fetch(`${API}/agent/v1/readers/${b.readerId}/punches`, { method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json', 'X-Clor-Agent': VERSION }, body: JSON.stringify({ ok: true, replay: true, lines: b.lines, received: b.lines.length }), signal: AbortSignal.timeout(60_000) });
+  const r = await fetch(`${API}/agent/v1/readers/${b.readerId}/punches`, { method: 'POST', headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json', 'X-Clor-Agent': VERSION }, body: JSON.stringify({ ok: true, replay: true, lines: b.lines, ids: b.ids, received: b.lines.length }), signal: AbortSignal.timeout(60_000) });
   await r.text().catch(() => '');
   return r.status;
 }
@@ -201,7 +201,7 @@ async function pullReader(r: any): Promise<string> {
   } catch (e: any) {
     if (!result.ok || !result.lines.length || !unreachable(e)) throw e;
     /* CLOR could not take them now: keep them on disk and send them next round. */
-    const waiting = appendSpool(SPOOL, { readerId: r.id, lines: result.lines, firstTriedAt: new Date().toISOString(), attempts: 1 }, log);
+    const waiting = appendSpool(SPOOL, { readerId: r.id, lines: result.lines, ids: result.ids, firstTriedAt: new Date().toISOString(), attempts: 1 }, log);
     spooledUpTo.set(r.id, to);
     return `${r.name}: ${result.received} read, kept to send later (${String(e?.message || e).slice(0, 120)}; ${waiting} waiting)`;
   }
@@ -447,10 +447,11 @@ async function round() {
       notes.push(error);
     }
   }
-  const spooled = spooledLines(readSpool(SPOOL));
+  const queue = readSpool(SPOOL);
+  const spooled = spooledLines(queue);
   if (spooled) notes.unshift(`${spooled} punch line(s) waiting to send`);
   const summary = notes.join(' · ').slice(0, 500) || 'Nothing to do';
-  await cloud('POST', '/report', { summary, error, spooled });
+  await cloud('POST', '/report', { summary, error, spooled, oldestQueuedAt: queue[0]?.firstTriedAt });
   log(summary);
   if (cfg.agent?.latestVersion && cfg.agent.latestVersion !== VERSION) {
     const latest = String(cfg.agent.latestVersion);
