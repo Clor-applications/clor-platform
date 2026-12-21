@@ -17,7 +17,7 @@ export const opsAccounts = (params) => apiFetch(`/ops/accounts${q(params)}`, o);
 export const opsAccount = (id) => apiFetch(`/ops/accounts/${encodeURIComponent(id)}`, o);
 export const opsSuspend = (id, reason) => apiFetch(`/ops/accounts/${encodeURIComponent(id)}/suspend`, { ...o, method: 'POST', body: { reason } });
 export const opsReinstate = (id, reason) => apiFetch(`/ops/accounts/${encodeURIComponent(id)}/reinstate`, { ...o, method: 'POST', body: { reason } });
-export const opsExtendTrial = (id, days, reason) => apiFetch(`/ops/accounts/${encodeURIComponent(id)}/extend-trial`, { ...o, method: 'POST', body: { days, reason } });
+export const opsExtendTrial = (id, days, reason, { reviewedEnd, trialVersion }) => apiFetch(`/ops/accounts/${encodeURIComponent(id)}/extend-trial`, { ...o, method: 'POST', body: { days, reason, reviewedEnd, trialVersion } });
 export const opsGrantPlan = (id, body) => apiFetch(`/billing/accounts/${encodeURIComponent(id)}/subscription`, { ...o, method: 'POST', body });
 export const opsCustomerLimits = (id) => apiFetch(`/ops/accounts/${encodeURIComponent(id)}/limits`, o);
 export const opsSetCustomerLimits = (id, body) => apiFetch(`/ops/accounts/${encodeURIComponent(id)}/limits`, { ...o, method: 'POST', body });

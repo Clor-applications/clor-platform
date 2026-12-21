@@ -13,6 +13,20 @@
   #ops-reason .ws-card-blurb, #ops-reason .text-xs { font-size: 14px; }
 }
 
+/* Trial review stays within the drawer on narrow phones. */
+html[data-portal='ops'] .ws-drawer:has(.ops-trial-review) .ws-drawer-foot {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+.ops-trial-review { min-inline-size: 0; }
+.ops-trial-review legend { margin-bottom: 12px; }
+@media (max-width: 768px) {
+  html[data-portal='ops'] .ws-drawer:has(.ops-trial-review) :is(.ui-quick-day, .ws-btn, .ui-input),
+  html[data-portal='ops'] .ops-trial-reload { min-height: 44px !important; }
+  html[data-portal='ops'] .ops-trial-review .ui-input { font-size: 16px !important; }
+  html[data-portal='ops'] .ops-trial-review .ui-quick-day { flex: 1; padding-inline: 4px; font-size: 14px; }
+}
+
 /* ------------------------------------------------------------- tokens */
 /* The screens are drawn with the Workspace kit (ws-*): point its colours at the R&D tokens. Drawers render outside .ops, so this sits on <html>. */
 html[data-portal='ops'],

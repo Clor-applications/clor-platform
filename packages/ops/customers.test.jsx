@@ -562,3 +562,27 @@ it.each([
   expect(await review()).toBeEnabled();
   expect(api.opsRetryEmails).toHaveBeenCalledTimes(1);
 });
+
+it('lets Sales check the exact change and rejects malformed days without silently changing the amount', async () => {
+  const subscription = { ...detail().subscription, trialVersion: '2026-12-01T00:00:00.000Z', trialEndsAt: '2099-11-19T20:00:00.000Z' };
+  api.opsAccount.mockResolvedValue(detail({ subscription }));
+  api.opsExtendTrial.mockResolvedValue({ trialEndsAt: '2099-11-26T20:00:00.000Z' });
+  render(<CustomerPage id="a1" tab="subscription" role="SALES" back={() => {}} setTab={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Extend trial' }));
+  expect(screen.getByText(/Current end · 20 Nov 2099/)).toBeInTheDocument();
+  expect(screen.getByText(/customer can see your reason/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Why'), { target: { value: 'Time to finish setup' } });
+  const submit = screen.getAllByRole('button', { name: 'Extend trial' }).pop();
+  for (const value of ['-1', '100', '2.5', '1e1', '', '0', '91']) {
+    fireEvent.change(screen.getByLabelText('Extra days'), { target: { value } });
+    expect(screen.getByLabelText('Extra days')).toHaveValue(value);
+    expect(submit).toBeDisabled();
+  }
+  fireEvent.click(screen.getByRole('button', { name: '+7 days' }));
+  expect(screen.getByText(/Estimated end · 27 Nov 2099/)).toBeInTheDocument();
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.opsExtendTrial).toHaveBeenCalledWith('a1', 7, 'Time to finish setup', {
+    reviewedEnd: subscription.trialEndsAt, trialVersion: subscription.trialVersion,
+  }));
+  expect(notify.success).toHaveBeenCalledWith(expect.stringMatching(/27 Nov 2099.*IST/));
+});

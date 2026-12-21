@@ -1,3 +1,4 @@
+import { TrialExtension } from './TrialExtension';
 import { TrialQuote } from './TrialQuote';
 import { daysLeft } from './trialDays';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -5,9 +6,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
 import { useQueue, useQueueView } from './useQueue';
 import { notify } from '@ui/components/ui/notify';
-import { PageHead, Panel, WsDrawer, ago } from '../../apps/admin/src/screens/wsKit';
+import { PageHead, Panel, ago } from '../../apps/admin/src/screens/wsKit';
 import { Err, Loading, Pager, errorWords } from './kit';
-import { opsAccounts, opsExtendTrial, opsResendSignup, opsSignups } from './api';
+import { opsAccounts, opsResendSignup, opsSignups } from './api';
 import { Button } from '@ui/components/ui/Primitives';
 
 /**
@@ -35,7 +36,7 @@ const APPS = [
 ];
 const appName = (code) => APPS.find(([k]) => k === code)?.[1] || code;
 const appsText = (codes = []) => APPS.filter(([k]) => codes.includes(k)).map(([, n]) => n).join(', ') || '—';
-const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—');
 const may = (role, ...roles) => role === 'SUPER_ADMIN' || roles.includes(role);
 const SIGNUP_STATE = { PENDING: ['Link sent', 'ws-pill ws-pill--warn'], CONFIRMED: ['Account made', 'ws-pill ws-pill--ok'], EXPIRED: ['Expired', 'ws-pill ws-pill--off'] };
 const QUOTES = { all: 'All trials', saved: 'Saved quote', pending: 'Decision pending', expired: 'Expired quote', none: 'No saved quote' };
@@ -47,7 +48,11 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
   const showQuotes = may(role, 'SALES', 'BILLING');
   const filtered = Boolean(search.trim() || (showQuotes && quote !== 'all'));
   const change = useCallback(patch => setView(current => ({ ...current, ...patch })), [setView]);
-  const [now] = useState(() => Date.now());
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const { data: accounts, error: accountError, reload: loadAccounts } = useQueue(
     useCallback(() => opsAccounts({
       status: 'trialing', sort: 'trialEnd', page, endingWithin: within || undefined,
@@ -224,7 +229,7 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
         {signups && <Pager page={signupPage} pages={Math.ceil(signups.total / (signups.pageSize || 25))} onPage={signupPage => change({ signupPage })} />}
       </Panel>
 
-      <TrialDrawer action={action} onClose={() => setAction(null)} onDone={() => { setAction(null); loadAccounts(); }} />
+      {action && billing && <TrialExtension account={action.account} onClose={() => setAction(null)} onDone={() => { setAction(null); loadAccounts(); }} />}
     </>
   );
 }
@@ -245,81 +250,5 @@ function ResendButton({ id, onDone }) {
   };
   return (
     <Button plain className="ws-btn ws-btn--quiet ws-btn--small" loading={busy} onClick={send}>Send link again</Button>
-  );
-}
-
-/** Extend: more days on the trial, and why. */
-function TrialDrawer({ action, onClose, onDone }) {
-  const account = action?.account;
-  const [days, setDays] = useState(14);
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    if (!action) return;
-    setReason('');
-    setError('');
-    setDays(14);
-  }, [action]);
-  const n = Number(days);
-  const daysOk = Number.isInteger(n) && n >= 1 && n <= 90;
-  const dirty = Boolean(reason.trim()) || String(days) !== '14';
-  const close = () => { if (!busy) onClose(); };
-  const submit = async (e) => {
-    e.preventDefault();
-    if (busy || !daysOk) return;
-    setBusy(true);
-    setError('');
-    try {
-      const r = await opsExtendTrial(account.id, Number(days), reason.trim());
-      notify.success(`Trial now ends ${day(r.trialEndsAt)}.`);
-      onDone();
-    } catch (err) {
-      setError(errorWords(err, 'extend the trial'));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <WsDrawer
-      open={Boolean(action)}
-      onClose={close}
-      dirty={dirty || busy}
-      title="Extend the trial"
-      description={account ? `${account.name}${account.owner?.email ? `, ${account.owner.email}` : ''}. You will be asked for an authenticator code; the change is recorded and shown to the customer.` : ''}
-      actions={
-        <>
-          <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={close}>Cancel</button>
-          <Button plain className="ws-btn ws-btn--primary" loading={busy} disabled={reason.trim().length < 3 || !daysOk} type="submit" form="ops-trial">
-            Extend trial
-          </Button>
-        </>
-      }
-    >
-      <form id="ops-trial" className="grid gap-5" onSubmit={submit}>
-        <Err>{error}</Err>
-        <div className="grid gap-1">
-          <label htmlFor="ops-trial-extra" className="text-sm font-semibold">Extra days</label>
-          <input
-            id="ops-trial-extra"
-            className="ui-input ui-num"
-            style={{ maxWidth: 128 }}
-            type="text"
-            inputMode="numeric"
-            value={days}
-            onChange={(e) => setDays(e.target.value.replace(/\D/g, '').slice(0, 2))}
-            aria-invalid={!daysOk || undefined}
-            aria-describedby="ops-trial-days"
-          />
-          <span id="ops-trial-days" className="text-xs" style={{ color: daysOk ? 'rgb(var(--fg-muted))' : 'rgb(var(--ws-danger))' }}>1 to 90 days.</span>
-        </div>
-        <div className="grid gap-1">
-          <label htmlFor="ops-trial-reason" className="text-sm font-semibold">Why</label>
-          <textarea id="ops-trial-reason" className="ui-input" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="One sentence, for the record" aria-describedby="ops-trial-why" />
-          <span id="ops-trial-why" className="text-xs" style={{ color: 'rgb(var(--fg-muted))' }}>Reason required (3+ characters)</span>
-        </div>
-        {account?.trialEndsAt ? <p className="ws-card-blurb">Ends {day(account.trialEndsAt)} now; the days are added from today or from then, whichever is later.</p> : null}
-      </form>
-    </WsDrawer>
   );
 }

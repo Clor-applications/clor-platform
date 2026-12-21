@@ -5,7 +5,7 @@ const api = vi.hoisted(() => ({ accounts: vi.fn(), signups: vi.fn(), extend: vi.
 vi.mock('./api', () => ({
   opsAccounts: (p) => api.accounts(p),
   opsSignups: (p) => api.signups(p),
-  opsExtendTrial: (id, days, reason) => api.extend(id, days, reason),
+  opsExtendTrial: (...args) => api.extend(...args),
   /* Trials no longer imports this; the mock stays so a test can prove nothing is granted. */
   opsGrantPlan: (id, body) => api.grant(id, body),
   opsResendSignup: (id) => api.resend(id),
@@ -16,7 +16,7 @@ import { Trials } from './Trials';
 import { daysLeft } from './trialDays';
 
 const DAY = 86_400_000;
-const rao = { id: 'a1', name: 'Rao Textiles', code: '4831920657', owner: { name: 'Asha Rao', email: 'asha@rao.in' }, apps: ['accounting', 'people', 'attendance'], plan: 'trialing', trialEndsAt: new Date(Date.now() + 3 * DAY).toISOString(), lastActiveAt: null, companies: 1, users: 1 };
+const rao = { id: 'a1', name: 'Rao Textiles', code: '4831920657', owner: { name: 'Asha Rao', email: 'asha@rao.in' }, apps: ['accounting', 'people', 'attendance'], plan: 'trialing', trialVersion: '2026-12-01T12:00:00.000Z', trialEndsAt: new Date(Date.now() + 3 * DAY).toISOString(), lastActiveAt: null, companies: 1, users: 1 };
 const signups = {
   total: 2,
   page: 0,
@@ -39,8 +39,8 @@ describe('Trials in the operator console', () => {
   it('counts the days left in plain words', () => {
     expect(daysLeft(new Date(Date.now() + 3 * DAY).toISOString())).toBe('3 days left');
     expect(daysLeft(new Date(Date.now() + 0.5 * DAY).toISOString())).toBe('1 day left');
-    expect(daysLeft(new Date(Date.now() - 0.2 * DAY).toISOString())).toBe('ends today');
-    expect(daysLeft(new Date(Date.now() - 1.5 * DAY).toISOString())).toBe('ended yesterday');
+    expect(daysLeft(new Date(Date.now() - 0.2 * DAY).toISOString())).toBe('ended less than a day ago');
+    expect(daysLeft(new Date(Date.now() - 1.5 * DAY).toISOString())).toBe('ended 1 day ago');
     expect(daysLeft(new Date(Date.now() - 2.5 * DAY).toISOString())).toBe('ended 2 days ago');
   });
 
@@ -138,7 +138,7 @@ describe('Trials in the operator console', () => {
     expect(extend).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Why'), { target: { value: 'Asked for a week more' } });
     fireEvent.click(extend);
-    await waitFor(() => expect(api.extend).toHaveBeenCalledWith('a1', 14, 'Asked for a week more'));
+    await waitFor(() => expect(api.extend).toHaveBeenCalledWith('a1', 14, 'Asked for a week more', { reviewedEnd: rao.trialEndsAt, trialVersion: rao.trialVersion }));
   });
 
   it('sends Billing to the account’s Subscription tab for a paid plan, and grants nothing from the list', async () => {
@@ -188,4 +188,34 @@ it('shows Sales pending decisions without granting account controls and hides qu
   expect(screen.queryByLabelText('Trial quote status')).toBeNull();
   expect(screen.queryByRole('button', { name: 'View quote' })).toBeNull();
   expect(api.accounts.mock.lastCall[0]).not.toHaveProperty('trialQuote');
+});
+
+it.each([
+  [{ status: 409 }, /This trial changed/],
+  [{ status: 409, code: 'FOLLOW_UP_CONFLICT' }, /Ask Billing to check both records/],
+  [{ network: true }, /could not confirm the change/],
+  [null, /could not confirm the change/],
+])('requires a fresh review after an uncertain or conflicting save %j', async (failure, message) => {
+  if (failure) api.extend.mockRejectedValue(failure);
+  else api.extend.mockResolvedValue({});
+  render(<Trials role="BILLING" openAccount={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Extend trial' }));
+  fireEvent.change(screen.getByLabelText('Why'), { target: { value: 'Requested more time' } });
+  const submit = screen.getAllByRole('button', { name: 'Extend trial' }).pop();
+  fireEvent.click(submit);
+  expect(await screen.findByText(message)).toBeInTheDocument();
+  expect(screen.queryByLabelText('Why')).toBeNull();
+  expect(screen.getByText(/You requested 14 extra days/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Review latest trial' }));
+  await waitFor(() => expect(api.accounts).toHaveBeenCalledTimes(2));
+  expect(api.extend).toHaveBeenCalledTimes(1);
+});
+
+it('requires a current review even if a previous release only supplied an end date', async () => {
+  api.accounts.mockResolvedValue({ total: 1, accounts: [{ ...rao, trialVersion: undefined }] });
+  render(<Trials role="BILLING" openAccount={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Extend trial' }));
+  expect(screen.queryByLabelText('Why')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Refresh trial details' })).toBeEnabled();
+  expect(api.extend).not.toHaveBeenCalled();
 });

@@ -1,3 +1,4 @@
+import { TrialExtension } from './TrialExtension';
 import { useConnectionCheck } from '@ui/hooks/useConnectionCheck';
 import { SyncReceipt } from '@ui/components/ui/SyncReceipt';
 import { activityLabel } from './connectionActivity';
@@ -31,7 +32,6 @@ import {
   opsCustomerPayments,
   opsCustomerRequests,
   opsCustomerUsers,
-  opsExtendTrial,
   opsGrantPlan,
   opsInvoices,
   opsReinstate,
@@ -701,7 +701,7 @@ const toggle = (set, k) => {
 };
 
 const ACTIONS = {
-  trial: { label: 'Extend trial', title: 'Extend the trial', confirm: 'Extend trial', roles: ['BILLING', 'SALES'] },
+  trial: { label: 'Extend trial', roles: ['BILLING', 'SALES'] },
   apps: { label: 'Change apps', title: 'Change apps', confirm: 'Change apps', roles: ['BILLING'] },
   deal: { label: 'New subscription', roles: ['BILLING'] },
   plan: { label: 'Free plan by hand', title: 'Set a free plan by hand', confirm: 'Set plan', roles: ['BILLING'] },
@@ -715,10 +715,8 @@ function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
   const a = d.account;
   const s = d.subscription;
   const [action, setAction] = useState(null);
-  const [days, setDays] = useState(14);
   const [apps, setApps] = useState(new Set());
   const [trialDays, setTrialDays] = useState(30);
-  const validExtension = /^\d+$/.test(days) && Number(days) >= 1 && Number(days) <= 90;
   const validTrial = /^\d+$/.test(trialDays) && Number(trialDays) >= 1 && Number(trialDays) <= 365;
   const [status, setStatus] = useState('trialing');
   const [dealOpen, setDealOpen] = useState(false);
@@ -748,7 +746,6 @@ function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
   ].filter(Boolean);
 
   const what = {
-    trial: `${name}'s trial ends on ${day(s?.trialEndsAt)}. The extra days are added to that date, or to today if it has passed.`,
     apps: `Apps added are switched on for every company ${name} has; apps taken away are switched off. Their data stays. An app added comes in free, so it waits in Approvals until a colleague approves it; taking one away is done at once.`,
     plan: `Gives ${name} a plan by hand: a free trial, or active for a deal paid outside CLOR. Only CLOR can set a plan by hand. A trial of up to 90 days is set at once; apps given free for good wait in Approvals until a colleague approves them.`,
     suspend: `Suspending ${name} stops everyone in it from opening any of its companies, to read or to change anything, until you resume. They are told CLOR suspended it and to contact support. Their data stays.`,
@@ -760,7 +757,6 @@ function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
   const run = async (reason) => {
     const id = a.id;
     let r = null;
-    if (action === 'trial') await opsExtendTrial(id, Number(days), reason);
     if (action === 'apps') r = await opsChangeApps(id, [...withIncluded(apps)], reason);
     if (action === 'plan') r = await opsGrantPlan(id, { apps: [...withIncluded(apps)].map((appCode) => ({ appCode, priceModel: 'free' })), status, reason, ...(status === 'trialing' ? { trialDays: Number(trialDays) } : {}) });
     /* Over the limit: nothing changed yet; a colleague approves it in Approvals (server: services/ops/grants.ts). */
@@ -776,7 +772,6 @@ function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
     if (action === 'reopen') await opsReopenSubscription(id, reason);
     notify.success(
       {
-        trial: `Trial extended by ${days} days.`,
         apps: 'Apps changed.',
         plan: 'Plan set.',
         suspend: `${name} is suspended.`,
@@ -812,7 +807,7 @@ function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
             : []),
           ['Billed', !s ? '—' : s.billingInterval === 'year' ? 'Yearly' : s.billingInterval === 'month' ? 'Monthly' : s.gateway ? `Through ${s.gateway}` : 'Set by hand (no payment taken)'],
           ['Period', period],
-          ['Trial', s?.trialEndsAt ? `Ends ${day(s.trialEndsAt)}` : '—'],
+          ['Trial', s?.trialEndsAt ? `${customerStatus(s.status, s.trialEndsAt) === 'overdue' ? 'Ended' : 'Ends'} ${day(s.trialEndsAt)}` : '—'],
           ['Since', s ? day(s.createdAt) : '—'],
         ]}
       />
@@ -844,32 +839,22 @@ function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
           reload();
         }}
       />
+      {action === 'trial' && s?.status === 'trialing' && can('trial') && (
+        <TrialExtension key={a.id} account={{ id: a.id, name, trialEndsAt: s.trialEndsAt, trialVersion: s.trialVersion }}
+          onClose={() => setAction(null)} onDone={() => { setAction(null); reload(); }} />
+      )}
       <ReasonDrawer
-        open={Boolean(action)}
+        open={Boolean(action) && action !== 'trial'}
         title={action ? ACTIONS[action].title : ''}
         what={action ? what[action] : ''}
         confirmLabel={action ? ACTIONS[action].confirm : ''}
         cancelLabel={action === 'cancel' ? 'Keep subscription' : 'Cancel'}
         tone={action ? ACTIONS[action].tone : 'primary'}
-        ready={((action !== 'apps' && action !== 'plan') || apps.size > 0) && (action !== 'trial' || validExtension) && (action !== 'plan' || status !== 'trialing' || validTrial)}
+        ready={((action !== 'apps' && action !== 'plan') || apps.size > 0) && (action !== 'plan' || status !== 'trialing' || validTrial)}
         dirty={touched}
         onClose={() => setAction(null)}
         onConfirm={run}
       >
-        {action === 'trial' ? (
-          <label className="grid gap-1">
-            <span className="text-sm font-semibold">Extra days</span>
-            <span className="flex flex-wrap items-center gap-2">
-              <input className="ui-input tabular-nums" type="text" inputMode="numeric" aria-describedby="ops-trial-days-hint" value={days} onChange={touch((e) => setDays(e.target.value))} aria-invalid={!validExtension} style={{ maxWidth: 140 }} />
-              <span className="ui-quick-days" role="group" aria-label="Quick picks">
-                {[7, 14, 30].map((n) => (
-                  <button key={n} type="button" className="ui-quick-day" aria-pressed={Number(days) === n} onClick={touch(() => setDays(n))}>+{n} days</button>
-                ))}
-              </span>
-            </span>
-            <span id="ops-trial-days-hint" className="ws-card-blurb" role={validExtension ? undefined : "alert"}>Enter 1 to 90 whole days.</span>
-          </label>
-        ) : null}
         {action === 'apps' || action === 'plan' ? (
           <fieldset className="grid gap-2">
             <legend className="text-sm font-semibold" style={{ marginBottom: 6 }}>Apps</legend>

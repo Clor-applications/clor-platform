@@ -13,6 +13,15 @@ Open **Ops → Customers → Renewals** or **Subscriptions → Renewal follow-up
 
 Sales, Billing and super administrators can change follow-ups after a fresh identity check. Other staff with access can inspect the list. Each change records the operator, account and period. The email history shows the five most recent relevant billing messages, including attempts and any next retry. A sent status confirms handoff to the mail service. Confirm actual receipt separately.
 
+## When a client needs more trial time
+
+1. Sales can open the customer's **Subscription**. Billing can also open **Trials**. Check the company and current end time in India. Choose **Extend trial**, enter 1 to 90 whole days and check the estimated end. A trial that has expired starts counting the extra days from confirmation.
+2. Use a reason the client can read in their security activity. Keep staff notes in the follow-up. Confirm once. There is no charge. The current trial keeps its assigned person, callback, reminder choices and any decision to decline. A later paid renewal has its own follow-up.
+3. If the result is unclear or another colleague changed the plan, choose **Review latest trial**. Compare the saved date before trying again. If another follow-up already uses that date, ask Billing to check both records. Do not choose a different date just to bypass the warning.
+4. Ask the owner to refresh **Admin Centre → Billing → Plan & seats**. Check the time and the app together. Contact Support if the dates disagree or access fails.
+
+For release, update the service first and refresh old Ops tabs. The service requires the end date and plan version that were reviewed. Check two open forms, an interrupted reply, a cancellation during review, a refused callback and a conflicting date on a disposable account. Confirm a single extension moves app access and the callback together. Check that the owner cannot read the private follow-up note.
+
 ## From My work
 
 Sales, Billing and super administrators can also choose **Trials and renewals** in My work. Use **Overdue** for missed dates or **Due or overdue** to include today. Staff see the same work in the customer account. The displayed date is the agreed next contact, or the next relevant expiry when no contact is planned. The last contact date may be from an earlier period.
