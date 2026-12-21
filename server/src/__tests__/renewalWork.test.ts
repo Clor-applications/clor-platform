@@ -22,6 +22,21 @@ const cycle = 'renewal:' + istDate(end);
 const deal = { status: 'active', currentPeriodEnd: end, billingInterval: 'year', planName: 'Growth', periodAmount: 90001,
   listAmount: 120001, offerEndsAt: end, offerCode: 'LAUNCH' };
 
+it('uses the subscription name for display without changing access or another company', async () => {
+  const customer = await company(), other = await company();
+  const overview = async (c: typeof customer) => (await request(app).get('/api/account/overview').set(at(c)).expect(200)).body.plan;
+  const before = await overview(customer);
+  const unrelated = await overview(other);
+  const rename = (planName: string | null) => db.subscription.update({ where: { accountId: customer.accountId }, data: { planName } });
+  await rename('Books Starter');
+  expect(await overview(customer)).toEqual({ ...before, name: 'Books Starter' });
+  expect(await overview(other)).toEqual(unrelated);
+  await rename('  ');
+  expect(await overview(customer)).toEqual(before);
+  await rename(null);
+  expect(await overview(customer)).toEqual(before);
+});
+
 it('quotes the exact renewal including an add-on, opens the issued invoice and drops paid work and pending mail', async () => {
   const c = await company(), other = await company(), fin = await staff('BILLING');
   const accountId = c.accountId;

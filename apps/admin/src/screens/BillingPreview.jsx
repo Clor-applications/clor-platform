@@ -78,7 +78,7 @@ export default function BillingPreview() {
   const runRate = overview?.runRate || null;
   const renewal = overview?.renewal || null;
   const billedTo = invoices?.[0]?.buyerName || overview?.account?.name || null;
-  const planStatus = plan?.status || renewal?.status;
+  const planStatus = renewal?.status || plan?.status;
   const planWhen = renewal?.renewsAt ? `renews ${invoiceDay(renewal.renewsAt)}` : renewal?.endsAt ? `${renewal.status === 'trialing' ? 'trial ends' : 'ends'} ${invoiceDay(renewal.endsAt)}` : null;
 
   return (
@@ -108,7 +108,7 @@ export default function BillingPreview() {
               <LoadError onRetry={() => { setPlanState('loading'); setTries((n) => n + 1); }}>The plan could not be loaded.</LoadError>
             ) : (
               <>
-                <p className="ws-billing-plan-name">{plan?.name || 'Plan unavailable'}</p>
+                <p className="ws-billing-plan-name">{overview?.plan?.name || plan?.name || 'Plan unavailable'}</p>
                 {plan ? (
                   <p className="ws-billing-note">
                     {planStatus ? planWord(planStatus) : plan.inGoodStanding === false ? 'Needs attention' : 'Active'}
