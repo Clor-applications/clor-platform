@@ -503,6 +503,18 @@ it('opens the saved trial quote from Subscription and keeps a different plan an 
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+it('names the customer and explains a single failed message before a retry', async () => {
+  api.opsAccount.mockResolvedValue(detail());
+  api.opsCustomerConnections.mockResolvedValueOnce({
+    items: [], credentials: [], emailsFailedThisWeek: 1, emailReview: { checkedAt: 123, version: 'first' },
+    webhooksFailedThisWeek: 0, openReaderAlerts: 0,
+  });
+  render(<CustomerPage id="a1" tab="connections" role="SUPPORT" back={() => {}} setTab={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Send failed emails again' }));
+  expect(screen.getByText(/Rao Textiles had 1 failed email in the last 7 days. We’ll retry it once/)).toBeVisible();
+  expect(api.opsRetryEmails).not.toHaveBeenCalled();
+});
+
 it('requires a new connection check before confirming a stale email retry', async () => {
   vi.useFakeTimers();
   try {
@@ -539,7 +551,7 @@ it.each([
   const review = () => screen.findByRole('button', { name: 'Send failed emails again' });
   fireEvent.click(await screen.findByRole('button', { name: 'Refresh connections' }));
   fireEvent.click(await review());
-  expect(screen.getByText(/50 most recent/)).toBeVisible();
+  expect(screen.getByText(/Rao Textiles had 51 failed emails.*50 most recent/)).toBeVisible();
   fireEvent.change(screen.getByLabelText('Why'), { target: { value: 'Customer confirmed' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send again' }));
   expect(await screen.findByText(response)).toBeVisible();

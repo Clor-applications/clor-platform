@@ -425,7 +425,7 @@ export function CustomerPage({ id, tab: asked, role, back, backLabel = 'Accounts
             <Users id={id} role={role} />
           </>
         ) : null}
-        {tab === 'connections' ? <Connections key={id} id={id} role={role} /> : null}
+        {tab === 'connections' ? <Connections key={id} id={id} role={role} customer={name} /> : null}
         {tab === 'access' ? <SupportAccess id={id} companies={d.companies} role={role} /> : null}
         {tab === 'notes' ? <CustomerNotes id={id} role={role} /> : null}
         {tab === 'activity' ? <Timeline id={id} openLink={openLink} /> : null}
@@ -1270,7 +1270,12 @@ async function checkCustomer(id) {
   return data;
 }
 
-function Connections({ id, role }) {
+function emailRetryNotice(customer, count) {
+  const batch = count > 50 ? 'the 50 most recent' : count === 1 ? 'it' : 'each one';
+  return `${customer} had ${count} failed ${count === 1 ? 'email' : 'emails'} in the last 7 days. We’ll retry ${batch} once, with the original recipients and attachments. If the list changes, review it again before sending.`;
+}
+
+function Connections({ id, role, customer }) {
   const [retry, setRetry] = useState(false);
   const { data: d, loading, error, refresh } = useConnectionCheck(checkCustomer, id);
   const [blocked, setBlocked] = useState(false);
@@ -1285,7 +1290,7 @@ function Connections({ id, role }) {
         open={retry}
         ready={canRetry}
         title="Send failed emails again"
-        what={!canRetry ? 'This check is out of date or unavailable. Close this window and refresh the connections before sending.' : `This customer had ${d.emailsFailedThisWeek} failed emails in the last 7 days. We’ll retry ${d.emailsFailedThisWeek > 50 ? 'the 50 most recent' : 'each one'} once, with the original recipients and attachments. If the list has changed, you’ll need to review it again.`}
+        what={!canRetry ? 'This check is out of date or unavailable. Close this window and refresh the connections before sending.' : emailRetryNotice(customer, d.emailsFailedThisWeek)}
         confirmLabel="Send again"
         onClose={() => setRetry(false)}
         onConfirm={async (reason) => {
@@ -1299,7 +1304,7 @@ function Connections({ id, role }) {
             throw new Error('We could not confirm delivery. Check the Email log in Platform before trying again.');
           }
           const outcome = [
-            `${r.sent} of ${r.tried} sent.`,
+            r.tried > 0 && `${r.sent} of ${r.tried} sent.`,
             r.stillFailing && `${r.stillFailing} still failing.`,
             r.skipped && `${r.skipped} skipped because another sender was handling them or the messages changed.`,
             r.unknown && `${r.unknown} unconfirmed.`,
