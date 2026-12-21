@@ -393,21 +393,27 @@ function countRows(d, go, has) {
     d.ticketsOpen && !listed('tickets')
       ? { k: 'tickets', tag: 'Support', tone: 'warn', label: 'Tickets', title: n(d.ticketsOpen, 'ticket needs an answer', 'tickets need an answer'), note: `${n(d.ticketsOpen, 'customer waits', 'customers wait')} for an answer`, open: () => go('tickets', { status: 'OPEN' }) }
       : null,
-    d.newDemos || d.followUpsDue
+    d.newDemos
       ? {
           k: 'demos',
           tag: 'Sales',
           tone: 'warn',
           label: 'Demo requests',
-          title: d.newDemos ? n(d.newDemos, 'new demo request', 'new demo requests') : n(d.followUpsDue, 'follow-up due', 'follow-ups due'),
-          note: [
-            d.newDemos ? `${n(d.newDemos, 'new request waits', 'new requests wait')} for a call` : null,
-            d.followUpsDue ? n(d.followUpsDue, 'follow-up due today', 'follow-ups due today') : null,
-            d.demosToday ? `${d.demosToday} came in today` : null,
-          ]
-            .filter(Boolean)
-            .join(' · '),
-          open: () => go('demos', d.newDemos ? { status: 'NEW' } : { view: 'due' }),
+          title: n(d.newDemos, 'new demo request', 'new demo requests'),
+          note: [`${n(d.newDemos, 'new request waits', 'new requests wait')} for a call`, d.demosToday ? `${d.demosToday} came in today` : null]
+            .filter(Boolean).join(' · '),
+          open: () => go('demos', { status: 'NEW' }),
+        }
+      : null,
+    d.followUpsDue
+      ? {
+          k: 'demo-calls',
+          tag: 'Sales',
+          tone: 'warn',
+          label: 'Demo callbacks',
+          title: n(d.followUpsDue, 'follow-up due', 'follow-ups due'),
+          note: 'Includes overdue calls and linked accounts. Check the latest contact first.',
+          open: () => go('demos', { view: 'due' }),
         }
       : null,
     d.trialsEnding && !listed('trials')

@@ -66,7 +66,10 @@ it('claims the exact version of an open demo and distinguishes the appointment f
   fireEvent.click(await screen.findByRole('button', { name: 'Take demo Asha' }));
   expect(claim).toHaveBeenCalledWith('d1', { assignedToUserId: 'op', reviewedAt: demo.updatedAt });
   await screen.findByText('Scheduled demo');
-  expect(screen.getByText('Follow-up')).toBeInTheDocument();
+  expect(screen.getByText('Account callback')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Review callback' }));
+  expect(go).toHaveBeenCalledWith('demos', { from: 'my-work' }, 'd1');
+  go.mockClear();
   expect(screen.getByText(/11:30.*45 min/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Review demo' }));
   expect(go).toHaveBeenCalledWith('demos', { from: 'my-work' }, 'd1');

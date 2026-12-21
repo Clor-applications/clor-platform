@@ -60,6 +60,7 @@ export const opsDemoTeam = () => apiFetch('/ops/demo-requests/team', o);
 export const opsClientSetup = id => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}/setup`, o);
 export const opsDemoRequest = (id) => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}`, o);
 export const opsSetDemoStatus = (id, body) => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}`, { ...o, method: 'PATCH', body });
+export const opsRecordDemoCallback = (id, body) => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}/callback`, { ...o, method: 'POST', body });
 export const opsCreateDemoAccount = (id, body) => apiFetch(`/ops/demo-requests/${encodeURIComponent(id)}/create-account`, { ...o, method: 'POST', body });
 /* Pricing and Settings, Tax (server: routes/pricing.ts). */
 export const opsPricing = () => apiFetch('/ops/pricing', o);

@@ -1,6 +1,6 @@
 import ClientSetup from './ClientSetup';
 import { SavedQuote, LinkTrial } from './SavedQuote';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Err, Loading, countsChanged, errorWords } from './kit';
 import useUnsavedChanges from '@ui/components/ui/useUnsavedChanges';
 import { dateChoices, dateFilters, emptyList, hiddenColumns, savedFilters } from './demoView';
@@ -13,7 +13,7 @@ import { ArrowLeft } from '@ui/components/ui/lineIcons';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 import { GST_STATE_BY_CODE } from '@ui/utils/gst';
 import { PageHead, Panel, WsDrawer, ago } from '../../apps/admin/src/screens/wsKit';
-import { opsCreateDemoAccount, opsDemoRequest, opsDemoRequests, opsDemoTeam, opsEndExplore, opsResendExplore, opsSetDemoStatus } from './api';
+import { opsCreateDemoAccount, opsDemoRequest, opsDemoRequests, opsDemoTeam, opsEndExplore, opsResendExplore, opsRecordDemoCallback, opsSetDemoStatus } from './api';
 import { Button } from '@ui/components/ui/Primitives';
 import { SelectField } from '@ui/components/ui/SelectField';
 
@@ -24,7 +24,7 @@ import { SelectField } from '@ui/components/ui/SelectField';
  * owner a link to set their password. A second click returns the same account.
  *
  * A pipeline (platform audit, 11 Nov 2026): each lead has someone on the team
- * who looks after it and a date to call next; Mine, Follow up today and
+ * who looks after it and a date to call next; Mine, Due and overdue calls and
  * Nobody's yet find them, and Source says where the visitor came from.
  */
 const DEMO_STATUS = { NEW: 'New', CONTACTED: 'Contacted', DEMO_DONE: 'Demo done', ACCOUNT_CREATED: 'Account created', NOT_A_FIT: 'Not a fit' };
@@ -50,7 +50,7 @@ const HISTORY = { DEMO_QUOTE_SAVED: 'Quote saved', SUBSCRIPTION_DEAL_SET: 'Subsc
 const VIEWS = [
   ['all', 'Everyone’s'],
   ['mine', 'Mine'],
-  ['due', 'Follow up today'],
+  ['due', 'Due and overdue calls'],
   ['mineOverdue', 'My overdue follow-ups'],
   ['minePast', 'My demos awaiting an outcome'],
   ['scheduled', 'Scheduled demos'],
@@ -62,7 +62,14 @@ const istInput = d => d ? new Date(Date.parse(d) + 330 * 60_000).toISOString().s
 const appointmentTime = d => new Date(d).toLocaleString('en-IN', {
   day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata',
 }) + ' IST';
-const isDue = (d) => Boolean(d) && istDay(d) <= istDay(Date.now());
+const todayInIndia = () => istDay(Date.now());
+function callTiming(date) {
+  const target = istDay(date);
+  const today = todayInIndia();
+  if (target < today) return 'Overdue';
+  if (target === today) return 'Due today';
+  return 'Next call';
+}
 const when = (d) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—');
 
 const demoQuery = view => ({ status: view.status, ...dateFilters(view), ...(view.view !== 'all' ? { view: view.view } : {}), ...(view.source ? { source: view.source } : {}) });
@@ -262,8 +269,8 @@ function DemoList({ openRequest, role, initial = {}, onFilters, preferences, upd
                   {!hidden.includes('owner') && <td data-label="Owner">{r.assignedToName || <span className="ws-item-sub">Nobody yet</span>}</td>}
                   <td data-label="Next dates">
                     {r.demoAt && <div><b>Demo</b> {appointmentTime(r.demoAt)} · {r.demoMinutes} min</div>}
-                    {r.followUpAt && !['ACCOUNT_CREATED', 'NOT_A_FIT'].includes(r.status)
-                      ? <div>Follow up <span className={isDue(r.followUpAt) ? 'ws-pill ws-pill--warn' : undefined}>{day(r.followUpAt)}</span></div>
+                    {r.followUpAt && r.status !== 'NOT_A_FIT'
+                      ? <div>{callTiming(r.followUpAt)} <span className={istDay(r.followUpAt) <= todayInIndia() ? 'ws-pill ws-pill--warn' : undefined}>{day(r.followUpAt)}</span></div>
                       : !r.demoAt && '—'}
                   </td>
                   <td data-label="Status"><DemoPill status={r.status} /></td>
@@ -281,6 +288,83 @@ function DemoList({ openRequest, role, initial = {}, onFilters, preferences, upd
         </nav>
       ) : null}
     </>
+  );
+}
+
+const callWords = { REACHED: 'Spoke to client', NO_ANSWER: 'No answer', CLOSED: 'No call needed' };
+
+function CallResult({ request, close, refresh }) {
+  const [outcome, setOutcome] = useState('');
+  const [next, setNext] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [check, setCheck] = useState(false);
+  const reviewButton = useRef(null);
+  useEffect(() => { if (check) reviewButton.current?.focus(); }, [check]);
+  const today = todayInIndia();
+  const valid = outcome && (next ? next >= today : outcome !== 'NO_ANSWER');
+  const submit = async e => {
+    e.preventDefault();
+    if (busy || check || !valid) return;
+    setBusy(true);
+    setError('');
+    try {
+      const { callback } = await opsRecordDemoCallback(request.id, {
+        reviewedAt: request.updatedAt, outcome, next: next || null, ...(note.trim() && { note: note.trim() }),
+      });
+      if (callback?.id !== request.id || callback.outcome !== outcome || !(Date.parse(callback.updatedAt) > Date.parse(request.updatedAt))
+        || (next ? istDay(callback.followUpAt) !== next : callback.followUpAt !== null)) throw new Error();
+      refresh(callWords[outcome] + ' saved. ' + (next ? 'Next call on ' + day(callback.followUpAt) + ' (India).' : 'No further call scheduled.'));
+    } catch (err) {
+      if (err.status === 400) setError(errorWords(err, 'save this result'));
+      else {
+        setCheck(true);
+        setError(err.status === 409 || err.code === 'REQUEST_CHANGED'
+          ? 'This request changed. Check what the team did before recording another result.'
+          : [401, 403].includes(err.status) ? 'Check your access with a supervisor before trying again.'
+          : 'We could not confirm the save. Check the latest history before trying again.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <WsDrawer open busy={busy} dirty={!check && Boolean(outcome || note)} onClose={check ? () => refresh() : close}
+      title="Record call result" description={request.company + ' · ' + request.name}
+      actions={check ? <button ref={reviewButton} className="ws-btn ws-btn--primary" type="button" onClick={() => refresh()}>Check latest history</button>
+        : <Button plain className="ws-btn ws-btn--primary" loading={busy} disabled={!valid || busy} type="submit" form="ops-call">Save call result</Button>}>
+      <form id="ops-call" className="grid gap-4 ops-schedule" onSubmit={submit}>
+        <p>Scheduled call · {day(request.followUpAt)} (India) · {request.assignedToName || 'Nobody assigned yet'}</p>
+        <div className="grid gap-1">
+          <label className="text-sm font-semibold" htmlFor="call-result">Call result</label>
+          <select data-autofocus id="call-result" className="ui-select" value={outcome} disabled={busy || check} required onChange={e => {
+            setOutcome(e.target.value);
+            if (e.target.value === 'CLOSED') setNext('');
+          }}>
+            <option value="">Choose a result</option>
+            {Object.entries(callWords).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </div>
+        {outcome && outcome !== 'CLOSED' && <div className="grid gap-1">
+          <label className="text-sm font-semibold" htmlFor="call-next">Next call (India){outcome === 'REACHED' && ' · optional'}</label>
+          <input id="call-next" className="ui-input" type="date" min={today} required={outcome === 'NO_ANSWER'} disabled={busy || check}
+            value={next} onChange={e => setNext(e.target.value)} />
+        </div>}
+        <div className="grid gap-1">
+          <label className="text-sm font-semibold" htmlFor="call-note">Staff note (optional)</label>
+          <textarea id="call-note" className="ui-input" rows={3} maxLength={500} disabled={busy || check} value={note} onChange={e => setNote(e.target.value)} />
+        </div>
+        {outcome && <p className="ws-notice" role="status">
+          {outcome === 'REACHED' && request.status === 'NEW' && 'This marks the request as contacted. '}
+          {!valid ? 'Choose today or a later date in India for the next call.'
+            : next ? 'My work will show the next call for ' + (request.assignedToName || 'unassigned work') + '.'
+            : 'This clears only the callback date.'}
+        </p>}
+        <p className="ws-card-blurb">Only staff see this result. No message is sent. Bookings, trial reminders and access stay the same.</p>
+        <Err>{error}</Err>
+      </form>
+    </WsDrawer>
   );
 }
 
@@ -303,9 +387,29 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [creating, setCreating] = useState(false);
+  const [calling, setCalling] = useState(false);
+  const [receipt, setReceipt] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const generation = useRef(null);
+  const history = useRef(null);
+  const confirmation = useRef(null);
+  const returnTo = useRef(null);
+  useEffect(() => {
+    if (refreshing || !returnTo.current) return;
+    const target = returnTo.current.current;
+    if (target && !error) {
+      target.focus();
+      target.scrollIntoView?.({ block: 'center' });
+      returnTo.current = null;
+    }
+  }, [refreshing, error, d]);
   const load = useCallback(() => {
+    const current = Symbol();
+    generation.current = current;
+    setRefreshing(true);
     opsDemoRequest(id)
       .then((r) => {
+        if (current !== generation.current) return;
         setD(r);
         setError('');
         setSlot(istInput(r.request.demoAt));
@@ -318,9 +422,21 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
         setOwner(r.request.assignedToUserId || '');
         setFollowUp(r.request.followUpAt ? istDay(r.request.followUpAt) : '');
       })
-      .catch((e) => setError(errorWords(e, 'load the demo request')));
+      .catch((e) => {
+        if (current !== generation.current) return;
+        if ([401, 403, 404].includes(e.status)) {
+          setD(null);
+          setCalling(false);
+          setReceipt('');
+        }
+        setError(errorWords(e, 'load the demo request'));
+      })
+      .finally(() => { if (current === generation.current) setRefreshing(false); });
   }, [id]);
-  useEffect(load, [load]);
+  useEffect(() => {
+    load();
+    return () => { generation.current = null; };
+  }, [load]);
   useEffect(() => {
     if (!may(role, 'SALES', 'SUPPORT', 'BILLING')) return;
     let live = true;
@@ -348,9 +464,12 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
   const mayMove = may(role, 'SALES', 'SUPPORT', 'BILLING');
   const mayCreate = may(role, 'SALES', 'BILLING');
 
+  const locked = saving || stale || refreshing || Boolean(error);
+  const lastCall = d.history.find(e => e.action === 'DEMO_CALLBACK_RECORDED');
   const save = async (e) => {
     e.preventDefault();
-    if (invalidSlot || saving || stale || !changed) return;
+    if (invalidSlot || locked || !changed) return;
+    setReceipt('');
     setSaving(true);
     setSaveError('');
     try {
@@ -388,14 +507,14 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
         counts={<>{r.name} · {r.sourceDetail?.channel === 'staff' ? 'added in Ops' : 'asked'} {day(r.createdAt)}</>}
         actions={
           <div className="ops-inline-actions">
-            {preview && <button className="ws-btn ws-btn--quiet" disabled={changed || saving} onClick={preview}>Preview price</button>}
+            {preview && <button className="ws-btn ws-btn--quiet" disabled={changed || locked} onClick={preview}>Preview price</button>}
             {preview && changed && <span className="ws-card-blurb">Save your edits before previewing a price.</span>}
             {closed && d.account ? (
               <button type="button" className="ws-btn ws-btn--quiet" onClick={() => openAccount(d.account.id)}>Open the account</button>
             ) : d.trialAccount ? (
               <button type="button" className="ws-btn ws-btn--primary" onClick={() => openAccount(d.trialAccount.id)}>Review existing account</button>
             ) : mayCreate && !closed ? (
-              <button type="button" className="ws-btn ws-btn--primary" onClick={() => setCreating(true)}>Create account</button>
+              <button type="button" className="ws-btn ws-btn--primary" disabled={changed || locked} onClick={() => setCreating(true)}>Create account</button>
             ) : null}
           </div>
         }
@@ -403,7 +522,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
       {d.trialAccount && (
         <p className="ws-notice" role="status">
           This email started a trial for <strong>{d.trialAccount.name}</strong>. Check the company with the client before discussing account details. The demo request is still separate.
-          {mayCreate && r.status !== 'NOT_A_FIT' && <LinkTrial data={d} disabled={changed || saving} reload={load} />}
+          {mayCreate && r.status !== 'NOT_A_FIT' && <LinkTrial data={d} disabled={changed || locked} reload={load} />}
         </p>
       )}
       {closed && d.account ? (
@@ -415,7 +534,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
       <div className="ws-layout">
         <div className="ws-main">
           {error && <Err onRetry={load}>{error}</Err>}
-          {d.quote && <SavedQuote key={d.quote.id} preview={changed || saving ? null : preview} data={d} billing={may(role, 'BILLING')} reload={load} />}
+          {d.quote && <SavedQuote key={d.quote.id} preview={changed || locked ? null : preview} data={d} billing={may(role, 'BILLING')} reload={load} />}
           {closed && d.account && mayCreate && <ClientSetup key={r.id + ':' + d.account.id + ':' + (d.quote?.convertedAt || '')}
             requestId={r.id} account={d.account} />}
           <Panel title="What they asked for">
@@ -450,11 +569,20 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
         </div>
         <aside className="ws-side">
           <Panel title="Demo and follow-up">
+            {receipt && <p ref={confirmation} tabIndex={-1} role="status" className="ws-notice">{receipt}</p>}
+            {refreshing && <p role="status">Checking the latest history…</p>}
+            {lastCall && <p className="ws-card-blurb">Last result · {callWords[lastCall.detail.outcome]} · {lastCall.operatorName || 'Staff'} · {appointmentTime(lastCall.at)}</p>}
+            {r.followUpAt && r.status !== 'NOT_A_FIT' && <div className="grid gap-2 mb-4">
+              <p><strong>{callTiming(r.followUpAt)}</strong> · {day(r.followUpAt)} (India)</p>
+              {closed && <p className="ws-card-blurb">This account is already set up. Check the latest history and trial notes before calling. Trial reminders are separate.</p>}
+              {mayMove && <button className="ws-btn ws-btn--quiet" type="button" disabled={locked || changed || !r.updatedAt} onClick={() => setCalling(true)}>Record call result</button>}
+              {mayMove && changed && <p className="ws-card-blurb">Save your edits before recording a call.</p>}
+            </div>}
             {!mayMove ? (
               <div className="grid gap-2">
                 <div><DemoPill status={r.status} /></div>
                 {r.demoAt && <p>Demo on {appointmentTime(r.demoAt)} · {r.demoMinutes} min</p>}
-                <p className="ws-card-blurb">Looked after by {r.assignedToName || 'nobody yet'}{r.followUpAt && !closed ? `; follow up on ${day(r.followUpAt)}` : ''}.</p>
+                <p className="ws-card-blurb">Looked after by {r.assignedToName || 'nobody yet'}.</p>
                 {r.note ? <p className="ws-card-blurb" style={{ whiteSpace: 'pre-line' }}>{r.note}</p> : null}
               </div>
             ) : (
@@ -512,11 +640,14 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
                   {invalidSlot && <p role="status" className="ws-card-blurb">{!owner ? 'Choose who will run the demo above.' : 'Choose a future time in India.'}</p>}
                   {scheduled && owner && owner !== r.assignedToUserId && <p className="ws-card-blurb">The demo will appear in My work for {team.find(t => t.userId === owner)?.name || 'the selected person'}.</p>}
                 </div>
+                <label className="grid gap-1">
+                  <span className="text-sm font-semibold">Follow up on</span>
+                  <input type="date" className="ui-input" value={followUp} onChange={(e) => setFollowUp(e.target.value)} disabled={status === 'NOT_A_FIT'} />
+                </label>
+                {followUp !== wasFollowUp && status !== 'NOT_A_FIT' && <span role="status" className="ws-card-blurb">
+                  {followUp ? 'The callback will appear in My work for ' + (owner ? team.find(t => t.userId === owner)?.name || 'the assigned person' : 'the unassigned team queue') + ' on ' + day(followUp) + ' (India).' : 'Saving clears the date without recording a call result.'}
+                </span>}
                 {!closed ? <>
-                  <label className="grid gap-1">
-                    <span className="text-sm font-semibold">Follow up on</span>
-                    <input type="date" className="ui-input" value={followUp} onChange={(e) => setFollowUp(e.target.value)} disabled={status === 'NOT_A_FIT'} />
-                  </label>
                   <label className="grid gap-1">
                     <span className="text-sm font-semibold">Note</span>
                     <textarea className="ui-input" rows={3} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} placeholder="What did the client ask for?" />
@@ -525,7 +656,7 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
                 <Err>{saveError}</Err>
                 {stale && <button type="button" className="ws-name-link" onClick={load}>Discard my edits and reload</button>}
                 <div>
-                  <Button plain className="ws-btn ws-btn--quiet" loading={saving} disabled={!changed || invalidSlot || stale} type="submit">
+                  <Button plain className="ws-btn ws-btn--quiet" loading={saving} disabled={!changed || invalidSlot || locked} type="submit">
                     {action === 'cancel' ? 'Confirm cancellation' : done ? 'Save outcome' : editing || closed ? 'Save demo' : 'Save status and note'}
                   </Button>
                 </div>
@@ -533,38 +664,49 @@ export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests',
             )}
           </Panel>
           <ExplorePanel id={r.id} pass={d.explore} mayAct={mayMove && Boolean(r.email)} onChange={load} />
-          <Panel title="What the team did">
-            {d.history.length ? (
-              <ul className="ws-list">
-                {d.history.map((e) => (
-                  <li key={e.id}>
-                    <div className="ws-item">
-                      <span className="ws-item-text">
-                        <span className="ws-item-title">
-                          {e.action === 'DEMO_LEAD_CREATED'
-                            ? e.detail?.followUp ? `Lead added in Ops · Follow up on ${day(e.detail.followUp)}` : 'Lead added in Ops'
-                            : e.action === 'DEMO_APPOINTMENT'
-                            ? e.detail?.at ? `${e.detail.previous ? 'Rescheduled' : 'Scheduled'} for ${appointmentTime(e.detail.at)} · ${e.detail.minutes} min`
-                              : `${e.detail?.completed ? 'Held' : 'Cancelled'} demo for ${appointmentTime(e.detail?.previous)}`
-                            : e.action === 'DEMO_REQUEST_ASSIGNED'
-                            ? `Given to ${team.find((t) => t.userId === e.detail?.to)?.name || e.detail?.hostName || (e.detail?.to ? 'another team member' : 'nobody')}`
-                            : e.action === 'DEMO_REQUEST_FOLLOW_UP'
-                              ? e.detail?.at ? `Follow up on ${day(e.detail.at)}` : 'Follow-up date cleared'
-                              : HISTORY[e.action] || `${DEMO_STATUS[e.detail?.from] || e.detail?.from} → ${DEMO_STATUS[e.detail?.to] || e.detail?.to}`}
+          <Panel title="What the team did" labelledBy="demo-history-title">
+            <div ref={history} tabIndex={-1} role="group" aria-labelledby="demo-history-title">
+              {d.history.length ? (
+                <ul className="ws-list">
+                  {d.history.map((e) => (
+                    <li key={e.id}>
+                      <div className="ws-item">
+                        <span className="ws-item-text">
+                          <span className="ws-item-title">
+                            {e.action === 'DEMO_CALLBACK_RECORDED'
+                              ? (callWords[e.detail.outcome] || 'Call recorded') + (e.detail.at ? ' · Next call on ' + day(e.detail.at) : ' · No further call scheduled')
+                              : e.action === 'DEMO_LEAD_CREATED'
+                              ? e.detail?.followUp ? `Lead added in Ops · Follow up on ${day(e.detail.followUp)}` : 'Lead added in Ops'
+                              : e.action === 'DEMO_APPOINTMENT'
+                              ? e.detail?.at ? `${e.detail.previous ? 'Rescheduled' : 'Scheduled'} for ${appointmentTime(e.detail.at)} · ${e.detail.minutes} min`
+                                : `${e.detail?.completed ? 'Held' : 'Cancelled'} demo for ${appointmentTime(e.detail?.previous)}`
+                              : e.action === 'DEMO_REQUEST_ASSIGNED'
+                              ? `Given to ${team.find((t) => t.userId === e.detail?.to)?.name || e.detail?.hostName || (e.detail?.to ? 'another team member' : 'nobody')}`
+                              : e.action === 'DEMO_REQUEST_FOLLOW_UP'
+                                ? e.detail?.at ? `Follow up on ${day(e.detail.at)}` : 'Follow-up date cleared'
+                                : HISTORY[e.action] || `${DEMO_STATUS[e.detail?.from] || e.detail?.from} → ${DEMO_STATUS[e.detail?.to] || e.detail?.to}`}
+                          </span>
+                          <span className="ws-item-sub">{e.operatorName || 'Staff'} · {e.action === 'DEMO_CALLBACK_RECORDED' ? appointmentTime(e.at) : ago(e.at)}{e.detail?.note ? ` · ${e.detail.note}` : ''}</span>
                         </span>
-                        <span className="ws-item-sub">{e.operatorName || 'Staff'} · {ago(e.at)}{e.detail?.note ? ` · ${e.detail.note}` : ''}</span>
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="ws-card-blurb">Nothing done yet. Status changes, notes and follow-ups show here.</p>
-            )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="ws-card-blurb">Nothing done yet. Status changes, notes and follow-ups show here.</p>
+              )}
+            </div>
           </Panel>
         </aside>
       </div>
 
+      {calling && mayMove && <CallResult request={r} close={() => setCalling(false)} refresh={message => {
+        setCalling(false);
+        returnTo.current = message ? confirmation : history;
+        setReceipt(message || '');
+        countsChanged();
+        load();
+      }} />}
       <CreateAccount open={creating} request={d.quote && !d.quote.expired ? { ...r, apps: d.quote.deal.plan.apps } : r} daysBySelection={d.daysBySelection} onClose={() => setCreating(false)} onDone={() => { setCreating(false); load(); }} />
     </>
   );
@@ -678,7 +820,7 @@ function CreateAccount({ open, request, daysBySelection, onClose, onDone }) {
       onClose={close}
       dirty={dirty || busy}
       title="Create account"
-      description={`${request.company}, owned by ${request.name} ${request.email ? '(' + request.email + ')' : ''}. They get an email with a link to set their password. You will be asked for an authenticator code.`}
+      description={`${request.company}, owned by ${request.name} ${request.email ? '(' + request.email + ')' : ''}. They get an email with a link to set their password. You will be asked for an authenticator code.${request.followUpAt ? ' The callback stays in My work.' : ''}`}
       actions={
         <>
           <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={close}>Cancel</button>

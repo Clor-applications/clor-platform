@@ -27,6 +27,7 @@ function nextStep(row, role) {
   if (row.kind === 'approval') return 'Review decision';
   if (row.kind === 'invoice') return may(role, 'BILLING') ? 'Check payment' : 'View invoice';
   if (row.demoMinutes) return row.timing === 'overdue' ? 'Record outcome' : 'Review demo';
+  if (row.kind === 'demo' && row.accountId && row.dueAt) return 'Review callback';
   return row.dueAt ? 'Follow up' : 'Review lead';
 }
 
@@ -133,7 +134,7 @@ function WorkList({ accountId, me, go, views, fromWork }) {
       <thead><tr><th scope="col">Work item</th><th scope="col">Owner</th><th scope="col">Timing · IST</th><th scope="col">Next action</th></tr></thead>
       <tbody>{data.items.map(row => <tr key={row.kind + row.id + (row.demoMinutes ? '-appointment' : '')}>
         <td>
-          <div className="ops-work-tags"><span>{row.demoMinutes ? 'Scheduled demo' : row.kind === 'demo' && row.dueAt ? 'Follow-up' : kinds[row.kind]}</span>
+          <div className="ops-work-tags"><span>{row.demoMinutes ? 'Scheduled demo' : row.kind === 'demo' && row.dueAt ? (row.accountId ? 'Account callback' : 'Follow-up') : kinds[row.kind]}</span>
             {row.followUp?.attention && <span className="ws-pill ws-pill--warn">Needs review</span>}
             {row.urgent && <span className="ws-pill ws-pill--danger">Urgent</span>}
             {row.waiting && <span className="ws-pill ws-pill--warn">Waiting on client</span>}

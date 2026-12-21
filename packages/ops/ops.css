@@ -1586,6 +1586,19 @@ html[data-portal='ops'] #ops-main .ops-revenue-stats .ws-stat { height: auto !im
   html[data-portal='ops'] #ops-main :is(.ops-alerts-list, .ops-staff-check, .ops-report-controls) :is(.ws-btn, .ui-select, .ui-input) { min-height: 44px !important; height: auto !important; }
 }
 
+html[data-portal='ops'] .ws-drawer:has(#ops-call) .ws-drawer-foot {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+@media (max-width: 768px) {
+  html[data-portal='ops'] #ops-main .ws-side :is(.ops-schedule button, .ops-schedule input, .ops-schedule select, .ws-btn),
+  html[data-portal='ops'] .ws-drawer:has(#ops-call) :is(button, input, select) {
+    min-height: 44px !important;
+    height: auto !important;
+  }
+  html[data-portal='ops'] #ops-call :is(input, textarea, select) { font-size: 16px !important; }
+}
+
 /* The same source records appear in My work and on an account. */
 .ops-schedule, .ops-schedule label { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .ops-schedule :is(input, select, textarea) { min-width: 0; width: 100%; }

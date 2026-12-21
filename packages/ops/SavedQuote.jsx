@@ -11,7 +11,7 @@ export function LinkTrial({ data, disabled, reload }) {
     {' '}<button className="ws-name-link" disabled={disabled} onClick={() => setOpen(true)}>Link existing trial</button>
     {disabled && ' Save your edits first.'}
     <ReasonDrawer open={open} title="Confirm the trial owner" confirmLabel="Link trial" onClose={() => setOpen(false)}
-      what={`Check with the owner that ${request.company} uses ${trialAccount.name} (${trialAccount.code || 'no client code'}). Linking closes this demo request. Access, trial dates and billing stay the same. No email is sent. If unsure, cancel and ask the account owner.`}
+      what={`Check with the owner that ${request.company} uses ${trialAccount.name} (${trialAccount.code || 'no client code'}). Linking closes this demo request.${request.followUpAt ? ' The callback stays in My work.' : ''} Access, trial dates and billing stay the same. No email is sent. If unsure, cancel and ask the account owner.`}
       onConfirm={async reason => {
         await opsLinkDemoTrial(request.id, { accountId: trialAccount.id, reason });
         setOpen(false);

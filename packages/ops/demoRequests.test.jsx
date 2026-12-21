@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ views: vi.fn(), saveViews: vi.fn(), find: vi.fn(), add: vi.fn(), list: vi.fn(), one: vi.fn(), set: vi.fn(), create: vi.fn(), resend: vi.fn(), end: vi.fn(), team: vi.fn() }));
+const api = vi.hoisted(() => ({ call: vi.fn(), views: vi.fn(), saveViews: vi.fn(), find: vi.fn(), add: vi.fn(), list: vi.fn(), one: vi.fn(), set: vi.fn(), create: vi.fn(), resend: vi.fn(), end: vi.fn(), team: vi.fn() }));
 vi.mock('./api', () => ({
   opsDemoViews: api.views,
+  opsRecordDemoCallback: api.call,
   opsSaveDemoViews: api.saveViews,
   opsFindLeads: api.find,
   opsAddLead: api.add,
@@ -64,6 +65,7 @@ describe('Demo requests in the operator console', () => {
     expect(await screen.findByText('We pay 18 people by hand.')).toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'CONTACTED' } });
     fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Demo Thursday' } });
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Save status and note' }));
     await waitFor(() => expect(api.set).toHaveBeenCalledWith('d1', { status: 'CONTACTED', note: 'Demo Thursday' }));
 
@@ -380,5 +382,73 @@ describe('personal demo lists', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Dates and columns' }));
     expect(screen.queryByLabelText('View name')).toBeNull();
     expect(screen.getByRole('button', { name: 'Apply once' })).toBeEnabled();
+  });
+});
+
+describe('Calls after account setup', () => {
+  const linked = { ...asha, status: 'ACCOUNT_CREATED', accountId: 'a1', assignedToName: 'Ravi Sales', assignedToUserId: 'u-ravi',
+    updatedAt: '2026-01-03T11:00:00Z', followUpAt: '2026-01-02T18:30:00Z', demoAt: '2099-03-03T11:00:00Z', demoMinutes: 30 };
+  const start = async outcome => {
+    api.one.mockResolvedValueOnce({ request: linked, history: [] });
+    render(<DemoRequestDetail id="d1" role="SUPPORT" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Record call result' }));
+    fireEvent.change(screen.getByLabelText('Call result'), { target: { value: outcome } });
+    return screen.getByRole('button', { name: 'Save call result' });
+  };
+
+  it('shows India dates for linked requests and keeps read-only staff out of the form', async () => {
+    api.list.mockResolvedValue({ total: 1, page: 0, pageSize: 25, counts: {}, requests: [linked] });
+    const list = render(<DemoRequests openRequest={vi.fn()} />);
+    expect(await screen.findByText('3 Jan 2026')).toBeInTheDocument();
+    list.unmount();
+    api.one.mockResolvedValue({ request: linked, history: [] });
+    render(<DemoRequestDetail id="d1" role="READ_ONLY" />);
+    expect(await screen.findByText(/3 Jan 2026 .*India/)).toBeInTheDocument();
+    expect(screen.queryByText('Record call result')).toBeNull();
+    expect(screen.queryByLabelText('Follow up on')).toBeNull();
+  });
+
+  it('requires another date for a missed call and displays the saved history', async () => {
+    const save = await start('NO_ANSWER');
+    expect(save).toBeDisabled();
+    const input = screen.getByLabelText('Next call (India)');
+    fireEvent.change(input, { target: { value: '2001-03-01' } });
+    expect(save).toBeDisabled();
+    fireEvent.change(input, { target: { value: '2099-03-01' } });
+    fireEvent.change(screen.getByLabelText('Staff note (optional)'), { target: { value: '  After lunch ' } });
+    const callback = { id: 'd1', updatedAt: '2026-01-03T12:00:00Z', followUpAt: '2099-02-28T18:30:00Z', outcome: 'NO_ANSWER' };
+    api.call.mockResolvedValue({ callback });
+    api.one.mockResolvedValue({ request: { ...linked, ...callback }, history: [{ id: 'e', action: 'DEMO_CALLBACK_RECORDED',
+      at: callback.updatedAt, detail: { at: callback.followUpAt, outcome: callback.outcome, note: 'After lunch' } }] });
+    fireEvent.click(save);
+    expect(api.call).toHaveBeenCalledWith('d1', { reviewedAt: linked.updatedAt, outcome: 'NO_ANSWER', next: '2099-03-01', note: 'After lunch' });
+    expect(await screen.findByText(/No answer saved/)).toHaveTextContent('1 Mar 2099');
+    expect(await screen.findByText(/After lunch/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Follow up on')).toHaveValue('2099-03-01');
+    expect(screen.getByText('Booked demo')).toBeInTheDocument();
+    expect(api.set).not.toHaveBeenCalled();
+  });
+
+  it.each([409, 503, 0])('checks a changed or uncertain result before another attempt (%s)', async status => {
+    const save = await start('REACHED');
+    if (status) api.call.mockRejectedValue({ status });
+    else api.call.mockResolvedValue({ callback: { id: 'different' } });
+    api.one.mockResolvedValue({ request: { ...linked, followUpAt: null }, history: [] });
+    fireEvent.click(save);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check latest history' }));
+    await waitFor(() => expect(screen.queryByText('Record call result')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('group', { name: 'What the team did' })).toHaveFocus());
+    expect(api.call).toHaveBeenCalledTimes(1);
+    expect(api.one).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears the old details when access is lost', async () => {
+    const save = await start('CLOSED');
+    api.call.mockRejectedValue({ status: 403 });
+    api.one.mockRejectedValue({ status: 403 });
+    fireEvent.click(save);
+    fireEvent.click(await screen.findByRole('button', { name: 'Check latest history' }));
+    await waitFor(() => expect(screen.queryByText('Rao Textiles')).toBeNull());
+    expect(screen.queryByText(asha.email)).toBeNull();
   });
 });

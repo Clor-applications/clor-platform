@@ -44,7 +44,7 @@ describe('Overview', () => {
   });
 
   it('shows the four numbers, the services, what needs action and what staff did, each opening its place', async () => {
-    api.opsHome.mockResolvedValue({ newDemos: 3, demosToday: 1, trialsEnding: 1, failedPayments: 0, failedEmails: 2, suspended: 0, overdue: 1 });
+    api.opsHome.mockResolvedValue({ newDemos: 3, followUpsDue: 2, demosToday: 1, trialsEnding: 1, failedPayments: 0, failedEmails: 2, suspended: 0, overdue: 1 });
     const go = vi.fn();
     render(<Home go={go} has={(k) => k !== 'trials' && k !== 'payments'} />);
     expect(screen.getByRole('heading', { name: 'Overview' })).toBeInTheDocument();
@@ -66,6 +66,8 @@ describe('Overview', () => {
     expect(go).toHaveBeenCalledWith('customers', { status: 'trialing' });
     fireEvent.click(screen.getByRole('button', { name: 'Open Demo requests' }));
     expect(go).toHaveBeenCalledWith('demos', { status: 'NEW' });
+    fireEvent.click(screen.getByRole('button', { name: 'Open Demo callbacks' }));
+    expect(go).toHaveBeenCalledWith('demos', { view: 'due' });
     fireEvent.click(screen.getByRole('button', { name: /Paying/ }));
     expect(go).toHaveBeenCalledWith('customers', { status: 'active' });
   });
@@ -74,7 +76,7 @@ describe('Overview', () => {
     api.opsHome.mockResolvedValue({ ...quiet, followUpsDue: 2 });
     const go = vi.fn();
     render(<Home go={go} has={() => true} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Open Demo requests' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Demo callbacks' }));
     expect(go).toHaveBeenCalledWith('demos', { view: 'due' });
   });
 
