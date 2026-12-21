@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { orderAreas, unknownAreas } from '../services/companySetup/registry.js';
 import { applyStart, createStart } from '../services/companySetup/apply.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
-import { RoleType } from '../constants/enums.js';
+import { userIsAdmin } from '../services/roleGuards.js';
 import { clearRefreshCookie, refreshTokenFrom, setRefreshCookie } from '../utils/refreshCookie.js';
 import { codeLimiter, loginLimiter, refreshLimiter, resetLimiter, signupLimiter } from '../middleware/rateLimit.js';
 import {
@@ -509,16 +509,8 @@ authRouter.get('/me', requireLiveAuth, async (req: Request, res: Response) => {
   const activeAccountId = activeMembership?.accountId || auth.accountId;
 
   if (activeOrgId) {
-    const assignments = await platformPrisma.userRoleAssignment.findMany({
-      where: { accountId: activeAccountId, orgId: activeOrgId, userId: auth.userId },
-      select: { role: { select: { roleType: true, name: true } } },
-    });
-    // Legacy organisations may predate the explicit ADMIN role assignment.
-    // The tenant and RBAC middleware already recognise the organisation creator
-    // as its administrator, so the session context must report the same rule.
-    isOrgAdmin =
-      activeMembership?.org?.createdByUserId === auth.userId ||
-      assignments.some((a) => String(a?.role?.roleType || '') === RoleType.ADMIN);
+    // Use the same company-wide role and profile rule as tenantContext.
+    isOrgAdmin = await userIsAdmin(activeAccountId, activeOrgId, auth.userId);
 
     if (isOrgAdmin) {
       const branches = await platformPrisma.branch.findMany({

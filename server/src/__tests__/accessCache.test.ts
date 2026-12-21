@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { cachedAccess, clearAccessCache, accessCacheTtlMs } from '../utils/accessCache.js';
+import { clearAccessCacheOnWrite, cachedAccess, clearAccessCache, accessCacheTtlMs } from '../utils/accessCache.js';
 
 describe('accessCache', () => {
   beforeEach(() => {
@@ -55,6 +55,16 @@ describe('accessCache', () => {
     clearAccessCache();
     await pending;
     expect(await cachedAccess('race', load)).toBe(2);
+  });
+
+  it('never borrows a prior request’s permission answer for a list, download or write', async () => {
+    const run = (method: string, check: () => Promise<void>) => new Promise<void>((resolve, reject) =>
+      clearAccessCacheOnWrite({ method } as any, { on: () => {} } as any, () => { check().then(resolve, reject); }));
+    let lookups = 0;
+    const read = () => cachedAccess('access|member', async () => ++lookups);
+    await run('GET', async () => { expect(await read()).toBe(1); expect(await read()).toBe(1); });
+    await run('GET', async () => { expect(await read()).toBe(2); });
+    await run('PUT', async () => { expect(await read()).toBe(3); expect(await read()).toBe(4); });
   });
 
   it('expires entries after the TTL', async () => {

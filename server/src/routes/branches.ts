@@ -1,3 +1,4 @@
+import { userIsAdmin } from '../services/roleGuards.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
@@ -55,8 +56,9 @@ branchesRouter.get('/orgs/:orgId/branches', async (req, res) => {
 
   if (orgId !== req.tenant!.orgId) return otherCompany(res);
 
+  const allBranches = req.tenant!.supportGrant || await userIsAdmin(accountId, orgId, req.auth!.userId);
   const rows = await platformPrisma.branch.findMany({
-    where: { accountId, orgId },
+    where: { accountId, orgId, ...(allBranches ? {} : { id: { in: req.tenant!.allowedBranchIds } }) },
     orderBy: [{ branchCode: 'asc' }],
   });
 

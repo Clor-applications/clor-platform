@@ -1,4 +1,4 @@
-import { platformPrisma } from '../utils/platformPrisma.js';
+import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { permKey } from '../constants/permissionCatalog.js';
 import { RoleType } from '../constants/enums.js';
 import { outsideTenant } from '../utils/tenantScope.js';
@@ -213,6 +213,49 @@ export async function adminUserIds(db: Db, accountId: string, orgId: string): Pr
   return new Set(active.map((u) => u.id));
 }
 
+// An account suspension leaves roles intact. Keep those roles protected from
+// edits, but never count their holder as somebody who can still administer.
+export async function availableAdmins(db: PlatformDb, accountId: string, orgId: string) {
+  const admins = await adminUserIds(db, accountId, orgId);
+  if (!admins.size) return admins;
+  const external = await db.user.findMany({
+    where: { id: { in: [...admins] }, accountId: { not: accountId } }, select: { id: true },
+  });
+  if (external.length) {
+    const current = await db.outsideAccess.findMany({
+      where: { accountId, orgId, userId: { in: external.map(row => row.id) }, status: 'ACTIVE', OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+      select: { userId: true },
+    });
+    const covered = new Set(current.map(row => row.userId));
+    for (const row of external) if (!covered.has(row.id)) admins.delete(row.id);
+  }
+  const unavailable = await db.accountMembership.findMany({
+    where: { accountId, userId: { in: [...admins] }, status: 'SUSPENDED' }, select: { userId: true },
+  });
+  for (const row of unavailable) admins.delete(row.userId);
+  return admins;
+}
+
+export async function lockAdminChanges(db: PlatformDb, accountId: string, orgId: string) {
+  // Serialise with company removals and other role changes. Ordinary membership
+  // inserts only need a key-share lock and can proceed during this check.
+  await db.$queryRaw`SELECT "id" FROM "Org" WHERE "id" = ${orgId} AND "accountId" = ${accountId} FOR NO KEY UPDATE`;
+}
+
+/** Caller supplies an across-company transaction. A global sign-in change
+ * affects every membership. An account suspension affects only that account. */
+export async function guardAdminDeparture(tx: PlatformDb, userId: string, accountId?: string) {
+  const companies = await tx.userOrgMembership.findMany({
+    where: { userId, ...(accountId ? { accountId } : {}) }, select: { accountId: true, orgId: true },
+    orderBy: { orgId: 'asc' },
+  });
+  for (const company of companies) {
+    await lockAdminChanges(tx, company.accountId, company.orgId);
+    const remaining = await availableAdmins(tx, company.accountId, company.orgId);
+    if (remaining.size === 1 && remaining.has(userId)) throw new LastAdminError();
+  }
+}
+
 /** True when the user administers the organisation, directly or through a profile. */
 export async function userIsAdmin(accountId: string, orgId: string, userId: string) {
   return (await adminUserIds(platformPrisma, accountId, orgId)).has(userId);
@@ -250,7 +293,7 @@ export async function identityBlockedIn(callerId: string, targetId: string): Pro
  * access to the company withdrawn — would leave nobody administering it.
  */
 export async function wouldRemoveLastAdmin(accountId: string, orgId: string, userId: string) {
-  const admins = await adminUserIds(platformPrisma, accountId, orgId);
+  const admins = await availableAdmins(platformPrisma, accountId, orgId);
   return admins.has(userId) && admins.size === 1;
 }
 
@@ -266,6 +309,7 @@ export class LastAdminError extends Error {
  * administering the organisation. Checking the state after the change, rather
  * than predicting it before, keeps one rule for every route that can cause it.
  */
-export async function assertAnAdminRemains(db: Db, accountId: string, orgId: string) {
-  if ((await adminUserIds(db, accountId, orgId)).size === 0) throw new LastAdminError();
+export async function assertAnAdminRemains(db: PlatformDb, accountId: string, orgId: string) {
+  await lockAdminChanges(db, accountId, orgId);
+  if ((await availableAdmins(db, accountId, orgId)).size === 0) throw new LastAdminError();
 }

@@ -3,14 +3,14 @@ import type { Request } from 'express';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant, runInTenant } from '../utils/tenantScope.js';
 import { resolveAccess } from './access.js';
-import { adminUserIds } from './roleGuards.js';
+import { availableAdmins, guardAdminDeparture, LastAdminError } from './roleGuards.js';
 import { appsForModule } from '../middleware/rbac.js';
 import { accessInWords } from './accessWords.js';
 import { enabledAppsByCompany } from './companyApps.js';
 import { peoplePrisma } from '../utils/peoplePrisma.js';
 import { clearAccessCache } from '../utils/accessCache.js';
 import { revokeAllSessions } from './auth.js';
-import { ACCOUNT_ADMINS, AccountMembershipError, accountRoleOf, recordAccountEvent } from './accountMembership.js';
+import { ACCOUNT_ADMINS, AccountMembershipError, accountRoleOf, recordAccountEvent, requireAnotherOwner } from './accountMembership.js';
 
 /**
  * Workspace W-4: the account's people — who they are, where they can go, and
@@ -187,7 +187,7 @@ async function memberHandover(accountId: string, userId: string, orgs: Array<{ i
   if (invites) items.push({ key: 'invitations', text: `${many(invites, 'invitation they sent is', 'invitations they sent are')} still waiting. Whoever looks after access should follow them up.`, screen: 'invitations', orgId: null });
   for (const o of orgs) {
     await runInTenant(o.id, async () => {
-      const admins = await adminUserIds(platformPrisma, accountId, o.id);
+      const admins = await availableAdmins(platformPrisma, accountId, o.id);
       if (admins.has(userId) && admins.size === 1) {
         items.push({ key: `sole-admin:${o.id}`, text: `The only administrator of ${o.name}. Give somebody else the administrator role there first.`, screen: 'users', orgId: o.id });
       }
@@ -222,22 +222,39 @@ async function guard(req: Request, targetUserId: string, action: string) {
 /** Suspend or reinstate a person in the whole account. A suspended owner cannot be the last owner standing. */
 export async function setMemberStatus(req: Request, targetUserId: string, status: 'ACTIVE' | 'SUSPENDED') {
   const action = status === 'SUSPENDED' ? 'MEMBER_SUSPENDED' : 'MEMBER_REINSTATED';
-  const { accountId, actorUserId, target } = await guard(req, targetUserId, action);
-  if (target.status === status) return { changed: false, status };
-  await outsideTenant('account members: suspend or reinstate', () =>
-    platformPrisma.$transaction(async (tx) => {
-      if (status === 'SUSPENDED' && target.role === 'OWNER') {
-        await tx.$executeRaw`SELECT 1 FROM "AccountMembership" WHERE "accountId" = ${accountId} AND "role" = 'OWNER' FOR UPDATE`;
-        const others = await tx.accountMembership.count({ where: { accountId, role: 'OWNER', status: 'ACTIVE', NOT: { userId: targetUserId } } });
-        if (!others) throw new AccountMembershipError(409, 'An account needs at least one active owner.', 'LAST_ACCOUNT_OWNER');
-      }
-      await tx.accountMembership.update({ where: { accountId_userId: { accountId, userId: targetUserId } }, data: { status } });
-    })
-  );
-  /* Effective at once, not after the access cache's few seconds. */
-  clearAccessCache();
-  await recordAccountEvent({ accountId, actorUserId, action, targetType: 'AccountMembership', targetId: targetUserId, message: status === 'SUSPENDED' ? 'Suspended in the account' : 'Reinstated in the account' });
-  return { changed: true, status };
+  const { accountId, actorUserId } = await guard(req, targetUserId, action);
+  const event = { accountId, actorUserId, action, targetType: 'AccountMembership', targetId: targetUserId };
+  try {
+    const changed = await outsideTenant('account members: suspend or reinstate', () =>
+      platformPrisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "AccountMembership" WHERE "accountId" = ${accountId}
+          AND ("role" = 'OWNER' OR "userId" IN (${actorUserId}, ${targetUserId})) ORDER BY "id" FOR UPDATE`;
+        const get = (userId: string) => tx.accountMembership.findUnique({ where: { accountId_userId: { accountId, userId } } });
+        const actor = await get(actorUserId);
+        const target = await get(targetUserId);
+        if (actor?.status !== 'ACTIVE' || (actor.role !== 'OWNER' && actor.role !== 'ADMIN'))
+          throw new AccountMembershipError(403, 'Ask an active owner or administrator to change access.', 'ACCOUNT_ROLE_REQUIRED');
+        if (!target) throw new AccountMembershipError(404, 'This person no longer belongs to the account.', 'NOT_A_MEMBER');
+        if (target.role === 'OWNER' && actor.role !== 'OWNER') throw new AccountMembershipError(403, 'Only an owner can change another owner’s access.', 'ACCOUNT_OWNER_ONLY');
+        if (target.status === status) return false;
+        if (status === 'SUSPENDED') {
+          if (target.role === 'OWNER') await requireAnotherOwner(tx, accountId, targetUserId);
+          await guardAdminDeparture(tx, targetUserId, accountId);
+        }
+        await tx.accountMembership.update({ where: { id: target.id }, data: { status } });
+        await recordAccountEvent({ ...event, message: status === 'SUSPENDED' ? 'Suspended in the account' : 'Reinstated in the account' }, tx);
+        return true;
+      })
+    );
+    if (changed) clearAccessCache();
+    return { changed, status };
+  } catch (e) {
+    const error = e instanceof LastAdminError
+      ? new AccountMembershipError(409, 'This would leave a company without an active administrator. Give someone else the administrator role there first.', 'LAST_COMPANY_ADMIN')
+      : e;
+    if (error instanceof AccountMembershipError) await recordAccountEvent({ ...event, result: 'DENIED', message: error.message, metadata: { code: error.code } });
+    throw error;
+  }
 }
 
 /**

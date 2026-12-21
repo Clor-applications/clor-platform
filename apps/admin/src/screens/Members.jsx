@@ -486,6 +486,9 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
           <LoadError onRetry={() => openMember(selected)}>{person.error}</LoadError>
         ) : (
           <div className="ws-member-panel">
+            {selected.directoryActivityAt && <p className="ws-notice">
+              The company directory updated this account on {day(selected.directoryActivityAt)}. Check with the directory administrator before changing sign-in details. A later sync may change them again.
+            </p>}
             {/* Account role and company side by side, each as wide as its words (owner, 19 Nov 2026). */}
             {accountDetail || person.companies.length > 1 ? <div className="ws-member-fields">
             {accountDetail ? <div className="grid gap-2">
@@ -534,6 +537,11 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                   <h3 className="ws-member-company-name">{shown.name}</h3>
                   {shown.isAdmin ? <span className="ws-tag ws-tag--workspace">Company admin</span> : null}
                 </div>
+                {isOutside && <p className="ws-notice">
+                  {shown.outsideAccess === 'ACTIVE' ? (shown.outsideExpiresAt ? 'Outside access ends on ' + day(shown.outsideExpiresAt) + '.' : 'Outside access has no end date.')
+                    : shown.outsideAccess === 'SUSPENDED' ? 'Outside access is paused.' : 'Outside access has ended.'}
+                  {' '}Review the agreement in Outside access. Their own account stays separate.
+                </p>}
                 <p className="ws-kicker">Apps</p>
                 {shown.apps.length ? (
                   <ul className="ws-member-apps" aria-label={`Apps: ${shown.apps.map((a) => APP_LABEL[a] || a).join(', ')}`}>
@@ -545,7 +553,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                     ))}
                   </ul>
                 ) : (
-                  <p className="ui-caption">No app: no role here opens one.</p>
+                  <p className="ui-caption">No apps available in this company.</p>
                 )}
                 <p className="sr-only">Apps: {shown.apps.length ? shown.apps.map((a) => APP_LABEL[a] || a).join(', ') : 'none'}</p>
                 <p className="ws-kicker">Roles</p>
@@ -666,7 +674,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                   })}
                 </ul>
               ) : (
-                <p className="ui-caption">Nothing to hand over: nothing here depends on this person alone.</p>
+                <p className="ui-caption">No account responsibilities flagged. Choose Mark as left to check their open work.</p>
               )}
             </section> : null}
 
@@ -720,7 +728,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
                 <button
                   type="button"
                   className="ws-row-link ws-row-link--danger"
-                  disabled={companyBusy}
+                  disabled={companyBusy || detail.handover?.some(h => h.key === 'sole-owner' || h.key.startsWith('sole-admin:'))}
                   aria-busy={busy === 'suspend' || undefined}
                   onClick={async () => {
                     if (!(await confirmDialog({ title: `Suspend ${detail.name || detail.email || 'this person'} in the account?`, message: 'They lose access to every company until reinstated. Their records stay.', confirmLabel: 'Suspend in the account', tone: 'danger' }))) return;

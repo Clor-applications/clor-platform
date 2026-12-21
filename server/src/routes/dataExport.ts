@@ -17,7 +17,7 @@ import { recordAudit } from '../services/auditTrail.js';
 import { docAccess, docOpens, type DocAccess } from '../services/people/documentAccess.js';
 import { maskTail } from '../services/people/identifiers.js';
 import { RECORD_EXTRAS_PERSONAL } from '../services/people/recordExtras.js';
-import { levelFor, resolveAccess } from '../services/access.js';
+import { COMPANY_WIDE, levelFor, resolveAccess } from '../services/access.js';
 import { seesPersonal, teamScope } from '../services/people/scope.js';
 import { WORKSPACE } from '../services/people/workspace.js';
 import { otherCompany } from '../utils/companyWords.js';
@@ -262,6 +262,13 @@ dataExportRouter.get('/orgs/:orgId/export', EXPORT, async (req, res) => {
     return otherCompany(res);
   }
   const { accountId, orgId } = req.tenant!;
+  // This archive contains every branch. A grant for one location cannot
+  // authorise it, even when a branch role includes the Export action.
+  const companyAccess = await resolveAccess(accountId, orgId, req.auth!.userId, COMPANY_WIDE);
+  if (!companyAccess.isAdmin && (!companyAccess.permissions.has('SETTINGS::Company data::EXPORT')
+    || await platformPrisma.branch.findFirst({ where: { accountId, orgId, id: { notIn: req.tenant!.allowedBranchIds } }, select: { id: true } }))) {
+    return res.status(403).json({ code: 'COMPANY_EXPORT_SCOPE', error: 'This backup includes every branch. Ask a company administrator with access to all branches to download it.' });
+  }
   const scope = { accountId, orgId };
 
   /*

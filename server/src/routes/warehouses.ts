@@ -1,3 +1,4 @@
+import { userIsAdmin } from '../services/roleGuards.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../utils/prisma.js';
@@ -41,8 +42,9 @@ warehousesRouter.get('/orgs/:orgId/warehouses', async (req, res) => {
   const orgId = String(req.params.orgId);
   if (orgId !== req.tenant!.orgId) return res.status(403).json({ error: 'orgId mismatch' });
 
+  const allBranches = req.tenant!.supportGrant || await userIsAdmin(accountId, orgId, req.auth!.userId);
   const rows = await prisma.warehouse.findMany({
-    where: { accountId, orgId },
+    where: { accountId, orgId, ...(allBranches ? {} : { branchId: { in: req.tenant!.allowedBranchIds } }) },
     orderBy: [{ name: 'asc' }],
   });
 
