@@ -1525,3 +1525,13 @@ html[data-portal='ops'] #ops-main .ops-revenue-stats .ws-stat { height: auto !im
   html[data-portal='ops'] .ops-follow-up .ws-field > span { font-size: 14px; }
   .ops-follow-up summary { padding-block: 10px; }
 }
+
+.ops-workload { display: grid; gap: 12px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.ops-workload p { color: rgb(var(--fg-muted)); margin: 0; }
+.ops-workload-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 12px; }
+.ops-workload-grid > div { display: grid; align-content: start; gap: 10px; border: 1px solid rgb(var(--border)); border-radius: 12px; padding: 16px; }
+.ops-workload h2 { font-size: 16px; font-weight: 600; }
+.ops-workload-grid strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.ops-workload summary { cursor: pointer; font-weight: 600; padding-block: 12px; }
+.ops-workload details p + p { margin-top: 8px; }
+.ops-workload-scope { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
