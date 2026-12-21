@@ -439,6 +439,19 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
                 </details>
               </Panel>
             )}
+            {/\b(company roles?|change role|save role|role change|branch roles?|lost permissions?|wrong role|member roles?)\b/i.test(t.subject) && (
+              <Panel title="Company role change">
+                <details className="ops-role-help text-sm">
+                  <summary className="cursor-pointer py-3 font-medium">Check a saved role</summary>
+                  <ol className="list-decimal pl-5 space-y-2">
+                    <li>Confirm the task, company and branch. Ask the client administrator to open Admin Centre → Members and choose the person.</li>
+                    <li>After an interrupted save, use Check latest role or reopen the member. Avoid repeating the change.</li>
+                    <li>Change role → Review role shows gains and losses. Saving replaces all direct company roles. A profile or branch role can still give access.</li>
+                    <li>Leave approval to the client. Never ask for codes or recommend administrator access as a shortcut. Confirm the original task before closing.</li>
+                  </ol>
+                </details>
+              </Panel>
+            )}
             <Panel title="Customer">
               <dl className="ws-rows">
                 <div><dt>Account</dt><dd>{t.account.name}</dd></div>

@@ -283,3 +283,13 @@ it('guides Support through accountant access without starting a reply or changin
   expect(api.opsTicketReply).not.toHaveBeenCalled();
   expect(api.opsTicketChange).not.toHaveBeenCalled();
 });
+
+it('helps a support agent check a role without acting for the client', async () => {
+  api.opsTicket.mockResolvedValue(T({ subject: 'Company role did not save' }));
+  render(<TicketPage id="t1" me={me} back={() => {}} lookUp={() => {}} />);
+  fireEvent.click(await screen.findByText('Check a saved role'));
+  expect(screen.getByText(/Avoid repeating the change/)).toBeVisible();
+  expect(screen.getByText(/profile or branch role/)).toBeVisible();
+  expect(api.opsTicketChange).not.toHaveBeenCalled();
+  expect(api.opsTicketReply).not.toHaveBeenCalled();
+});
