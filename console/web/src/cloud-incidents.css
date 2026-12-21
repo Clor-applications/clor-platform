@@ -113,7 +113,9 @@
   width: min(100%, 36rem);
 }
 
+.con-incident-timeline form button { min-height: 44px; white-space: normal; }
 .con-incident-timeline textarea {
+  margin-bottom: 18px;
   width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--border, #94a3b8);
@@ -142,6 +144,16 @@
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
+.con-incident-timeline .con-support-reports li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.con-incident-timeline .con-ticket-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.con-incident-timeline .con-ticket-check input { width: 18px; height: 18px; flex: none; }
+.con-ticket-check:focus-within { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 6px; }
 .con-support-reports summary { cursor: pointer; font-weight: 600; }
 .con-support-reports p { margin-block: 6px; }
 .con-support-reports .con-request-form { display: grid; grid-template-columns: minmax(0, 1fr); }

@@ -94,6 +94,13 @@ it('links two signed reports to one incident without client identity and require
   alarm.state = 'OK';
   alarm.changedAt = w.clock.at;
   await w.patch(agent, url, { step: 'VERIFIED' }).expect(400);
-  await w.patch(agent, url, { step: 'VERIFIED', note: 'Test employee directory opened' }).expect(200);
+  const check = { step: 'VERIFIED', note: 'Test employee directory opened' };
+  await w.patch(viewer.agent, url, { ...check, reviewedTickets: ['T-124', 'T-125'] }).expect(403);
+  for (const reviewedTickets of [undefined, ['T-124'], ['T-124', 'T-124'], ['T-124', 'T-126']]) {
+    await w.patch(agent, url, { ...check, reviewedTickets }).expect(409);
+  }
+  const reviewedTickets = ['T-124', 'T-125'];
+  await w.patch(agent, url, { ...check, reviewedTickets }).expect(200);
+  expect((await w.store.getIncident(incidentId))!.events.at(-1)).toMatchObject({ ...check, reviewedTickets });
   await w.post(agent, endpoint, { handover: sign({ code: 'T-126' }), incidentId }).expect(409);
 });

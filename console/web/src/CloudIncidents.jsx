@@ -35,6 +35,12 @@ function Timeline({ incident, canEdit, action, busy }) {
   const next = STEPS[STEPS.findIndex(({ id }) => id === incident.step) + 1];
   const reports = incident.events.filter(({ kind }) => kind === 'SUPPORT');
   const verifyTask = reports.length > 0 && next?.id === 'VERIFIED';
+  const [checked, setChecked] = useState([]);
+  const reviewedTickets = reports.filter(report => checked.includes(report.code)).map(report => report.code);
+  const pending = verifyTask && reviewedTickets.length !== reports.length;
+  const canSubmit = !busy && !pending && (!(next?.id === 'FIX_IN_PROGRESS' || verifyTask) || Boolean(note.trim()));
+  const verified = incident.events.find(event => event.step === 'VERIFIED');
+  const toggle = (code, value) => setChecked(current => value ? [...current, code] : current.filter(item => item !== code));
   const evidence = incident.events.filter(({ kind }) => kind === 'REQUEST');
   return (
     <div className="con-incident-timeline">
@@ -55,7 +61,8 @@ function Timeline({ incident, canEdit, action, busy }) {
           );
         })}
       </ol>
-      {reports.length > 0 && <LinkedReports reports={reports} verified={incident.step === 'VERIFIED'} />}
+      {reports.length > 0 && <LinkedReports reports={reports} verified={incident.step === 'VERIFIED'}
+        checked={verified?.reviewedTickets || checked} onCheck={canEdit && verifyTask ? toggle : null} busy={busy} />}
       {evidence.length ? <div className="con-incident-evidence">
         <h4>Request evidence</h4>
         <ul>{evidence.map(({ requestId, request, actor }) => <li key={`${requestId}-${request.at}`}>
@@ -65,7 +72,11 @@ function Timeline({ incident, canEdit, action, busy }) {
         </li>)}</ul>
       </div> : null}
       {canEdit && next ? (
-        <form onSubmit={(event) => { event.preventDefault(); action(next.id, note.trim()); }}>
+        <form onSubmit={event => {
+          event.preventDefault();
+          if (!canSubmit) return;
+          action(next.id, note.trim(), verifyTask ? reviewedTickets : undefined);
+        }}>
           {next.id === 'FIX_IN_PROGRESS' ? (
             <label>What fix is being tried?
               <textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} required rows={2} />
@@ -76,7 +87,8 @@ function Timeline({ incident, canEdit, action, busy }) {
             <small>Use test data. Leave out names and private records. If the task still fails, keep investigating.</small>
           </label>}
           {next.id === 'VERIFIED' ? <small>Console checks the service again. Closing the incident leaves client tickets with Support.</small> : null}
-          <button type="submit" className="ui-btn ui-btn-secondary con-btn-primary" disabled={busy || ((next.id === 'FIX_IN_PROGRESS' || verifyTask) && !note.trim())}>{next.action}</button>
+          {pending && <p role="status">Check {reports.find(report => !checked.includes(report.code)).code} above before closing.</p>}
+          <button type="submit" className="ui-btn ui-btn-secondary con-btn-primary" disabled={!canSubmit}>{next.action}</button>
         </form>
       ) : null}
     </div>
@@ -121,7 +133,7 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
           {expanded && incident.step !== 'VERIFIED' && <IncidentBrief incident={incident} alarm={alarm} preview={data.preview} available={available} />}
           {expanded && incident.step !== 'VERIFIED' && <EngineeringCheck alarm={alarm} />}
           {expanded ? <Timeline key={`${incident.id}:${incident.step}`} incident={incident} canEdit={canEdit && available && Boolean(alarm)} busy={Boolean(action.busy)}
-            action={(next, note) => action.run(incident.id, () => api.advanceIncident(incident.id, next, note), next === 'VERIFIED' ? 'Recovery verified. Incident closed.' : 'Incident updated.')} /> : null}
+            action={(next, note, reviewed) => action.run(incident.id, () => api.advanceIncident(incident.id, next, note, reviewed), next === 'VERIFIED' ? 'Recovery verified. Incident closed.' : 'Incident updated.')} /> : null}
         </div>
       </li>
     );
