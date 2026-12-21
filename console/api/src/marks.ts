@@ -10,7 +10,7 @@ const RULES: Array<[Mark, RegExp]> = [
   ['MIGRATION', /^server\/prisma\/(.+\/)?migrations\//],
   ['MIGRATION', /^console\/api\/migrations\//],
   ['WORKFLOW', /^\.github\//],
-  ['RELEASE', /^(scripts\/(release|migrate)\.sh|deploy\/|cloudbuild[^/]*\.yaml$|console\/api\/Dockerfile$)/],
+  ['RELEASE', /^(scripts\/((release(-aws)?|migrate)\.sh|releaseStamp\.mjs)|deploy\/|cloudbuild[^/]*\.yaml$|console\/api\/Dockerfile$)/],
   ['ACCESS', /^(server\/src\/middleware\/|server\/src\/routes\/auth|console\/api\/)/],
   ['BOOKS', /^apps\/accounting\//],
 ];

@@ -1,0 +1,22 @@
+# Console release verification
+
+Use **Console → Releases → What customers can use**. A successful build, an approval and a published version answer different questions. A green public site check still needs someone to try the changed task. Use an approved test company. Never send a message, post an invoice or move customers during this check.
+
+## What to check
+
+1. Match the target with the reviewed commit. A main branch change limited to the release record uses the associated release tag. If the service and the release record disagree, ask Engineering to check the traffic and rollback history.
+2. Check the shared service, then expand Platform apps to compare Admin Centre, Ops, People, Payroll and Attendance. Check standalone Books, Console and the public website separately. Open the matching GitHub run when available. Check its destinations and whether publishing was skipped. Only the designated owner may approve production.
+3. If **Partial** appears, give the release owner the affected address, version and time. Keep the release open. **Unknown** means evidence is missing. Ask Engineering to check the address directly. Older builds may lack a version marker.
+4. Viewers can inspect the evidence. An engineer or owner signs in with the intended role and tries the changed task. Record the outcome and a brief description without personal information. For the public website, check the page and links in a private window. The result is a manual report. A sign-in page or a background public check cannot record a successful task.
+5. Only an owner may exclude an unchanged destination, with a reason. This changes the checklist only. A failed or mixed deployment cannot be excluded. If an on-site connector is required, leave it open. Ask the office administrator to confirm the installed version and last sync. This page has no installation feed.
+6. After a failure, send the details to Engineering. Follow the recovery instructions in that row. Check the affected destination again. API rollback does not restore the website, on-site software or the previous database schema. Review the audit log for earlier decisions.
+
+## Local regression checks
+
+Run the Console API suite with an isolated test database, then the Console web suite. From a clean checkout build the platform, standalone Books, Console and the website. Check that the HTML head of each includes the corresponding clor-release marker with the full commit. A modified checkout or archive must not claim a verified commit.
+
+Use simulated cloud and GitHub responses and local build files for browser rehearsal. Assign an older version to Ops alone. Confirm **Partial**, an Ops warning and the matching web review. A Books-only run must never be offered for Ops. Try an HTML response in place of the script and an empty script. Both must show a problem. With a Viewer, check that no result or scope buttons are present. With an Engineer, record a task result. With an Owner, exclude and restore an unchanged connector. Verify that no publish action ran. Repeat at phone and desktop widths.
+
+## Limits
+
+A marker identifies the source of the served HTML. The entry script check samples the beginning of the response. Neither proves every file is current or that a signed-in task works. Console's marker covers the web page. Check its service separately. Test real hosting, signed-in tasks and office installations during the approved release. Keep those results separate from local rehearsal.

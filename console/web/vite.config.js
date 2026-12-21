@@ -1,3 +1,4 @@
+import { releaseStamp } from '../../scripts/releaseStamp.mjs'
 import { fileURLToPath, URL } from 'node:url'
 
 import { defineConfig } from 'vite'
@@ -17,7 +18,7 @@ const root = fileURLToPath(new URL('.', import.meta.url))
 export default defineConfig({
   root,
   publicDir: fileURLToPath(new URL('./public', import.meta.url)),
-  plugins: [react()],
+  plugins: [react(), releaseStamp('console')],
   resolve: { alias: { '@ui': fileURLToPath(new URL('../../packages/ui/src', import.meta.url)) } },
   build: { outDir: fileURLToPath(new URL('../../dist-console', import.meta.url)), emptyOutDir: true },
   server: {
