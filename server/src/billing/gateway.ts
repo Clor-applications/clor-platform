@@ -49,7 +49,8 @@ export type PayLinkInput = {
 };
 export type PayLink = { id: string; url: string };
 /** A payment link as the provider sees it now. */
-export type PayLinkStatus = { paid: boolean; amountPaid: number | null; paymentId: string | null; currency?: string | null };
+/** Only a known, matching provider page with zero received may be resumed or replaced. */
+export type PayLinkStatus = { unpaidPage?: 'open' | 'closed'; paid: boolean; amountPaid: number | null; paymentId: string | null; currency?: string | null };
 /** A provider refused to make a link, in a sentence the customer can act on. */
 export class PayLinkError extends Error {}
 /** A webhook checked: the event, or the plain reason it was refused. */
