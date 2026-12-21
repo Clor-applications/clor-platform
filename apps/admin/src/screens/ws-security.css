@@ -568,3 +568,7 @@
 .ws-audit-report p { margin: 0; }
 .ws-audit-report fieldset { display: flex; flex-wrap: wrap; column-gap: 16px; min-width: 0; padding-block: 10px; }
 .ws-audit-report label { display: inline-flex; align-items: center; min-height: 44px; gap: 8px; }
+
+@media (max-width: 760px) {
+  .ws-integrations-page :is(.ws-actions, .ws-loaderror) .ws-btn { min-height: 44px !important; }
+}

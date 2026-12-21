@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { ArrowRight, ChevronDown } from '@ui/components/ui/lineIcons';
+import { useConnectionCheck } from '@ui/hooks/useConnectionCheck';
 import { SyncReceipt } from '@ui/components/ui/SyncReceipt';
 import { emoji } from '@ui/components/ui/emoji';
 import { errorWords } from '@ui/utils/errorWords';
@@ -137,27 +138,21 @@ function IntegrationTable({ title, rows, configured = false, openApp, openScreen
   );
 }
 
-export default function Integrations({ openApp, openScreen }) {
-  const [query, setQuery] = useState('');
-  const [result, setResult] = useState(null);
-  const [attempt, setAttempt] = useState(0);
+async function checkCompany(companyId) {
+  const { integrations } = await apiFetch(`/orgs/${encodeURIComponent(companyId)}/workspace/integrations`, { skipWarehouseHeader: true });
+  if (!Array.isArray(integrations)) throw new Error('Could not load connections for this company.');
+  return integrations;
+}
+
+export default function Integrations(props) {
   const companyId = orgId();
-  const current = result?.companyId === companyId && result.attempt === attempt ? result : null;
+  return <CompanyIntegrations key={companyId} {...props} companyId={companyId} />;
+}
 
-  useEffect(() => {
-    let live = true;
-    apiFetch(`/orgs/${encodeURIComponent(companyId)}/workspace/integrations`, { skipWarehouseHeader: true })
-      .then(({ integrations }) => {
-        if (!Array.isArray(integrations)) throw new Error('Could not load connections for this company.');
-        if (live) setResult({ companyId, attempt, rows: integrations });
-      })
-      .catch((error) => {
-        if (live) setResult({ companyId, attempt, error: errorWords(error, 'load the integrations') });
-      });
-    return () => { live = false; };
-  }, [companyId, attempt]);
-
-  const rows = current?.rows || [];
+function CompanyIntegrations({ companyId, openApp, openScreen }) {
+  const [query, setQuery] = useState('');
+  const { data, loading, error, refresh } = useConnectionCheck(checkCompany, companyId);
+  const rows = data || [];
   const attention = rows.filter((row) => row.status === 'attention').length;
   const inactive = rows.filter((row) => row.status === 'off').length;
   const counts = [
@@ -184,14 +179,14 @@ export default function Integrations({ openApp, openScreen }) {
           icon={PAGE_ICON}
           title="Integrations"
           description="See which systems this company has connected and where to manage them."
-          actions={<button type="button" className="ws-btn ws-btn--quiet" disabled={!current} onClick={() => setAttempt(value => value + 1)}>Refresh status</button>}
-          counts={counts}
+          actions={<button type="button" className="ws-btn ws-btn--quiet" disabled={loading} onClick={refresh}>Refresh status</button>}
+          counts={data ? counts : null}
         />
 
-        {!current ? <Loading shape="rows" label="Loading integrations…" /> : null}
-        {current?.error ? <LoadError onRetry={() => setAttempt((value) => value + 1)}>{current.error}</LoadError> : null}
+        {loading ? <Loading shape="rows" label="Loading integrations…" /> : null}
+        {error ? <LoadError onRetry={refresh}>{errorWords(error, 'load the integrations')}</LoadError> : null}
 
-        {current?.rows ? (
+        {data ? (
           <>
             <label className="ws-search ws-integration-search">
               <span className="sr-only">Search integrations</span>
