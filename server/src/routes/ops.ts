@@ -24,7 +24,6 @@ import { sendTemplate } from '../services/mailer.js';
 import { consoleGrantUrl } from '../services/consoleGrant.js';
 import { operatorActionLabel } from '../constants/operatorActions.js';
 import { noteDenials } from '../services/ops/denials.js';
-import { opsListsRouter } from './opsLists.js';
 import { KIND_WORDS } from '../services/ops/approvals.js';
 import { ticketCode } from '../services/support/tickets.js';
 import { describe as paymentEventWords } from '../billing/events.js';
@@ -97,9 +96,6 @@ opsRouter.post('/ops/two-factor/enable', requireAuth, ...codeLimiter, requireOpe
 });
 
 opsRouter.use('/ops', requireAuth, requireOperator);
-
-/* The lists across every account: organisations, users, denials, feature switches, an account's seats (routes/opsLists.ts). */
-opsRouter.use(opsListsRouter);
 
 const DAY = 86_400_000;
 
