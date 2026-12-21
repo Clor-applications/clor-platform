@@ -22,7 +22,8 @@ const LINK_NOTE = {
 export default function YourSignIn({ me }) {
   const askCode = useAskCode();
   const [error, setError] = useState('');
-  const note = LINK_NOTE[new URLSearchParams(window.location.search).get('signin')];
+  const key = new URLSearchParams(window.location.search).get('signin');
+  const note = Object.hasOwn(LINK_NOTE, key) ? LINK_NOTE[key] : '';
 
   /* Ask for a code unless one was entered in the last few minutes, then leave for GitHub or Ops. */
   const leaveFor = (url) => async () => {
@@ -41,6 +42,7 @@ export default function YourSignIn({ me }) {
       <PageHead title="Your sign-in" />
       {note ? <Notice tone="bad">{note}</Notice> : null}
       {error ? <Notice tone="bad">{error}</Notice> : null}
+      <p className="con-lede">You signed in with {{ clor: 'your CLOR staff account', github: 'GitHub', password: 'your Console password' }[me.via]}. Only link accounts that belong to you. Linking keeps your current role.</p>
       <ul className="con-list">
         {me.password.available ? (
           <li className="con-row con-row--split">
@@ -56,7 +58,7 @@ export default function YourSignIn({ me }) {
             <span>
               <strong>GitHub</strong>{' '}
               {me.github.connected ? <Pill tone="ok">Connected now</Pill> : me.github.linked ? <Pill tone="warn">Linked, not connected</Pill> : <Pill>Not linked</Pill>}
-              <span className="con-quiet"> {me.github.login ? `${me.github.login}. ` : ''}{me.github.connected ? 'You can make changes.' : 'Needed to release, roll back, merge or close. Reading does not need it.'}</span>
+              <span className="con-quiet"> {me.github.login ? `${me.github.login}. ` : ''}{me.role === 'VIEWER' ? 'Your Viewer access stays read-only when you connect. You can read updates without connecting.' : me.github.connected ? 'Actions you are allowed to take on GitHub are recorded under your name.' : 'Connect your own account to make permitted changes on GitHub. You can read updates without connecting.'}</span>
             </span>
             {!me.github.connected ? <button type="button" className="ui-btn con-btn-primary ui-btn-sm" onClick={leaveFor(connectGithubUrl)}>Connect GitHub</button> : null}
           </li>
@@ -73,7 +75,6 @@ export default function YourSignIn({ me }) {
         ) : null}
       </ul>
       {!me.github.available ? <p className="con-quiet" style={{ marginTop: 12 }}>GitHub is not connected to the Console yet, so releases and pull requests cannot be read or changed from here.</p> : null}
-      <p className="con-quiet" style={{ marginTop: 12 }}>You came in with {{ clor: 'your CLOR login', github: 'GitHub', password: 'your password' }[me.via]} this time.</p>
     </>
   );
 }
