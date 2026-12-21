@@ -17,7 +17,7 @@ export type Workload = {
 // contents out of the result, and skip the history scans on ordinary queue loads.
 export function workload(report: Report | undefined, now: Date) {
   if (!report) return {
-    team: Prisma.empty, join: Prisma.empty, summary: Prisma.empty,
+    team: Prisma.empty, summary: Prisma.empty,
     rows: Prisma.sql`matched AS (SELECT * FROM visible)`,
   };
 
@@ -28,10 +28,9 @@ export function workload(report: Report | undefined, now: Date) {
   const clock = Prisma.sql`(${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
   return {
     team: Prisma.sql`CASE WHEN s.kind IN ('invoice','approval') THEN 'billing'
-                         WHEN s.assignee IS NULL THEN 'unowned'
-                         WHEN op.active AND op.role IN ('SALES','SUPPORT','BILLING') THEN lower(op.role)
+                         WHEN s.assignee IS NULL OR s."needsHandover" THEN 'unowned'
+                         WHEN s.owner_role IN ('SALES','SUPPORT','BILLING') THEN lower(s.owner_role)
                          ELSE 'other' END AS team,`,
-    join: Prisma.sql`LEFT JOIN "PlatformOperator" op ON op."userId" = s.assignee`,
     // A first event that already has a previous owner marks incomplete history.
     // A public reply also claims a ticket. Internal notes never do.
     rows: Prisma.sql`
