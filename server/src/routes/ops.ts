@@ -10,7 +10,7 @@ import { OPERATOR_ROLES, operatorUserIds, requireOperator, requireOperatorRole, 
 import { codeLimiter } from '../middleware/rateLimit.js';
 import { decryptSecret, encryptSecret } from '../services/mailer.js';
 import { newSecret, otpauthUri, recoveryCodes, verifyCode } from '../services/totp.js';
-import { platformPrisma } from '../utils/platformPrisma.js';
+import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { canReviewTrialQuote, trialQuotes } from '../services/ops/trialQuotes.js';
 import { accountsByPhone } from '../services/ops/phoneSearch.js';
 import { outsideTenant } from '../utils/tenantScope.js';
@@ -28,6 +28,7 @@ import { opsListsRouter } from './opsLists.js';
 import { KIND_WORDS } from '../services/ops/approvals.js';
 import { ticketCode } from '../services/support/tickets.js';
 import { describe as paymentEventWords } from '../billing/events.js';
+import { istDate } from '../utils/istDate.js';
 import { collectedInvoiceRows } from '../billing/invoices.js';
 
 /**
@@ -103,8 +104,8 @@ opsRouter.use(opsListsRouter);
 const DAY = 86_400_000;
 
 /** What an operator did, on the append-only record, and on the customer's own security log when it is about their account. */
-export async function audit(req: Request, action: string, target: { accountId?: string | null; userId?: string | null }, detail?: unknown, opts: { customerLog?: boolean } = {}) {
-  await platformPrisma.operatorAuditEvent.create({
+export async function audit(req: Request, action: string, target: { accountId?: string | null; userId?: string | null }, detail?: unknown, opts: { customerLog?: boolean; tx?: PlatformDb } = {}) {
+  await (opts.tx ?? platformPrisma).operatorAuditEvent.create({
     data: {
       operatorUserId: req.auth!.userId,
       action,
@@ -118,14 +119,16 @@ export async function audit(req: Request, action: string, target: { accountId?: 
   /* The customer sees, in their own security activity, that Clor acted on their account. */
   /* Support conversation is not a security event: tickets stay out of it (opts.customerLog false). */
   if (target.accountId && opts.customerLog !== false) {
-    await recordAuthEvent({
+    const event = {
       accountId: target.accountId,
       userId: req.auth!.userId,
       eventType: `OPERATOR_${action}`,
       ip: clientIp(req),
       userAgent: req.headers['user-agent'] as string | undefined,
       detail: detail === undefined ? undefined : JSON.stringify(detail).slice(0, 1000),
-    });
+    };
+    if (opts.tx) await opts.tx.authEvent.create({ data: { ...event, userAgent: event.userAgent?.slice(0, 300) } });
+    else await recordAuthEvent(event);
   }
 }
 
@@ -322,7 +325,7 @@ opsRouter.get('/ops/accounts', (req, res) =>
     });
     const ids = accountsAll.map((a) => a.id);
     const [subs, owners, last, tags] = await Promise.all([
-      platformPrisma.subscription.findMany({ where: { accountId: { in: ids } }, select: { accountId: true, status: true, trialEndsAt: true, currentPeriodEnd: true, billingInterval: true, gatewayName: true, items: { select: { appCode: true } } } }),
+      platformPrisma.subscription.findMany({ where: { accountId: { in: ids } }, select: { accountId: true, status: true, trialEndsAt: true, updatedAt: true, currentPeriodEnd: true, billingInterval: true, gatewayName: true, items: { select: { appCode: true } } } }),
       platformPrisma.accountMembership.findMany({ where: { accountId: { in: ids }, role: 'OWNER' }, select: { accountId: true, userId: true }, orderBy: { createdAt: 'asc' } }),
       platformPrisma.user.groupBy({ by: ['accountId'], where: { accountId: { in: ids } }, _max: { lastLoginAt: true } }),
       platformPrisma.accountTag.findMany({ where: { accountId: { in: ids } }, select: { accountId: true, tag: true }, orderBy: { tag: 'asc' } }),
@@ -352,6 +355,7 @@ opsRouter.get('/ops/accounts', (req, res) =>
         plan,
         apps: s ? s.items.map((i) => i.appCode).sort() : [],
         trialEndsAt: s?.trialEndsAt || null,
+        trialVersion: s?.status === 'trialing' ? s.updatedAt : undefined,
         renewsAt: s?.currentPeriodEnd || null,
         interval: s?.billingInterval || null,
         byHand: s ? !s.gatewayName : false,
@@ -488,6 +492,7 @@ opsRouter.get('/ops/accounts/:id', (req, res) =>
             status: sub.status,
             inGoodStanding: inGoodStanding(sub),
             trialEndsAt: sub.trialEndsAt,
+            trialVersion: sub.status === 'trialing' ? sub.updatedAt : undefined,
             currentPeriodStart: sub.currentPeriodStart,
             currentPeriodEnd: sub.currentPeriodEnd,
             billingInterval: sub.billingInterval,
@@ -550,6 +555,7 @@ opsRouter.post('/ops/accounts/:id/reinstate', requireOperatorRole('SUPPORT', 'BI
   }),
 );
 
+const trialReview = z.object({ reviewedEnd: z.string().datetime().nullable(), trialVersion: z.string().datetime() });
 const trialBody = z.object({ days: z.number().int().min(1).max(90), reason: z.string().trim().min(3).max(500) });
 
 /** Give a trial more days, from today or from its current end, whichever is later. */
@@ -558,26 +564,42 @@ opsRouter.post('/ops/accounts/:id/extend-trial', requireOperatorRole('BILLING', 
     const id = String(req.params.id);
     const parsed = trialBody.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Between 1 and 90 days, and say why.' });
+    const review = trialReview.safeParse(req.body);
+    const changed = () => res.status(409).json({ error: 'The trial changed or needs a fresh review. Reload Ops and check the end date before adding days.', code: 'PLAN_CHANGED' });
+    if (!review.success) return changed();
     const sub = await platformPrisma.subscription.findUnique({ where: { accountId: id }, select: { status: true, trialEndsAt: true, updatedAt: true } });
-    if (!sub) return res.status(409).json({ error: 'This account has no subscription to extend. Grant a plan first.' });
-    if (sub.status !== 'trialing') return res.status(409).json({ error: 'Only a trial can be extended.' });
-    const from = Math.max(Date.now(), sub.trialEndsAt ? sub.trialEndsAt.getTime() : 0);
+    if (!sub || sub.status !== 'trialing' || sub.updatedAt.toISOString() !== review.data.trialVersion
+        || (sub.trialEndsAt?.toISOString() ?? null) !== review.data.reviewedEnd) return changed();
+    const from = Math.max(Date.now(), sub.trialEndsAt?.getTime() ?? 0);
     const until = new Date(from + parsed.data.days * DAY);
-    /*
-     * A claim on the trial as it was read (two extends at once give the days
-     * once, and a plan set or cancelled in between is not overwritten), and
-     * the account's entitlement moved to the new end in the same transaction:
-     * it used to keep the old end, so the trial's extras went off early.
-     */
+    const oldCycle = 'trial:' + (sub.trialEndsAt ? istDate(sub.trialEndsAt) : 'undated');
+    const newCycle = 'trial:' + istDate(until);
+    // Follow-up edits also lock the subscription first. Move the same trial's
+    // callback or refusal under its new date without overwriting another record.
+    const collision = new Error('Conflicting trial follow-up');
     const extended = await platformPrisma.$transaction(async (tx) => {
-      const r = await tx.subscription.updateMany({ where: { accountId: id, status: 'trialing', updatedAt: sub.updatedAt }, data: { trialEndsAt: until } });
+      const r = await tx.subscription.updateMany({
+        where: { accountId: id, status: 'trialing', updatedAt: sub.updatedAt, trialEndsAt: sub.trialEndsAt },
+        data: { trialEndsAt: until },
+      });
       if (!r.count) return false;
+      if (await tx.renewalFollowUp.findUnique({ where: { accountId_cycle: { accountId: id, cycle: newCycle } }, select: { version: true } })) throw collision;
+      await tx.renewalFollowUp.updateMany({
+        where: { accountId: id, cycle: oldCycle },
+        data: { cycle: newCycle, version: { increment: 1 } },
+      });
       await syncAccountEntitlement(id, tx);
+      await audit(req, 'TRIAL_EXTENDED', { accountId: id }, {
+        from: sub.trialEndsAt, to: until, days: parsed.data.days, reason: parsed.data.reason,
+      }, { tx });
       return true;
+    }).catch(err => {
+      if (err === collision) return null;
+      throw err;
     });
-    if (!extended) return res.status(409).json({ error: 'This plan changed a moment ago. Refresh to see it as it is now.', code: 'PLAN_CHANGED' });
+    if (extended === null) return res.status(409).json({ code: 'FOLLOW_UP_CONFLICT', error: 'Another follow-up already uses this date. Ask Billing to review both records. The trial was unchanged.' });
+    if (!extended) return changed();
     clearAccessCache();
-    await audit(req, 'TRIAL_EXTENDED', { accountId: id }, { from: sub.trialEndsAt, to: until, days: parsed.data.days, reason: parsed.data.reason });
     res.json({ trialEndsAt: until });
   }),
 );

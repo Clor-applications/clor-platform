@@ -43,12 +43,17 @@ const tally = (rs: PromiseSettledResult<any>[]) => ({
   codes: rs.filter((r): r is PromiseRejectedResult => r.status === 'rejected').map((r) => r.reason?.code),
 });
 
+async function trialReview(accountId: string) {
+  const sub = await platformPrisma.subscription.findUniqueOrThrow({ where: { accountId } });
+  return { reviewedEnd: sub.trialEndsAt, trialVersion: sub.updatedAt };
+}
+
 describe('1. Extend trial', () => {
   it('moves the entitlement to the new trial end, in the same write', async () => {
     const ops = await staff('SALES');
     const c = await company('trial');
     await setSubscription(c.accountId, { apps: [{ appCode: 'accounting', tier: 'FULL' }], status: 'trialing', trialDays: 3 });
-    const r = await request(app).post(`/api/ops/accounts/${c.accountId}/extend-trial`).set(ops.h).send({ days: 10, reason: 'Needs more time' }).expect(200);
+    const r = await request(app).post(`/api/ops/accounts/${c.accountId}/extend-trial`).set(ops.h).send({ ...await trialReview(c.accountId), days: 10, reason: 'Needs more time' }).expect(200);
     const ent = await platformPrisma.accountEntitlement.findUniqueOrThrow({ where: { accountId: c.accountId } });
     expect(ent.validUntil?.toISOString()).toBe(r.body.trialEndsAt);
     expect(ent.status).toBe('TRIAL');
@@ -59,7 +64,7 @@ describe('1. Extend trial', () => {
     const c = await company('trial');
     await setSubscription(c.accountId, { apps: [{ appCode: 'accounting', tier: 'FULL' }], status: 'trialing', trialEndsAt: new Date(Date.now() - DAY) });
     expect((await platformPrisma.accountEntitlement.findUniqueOrThrow({ where: { accountId: c.accountId } })).status).toBe('PAST_DUE');
-    await request(app).post(`/api/ops/accounts/${c.accountId}/extend-trial`).set(ops.h).send({ days: 7, reason: 'Missed the end' }).expect(200);
+    await request(app).post(`/api/ops/accounts/${c.accountId}/extend-trial`).set(ops.h).send({ ...await trialReview(c.accountId), days: 7, reason: 'Missed the end' }).expect(200);
     const ent = await platformPrisma.accountEntitlement.findUniqueOrThrow({ where: { accountId: c.accountId } });
     expect(ent.status).toBe('TRIAL');
     expect(ent.validUntil!.getTime()).toBeGreaterThan(Date.now() + 6 * DAY);
@@ -71,13 +76,14 @@ describe('1. Extend trial', () => {
     await setSubscription(c.accountId, { apps: [{ appCode: 'accounting' }], status: 'trialing', trialDays: 5 });
     const before = (await platformPrisma.subscription.findUniqueOrThrow({ where: { accountId: c.accountId } })).trialEndsAt!;
     /* The second operator's read is held until the first extend is written. */
+    const review = await trialReview(c.accountId);
     const real = platformPrisma.subscription.findUnique.bind(platformPrisma.subscription);
     vi.spyOn(platformPrisma.subscription, 'findUnique').mockImplementationOnce((async (args: any) => {
       const row = await real(args);
-      await request(app).post(`/api/ops/accounts/${c.accountId}/extend-trial`).set(ops.h).send({ days: 7, reason: 'First operator' }).expect(200);
+      await request(app).post(`/api/ops/accounts/${c.accountId}/extend-trial`).set(ops.h).send({ ...review, days: 7, reason: 'First operator' }).expect(200);
       return row;
     }) as any);
-    const second = await request(app).post(`/api/ops/accounts/${c.accountId}/extend-trial`).set(ops.h).send({ days: 7, reason: 'Second operator' }).expect(409);
+    const second = await request(app).post(`/api/ops/accounts/${c.accountId}/extend-trial`).set(ops.h).send({ ...review, days: 7, reason: 'Second operator' }).expect(409);
     expect(second.body.code).toBe('PLAN_CHANGED');
     const after = (await platformPrisma.subscription.findUniqueOrThrow({ where: { accountId: c.accountId } })).trialEndsAt!;
     expect(after.getTime()).toBe(before.getTime() + 7 * DAY);
@@ -87,13 +93,14 @@ describe('1. Extend trial', () => {
     const ops = await staff('BILLING');
     const c = await company('trial');
     await setSubscription(c.accountId, { apps: [{ appCode: 'accounting' }], status: 'trialing', trialDays: 5 });
+    const review = await trialReview(c.accountId);
     const real = platformPrisma.subscription.findUnique.bind(platformPrisma.subscription);
     vi.spyOn(platformPrisma.subscription, 'findUnique').mockImplementationOnce((async (args: any) => {
       const row = await real(args);
       await platformPrisma.subscription.update({ where: { accountId: c.accountId }, data: { status: 'cancelled' } });
       return row;
     }) as any);
-    expect((await request(app).post(`/api/ops/accounts/${c.accountId}/extend-trial`).set(ops.h).send({ days: 7, reason: 'Late' }).expect(409)).body.code).toBe('PLAN_CHANGED');
+    expect((await request(app).post(`/api/ops/accounts/${c.accountId}/extend-trial`).set(ops.h).send({ ...review, days: 7, reason: 'Late' }).expect(409)).body.code).toBe('PLAN_CHANGED');
     expect((await platformPrisma.subscription.findUniqueOrThrow({ where: { accountId: c.accountId } })).status).toBe('cancelled');
   }, 90_000);
 });

@@ -227,3 +227,59 @@ it('keeps a trial callback and private note when its previous owner loses billin
   expect(await db.renewalFollowUp.findUnique({ where: { accountId_cycle: { accountId, cycle } } }))
     .toMatchObject({ ownerId: sales.userId, note, nextAt: noon });
 });
+
+it('extends the reviewed trial once and keeps the callback, client date and later refusal together', async () => {
+  const c = await company('extend'), sales = await staff('SALES'), billing = await staff('BILLING');
+  const accountId = c.accountId;
+  await db.subscription.update({ where: { accountId }, data: { status: 'trialing', trialEndsAt: end } });
+  const original = 'trial:' + istDate(end);
+  const followUp = (body: object) => request(app).post(queue + '/' + accountId).set(sales.h).send(body);
+  await followUp({ action: 'CLAIM', version: 0, cycle: original }).expect(200);
+  const note = 'Private callback for the agreed date';
+  await followUp({ action: 'CONTACT', version: 1, cycle: original, next: istDate(noon), note }).expect(200);
+  const base = '/api/ops/accounts/' + accountId;
+  const review = async () => (await request(app).get(base).set(sales.h).expect(200)).body.subscription;
+  const first = await review();
+  const row = (await request(app).get('/api/ops/accounts').query({ q: c.email, status: 'trialing' }).set(billing.h).expect(200)).body.accounts[0];
+  expect(row).toMatchObject({ id: accountId, trialVersion: first.trialVersion, trialEndsAt: first.trialEndsAt });
+  const extend = (sub: typeof first, actor = billing) => request(app).post(base + '/extend-trial').set(actor.h)
+    .send({ days: 7, reason: 'One more week requested', reviewedEnd: sub.trialEndsAt, trialVersion: sub.trialVersion });
+  await request(app).post(base + '/extend-trial').set(sales.h).send({ days: 7, reason: 'Missing review' }).expect(409);
+  await extend({ ...row, trialEndsAt: null }).expect(409);
+  const changed = (await extend(row).expect(200)).body;
+  expect(Date.parse(changed.trialEndsAt)).toBe(+end + 7 * 86400000);
+  await extend(first, sales).expect(409);
+  await extend(row).expect(409);
+  const next = 'trial:' + addDays(istDate(end), 7);
+  const detail = (await request(app).get(queue).set(sales.h).query({ accountId }).expect(200)).body.items;
+  expect(detail).toMatchObject([{ cycle: next, version: 3, next: istDate(noon), mine: true, note }]);
+  const mine = async () => (await request(app).get('/api/ops/my-work').set(sales.h).query({ accountId, kind: 'renewal', view: 'mine' }).expect(200)).body.items;
+  expect(await mine()).toMatchObject([{ timing: 'today', followUp: { cycle: next } }]);
+  await followUp({ action: 'DECLINE', version: 2, cycle: original, note }).expect(409);
+  expect(await db.operatorAuditEvent.count({ where: { targetAccountId: accountId, action: 'TRIAL_EXTENDED' } })).toBe(1);
+  expect(await db.authEvent.count({ where: { accountId, eventType: 'OPERATOR_TRIAL_EXTENDED' } })).toBe(1);
+  await followUp({ action: 'DECLINE', version: 3, cycle: next, note }).expect(200);
+  const second = await review();
+  await extend(second, sales).expect(200);
+  const date = addDays(istDate(end), 14);
+  const owner = (await request(app).get(client).set(at(c)).expect(200)).body;
+  expect(owner).toMatchObject({ period: { trial: true, date }, declined: true, dates: [] });
+  expect(JSON.stringify(owner)).not.toContain(note);
+  expect(await reminderGate(accountId, 'trial:' + date, noon)).toMatch(/declined/);
+  expect(await mine()).toEqual([]);
+  expect((await request(app).get('/api/account/overview').set(at(c)).expect(200)).body.renewal.endsAt)
+    .toBe(new Date(+end + 14 * 86400000).toISOString());
+}, 90000);
+
+it('rolls back the extension if another record already uses the destination trial date', async () => {
+  const { accountId } = await company('conflict'), billing = await staff('BILLING');
+  const sub = await db.subscription.update({ where: { accountId }, data: { status: 'trialing', trialEndsAt: end } });
+  const future = 'trial:' + addDays(istDate(end), 7);
+  await db.renewalFollowUp.create({ data: { accountId, cycle: future, ownerId: billing.userId, refusedAt: noon } });
+  const refused = await request(app).post('/api/ops/accounts/' + accountId + '/extend-trial').set(billing.h)
+    .send({ days: 7, reason: 'Requested extension', reviewedEnd: end, trialVersion: sub.updatedAt }).expect(409);
+  expect(refused.body.code).toBe('FOLLOW_UP_CONFLICT');
+  expect((await db.subscription.findUniqueOrThrow({ where: { accountId } })).trialEndsAt).toEqual(end);
+  expect(await db.renewalFollowUp.findMany({ where: { accountId } })).toMatchObject([{ cycle: future, refusedAt: noon }]);
+  expect(await db.operatorAuditEvent.count({ where: { targetAccountId: accountId, action: 'TRIAL_EXTENDED' } })).toBe(0);
+});

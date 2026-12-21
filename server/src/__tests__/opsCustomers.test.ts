@@ -137,7 +137,8 @@ describe('a customer’s page in the operator console', () => {
 
     /* Sales may extend a trial; Support may not. */
     await setSubscription(c.accountId, { apps: [{ appCode: 'accounting' }], status: 'trialing', trialDays: 3 });
-    await request(app).post(`/api/ops/accounts/${c.accountId}/extend-trial`).set(sales.h).send({ days: 7, reason: 'Needs a week more' }).expect(200);
+    const { trialEndsAt, trialVersion } = (await request(app).get(`/api/ops/accounts/${c.accountId}`).set(sales.h).expect(200)).body.subscription;
+    await request(app).post(`/api/ops/accounts/${c.accountId}/extend-trial`).set(sales.h).send({ reviewedEnd: trialEndsAt, trialVersion, days: 7, reason: 'Needs a week more' }).expect(200);
     await request(app).post(`/api/ops/accounts/${c.accountId}/extend-trial`).set(sup.h).send({ days: 7, reason: 'Needs a week more' }).expect(403);
 
     /* The customer sees, in their own security record, what CLOR did. */
