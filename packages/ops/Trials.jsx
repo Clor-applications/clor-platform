@@ -1,3 +1,4 @@
+import { TrialQuote } from './TrialQuote';
 import { daysLeft } from './trialDays';
 import React, { useCallback, useEffect, useState } from 'react';
 
@@ -37,16 +38,22 @@ const appsText = (codes = []) => APPS.filter(([k]) => codes.includes(k)).map(([,
 const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 const may = (role, ...roles) => role === 'SUPER_ADMIN' || roles.includes(role);
 const SIGNUP_STATE = { PENDING: ['Link sent', 'ws-pill ws-pill--warn'], CONFIRMED: ['Account made', 'ws-pill ws-pill--ok'], EXPIRED: ['Expired', 'ws-pill ws-pill--off'] };
+const QUOTES = { all: 'All trials', saved: 'Saved quote', pending: 'Decision pending', expired: 'Expired quote', none: 'No saved quote' };
 const FILTERS = { all: 'All sign-ups', PENDING: 'Pending', CONFIRMED: 'Activated', EXPIRED: 'Expired' };
 export function Trials({ role, openAccount, openSubscription = openAccount, ending = '', views, go }) {
   const [action, setAction] = useState(null);
   const [view, setView] = useQueueView(views, 'trials', ending, { page: 0, within: Number(ending) || 0, q: '', status: 'all', signupPage: 0 });
-  const { page, within, q, status, signupPage } = view;
+  const { page, within, q, status, signupPage, search = '', quote = 'all' } = view;
+  const showQuotes = may(role, 'SALES', 'BILLING');
+  const filtered = Boolean(search.trim() || (showQuotes && quote !== 'all'));
   const change = useCallback(patch => setView(current => ({ ...current, ...patch })), [setView]);
   const [now] = useState(() => Date.now());
   const { data: accounts, error: accountError, reload: loadAccounts } = useQueue(
-    useCallback(() => opsAccounts({ status: 'trialing', sort: 'trialEnd', page, endingWithin: within || undefined }), [page, within]),
-    'load the trials',
+    useCallback(() => opsAccounts({
+      status: 'trialing', sort: 'trialEnd', page, endingWithin: within || undefined,
+      ...(search.trim() && { q: search.trim() }), ...(showQuotes && { trialQuote: quote }),
+    }), [page, within, search, showQuotes, quote]),
+    'load the trials', search.trim() ? 250 : 0,
   );
   const { data: signups, error: signupError, reload: loadSignups } = useQueue(
     useCallback(() => opsSignups({ q: q.trim() || undefined, status, page: signupPage }), [q, status, signupPage]),
@@ -75,6 +82,17 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
         </div>
       )} />
       <Panel title="Accounts on trial">
+        <div className="ops-task-tools ops-trial-tools mb-4" role="search" aria-label="Filter trial accounts">
+          <label>
+            <Search size={17} aria-hidden="true" />
+            <input className="ui-input" type="search" aria-label="Search trial accounts" placeholder="Company, code or email" maxLength={120}
+              value={search} onChange={e => change({ search: e.target.value, page: 0 })} />
+          </label>
+          {showQuotes && <select className="ui-select" aria-label="Trial quote status" value={quote}
+            onChange={e => change({ quote: e.target.value, page: 0 })}>
+            {Object.entries(QUOTES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>}
+        </div>
         {within ? (
           <p className="ws-card-blurb">
             Only the trials that end in the next {within} days.{' '}
@@ -84,7 +102,9 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
         {accountError ? <Err onRetry={loadAccounts}>{accountError}</Err> : !accounts ? (
           <Loading />
         ) : accounts.accounts.length === 0 ? (
-          <div className="ws-empty"><p>{within ? `No trial ends in the next ${within} days.` : 'Nobody is on a trial right now.'}</p></div>
+          <div className="ws-empty" role="status">{filtered ? <>No matching trial accounts.{' '}
+            <button className="ws-name-link" type="button" onClick={() => change({ search: '', quote: 'all', page: 0 })}>Clear trial filters</button>
+          </> : within ? `No trial ends in the next ${within} days.` : 'Nobody is on a trial right now.'}</div>
         ) : (
           <div className="ws-table-wrap">
             <table className="ws-table ops-stack ops-queue-table ops-trial-table">
@@ -102,7 +122,7 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
                 {accounts.accounts.map((a) => (
                   <tr key={a.id}>
                     <td className="ops-primary">
-                      <button type="button" className="ws-name-link" onClick={() => openAccount(a.id)}>{a.name}</button>
+                      <button type="button" className="ws-name-link" onClick={() => openAccount(a.id)}>{a.title || a.name}</button>
                       <div className="ws-item-sub">{appsText(a.apps)}</div>
                       <div className="ws-item-sub ui-mono">{a.code || '—'}</div>
                     </td>
@@ -116,10 +136,12 @@ export function Trials({ role, openAccount, openSubscription = openAccount, endi
                     </td>
                     <td data-label="Last active">{a.lastActiveAt ? ago(a.lastActiveAt) : 'Never'}</td>
                     <td className="ops-stack-actions num">
+                      {showQuotes && a.trialQuote && go && <TrialQuote compact quote={a.trialQuote}
+                        open={id => go('demos', { from: 'trials', ...(ending && { ending }) }, id)} />}
                       {billing ? (
                         <span className="ops-trial-actions">
                           <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setAction({ kind: 'extend', account: a })}>Extend trial</button>
-                          <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => openSubscription(a.id)}>Set up paid plan</button>
+                          {(!a.trialQuote || !go) && <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => openSubscription(a.id)}>Set up paid plan</button>}
                         </span>
                       ) : null}
                     </td>

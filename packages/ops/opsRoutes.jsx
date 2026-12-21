@@ -46,6 +46,7 @@ import { CreditWallet } from './CreditWallet';
 import { Payments } from './Payments';
 import { InvoicePage, Invoices } from './Invoices';
 import { InvoiceSettings } from './InvoiceSettings';
+import { quoteBack, quoteOrigin } from './trialQuoteRoute';
 import { Trials } from './Trials';
 import { Pricing } from './Pricing';
 import { Settings as TaxSettings } from './Settings';
@@ -247,13 +248,13 @@ export const SCREENS = {
   home: ({ go, has, me }) => <Home go={go} has={has} me={me} />,
   customers: ({ route, go, me, views }) =>
     route.id ? (
-      <CustomerPage
+      <CustomerPage key={route.id}
         id={route.id}
         tab={route.tab || 'overview'}
         role={me.role}
         back={() => go('customers', route.params)}
         setTab={(tab) => go('customers', route.params, route.id, tab, true)}
-        openDemo={(id) => go('demos', {}, id)}
+        openDemo={(id) => go('demos', route.tab === 'subscription' ? { from: 'subscription', account: route.id } : {}, id)}
         openLink={(l) => go(l.page, {}, l.id || '')}
         openDenials={(account) => go('denials', { account })}
         openOrgs={(account) => go('orgs', { account })}
@@ -263,7 +264,10 @@ export const SCREENS = {
     ),
   demos: ({ route, go, me }) =>
     route.id ? (
-      <DemoRequestDetail id={route.id} role={me.role} back={() => go('demos', route.params)} quote={(params) => go('demoPricing', params)} openAccount={(id) => go('customers', {}, id)} />
+      <DemoRequestDetail key={route.id} id={route.id} role={me.role}
+        {...quoteBack(route.params, go, { back: () => go('demos', route.params) })}
+        quote={(params) => go('demoPricing', { ...params, ...quoteOrigin(route.params) })}
+        openAccount={(id) => go('customers', {}, id)} />
     ) : (
       <DemoRequests initial={route.params} onFilters={(params) => go('demos', params, '', '', true)}
         openRequest={(id) => go('demos', route.params, id)} />

@@ -10,6 +10,7 @@ import { codeLimiter } from '../middleware/rateLimit.js';
 import { decryptSecret, encryptSecret } from '../services/mailer.js';
 import { newSecret, otpauthUri, recoveryCodes, verifyCode } from '../services/totp.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
+import { canReviewTrialQuote, trialQuotes } from '../services/ops/trialQuotes.js';
 import { accountsByPhone } from '../services/ops/phoneSearch.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { clearAccessCache } from '../utils/accessCache.js';
@@ -277,6 +278,7 @@ const listQuery = z.object({
   sort: z.enum(['created', 'trialEnd', 'health']).optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),
   /* Only trials that end in the next so many days: where Overview's "See all" lands. */
+  trialQuote: z.enum(['all', 'saved', 'expired', 'pending', 'none']).optional(),
   endingWithin: z.coerce.number().int().min(1).max(90).optional(),
 });
 const PAGE = 25;
@@ -287,6 +289,9 @@ opsRouter.get('/ops/accounts', (req, res) =>
     const parsed = listQuery.safeParse(req.query);
     if (!parsed.success) return res.status(400).json({ error: 'Those filters are not right. Clear them and try again.' });
     const { q = '', status = 'all', page = 0, tag, sort = 'created', limit = PAGE, endingWithin } = parsed.data;
+    const { trialQuote } = parsed.data;
+    if (trialQuote && !canReviewTrialQuote(res.locals.operatorRole)) return res.status(403).json({ error: 'Ask Sales or Billing to review trial quotes.' });
+    if (trialQuote && status !== 'trialing') return res.status(400).json({ error: 'Choose trials to filter by quote.' });
     const where: any = {};
     if (tag) {
       const tagged = await platformPrisma.accountTag.findMany({ where: { tag: { equals: tag, mode: 'insensitive' } }, select: { accountId: true } });
@@ -381,6 +386,8 @@ opsRouter.get('/ops/accounts', (req, res) =>
       const t = new Date(r.trialEndsAt).getTime();
       return t >= now && t <= now + days * DAY;
     };
+    const quotes = trialQuote ? await trialQuotes(rows.map(r => r.id)) : null;
+    if (quotes && trialQuote !== 'all') rows = rows.filter(r => (quotes.get(r.id)?.state ?? 'none') === trialQuote);
     const trialsEndingIn7d = rows.filter((r) => endsWithin(r, 7)).length;
     if (endingWithin) rows = rows.filter((r) => endsWithin(r, endingWithin));
     if (sort === 'trialEnd') {
@@ -389,7 +396,9 @@ opsRouter.get('/ops/accounts', (req, res) =>
     }
     /* Worst first; among equals the list's own order (newest first) stays. */
     if (sort === 'health') rows = [...rows].sort((a, b) => healthRank(b.health) - healthRank(a.health));
-    res.json({ total: rows.length, page, pageSize: limit, trialsEndingIn7d, accounts: rows.slice(page * limit, page * limit + limit) });
+    const accounts = rows.slice(page * limit, page * limit + limit);
+    res.json({ total: rows.length, page, pageSize: limit, trialsEndingIn7d,
+      accounts: quotes ? accounts.map(r => ({ ...r, trialQuote: quotes.get(r.id) ?? null })) : accounts });
   }),
 );
 
@@ -448,7 +457,10 @@ opsRouter.get('/ops/accounts/:id', (req, res) =>
     const handlerIds = [...new Set(hitBy.map((i) => i.ownerUserId).filter((x): x is string => Boolean(x)))];
     const handlers = handlerIds.length ? await platformPrisma.user.findMany({ where: { id: { in: handlerIds } }, select: { id: true, fullName: true, email: true } }) : [];
     const handlerName = new Map(handlers.map((u) => [u.id, u.fullName || u.email]));
+    const quote = sub?.status === 'trialing' && !account.suspendedAt && canReviewTrialQuote(res.locals.operatorRole)
+      ? (await trialQuotes([id])).get(id) : undefined;
     res.json({
+      trialQuote: quote,
       incidents: hitBy.map((i) => ({ id: i.id, title: i.title, kind: i.kind, impact: i.impact, state: i.state, startsAt: i.startsAt, owner: i.ownerUserId ? handlerName.get(i.ownerUserId) || null : null })),
       health: accountHealth({
         plan: account.suspendedAt ? 'suspended' : sub ? sub.status : account.legacyUnrestrictedAt ? 'legacy' : 'no-plan',
