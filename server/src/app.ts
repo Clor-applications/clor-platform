@@ -35,6 +35,7 @@ import { itemsRouter } from './routes/items.js';
 import { purchaseDocsRouter } from './routes/purchaseDocs.js';
 import { quoteDocsRouter } from './routes/quoteDocs.js';
 import { orgMastersRouter } from './routes/orgMasters.js';
+import { activityDeliveryRouter } from './routes/activityDelivery.js';
 import { auditRouter } from './routes/audit.js';
 import { complianceRouter } from './routes/compliance.js';
 import { analyticsRouter } from './routes/analytics.js';
@@ -533,6 +534,7 @@ export function buildApp() {
   app.use('/api', usersRouter);
   app.use('/api', transfersRouter);
   app.use('/api', orgMastersRouter);
+  app.use('/api', activityDeliveryRouter);
   app.use('/api', auditRouter);
   app.use('/api', complianceRouter);
   app.use('/api', analyticsRouter);

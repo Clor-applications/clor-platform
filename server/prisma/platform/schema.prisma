@@ -2540,3 +2540,24 @@ model AnaPeopleMonth {
 
   @@unique([orgId, month])
 }
+
+/// A recurring link to a completed period. No report contents are stored.
+model ActivityDelivery {
+  id          String    @id @default(cuid())
+  accountId   String
+  orgId       String
+  branchId    String
+  creatorId   String
+  recipientId String
+  cadence     String
+  filters     Json
+  enabled     Boolean   @default(true)
+  nextAt      DateTime
+  lastAt      DateTime?
+  outcome     String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([orgId, branchId, creatorId, recipientId, cadence])
+  @@index([enabled, nextAt])
+}

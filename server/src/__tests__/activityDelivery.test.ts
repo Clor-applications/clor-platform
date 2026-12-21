@@ -1,0 +1,118 @@
+import request from 'supertest';
+import { afterAll, afterEach, expect, it, vi } from 'vitest';
+import { buildApp } from '../app.js';
+import { platformPrisma as db } from '../utils/platformPrisma.js';
+import { runInTenant } from '../utils/tenantScope.js';
+import { clearAccessCache } from '../utils/accessCache.js';
+import { opsKit, rnd, at } from './opsTestKit.js';
+import { activitySlot, deliverActivity, runActivityDeliveries } from '../services/workspace/activityDelivery.js';
+
+const app = buildApp().listen(0, '127.0.0.1');
+const { company } = opsKit(app);
+afterAll(() => new Promise(done => app.close(done)));
+afterEach(() => { vi.unstubAllEnvs(); clearAccessCache(); });
+const kind = 'workspace.activity_report';
+
+it('uses completed Indian calendar periods and the next 9 am, including leap years and Mondays', () => {
+  const march = new Date('2024-03-01T03:30:00Z');
+  expect(activitySlot('monthly', march)).toEqual({ from: '2024-02-01', to: '2024-02-29', nextAt: new Date('2024-04-01T03:30:00Z') });
+  expect(activitySlot('daily', new Date(+march - 1))).toMatchObject({ from: '2024-02-28', to: '2024-02-28', nextAt: march });
+  expect(activitySlot('weekly', new Date('2024-03-04T03:30:00Z'))).toMatchObject({ from: '2024-02-26', to: '2024-03-03' });
+});
+
+async function setup() {
+  const owner = await company(), { accountId, orgId, branchId, userId } = owner;
+  const base = '/api/orgs/' + orgId;
+  const path = base + '/activity-deliveries';
+  const roles = base + '/roles';
+  const role = (await request(app).post(roles).set(at(owner)).send({ name: 'Reviewer ' + rnd(), roleType: 'CUSTOM', permissions: [] }).expect(201)).body.role;
+  await request(app).put(roles + '/' + role.id + '/permissions').set(at(owner)).send({ permissions: ['SETTINGS::Audit trail::VIEW'] }).expect(200);
+  const email = rnd() + '@example.com', password = 'Passw0rd!23';
+  const { user } = (await request(app).post('/api/users').set(at(owner)).send({ email, fullName: 'Branch reader', password, orgIds: [orgId],
+    branchIdsByOrg: { [orgId]: [branchId] } }).expect(201)).body;
+  await request(app).post(base + '/users/' + user.id + '/roles').set(at(owner)).send({ roleId: role.id, branchId }).expect(201);
+  const token = (await request(app).post('/api/auth/login').send({ email, password }).expect(200)).body.token;
+  const reader = { ...owner, token, userId: user.id };
+  const draft = { recipientId: user.id, branchId, cadence: 'monthly', filters: { app: 'company', entity: 'Role', action: '', columns: ['action', 'when'] } };
+  const save = (data: object, who = owner) => request(app).post(path).set(at(who)).send(data);
+  const list = (who = owner) => request(app).get(path).set(at(who)).query({ branchId });
+  const read = async () => (await list().expect(200)).body.schedules[0];
+  const inbox = () => runInTenant(orgId, () => db.notification.findMany({ where: { orgId, kind } }));
+  return { owner, reader, path, save, list, draft, read, inbox, accountId, orgId, branchId, userId, role };
+}
+
+it('checks eligible recipients, filters and versions, and posts one private link even with competing workers', async () => {
+  const { owner, reader, path, save, list, draft, read, inbox, orgId, userId } = await setup();
+  expect((await list().expect(200)).body.recipients).toHaveLength(2);
+  expect((await list(reader).expect(200)).body.recipients).toEqual([{ id: reader.userId, name: 'Branch reader' }]);
+  await save({ ...draft, recipientId: userId }, reader).expect(403);
+  await save({ ...draft, recipientId: (await company()).userId }).expect(403);
+  await save({ ...draft, filters: { ...draft.filters, q: 'Private query' } }).expect(400);
+  await save({ ...draft, branchId: 'unknown' }).expect(403);
+  const saves = await Promise.all([save(draft), save(draft)]);
+  expect(saves.map(r => r.status).sort()).toEqual([200, 409]);
+  const row = await read();
+  const when = new Date(row.nextAt);
+  expect(await deliverActivity(orgId, row.id, new Date(+when - 1))).toBe('idle');
+  expect((await Promise.all([deliverActivity(orgId, row.id, when), deliverActivity(orgId, row.id, when)])).sort()).toEqual(['delivered', 'idle']);
+  const notices = await inbox();
+  expect(notices).toHaveLength(1);
+  expect(notices[0].userId).toBe(reader.userId);
+  const link = JSON.parse(notices[0].linkJson!);
+  expect(link).toMatchObject({ app: 'admin', screen: 'audit' });
+  expect(JSON.parse(link.params.activity)).toMatchObject({ org: orgId, branchId: draft.branchId, from: activitySlot('monthly', when).from });
+  expect(notices[0].linkJson).not.toContain('Branch reader');
+  const paused = (r: typeof row) => request(app).post(path + '/' + r.id + '/pause').set(at(reader)).send({ branchId: draft.branchId, updatedAt: r.updatedAt });
+  await paused(row).expect(409);
+  const fresh = await read();
+  await paused(fresh).expect(200);
+  await save({ ...draft, replace: { id: row.id, updatedAt: fresh.updatedAt } }, owner).expect(409);
+  expect(await deliverActivity(orgId, row.id, new Date(fresh.nextAt))).toBe('idle');
+});
+
+it('withdraws a pending link after access changes even with a warm cache and skips muted reminders', async () => {
+  const { owner, reader, save, draft, read, inbox, accountId, orgId, branchId } = await setup();
+  vi.stubEnv('ACCESS_CACHE_TTL_MS', '60000');
+  await save(draft).expect(200);
+  const row = await read();
+  await db.userBranchMembership.deleteMany({ where: { userId: reader.userId, branchId } });
+  await runActivityDeliveries(new Date(row.nextAt));
+  expect(await read()).toMatchObject({ outcome: 'access_changed', enabled: false });
+  expect(await inbox()).toHaveLength(0);
+  await runInTenant(orgId, () => db.notificationMute.create({ data: { accountId, orgId, userId: owner.userId, kind } }));
+  await save({ ...draft, recipientId: owner.userId, cadence: 'daily' }).expect(200);
+  const mine = await read();
+  expect(await deliverActivity(orgId, mine.id, new Date(mine.nextAt))).toBe('skipped');
+  expect(await inbox()).toHaveLength(0);
+});
+
+it('stops delivery if the scheduling administrator loses authority', async () => {
+  const { owner, save, draft, read, inbox, orgId } = await setup();
+  await save(draft).expect(200);
+  const row = await read();
+  await db.accountMembership.updateMany({ where: { accountId: owner.accountId, userId: owner.userId }, data: { status: 'SUSPENDED' } });
+  expect(await deliverActivity(orgId, row.id, new Date(row.nextAt))).toBe('access_changed');
+  expect(await inbox()).toHaveLength(0);
+});
+
+it('orders a pause against the pending check without posting after a successful pause', async () => {
+  const { reader, path, save, draft, read, orgId, inbox } = await setup();
+  await save(draft).expect(200);
+  const row = await read();
+  const [pause, outcome] = await Promise.all([
+    request(app).post(path + '/' + row.id + '/pause').set(at(reader)).send({ branchId: draft.branchId, updatedAt: row.updatedAt }),
+    deliverActivity(orgId, row.id, new Date(row.nextAt)),
+  ]);
+  const result = [pause.status, outcome, (await read()).enabled, (await inbox()).length];
+  expect([[200, 'idle', false, 0], [409, 'delivered', true, 1]]).toContainEqual(result);
+});
+
+it('drops a reader from the picker and stops pending links after role permission removal', async () => {
+  const { save, draft, read, list, orgId, role, inbox } = await setup();
+  await save(draft).expect(200);
+  const row = await read();
+  await runInTenant(orgId, () => db.rolePermission.updateMany({ where: { orgId, roleId: role.id }, data: { allowed: false } }));
+  expect((await list().expect(200)).body.recipients).toHaveLength(1);
+  expect(await deliverActivity(orgId, row.id, new Date(row.nextAt))).toBe('access_changed');
+  expect(await inbox()).toHaveLength(0);
+});
