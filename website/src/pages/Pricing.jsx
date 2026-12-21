@@ -6,39 +6,56 @@ import { Closing, Faq } from '../components/Blocks.jsx';
 import { PageHead } from './Pages.jsx';
 import { ScreenBand } from '../components/ScreenPieces.jsx';
 import { useProducts } from '../catalogue.js';
+import { readPublicPricing } from '../publicPricing.js';
 import { BUILT_PRICING, UNIT, inr, provisional } from '../pricing.js';
 
 /*
  * /pricing: the plans published in the operator console, by product, with a
  * monthly / yearly switch. Every number comes from the published price book;
  * the page holds none of its own. With nothing published it says so and
- * offers a demo instead.
+ * offers a free trial, a guided demo and a way to ask for a quote.
  */
 const unitWord = (unit, n) => (UNIT[unit] || ['unit', 'units'])[n === 1 ? 0 : 1];
 const slugOf = (app) => PRODUCTS.find((p) => appIdFor(p.slug) === app)?.slug;
 
-/*
- * The built prices show from the first paint and stay until the live answer
- * settles; a live list replaces them only when it differs. A 404 (nothing
- * published right now) or no answer keeps what the build saw, so the plans
- * never vanish after they have been read; the next build follows the console.
- */
+// Recheck the list while the page is visible. A client may leave this tab open during a sales call.
 function usePricing() {
   const [pricing, setPricing] = useState(BUILT_PRICING);
+  const [attempt, setAttempt] = useState(0);
+  const [checking, setChecking] = useState(false);
   useEffect(() => {
-    let live = true;
-    fetch(`${SITE.apiUrl}/public/pricing`, { headers: { Accept: 'application/json' } })
-      .then(async (r) => {
-        if (!live || !r.ok) return;
-        const body = await r.json();
-        if (live && Array.isArray(body.plans)) setPricing((cur) => (JSON.stringify(cur) === JSON.stringify(body) ? cur : body));
-      })
-      .catch(() => {});
+    let pending;
+    let disposed = false;
+    async function refresh() {
+      if (document.hidden || pending) return;
+      pending = new AbortController();
+      setChecking(true);
+      const timeout = setTimeout(() => pending.abort(), 8000);
+      try {
+        const response = await fetch(`${SITE.apiUrl}/public/pricing`, {
+          headers: { Accept: 'application/json' }, credentials: 'omit', signal: pending.signal,
+        });
+        const current = await readPublicPricing(response);
+        if (!disposed) setPricing(current);
+      } catch {
+        if (!disposed) setPricing(undefined);
+      } finally {
+        clearTimeout(timeout);
+        pending = null;
+        if (!disposed) setChecking(false);
+      }
+    }
+    refresh();
+    const timer = setInterval(refresh, 60_000);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
-      live = false;
+      disposed = true;
+      pending?.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
     };
-  }, []);
-  return pricing;
+  }, [attempt]);
+  return { pricing, checking, retry: () => setAttempt(n => n + 1) };
 }
 
 /* One period's price for a plan. Both periods are in the page; the html element's data-period shows one (period.js before paint, then the switch). */
@@ -89,7 +106,7 @@ function Plan({ plan, periods }) {
 }
 
 export default function Pricing() {
-  const pricing = usePricing();
+  const { pricing, checking, retry } = usePricing();
   /* Which products are on sale comes from the operator console's app catalogue (catalogue.js). */
   const products = useProducts();
   const hasYearly = Boolean(pricing?.plans.some((p) => p.yearly));
@@ -135,7 +152,7 @@ export default function Pricing() {
 
   return (
     <>
-      <PageHead eyebrow="Pricing" title="Pay for the products you use." intro="Compare plans and free trial lengths. You can add more products when you need them." />
+      <PageHead eyebrow="Pricing" title="Pay for the products you use." intro={plans.length ? 'Compare plans and free trial lengths. You can add more products when you need them.' : 'Try CLOR on your own or ask us to show you around.'} />
       {plans.length ? (
         <section className="section section--tight">
           <div className="wrap stack" style={{ '--stack': 'var(--s-6)' }}>
@@ -197,13 +214,16 @@ export default function Pricing() {
       ) : (
         <section className="section section--tight">
           <div className="wrap stack" style={{ '--stack': 'var(--s-5)' }}>
-            <p className="lede">We have not published prices yet. Request a demo and we will quote for your company.</p>
+            <p className="lede" role="status">{pricing === undefined
+              ? 'We could not confirm current prices. Check again or ask us for a quote.'
+              : 'Ask us for a quote based on your team size and the products you need.'}</p>
             <div className="actions">
+              {pricing === undefined && <button type="button" className="btn btn--quiet" disabled={checking} onClick={retry}>{checking ? 'Checking prices…' : 'Check prices again'}</button>}
               <Link className="btn btn--primary" href={SITE.demoUrl}>
                 Request a demo
               </Link>
               <a className="btn btn--trial" href={SITE.signUpUrl}>
-                Sign up
+                Start a free trial
               </a>
               <Link className="btn btn--text" href="/contact?about=pricing">
                 Ask about pricing
