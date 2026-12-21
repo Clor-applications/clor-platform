@@ -18,6 +18,7 @@ export const samplePull = (over: Partial<Pull> = {}): Pull => ({
   body: 'Shows the leave balance on the profile page.',
   draft: false,
   branch: 'claude/leave-balance',
+  base: 'main', baseSha: HEAD, crossRepository: false, review: null, mergeable: 'MERGEABLE',
   headSha: 'aaaaaaa1aaaaaaa1aaaaaaa1aaaaaaa1aaaaaaa1',
   author: 'suresh-3333',
   authorIsBot: false,
