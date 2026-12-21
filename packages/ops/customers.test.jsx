@@ -491,3 +491,14 @@ describe('a customer’s page', () => {
     expect(setTab).toHaveBeenCalledWith('users');
   });
 });
+
+it('opens the saved trial quote from Subscription and keeps a different plan an explicit choice', async () => {
+  const openDemo = vi.fn();
+  const trialQuote = { state: 'saved', validThrough: '2099-11-20', requestId: 'linked-request' };
+  api.opsAccount.mockResolvedValue(detail({ trialQuote }));
+  render(<CustomerPage id="a1" tab="subscription" role="BILLING" back={() => {}} setTab={() => {}} openDemo={openDemo} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Review quote' }));
+  expect(openDemo).toHaveBeenCalledWith('linked-request');
+  expect(screen.getByRole('button', { name: 'Choose a different plan' })).toBeEnabled();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

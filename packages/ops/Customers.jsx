@@ -15,6 +15,7 @@ import { Limits } from './Limits';
 import { SupportAccess } from './SupportAccess';
 import { CustomerNotes } from './CustomerNotes';
 import { PhoneRule, PinnedNotes } from './PinnedNotes';
+import { TrialQuote } from './TrialQuote';
 import { DealDrawer } from './Deals';
 import { APP_NAMES, Empty, Err, Loading, Pager, REASON, ReasonDrawer, SELLABLE, Tabs, appsText, day, errorWords, may, reasonShort, when } from './kit';
 import { STATE_WORD } from './statusLabels';
@@ -413,7 +414,7 @@ export function CustomerPage({ id, tab: asked, role, back, backLabel = 'Accounts
       <div role="tabpanel" aria-labelledby={`tab-${tab}`} className="grid gap-8">
         {tab === 'overview' && work}
         {tab === 'overview' ? <Overview d={d} plan={plan} setTab={setTab} role={role} openDenials={openDenials} openOrgs={openOrgs} /> : null}
-        {tab === 'subscription' ? <Subscription d={d} name={name} plan={plan} role={role} reload={load} openInvoice={(invoiceId) => openLink({ page: 'invoices', id: invoiceId })} /> : null}
+        {tab === 'subscription' ? <Subscription d={d} name={name} plan={plan} role={role} reload={load} openDemo={openDemo} openInvoice={(invoiceId) => openLink({ page: 'invoices', id: invoiceId })} /> : null}
         {tab === 'limits' ? <Limits id={id} name={name} role={role} /> : null}
         {tab === 'money' ? <Money id={id} inv={inv} setInv={setInv} reloadInvoices={reloadInvoices} openInvoice={(invoiceId) => openLink({ page: 'invoices', id: invoiceId })} /> : null}
         {tab === 'requests' ? <Requests id={id} openDemo={openDemo} openLink={openLink} /> : null}
@@ -709,7 +710,7 @@ const ACTIONS = {
   reopen: { label: 'Reopen', title: 'Reopen the subscription', confirm: 'Reopen', roles: ['BILLING'] },
 };
 
-function Subscription({ d, name, plan, role, reload, openInvoice }) {
+function Subscription({ d, name, plan, role, reload, openDemo, openInvoice }) {
   const a = d.account;
   const s = d.subscription;
   const [action, setAction] = useState(null);
@@ -789,8 +790,10 @@ function Subscription({ d, name, plan, role, reload, openInvoice }) {
 
   const period = s?.currentPeriodStart || s?.currentPeriodEnd ? `${day(s.currentPeriodStart)} to ${day(s.currentPeriodEnd)}` : '—';
   const w = d.waitingApproval;
+  const quote = s?.status === 'trialing' && may(role, 'SALES', 'BILLING') && d.trialQuote;
   return (
     <>
+      {quote && <TrialQuote quote={quote} open={openDemo} />}
       {w ? (
         <p className="ws-notice" role="status">
           Waiting in Approvals: {w.summary}. Asked by {w.mine ? 'you' : w.askedBy}, {when(w.createdAt)}. Nothing changes for {name} until {w.mine ? 'a colleague' : 'someone other than the person who asked'} approves it, by {when(w.expiresAt)}.
@@ -819,7 +822,7 @@ function Subscription({ d, name, plan, role, reload, openInvoice }) {
               <div key={i} className={i ? 'ops-actions-danger' : 'ops-actions-main'}>
                 {group.map((k) => (
                   <button key={k} type="button" className={`ws-btn ${i ? 'ws-btn--danger-quiet' : 'ws-btn--quiet'}`} onClick={() => openAction(k)}>
-                    {ACTIONS[k].label}
+                    {k === 'deal' && quote ? 'Choose a different plan' : ACTIONS[k].label}
                   </button>
                 ))}
               </div>

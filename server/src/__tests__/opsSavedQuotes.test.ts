@@ -174,3 +174,62 @@ it('can compare an expired quote but never confirms it, even at an identical pri
   expect((await q.plan()).status).toBe('trialing');
   expect((await q.offer()).redemptions).toBe(0);
 });
+
+it('finds linked trial quotes before paging and keeps prices and notes off the account list', async () => {
+  const q = await fixture(40);
+  const key = 'Trial-' + rnd();
+  const other = await company('separate');
+  const { id } = await q.lead();
+  await db.account.update({ where: { id: q.accountId }, data: { name: key + ' quoted' } });
+  await db.account.update({ where: { id: other.accountId }, data: { name: key + ' separate' } });
+  const trialEndsAt = new Date(Date.now() + 3 * 86400000);
+  await db.subscription.update({ where: { accountId: q.accountId }, data: { trialEndsAt } });
+  await db.subscription.update({ where: { accountId: other.accountId }, data: { status: 'trialing', trialEndsAt } });
+  await db.demoRequest.update({ where: { id }, data: { email: other.email, note: 'Staff notes only' } });
+  const url = '/api/ops/accounts';
+  const read = async (trialQuote: string, extra = {}) =>
+    (await request(app).get(url).set(sales.h).query({ q: key, status: 'trialing', sort: 'trialEnd', trialQuote, limit: 1, ...extra }).expect(200)).body;
+  const account = async (actor = billing) => (await request(app).get(url + '/' + q.accountId).set(actor.h).expect(200)).body;
+  const support = await staff('SUPPORT');
+  for (const actor of [support, await staff('READ_ONLY')]) {
+    await request(app).get(url).set(actor.h).query({ status: 'trialing', trialQuote: 'all' }).expect(403);
+    expect(await account(actor)).not.toHaveProperty('trialQuote');
+  }
+  await request(app).get(url).set(sales.h).query({ trialQuote: 'all' }).expect(400);
+  await request(app).get(url).set(sales.h).query({ status: 'trialing', trialQuote: 'bad' }).expect(400);
+  expect((await read('all')).total).toBe(2);
+  expect((await read('none')).accounts[0]).toMatchObject({ id: other.accountId, trialQuote: null });
+  const quote = { state: 'saved', validThrough: '2099-01-01', requestId: id };
+  const found = await read('saved', { endingWithin: 7 });
+  expect(found).toMatchObject({ total: 1, trialsEndingIn7d: 1, accounts: [{ id: q.accountId, trialQuote: quote }] });
+  expect(found.accounts[0].trialQuote).toEqual(quote);
+  expect(JSON.stringify(found)).not.toContain('Staff notes only');
+  expect((await account()).trialQuote).toEqual(quote);
+  expect((await read('expired')).total).toBe(0);
+  expect((await q.offer()).redemptions).toBe(0);
+  await q.submit().expect(409);
+  const reviewedSubscription = (await q.review()).current.updatedAt;
+  const decision = (await q.submit({ reviewedSubscription }).expect(202)).body.approval.id;
+  expect((await read('pending')).accounts[0].trialQuote.state).toBe('pending');
+  expect((await read('saved')).total).toBe(0);
+  await request(app).post('/api/ops/approvals/' + decision + '/approve').set(reviewer.h).send({}).expect(200);
+  expect((await read('all')).total).toBe(1);
+  expect(await account()).not.toHaveProperty('trialQuote');
+  expect((await q.offer()).redemptions).toBe(1);
+});
+
+it('finds an expired quote but excludes closed leads and consumed revisions', async () => {
+  const q = await fixture();
+  const key = 'Lapsed-' + rnd();
+  await db.account.update({ where: { id: q.accountId }, data: { name: key } });
+  const row = await q.lead();
+  const where = { id: row.id };
+  await db.demoRequest.update({ where, data: { quote: { ...row.quote as object, validThrough: '2000-01-01' } } });
+  const read = async () => (await request(app).get('/api/ops/accounts').set(billing.h)
+    .query({ q: key, status: 'trialing', trialQuote: 'expired' }).expect(200)).body;
+  expect((await read()).accounts[0].trialQuote).toEqual({ requestId: row.id, validThrough: '2000-01-01', state: 'expired' });
+  await db.demoRequest.update({ where, data: { status: 'NOT_A_FIT' } });
+  expect((await read()).total).toBe(0);
+  await db.demoRequest.update({ where, data: { status: 'ACCOUNT_CREATED', quoteConvertedAt: new Date() } });
+  expect((await read()).total).toBe(0);
+});
