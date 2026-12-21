@@ -3645,15 +3645,6 @@ button.ws-stat:hover {
 .ws-step-review { background: rgb(var(--ws-surface)); }
 .ws-step-work label { color: rgb(var(--ws-ink)); font-weight: 600; }
 .ws-step-review label { display: block; }
-.ws-step-work select {
-  width: 100%;
-  color: rgb(var(--ws-ink));
-  background: rgb(var(--ws-surface));
-  border: 1px solid rgb(var(--ws-muted));
-  border-radius: 8px;
-  padding: 8px;
-  font-size: 16px;
-}
 .ws-step-work .ws-btn { justify-self: start; max-width: 100%; white-space: normal; }
 @media (max-width: 520px) {
   .ws-guided-step .ws-step-work { margin-inline-start: 0; }
