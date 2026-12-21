@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## rel-b3a32a7 - 2026-12-20
+
+API revision `aws:b3a32a7`. Previous release `rel-af552f6` (roll back there).
+
+- #651 Simplify People leave, approvals and employee self-service across desktop and mobile
+
 ## rel-c5f4968 - 2026-12-09
 
 API revision `aws:c5f4968`. Previous release `rel-d81ea87` (roll back there).
