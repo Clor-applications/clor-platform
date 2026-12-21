@@ -79,13 +79,13 @@ describe('1. Mark paid on CLOR’s invoice', () => {
     const real = platformPrisma.billingInvoice.findUnique.bind(platformPrisma.billingInvoice);
     vi.spyOn(platformPrisma.billingInvoice, 'findUnique').mockImplementationOnce((async (args: any) => {
       const row = await real(args);
-      await applyGatewayEvent({ gateway: 'razorpay', eventId: `payment_link.paid:${linkId}`, type: 'payment_link.paid', accountId: acc, invoice: { invoiceId: inv.id, linkId, amountPaid: 100000 }, raw: {} });
+      await applyGatewayEvent({ gateway: 'razorpay', eventId: `payment_link.paid:${linkId}`, type: 'payment_link.paid', accountId: acc, reference: 'pay_' + linkId, invoice: { invoiceId: inv.id, linkId, amountPaid: 100000, currency: 'INR' }, raw: {} });
       return row;
     }) as any);
     await expect(markInvoicePaid(inv.id, { reference, paidOn: new Date() }, 'race-staff')).rejects.toThrow(/changed a moment ago/);
     vi.restoreAllMocks();
     expect((await subOf(acc)).currentPeriodEnd).toEqual(paidUntil(end, 1, null));
-    expect((await platformPrisma.billingInvoice.findUniqueOrThrow({ where: { id: inv.id } })).paymentReference).toBe(linkId);
+    expect((await platformPrisma.billingInvoice.findUniqueOrThrow({ where: { id: inv.id } })).paymentReference).toBe('pay_' + linkId);
     /* The staff payment is not left in the log as applied. */
     expect(await platformPrisma.paymentEvent.count({ where: { gateway: 'manual', eventId: `manual:${reference}` } })).toBe(0);
   });

@@ -1,3 +1,4 @@
+import { requestAdjustment } from './paymentReview.js';
 import { Prisma } from '../generated/platform/index.js';
 import QRCode from 'qrcode';
 import { unitWord } from '../services/pricing/deals.js';
@@ -8,7 +9,7 @@ import { deriveStateCodeFromInput, gstinStateCode, isValidGstinChecksum, isValid
 import { gstOn } from '../services/pricing/engine.js';
 import { taxSetting } from '../services/pricing/settings.js';
 import { APP_CATALOG } from '../constants/appCatalog.js';
-import { recordInvoicePayment, recordInvoicePaymentTransaction } from './events.js';
+import { receiptNumber, recordInvoicePayment, recordInvoicePaymentTransaction } from './events.js';
 import { spendSubscriptionCredits } from './subscriptionCredits.js';
 import { syncAccountEntitlement } from '../services/subscriptions.js';
 import { cancelUnsentInvoiceMail } from './invoiceMailCancel.js';
@@ -269,10 +270,11 @@ export async function issueInvoice(id: string, userId: string | null, opts: { du
 /** Mark paid: the UTR of a UPI or bank payment. Recorded as a payment, and the subscription moves on by the invoice's months. */
 export async function markInvoicePaid(
   id: string,
-  input: { reference: string; paidOn: Date; amount?: number | null; tdsDeducted?: number | null; acceptShort?: boolean },
+  input: { reference: string; paidOn: Date; amount?: number | null; tdsDeducted?: number | null; acceptShort?: boolean; note?: string },
   userId: string,
 ) {
   const inv = await getInvoice(id);
+  if (inv.paymentReviewId) throw new PaymentsError('Resolve the payment review in Payments first.', 409);
   if (inv.status === 'PAID') throw new PaymentsError('This invoice is already paid.', 409);
   if (inv.status !== 'ISSUED') throw new PaymentsError('Only an issued invoice can be marked paid.', 409);
   /* Round 67 "tdsonours": a company that deducted tax at source pays the total less the TDS; the invoice is still paid in full. */
@@ -282,17 +284,22 @@ export async function markInvoicePaid(
   /*
    * A short payment still closes the invoice in full, and nothing asks the customer for the rest. That is a
    * decision (CLOR agreed to take less), so it has to be asked for in so many words: a request that does not
-   * say acceptShort is refused, and the shortfall goes on the operator log with the payment.
+   * say acceptShort is refused. A second billing operator checks the agreement before settlement.
    */
   const shortBy = Math.max(0, inv.total - tds - amount);
   if (shortBy > 0 && !input.acceptShort) {
     throw new PaymentsError(`This is ₹${(shortBy / 100).toFixed(2)} short of the invoice. Mark it paid only if CLOR agreed to take less, and say so.`, 409);
   }
+  if (amount + tds > inv.total) throw new PaymentsError('This exceeds the invoice. Check the bank payment with Finance before recording it.', 409);
+  if (shortBy) {
+    if (!input.note || input.note.trim().length < 8) throw new PaymentsError('Explain why CLOR agreed to accept less.', 400);
+    const pending = await requestAdjustment(inv, userId, { amount, tds, reference: input.reference, paidOn: input.paidOn, note: input.note.trim() });
+    return { ...pending, invoice: await getInvoice(id), shortBy, paidUntil: null };
+  }
   /* The claim on the invoice comes first, in one transaction with the payment and the subscription (events.ts). */
   const r = await outsideTenant('billing: mark an invoice paid', () =>
-    recordInvoicePayment({ invoiceId: id, number: inv.number, accountId: inv.accountId, amount, reference: input.reference, paidOn: input.paidOn, months: inv.months, periodStart: inv.periodStart, userId }),
+    recordInvoicePayment({ invoiceId: id, number: inv.number, accountId: inv.accountId, amount, tdsDeducted: tds, reference: input.reference, paidOn: input.paidOn, months: inv.months, periodStart: inv.periodStart, userId }),
   );
-  if (tds) await outsideTenant('billing: TDS on a payment', () => platformPrisma.billingInvoice.update({ where: { id }, data: { tdsDeducted: tds } }));
   return { invoice: await getInvoice(id), paidUntil: r.paidUntil, detail: r.detail, shortBy };
 }
 
@@ -301,9 +308,10 @@ export async function voidInvoice(id: string, reason: string, userId: string) {
   const inv = await getInvoice(id);
   if (inv.status === 'DRAFT') throw new PaymentsError('A draft is discarded, not cancelled.', 409);
   if (inv.status === 'PAID') throw new PaymentsError('A paid invoice cannot be cancelled. Refund the customer and raise a credit note in Books.', 409);
+  if (inv.paymentReviewId) throw new PaymentsError('Resolve the payment review in Payments first.', 409);
   if (inv.status === 'VOID') throw new PaymentsError('This invoice is already cancelled.', 409);
   await outsideTenant('billing: cancel an invoice', () =>
-    platformPrisma.billingInvoice.updateMany({ where: { id, status: 'ISSUED' }, data: { status: 'VOID', voidedAt: new Date(), voidReason: reason.slice(0, 300), voidedByUserId: userId } }),
+    platformPrisma.billingInvoice.updateMany({ where: { id, status: 'ISSUED', paymentReviewId: null }, data: { status: 'VOID', voidedAt: new Date(), voidReason: reason.slice(0, 300), voidedByUserId: userId } }),
   );
   const after = await getInvoice(id);
   /* Cancelled: an email asking for its money that had not gone yet does not go. */
@@ -336,7 +344,7 @@ const PAGE = 50;
 export async function listInvoices(q: { status?: string; accountId?: string; before?: string }) {
   return outsideTenant('billing: invoices', async () => {
     const where: any = {};
-    if (q.status === 'OVERDUE') Object.assign(where, { status: 'ISSUED', dueDate: { lt: new Date() } });
+    if (q.status === 'OVERDUE') Object.assign(where, { status: 'ISSUED', paymentReviewId: null, dueDate: { lt: new Date() } });
     else if (q.status && (INVOICE_STATUSES as readonly string[]).includes(q.status)) where.status = q.status;
     if (q.accountId) where.accountId = q.accountId;
     if (q.before && !Number.isNaN(Date.parse(q.before))) where.createdAt = { lt: new Date(q.before) };
@@ -344,7 +352,7 @@ export async function listInvoices(q: { status?: string; accountId?: string; bef
     const names = await platformPrisma.account.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.accountId))] } }, select: { id: true, name: true, code: true } });
     const nameOf = new Map(names.map((a) => [a.id, a]));
     const counts = await platformPrisma.billingInvoice.groupBy({ by: ['status'], _count: { _all: true }, _sum: { total: true } });
-    const overdue = await platformPrisma.billingInvoice.aggregate({ where: { status: 'ISSUED', dueDate: { lt: new Date() } }, _count: { _all: true }, _sum: { total: true } });
+    const overdue = await platformPrisma.billingInvoice.aggregate({ where: { status: 'ISSUED', paymentReviewId: null, dueDate: { lt: new Date() } }, _count: { _all: true }, _sum: { total: true } });
     return {
       invoices: rows.slice(0, PAGE).map((r) => ({ ...summary(r), account: nameOf.get(r.accountId) || null })),
       hasMore: rows.length > PAGE,
@@ -361,7 +369,8 @@ export const summary = (r: any) => ({
   number: r.number,
   accountId: r.accountId,
   status: r.status,
-  overdue: isOverdue(r),
+  overdue: !r.paymentReviewId && isOverdue(r),
+  checkingPayment: Boolean(r.paymentReviewId),
   issueDate: r.issueDate,
   dueDate: r.dueDate,
   /* The taxable value, the GST on it and the period billed: the customer's list shows them per row. */
@@ -401,7 +410,9 @@ export function customerView(inv: any) {
     id: inv.id,
     number: inv.number,
     status: inv.status,
-    overdue: isOverdue(inv),
+    overdue: !inv.paymentReviewId && isOverdue(inv),
+    checkingPayment: Boolean(inv.paymentReviewId),
+    receipt: inv.status === 'PAID' && inv.paymentEventId ? receiptNumber(inv.number) : null,
     issueDate: inv.issueDate,
     dueDate: inv.dueDate,
     periodStart: inv.periodStart,
@@ -414,7 +425,7 @@ export function customerView(inv: any) {
     buyer: inv.buyer,
     seller: inv.seller,
     note: inv.note,
-    payTo: inv.status === 'ISSUED' ? inv.payTo : null,
+    payTo: inv.status === 'ISSUED' && !inv.paymentReviewId ? inv.payTo : null,
     paidAt: inv.paidAt,
     paidAmount: inv.paidAmount,
     paymentReference: inv.paymentReference,

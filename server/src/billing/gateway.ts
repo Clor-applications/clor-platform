@@ -30,7 +30,7 @@ export type NormalizedEvent = {
   /** The provider's payment id, or a UTR. */
   reference?: string | null;
   /** A payment link for one of CLOR's invoices was paid (billing/payLinks.ts). */
-  invoice?: { invoiceId: string | null; linkId: string; amountPaid: number | null };
+  invoice?: { invoiceId: string | null; linkId: string; amountPaid: number | null; currency?: string | null; conflict?: boolean };
   /** When the provider says the event happened, if it says. Puts a late event behind a newer one (billing/events.ts). */
   occurredAt?: Date;
   raw: unknown;
@@ -49,7 +49,7 @@ export type PayLinkInput = {
 };
 export type PayLink = { id: string; url: string };
 /** A payment link as the provider sees it now. */
-export type PayLinkStatus = { paid: boolean; amountPaid: number | null; paymentId: string | null };
+export type PayLinkStatus = { paid: boolean; amountPaid: number | null; paymentId: string | null; currency?: string | null };
 /** A provider refused to make a link, in a sentence the customer can act on. */
 export class PayLinkError extends Error {}
 /** A webhook checked: the event, or the plain reason it was refused. */

@@ -211,7 +211,7 @@ billingRouter.get('/billing/invoices/:id', async (req, res) => {
   if (!(await seesAccountInvoices(req))) return res.status(403).json({ error: 'Only the people who look after this account see its invoices.' });
   try {
     const [inv, online, mayPay] = await Promise.all([invoiceForAccount(req.tenant!.accountId, String(req.params.id)), onlinePayment(), mayPayInvoices(req)]);
-    res.json({ ...inv, payOnline: online.available && mayPay && inv.status === 'ISSUED' });
+    res.json({ ...inv, payOnline: online.available && mayPay && inv.status === 'ISSUED' && !inv.checkingPayment });
   } catch (e) {
     if (e instanceof PaymentsError) return res.status(e.status).json({ error: e.message });
     throw e;

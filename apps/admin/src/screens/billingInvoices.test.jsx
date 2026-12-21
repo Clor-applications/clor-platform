@@ -20,6 +20,37 @@ const invoice = {
 };
 
 describe('invoices in Workspace, Billing', () => {
+  it('removes every payment prompt while Finance is reviewing an invoice', async () => {
+    const held = { ...invoice, checkingPayment: true, payOnline: true };
+    fetches.call.mockImplementation(async path => path === '/billing/invoices' ? { invoices: [held] } : held);
+    render(<BillingPreview />);
+    fireEvent.click(await screen.findByRole('button', { name: invoice.number }));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(await drawer.findByText(/Please do not pay again/)).toBeVisible();
+    expect(drawer.queryByRole('button', { name: /Pay .* online/ })).toBeNull();
+    expect(drawer.queryByAltText(/UPI QR/)).toBeNull();
+    expect(screen.queryByText(/One invoice is unpaid/)).toBeNull();
+  });
+  it('shows one printable receipt with the provider reference after matching', async () => {
+    const paid = { ...invoice, status: 'PAID', paidAt: invoice.issueDate, paidAmount: invoice.total, receipt: 'RCPT-0007', paymentReference: 'pay_123' };
+    fetches.call.mockImplementation(async path => path === '/billing/invoices' ? { invoices: [paid] } : paid);
+    render(<BillingPreview />);
+    fireEvent.click(await screen.findByRole('button', { name: invoice.number }));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(await drawer.findAllByText(/Payment receipt · RCPT-0007/)).toHaveLength(1);
+    expect(drawer.getByText(/reference pay_123/)).toBeVisible();
+  });
+
+  it('explains the remaining difference and uses the Indian bank date on the receipt', async () => {
+    const paid = { ...invoice, status: 'PAID', paidAt: '2026-11-09T18:30:00.000Z', paidAmount: 227500, tdsDeducted: 5000, receipt: 'RCPT-0007' };
+    fetches.call.mockImplementation(async path => path === '/billing/invoices' ? { invoices: [paid] } : paid);
+    render(<BillingPreview />);
+    fireEvent.click(await screen.findByRole('button', { name: invoice.number }));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(await drawer.findByText(/Paid ₹2,275\.00 on 10 Nov 2026, with ₹50\.00 TDS deducted/)).toBeVisible();
+    expect(drawer.getByText(/CLOR accepted ₹150\.00 less\. Nothing more is due/)).toBeVisible();
+  });
+
   it('lists the account’s invoices and opens one with its UPI QR and bank account', async () => {
     fetches.call.mockImplementation(async (path) => (path === '/billing/invoices' ? { invoices: [{ ...invoice }] } : invoice));
     render(<BillingPreview />);

@@ -103,19 +103,19 @@ const monthsWord = (n) => (Number(n) === 1 ? '1 month' : `${n} months`);
 /**
  * What marking an invoice paid will do, in words, for the last check before it goes:
  * the amount, the customer, the months it pays for, and a plain warning when the money is short.
- * A short amount still closes the invoice in full; the server takes it only with acceptShort, which this
- * confirmation sends (billing/invoices.ts markInvoicePaid).
+ * Short payments pause collection until a second billing operator approves.
  */
 export function markPaidWords(inv, amount, tds = 0) {
   const who = inv.account?.name || inv.buyerName || inv.buyer?.name || 'the customer';
   const covered = amount + (tds || 0);
   const lines = [
     `${inr(amount)} from ${who}${tds ? `, with ${inr(tds)} TDS kept back` : ''}, against ${inv.number || 'this invoice'} for ${inr(inv.total)}.`,
-    `The invoice closes as paid and the subscription is paid for ${monthsWord(inv.months || 1)} more.`,
+    inv.source === 'ADDON' ? 'Settlement keeps the added seats on the plan.' :
+      `Settlement covers ${monthsWord(inv.months || 1)} more on an active plan. Paused and cancelled plans stay closed.`,
   ];
   const short = inv.total - covered;
-  if (short > 0) lines.push(`This is ${inr(short)} short of the invoice. It is still marked paid in full and nothing asks the customer for the rest, so only go on if CLOR agreed to take less.`);
-  else if (short < 0) lines.push(`This is ${inr(-short)} more than the invoice. The extra is not kept as credit.`);
+  if (short > 0) lines.push(`This is ${inr(short)} short of the invoice. Payment requests pause until another billing operator reviews the agreement in Payments. Approval closes the invoice and waives the difference.`);
+  else if (short < 0) lines.push(`This is ${inr(-short)} more than the invoice. Check the amount with Finance before recording it.`);
   return { short: Math.max(0, short), message: lines.join(' ') };
 }
 
@@ -248,7 +248,7 @@ export function Invoices({ role, openInvoice, initialStatus = 'all' }) {
                     {inr(r.total)}
                   </td>
                   <td>
-                    <InvoiceStatus status={r.status} overdue={r.overdue} />
+                    {r.checkingPayment ? <span className="ws-pill ws-pill--warn">Finance review</span> : <InvoiceStatus status={r.status} overdue={r.overdue} />}
                   </td>
                   {chasing ? (
                     <>
@@ -543,7 +543,7 @@ export function InvoiceForm({ invoice = null, onClose, onSaved }) {
 }
 
 /* --------------------------------------------------------- one invoice */
-export function InvoicePage({ id, role, back, openCustomer }) {
+export function InvoicePage({ id, role, back, openCustomer, openReviews }) {
   const [inv, setInv] = useState(null);
   const [error, setError] = useState('');
   const [doing, setDoing] = useState(null);
@@ -567,7 +567,7 @@ export function InvoicePage({ id, role, back, openCustomer }) {
   }, [numbered, loadSends]);
   if (!inv) return error ? <Err onRetry={load}>{error}</Err> : <Loading />;
   const mayChange = may(role, 'BILLING');
-  const mayEmail = mayChange && inv.status === 'ISSUED' && Boolean(inv.emailTo);
+  const mayEmail = mayChange && !inv.checkingPayment && inv.status === 'ISSUED' && Boolean(inv.emailTo);
   const email = async (kind) => {
     setDoing(kind);
     const r = await emailInvoice(inv, kind, inv.emailTo);
@@ -610,7 +610,7 @@ export function InvoicePage({ id, role, back, openCustomer }) {
     ? null
     : inv.status === 'DRAFT'
       ? ['issue', 'Issue invoice']
-      : inv.status === 'ISSUED'
+      : inv.status === 'ISSUED' && !inv.checkingPayment
         ? ['paid', 'Mark paid']
         : null;
   return (
@@ -620,7 +620,7 @@ export function InvoicePage({ id, role, back, openCustomer }) {
         title={inv.number || 'Draft invoice'}
         counts={
           <span className="flex items-center gap-2 flex-wrap">
-            <InvoiceStatus status={inv.status} overdue={inv.overdue} />
+            {inv.checkingPayment ? <span className="ws-pill ws-pill--warn">Finance review</span> : <InvoiceStatus status={inv.status} overdue={inv.overdue} />}
             <span>
               {inv.account ? (
                 <button type="button" className="ws-name-link" onClick={() => openCustomer(inv.account.id)}>
@@ -655,7 +655,7 @@ export function InvoicePage({ id, role, back, openCustomer }) {
               </span>
             ) : null}
             {inv.status === 'ISSUED' && inv.remindersOff ? <span>Automatic reminders are stopped for this invoice</span> : null}
-            {mayChange && inv.status === 'ISSUED' ? (
+            {mayChange && !inv.checkingPayment && inv.status === 'ISSUED' ? (
               <button type="button" className="ws-link" disabled={doing === 'reminders'} onClick={() => setReminders(!inv.remindersOff)}>
                 {inv.remindersOff ? 'Allow automatic reminders again' : 'Stop automatic reminders for this invoice'}
               </button>
@@ -687,7 +687,7 @@ export function InvoicePage({ id, role, back, openCustomer }) {
                 </button>
               </>
             ) : null}
-            {inv.status === 'ISSUED' ? (
+            {inv.status === 'ISSUED' && !inv.checkingPayment ? (
               <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setDoing('void')}>
                 Cancel the invoice
               </button>
@@ -736,6 +736,7 @@ export function InvoicePage({ id, role, back, openCustomer }) {
 
         {inv.status === 'ISSUED' && !inv.emailTo ? <p className="ws-item-sub">No email on this invoice and no owner to send to, so it cannot be emailed or reminded.</p> : null}
 
+        {inv.checkingPayment && openReviews && <button className="ws-btn ws-btn--quiet" onClick={openReviews}>Open Finance reviews</button>}
         <InvoiceDocument invoice={inv} />
 
         {numbered ? <EmailsSent sends={sends} /> : null}
@@ -805,7 +806,7 @@ export function InvoicePage({ id, role, back, openCustomer }) {
         onClose={() => setDoing(null)}
         onConfirm={async (reason) => done(await opsVoidInvoice(inv.id, reason), `${inv.number} is cancelled.`)}
       />
-      {doing === 'paid' ? <MarkPaid inv={inv} onClose={() => setDoing(null)} onDone={(r) => done(r, r.paidUntil ? `Paid. ${inv.account?.name || 'The account'} is paid until ${day(r.paidUntil)}.` : 'Paid.')} /> : null}
+      {doing === 'paid' ? <MarkPaid inv={inv} onClose={() => setDoing(null)} onDone={(r) => done(r, r.reviewId ? r.paymentDetail : r.paidUntil ? `Paid. ${inv.account?.name || 'The account'} is paid until ${day(r.paidUntil)}.` : 'Paid.')} /> : null}
     </>
   );
 }
@@ -854,7 +855,7 @@ function EmailsSent({ sends }) {
 }
 
 function MarkPaid({ inv, onClose, onDone }) {
-  const [first] = useState(() => ({ reference: '', paidOn: today(), amount: rupeesText(inv.total), tds: '' }));
+  const [first] = useState(() => ({ reference: '', paidOn: today(), amount: rupeesText(inv.total), tds: '', note: '' }));
   const [f, setF] = useState(first);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -863,6 +864,7 @@ function MarkPaid({ inv, onClose, onDone }) {
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const amount = toPaise(f.amount);
   const tds = f.tds.trim() ? toPaise(f.tds) : 0;
+  const short = Boolean(amount && amount + tds < inv.total);
   /* Round 67: TDS the customer kept back. Until the amount is typed over, it follows the total less the TDS. */
   const setTds = (e) => {
     const v = e.target.value;
@@ -878,22 +880,24 @@ function MarkPaid({ inv, onClose, onDone }) {
     if (!/^[A-Za-z0-9/-]{6,40}$/.test(f.reference.trim())) found.reference = 'Enter the UTR or bank reference: 6 to 40 letters and digits.';
     if (!f.paidOn) found.paidOn = 'Enter the date the money arrived.';
     if (!amount) found.amount = 'Enter the amount received, in rupees, like 11800 or 11800.50.';
+    if (amount + tds > inv.total) found.amount = 'The amount and TDS exceed the invoice. Check the difference with Finance.';
+    if (short && f.note.trim().length < 8) found.note = 'Explain the agreement in at least 8 characters.';
     if (f.tds.trim() && !tds) found.tds = 'Enter the TDS in rupees, or leave it empty.';
     setProblems(found);
     if (Object.keys(found).length) return;
     /* The last look: the amount, the customer, the months, and the shortfall when there is one. */
     const words = markPaidWords(inv, amount, tds);
     const ok = await confirmDialog({
-      title: words.short ? `Mark ${inv.number} paid, ${inr(words.short)} short?` : `Mark ${inv.number} paid?`,
+      title: words.short ? `Request approval for a ${inr(words.short)} shortfall?` : `Mark ${inv.number} paid?`,
       message: words.message,
-      confirmLabel: words.short ? 'Mark paid anyway' : 'Mark paid',
+      confirmLabel: words.short ? 'Send for approval' : 'Mark paid',
       cancelLabel: 'Go back',
       tone: words.short ? 'danger' : 'primary',
     });
     if (!ok) return;
     setBusy(true);
     try {
-      onDone(await opsMarkInvoicePaid(inv.id, { reference: f.reference.trim(), paidOn: f.paidOn, amount, tdsDeducted: tds || null, acceptShort: words.short > 0 }));
+      onDone(await opsMarkInvoicePaid(inv.id, { reference: f.reference.trim(), paidOn: f.paidOn, amount, tdsDeducted: tds || null, acceptShort: words.short > 0, ...(short ? { note: f.note.trim() } : {}) }));
     } catch (e) {
       setError(errorWords(e, 'mark the invoice paid'));
     } finally {
@@ -905,17 +909,17 @@ function MarkPaid({ inv, onClose, onDone }) {
       open
       onClose={() => !busy && onClose()}
       dirty={dirty || busy}
-      title={`Mark ${inv.number} paid`}
-      description={`A UPI or bank transfer that reached CLOR’s account. The subscription becomes active for ${inv.months === 1 ? '1 month' : `${inv.months} months`}, and the payment goes in the Payments log.`}
-      actions={
-        <>
+      title={`Payment · ${inv.number}`}
+      description="Record a UPI or bank transfer that reached CLOR’s account. A short payment needs a second person’s approval."
+      footer={
+        <div className="ws flex flex-wrap justify-end gap-2">
           <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={onClose}>
             Cancel
           </button>
           <Button plain className="ws-btn ws-btn--primary" loading={busy} onClick={save}>
-            Mark paid
+            {short ? 'Request approval' : 'Mark paid'}
           </Button>
-        </>
+        </div>
       }
     >
       <div className="grid gap-5">
@@ -939,6 +943,10 @@ function MarkPaid({ inv, onClose, onDone }) {
             <FieldMsg errors={problems} k="tds" idBase="paid" />
           </Field>
         </div>
+        {short && <Field id="paid-note" label="Why did CLOR agree to accept less?" hint="Give the agreement or approval reference. Leave out bank details. A second billing operator checks this in Payments.">
+          <textarea id="paid-note" className="ui-input mb-5" rows={3} maxLength={500} value={f.note} onChange={set('note')} {...fieldErr(problems, 'note', 'paid')} />
+          <FieldMsg errors={problems} k="note" idBase="paid" />
+        </Field>}
         <p className="ws-card-blurb">Saving asks for a code from your authenticator app. It goes in the Staff audit log.</p>
         <Err>{error}</Err>
       </div>

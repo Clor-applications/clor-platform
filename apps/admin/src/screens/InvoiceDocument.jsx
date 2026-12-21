@@ -1,3 +1,4 @@
+import './invoicePaper.css';
 import React from 'react';
 
 /**
@@ -19,7 +20,7 @@ export function inr(paise) {
   const fraction = abs % 100;
   return `${n < 0 ? '−' : ''}₹${rest ? `${rest},` : ''}${last3}.${String(fraction).padStart(2, '0')}`;
 }
-const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const day = (d) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '—');
 const dateText = (iso) => (iso ? day(`${iso}T00:00:00+05:30`) : null);
 
 export const STATUS_WORD = { DRAFT: 'Draft', ISSUED: 'Unpaid', PAID: 'Paid', VOID: 'Cancelled' };
@@ -58,9 +59,10 @@ export function InvoiceDocument({ invoice: inv, from = null, proforma = false })
   const seller = inv.seller || from || { legalName: 'CLOR Applications Private Limited' };
   const lines = Array.isArray(inv.lines) ? inv.lines : [];
   const period = inv.periodStart || inv.periodEnd ? [dateText(inv.periodStart), dateText(inv.periodEnd)].filter(Boolean).join(' to ') : null;
-  const pay = inv.status === 'PAID' || inv.status === 'VOID' ? null : inv.payTo;
+  const difference = inv.paidAmount == null ? 0 : inv.total - inv.paidAmount - (inv.tdsDeducted || 0);
+  const pay = inv.checkingPayment || inv.status === 'PAID' || inv.status === 'VOID' ? null : inv.payTo;
   return (
-    <article style={paper} aria-label={inv.number ? `Invoice ${inv.number}` : 'Draft invoice'}>
+    <article tabIndex={0} className="clor-invoice-paper" style={paper} aria-label={inv.number ? `Invoice ${inv.number}` : 'Draft invoice'}>
       <header style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 16, marginBottom: 24 }}>
         <div>
           <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.01em' }}>{proforma ? 'Proforma invoice' : seller.gstin ? 'Tax invoice' : 'Invoice'}</div>
@@ -90,12 +92,12 @@ export function InvoiceDocument({ invoice: inv, from = null, proforma = false })
         </dl>
       </header>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(14rem, 1fr))', gap: 24, marginBottom: 24 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 14rem), 1fr))', gap: 24, marginBottom: 24 }}>
         <Party title="From" p={seller} />
         <Party title="Bill to" p={inv.buyer} />
       </div>
 
-      <div style={{ overflowX: 'auto' }}>
+      <div className="clor-invoice-lines">
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
           <thead>
             <tr style={{ color: ink2, textAlign: 'left' }}>
@@ -109,11 +111,11 @@ export function InvoiceDocument({ invoice: inv, from = null, proforma = false })
           <tbody>
             {lines.map((l, i) => (
               <tr key={i}>
-                <td style={cell}>{l.description}</td>
-                {seller.sac ? <td style={cell}>{seller.sac}</td> : null}
-                <td style={{ ...cell, ...num }}>{l.quantity}</td>
-                <td style={{ ...cell, ...num }}>{inr(l.unitAmount)}</td>
-                <td style={{ ...cell, ...num }}>{inr(l.amount)}</td>
+                <td data-label="Description" style={cell}>{l.description}</td>
+                {seller.sac ? <td data-label="SAC" style={cell}>{seller.sac}</td> : null}
+                <td data-label="Qty" style={{ ...cell, ...num }}>{l.quantity}</td>
+                <td data-label="Price" style={{ ...cell, ...num }}>{inr(l.unitAmount)}</td>
+                <td data-label="Amount" style={{ ...cell, ...num }}>{inr(l.amount)}</td>
               </tr>
             ))}
           </tbody>
@@ -148,19 +150,24 @@ export function InvoiceDocument({ invoice: inv, from = null, proforma = false })
       </dl>
       {!tax.charged ? <p style={{ color: ink2, fontSize: 13, marginTop: 8, textAlign: 'right' }}>No GST: CLOR is not yet registered for GST.</p> : null}
 
+      {inv.checkingPayment && <p role="status" className="ws-notice" style={{ marginTop: 24 }}>
+        <strong>Payment under review</strong> · Please do not pay again. CLOR Finance is checking the payment. For help, contact support with invoice {inv.number}.
+      </p>}
       {inv.status === 'PAID' ? (
-        <p style={{ marginTop: 24, fontWeight: 600 }}>
+        <p style={{ marginTop: 24, fontWeight: 600, overflowWrap: 'anywhere' }}>
+          {inv.receipt && <><strong>Payment receipt · {inv.receipt}</strong><br /></>}
           Paid {inr(inv.paidAmount)} on {day(inv.paidAt)}
           {inv.paymentReference ? `, reference ${inv.paymentReference}` : ''}
-          {inv.tdsDeducted ? `, with ${inr(inv.tdsDeducted)} TDS deducted` : ''}. Thank you.
+          {inv.tdsDeducted ? `, with ${inr(inv.tdsDeducted)} TDS deducted` : ''}.
+          {difference > 0 ? <><br />CLOR accepted {inr(difference)} less. Nothing more is due on this invoice.</> : ' Thank you.'}
         </p>
       ) : null}
       {inv.status === 'VOID' ? <p style={{ marginTop: 24, fontWeight: 600 }}>Cancelled on {day(inv.voidedAt)}. Nothing is due on this invoice.</p> : null}
 
       {pay ? (
-        <section aria-label="How to pay" style={{ marginTop: 32, paddingTop: 24, borderTop: `1px solid ${rule}`, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(14rem, 1fr))', gap: 24 }}>
+        <section aria-label="How to pay" style={{ marginTop: 32, paddingTop: 24, borderTop: `1px solid ${rule}`, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 14rem), 1fr))', gap: 24 }}>
           {pay.upiId || pay.qr ? (
-            <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
               {pay.qr ? <img src={pay.qr} alt={`UPI QR code to pay ${inr(inv.total)} to ${pay.upiId || 'CLOR'}`} width={132} height={132} style={{ border: `1px solid ${rule}`, borderRadius: 8 }} /> : null}
               <div>
                 <div style={label}>Pay by UPI</div>
@@ -177,7 +184,7 @@ export function InvoiceDocument({ invoice: inv, from = null, proforma = false })
                 <dt style={{ color: ink2 }}>Name</dt>
                 <dd style={{ margin: 0 }}>{pay.bank.accountName}</dd>
                 <dt style={{ color: ink2 }}>Account</dt>
-                <dd style={{ margin: 0, ...num, textAlign: 'left' }}>{pay.bank.accountNumber}</dd>
+                <dd style={{ margin: 0, fontVariantNumeric: 'tabular-nums', textAlign: 'left' }}>{pay.bank.accountNumber}</dd>
                 <dt style={{ color: ink2 }}>IFSC</dt>
                 <dd style={{ margin: 0 }}>{pay.bank.ifsc}</dd>
                 {pay.bank.bankName ? (

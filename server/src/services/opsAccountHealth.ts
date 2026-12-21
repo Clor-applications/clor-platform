@@ -85,7 +85,7 @@ export async function healthCounts(accountIds: string[], now = Date.now()) {
   if (!accountIds.length) return empty;
   const inIds = { in: accountIds };
   const [overdue, failed, tickets] = await Promise.all([
-    platformPrisma.billingInvoice.groupBy({ by: ['accountId'], where: { accountId: inIds, status: 'ISSUED', dueDate: { lt: new Date(now) } }, _count: true }),
+    platformPrisma.billingInvoice.groupBy({ by: ['accountId'], where: { accountId: inIds, status: 'ISSUED', paymentReviewId: null, dueDate: { lt: new Date(now) } }, _count: true }),
     platformPrisma.paymentEvent.groupBy({ by: ['accountId'], where: { accountId: inIds, status: 'FAILED', receivedAt: { gte: new Date(now - 7 * DAY) } }, _count: true }),
     platformPrisma.supportTicket.groupBy({ by: ['accountId', 'priority'], where: { accountId: inIds, status: 'OPEN' }, _count: true }),
   ]);

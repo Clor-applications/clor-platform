@@ -98,7 +98,7 @@ export async function collectFindings(now = Date.now()): Promise<Finding[]> {
     peoplePrisma.webhookDelivery.count({ where: { status: { in: ['FAILED', 'DEAD'] }, createdAt: { gt: at(DAY) } } }),
     peoplePrisma.attendanceDevice.groupBy({ by: ['accountId'], where: { isActive: true, lastSeenAt: { lt: at(READER_OFFLINE_MS) } }, _count: { _all: true } }),
     platformPrisma.orgClosure.count({ where: { purgeError: { not: null }, deletedAt: null } }),
-    platformPrisma.billingInvoice.findMany({ where: { status: 'ISSUED', dueDate: { lt: new Date(now) } }, select: { id: true, number: true, accountId: true, dueDate: true, total: true }, take: 200 }),
+    platformPrisma.billingInvoice.findMany({ where: { status: 'ISSUED', paymentReviewId: null, dueDate: { lt: new Date(now) } }, select: { id: true, number: true, accountId: true, dueDate: true, total: true }, take: 200 }),
     platformPrisma.supportTicket.findMany({ where: { status: 'OPEN' }, select: { id: true, number: true, subject: true, accountId: true, priority: true, lastCustomerAt: true, createdAt: true }, take: 500 }),
     platformPrisma.subscription.findMany({ where: { status: 'trialing', trialEndsAt: { gt: new Date(now), lt: at(-rules.trialEndingDays * DAY) } }, select: { accountId: true, trialEndsAt: true }, take: 500 }),
   ]);
