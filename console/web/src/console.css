@@ -737,3 +737,20 @@ div.con-row { border-top: 1px solid rgb(var(--border)); }
   .con-pulls td[data-caption]::before { content: attr(data-caption); color: rgb(var(--fg-muted)); }
   .con-pulls .con-detail { padding: 12px; overflow-wrap: anywhere; }
 }
+
+.con-access-notice { display: grid; gap: 16px; max-width: 36rem; line-height: 1.55; overflow-wrap: anywhere; }
+.con-access-notice:focus-visible { outline: 2px solid rgb(var(--fg)); outline-offset: 5px; }
+.con-access-choices { display: flex; gap: 10px; flex-wrap: wrap; }
+.con-access-notice .ui-btn, .con-who .ui-btn { min-height: 44px; min-width: 44px; }
+@media (max-width: 760px) {
+  .con-access-choices > .ui-btn { flex: 1 1 14rem; }
+}
+
+.con-menu-account { display: none; }
+@media (max-width: 760px) {
+  .con-menu-account { display: block; margin: 6px; overflow-wrap: anywhere; font-weight: 600; }
+}
+
+.con-access-retry { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px; margin-bottom: 12px; }
+.con-access-retry .con-notice { margin: 0; flex: 1 1 24rem; }
+.con-access-retry .ui-btn { min-height: 44px; }

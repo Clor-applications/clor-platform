@@ -357,7 +357,7 @@ describe('Pull requests', () => {
 });
 
 describe('signing in', () => {
-  const me = (over = {}) => ({ name: 'owner', role: 'OWNER', via: 'github', authenticator: true, needsCode: false, github: { available: true, connected: true, linked: true, login: 'owner' }, password: { available: false, set: false, email: null }, clor: { available: true, linked: false, email: null }, steppedUpUntil: null, ...over });
+  const me = (over = {}) => ({ id: 'owner', name: 'owner', role: 'OWNER', via: 'github', authenticator: true, needsCode: false, github: { available: true, connected: true, linked: true, login: 'owner' }, password: { available: false, set: false, email: null }, clor: { available: true, linked: false, email: null }, steppedUpUntil: null, ...over });
 
   // protects=the sign-in page offers CLOR only when the Console has it switched on, and always offers GitHub; fails_when=a CLOR button appears while it is off, or GitHub is missing; no_claim=none beyond protects
   it.each([[true, ['Sign in with CLOR', 'Sign in with GitHub']], [false, ['Sign in with GitHub']]])('with CLOR sign-in %s, offers %j', async (clor, links) => {

@@ -14,13 +14,39 @@ export class ApiError extends Error {
   }
 }
 
-async function call(method, path, body) {
+// A browser can change its session in another tab. Bind protected calls to
+// what this tab displayed and retire the entire view on a definitive refusal.
+// STEP_UP, CONNECT_GITHUB and per-action ROLE refusals stay on their own forms.
+let activeView;
+const interruptions = new Set(['SIGN_IN', 'SIGN_IN_CODE', 'NOT_A_MEMBER', 'ENROL', 'ACCOUNT_CHANGED', 'ROLE_CHANGED']);
+
+export function watchConsoleAccess(me, onStop) {
+  const view = { member: me.id, role: me.role, enrolled: me.authenticator, needsCode: me.needsCode, onStop, stopped: false };
+  activeView = view;
+  return () => {
+    if (activeView === view) activeView = undefined;
+  };
+}
+
+function interrupt(view, code) {
+  if (!view || view !== activeView || view.stopped) return;
+  view.stopped = true;
+  view.onStop(code);
+}
+
+async function call(method, path, body, signal) {
+  const view = activeView;
+  const leaving = path === '/auth/sign-out';
+  if (view?.stopped && !leaving) throw new ApiError('Check your Console access before continuing.', 409);
+  const headers = method === 'GET' ? {} : { 'content-type': 'application/json', 'x-console': '1' };
+  if (view?.member) headers['x-console-view'] = view.member + ':' + view.role;
   let res;
   try {
     res = await fetch(`${BASE}/api${path}`, {
       method,
       credentials: 'include',
-      headers: method === 'GET' ? {} : { 'content-type': 'application/json', 'x-console': '1' },
+      signal,
+      headers,
       body: method === 'GET' ? undefined : JSON.stringify(body || {}),
     });
   } catch {
@@ -32,7 +58,11 @@ async function call(method, path, body) {
   } catch {
     /* no body */
   }
+  if (view && !leaving && (view !== activeView || view.stopped)) {
+    throw new ApiError('This page is no longer current. Check the latest result before repeating a change.', 409);
+  }
   if (!res.ok) {
+    if ([401, 403, 409].includes(res.status) && interruptions.has(data?.code)) interrupt(view, data.code);
     const fallback =
       res.status === 401 ? 'You have been signed out. Sign in again.'
         : res.status === 403 ? 'Your role in the Console does not allow this. Ask an owner.'
@@ -42,6 +72,17 @@ async function call(method, path, body) {
     const error = new ApiError(data?.error || fallback, res.status, data?.code);
     if (data?.code === 'CODE_WAIT' && Number.isInteger(data.retryAfter) && data.retryAfter > 0) error.retryAfter = data.retryAfter;
     throw error;
+  }
+  // Also recognise a changed account during a rolling service update.
+  if (view?.member && path === '/me' && data?.id) {
+    const change = data.id !== view.member ? 'ACCOUNT_CHANGED'
+      : data.role !== view.role ? 'ROLE_CHANGED'
+        : view.enrolled && !data.authenticator ? 'ENROL'
+          : !view.needsCode && data.needsCode ? 'SIGN_IN_CODE' : null;
+    if (change) {
+      interrupt(view, change);
+      throw new ApiError('Check your Console access before continuing.', 409, change);
+    }
   }
   return data;
 }
@@ -55,7 +96,7 @@ export const linkClorUrl = `${BASE}/api/auth/clor?link=1`;
 const reviewedPull = ({ headSha, base, baseSha }) => ({ headSha, base, baseSha });
 
 export const api = {
-  me: () => call('GET', '/me'),
+  me: signal => call('GET', '/me', undefined, signal),
   signInOptions: () => call('GET', '/auth/options'),
   passwordSignIn: (email, password) => call('POST', '/auth/password', { email, password }),
   passwordSetup: (email, code, password) => call('POST', '/auth/password/setup', { email, code, password }),

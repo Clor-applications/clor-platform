@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 
-import { connectGithubUrl, linkClorUrl } from './api';
+import { api, connectGithubUrl, linkClorUrl } from './api';
 import { Notice, PageHead, Pill, useAskCode } from './kit';
 
 /* After connecting or linking, the API sends the browser back with one of these. */
@@ -31,6 +31,12 @@ export default function YourSignIn({ me }) {
     try {
       const fresh = me.steppedUpUntil && me.steppedUpUntil - Date.now() > 30_000;
       if (!fresh) await askCode();
+      // A redirect cannot carry the tab's account header. Check again before leaving.
+      const current = await api.me();
+      if (!current?.id || current.id !== me.id || current.role !== me.role || !current.authenticator || current.needsCode) {
+        setError('Check your sign-in before linking an account. Reload Console to continue.');
+        return;
+      }
       window.location.assign(url);
     } catch (e) {
       if (!e.cancelled) setError(e.message);

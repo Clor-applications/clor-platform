@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Activity, Bell, BookOpen, Compass, History, House, PanelsTopLeft, GitPullRequest, KeyRound, ListChecks, LogOut, Menu, Plug, Rocket, Stethoscope, Users } from 'lucide-react';
 
 import ClorMark from '@ui/components/brand/ClorMark';
 
-import { api } from './api';
+import { api, watchConsoleAccess } from './api';
+import AccessNotice from './AccessNotice';
 import { GuardProvider, Loading, Notice } from './kit';
 import OperatorGuide from './OperatorGuide';
 import DeveloperHome from './DeveloperHome';
@@ -67,6 +68,11 @@ export default function App() {
   const [me, setMe] = useState(undefined);
   const [error, setError] = useState('');
   const [leaving, setLeaving] = useState('');
+  const [interruption, setInterruption] = useState('');
+  useLayoutEffect(() => {
+    if (me) return watchConsoleAccess(me, setInterruption);
+  }, [me]);
+
   const signOut = async () => {
     if (leaving === 'busy') return;
     setLeaving('busy');
@@ -74,22 +80,29 @@ export default function App() {
       const result = await api.signOut();
       if (!result?.ok) throw new Error('Unconfirmed sign-out');
       window.location.replace('/');
-    } catch {
-      setLeaving('failed');
+    } catch (e) {
+      if (e.code === 'ACCOUNT_CHANGED') {
+        setInterruption(e.code);
+        setLeaving('');
+      } else setLeaving('failed');
     }
   };
 
-  const load = useCallback(
-    () =>
-      api.me().then(value => {
-        if (typeof value?.authenticator === 'boolean') setMe(value);
-        else setError('Could not confirm your account. Check your connection and try again.');
-      }, (e) => {
-        if (e.status === 401 || e.status === 403) setMe(null);
-        else setError(e.message);
-      }),
-    [],
-  );
+  const request = useRef(0);
+  const load = useCallback(() => {
+    const current = ++request.current;
+    return api.me().then(value => {
+      if (current !== request.current) return;
+      if (typeof value?.authenticator === 'boolean' && typeof value.id === 'string' && value.id && Object.hasOwn(ROLE, value.role)) setMe(value);
+      else setError('Could not confirm your account. Check your connection and try again.');
+    }, (e) => {
+      if (current !== request.current) return;
+      if (e.code === 'NOT_A_MEMBER') setInterruption(e.code);
+      else if (e.status === 401) setMe(null);
+      else if (e.status === 403) setError('This address could not open Console. Use your usual Console address or ask your shift lead for help.');
+      else setError(e.message);
+    });
+  }, []);
   useEffect(() => {
     load();
   }, [load]);
@@ -100,11 +113,14 @@ export default function App() {
       <button type="button" className="ui-btn ui-btn-brand w-full" onClick={signOut}>Retry sign-out</button>
     </div>}
   </Gate>;
+  if (interruption) return <AccessNotice reason={interruption} signOut={me ? signOut : undefined} />;
   if (error) return <main className="con-gate"><div className="con-gate-box"><Notice tone="bad">{error}</Notice><button type="button" className="ui-btn ui-btn-secondary" onClick={() => { setError(''); load(); }}>Try again</button></div></main>;
   if (me === undefined) return <main className="con-gate"><Loading /></main>;
   if (me === null) return <SignIn onDone={load} />;
-  if (!me.authenticator) return <Enrol me={me} onDone={load} onSignOut={signOut} />;
-  if (me.needsCode) return <SignInCode me={me} onDone={load} onSignOut={signOut} />;
+  if (!me.authenticator || me.needsCode) {
+    const Step = me.authenticator ? SignInCode : Enrol;
+    return <><ReturnCheck me={me} /><Step me={me} onDone={load} onSignOut={signOut} /></>;
+  }
 
   return <SignedInConsole key={me.id} me={me} load={load} signOut={signOut} />;
 }
@@ -129,23 +145,72 @@ class ScreenBoundary extends React.Component {
   }
 }
 
+// Recheck on return from another tab without resubmitting the operator's work.
+// A temporary outage must not discard an unfinished note or fake a sign-out.
+function ReturnCheck({ me }) {
+  const [status, setStatus] = useState('');
+  const active = useRef(null);
+  const check = useCallback(async () => {
+    if (document.hidden || active.current) return;
+    const read = new AbortController();
+    active.current = read;
+    const timeout = setTimeout(() => read.abort(), 15000);
+    setStatus(previous => previous ? 'retrying' : '');
+    try {
+      const result = await api.me(read.signal);
+      if (active.current !== read) return;
+      setStatus(result?.id === me.id && result.role === me.role && result.authenticator && !result.needsCode ? '' : 'unavailable');
+    } catch {
+      if (active.current === read) setStatus('unavailable');
+    } finally {
+      clearTimeout(timeout);
+      if (active.current === read) active.current = null;
+    }
+  }, [me]);
+
+  useEffect(() => {
+    const resume = event => { if (event.persisted) check(); };
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('pageshow', resume);
+    return () => {
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('pageshow', resume);
+      active.current?.abort();
+      active.current = null;
+    };
+  }, [check]);
+
+  if (!status) return null;
+  return <div className="con-access-retry">
+    <Notice>We couldn’t check your sign-in when you returned. Check your connection and confirm access before making changes. If this continues, tell your shift lead.</Notice>
+    <button type="button" className="ui-btn ui-btn-secondary" disabled={status === 'retrying'} onClick={check}>
+      {status === 'retrying' ? 'Checking access…' : 'Check access again'}
+    </button>
+  </div>;
+}
+
 function SignedInConsole({ me, load, signOut }) {
   const [path, go, knowledgeQuery] = usePath();
   const notifications = useNotifications(me.id);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const screens = SCREENS.filter((s) => !s.owner || me.role === 'OWNER');
-  const current = screens.find((s) => s.path === path.split('?')[0]) || screens[0];
-  const Screen = current.screen;
+  const address = path.split('?')[0].replace(/\/+$/, '') || '/';
+  const current = screens.find(s => s.path === address);
+  const ownerOnly = !current && SCREENS.some(s => s.path === address && s.owner);
+  const label = current?.label || (ownerOnly ? 'Owner access needed' : 'Page unavailable');
+  const Screen = current?.screen;
   const toggle = useRef(null);
   const main = useRef(null);
-  const previous = useRef(current.path);
+  const previous = useRef(address);
   useEffect(() => {
-    document.querySelector('title')?.replaceChildren(`${current.label} · CLOR Console`);
-    if (previous.current !== current.path) {
+    document.querySelector('title')?.replaceChildren(label + ' · CLOR Console');
+    if (!current || previous.current !== address) {
       main.current?.focus({ preventScroll: true });
-      previous.current = current.path;
+      previous.current = address;
     }
-  }, [current]);
+  }, [current, address, label]);
   useEffect(() => {
     if (!mobileNavOpen) return undefined;
     const close = (event) => {
@@ -176,6 +241,7 @@ function SignedInConsole({ me, load, signOut }) {
             <Menu size={16} aria-hidden="true" /> Menu
           </button>
           <nav id="con-navigation" aria-label="Console" data-mobile-open={mobileNavOpen ? 'true' : undefined}>
+            <p className="con-menu-account">{me.name} · {ROLE[me.role]}</p>
             <ul className="con-nav">
               {screens.filter((s) => !s.hidden).map((s) => (
                 <li key={s.path}>
@@ -198,13 +264,24 @@ function SignedInConsole({ me, load, signOut }) {
           </div>
         </aside>
         <main ref={main} id="con-main" className="con-main" tabIndex={-1}>
-          <ScreenBoundary key={current.path} label={current.label}>
+          <ReturnCheck me={me} />
+          {!current ? <section className="con-access-notice">
+            <h1 className="con-title">{label}</h1>
+            <Notice>{ownerOnly
+              ? 'Only a Console owner can manage staff access. Ask an owner to review the change you need. Never share a password or phone code.'
+              : 'This link may be old or incomplete. Ask the sender for the page name, then find it in the menu. Leave private details out of your message.'}</Notice>
+            <p>Your current role is {ROLE[me.role]}. Opening this link changed nothing.</p>
+            <div className="con-access-choices">
+              <button type="button" className="ui-btn ui-btn-brand" onClick={() => go('/')}>Open Daily overview</button>
+              <button type="button" className="ui-btn ui-btn-secondary" onClick={() => go('/sign-in')}>Check my sign-in</button>
+            </div>
+          </section> : <ScreenBoundary key={current.path} label={current.label}>
             <OperatorGuide current={current} screens={screens} role={me.role} go={go} />
             <React.Suspense fallback={<Loading />}>
               <Screen me={me} go={go} reloadMe={load} notifications={notifications}
                 initialQuery={knowledgeQuery} />
             </React.Suspense>
-          </ScreenBoundary>
+          </ScreenBoundary>}
         </main>
       </div>
     </GuardProvider>
