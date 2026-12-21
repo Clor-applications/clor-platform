@@ -2558,11 +2558,11 @@
   text-underline-offset: 3px;
   white-space: nowrap;
 }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page col.ws-ticket-subject { width: 35%; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page col.ws-ticket-person { width: 24%; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page col.ws-ticket-status { width: 18%; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page col.ws-ticket-updated { width: 12%; }
-:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page col.ws-ticket-action { width: 11%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page col.ws-ticket-subject { width: auto; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page col.ws-ticket-person { width: 18%; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page col.ws-ticket-status { width: 9.5rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page col.ws-ticket-updated { width: 6rem; }
+:root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page col.ws-ticket-action { width: 5.5rem; }
 :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-ticket-table > :is(thead, tbody) > tr > :is(.ws-ticket-subject, .ws-ticket-person) {
   text-align: start !important;
 }
@@ -2606,6 +2606,9 @@
     font-size: 2rem !important;
     line-height: 1.125 !important;
   }
+}
+@media (max-width: 900px) {
+  /* Ticket cells stack at small widths. Keep their full text above the general board row styles. */
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-table-wrap { overflow: visible; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page :is(.ws-ticket-table, .ws-ticket-table tbody) { display: block; width: 100%; min-width: 0; }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-ticket-table colgroup { display: none; }
@@ -2618,18 +2621,20 @@
   }
   :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-ticket-table tbody tr {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: "subject subject subject" "person person person" "status updated action";
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "subject subject" "person person" "status action" "updated action";
     gap: 4px 12px;
     padding: 12px 4px 12px 0;
     border-top: 1px solid rgb(var(--border));
   }
-  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] .ws-support-page .ws-ticket-table tbody td {
+  :root:not(#mo):not(#mo2):not(#mo3):not(#mo4)[data-app='admin'] #main-content .ws-support-page .ws-board .ws-ticket-table tbody tr td {
     display: block;
     min-width: 0;
-    height: auto;
-    padding: 0;
-    border: 0;
+    height: auto !important;
+    max-height: none;
+    white-space: normal;
+    padding: 0 !important;
+    border: 0 !important;
     align-self: center;
     text-align: start !important;
   }
