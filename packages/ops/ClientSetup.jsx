@@ -70,7 +70,7 @@ export default function ClientSetup({ requestId, account }) {
         <strong>{preview.status === 'trialing' ? 'Current trial' : 'Active subscription'} · {appsText(preview.apps)}</strong>
         {preview.companies.length > 1 || !selected
           ? <label>Company
-            <select value={code} disabled={busy} onChange={e => { setCode(e.target.value); setNotice(''); }}>
+            <select className="ui-select" value={code} disabled={busy} onChange={e => { setCode(e.target.value); setNotice(''); }}>
               <option value="">Choose a company</option>
               {preview.companies.map(c => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}
             </select>
