@@ -9,6 +9,7 @@ import { releaseOverview, shiftAdvice, checkMeaning } from './operatorStatus';
 import { api } from './api';
 import { useStatusCheck } from './useStatusCheck';
 import { Notice, PageHead, Pill, When } from './kit';
+import { clientMatches } from './clientQuestions';
 import { incidentGuide, knowledgeHref } from './knowledgeArticles';
 import './developer-home.css';
 
@@ -194,6 +195,8 @@ export default function DeveloperHome({ me, go }) {
       <form role="search" aria-label="Search the Knowledge base" onSubmit={(event) => {
         event.preventDefault();
         const query = String(new FormData(event.currentTarget).get('q') || '').trim();
+        const matches = clientMatches(query);
+        if (matches.length === 1) return go(knowledgeHref(matches[0].id));
         go(query ? `/knowledge?${new URLSearchParams({ q: query })}` : '/knowledge');
       }}>
         <label className="sr-only" htmlFor="developer-knowledge-search">Search the Knowledge base</label>

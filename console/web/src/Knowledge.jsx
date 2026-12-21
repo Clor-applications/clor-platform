@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, LifeBuoy, Search } from 'lucide-react';
 
+import { ClientHandover } from './ClientHandover';
+import { clientMatches } from './clientQuestions';
 import { PageHead } from './kit';
 import { knowledgeArticles, knowledgeHref } from './knowledgeArticles';
 import './knowledge.css';
@@ -35,6 +37,7 @@ function Article({ article, go }) {
       {article.verify ? <section className="con-knowledge-verify" aria-labelledby="knowledge-verify-title">
         <h3 id="knowledge-verify-title">How to verify</h3><p>{article.verify}</p>
       </section> : null}
+      {article.question && <ClientHandover question={article.question} />}
       <div className="con-knowledge-actions">{article.links.map(([label, href]) => (
         <ConsoleLink key={href} href={href} go={go} className="ui-btn ui-btn-secondary">{label}<ArrowRight size={15} aria-hidden="true" /></ConsoleLink>
       ))}</div>
@@ -53,8 +56,10 @@ export default function Knowledge({ go }) {
   const article = knowledgeArticles.find(({ id }) => id === selected);
   const category = categories.find(([id]) => id === params.get('section')) || categories[0];
   const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const suggestions = clientMatches(query);
   const visible = knowledgeArticles.filter((item) => {
     if (category[0] !== 'all' && item.category !== category[1]) return false;
+    if (suggestions.includes(item.question)) return true;
     const searchable = [item.title, item.area, item.category, item.summary, item.keywords, ...item.steps.flat()].join(' ').toLowerCase();
     return terms.every((term) => searchable.includes(term));
   });

@@ -68,6 +68,19 @@ describe('platform control page', () => {
     expect(screen.queryByRole('link', { name: /Console access/ })).toBeNull();
   });
 
+  it('offers a staff handover without changing a customer or requesting a release', async () => {
+    await act(async () => { show('VIEWER', 'operations'); });
+    const choose = screen.getByLabelText('What does the client need?');
+    fireEvent.change(choose, { target: { value: 'Price or approval' } });
+    expect(screen.getByRole('link', { name: /Open Demo requests/ })).toHaveAttribute('href', 'https://ops.clor.in/#/demos');
+    fireEvent.click(screen.getByText('Prepare a note for Billing'));
+    expect(screen.getByText(/Please compare the saved quote/)).toBeVisible();
+    fireEvent.change(choose, { target: { value: 'Free trial' } });
+    expect(screen.queryByText(/Please compare the saved quote/)).toBeNull();
+    expect(screen.getByRole('link', { name: /Open Trials/ })).toHaveAttribute('href', 'https://ops.clor.in/#/trials');
+    expect(api.stage).not.toHaveBeenCalled();
+  });
+
   it('keeps release actions read-only for viewers', async () => {
     show('VIEWER', 'release');
     expect(await screen.findByText(/Full tests must pass/)).toBeTruthy();

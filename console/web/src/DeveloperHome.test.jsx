@@ -75,6 +75,19 @@ describe('Daily overview', () => {
     expect(screen.queryByRole('link', { name: 'Find request' })).toBeNull();
   });
 
+  it('opens a client guide without putting the full call description in the address', async () => {
+    const go = vi.fn();
+    const home = render(<DeveloperHome go={go} me={{ role: 'VIEWER' }} />);
+    const search = await screen.findByRole('searchbox', { name: 'Search the Knowledge base' });
+    fireEvent.change(search, { target: { value: 'discount approval private999' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(go).toHaveBeenCalledWith('/knowledge?guide=client-quote');
+    home.unmount();
+    render(<Knowledge go={go} />);
+    fireEvent.change(screen.getByLabelText('Search articles'), { target: { value: 'how do I reschedule a demo?' } });
+    expect(screen.getByRole('link', { name: /A client needs a demo/ })).toHaveAttribute('href', '/knowledge?guide=client-demo');
+  });
+
   it('opens Knowledge with the submitted query and shows only matching articles', async () => {
     const go = vi.fn();
     const home = render(<DeveloperHome go={go} me={{ role: 'ENGINEER' }} />);

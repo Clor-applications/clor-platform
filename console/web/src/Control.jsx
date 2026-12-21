@@ -4,6 +4,7 @@ import {
   PlugZap, RefreshCw, Rocket, ShieldCheck, SlidersHorizontal, Stethoscope,
 } from 'lucide-react';
 
+import { ClientHelp } from './ClientHandover';
 import { api } from './api';
 import { useStatusCheck } from './useStatusCheck';
 import SavedPlatformChecks from './SavedPlatformChecks';
@@ -261,7 +262,8 @@ function Operations({ go, me }) {
   return (
     <section aria-labelledby="control-ops">
       <h2 id="control-ops">Manage operations</h2>
-      <p className="con-lede">Open the relevant workspace to make changes using your existing permissions.</p>
+      <p className="con-lede">For a client call, choose a question to see who can help. Console access does not grant access to Ops.</p>
+      <ClientHelp />
       <ul className="con-control-operations">
         {OPS.map(({ path, label, detail, Icon }) => (
           <li key={path}>
