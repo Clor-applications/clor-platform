@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
 import request from 'supertest';
@@ -46,6 +47,74 @@ const open = (c: any, body: Record<string, unknown> = {}) =>
   request(app).post('/api/support/tickets').set(at(c)).send({ subject: 'Payslips show the wrong month', body: 'Every payslip for October says September at the top.', category: 'PROBLEM', app: 'payroll', ...body });
 
 describe('customer tickets', () => {
+  it('saves each customer send once, even after a later reply or a change of access', async () => {
+    const owner = await company('receipt'), other = await company('other'), colleague = await member(owner);
+    const submissionId = randomUUID();
+    await open(owner, { submissionId: 'invalid' }).expect(400);
+    const attempts = await Promise.all([open(owner, { submissionId }), open(owner, { submissionId })]);
+    expect(attempts.map(a => a.status).sort()).toEqual([200, 201]);
+    const ticket = attempts[0].body.ticket;
+    expect(attempts[1].body.ticket.id).toBe(ticket.id);
+    expect(ticket.messages).toHaveLength(1);
+    expect(JSON.stringify(ticket)).not.toMatch(/submissionHash|submissionId/);
+    await open(owner, { submissionId, urgent: true }).expect(409);
+    await open(owner, { submissionId, subject: 'Different ticket' }).expect(409);
+    const unrelated = (await open(other, { submissionId }).expect(201)).body.ticket;
+    expect(unrelated.id).not.toBe(ticket.id);
+    const reply = (user: typeof owner, id: string, data: object) =>
+      request(app).post('/api/support/tickets/' + id + '/reply').set(at(user)).send(data);
+    const data = { submissionId: randomUUID(), body: 'Still not working', reviewedAt: ticket.updatedAt };
+    const both = await Promise.all([reply(owner, ticket.id, data).expect(200), reply(owner, ticket.id, data).expect(200)]);
+    expect(both.filter(r => r.body.replayed)).toHaveLength(1);
+    expect(both[0].body.ticket.messages).toHaveLength(2);
+    await reply(owner, ticket.id, { ...data, body: 'Changed message' }).expect(409);
+    await reply(owner, ticket.id, { ...data, submissionId: randomUUID() }).expect(409);
+    await reply(colleague, ticket.id, data).expect(404);
+    await reply(other, ticket.id, data).expect(404);
+    await db(() => platformPrisma.supportTicket.update({ where: { id: ticket.id }, data: { status: 'CLOSED' } }));
+    expect((await reply(owner, ticket.id, data).expect(200)).body.ticket.status).toBe('CLOSED');
+    expect((await open(owner, { submissionId }).expect(200)).body.ticket).toMatchObject({ id: ticket.id, status: 'CLOSED' });
+    expect(await db(() => platformPrisma.supportTicket.count({ where: { accountId: owner.accountId } }))).toBe(1);
+    const privateCase = (await open(colleague).expect(201)).body.ticket;
+    const answer = { submissionId: randomUUID(), body: 'An owner replied.' };
+    await reply(owner, privateCase.id, answer).expect(200);
+    await db(() => platformPrisma.accountMembership.update({ where: { accountId_userId: { accountId: owner.accountId, userId: owner.userId } }, data: { role: 'MEMBER' } }));
+    await reply(owner, privateCase.id, answer).expect(404);
+  }, 90000);
+
+  it('replays notes and replies without a second email, template use, status change or staff audit entry', async () => {
+    const owner = await company('message'), support = await staff('SUPPORT'), reader = await staff('READ_ONLY');
+    const t = (await open(owner).expect(201)).body.ticket;
+    const op = support.userId;
+    const saved = await db(() => platformPrisma.supportSavedReply.create({ data: {
+      title: rnd(), body: 'Please check the date.', createdByUserId: op, updatedByUserId: op,
+    } }));
+    const send = (data: object, who = support) => request(app).post('/api/ops/tickets/' + t.id + '/reply').set(who.h).send(data);
+    const note = { body: 'Private staff instructions', internal: true, submissionId: randomUUID(), reviewedAt: t.updatedAt };
+    await send(note).expect(200);
+    expect((await send(note).expect(200)).body.replayed).toBe(true);
+    await send({ ...note, internal: false }).expect(409);
+    const reply = { body: saved.body, savedReplyId: saved.id, submissionId: randomUUID(), requestCheck: true, reviewedAt: t.updatedAt };
+    const sent = await Promise.all([send(reply).expect(200), send(reply).expect(200)]);
+    expect(sent.filter(r => r.body.replayed)).toHaveLength(1);
+    expect(sent.find(r => r.body.replayed)!.body.told).toBeNull();
+    expect(sent[0].body.ticket.messages).toHaveLength(3);
+    await send(reply, reader).expect(403);
+    await send({ ...reply, requestCheck: false }).expect(409);
+    await request(app).post('/api/support/tickets/' + t.id + '/reply').set(at(owner)).send({ body: 'Still investigating.' }).expect(200);
+    const latest = (await send(reply).expect(200)).body.ticket;
+    expect(latest.status).toBe('OPEN');
+    expect(latest.messages).toHaveLength(4);
+    expect(JSON.stringify(latest)).not.toMatch(/submissionHash|submissionId/);
+    expect(mails.filter(m => m.key === 'support.ticket_reply' && m.data.ticket === t.code)).toHaveLength(1);
+    expect((await db(() => platformPrisma.supportSavedReply.findUniqueOrThrow({ where: { id: saved.id } }))).usedCount).toBe(1);
+    expect(await db(() => platformPrisma.operatorAuditEvent.count({ where: {
+      operatorUserId: op, action: { in: ['TICKET_NOTE', 'TICKET_REPLIED'] }, targetAccountId: owner.accountId,
+    } }))).toBe(2);
+    const visible = (await request(app).get('/api/support/tickets/' + t.id).set(at(owner)).expect(200)).body.ticket;
+    expect(JSON.stringify(visible)).not.toContain(note.body);
+  }, 90000);
+
   it('finds old replies, scopes every count and separates exact ticket codes from other subjects', async () => {
     const owner = await company('tkhistory'), other = await company('tkseparate'), colleague = await member(owner);
     const reader = await staff('READ_ONLY');
@@ -199,7 +268,8 @@ describe('customer tickets', () => {
     const viewer = await staff('READ_ONLY');
     const jpeg = await sharp({ create: { width: 64, height: 32, channels: 3, background: '#1a4' } }).withMetadata().jpeg().toBuffer();
     const photo = Buffer.concat([jpeg, Buffer.from('private trailing content')]).toString('base64');
-    const ticket = (await open(opener, { screenshot: { allow: true, photo } }).expect(201)).body.ticket;
+    const submission = { submissionId: randomUUID(), screenshot: { allow: true, photo } };
+    const ticket = (await open(opener, submission).expect(201)).body.ticket;
     expect(ticket).toMatchObject({ hasScreenshot: true, engineeringConsentAt: null });
     const clientPath = '/api/support/tickets/' + ticket.id + '/screenshot';
     const staffPath = '/api/ops/tickets/' + ticket.id + '/screenshot';
@@ -238,6 +308,8 @@ describe('customer tickets', () => {
     expect(copies).not.toContain(photo);
     expect(copies).not.toContain(viewed.body.photo);
     await request(app).delete(clientPath).set(at(opener)).expect(200);
+    const retry = (await open(opener, submission).expect(200)).body;
+    expect(retry).toMatchObject({ replayed: true, ticket: { id: ticket.id, hasScreenshot: false } });
     await request(app).get(staffPath).set(sup.h).expect(404);
     await request(app).get(clientPath).set(at(owner)).expect(404);
     const saved = (await request(app).get('/api/support/tickets/' + ticket.id).set(at(owner)).expect(200)).body.ticket;

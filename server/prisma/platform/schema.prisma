@@ -2032,6 +2032,11 @@ model SupportMessage {
   body         String
   createdAt    DateTime      @default(now())
 
+  /// One send per author. Older clients and automated messages leave these empty.
+  submissionId   String?
+  submissionHash String?
+
+  @@unique([authorUserId, submissionId])
   @@index([ticketId, createdAt])
 }
 

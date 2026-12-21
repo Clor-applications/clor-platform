@@ -32,6 +32,7 @@ const fail = (res: any, e: unknown) => {
 };
 
 const openSchema = z.object({
+  submissionId: z.uuid().optional(),
   billingInvoiceId: z.string().trim().min(1).max(100).optional(),
   subject: z.string().trim().min(4, 'Say in a few words what it is about.').max(160),
   body: z.string().trim().min(10, 'Tell us a little more, so we can help first time.').max(8000),
@@ -94,7 +95,7 @@ supportRouter.post('/support/tickets', async (req, res) => {
     const image = screenshot && await cleanScreenshot(screenshot.photo);
     if (image === null) return res.status(400).json({ error: 'We could not read the screenshot. Choose a smaller image or remove it and send the ticket again.' });
     const t = await openTicket({ accountId: req.tenant!.accountId, orgId: req.tenant!.orgId || null, userId: req.auth!.userId, ...fields, screenshot: image, app: parsed.data.app ?? null, urgent: Boolean(parsed.data.urgent) });
-    res.status(201).json({ ticket: await customerTicket(t) });
+    res.status(t.replayed ? 200 : 201).json({ ticket: await customerTicket(t), ...(t.replayed && { replayed: true }) });
   } catch (e) {
     fail(res, e);
   }
@@ -140,7 +141,7 @@ supportRouter.delete('/support/tickets/:id/screenshot', async (req, res) => {
   res.json({ removed: true });
 });
 
-const replySchema = z.object({ body: z.string().trim().min(1, 'Write a reply.').max(8000) });
+const replySchema = z.object({ submissionId: z.uuid().optional(), reviewedAt: z.iso.datetime().optional(), body: z.string().trim().min(1, 'Write a reply.').max(8000) });
 
 supportRouter.post('/support/tickets/:id/reply', async (req, res) => {
   const parsed = replySchema.safeParse(req.body);
@@ -148,8 +149,8 @@ supportRouter.post('/support/tickets/:id/reply', async (req, res) => {
   try {
     const all = await wholeAccount(req);
     const t = await ticketForCustomer(req.tenant!.accountId, req.auth!.userId, all, String(req.params.id));
-    await customerReply(t, req.auth!.userId, parsed.data.body);
-    res.json({ ticket: await customerTicket(await ticketForCustomer(req.tenant!.accountId, req.auth!.userId, all, t.id)) });
+    const replayed = await customerReply(t, req.auth!.userId, parsed.data.body, parsed.data.submissionId, parsed.data.reviewedAt);
+    res.json({ ...(replayed && { replayed }), ticket: await customerTicket(await ticketForCustomer(req.tenant!.accountId, req.auth!.userId, all, t.id)) });
   } catch (e) {
     fail(res, e);
   }

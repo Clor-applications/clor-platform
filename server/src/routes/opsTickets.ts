@@ -156,6 +156,7 @@ opsTicketsRouter.post('/ops/tickets/:id/engineering', requireOperatorRole('SUPPO
 );
 
 const replySchema = z.object({
+  submissionId: z.uuid().optional(),
   body: z.string().trim().min(1, 'Write a reply.').max(8000),
   internal: z.boolean().optional(),
   solve: z.boolean().optional(),
@@ -171,22 +172,18 @@ opsTicketsRouter.post('/ops/tickets/:id/reply', requireOperatorRole('SUPPORT'), 
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message });
     const t = await platformPrisma.supportTicket.findUnique({ where: { id: String(req.params.id) } });
     if (!t) return res.status(404).json({ error: 'No such ticket.' });
-    if (t.status === 'CLOSED' && !parsed.data.internal) return res.status(409).json({ error: 'This ticket is closed. Add an internal note, or open it again first.' });
     const internal = Boolean(parsed.data.internal);
-    const { requestCheck, reviewedAt } = parsed.data;
-    if ((!reviewedAt && requestCheck) || (reviewedAt && Date.parse(reviewedAt) !== +t.updatedAt))
-      return res.status(409).json({ error: 'The ticket changed. Refresh and review it before sending.' });
+    const { requestCheck } = parsed.data;
     let r;
     try {
-      r = await staffReply(t, req.auth!.userId, parsed.data.body, internal, !internal && Boolean(parsed.data.solve), requestCheck);
+      r = await staffReply(t, req.auth!.userId, parsed.data);
     } catch (e) {
       if (e instanceof TicketError) return res.status(e.status).json({ error: e.message });
       throw e;
     }
-    if (parsed.data.savedReplyId) await platformPrisma.supportSavedReply.updateMany({ where: { id: parsed.data.savedReplyId }, data: { usedCount: { increment: 1 } } });
-    await audit(req, internal ? 'TICKET_NOTE' : 'TICKET_REPLIED', { accountId: t.accountId }, { ticket: ticketCode(t.number), solved: !internal && Boolean(parsed.data.solve), requestCheck: Boolean(requestCheck), told: r.told }, { customerLog: false });
+    if (!r.replayed) await audit(req, internal ? 'TICKET_NOTE' : 'TICKET_REPLIED', { accountId: t.accountId }, { ticket: ticketCode(t.number), solved: !internal && Boolean(parsed.data.solve), requestCheck: Boolean(requestCheck), told: r.told }, { customerLog: false });
     const fresh = await platformPrisma.supportTicket.findUnique({ where: { id: t.id }, include: ticketDetails });
-    res.json({ ticket: await staffTicket(fresh), told: r.told });
+    res.json({ ticket: await staffTicket(fresh), told: r.told, ...(r.replayed && { replayed: true }) });
   }),
 );
 
