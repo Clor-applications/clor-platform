@@ -88,6 +88,7 @@ export async function staffTicket(t: any) {
     /* The business, not the owner's name (the same rule as the console's search box). */
     account: account ? { id: account.id, name: customerTitle(account.name, ownerName, account.orgs[0]?.name), code: account.code } : { id: t.accountId, name: 'Unknown', code: null },
     openedBy: { id: t.openedByUserId, name: who.get(t.openedByUserId) || 'Someone', email: opener?.email || null, phone: opener?.phone || null },
+    followUp: t.followUpAt ? { action: t.followUpAction, dueAt: t.followUpAt } : null,
     assignedTo: t.assignedOperatorId ? { id: t.assignedOperatorId, name: who.get(t.assignedOperatorId) || 'Staff' } : null,
     lastCustomerAt: t.lastCustomerAt,
     lastStaffAt: t.lastStaffAt,
@@ -168,6 +169,7 @@ export async function ticketForCustomer(accountId: string, userId: string, whole
   return t;
 }
 
+export const clearFollowUp = { followUpAt: null, followUpAction: null };
 // Advance even when two writes land in the same millisecond.
 export const nextTime = (t: SupportTicket) => new Date(Math.max(Date.now(), +t.updatedAt + 1));
 export const needsCheck = (t: SupportTicket) => t.checkState === 'PENDING' || t.checkState === 'FAILED';
@@ -191,7 +193,7 @@ export async function customerSolved(t: SupportTicket) {
   if (t.status === 'CLOSED' || t.status === 'SOLVED') return;
   if (needsCheck(t)) throw new TicketError('Use the check on this ticket to tell us whether it works.', 409);
   const changed = await outsideTenant('support: customer says solved', () => platformPrisma.supportTicket.updateMany({
-    where: { id: t.id, updatedAt: t.updatedAt }, data: { status: 'SOLVED', solvedAt: new Date(), updatedAt: nextTime(t) },
+    where: { id: t.id, updatedAt: t.updatedAt }, data: { ...clearFollowUp, status: 'SOLVED', solvedAt: new Date(), updatedAt: nextTime(t) },
   }));
   if (!changed.count) throw ticketChanged();
 }
@@ -204,7 +206,7 @@ export async function customerCheck(t: SupportTicket, userId: string, result: 'P
     const now = nextTime(t);
     const changed = await tx.supportTicket.updateMany({
       where: { id: t.id, updatedAt: t.updatedAt },
-      data: { status: passed ? 'SOLVED' : 'OPEN', solvedAt: passed ? now : null, checkState: result,
+      data: { ...(passed && clearFollowUp), status: passed ? 'SOLVED' : 'OPEN', solvedAt: passed ? now : null, checkState: result,
         checkedAt: now, lastCustomerAt: now, updatedAt: now },
     });
     if (!changed.count) throw ticketChanged();
@@ -224,7 +226,7 @@ export async function staffReply(t: SupportTicket, operatorId: string, body: str
       if (!internal) {
         const changed = await tx.supportTicket.updateMany({
           where: { id: t.id, updatedAt: t.updatedAt, status: { not: 'CLOSED' } },
-          data: { status, lastStaffAt: now, solvedAt: solve ? now : null, updatedAt: now,
+          data: { ...(solve && clearFollowUp), status, lastStaffAt: now, solvedAt: solve ? now : null, updatedAt: now,
             assignedOperatorId: t.assignedOperatorId || operatorId,
             ...(requestCheck ? { checkState: 'PENDING', checkRequestedAt: now, checkedAt: null } : {}) },
         });

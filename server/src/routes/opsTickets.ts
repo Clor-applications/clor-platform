@@ -2,12 +2,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 
 import { requireAuth } from '../middleware/auth.js';
-import { requireOperator, requireOperatorRole } from '../middleware/operator.js';
+import { operatorUserIds, requireOperator, requireOperatorRole } from '../middleware/operator.js';
 import { requireOperatorStepUp } from '../services/stepUp.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { signSupportReport } from '../services/consoleGrant.js';
-import { nextTime, needsCheck, TicketError, PRIORITIES, STATUSES, staffReply, staffTicket, ticketDetails, ticketCode } from '../services/support/tickets.js';
+import { clearFollowUp, nextTime, needsCheck, TicketError, PRIORITIES, STATUSES, staffReply, staffTicket, ticketDetails, ticketCode } from '../services/support/tickets.js';
 import { audit } from './ops.js';
 
 /**
@@ -193,6 +193,73 @@ opsTicketsRouter.post('/ops/tickets/:id/reply', requireOperatorRole('SUPPORT'), 
   }),
 );
 
+const supportAccess = () => ({
+  isActive: true, totpEnabledAt: { not: null },
+  OR: [{ id: { in: [...operatorUserIds()] } }, { platformOperator: { active: true, role: { in: ['SUPPORT', 'SUPER_ADMIN'] } } }],
+});
+
+opsTicketsRouter.get('/ops/tickets/:id/follow-up', requireOperatorRole('SUPPORT'), (req, res) =>
+  outsideTenant('ops: eligible ticket owners', async () => {
+    res.set('Cache-Control', 'private, no-store');
+    const users = await platformPrisma.user.findMany({
+      where: supportAccess(), select: { id: true, fullName: true, email: true }, orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
+    });
+    res.json({ owners: users.map(u => {
+      const duplicate = users.some(other => other.id !== u.id && other.fullName === u.fullName);
+      return { id: u.id, name: !u.fullName ? u.email : duplicate ? u.fullName + ' (' + u.email + ')' : u.fullName };
+    }) });
+  }),
+);
+
+const nextActions = {
+  REPLY: 'Reply to the client', CALL: 'Call the client', CHECK_CLIENT: 'Check for a client reply', CHECK_ENGINEERING: 'Check with Engineering',
+};
+const planSchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('clear'), reviewedAt: z.iso.datetime() }),
+  z.strictObject({ action: z.literal('schedule'), reviewedAt: z.iso.datetime(), assignedOperatorId: z.string().min(1).max(64),
+    task: z.enum(Object.keys(nextActions) as (keyof typeof nextActions)[]), dueAt: z.iso.datetime() }),
+]);
+
+opsTicketsRouter.put('/ops/tickets/:id/follow-up', requireOperatorRole('SUPPORT'), requireOperatorStepUp, (req, res) =>
+  outsideTenant('ops: plan the next ticket action', async () => {
+    const parsed = planSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Review the ticket, owner, action and due time.' });
+    const plan = parsed.data;
+    const t = await platformPrisma.supportTicket.findUnique({ where: { id: String(req.params.id) } });
+    if (!t) return res.status(404).json({ error: 'No such ticket.' });
+    if (Date.parse(plan.reviewedAt) !== +t.updatedAt || !['OPEN', 'WAITING'].includes(t.status))
+      return res.status(409).json({ error: 'The ticket changed. Refresh it and review the latest reply and owner.' });
+    if (plan.action === 'schedule' && Date.parse(plan.dueAt) <= Date.now())
+      return res.status(400).json({ error: 'Choose a future time in India.' });
+    const result = await platformPrisma.$transaction(async tx => {
+      let note = 'Follow-up removed. The ticket stayed open.';
+      if (plan.action === 'schedule') {
+        const owner = await tx.user.findFirst({ where: { ...supportAccess(), id: plan.assignedOperatorId }, select: { fullName: true } });
+        if (!owner) return 'unavailable';
+        const deadline = new Date(plan.dueAt).toLocaleString('en-IN', {
+          timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short',
+        });
+        note = [nextActions[plan.task], owner.fullName || 'Support', deadline + ' IST'].join(' · ');
+      }
+      const to = plan.action === 'clear' ? clearFollowUp : {
+        assignedOperatorId: plan.assignedOperatorId, followUpAt: plan.dueAt, followUpAction: plan.task,
+      };
+      const changed = await tx.supportTicket.updateMany({
+        where: { id: t.id, updatedAt: t.updatedAt, status: t.status, assignedOperatorId: t.assignedOperatorId },
+        data: { ...to, updatedAt: nextTime(t) },
+      });
+      if (!changed.count) return null;
+      await tx.operatorAuditEvent.create({ data: { operatorUserId: req.auth!.userId, targetAccountId: t.accountId,
+        action: 'TICKET_CHANGED', detail: { ticket: ticketCode(t.number), ticketId: t.id, note, from: { assigned: t.assignedOperatorId,
+          followUpAt: t.followUpAt?.toISOString() ?? null, followUpAction: t.followUpAction }, to } } });
+      return tx.supportTicket.findUniqueOrThrow({ where: { id: t.id }, include: ticketDetails });
+    });
+    if (result === 'unavailable') return res.status(409).json({ error: 'That person cannot take this ticket. Refresh and choose another owner.' });
+    if (!result) return res.status(409).json({ error: 'The ticket changed. Refresh and check the owner and deadline.' });
+    res.json({ ticket: await staffTicket(result) });
+  }),
+);
+
 const changeSchema = z
   .object({
     status: z.enum(STATUSES).optional(),
@@ -216,10 +283,13 @@ opsTicketsRouter.patch('/ops/tickets/:id', requireOperatorRole('SUPPORT'), requi
     if (d.status && needsCheck(t) && (['SOLVED', 'CLOSED'].includes(d.status) || (t.checkState === 'FAILED' && d.status === 'WAITING')))
       return res.status(409).json({ error: 'Keep this ticket active until the customer confirms that the task works.' });
     if (d.assignedOperatorId) {
-      const op = await platformPrisma.platformOperator.findUnique({ where: { userId: d.assignedOperatorId }, select: { active: true, role: true } });
-      if (!op?.active || !['SUPPORT', 'SUPER_ADMIN'].includes(op.role)) return res.status(400).json({ error: 'Choose an active Support team member or owner.' });
+      if (d.assignedOperatorId !== req.auth!.userId)
+        return res.status(400).json({ error: 'Use Plan follow-up to hand this ticket to a teammate.' });
     }
+    if (d.assignedOperatorId === null && t.followUpAt)
+      return res.status(409).json({ error: 'Hand over the follow-up or remove it before releasing this ticket.' });
     const data: any = { updatedAt: nextTime(t) };
+    if (d.status === 'SOLVED' || d.status === 'CLOSED') Object.assign(data, clearFollowUp);
     if (d.status) {
       data.status = d.status;
       data.solvedAt = d.status === 'SOLVED' || d.status === 'CLOSED' ? t.solvedAt || new Date() : null;

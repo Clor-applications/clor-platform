@@ -5,6 +5,7 @@ import { Ownership, Workload, ReportLabel } from './Workload';
 import { QueueFollowUp } from './RenewalWork';
 import { opsSaveFollowUp, opsTicketChange, opsWork, opsSetDemoStatus } from './api';
 import { Err, Loading, Pager, countsChanged, errorWords, may } from './kit';
+import { ticketActions, ticketClock } from './ticketActions';
 import { inr } from './money';
 import { useQueue, useQueueView } from './useQueue';
 
@@ -20,6 +21,7 @@ function nextStep(row, role) {
   if (role === 'READ_ONLY') return 'View ' + kinds[row.kind].toLowerCase();
   if (row.needsHandover) return row.kind === 'ticket' && !may(role, 'SUPPORT') ? 'View ticket' : 'Review handover';
   if (row.kind === 'renewal') return row.followUp.attention ? 'Review account' : 'View follow-up';
+  if (row.ticketAction) return 'View follow-up';
   if (row.waiting) return 'Check reply';
   if (row.kind === 'ticket') return may(role, 'SUPPORT') && row.mine ? 'Reply' : 'View ticket';
   if (row.kind === 'approval') return 'Review decision';
@@ -138,6 +140,7 @@ function WorkList({ accountId, me, go, views, fromWork }) {
             {row.amount != null && <strong>{inr(row.amount)}</strong>}
           </div>
           <button type="button" className="ws-name-link" onClick={() => open(row)}>{row.title}</button>
+          {row.ticketAction && <span className="ws-item-sub">{ticketActions[row.ticketAction]}</span>}
           {!compact && (row.accountId ? <button type="button" className="ops-link ops-work-customer" onClick={() => go('customers', { from: 'my-work' }, row.accountId)}>
             {row.customer || 'Open account'}
           </button> : <span className="ws-item-sub">{row.customer}</span>)}
@@ -153,7 +156,7 @@ function WorkList({ accountId, me, go, views, fromWork }) {
         </td>
         <td><span className="ops-work-mobile">Timing · IST</span>
           <div>{row.timing === 'overdue' ? <strong className="ws-pill ws-pill--danger">Overdue</strong> : row.timing === 'today' ? 'Due today' : row.demoMinutes ? 'Booked' : row.dueAt ? 'Due' : 'Updated'}
-            <span className="ws-item-sub">{date.format(new Date(row.dueAt || row.updatedAt))}</span>
+            <span className="ws-item-sub">{date.format(new Date(row.dueAt || row.updatedAt))}{row.ticketAction && ' · ' + ticketClock(row.dueAt)}</span>
             {row.demoMinutes && <span className="ws-item-sub">{clock.format(new Date(row.dueAt))} · {row.demoMinutes} min</span>}</div>
         </td>
         <td>

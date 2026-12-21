@@ -4,6 +4,7 @@ import { confirmDialog } from '@ui/components/ui/notify';
 
 import { PageHead, Panel, ago } from '../../apps/admin/src/screens/wsKit';
 import { APP_NAMES, Err, Loading, Pager, ReasonDrawer, Tabs, appsText, countsChanged, day, may, when, errorWords, countLine } from './kit';
+import TicketPlan from './TicketPlan';
 import { EngineeringReport } from './EngineeringReport';
 import { ChooseCustomer } from './ChooseCustomer';
 import { TicketScreenshot } from '@ui/components/ui/TicketScreenshot';
@@ -302,7 +303,7 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
   const planStatus = !acct ? null : acct.account.suspendedAt ? 'suspended' : sub ? customerStatus(sub.status, sub.trialEndsAt) : acct.account.legacyUnrestrictedAt ? 'legacy' : 'no-plan';
 
   return (
-    <div className="ws">
+    <div className="ws ops-ticket-page">
       <div className="ws-inner">
         <PageHead
           crumbs={['Customers and sales', 'Tickets', t.code]}
@@ -396,11 +397,12 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
                       {Object.entries(STATUS).filter(([k]) => !checking || k === 'OPEN' || (t.checkState === 'PENDING' && k === 'WAITING')).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
                     </select>
                   </div>
-                  {(mineNow || ['OPEN', 'WAITING'].includes(t.status)) && <button type="button" className="ws-btn ws-btn--quiet" disabled={busy} onClick={changeOwner}>
+                  {(mineNow || ['OPEN', 'WAITING'].includes(t.status)) && <button type="button" className="ws-btn ws-btn--quiet" disabled={busy || Boolean(mineNow && t.followUp)} onClick={changeOwner}>
                     {mineNow ? 'Let it go' : takeOver ? 'Take over' : 'Take it'}
                   </button>}
                 </div>
               ) : null}
+              {isOpen(t) && <TicketPlan key={t.id + t.updatedAt} ticket={t} me={me} canAct={canAct} busy={busy} run={run} />}
             </Panel>
             {canAct && isOpen(t) && <EngineeringReport ticket={t} app={appName(t.app)} busy={busy} prepare={prepare} />}
             <Panel title="Customer">
