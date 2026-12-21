@@ -78,6 +78,11 @@ describe('platform control page', () => {
     fireEvent.change(choose, { target: { value: 'Free trial' } });
     expect(screen.queryByText(/Please compare the saved quote/)).toBeNull();
     expect(screen.getByRole('link', { name: /Open Trials/ })).toHaveAttribute('href', 'https://ops.clor.in/#/trials');
+    fireEvent.change(choose, { target: { value: 'Company setup' } });
+    expect(screen.getByText(/ask Billing to check the plan/)).toBeVisible();
+    expect(screen.getByRole('link', { name: /Open Demo requests/ })).toHaveAttribute('href', 'https://ops.clor.in/#/demos');
+    fireEvent.click(screen.getByText('Prepare a note for Sales'));
+    expect(screen.getByText(/No change to access or billing/)).toBeVisible();
     expect(api.stage).not.toHaveBeenCalled();
   });
 
