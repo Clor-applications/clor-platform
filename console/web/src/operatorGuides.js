@@ -4,7 +4,7 @@ export const guides = {
     goal: 'Start your shift',
     purpose: 'Check whether clients can work and who needs your help.',
     steps: [
-      'Select Refresh. Check the time on each result. Preview data is for practice only.',
+      'Select Refresh when you start and before sharing an update. After five minutes, refresh to see current results. Preview data is for practice only.',
       'Start with urgent alerts. Open the matching incident to see who is working on it. An incident is the team’s record of a problem.',
       'Check Notifications for updates and decisions. At handover, give the next person the open reference, last check and next action.',
     ],

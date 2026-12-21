@@ -67,8 +67,8 @@ function Timeline({ incident, canEdit, action, busy }) {
 }
 
 export default function CloudIncidents({ canEdit, result, incidentId, alarmId }) {
-  const { data, error, loading, reload } = result;
-  const action = useAction(reload);
+  const { data, error, expired, loading, reload } = result;
+  const action = useAction(reload, result.validUntil);
   const [selected, setSelectedId] = useState(null);
   const linkedIncident = incidentId || data?.incidents?.find((item) => item.alarmId === alarmId && item.step !== 'VERIFIED')?.id;
   const selectedId = selected === null ? linkedIncident : selected;
@@ -121,12 +121,13 @@ export default function CloudIncidents({ canEdit, result, incidentId, alarmId })
           <RefreshCw size={14} aria-hidden="true" />Refresh alerts
         </button>
       </header>
-      {error || (data && !data.reachable) ? <Notice tone="bad">Cloud alerts could not be refreshed. {data?.checkedAt ? 'Showing previous incident records only. Refresh before making changes.' : 'Try again shortly.'}</Notice> : null}
+      {expired ? <Notice>These alerts are at least five minutes old. Select Refresh alerts before updating an incident or sharing its status.</Notice>
+        : error || (data && !data.reachable) ? <Notice tone="bad">Cloud alerts could not be refreshed. {data?.checkedAt ? 'Showing previous incident records only. Refresh before making changes.' : 'Try again shortly.'}</Notice> : null}
       {action.error ? <Notice tone="bad">{action.error}</Notice> : null}
       {action.done ? <Notice tone="ok">{action.done}</Notice> : null}
       {!data && loading ? <Loading /> : null}
       {data ? <>
-        <p className="con-incident-totals">{available && data.checkedAt ? `${active.length} firing · ` : ''}{open.length} open {open.length === 1 ? 'incident' : 'incidents'}</p>
+        <p className="con-incident-totals">{!available ? 'Last known · ' : data.checkedAt ? `${active.length} firing · ` : ''}{open.length} open {open.length === 1 ? 'incident' : 'incidents'}</p>
         {available && !alarms.length && <Notice>No alert readings were returned. Refresh alerts and ask engineering to confirm service health.</Notice>}
         {available && unknown && <Notice>Some alerts have no current result. Check with the engineer on duty before reporting recovery.</Notice>}
         {available && alarms.length > 0 && !unknown && !active.length && !open.length

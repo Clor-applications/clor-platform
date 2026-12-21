@@ -29,3 +29,15 @@ Use a fictional case and let the participant choose their own words. Keep the fi
 On a practice instance, use the warning in Daily overview to open Monitoring & fixes. Compare the incident reference with the one in the internal handover. Use a simulated service interruption and confirm missing checks are described as unknown. No live incidents, release decisions, external messages or changes to client records are needed.
 
 Record the build, role, device, any assistance given, the participant’s words and the first confusing step. Leave personal and client information out of the record. A completed scripted exercise alone does not demonstrate independent operation.
+
+## Old results and a failed check
+
+Let the operator use a Viewer account on a practice service. Leave Daily overview open for five minutes or use a test clock. Explain that the page time is on this device. The time next to a check is when its source was checked. Refreshing a page can return a recent saved answer from a provider.
+
+- Can the operator explain why a previously healthy result is no longer showing? Can they find Refresh and check again? Ask what they would do if no result comes back. A read that takes 30 seconds should let them try again. It should never retry a change for them.
+- Simulate a slow release check alongside a new service warning. The warning should take priority. Open Monitoring & fixes. After five minutes the status should need a refresh. Earlier incident records may still be visible. No one should rely on them to report recovery.
+- In Platform control, simulate a Books page that does not open. Can they filter to Checks to review, find Investigate, identify the likely client impact and say who needs to check? An access refusal may affect only the check. A successful public page still needs a signed-in test.
+- Select a symptom and leave the page open for five minutes. Copying the old note must be unavailable. Check status again and confirm the symptom selection remains. Search for “old results” in the page guide and follow the suggestion.
+- Keep the Viewer out of release decisions. Separately, use a disposable owner account with simulated providers to open a release confirmation. Do not submit it. Let the result expire and make sure refreshing does not reopen the decision. Automated tests cover a late authenticator response. Never rehearse a release against a live destination.
+
+Ask for the operator’s own words before offering a hint. Record the task, first action, uncertainty, outcome and help needed. Keep credentials and client data out of the record.

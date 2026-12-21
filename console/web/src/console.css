@@ -286,6 +286,10 @@ div.con-row { border-top: 1px solid rgb(var(--border)); }
 }
 .con-monitor-section-head .con-quiet { display: block; margin-top: 2px; }
 .con-monitor-refresh { flex: none; }
+@media (max-width: 480px) {
+  .con-monitor-section-head { flex-wrap: wrap; }
+  .con-monitor-refresh { min-height: 44px; }
+}
 .con-monitor-status { list-style: none; margin: 7px 0 0; padding: 0; }
 .con-monitor-status li { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 44px; padding: 6px 0; }
 .con-monitor-status li + li { border-top: 1px solid rgb(var(--border)); }
