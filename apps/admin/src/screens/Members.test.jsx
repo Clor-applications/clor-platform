@@ -5,7 +5,7 @@ const api = vi.hoisted(() => ({ accountPeople: vi.fn(), createInvitation: vi.fn(
 vi.mock('@platform/admin/account', () => Object.fromEntries(Object.keys(api).map((k) => [k, (...a) => api[k](...a)])));
 const companyApi = vi.hoisted(() => ({
   createUser: vi.fn(), updateUser: vi.fn(), assignUserRole: vi.fn(), listRoles: vi.fn(), listUsers: vi.fn(), listBranches: vi.fn(), listWarehouses: vi.fn(),
-  setUserPrimaryRole: vi.fn(), getUserBranches: vi.fn(), assignUserBranches: vi.fn(),
+  reviewUserPrimaryRole: vi.fn(), setUserPrimaryRole: vi.fn(), getUserBranches: vi.fn(), assignUserBranches: vi.fn(),
   getUserAccess: vi.fn(), setUserAccess: vi.fn(), changeUserPassword: vi.fn(),
   getLeaving: vi.fn(), markUserLeft: vi.fn(), reactivateUser: vi.fn(), deleteUser: vi.fn(),
 }));
@@ -36,11 +36,18 @@ const ACCESS = {
   companies: [{ orgId: 'c2', name: 'Anand Exports', isAdmin: false, apps: ['payroll'], branches: ['Head office'], roles: [{ name: 'Payroll User', via: 'direct', grantedBy: 'Rohit', grantedAt: '2026-10-02' }], sensitive: ['PAYROLL::Payslips::VIEW'] }],
 };
 
+const rolePreview = (extra = {}) => ({
+  version: 'reviewed', name: 'Kavya', active: true, from: ['Payroll User'], to: 'Payroll Manager',
+  groups: [], company: { gain: ['Approve pay runs'], lose: ['Edit payslips'] }, profiles: [], branchRoles: [], excluded: [],
+  ...extra,
+});
+
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset().mockResolvedValue({}));
   api.accountPeople.mockResolvedValue(DIR);
   api.memberAccess.mockResolvedValue(ACCESS);
   Object.values(companyApi).forEach((fn) => fn.mockReset().mockResolvedValue({}));
+  companyApi.reviewUserPrimaryRole.mockResolvedValue(rolePreview());
   companyApi.listRoles.mockResolvedValue({ roles: [{ id: 'r2', name: 'Payroll User' }, { id: 'r3', name: 'Payroll Manager' }] });
   companyApi.listBranches.mockResolvedValue({ branches: [{ id: 'b1', name: 'Head office' }] });
   companyApi.getLeaving.mockResolvedValue({ pending: { approvals: 0, deskRequests: 0, exceptions: 0 }, reasons: [{ key: 'RESIGNED', label: 'Resigned' }] });
@@ -180,8 +187,12 @@ describe('Workspace → Members', () => {
     const role = within(roleForm).getByLabelText('Role');
     expect(role).toHaveValue('r2');
     fireEvent.change(role, { target: { value: 'r3' } });
+    fireEvent.click(within(roleForm).getByRole('button', { name: 'Review role' }));
+    expect(await within(roleForm).findByText('Approve pay runs')).toBeVisible();
+    expect(within(roleForm).getByText('Edit payslips')).toBeVisible();
+    expect(companyApi.setUserPrimaryRole).not.toHaveBeenCalled();
     fireEvent.click(within(roleForm).getByRole('button', { name: 'Save role' }));
-    await waitFor(() => expect(companyApi.setUserPrimaryRole).toHaveBeenCalledWith('c2', 'u2', 'r3'));
+    await waitFor(() => expect(companyApi.setUserPrimaryRole).toHaveBeenCalledWith('c2', 'u2', 'r3', 'reviewed'));
 
     const member = await screen.findByRole('dialog', { name: 'Kavya' });
     expect(within(member).getByRole('button', { name: 'Change role' })).toHaveFocus();
@@ -504,4 +515,88 @@ it('paginates members and returns to page one when the search changes', async ()
   expect(screen.getByText('Showing 26 to 31 of 31 members')).toBeInTheDocument();
   fireEvent.change(screen.getByRole('textbox', { name: 'Search by name, email, username, employee code or role' }), { target: { value: 'Sample member 1' } });
   expect(screen.getByText('Sample member 1')).toBeInTheDocument();
+});
+
+describe('review before replacing company roles', () => {
+  async function choose(roleId = 'r3') {
+    render(<Members tenant={{ id: 'c2', name: 'Anand Exports' }} />);
+    fireEvent.click(await screen.findByText('Kavya'));
+    const button = await screen.findByRole('button', { name: 'Change role' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    fireEvent.change(screen.getByLabelText('Role'), { target: { value: roleId } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review role' }));
+  }
+
+  it('shows all direct roles, retained access and a blocked outside app when clearing the role', async () => {
+    companyApi.reviewUserPrimaryRole.mockResolvedValue(rolePreview({
+      from: ['Payroll User', 'Sales Clerk'], to: null, profiles: ['Branch team'], warehouseRoles: 1,
+      limit: { apps: ['accounting'], stopped: true }, excluded: ['View payslips'],
+      groups: [{ branches: ['East office'], changes: { gain: [], lose: [], adminBefore: false, adminAfter: false } }],
+    }));
+    await choose('');
+    expect(companyApi.reviewUserPrimaryRole).toHaveBeenCalledWith('c2', 'u2', null);
+    expect(await screen.findByText('Payroll User, Sales Clerk')).toBeVisible();
+    expect(screen.getByText(/No direct company role/)).toBeVisible();
+    expect(screen.getByText(/all 2 direct company roles/)).toBeVisible();
+    expect(screen.getByText(/At East office/)).toBeVisible();
+    expect(screen.getByText(/Access is stopped/)).toBeVisible();
+    expect(screen.getByText(/Branch team/)).toBeVisible();
+    expect(screen.getByText('View payslips')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose another role' }));
+    expect(screen.getByLabelText('Role')).toHaveValue('');
+    expect(companyApi.setUserPrimaryRole).not.toHaveBeenCalled();
+  });
+
+  it('finds a task in the full permission list without submitting the role', async () => {
+    companyApi.reviewUserPrimaryRole.mockResolvedValue(rolePreview({ company: {
+      gain: ['View invoices', ...Array.from({ length: 10 }, (_, i) => 'Edit record ' + i), 'Export sales invoices'], lose: [],
+    } }));
+    await choose();
+    fireEvent.click(await screen.findByText('Show 9 more or search'));
+    const search = screen.getByRole('searchbox', { name: 'Find a task · Gains' });
+    fireEvent.change(search, { target: { value: 'invoices EXPORT' } });
+    expect(fireEvent.keyDown(search, { key: 'Enter' })).toBe(false);
+    expect(screen.getByText('1 of 12 match')).toBeVisible();
+    expect(screen.getByText('Export sales invoices')).toBeVisible();
+    expect(screen.queryByText('View invoices')).toBeNull();
+    fireEvent.change(search, { target: { value: 'none' } });
+    expect(screen.getByText(/No matches/)).toBeVisible();
+    expect(companyApi.setUserPrimaryRole).not.toHaveBeenCalled();
+  });
+
+  it('checks an interrupted save without writing again', async () => {
+    companyApi.setUserPrimaryRole.mockRejectedValueOnce({ status: 503 });
+    await choose();
+    fireEvent.click(await screen.findByRole('button', { name: 'Save role' }));
+    expect(await screen.findByText(/could not confirm the save/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Save role' })).toBeNull();
+    companyApi.reviewUserPrimaryRole.mockResolvedValue(rolePreview({ unchanged: true, version: 'new' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Check latest role' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to member' }));
+    expect(companyApi.reviewUserPrimaryRole).toHaveBeenCalledTimes(2);
+    expect(companyApi.setUserPrimaryRole).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires a fresh decision after a competing change', async () => {
+    companyApi.setUserPrimaryRole.mockRejectedValueOnce({ status: 409, message: 'Access changed.' });
+    await choose();
+    fireEvent.click(await screen.findByRole('button', { name: 'Save role' }));
+    const check = await screen.findByRole('button', { name: 'Check latest role' });
+    companyApi.reviewUserPrimaryRole.mockResolvedValue(rolePreview({ from: ['New role'], version: 'updated' }));
+    fireEvent.click(check);
+    expect(await screen.findByText('New role')).toBeVisible();
+    expect(companyApi.setUserPrimaryRole).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Save role' }));
+    await waitFor(() => expect(companyApi.setUserPrimaryRole).toHaveBeenLastCalledWith('c2', 'u2', 'r3', 'updated'));
+  });
+
+  it('never saves if review is unavailable and leaves the choice available for another review', async () => {
+    companyApi.reviewUserPrimaryRole.mockRejectedValueOnce({ status: 403, message: 'Ask a company administrator.' });
+    await choose();
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.getByLabelText('Role')).toHaveValue('r3');
+    expect(screen.queryByRole('button', { name: 'Save role' })).toBeNull();
+    expect(companyApi.setUserPrimaryRole).not.toHaveBeenCalled();
+  });
 });

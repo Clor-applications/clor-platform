@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import OutsideAccessForm from './OutsideAccessForm';
-import { notify } from '@ui/components/ui/notify';
 import { listOutsideAccess } from '@platform/admin/outsideAccess';
 import { actionLabel, STATUS, actionsFor, appsText, indiaTime } from './outsideAccessModel';
 import { requestOpenScreen } from '@platform/context';
@@ -37,6 +36,7 @@ function GrantList({ tenant, params }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState('');
   const [change, setChange] = useState(null);
+  const [result, setResult] = useState('');
   const [grant, setGrant] = useState(params?.grant || '');
   const [query, setQuery] = useState('');
   const [ending, setEnding] = useState(false);
@@ -44,7 +44,7 @@ function GrantList({ tenant, params }) {
   const canManage = data && !tenant?.supportGrant && !data.readOnly && can('SETTINGS::Users::EDIT');
   const canInvite = canManage && data.branch?.id && tenant?.id && can('SETTINGS::Users::CREATE');
   const addAccountant = () => setChange({ action: 'add' });
-  const reset = (id = '') => { setGrant(id); setQuery(''); setEnding(false); };
+  const reset = (id = '') => { setResult(''); setGrant(id); setQuery(''); setEnding(false); };
   const load = useCallback(() => {
     setChange(null);
     setData(null);
@@ -90,6 +90,7 @@ function GrantList({ tenant, params }) {
         <div className="ws-layout">
           <section className="ws-flat ws-main" aria-labelledby="ws-grants-title">
             <h2 id="ws-grants-title" className="ws-h2">Grants</h2>
+        {result && !change && <p role="status" className="ws-notice">{result}</p>}
         {failed ? (
           <div className="flex flex-wrap items-center gap-2 text-sm" role="alert">
             <span>{failed}</span>
@@ -171,7 +172,7 @@ function GrantList({ tenant, params }) {
           onClose={() => setChange(null)}
           onDone={(message, id) => {
             if (id) reset(id);
-            notify.success(message);
+            setResult(message);
             load();
           }}
         />

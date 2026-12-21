@@ -30,7 +30,7 @@ export default function RoleSelect({ id, roles, value, onChange, allowCreate = f
         id={id}
         className="ui-select w-full ui-surface"
         value={value}
-        aria-describedby={selected ? `${id}-about` : undefined}
+        aria-describedby={selected?.description ? `${id}-about` : undefined}
         onChange={(e) => {
           if (e.target.value === '__new__') {
             onCreateNew?.();

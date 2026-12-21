@@ -267,13 +267,16 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
   const companyForms = useCompanyUserForms(companyOrgId, {
     setupWarning,
     directory: companyDirectory,
+    onRoleSaved: setNotice,
     onChanged: async () => {
       const directory = load();
       if (accountDetail) {
         const request = detailRequest.current;
         await memberAccess(openId).then((access) => {
           if (detailRequest.current === request) setDetail(access);
-        }).catch(() => {});
+        }).catch(e => {
+          if (detailRequest.current === request) setDetail({ error: errorWords(e, 'refresh this person’s access') });
+        });
       }
       await directory;
     },
@@ -287,6 +290,8 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
     email: selected.email,
     username: selected.username,
     mobile: selected.mobile,
+    company: currentCompany.name,
+    companyRoles: currentCompany.roles.filter(role => !role.branchId),
     roleId: currentCompany.roles.findLast((role) => !role.branchId)?.id,
   } : null, [companyOrgId, currentCompany, selected]);
   const companyForm = companyOrgId ? companyForms.panel?.kind : null;
@@ -314,6 +319,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
     else if (returnToAction.current) document.getElementById(returnToAction.current)?.focus();
   }, [companyForm]);
   const openCompanyForm = (open) => (event) => {
+    setNotice('');
     returnToAction.current = event.currentTarget.id;
     open();
   };
@@ -511,6 +517,8 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
       >
         {companyForm ? (
           <div ref={companyFormBody} tabIndex={-1} aria-label={companyDrawer.title}>{companyDrawer.body}</div>
+        ) : loadError ? (
+          <LoadError onRetry={load}>Refresh the members list to check the latest access. {loadError}</LoadError>
         ) : !person ? (
           <Loading shape="card" label="Loading this person’s access…" />
         ) : person.error ? (

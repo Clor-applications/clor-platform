@@ -9,6 +9,7 @@ import {
   deleteUser,
   assignUserRole,
   updateUser,
+  reviewUserPrimaryRole,
   setUserPrimaryRole,
   changeUserPassword,
   listBranches,
@@ -24,6 +25,7 @@ import {
 import { useFeatures } from '@ui/permissions/useFeatures';
 import { failWords } from './failWords';
 import { selectedBranchId } from '@platform/context';
+import CompanyRoleReview from './CompanyRoleReview';
 import RoleSelect from './RoleSelect';
 import AccessChangePreview from './AccessChangePreview';
 import UserLocationAccessTable from './UserLocationAccessTable';
@@ -54,7 +56,7 @@ const nameOf = (u) => u?.fullName || u?.name || u?.email || '';
 const EMPTY_FORM = { fullName: '', email: '', username: '', mobile: '', password: '', roleId: '', isActive: true };
 const EMPTY_ACCESS = { branches: [], warehouseIds: [], warehouseRoles: [] };
 
-export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel, allowStaffLogin = false, createOnOpen = false, removeUser = deleteUser, setupWarning = '' } = {}) {
+export function useCompanyUserForms(orgId, { directory = [], onChanged, onRoleSaved, onCancel, allowStaffLogin = false, createOnOpen = false, removeUser = deleteUser, setupWarning = '' } = {}) {
   const { isEnabled } = useFeatures();
   const branchesEnabled = isEnabled('branches');
   const [roles, setRoles] = useState([]);
@@ -74,6 +76,8 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
   const [editForm, setEditForm] = useState({ fullName: '', email: '', mobile: '', roleId: '' });
   /* The edit form as it opened, so closing asks only when something was changed. */
   const [editStart, setEditStart] = useState(null);
+  const [roleReview, setRoleReview] = useState(null);
+  const [checkRole, setCheckRole] = useState(false);
   /* Roles by branch: the person's branches with a role in each, and their warehouses. */
   const [access, setAccess] = useState(EMPTY_ACCESS);
   const [heldAccess, setHeldAccess] = useState(null);
@@ -155,6 +159,8 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
   };
 
   const openRole = (u) => {
+    setRoleReview(null);
+    setCheckRole(false);
     setEditForm({ roleId: u.roleId || '' });
     open('role', u);
   };
@@ -282,14 +288,41 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
     }, 'add the user');
   };
 
-  const submitRole = (e) => {
+  const submitRole = async (e) => {
     e.preventDefault();
-    act(async () => {
-      await setUserPrimaryRole(orgId, panel.user.id, editForm.roleId || null);
+    if (busy || panelLoading || panel?.kind !== 'role') return;
+    const request = panelRequest.current;
+    const person = panel.user;
+    const roleId = editForm.roleId || null;
+    const saving = roleReview && !checkRole && !roleReview.unchanged;
+    setBusy(true);
+    setError('');
+    try {
+      if (!roleReview || checkRole) {
+        const latest = await reviewUserPrimaryRole(orgId, person.id, roleId);
+        if (request !== panelRequest.current) return;
+        if (!latest?.version) throw new Error('No review available.');
+        setRoleReview(latest);
+        setCheckRole(false);
+        return;
+      }
+      if (saving) await setUserPrimaryRole(orgId, person.id, roleId, roleReview.version);
+      if (request !== panelRequest.current) return;
       close();
-      notify.success(`Company role saved for ${nameOf(panel.user)}.`);
+      if (saving) onRoleSaved?.(`Company role saved for ${nameOf(person)}.`);
       await refresh();
-    }, 'save their company role');
+    } catch (err) {
+      if (request !== panelRequest.current) return;
+      if (saving) {
+        setRoleReview(null);
+        setCheckRole(true);
+      }
+      setError(saving && (!err.status || err.status >= 500)
+        ? 'We could not confirm the save. Check the latest role before trying again.'
+        : failWords(err, saving ? 'save their company role' : 'review their company role'));
+    } finally {
+      if (request === panelRequest.current) setBusy(false);
+    }
   };
 
   const submitEdit = (e) => {
@@ -464,7 +497,7 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
   /* Typed into a form panel: closing it, by Cancel or the drawer's own ways out, asks first. */
   const initial = initialPanelValues.current;
   const panelDirty = !busy && (
-    (panel?.kind === 'role' && editForm.roleId !== (panel.user.roleId || ''))
+    (panel?.kind === 'role' && !roleReview?.unchanged && editForm.roleId !== (panel.user.roleId || ''))
     || (panel?.kind === 'create' && Object.keys(EMPTY_FORM).some((k) => form[k] !== EMPTY_FORM[k]))
     || (panel?.kind === 'edit' && editStart && Object.keys(editStart).some((k) => editForm[k] !== editStart[k]))
     || (panel?.kind === 'password' && Boolean(password))
@@ -554,14 +587,26 @@ export function useCompanyUserForms(orgId, { directory = [], onChanged, onCancel
       ),
     };
   } else if (panel?.kind === 'role' && u) {
+    const missing = editForm.roleId && !assignableRoles.some(r => r.id === editForm.roleId);
+    const label = checkRole ? 'Check latest role' : !roleReview ? 'Review role' : roleReview.unchanged ? 'Back to member' : 'Save role';
     drawer = {
       title: `Company role: ${nameOf(u)}`,
-      description: 'Choose the role they hold across this company.',
-      actions: footer('ws-user-role-edit', 'Save role'),
+      description: checkRole ? 'Check what was saved.' : roleReview?.unchanged ? 'Current role confirmed.' : roleReview ? 'Review the changes before saving.' : 'Choose what they can do across this company.',
+      actions: footer('ws-user-role-edit', label, Boolean((missing || loading || roleLoadError) && !checkRole && !roleReview)),
       body: (
         <form id="ws-user-role-edit" onSubmit={submitRole} className="grid gap-4">
           {errorNote}
-          {companyRoleField}
+          {roleReview ? <CompanyRoleReview review={roleReview} company={u.company} busy={busy} onBack={() => {
+            setRoleReview(null);
+            setError('');
+            loadData();
+          }} /> : checkRole ? <p className="text-sm">Choose Check latest role to see the saved permissions. This check makes no changes.</p> : <>
+            <p className="text-sm"><strong>{u.company}</strong><br />Current company roles · {u.companyRoles?.map(r => r.name).join(', ') || 'None'}</p>
+            <fieldset className="min-w-0" disabled={busy || loading}>{companyRoleField}</fieldset>
+            {roleLoadError && <button type="button" className="ws-btn ws-btn--quiet" disabled={loading} onClick={loadData}>Reload roles</button>}
+            {missing && <p role="alert">The selected role is unavailable. Choose another role or reopen the member.</p>}
+            <p className="text-sm">Saving replaces every direct company role here. Select “No role” to remove them. Branch roles and roles from profiles stay in place.</p>
+          </>}
         </form>
       ),
     };

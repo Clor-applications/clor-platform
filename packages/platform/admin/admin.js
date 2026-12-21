@@ -78,10 +78,16 @@ export function reactivateCompany(orgId) {
   return apiFetch(`/account/companies/${encodeURIComponent(orgId)}/reactivate`, { method: 'POST', skipWarehouseHeader: true });
 }
 
-export function setUserPrimaryRole(orgId, userId, roleId) {
+export function reviewUserPrimaryRole(orgId, userId, roleId) {
+  return apiFetch(`/orgs/${encodeURIComponent(orgId)}/users/${encodeURIComponent(userId)}/role-review?roleId=${encodeURIComponent(roleId || '')}`, {
+    skipWarehouseHeader: true,
+  });
+}
+
+export function setUserPrimaryRole(orgId, userId, roleId, expected) {
   return apiFetch(`/orgs/${encodeURIComponent(orgId)}/users/${encodeURIComponent(userId)}/role`, {
     method: 'PUT',
-    body: { roleId: roleId || null },
+    body: { roleId: roleId || null, expected },
     skipWarehouseHeader: true,
   });
 }

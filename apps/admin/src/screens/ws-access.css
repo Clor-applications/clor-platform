@@ -443,3 +443,29 @@
   .ws.ws-outside-form fieldset label,
   .ws-accountant-search label { min-height: 44px !important; }
 }
+
+.ws-company-review { display: grid; gap: 12px; min-width: 0; }
+.ws-company-review dl { display: grid; gap: 10px; margin: 0; padding: 14px; background: rgb(var(--fg) / 4%); border-radius: 10px; }
+.ws-company-review dt { color: rgb(var(--fg-muted)); }
+.ws-company-review dd { margin: 0; font-weight: 600; }
+.ws-company-review li > div { margin-top: 10px; }
+.ws-company-review div ul { list-style: disc; padding-inline-start: 20px; margin: 4px 0; }
+.ws-company-review summary { min-height: 44px; padding-block: 10px; }
+.ws-company-review .ws-btn { justify-self: start; }
+#ws-user-role-edit, #ws-user-role-edit > *, #ws-user-edit-role { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+
+.ws-member-drawer .ws-drawer-foot {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+.ws-member-drawer .ws-drawer-foot .ws-btn,
+#ws-user-role-edit :is(.ws-btn, .ui-select, .ui-input, summary) {
+  min-height: 44px !important;
+  white-space: normal;
+}
+#ws-user-role-edit .ui-subtle { font-size: 14px; line-height: 1.5; }
+.ws-company-review h3 { scroll-margin-block-start: 12px; }
+
+#ws-user-role-edit .ws-company-review details[open] { margin-block: 6px; }
+#ws-user-role-edit .ws-company-review input[type="search"] { width: 100%; min-width: 0; }
+#ws-user-role-edit .ws-company-review li { overflow-wrap: anywhere; }
