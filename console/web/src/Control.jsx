@@ -5,8 +5,9 @@ import {
 } from 'lucide-react';
 
 import { api } from './api';
+import { useStatusCheck } from './useStatusCheck';
 import SavedPlatformChecks from './SavedPlatformChecks';
-import { Loading, Notice, Pill, When, useAction, useLoad } from './kit';
+import { Loading, Notice, Pill, When, useAction } from './kit';
 import './control.css';
 
 const RELEASE_NEXT = {
@@ -70,18 +71,29 @@ function responseStatus(status) {
   return { text: `HTTP ${status}`, tone: 'bad' };
 }
 
+function explainPage(status) {
+  if (status == null) return 'No result came back. Check again and ask the engineer on duty if it stays unavailable.';
+  if (status >= 200 && status < 300) return 'The public page opened. Ask Support to confirm the affected task after signing in.';
+  if (status >= 300 && status < 400) return 'The page sent the visitor to another address. Ask Support to confirm where it leads.';
+  if (status === 401 || status === 403) return 'This check could not enter the page. Ask Support to check access before reporting an outage.';
+  if (status === 404) return 'The page was missing at this address. Check the link with Support.';
+  if (status === 429) return 'The service has limited requests. Pause repeated attempts and tell the engineer on duty.';
+  return 'The page did not open correctly. Ask the engineer on duty to check it now.';
+}
+
 function readinessStatus(healthy) {
   if (healthy === true) return { text: 'Ready', tone: 'ok' };
   if (healthy === false) return { text: 'Needs attention', tone: 'bad' };
   return { text: 'Could not check', tone: 'none' };
 }
 
-function Health({ data, go }) {
-  const [filter, setFilter] = useState('all');
-  const services = [{ id: 'api', name: 'Platform API', healthy: data.api.healthy }, ...data.databases]
+function Health({ data, go, filter, setFilter }) {
+  const services = [{ id: 'api', name: 'Shared service (API)', healthy: data.api.healthy }, ...data.databases]
     .map(({ id, name, healthy }) => ({ id, name, ...readinessStatus(healthy) }));
   const apps = data.surfaces.map((app) => ({ ...app, ...responseStatus(app.status) }));
   const needsReview = [...services, ...apps].filter(({ tone }) => tone !== 'ok').length;
+  const missing = !data.surfaces.length || !data.databases.length;
+  const failed = services.filter(row => row.tone === 'bad').map(row => row.name);
   const show = ({ tone }) => filter === 'all' || tone !== 'ok';
   const serviceRows = services.filter(show);
   const appRows = apps.filter(show);
@@ -102,15 +114,19 @@ function Health({ data, go }) {
         </label>
       </header>
       <p className="con-control-health-count" role="status">
-        <Pill tone={needsReview ? 'warn' : 'ok'}>{needsReview ? `${needsReview} to review` : 'All checks passed'}</Pill>
+        <Pill tone={missing || needsReview ? 'warn' : 'ok'}>{missing ? 'Checks missing' : needsReview ? `${needsReview} to review` : 'All checks passed'}</Pill>
         {data.api.checkedAt ? <span className="con-quiet">API checked <When at={data.api.checkedAt} /></span> : null}
       </p>
+      {failed.length > 0 && <Notice tone="bad">{failed.join(', ')} {failed.length === 1 ? 'needs' : 'need'} attention. Clients may have trouble opening or saving work. Contact the engineer on duty now. Ask Support to check for an existing record before anyone tries to save again.</Notice>}
+      {missing && <Notice>Some checks did not come back. Check status again and ask the engineer on duty to confirm any missing results.</Notice>}
+      {!missing && !needsReview && filter === 'review' && <p>No checks need review. Choose All checks to see what was tested.</p>}
       {appRows.length ? <ul className="con-control-status" aria-label="Public pages">
-        {appRows.map(({ id, name, url, text, tone, checkedAt }) => (
+        {appRows.map(({ id, name, url, text, tone, checkedAt, status }) => (
           <li key={id}>
             <div><External href={url}>{name}</External>{checkedAt ? <small>Checked <When at={checkedAt} /></small> : null}</div>
             <div>{tone === 'bad' && <small>Page check failed</small>}<Pill tone={tone}>{text}</Pill></div>
             <ConsoleLink href={controlHref('issue', id)} go={go} aria-label={`Investigate ${name}`}>Investigate<ArrowRight size={14} aria-hidden="true" /></ConsoleLink>
+            {tone !== 'ok' && <p className="con-control-reason">{explainPage(status)}</p>}
           </li>
         ))}
       </ul> : null}
@@ -124,16 +140,16 @@ function Health({ data, go }) {
   );
 }
 
-function IssueGuide({ apps, appId, preview, go }) {
+function IssueGuide({ apps, appId, preview, go, unavailable }) {
   const [selected, setSelected] = useState(appId);
   const [symptomId, setSymptomId] = useState(ISSUE_TYPES[0][0]);
   const [copyState, setCopyState] = useState(null);
   const app = apps.find(({ id }) => id === selected) ?? apps[0];
   const [, symptom, evidence] = ISSUE_TYPES.find(([id]) => id === symptomId);
-  const status = responseStatus(app.status);
-  const brief = `# CLOR issue · ${app.name}\n\nApp: ${app.url}\nSymptom: ${symptom}\n${preview ? 'Example page check' : 'Public page check'}: ${status.text}\n${app.checkedAt ? `Checked at: ${new Date(app.checkedAt).toISOString()}\n` : ''}\nEvidence to capture: ${evidence}\n\nAgent request: Reproduce with test data, identify the cause, and verify the fix.\n`;
-  const copied = copyState?.brief === brief && copyState.ok;
-  const copyFailed = copyState?.brief === brief && !copyState.ok;
+  const status = responseStatus(unavailable ? null : app.status);
+  const brief = `${preview ? 'PRACTICE ONLY · ' : ''}# CLOR issue · ${app.name}\n\nApp: ${app.url}\nSymptom: ${symptom}\n${preview ? 'Example page check' : 'Public page check'}: ${status.text}\n${app.checkedAt ? `Checked at: ${new Date(app.checkedAt).toISOString()}\n` : ''}\nEvidence to capture: ${evidence}\n\nAgent request: Reproduce with test data, identify the cause, and verify the fix.\n`;
+  const copied = !unavailable && copyState?.brief === brief && copyState.ok;
+  const copyFailed = !unavailable && copyState?.brief === brief && !copyState.ok;
 
   async function copyBrief() {
     try {
@@ -154,7 +170,10 @@ function IssueGuide({ apps, appId, preview, go }) {
               {apps.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
             </select>
           </label>
-          <p className="con-quiet">Public page check <Pill tone={status.tone}>{status.text}</Pill></p>
+          {!unavailable && <>
+            <p className="con-quiet">Public page check <Pill tone={status.tone}>{status.text}</Pill></p>
+            <p>{explainPage(app.status)}</p>
+          </>}
         </li>
         <li>
           <label className="con-control-field">Choose what went wrong
@@ -165,10 +184,10 @@ function IssueGuide({ apps, appId, preview, go }) {
         </li>
         <li>
           <h3>Prepare a note for engineering</h3>
-          <p>Copying sends nothing. Share the note privately with the engineer on duty. Leave out passwords, sign-in codes and client records.</p>
+          <p>{preview ? 'Practice only. Keep the example here.' : 'Copying sends nothing. Share the note privately with the engineer on duty.'} Leave out passwords, sign-in codes and client records.</p>
           <p key={symptomId} className="con-state-change">{evidence}</p>
           <div className="con-control-actions">
-            <button type="button" className="ui-btn con-btn-primary" onClick={copyBrief}>
+            <button type="button" className="ui-btn con-btn-primary" disabled={unavailable} onClick={copyBrief}>
               {copied ? <Check size={15} aria-hidden="true" /> : <Clipboard size={15} aria-hidden="true" />}
               {copied ? 'Brief copied' : 'Copy issue brief'}
             </button>
@@ -186,6 +205,7 @@ function IssueGuide({ apps, appId, preview, go }) {
 
 function ReleaseGuide({ release, action, submittedStep, startStep, me, go }) {
   const state = release.error ? null : release.data;
+  if (release.expired) return <Notice>{release.error.message}</Notice>;
   if (!state) return release.error ? <><Notice tone="bad">Could not confirm the latest update. Check again before starting a run.</Notice><button type="button" className="ui-btn ui-btn-secondary" onClick={release.reload} disabled={release.loading}>Try again</button></> : <Loading />;
 
   const [next, detail] = RELEASE_NEXT[state.next] ?? RELEASE_NEXT.UNKNOWN;
@@ -265,9 +285,11 @@ export default function Control({ me, go }) {
   const params = new URLSearchParams(window.location.search);
   const requested = params.get('task');
   const task = TASKS.some(({ id }) => id === requested) ? requested : 'health';
-  const health = useLoad(api.control);
-  const release = useLoad(api.releases);
-  const action = useAction(release.reload);
+  const [filter, setFilter] = useState('all');
+  const health = useStatusCheck(api.control);
+  const hasChecks = health.data?.api && Array.isArray(health.data.databases) && Array.isArray(health.data.surfaces);
+  const release = useStatusCheck(api.releases);
+  const action = useAction(release.reload, release.validUntil);
   const [submittedStep, setSubmittedStep] = useState(null);
   function startStep(step, key, run, message) {
     setSubmittedStep(step);
@@ -275,7 +297,7 @@ export default function Control({ me, go }) {
   }
   const checkingRelease = task === 'release';
   const refresh = checkingRelease ? release : health;
-  const moving = checkingRelease && ['BUSY', 'TESTS_RUNNING'].includes(release.data?.next);
+  const moving = checkingRelease && !release.error && !release.loading && ['BUSY', 'TESTS_RUNNING'].includes(release.data?.next);
   const reloadRelease = release.reload;
   useEffect(() => {
     if (!moving) return undefined;
@@ -304,11 +326,12 @@ export default function Control({ me, go }) {
         {task === 'checks' ? <SavedPlatformChecks key={params.get('run')} runId={params.get('run')} /> : null}
         {task === 'operations' ? <Operations go={go} me={me} /> : null}
         {task === 'health' || task === 'issue' ? <>
-          {health.error ? <Notice tone="bad">{health.error.message}</Notice> : null}
-          {health.loading && !health.data ? <Loading /> : null}
-          {task === 'health' && health.data ? <Health data={health.data} go={go} /> : null}
-          {task === 'issue' && health.data?.surfaces.length
-            ? <IssueGuide key={params.get('app')} apps={health.data.surfaces} appId={params.get('app')} preview={health.data.preview} go={go} /> : null}
+          {health.loading ? <Loading /> : health.error ? <Notice tone={health.expired ? 'warn' : 'bad'}>{health.error.message}</Notice>
+            : !hasChecks ? <Notice>Some checks did not come back. Check status again or ask the engineer on duty for help.</Notice> : null}
+          {task === 'health' && !health.loading && !health.error && hasChecks ? <Health data={health.data} go={go} filter={filter} setFilter={setFilter} /> : null}
+          {task === 'issue' && hasChecks && health.data.surfaces.length
+            ? <IssueGuide unavailable={Boolean(health.loading || health.error)} key={params.get('app')} apps={health.data.surfaces} appId={params.get('app')} preview={health.data.preview} go={go} />
+            : task === 'issue' && hasChecks && !health.error && !health.loading ? <Notice>No app list came back. Check status again or ask the engineer on duty for help.</Notice> : null}
         </> : null}
       </div>
     </div>

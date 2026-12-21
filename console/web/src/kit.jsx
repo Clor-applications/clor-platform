@@ -102,16 +102,38 @@ export const useAskCode = () => useContext(GuardContext).askCode;
 export function GuardProvider({ children }) {
   const [waiting, setWaiting] = useState(null);
   const guard = useCallback(
-    (run) =>
-      run().catch((e) => {
+    (run, validUntil) => {
+      const checkedRun = () => {
+        if (validUntil && Date.now() >= validUntil) return Promise.reject(new Error('The check is too old. Refresh and review the change again.'));
+        return run();
+      };
+      return checkedRun().catch((e) => {
         /* Signed in with CLOR and about to change something on GitHub: that needs their own GitHub account connected. */
         if (e.code === 'CONNECT_GITHUB') throw Object.assign(new Error('Connect your GitHub account first (Your sign-in, in the menu). A change on GitHub is made in your own name.'), { code: e.code });
         if (e.code !== 'STEP_UP') throw e;
-        return new Promise((resolve, reject) => setWaiting({ run, resolve, reject }));
-      }),
+        return new Promise((resolve, reject) => setWaiting({ run: checkedRun, resolve, reject, validUntil }));
+      });
+    },
     [],
   );
   const askCode = useCallback(() => new Promise((resolve, reject) => setWaiting({ run: async () => {}, resolve, reject })), []);
+  // A delayed code must not resume a decision that has expired since it opened.
+  useEffect(() => {
+    if (!waiting?.validUntil) return;
+    const expire = () => {
+      if (Date.now() < waiting.validUntil) return;
+      waiting.reject(Object.assign(new Error('Review expired. Check the latest status before trying again.'), { cancelled: true }));
+      setWaiting(current => current === waiting ? null : current);
+    };
+    const timer = setTimeout(expire, Math.max(0, waiting.validUntil - Date.now()));
+    window.addEventListener('pageshow', expire);
+    document.addEventListener('visibilitychange', expire);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pageshow', expire);
+      document.removeEventListener('visibilitychange', expire);
+    };
+  }, [waiting]);
   const close = () => {
     waiting?.reject(Object.assign(new Error('You cancelled the action.'), { cancelled: true }));
     setWaiting(null);
@@ -198,14 +220,14 @@ export function ConfirmDialog({ title, lede, confirm, cancel = 'Cancel', danger 
 }
 
 /** Runs one change through the code guard and reports how it went. */
-export function useAction(reload) {
+export function useAction(reload, validUntil) {
   const guard = useGuard();
   const [state, setState] = useState({ busy: '', error: '', done: '' });
   const run = useCallback(
     async (key, change, done) => {
       setState({ busy: key, error: '', done: '' });
       try {
-        await guard(change);
+        await guard(change, validUntil);
         setState({ busy: '', error: '', done: done || '' });
         await reload?.();
       } catch (e) {
@@ -214,16 +236,16 @@ export function useAction(reload) {
         await reload();
       }
     },
-    [guard, reload],
+    [guard, reload, validUntil],
   );
   /* For a change made inside a ReasonDialog: the dialog shows the error itself. */
   const through = useCallback(
     async (change, done) => {
-      await guard(change);
+      await guard(change, validUntil);
       setState({ busy: '', error: '', done: done || '' });
       await reload?.();
     },
-    [guard, reload],
+    [guard, reload, validUntil],
   );
   return { ...state, run, through };
 }

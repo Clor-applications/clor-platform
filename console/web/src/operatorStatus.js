@@ -60,8 +60,8 @@ export function releaseOverview(release) {
 }
 
 export function shiftAdvice(overview, alarms, releases, role) {
-  const feed = alarms.error ? null : alarms.data;
-  const status = overview.error ? null : overview.data;
+  const feed = alarms.error || alarms.loading ? null : alarms.data;
+  const status = overview.error || overview.loading ? null : overview.data;
   const release = releases.error ? null : releases.data;
   const rows = status?.rows || [];
   const alarm = feed?.reachable && feed.alarms?.find(a => a.state === 'ALARM');
@@ -69,7 +69,6 @@ export function shiftAdvice(overview, alarms, releases, role) {
   const api = rows.find(r => r.key === 'api');
   const preview = Boolean(overview.data?.preview || alarms.data?.preview || releases.data?.preview);
   const advice = (title, detail, href, action, tone = 'warn') => ({ title, detail, href, action, tone, preview });
-  if (overview.loading || alarms.loading || releases.loading) return advice('Checking for urgent work…', 'Wait for current results before making a decision.', null, null, 'none');
   if (alarm) {
     const incident = incidents.find(item => item.alarmId === alarm.id);
     return advice('Check a service warning now', alertImpact(alarm.id, alarm.state) + (incident
@@ -77,14 +76,17 @@ export function shiftAdvice(overview, alarms, releases, role) {
     incident ? `/monitoring?incident=${encodeURIComponent(incident.id)}` : `/monitoring?alarm=${encodeURIComponent(alarm.id)}`, 'View warning', 'bad');
   }
   if (api?.tone === 'bad') return advice('Check whether clients can work', nextCheck(api), '/control?task=health', 'Check apps', 'bad');
+  if (overview.loading || alarms.loading || releases.loading) return advice('Checking for urgent work…', 'Wait for current results before making a decision.', null, null, 'none');
+  if (overview.expired || alarms.expired || releases.expired) return advice('Refresh before sharing an update',
+    'This page has been open for five minutes. Select Refresh. If results are still missing, ask the engineer on duty to check directly.', null, null);
   if (incidents.length) return advice('Follow up on an open incident', 'Review the last update with the person investigating. Confirm recovery with support.', '/monitoring', 'Review incidents');
   const failed = rows.find(r => r.tone === 'bad');
   if (failed) return advice(`${failed.name} needs attention`, checkMeaning(failed.key) + ' Ask engineering to review the result.', '/overview', 'Review checks');
-  if (!feed?.reachable || !feed.alarms?.length || feed.alarms.some(a => a.state !== 'OK')) {
+  if (!feed?.reachable || !Array.isArray(feed.incidents) || !feed.alarms?.length || feed.alarms.some(a => a.state !== 'OK')) {
     return advice('Some warnings could be missing', 'Refresh alerts. If they remain unavailable, ask engineering to check the service directly.', '/monitoring', 'Check alerts');
   }
   if (!['api', 'backup', 'security', 'tests'].every(key => rows.some(r => r.key === key && r.checkedAt && ['ok', 'warn'].includes(r.tone)))
-    || rows.some(r => r.tone === 'none') || !Array.isArray(status?.failedPulls)) {
+    || rows.some(r => !r.checkedAt || !['ok', 'warn'].includes(r.tone)) || !Array.isArray(status?.failedPulls)) {
     return advice('Some results are missing', 'Open the checks and review unavailable results before reporting that everything is working.', '/overview', 'See checks');
   }
   if (status.failedPulls.length) return advice('Ask the change author to review failed checks', checkMeaning('tests'), '/pulls', 'See proposals');

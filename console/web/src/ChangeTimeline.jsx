@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { ArrowRight, CircleCheck, RefreshCw, Rocket, Siren } from 'lucide-react';
 
 import { api } from './api';
-import { Loading, Notice, PageHead, Pill, exact, useLoad } from './kit';
+import { useStatusCheck } from './useStatusCheck';
+import { Loading, Notice, PageHead, Pill, exact } from './kit';
 import './change-timeline.css';
 
 const TYPES = {
@@ -59,8 +60,8 @@ function TimelineLink({ go, href, children }) {
 }
 
 export default function ChangeTimeline({ go }) {
-  const releases = useLoad(api.releases);
-  const alarms = useLoad(api.incidents);
+  const releases = useStatusCheck(api.releases);
+  const alarms = useStatusCheck(api.incidents);
   const [type, setType] = useState(() => {
     const requested = new URLSearchParams(window.location.search).get('type');
     return Object.hasOwn(TYPES, requested) ? requested : 'all';
@@ -68,11 +69,11 @@ export default function ChangeTimeline({ go }) {
   const [range, setRange] = useState('7d');
   const [checkedAt, setCheckedAt] = useState(Date.now);
   const loading = releases.loading || alarms.loading;
-  const cloudReachable = !alarms.error && alarms.data?.reachable;
+  const cloudReachable = !alarms.loading && !alarms.error && alarms.data?.reachable;
   const releaseHistoryReachable = !releases.error && releases.data?.historyReachable;
   const incomplete = !loading && (!cloudReachable || !releaseHistoryReachable);
   const earliest = checkedAt - RANGES[range] * 3600_000;
-  const events = timelineEvents(releases.error ? { history: releases.data?.history } : releases.data, alarms.data,
+  const events = timelineEvents(releases.error || releases.loading ? { history: releases.data?.history } : releases.data, alarms.data,
     cloudReachable ? alarms.data.alarms || [] : []).filter((entry) => entry.at >= earliest && (type === 'all' || entry.type === type));
   const groups = new Map();
   for (const entry of events) {
@@ -99,7 +100,8 @@ export default function ChangeTimeline({ go }) {
       </select></label>
     </div>
     <p className="con-quiet con-timeline-sources">Recorded API releases, firing CloudWatch alarms, and tracked incidents. Times are shown in your local time.</p>
-    {incomplete ? <Notice>{!cloudReachable && !releaseHistoryReachable ? 'CloudWatch and release history could not be refreshed.' : !cloudReachable ? 'CloudWatch could not be refreshed.' : 'Release history could not be refreshed.'} Showing available records.</Notice> : null}
+    {!loading && (alarms.expired || releases.expired) ? <Notice>Showing earlier records. Refresh before using the timeline to report an active warning or a live release.</Notice>
+      : incomplete ? <Notice>{!cloudReachable && !releaseHistoryReachable ? 'CloudWatch and release history could not be refreshed.' : !cloudReachable ? 'CloudWatch could not be refreshed.' : 'Release history could not be refreshed.'} Showing available records.</Notice> : null}
     {events.length ? [...groups].map(([day, group]) => <section key={day} className="con-timeline-day">
       <h2>{day}</h2>
       <ol>{group.map((entry) => {

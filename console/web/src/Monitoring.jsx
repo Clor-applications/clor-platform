@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Activity, ArrowRight, Check, ChevronRight, Clipboard, ExternalLink, RefreshCw } from 'lucide-react';
 
 import { api } from './api';
+import { useStatusCheck } from './useStatusCheck';
 import { Loading, Notice, PageHead, Pill, When, useLoad } from './kit';
 import CloudIncidents from './CloudIncidents';
 import RequestLookup from './RequestLookup';
@@ -41,7 +42,7 @@ function External({ url, children }) {
 }
 
 function PlatformStatus({ overview, preview }) {
-  const rows = overview.error ? null : overview.data?.rows.filter(({ key }) => STATUS_KEYS.has(key));
+  const rows = overview.error || overview.loading ? null : overview.data?.rows.filter(({ key }) => STATUS_KEYS.has(key));
   return (
     <section className="con-monitor-panel" aria-labelledby="live-monitor-title">
       <header className="con-monitor-section-head">
@@ -53,7 +54,7 @@ function PlatformStatus({ overview, preview }) {
           <RefreshCw size={14} aria-hidden="true" />{overview.loading ? 'Checking…' : 'Check status'}
         </button>
       </header>
-      {overview.error ? <Notice tone="bad">{overview.error.message}</Notice> : null}
+      {overview.error ? <Notice tone={overview.expired ? 'warn' : 'bad'}>{overview.error.message}</Notice> : null}
       {rows?.length ? (
         <ul className="con-monitor-status" aria-busy={overview.loading}>
           {rows.map(({ key, name, tone, state, checkedAt, link }) => (
@@ -145,9 +146,9 @@ function ToolList({ repository }) {
 }
 
 export default function Monitoring({ go, me }) {
-  const overview = useLoad(api.overview);
+  const overview = useStatusCheck(api.overview);
   const guide = useLoad(api.explore);
-  const incidents = useLoad(api.incidents);
+  const incidents = useStatusCheck(api.incidents);
   const canEdit = me.role === 'ENGINEER' || me.role === 'OWNER';
   const params = new URLSearchParams(window.location.search);
   const incident = params.get('incident') || '';

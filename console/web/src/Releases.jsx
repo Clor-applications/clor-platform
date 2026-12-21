@@ -3,7 +3,8 @@ import React, { useEffect, useState } from 'react';
 import { Activity, ExternalLink, History } from 'lucide-react';
 
 import { api } from './api';
-import { ConfirmDialog, Loading, Notice, PageHead, Pill, ReasonDialog, When, useAction, useLoad } from './kit';
+import { useStatusCheck } from './useStatusCheck';
+import { ConfirmDialog, Loading, Notice, PageHead, Pill, ReasonDialog, When, useAction } from './kit';
 import useTargetFocus from './useTargetFocus';
 
 const can = (me, need) => ['VIEWER', 'ENGINEER', 'OWNER'].indexOf(me.role) >= ['VIEWER', 'ENGINEER', 'OWNER'].indexOf(need);
@@ -40,8 +41,8 @@ function Steps({ runId }) {
 }
 
 export default function Releases({ me, go }) {
-  const { data, error, loading, reload } = useLoad(() => api.releases());
-  const act = useAction(reload);
+  const { data, error, expired, loading, reload, validUntil } = useStatusCheck(api.releases);
+  const act = useAction(reload, validUntil);
   const [ask, setAsk] = useState(null);
   const params = new URLSearchParams(window.location.search);
   const requestedRun = Number(params.get('run'));
@@ -55,7 +56,7 @@ export default function Releases({ me, go }) {
   useTargetFocus(target, Boolean(available || (showLive && data) || data?.history?.some(({ tag }) => tag === requestedTag)));
 
   /* While something is running, look again every ten seconds. */
-  const moving = !error && data && ['BUSY', 'TESTS_RUNNING'].includes(data.next);
+  const moving = !error && !loading && data && ['BUSY', 'TESTS_RUNNING'].includes(data.next);
   useEffect(() => {
     if (!moving) return undefined;
     const t = setInterval(reload, 10000);
@@ -63,7 +64,10 @@ export default function Releases({ me, go }) {
   }, [moving, reload]);
 
   if (!data && loading) return <><PageHead title="Releases" /><Loading /></>;
-  if (!data || error) return <><PageHead title="Releases" /><Notice tone="bad">Could not check the current release. Check its status before starting another run.</Notice><button type="button" className="ui-btn ui-btn-secondary" disabled={loading} onClick={reload}>Try again</button></>;
+  if (!data || error) return <><PageHead title="Releases" />
+    {expired ? <Notice>These release details are old. Refresh and review the latest version before making a decision.</Notice>
+      : <Notice tone="bad">Could not check the current release. Check its status before starting another run.</Notice>}
+    <button type="button" className="ui-btn ui-btn-secondary" disabled={loading} onClick={() => { setAsk(null); reload(); }}>Try again</button></>;
 
   const engineer = can(me, 'ENGINEER');
   const owner = can(me, 'OWNER');
