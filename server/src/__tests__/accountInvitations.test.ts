@@ -71,6 +71,30 @@ describe('invitations', () => {
     expect(me.accounts[0]).toMatchObject({ id: o.accountId, role: 'MEMBER' });
   });
 
+  it('protects invitation links from spreadsheet replays and rechecks every import download', async () => {
+    const o = await owner('import');
+    const email = mail('one-file');
+    const body = { email, grants: [{ orgId: o.orgId }], createOnly: true };
+    const results = await Promise.all([invite(o, body), invite(o, body)]);
+    expect(results.map(r => r.status).sort()).toEqual([201, 409]);
+    const token = tokenFor(email);
+    const check = (purpose: string) => request(app).post('/api/account/invitations/import-review').set(at(o))
+      .send({ orgId: o.orgId, purpose, emails: [email, mail('unseen')], count: 2 });
+    expect((await check('preview').expect(200)).body.existing).toEqual([email]);
+    expect((await invite(o, { ...body, accountRole: 'ADMIN' }).expect(409)).body.code).toBe('INVITATION_EXISTS');
+    expect(sent.filter(m => m.to === email)).toHaveLength(1);
+    await preview(token).expect(200);
+    await check('corrections').expect(200);
+    const event = await outsideTenant('test import log', () => platformPrisma.accountAuditEvent.findFirst({ where: { accountId: o.accountId, action: 'IMPORT_DOWNLOAD_REQUESTED' } }));
+    expect(event?.targetId).toBe(o.orgId);
+    expect(JSON.stringify(event)).not.toContain(email);
+    const id = results.find(r => r.status === 201)!.body.invitation.id;
+    await request(app).post(`/api/account/invitations/${id}/revoke`).set(at(o)).expect(200);
+    await invite(o, body).expect(409);
+    await outsideTenant('test revoke admin authority', () => platformPrisma.accountMembership.updateMany({ where: { accountId: o.accountId }, data: { role: 'MEMBER' } }));
+    await check('results').expect(403);
+  });
+
   it('works once: two accepts at the same moment make one person and one membership', async () => {
     const o = await owner('race');
     const email = mail('race');

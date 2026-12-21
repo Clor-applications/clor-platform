@@ -1,3 +1,4 @@
+import { downloadCsv } from '@ui/utils/csv';
 import { isPrivileged, filterMembers, companiesIn } from './memberFilters';
 import { ListSkeleton, ListMessage } from '@ui/components/ui/ListFeedback';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -191,29 +192,42 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
   };
 
   const companyCount = data?.companies?.length || 0;
-  const exportCsv = () => {
-    const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = [['Name', 'Email', 'Username', 'Employee code', 'Access', 'Status', 'Companies', 'Apps', 'Roles'].map(q).join(',')];
-    for (const m of rows) {
-      const companies = companiesIn(m, accountReach ? filters.companyId : '');
-      lines.push([
-        m.name || '',
-        m.email || '',
-        m.username || '',
-        m.code,
-        m.home === 'outside' ? 'Outside' : accountReach ? ROLE_LABEL[m.accountRole] : '',
-        STATUS[m.status]?.label,
-        companies.map((c) => c.name).join('; '),
-        [...new Set(companies.flatMap((c) => c.apps))].map((x) => APP_LABEL[x] || x).join('; '),
-        [...new Set(companies.flatMap((c) => c.roles.map((role) => role.name)))].join('; '),
-      ].map(q).join(','));
+  const [exporting, setExporting] = useState(false);
+  const exportCsv = async () => {
+    if (exporting || !rows.length) return;
+    setExporting(true);
+    setError('');
+    try {
+      const fresh = await accountPeople({ download: true });
+      if (fresh?.reach !== data.reach || fresh.download?.orgId !== tenant?.id || !(Date.parse(fresh.download?.expiresAt) > Date.now()))
+        throw new Error('Access changed. Refresh Members before exporting.');
+      const ids = new Set(rows.map(person => person.userId));
+      const current = filterMembers(fresh.people, visibleFilters).filter(person => ids.has(person.userId));
+      if (current.length !== rows.length) {
+        setData(fresh);
+        setError('The members list changed. Check the updated list and export again.');
+        return;
+      }
+      const columns = ['Name', 'Email', 'Username', 'Employee code', 'Access', 'Status', 'Companies', 'Apps', 'Roles'];
+      downloadCsv({
+        fileName: 'members',
+        columns: columns.map(key => ({ key })),
+        rows: current.map(m => {
+          const companies = companiesIn(m, accountReach ? filters.companyId : '');
+          return {
+            Name: m.name, Email: m.email, Username: m.username, 'Employee code': m.code,
+            Access: m.home === 'outside' ? 'Outside' : accountReach ? ROLE_LABEL[m.accountRole] : '',
+            Status: STATUS[m.status]?.label, Companies: companies.map(c => c.name).join('; '),
+            Apps: [...new Set(companies.flatMap(c => c.apps))].map(x => APP_LABEL[x] || x).join('; '),
+            Roles: [...new Set(companies.flatMap(c => c.roles.map(r => r.name)))].join('; '),
+          };
+        }),
+      });
+    } catch (e) {
+      setError(errorWords(e, 'export members'));
+    } finally {
+      setExporting(false);
     }
-    const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'members.csv';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const person = accountDetail ? detail : selected;
   const shown = person && !person.error
@@ -319,7 +333,7 @@ export default function Members({ params, tenant, openScreen, switchCompany, pho
           description={data ? (accountReach ? 'People and their access across this account.' : 'People and their access in this company.') : undefined}
           actions={
             <>
-              <button type="button" className="ws-btn ws-btn--quiet" onClick={exportCsv} disabled={!rows.length}>
+              <button type="button" className="ws-btn ws-btn--quiet" onClick={exportCsv} disabled={exporting || !rows.length} aria-busy={exporting}>
                 Export
               </button>
               {data && (accountReach || tenant?.id) ? (

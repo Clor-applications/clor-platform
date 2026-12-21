@@ -40,6 +40,18 @@ beforeAll(async () => {
 }, 60_000);
 
 describe('a newly created branch is usable by its creator', () => {
+  it('never rewrites a branch on import and rejects a different company in the review', async () => {
+    const path = `/api/orgs/${owner.orgId}/branches`;
+    const row = { createOnly: true, branchName: 'Original', addressLine1: 'One Main Road', state: 'Karnataka' };
+    const create = (branchCode: string) => request(app).post(path).set(auth(owner)).send({ ...row, branchCode });
+    const both = await Promise.all([create('IMPORT'), create('import')]);
+    expect(both.map(r => r.status).sort()).toEqual([201, 409]);
+    expect(both.find(r => r.status === 409)?.body.code).toBe('BRANCH_EXISTS');
+    const review = (orgId: string) => request(app).post(path + '/import-review').set(auth(owner)).send({ orgId, purpose: 'results', count: 1 });
+    expect((await review(owner.orgId).expect(200)).body.orgId).toBe(owner.orgId);
+    expect((await review('wrong')).status).toBeGreaterThanOrEqual(400);
+  });
+
   it('lets the creator work in the branch straight away', async () => {
     const code = `B${rnd().slice(0, 4)}`.toUpperCase();
     const created = await request(app)

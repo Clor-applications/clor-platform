@@ -1,3 +1,5 @@
+import { authoriseImportReview, directoryDownload, importReview } from '../services/adminImport.js';
+import { userIsAdmin } from '../services/roleGuards.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { ARCHIVE_REASONS, ARCHIVE_REASON_LABEL, ArchiveError, type ArchiveReason, archiveCompany, reactivateCompany } from '../services/companyArchive.js';
@@ -280,6 +282,26 @@ accountRouter.get('/account/invitations', requireAccountRole(...ACCOUNT_ADMINS),
   res.json({ invitations: await listInvitations(req.tenant!.accountId) });
 });
 
+accountRouter.post('/account/invitations/import-review', requireAccountRole(...ACCOUNT_ADMINS), async (req, res) => {
+  const { accountId, orgId } = req.tenant!;
+  const review = importReview.extend({ emails: z.array(z.string().max(320)).max(500).default([]) }).parse(req.body);
+  if (orgId !== review.orgId || !await userIsAdmin(accountId, orgId, req.auth!.userId))
+    return res.status(403).json({ error: 'Ask a company administrator to review these invitations.' });
+  // The review records only download scope. Never copy the uploaded email
+  // list to the general mutation log.
+  res.locals.audited = true;
+  const receipt = await authoriseImportReview(req, 'invitations', review);
+  // Check the submitted addresses even if their invitation is older than
+  // the latest 200 records shown on the Invitations page.
+  const existing = review.purpose === 'preview' ? await outsideTenant('invitation import: existing addresses in this account', async () => {
+    const email = { in: review.emails.map(value => value.trim().toLowerCase()) };
+    const invitations = await platformPrisma.accountInvitation.findMany({ where: { accountId, email }, select: { email: true } });
+    const users = await platformPrisma.user.findMany({ where: { accountId, email }, select: { email: true } });
+    return [...new Set([...invitations, ...users].map(row => row.email))];
+  }) : [];
+  res.json({ ...receipt, existing });
+});
+
 accountRouter.post('/account/invitations', requireAccountRole(...ACCOUNT_ADMINS), async (req, res) => {
   try {
     res.status(201).json(await createInvitation(req, req.body || {}));
@@ -341,7 +363,11 @@ accountRouter.get('/account/people', async (req, res) => {
     const refusal = await authorize(req, 'SETTINGS', PermissionAction.VIEW, 'Users');
     if (refusal) return res.status(refusal.status).json(refusal.body);
   }
-  res.json(await peopleList({ accountId, wide, orgId }));
+  const data = await peopleList({ accountId, wide, orgId });
+  if (req.query.download !== '1') return res.json(data);
+  res.set('Cache-Control', 'private, no-store');
+  const download = await directoryDownload(req, wide ? 'account members' : 'company members');
+  res.json({ ...data, download });
 });
 
 accountRouter.get('/account/members/:userId/access', requireAccountRole(...ACCOUNT_ADMINS), async (req, res) => {

@@ -1,3 +1,4 @@
+import AdminImport from './AdminImport';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { emoji } from '@ui/components/ui/emoji';
 import { ArrowDownUp, Download, MoreHorizontal, Pencil, Plus, Power, Search, Trash2 } from '@ui/components/ui/lineIcons';
@@ -67,6 +68,7 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
   const [menuFor, setMenuFor] = useState(null);
   const menuAnchorRef = useRef(null);
   /* A failed list: said with a retry, never as "no branches". Kept apart from an action's error. */
+  const [importing, setImporting] = useState(false);
   const [loadError, setLoadError] = useState('');
   /* The row whose status change or delete is out: its menu waits, so nothing is sent twice. */
   const [rowBusy, setRowBusy] = useState(null);
@@ -193,20 +195,40 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
     }
   };
 
-  const exportAll = () =>
-    exportRows({
-      fileName: 'Branches',
-      label: 'branch(es)',
-      columns: [
-        { key: 'branchCode', label: 'Code' },
-        { key: 'branchName', label: 'Branch' },
-        ...(showType ? [{ key: 'branchType', label: 'Type', value: (b) => branchTypeLabel(b.branchType) }] : []),
-        { key: 'city', label: 'City' },
-        { key: 'state', label: 'State' },
-        { key: 'gstin', label: 'GSTIN' },
-      ],
-      rows,
-    });
+  const [exporting, setExporting] = useState(false);
+  const exportAll = async () => {
+    if (exporting || !rows.length) return;
+    setExporting(true);
+    setError('');
+    try {
+      const fresh = await listBranches(orgId, { download: true });
+      if (fresh?.download?.orgId !== orgId || !(Date.parse(fresh.download.expiresAt) > Date.now()))
+        throw new Error('Access changed. Refresh Branches before exporting.');
+      const visible = new Map(branchRows(fresh.branches, view).filter(b => !stateFilter || b.state === stateFilter).map(b => [b.id, b]));
+      if (rows.some(row => !visible.has(row.id))) {
+        setBranches(fresh.branches);
+        setError('The branches changed. Check the updated list and export again.');
+        return;
+      }
+      exportRows({
+        fileName: 'Branches',
+        label: 'branch(es)',
+        columns: [
+          { key: 'branchCode', label: 'Code' },
+          { key: 'branchName', label: 'Branch' },
+          ...(showType ? [{ key: 'branchType', label: 'Type', value: (b) => branchTypeLabel(b.branchType) }] : []),
+          { key: 'city', label: 'City' },
+          { key: 'state', label: 'State' },
+          { key: 'gstin', label: 'GSTIN' },
+        ],
+        rows: rows.map(row => visible.get(row.id)),
+      });
+    } catch (e) {
+      setError(errorWords(e, 'export branches'));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const byState = useMemo(() => {
     const m = new Map();
@@ -238,9 +260,10 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
           title="Branches"
           actions={
             <>
-              <button type="button" className="ws-btn ws-btn--quiet" onClick={exportAll} disabled={!rows.length}>
+              <button type="button" className="ws-btn ws-btn--quiet" onClick={exportAll} disabled={exporting || !rows.length} aria-busy={exporting}>
                 <Download size={16} aria-hidden="true" /> Export
               </button>
+              {branches && !loadError && <PermissionButton permission="MASTERS::Company/Branch setup::CREATE" className="ws-btn ws-btn--quiet" onClick={() => setImporting(true)}>Import branches</PermissionButton>}
               <PermissionButton permission="MASTERS::Company/Branch setup::CREATE" className="ws-btn ws-btn--primary" onClick={() => setDrawer({ mode: 'create' })}>
                 <Plus size={16} aria-hidden="true" /> Add branch
               </PermissionButton>
@@ -248,6 +271,8 @@ export function SettingsBranches({ orgId, company, onBranchesChanged }) {
           }
         />
 
+        {importing && orgId && <AdminImport key={orgId} kind="branches" orgId={orgId} companyName={company?.name || company?.orgName}
+          onClose={() => setImporting(false)} onChange={() => { load(); onBranchesChanged?.(); }} />}
         <div className="ws-board-card">
           {all.length ? (
             <div className="ws-br-tools" role="search" aria-label="Find a branch">
