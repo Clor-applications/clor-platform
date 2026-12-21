@@ -204,7 +204,8 @@ function SignedInConsole({ me, load, signOut }) {
   const toggle = useRef(null);
   const main = useRef(null);
   const previous = useRef(address);
-  useEffect(() => {
+  // Move focus with the page change so the first Tab starts inside the new page.
+  useLayoutEffect(() => {
     document.querySelector('title')?.replaceChildren(label + ' · CLOR Console');
     if (!current || previous.current !== address) {
       main.current?.focus({ preventScroll: true });

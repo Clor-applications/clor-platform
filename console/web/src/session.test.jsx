@@ -27,7 +27,7 @@ it('explains owner-only links, leaves the account alone and lets the operator na
   expect(await screen.findByRole('heading', { name: 'Owner access needed' })).toBeVisible();
   expect(screen.getByRole('main')).toHaveFocus();
   expect(screen.getByText(/Your current role is Viewer/)).toBeVisible();
-  expect(send.mock.calls.map(([url]) => url)).toEqual(['/api/me', '/api/notifications']);
+  await waitFor(() => expect(send.mock.calls.map(([url]) => url)).toEqual(['/api/me', '/api/notifications']));
   expect(send.mock.calls[1][1].headers['x-console-view']).toBe('staff:VIEWER');
   expect(screen.queryByRole('link', { name: 'Members' })).toBeNull();
   expect(document.body.textContent).not.toContain('private-reference');
@@ -40,6 +40,7 @@ it('does not pretend a broken link is Daily overview or expose the private addre
   const send = setup('/private-reference?code=private-reference');
   render(<App />);
   expect(await screen.findByRole('heading', { name: 'Page unavailable' })).toBeVisible();
+  expect(screen.getByRole('main')).toHaveFocus();
   expect(document.body.textContent).not.toContain('private-reference');
   expect(screen.getByRole('button', { name: 'Open Daily overview' })).toBeEnabled();
   expect(send.mock.calls.map(([url]) => url)).not.toContain('/api/overview');
