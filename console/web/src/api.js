@@ -68,6 +68,7 @@ export const api = {
   exploreRepository: (revision = 'main') => call('GET', `/explore/repository?${new URLSearchParams({ revision })}`),
   exploreFile: (path, revision) => call('GET', `/explore/file?${new URLSearchParams({ path, revision })}`),
   incidents: () => call('GET', '/monitoring/incidents'),
+  supportReport: (handover, incidentId) => call('POST', '/monitoring/support-report', { handover, incidentId }),
   findRequest: (id, window) => call('POST', '/monitoring/request-lookup', { id, window }),
   attachRequest: (incidentId, evidence) => call('POST', `/monitoring/incidents/${incidentId}/requests`, { evidence }),
   trackIncident: (alarmId, detectedAt) => call('POST', '/monitoring/incidents', { alarmId, detectedAt }),

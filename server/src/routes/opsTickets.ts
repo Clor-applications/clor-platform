@@ -6,7 +6,8 @@ import { requireOperator, requireOperatorRole } from '../middleware/operator.js'
 import { requireOperatorStepUp } from '../services/stepUp.js';
 import { platformPrisma } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
-import { PRIORITIES, STATUSES, staffReply, staffTicket, ticketCode } from '../services/support/tickets.js';
+import { signSupportReport } from '../services/consoleGrant.js';
+import { nextTime, needsCheck, TicketError, PRIORITIES, STATUSES, staffReply, staffTicket, ticketCode } from '../services/support/tickets.js';
 import { audit } from './ops.js';
 
 /**
@@ -110,10 +111,43 @@ opsTicketsRouter.post('/ops/tickets', requireOperatorRole('SUPPORT'), requireOpe
   }),
 );
 
+// Transfer only the fields the client agreed to share, never free text.
+const reportSchema = z.strictObject({
+  symptom: z.enum(['SIGN_IN', 'LOAD', 'SAVE', 'RESULT', 'SYNC', 'OTHER']),
+  reviewedAt: z.iso.datetime(),
+});
+opsTicketsRouter.post('/ops/tickets/:id/engineering', requireOperatorRole('SUPPORT'), requireOperatorStepUp, (req, res) =>
+  outsideTenant('ops: prepare a support report for engineering', async () => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    const parsed = reportSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Choose the problem and check the latest ticket.' });
+    const t = await platformPrisma.supportTicket.findUnique({ where: { id: String(req.params.id) } });
+    if (!t) return res.status(404).json({ error: 'No such ticket.' });
+    if (!t.engineeringConsentAt) return res.status(403).json({ error: 'The customer has not approved sharing this report.' });
+    if (!['OPEN', 'WAITING'].includes(t.status) || Date.parse(parsed.data.reviewedAt) !== +t.updatedAt)
+      return res.status(409).json({ error: 'Refresh the ticket before preparing a report.' });
+    const report = { code: ticketCode(t.number), app: t.app, reportedAt: +t.createdAt, symptom: parsed.data.symptom, requestId: t.requestId };
+    const handover = signSupportReport(report);
+    if (!handover) return res.status(503).json({ error: 'Engineering handovers are not set up. Ask the Console owner to check the CLOR connection.' });
+    const now = nextTime(t);
+    const saved = await platformPrisma.$transaction(async tx => {
+      const change = await tx.supportTicket.updateMany({ where: { id: t.id, updatedAt: t.updatedAt }, data: { handoverAt: now, updatedAt: now } });
+      if (!change.count) return false;
+      await tx.operatorAuditEvent.create({ data: { operatorUserId: req.auth!.userId, targetAccountId: t.accountId,
+        action: 'TICKET_REPORT_PREPARED', detail: { ticket: report.code, symptom: report.symptom } } });
+      return true;
+    });
+    if (!saved) return res.status(409).json({ error: 'The ticket changed. Refresh it before continuing.' });
+    res.json({ handover, handoverAt: now });
+  }),
+);
+
 const replySchema = z.object({
   body: z.string().trim().min(1, 'Write a reply.').max(8000),
   internal: z.boolean().optional(),
   solve: z.boolean().optional(),
+  requestCheck: z.boolean().optional(),
+  reviewedAt: z.iso.datetime().optional(),
   /* The saved reply it started from, if any (routes/opsSavedReplies.ts): counted, so the list puts the useful ones first. */
   savedReplyId: z.string().trim().max(64).optional(),
 });
@@ -126,9 +160,18 @@ opsTicketsRouter.post('/ops/tickets/:id/reply', requireOperatorRole('SUPPORT'), 
     if (!t) return res.status(404).json({ error: 'No such ticket.' });
     if (t.status === 'CLOSED' && !parsed.data.internal) return res.status(409).json({ error: 'This ticket is closed. Add an internal note, or open it again first.' });
     const internal = Boolean(parsed.data.internal);
-    const r = await staffReply(t, req.auth!.userId, parsed.data.body, internal, !internal && Boolean(parsed.data.solve));
+    const { requestCheck, reviewedAt } = parsed.data;
+    if ((!reviewedAt && requestCheck) || (reviewedAt && Date.parse(reviewedAt) !== +t.updatedAt))
+      return res.status(409).json({ error: 'The ticket changed. Refresh and review it before sending.' });
+    let r;
+    try {
+      r = await staffReply(t, req.auth!.userId, parsed.data.body, internal, !internal && Boolean(parsed.data.solve), requestCheck);
+    } catch (e) {
+      if (e instanceof TicketError) return res.status(e.status).json({ error: e.message });
+      throw e;
+    }
     if (parsed.data.savedReplyId) await platformPrisma.supportSavedReply.updateMany({ where: { id: parsed.data.savedReplyId }, data: { usedCount: { increment: 1 } } });
-    await audit(req, internal ? 'TICKET_NOTE' : 'TICKET_REPLIED', { accountId: t.accountId }, { ticket: ticketCode(t.number), solved: Boolean(parsed.data.solve), told: r.told }, { customerLog: false });
+    await audit(req, internal ? 'TICKET_NOTE' : 'TICKET_REPLIED', { accountId: t.accountId }, { ticket: ticketCode(t.number), solved: !internal && Boolean(parsed.data.solve), requestCheck: Boolean(requestCheck), told: r.told }, { customerLog: false });
     const fresh = await platformPrisma.supportTicket.findUnique({ where: { id: t.id }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
     res.json({ ticket: await staffTicket(fresh), told: r.told });
   }),
@@ -137,6 +180,7 @@ opsTicketsRouter.post('/ops/tickets/:id/reply', requireOperatorRole('SUPPORT'), 
 const changeSchema = z
   .object({
     status: z.enum(STATUSES).optional(),
+    reviewedAt: z.iso.datetime().optional(),
     priority: z.enum(PRIORITIES).optional(),
     /** An operator's user id, or null to unassign. */
     assignedOperatorId: z.string().trim().min(1).max(64).nullable().optional(),
@@ -151,11 +195,15 @@ opsTicketsRouter.patch('/ops/tickets/:id', requireOperatorRole('SUPPORT'), requi
     const t = await platformPrisma.supportTicket.findUnique({ where: { id: String(req.params.id) } });
     if (!t) return res.status(404).json({ error: 'No such ticket.' });
     const d = parsed.data;
+    if (d.reviewedAt && Date.parse(d.reviewedAt) !== +t.updatedAt)
+      return res.status(409).json({ error: 'Refresh the ticket to see the latest reply.' });
+    if (d.status && needsCheck(t) && (['SOLVED', 'CLOSED'].includes(d.status) || (t.checkState === 'FAILED' && d.status === 'WAITING')))
+      return res.status(409).json({ error: 'Keep this ticket active until the customer confirms that the task works.' });
     if (d.assignedOperatorId) {
-      const op = await platformPrisma.platformOperator.findUnique({ where: { userId: d.assignedOperatorId }, select: { active: true } });
-      if (!op?.active) return res.status(400).json({ error: 'That person is not active CLOR staff.' });
+      const op = await platformPrisma.platformOperator.findUnique({ where: { userId: d.assignedOperatorId }, select: { active: true, role: true } });
+      if (!op?.active || !['SUPPORT', 'SUPER_ADMIN'].includes(op.role)) return res.status(400).json({ error: 'Choose an active Support team member or owner.' });
     }
-    const data: any = {};
+    const data: any = { updatedAt: nextTime(t) };
     if (d.status) {
       data.status = d.status;
       data.solvedAt = d.status === 'SOLVED' || d.status === 'CLOSED' ? t.solvedAt || new Date() : null;
@@ -167,7 +215,7 @@ opsTicketsRouter.patch('/ops/tickets/:id', requireOperatorRole('SUPPORT'), requi
     const guard = claiming ? { assignedOperatorId: d.previousOwnerId ?? null, status: { in: ['OPEN', 'WAITING'] } }
       : d.assignedOperatorId === null ? { assignedOperatorId: req.auth!.userId } : {};
     const updated = await platformPrisma.$transaction(async (tx) => {
-      const changed = await tx.supportTicket.updateMany({ where: { id: t.id, ...guard }, data });
+      const changed = await tx.supportTicket.updateMany({ where: { id: t.id, updatedAt: t.updatedAt, ...guard }, data });
       if (!changed.count) return null;
       return tx.supportTicket.findUniqueOrThrow({ where: { id: t.id }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
     });

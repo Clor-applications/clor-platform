@@ -4,8 +4,10 @@ import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
 import { requireTenantContext } from '../middleware/tenantContext.js';
 import { accountRoleOf } from '../services/accountMembership.js';
+import { outsideTenant } from '../utils/tenantScope.js';
+import { platformPrisma } from '../utils/platformPrisma.js';
 import { REQUEST_ID } from '../utils/log.js';
-import { APPS, CATEGORIES, TicketError, customerReply, customerSolved, customerTicket, openTicket, ticketForCustomer, ticketsFor } from '../services/support/tickets.js';
+import { APPS, CATEGORIES, TicketError, customerCheck, customerReply, customerSolved, customerTicket, nextTime, openTicket, ticketForCustomer, ticketsFor } from '../services/support/tickets.js';
 
 /**
  * Help and support in the Workspace (Ops plan P1, customer tickets). Anyone
@@ -32,6 +34,7 @@ const openSchema = z.object({
   category: z.enum(CATEGORIES).default('QUESTION'),
   app: z.enum(APPS).nullable().optional(),
   urgent: z.boolean().optional(),
+  engineeringConsent: z.boolean().optional(),
   requestId: z
     .string()
     .trim()
@@ -51,6 +54,7 @@ supportRouter.get('/support/tickets', async (req, res) => {
 supportRouter.post('/support/tickets', async (req, res) => {
   const parsed = openSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Check the form.' });
+  if (parsed.data.engineeringConsent && req.tenant!.supportGrant) return res.status(403).json({ error: 'Only the customer can approve sharing.' });
   try {
     const t = await openTicket({ accountId: req.tenant!.accountId, orgId: req.tenant!.orgId || null, userId: req.auth!.userId, ...parsed.data, app: parsed.data.app ?? null, urgent: Boolean(parsed.data.urgent) });
     res.status(201).json({ ticket: await customerTicket(t) });
@@ -89,6 +93,52 @@ supportRouter.post('/support/tickets/:id/solved', async (req, res) => {
     const t = await ticketForCustomer(req.tenant!.accountId, req.auth!.userId, all, String(req.params.id));
     await customerSolved(t);
     res.json({ ticket: await customerTicket(await ticketForCustomer(req.tenant!.accountId, req.auth!.userId, all, t.id)) });
+  } catch (e) {
+    fail(res, e);
+  }
+});
+
+const checkSchema = z.strictObject({
+  result: z.enum(['PASSED', 'FAILED']), reviewedAt: z.iso.datetime(), note: z.string().trim().max(8000).optional(),
+});
+
+supportRouter.post('/support/tickets/:id/check', async (req, res) => {
+  if (req.tenant!.supportGrant) return res.status(403).json({ error: 'Only the customer can confirm the result.' });
+  const parsed = checkSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Refresh the ticket and select the result of your check.' });
+  try {
+    const all = await wholeAccount(req);
+    const { accountId } = req.tenant!;
+    const { userId } = req.auth!;
+    const t = await ticketForCustomer(accountId, userId, all, String(req.params.id));
+    const { result, reviewedAt, note } = parsed.data;
+    await customerCheck(t, userId, result, reviewedAt, note);
+    res.json({ ticket: await customerTicket(await ticketForCustomer(accountId, userId, all, t.id)) });
+  } catch (e) {
+    fail(res, e);
+  }
+});
+
+const consentSchema = z.strictObject({ allow: z.boolean(), reviewedAt: z.iso.datetime() });
+
+supportRouter.post('/support/tickets/:id/engineering-consent', async (req, res) => {
+  if (req.tenant!.supportGrant) return res.status(403).json({ error: 'Only the customer can approve sharing.' });
+  const input = consentSchema.safeParse(req.body);
+  if (!input.success) return res.status(400).json({ error: 'Review the sharing choice and try again.' });
+  try {
+    const all = await wholeAccount(req);
+    const { accountId } = req.tenant!;
+    const { userId } = req.auth!;
+    const t = await ticketForCustomer(accountId, userId, all, String(req.params.id));
+    if (Date.parse(input.data.reviewedAt) !== +t.updatedAt || (input.data.allow && !['OPEN', 'WAITING'].includes(t.status)))
+      return res.status(409).json({ error: 'Refresh this ticket before changing sharing.' });
+    const now = nextTime(t);
+    const changed = await outsideTenant('support: client report sharing choice', () => platformPrisma.supportTicket.updateMany({
+      where: { id: t.id, accountId, updatedAt: t.updatedAt },
+      data: { engineeringConsentAt: input.data.allow ? now : null, updatedAt: now },
+    }));
+    if (!changed.count) return res.status(409).json({ error: 'Refresh this ticket before changing sharing.' });
+    res.json({ ticket: await customerTicket(await ticketForCustomer(accountId, userId, all, t.id)) });
   } catch (e) {
     fail(res, e);
   }

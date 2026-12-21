@@ -82,5 +82,12 @@ describe.skipIf(!server)('the Postgres store', () => {
     expect(current?.step).toBe('INVESTIGATING');
     expect(current?.events).toHaveLength(3);
     expect(current?.events).toContainEqual(event);
+    const report = { kind: 'SUPPORT' as const, code: 'T-777', app: 'people', reportedAt: at, at, actor: 'operator', symptom: 'LOAD', requestId: null };
+    const linked = await Promise.all([store.attachRequest('incident-one', report), store.attachRequest('incident-one', report)]);
+    expect(linked.sort()).toEqual([false, true]);
+    expect(await store.advanceIncident('incident-one', 'INVESTIGATING', { step: 'FIX_IN_PROGRESS', at, actor: 'operator' })).toBe(true);
+    const verified = { step: 'VERIFIED' as const, at, actor: 'operator' };
+    expect(await store.advanceIncident('incident-one', 'FIX_IN_PROGRESS', verified)).toBe(false);
+    expect(await store.advanceIncident('incident-one', 'FIX_IN_PROGRESS', { ...verified, note: 'Checked with test data' })).toBe(true);
   });
 });

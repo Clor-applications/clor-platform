@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ opsAccount: vi.fn(), opsInvoices: vi.fn(), opsTickets: vi.fn(), opsTicket: vi.fn(), opsTicketReply: vi.fn(), opsTicketChange: vi.fn(), opsSavedReplies: vi.fn() }));
+const api = vi.hoisted(() => ({ opsAccount: vi.fn(), opsInvoices: vi.fn(), opsTickets: vi.fn(), opsTicket: vi.fn(), opsTicketReply: vi.fn(), opsReportTicket: vi.fn(), opsTicketChange: vi.fn(), opsSavedReplies: vi.fn() }));
 const ask = vi.hoisted(() => vi.fn(() => Promise.resolve(true)));
 vi.mock('@ui/components/ui/notify', () => ({ notify: { success: vi.fn(), error: vi.fn() }, confirmDialog: (...a) => ask(...a) }));
 vi.mock('./api', () => ({
@@ -9,6 +9,7 @@ vi.mock('./api', () => ({
   opsInvoices: (...a) => api.opsInvoices(...a),
   opsTickets: (...a) => api.opsTickets(...a),
   opsTicket: (...a) => api.opsTicket(...a),
+  opsReportTicket: (...a) => api.opsReportTicket(...a),
   opsTicketReply: (...a) => api.opsTicketReply(...a),
   opsSavedReplies: (...a) => api.opsSavedReplies(...a),
   opsTicketChange: (...a) => api.opsTicketChange(...a),
@@ -83,14 +84,14 @@ describe('operator console: tickets', () => {
     render(<TicketPage id="t1" me={me} back={() => {}} openCustomer={() => {}} lookUp={lookUp} />);
     fireEvent.change(await screen.findByLabelText('Reply to Meera Pillai'), { target: { value: 'Fixed.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send and mark solved' }));
-    await waitFor(() => expect(api.opsTicketReply).toHaveBeenCalledWith('t1', { body: 'Fixed.', internal: false, solve: true }));
+    await waitFor(() => expect(api.opsTicketReply).toHaveBeenCalledWith('t1', { body: 'Fixed.', internal: false, solve: true, reviewedAt: expect.any(String) }));
     expect(await screen.findByText('Sent. The customer has it by email.')).toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText(/Internal note: the customer/));
     fireEvent.change(screen.getByLabelText('Internal note (CLOR only)'), { target: { value: 'Template bug.' } });
     expect(screen.queryByRole('button', { name: 'Send and mark solved' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Add note' }));
-    await waitFor(() => expect(api.opsTicketReply).toHaveBeenLastCalledWith('t1', { body: 'Template bug.', internal: true, solve: false }));
+    await waitFor(() => expect(api.opsTicketReply).toHaveBeenLastCalledWith('t1', { body: 'Template bug.', internal: true, solve: false, reviewedAt: expect.any(String) }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Take it' }));
     await waitFor(() => expect(api.opsTicketChange).toHaveBeenCalledWith('t1', { assignedOperatorId: 'op1' }));
@@ -108,12 +109,12 @@ describe('operator console: tickets', () => {
     await waitFor(() => expect(ask).toHaveBeenCalledWith(expect.objectContaining({ title: 'Close T-1001?', confirmLabel: 'Close ticket' })));
     expect(api.opsTicketChange).not.toHaveBeenCalled();
     fireEvent.change(status, { target: { value: 'CLOSED' } });
-    await waitFor(() => expect(api.opsTicketChange).toHaveBeenCalledWith('t1', { status: 'CLOSED' }));
+    await waitFor(() => expect(api.opsTicketChange).toHaveBeenCalledWith('t1', { status: 'CLOSED', reviewedAt: expect.any(String) }));
     /* Other statuses change straight away. */
     ask.mockClear();
     api.opsTicketChange.mockResolvedValue(T({ status: 'WAITING' }));
     fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'WAITING' } });
-    await waitFor(() => expect(api.opsTicketChange).toHaveBeenLastCalledWith('t1', { status: 'WAITING' }));
+    await waitFor(() => expect(api.opsTicketChange).toHaveBeenLastCalledWith('t1', { status: 'WAITING', reviewedAt: expect.any(String) }));
     expect(ask).not.toHaveBeenCalled();
   });
 
@@ -194,4 +195,42 @@ describe('operator console: tickets', () => {
     expect(await screen.findByText('Only Support staff answer tickets.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Take it' })).toBeNull();
   });
+});
+
+it('keeps internal text out of the client check and requires review before sending', async () => {
+  const t = T({ checkState: 'FAILED' });
+  api.opsTicket.mockResolvedValue(t);
+  api.opsTicketReply.mockResolvedValue({ ticket: { ...t, status: 'WAITING', checkState: 'PENDING' }, told: true });
+  render(<TicketPage id="t1" me={me} />);
+  const toggle = await screen.findByLabelText(/Internal note: the customer/);
+  fireEvent.click(toggle);
+  fireEvent.change(screen.getByLabelText('Internal note (CLOR only)'), { target: { value: 'Private history' } });
+  fireEvent.click(toggle);
+  const reply = screen.getByLabelText('Reply to Meera Pillai');
+  expect(reply).toHaveValue('');
+  expect(screen.queryByRole('option', { name: 'Closed' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Send and mark solved' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Prepare handover' })).toBeNull();
+  fireEvent.change(reply, { target: { value: 'Check the month on the latest payslip.' } });
+  ask.mockResolvedValueOnce(false);
+  fireEvent.click(screen.getByText('Ask client to check'));
+  await waitFor(() => expect(ask).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Send for checking' })));
+  expect(api.opsTicketReply).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Ask client to check'));
+  await screen.findByText(/Waiting for the customer to check/);
+  expect(api.opsTicketReply).toHaveBeenCalledWith('t1', { body: 'Check the month on the latest payslip.', reviewedAt: t.updatedAt, requestCheck: true, internal: false, solve: false });
+  fireEvent.click(toggle);
+  expect(screen.getByLabelText('Internal note (CLOR only)')).toHaveValue('Private history');
+});
+
+it('requests a handover with only the selected symptom and version', async () => {
+  const t = T({ engineeringConsentAt: new Date().toISOString() });
+  api.opsTicket.mockResolvedValue(t);
+  api.opsReportTicket.mockResolvedValue({ handover: 'sample', handoverAt: new Date().toISOString() });
+  render(<TicketPage id="t1" me={me} />);
+  fireEvent.change(await screen.findByLabelText('Problem type'), { target: { value: 'RESULT' } });
+  fireEvent.click(screen.getByText('Prepare handover'));
+  await screen.findByText('Copy handover code');
+  expect(api.opsReportTicket).toHaveBeenCalledWith('t1', { symptom: 'RESULT', reviewedAt: t.updatedAt });
+  expect(api.opsTicketReply).not.toHaveBeenCalled();
 });
