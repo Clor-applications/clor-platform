@@ -191,7 +191,7 @@ export function DemoRequests({ openRequest, initial = {}, onFilters }) {
 }
 
 /* ------------------------------------------------------------ one request */
-export function DemoRequestDetail({ id, role, back, openAccount, quote }) {
+export function DemoRequestDetail({ id, role, back, backLabel = 'Demo requests', openAccount, quote }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('NEW');
@@ -258,7 +258,7 @@ export function DemoRequestDetail({ id, role, back, openAccount, quote }) {
     <>
       <div>
         <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={back}>
-          <ArrowLeft size={14} aria-hidden="true" /> Demo requests
+          <ArrowLeft size={14} aria-hidden="true" /> {backLabel}
         </button>
       </div>
       <PageHead

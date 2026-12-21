@@ -154,3 +154,38 @@ describe('Trials in the operator console', () => {
     expect(api.grant).not.toHaveBeenCalled();
   });
 });
+
+it('preserves a trial search and quote status independently of sign-ups and opens only the linked lead', async () => {
+  const views = new Map(), go = vi.fn();
+  const trialQuote = { requestId: 'lead', validThrough: '2027-02-28', state: 'expired' };
+  api.accounts.mockResolvedValue({ total: 1, accounts: [{ ...rao, trialQuote }] });
+  const first = render(<Trials views={views} go={go} role="BILLING" ending="7" />);
+  fireEvent.change(screen.getByLabelText('Search trial accounts'), { target: { value: 'Rao' } });
+  fireEvent.change(screen.getByLabelText('Trial quote status'), { target: { value: 'expired' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Compare quote' }));
+  expect(go).toHaveBeenCalledWith('demos', { from: 'trials', ending: '7' }, 'lead');
+  expect(api.accounts).toHaveBeenLastCalledWith({ q: 'Rao', status: 'trialing', sort: 'trialEnd', page: 0, endingWithin: 7, trialQuote: 'expired' });
+  expect(screen.queryByText('Set up paid plan')).toBeNull();
+  expect(api.signups).toHaveBeenCalledTimes(1);
+  first.unmount();
+  api.accounts.mockResolvedValueOnce({ total: 0, accounts: [] });
+  render(<Trials views={views} go={go} role="BILLING" ending="7" />);
+  expect(screen.getByLabelText('Search trial accounts')).toHaveValue('Rao');
+  expect(screen.getByLabelText('Trial quote status')).toHaveValue('expired');
+  fireEvent.click(await screen.findByRole('button', { name: 'Clear trial filters' }));
+  await screen.findByRole('button', { name: 'Compare quote' });
+  expect(api.accounts).toHaveBeenLastCalledWith({ status: 'trialing', sort: 'trialEnd', page: 0, endingWithin: 7, trialQuote: 'all' });
+});
+
+it('shows Sales pending decisions without granting account controls and hides quote actions for Support', async () => {
+  const trialQuote = { requestId: 'lead', state: 'pending', validThrough: '2099-01-01' };
+  api.accounts.mockResolvedValue({ total: 1, accounts: [{ ...rao, trialQuote }] });
+  const view = render(<Trials role="SALES" go={vi.fn()} />);
+  await screen.findByRole('button', { name: 'View quote' });
+  expect(screen.queryByRole('button', { name: 'Extend trial' })).toBeNull();
+  view.rerender(<Trials role="SUPPORT" go={vi.fn()} />);
+  await screen.findByText('3 days left');
+  expect(screen.queryByLabelText('Trial quote status')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'View quote' })).toBeNull();
+  expect(api.accounts.mock.lastCall[0]).not.toHaveProperty('trialQuote');
+});

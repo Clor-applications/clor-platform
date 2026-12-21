@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import { PageHead, Panel } from '../../apps/admin/src/screens/wsKit';
 import { opsDemoPricing, opsDemoQuote, opsDemoRequest, opsSaveDemoQuote } from './api';
 import { Err, Loading, PageFeedback, appsText, errorWords } from './kit';
+import { quoteOrigin } from './trialQuoteRoute';
 import { QuoteToReplace } from './SavedQuote';
 import { inr } from './money';
 
@@ -22,7 +23,7 @@ export function DemoPricing({ go, role, initial = {} }) {
   return <>
     <PageHead crumbs={['Sales']} title="Demo pricing" description="Estimate one subscription without creating an account, reserving an offer or sending an invoice."
       actions={<button className="ws-btn ws-btn--quiet" onClick={reload}><RefreshCw size={15} aria-hidden="true" /> Refresh prices</button>} />
-    {data.lead && <button className="ws-name-link" onClick={() => go('demos', {}, initial.request)}>Return to {data.lead.request.company}</button>}
+    {data.lead && <button className="ws-name-link" onClick={() => go('demos', quoteOrigin(initial), initial.request)}>Return to {data.lead.request.company}</button>}
     <Calculator data={data} initial={initial} go={go} role={role} />
   </>;
 }
@@ -90,7 +91,7 @@ function Calculator({ data, initial, go, role }) {
     try {
       await opsSaveDemoQuote(initial.request, { version, sample, ref, period, quantity: Number(quantity), offerCode,
         previousId: previous?.id || null, validThrough, reviewed: deal, reviewedRenewal: current.renewal });
-      go('demos', {}, initial.request);
+      go('demos', quoteOrigin(initial), initial.request);
     } catch (e) {
       setSaveError({ key, text: errorWords(e, 'save this quote') });
     } finally {
