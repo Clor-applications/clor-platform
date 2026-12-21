@@ -1,22 +1,26 @@
+import { Prisma } from '../../generated/platform/index.js';
+import { renewalCandidates } from '../../billing/renewalCandidates.js';
 import { z } from 'zod';
 import { platformPrisma } from '../../utils/platformPrisma.js';
 
 export const workFilters = z.object({
-  view: z.enum(['all', 'mine', 'unassigned', 'due', 'waiting']).default('all'),
-  kind: z.enum(['all', 'ticket', 'demo', 'invoice', 'approval']).default('all'),
+  view: z.enum(['all', 'mine', 'unassigned', 'due', 'overdue', 'waiting']).default('all'),
+  withRenewals: z.literal('1').optional(),
+  kind: z.enum(['all', 'renewal', 'ticket', 'demo', 'invoice', 'approval']).default('all'),
   accountId: z.string().trim().min(1).max(64).optional(),
   page: z.coerce.number().int().min(0).max(10000).default(0),
   q: z.string().trim().max(100).default(''),
 }).strict();
 
 type WorkItem = {
-  id: string; kind: 'ticket' | 'demo' | 'invoice' | 'approval'; accountId: string | null;
+  id: string; kind: 'ticket' | 'demo' | 'invoice' | 'approval' | 'renewal'; accountId: string | null;
   title: string; customer: string | null; owner: string | null; mine: boolean; unassigned: boolean;
   urgent: boolean; waiting: boolean; timing: 'overdue' | 'today' | 'later' | null;
+  followUp: { cycle: string; version: number; attention: boolean; contactAt: string | null } | null;
   dueAt: string | null; updatedAt: string; amount: number | null;
 };
 type WorkPage = {
-  counts: Record<'all' | 'mine' | 'unassigned' | 'due' | 'waiting', number>;
+  counts: Record<'all' | 'mine' | 'unassigned' | 'due' | 'overdue' | 'waiting', number>;
   items: WorkItem[];
 };
 
@@ -30,31 +34,50 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
   const today = new Date(Math.floor((now.getTime() + offset) / day) * day - offset);
   const tomorrow = new Date(today.getTime() + day);
   const canReview = role === 'SUPER_ADMIN' || role === 'BILLING';
+  // Older clients do not recognise renewal rows. Only build the extra
+  // source for staff who can work these cases and requested it.
+  const showRenewals = (kind === 'renewal' || (kind === 'all' && filters.withRenewals === '1')) &&
+    (canReview || role === 'SALES');
+  const renewals = showRenewals ? Prisma.sql`
+      UNION ALL
+      SELECT w."accountId", 'renewal', w."accountId",
+             CASE WHEN w.status='trialing' THEN CASE WHEN w.finish <= w.clock THEN 'Trial ended' ELSE 'Trial ending' END
+                  WHEN w.ending THEN CASE WHEN w."offerEndsAt" <= w.clock THEN 'Offer ended' ELSE 'Offer ending' END
+                  ELSE 'Renewal' END ||
+             coalesce(' · ' || w."planName", ''),
+             coalesce((SELECT o.name FROM "Org" o WHERE o."accountId"=w."accountId" AND o."archivedAt" IS NULL
+               ORDER BY o."createdAt", o.id LIMIT 1), w."accountName"),
+             w."ownerId", false, false, w."workDue", coalesce(w."lastChange", w."updatedAt"), NULL,
+             json_build_object('cycle', w.cycle, 'version', coalesce(w.version, 0), 'attention', w.attention,
+               'contactAt', w."contactAt" AT TIME ZONE 'UTC')
+      FROM (${renewalCandidates(now, accountId)}) w WHERE w."refusedAt" IS NULL
+    ` : Prisma.empty;
   const [result] = await platformPrisma.$queryRaw<WorkPage[]>`
     WITH sources AS (
       SELECT t.id, 'ticket' AS kind, t."accountId", 'T-' || t.number || ' · ' || t.subject AS title,
              NULL::text AS company, t."assignedOperatorId" AS assignee, t.priority = 'URGENT' AS urgent,
-             t.status = 'WAITING' AS waiting, NULL::timestamp AS "dueAt", t."updatedAt", NULL::int AS amount
+             t.status = 'WAITING' AS waiting, NULL::timestamp AS "dueAt", t."updatedAt", NULL::int AS amount, NULL::json AS "followUp"
       FROM "SupportTicket" t WHERE t.status IN ('OPEN', 'WAITING')
       UNION ALL
       SELECT d.id, 'demo', d."accountId", d.name, d.company, d."assignedToUserId", false, false,
-             d."followUpAt", d."updatedAt", NULL
+             d."followUpAt", d."updatedAt", NULL, NULL
       FROM "DemoRequest" d WHERE d.status IN ('NEW', 'CONTACTED', 'DEMO_DONE')
       UNION ALL
       SELECT i.id, 'invoice', i."accountId", coalesce(i.number, 'Invoice'), NULL, NULL, false, false,
-             i."dueDate", i."updatedAt", i.total
+             i."dueDate", i."updatedAt", i.total, NULL
       FROM "BillingInvoice" i WHERE i.status = 'ISSUED' AND i."dueDate" < (${tomorrow.toISOString()}::timestamptz AT TIME ZONE 'UTC')
         AND i."paymentReviewId" IS NULL
       UNION ALL
       SELECT a.id, 'approval', a."accountId", a.summary, NULL, NULL, false, false,
-             a."expiresAt", a."updatedAt", NULL
+             a."expiresAt", a."updatedAt", NULL, NULL
       FROM "OpsApproval" a WHERE a.status = 'PENDING' AND a."expiresAt" > (${now.toISOString()}::timestamptz AT TIME ZONE 'UTC')
         AND a."requestedBy" <> ${userId} AND ${canReview}
+      ${renewals}
     ), matched AS (
       SELECT s.id, s.kind, s."accountId", s.title, s.company AS customer,
              coalesce(nullif(u."fullName", ''), u.email) AS owner, coalesce(s.assignee = ${userId}, false) AS mine,
-             s.kind IN ('ticket', 'demo') AND s.assignee IS NULL AS unassigned,
-             s.urgent, s.waiting, s."dueAt" AT TIME ZONE 'UTC' AS "dueAt", s."updatedAt" AT TIME ZONE 'UTC' AS "updatedAt", s.amount,
+             s.kind IN ('ticket', 'demo', 'renewal') AND s.assignee IS NULL AS unassigned,
+             s.urgent, s.waiting, s."dueAt" AT TIME ZONE 'UTC' AS "dueAt", s."updatedAt" AT TIME ZONE 'UTC' AS "updatedAt", s.amount, s."followUp",
              CASE WHEN s."dueAt" < (${today.toISOString()}::timestamptz AT TIME ZONE 'UTC') THEN 'overdue' WHEN s."dueAt" < (${tomorrow.toISOString()}::timestamptz AT TIME ZONE 'UTC') THEN 'today'
                   WHEN s."dueAt" IS NOT NULL THEN 'later' END AS timing
       FROM sources s
@@ -67,14 +90,14 @@ export async function workQueue(filters: z.infer<typeof workFilters>, userId: st
     ), selected AS (
       SELECT * FROM matched
       WHERE CASE ${view} WHEN 'mine' THEN mine WHEN 'unassigned' THEN unassigned
-        WHEN 'waiting' THEN waiting WHEN 'due' THEN timing IN ('overdue', 'today') ELSE true END
+        WHEN 'waiting' THEN waiting WHEN 'overdue' THEN timing = 'overdue' WHEN 'due' THEN timing IN ('overdue', 'today') ELSE true END
       ORDER BY waiting, urgent DESC, CASE timing WHEN 'overdue' THEN 0 WHEN 'today' THEN 1 WHEN 'later' THEN 3 ELSE 2 END,
                "dueAt", "updatedAt", kind, id
       LIMIT ${pageSize} OFFSET ${pageSize * page}
     )
     SELECT json_build_object('all', count(*), 'mine', count(*) FILTER (WHERE mine),
       'unassigned', count(*) FILTER (WHERE unassigned), 'waiting', count(*) FILTER (WHERE waiting),
-      'due', count(*) FILTER (WHERE timing IN ('overdue', 'today'))) AS counts,
+      'overdue', count(*) FILTER (WHERE timing = 'overdue'), 'due', count(*) FILTER (WHERE timing IN ('overdue', 'today'))) AS counts,
       coalesce((SELECT json_agg(selected) FROM selected), '[]'::json) AS items FROM matched
   `;
   return { ...result, total: result.counts[view], pageSize, page };

@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { PageHead, WsDrawer } from '../../apps/admin/src/screens/wsKit';
 import { Empty, Err, Loading, Pager, may, errorWords } from './kit';
+import { useQueue } from './useQueue';
 import { inr } from './money';
 import { opsFollowUps, opsSaveFollowUp } from './api';
 import './lists.css';
@@ -54,14 +55,14 @@ function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice })
       setBusy(false);
     }
   };
-  return <WsDrawer open title="Renewal follow-up" description={item.name} onClose={onClose} busy={busy} dirty={Boolean(note || next)}
+  return <WsDrawer open title={item.trial ? 'Trial follow-up' : 'Renewal follow-up'} description={item.name} onClose={onClose} busy={busy} dirty={Boolean(note || next)}
     footer={canEdit && <div className="ws flex flex-wrap justify-end gap-2">
       <button className="ws-btn ws-btn--primary" disabled={busy || !valid} onClick={submit}>
         {busy ? 'Saving…' : claim ? item.owner ? 'Take over follow-up' : 'Assign to me' :
           action === 'DECLINE' ? 'Close follow-up' : action === 'REOPEN' ? 'Reopen follow-up' : 'Save follow-up'}
       </button>
     </div>}>
-    <div className="grid gap-4 text-sm" style={{ overflowWrap: 'anywhere' }}>
+    <div className="ops-follow-up grid gap-4 text-sm" style={{ overflowWrap: 'anywhere' }}>
       {error && <p role="alert">{error}</p>}
       <p className="ws-notice">{instruction(item)}</p>
       <div>
@@ -78,7 +79,7 @@ function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice })
       </div>
       <div>
         <h3 className="ws-h2">Contact history</h3>
-        <p>{item.owner || 'Unassigned'} · {item.contactAt ? 'Last contact ' + date(item.contactAt) : 'No contact recorded'}</p>
+        <p>{item.mine ? 'Assigned to you' : item.owner || 'Unassigned'} · {item.contactAt ? 'Last contact ' + date(item.contactAt) : 'No contact recorded'}</p>
         {item.next && <p>Next contact {date(item.next)}</p>}
         {item.note && <p>{item.note}</p>}
         <p className="ws-item-sub">{item.enabled ? 'Email window ' + item.fromHour + ':00 to ' + item.untilHour + ':00 IST' : 'Reminder emails switched off'}</p>
@@ -113,6 +114,21 @@ function FollowUp({ item, canEdit, onClose, onDone, openCustomer, openInvoice })
         </>}
       </>}
     </div>
+  </WsDrawer>;
+}
+
+// A queue snapshot is never enough to contact a client. Load the current
+// invoice, contact restrictions and history before showing any decision.
+export function QueueFollowUp({ row, onClose, onDone, openCustomer, openInvoice }) {
+  const accountId = row.accountId;
+  const { data, error, reload } = useQueue(useCallback(() => opsFollowUps({ accountId }), [accountId]), 'check this follow-up');
+  const item = data?.items.find(r => r.accountId === accountId && r.cycle === row.followUp.cycle && r.version === row.followUp.version);
+  if (item) return <FollowUp item={item} canEdit onClose={onClose} onDone={onDone} openCustomer={openCustomer} openInvoice={openInvoice} />;
+  return <WsDrawer open title="Check follow-up" description={row.customer} onClose={onClose}>
+    {error ? <Err onRetry={reload}>{error}</Err> : data ? <div className="grid gap-3">
+      <p role="alert">This follow-up changed or closed. Check the latest details before contacting the client.</p>
+      <button className="ws-btn ws-btn--quiet" onClick={onClose}>Close and refresh</button>
+    </div> : <Loading label="Checking the account and recent contact…" />}
   </WsDrawer>;
 }
 
