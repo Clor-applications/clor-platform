@@ -1,0 +1,15 @@
+.ws-report-summary { display: grid; gap: 8px; line-height: 1.5; min-width: 0; overflow-wrap: anywhere; }
+.ws-report-summary p { margin: 0; }
+.ws-report-options summary { cursor: pointer; font-weight: 600; min-height: 44px; padding-block: 10px; }
+.ws-report-options[open] > * + * { margin-top: 8px; }
+.ws-report-options fieldset { display: flex; flex-wrap: wrap; min-width: 0; column-gap: 16px; }
+.ws-report-options label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.ws-report-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ws-report-buttons .ws-btn { min-height: 44px; }
+.ws-activity-box .ws-link { text-align: start; overflow-wrap: anywhere; }
+.ws-activity-main:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (max-width: 760px) {
+  .ws-audit-page :is(.ws-report-buttons, .ws-audit-tools, .ws-report-summary) .ws-btn,
+  .ws-audit-page .ws-audit-filters input.ui-input { min-height: 44px !important; }
+  .ws-audit-page .ws-audit-date { margin-inline-end: 8px; }
+}
