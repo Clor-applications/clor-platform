@@ -426,6 +426,19 @@ export function TicketPage({ id, back, backLabel = 'All tickets', openCustomer, 
               {isOpen(t) && <TicketPlan key={t.id + t.updatedAt} ticket={t} me={me} canAct={canAct} busy={busy} run={run} />}
             </Panel>
             {canAct && isOpen(t) && <EngineeringReport ticket={t} app={appName(t.app)} busy={busy} prepare={prepare} />}
+            {/\b(accountants?|auditors?|outside access|ca firm|ca access)\b/i.test(t.subject) && (
+              <Panel title="Accountant access">
+                <details className="ops-accountant-help text-sm">
+                  <summary className="cursor-pointer py-3 font-medium">Guide the client</summary>
+                  <ol className="list-decimal pl-5 space-y-2">
+                    <li>Ask the client administrator to open Admin Centre → Users &amp; access → Outside access → Accountants. Check the company and branch.</li>
+                    <li>For a new accountant, use their verified CLOR email. Choose apps, set an end date, then use Review role. Tell them which company to open. No email is sent.</li>
+                    <li>Check the end time in India. Changing an expired date can restore access. Paused also needs Resume. Ended needs a new grant and a check of previous roles.</li>
+                    <li>Leave changes to the client. Never ask for passwords or use CLOR support access for an accountant. Ask them to confirm the intended app works before closing.</li>
+                  </ol>
+                </details>
+              </Panel>
+            )}
             <Panel title="Customer">
               <dl className="ws-rows">
                 <div><dt>Account</dt><dd>{t.account.name}</dd></div>

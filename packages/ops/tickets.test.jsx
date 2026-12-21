@@ -273,3 +273,13 @@ it.each([
   expect(text).toHaveValue('');
   expect(toggle).toBeEnabled();
 });
+
+it('guides Support through accountant access without starting a reply or changing the ticket', async () => {
+  api.opsTicket.mockResolvedValue(T({ subject: 'Our auditor cannot open Books' }));
+  render(<TicketPage id="t1" me={me} back={() => {}} lookUp={() => {}} />);
+  fireEvent.click(await screen.findByText('Guide the client'));
+  expect(screen.getByText(/Paused also needs Resume/)).toBeVisible();
+  expect(screen.getByText(/Leave changes to the client/)).toBeVisible();
+  expect(api.opsTicketReply).not.toHaveBeenCalled();
+  expect(api.opsTicketChange).not.toHaveBeenCalled();
+});
