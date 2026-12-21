@@ -95,7 +95,7 @@ export async function requireTenantContext(req: Request, res: Response, next: Ne
     (r) => 'tenant' in r && !r.tenant.supportGrant // Temporary support access is re-checked on every request.
   );
   if (!('tenant' in result)) return res.status(result.status).json({ error: result.error, ...(result.code ? { code: result.code } : {}) });
-  req.tenant = { ...result.tenant }; // the cached object is shared between requests
+  req.tenant = { ...result.tenant }; // keep context changes separate from the shared lookup
 
   /*
    * An archived company is read-only (services/companyArchive.ts): every write
@@ -141,7 +141,7 @@ type TenantResult = { tenant: TenantContext } | { status: number; error: string;
 
 /**
  * The membership checks behind requireTenantContext, as a pure lookup so the
- * answer can be cached for a few seconds (see utils/accessCache.ts).
+ * answer can be reused within a single read request.
  */
 async function resolveTenant(userId: string, orgId: string, branchId: string, warehouseId: string): Promise<TenantResult> {
   const orgMember = await platformPrisma.userOrgMembership.findFirst({
@@ -158,8 +158,7 @@ async function resolveTenant(userId: string, orgId: string, branchId: string, wa
    * operator *now* says CLOR still employs them, so taking somebody off the
    * staff closes their open grants without anyone hunting for the rows.
    *
-   * Like every other answer here this is cached for a few seconds, so ending a
-   * grant takes effect within that window, as a suspension does.
+   * The next request checks the grant again, even on a different worker.
    */
   let grant: { id: string; scope: 'READ_ONLY' | 'READ_WRITE' } | undefined;
   if (!orgMember) {
@@ -211,8 +210,7 @@ async function resolveTenant(userId: string, orgId: string, branchId: string, wa
   /*
    * W-4.3: a person suspended in their own account opens none of its
    * companies, whatever their company roles say. (An outside person is
-   * governed by their engagement above.) Takes effect within the access
-   * cache's few seconds, and at once where the suspension clears the cache.
+   * governed by their engagement above.) The next request checks again.
    */
   if (outside.own && !grant) {
     const m = await platformPrisma.accountMembership.findUnique({ where: { accountId_userId: { accountId, userId } }, select: { status: true } });

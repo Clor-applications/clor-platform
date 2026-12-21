@@ -410,3 +410,16 @@
 .ws-member-handover ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 0.875rem; }
 .ws-member-handover li { padding-bottom: 8px; border-bottom: 1px solid rgb(var(--border)); }
 .ws-member-handover li:last-child { border-bottom: 0; padding-bottom: 0; }
+
+.ws-access-preview { min-width: 0; overflow-wrap: anywhere; font-size: 14px; line-height: 1.55; }
+.ws-access-preview p { margin: 6px 0; }
+.ws-access-preview > ul { padding: 0; margin: 10px 0; list-style: none; }
+.ws-access-preview > ul > li { padding: 12px 0; border-top: 1px solid rgb(var(--border)); }
+.ws-access-preview summary { cursor: pointer; padding: 6px 0; }
+.ws-location-editor, .ws-access-location { min-width: 0; }
+.ws-access-location { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; padding: 12px; border: 1px solid rgb(var(--border)); border-radius: 10px; }
+.ws-access-location-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ws-access-location label { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.ws-access-location .ws-row-link { min-height: 36px; }
+.ws-access-location .ui-select { min-height: 40px; min-width: 0; max-width: 100%; }
+.ws-access-location > label { margin-top: 6px; }

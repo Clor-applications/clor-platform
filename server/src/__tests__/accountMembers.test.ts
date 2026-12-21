@@ -172,6 +172,34 @@ describe('the account’s people', () => {
     expect((await request(app).delete(path).set(at(o)).expect(409)).body.code).toBe('LAST_COMPANY_ADMIN');
   });
 
+  it('protects account ownership even when a second company administrator can run the company', async () => {
+    const o = await owner('ownership');
+    const peer = await person(o, 'company-admin', 'Owner');
+    const path = `/api/orgs/${o.orgId}/users/${o.userId}`;
+    expect((await request(app).patch(path).set(at(peer)).send({ isActive: false }).expect(403)).body.code).toBe('ACCOUNT_OWNER_ONLY');
+    expect((await request(app).post(`${path}/leave`).set(at(peer)).send({ reason: 'RESIGNED', lastWorkingDay: '2026-10-31' }).expect(403)).body.code).toBe('ACCOUNT_OWNER_ONLY');
+    expect((await request(app).patch(path).set(at(o)).send({ isActive: false }).expect(409)).body.code).toBe('LAST_ACCOUNT_OWNER');
+    await request(app).get('/api/account/me').set(at(o)).expect(200);
+  });
+
+  it('keeps a working administrator when another administrator is suspended, even for simultaneous changes', async () => {
+    const o = await owner('coverage');
+    const a = await person(o, 'first', 'Owner');
+    const b = await person(o, 'second', 'Owner');
+    await outsideTenant('test account owner without company duties', () => platformPrisma.userRoleAssignment.deleteMany({ where: { accountId: o.accountId, orgId: o.orgId, userId: o.userId } }));
+    const suspend = (id: string) => request(app).post(`/api/account/members/${id}/suspend`).set(at(o));
+    const results = await Promise.all([suspend(a.userId), suspend(b.userId)]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 409]);
+    expect(results.find(r => r.status === 409)?.body.code).toBe('LAST_COMPANY_ADMIN');
+    const [active, suspended] = results[0].status === 409 ? [a, b] : [b, a];
+    const base = `/api/account/members/${active.userId}`;
+    expect((await request(app).delete(`${base}/companies/${o.orgId}`).set(at(o)).expect(409)).body.code).toBe('LAST_COMPANY_ADMIN');
+    await request(app).get(`/api/orgs/${o.orgId}/permissions/me`).set(at(active)).expect(200);
+    await request(app).get(`/api/orgs/${o.orgId}/permissions/me`).set(at(suspended)).expect(403);
+    await request(app).post(`/api/account/members/${suspended.userId}/reinstate`).set(at(o)).expect(200);
+    await suspend(active.userId).expect(200);
+  });
+
   it('creates a password sign-in without email and reports the username in Members', async () => {
     const o = await owner('staff');
     const username = `staff-${rnd()}`;

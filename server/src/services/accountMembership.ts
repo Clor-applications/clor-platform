@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { platformPrisma } from '../utils/platformPrisma.js';
+import { platformPrisma, type PlatformDb } from '../utils/platformPrisma.js';
 import { outsideTenant } from '../utils/tenantScope.js';
 import { stepUpRefusal } from './stepUp.js';
 import { statusWords } from '../utils/statusWords.js';
@@ -155,6 +155,31 @@ export async function listAccountMembers(accountId: string) {
   });
 }
 
+/** Call after locking the account's owners in id order. A disabled sign-in
+ * cannot take responsibility for the account, even with an active role. */
+export async function requireAnotherOwner(tx: PlatformDb, accountId: string, userId: string) {
+  const others = await tx.accountMembership.findMany({
+    where: { accountId, role: 'OWNER', status: 'ACTIVE', NOT: { userId } }, select: { userId: true },
+  });
+  if (!await tx.user.count({ where: { id: { in: others.map(o => o.userId) }, isActive: true } }))
+    throw new AccountMembershipError(409, 'Make someone else an active account owner first.', 'LAST_ACCOUNT_OWNER');
+}
+
+/** Sign-in ends everywhere. Lock the affected memberships before checking
+ * ownership, in the same order as account suspension and role changes. */
+export async function guardOwnerDeparture(tx: PlatformDb, actorId: string, userId: string) {
+  const memberships = await tx.accountMembership.findMany({ where: { userId }, select: { accountId: true }, orderBy: { accountId: 'asc' } });
+  for (const { accountId } of memberships) {
+    await tx.$queryRaw`SELECT "id" FROM "AccountMembership" WHERE "accountId" = ${accountId}
+      AND ("role" = 'OWNER' OR "userId" = ${userId}) ORDER BY "id" FOR UPDATE`;
+    const owners = await tx.accountMembership.findMany({ where: { accountId, role: 'OWNER', status: 'ACTIVE' }, select: { userId: true } });
+    if (!owners.some(o => o.userId === userId)) continue;
+    if (!owners.some(o => o.userId === actorId))
+      throw new AccountMembershipError(403, 'Only an account owner can end another owner’s sign-in.', 'ACCOUNT_OWNER_ONLY');
+    await requireAnotherOwner(tx, accountId, userId);
+  }
+}
+
 /**
  * Change somebody's account role, under the rules:
  *  - only an owner makes or unmakes an owner, and only after a fresh
@@ -191,11 +216,16 @@ export async function setAccountRole(req: Request, targetUserId: string, nextRol
   /* The last-owner check and the write in one transaction, so two owners demoting each other at once cannot leave none. */
   await outsideTenant('account membership: change the role', () =>
     platformPrisma.$transaction(async (tx) => {
-      if (target!.role === 'OWNER') {
-        await tx.$executeRaw`SELECT 1 FROM "AccountMembership" WHERE "accountId" = ${accountId} AND "role" = 'OWNER' FOR UPDATE`;
-        const owners = await tx.accountMembership.count({ where: { accountId, role: 'OWNER', status: 'ACTIVE', NOT: { userId: targetUserId } } });
-        if (owners === 0) throw new AccountMembershipError(409, 'An account needs at least one owner. Make someone else an owner first.', 'LAST_ACCOUNT_OWNER');
-      }
+      await tx.$queryRaw`SELECT "id" FROM "AccountMembership" WHERE "accountId" = ${accountId}
+        AND ("role" = 'OWNER' OR "userId" IN (${actorUserId}, ${targetUserId})) ORDER BY "id" FOR UPDATE`;
+      const get = (userId: string) => tx.accountMembership.findUnique({ where: { accountId_userId: { accountId, userId } } });
+      const actor = await get(actorUserId);
+      const current = await get(targetUserId);
+      if (actor?.status !== 'ACTIVE' || actor.role !== actorRole || !current || current.role !== target!.role || current.status !== target!.status)
+        throw new AccountMembershipError(409, 'Account access changed. Refresh and check the roles again.', 'ACCOUNT_ROLE_CHANGED');
+      if (nextRole === 'OWNER' && !await tx.user.count({ where: { id: targetUserId, isActive: true } }))
+        throw new AccountMembershipError(409, 'Restore their sign-in before making them an owner.', 'INACTIVE_OWNER');
+      if (current.role === 'OWNER') await requireAnotherOwner(tx, accountId, targetUserId);
       await tx.accountMembership.update({ where: { accountId_userId: { accountId, userId: targetUserId } }, data: { role: nextRole } });
     })
   ).catch(async (e) => {
