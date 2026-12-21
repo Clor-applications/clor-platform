@@ -11,12 +11,12 @@ import { opsAddOperator, opsChangeOperator, opsOperators, opsRemoveOperator, ops
  * invites by email, changes roles and removes people. The server enforces the
  * roles; this screen only shows what each one may do.
  */
-export function Staff({ me, go }) {
+export function Staff({ me, go, onHandover }) {
   if (me?.role !== 'SUPER_ADMIN') return <p role="alert">Only owners can manage staff.</p>;
-  return <StaffDirectory me={me} go={go} />;
+  return <StaffDirectory me={me} go={go} onHandover={onHandover} />;
 }
 
-function StaffDirectory({ me, go }) {
+function StaffDirectory({ me, go, onHandover }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [d, setD] = useState(null);
@@ -43,11 +43,11 @@ function StaffDirectory({ me, go }) {
     }
     if (act.kind === 'access') {
       await opsChangeOperator(act.row.userId, { active: !act.row.active, reason });
-      notify.success(act.row.active ? 'Console access paused.' : 'Console access restored.');
+      notify.success(act.row.active ? 'Ops access paused.' : 'Ops access restored.');
     }
     if (act.kind === 'remove') {
       await opsRemoveOperator(act.row.userId, reason);
-      notify.success(`${act.row.name || act.row.email} can no longer open the console.`);
+      notify.success(`${act.row.name || act.row.email} can no longer open Ops.`);
     }
     if (act.kind === 'withdraw') {
       await opsWithdrawInvite(act.row.id, reason);
@@ -73,7 +73,10 @@ function StaffDirectory({ me, go }) {
         crumbs={['Trust']}
         title="Staff and roles"
         counts={d ? `${active.length} active · ${rows.length - active.length} paused${d.invites.length ? ` · ${d.invites.length} invited` : ''}` : null}
-        actions={<button type="button" className="ws-btn ws-btn--primary" disabled={!d} onClick={() => { setForm({ email: '', role: 'SUPPORT' }); setAct({ kind: 'invite' }); }}>Invite staff</button>}
+        actions={<>
+          <button type="button" className="ws-btn ws-btn--quiet" onClick={onHandover}>Review handovers</button>
+          <button type="button" className="ws-btn ws-btn--primary" disabled={!d} onClick={() => { setForm({ email: '', role: 'SUPPORT' }); setAct({ kind: 'invite' }); }}>Invite staff</button>
+        </>}
       />
       <div className="ops-report-controls" role="search">
         <input className="ui-input" type="search" aria-label="Search staff" placeholder="Name, email or role" value={search} onChange={e => setSearch(e.target.value)} />
@@ -89,7 +92,7 @@ function StaffDirectory({ me, go }) {
       ) : !visible.length ? (invites?.length ? null : <p role="status">No matching staff.</p>) : (
         <div className="ws-table-wrap">
           <table className="ws-table ops-stack ops-queue-table">
-            <caption className="sr-only">CLOR staff on the console</caption>
+            <caption className="sr-only">CLOR staff in Ops</caption>
             <thead>
               <tr>
                 <th>Name</th>
@@ -179,16 +182,16 @@ function StaffDirectory({ me, go }) {
 
       {act && <ReasonDrawer
         open
-        title={{ access: act?.row?.active ? 'Pause access' : 'Restore access', invite: 'Invite staff', role: 'Change role', remove: 'Remove from the console', withdraw: 'Withdraw the invitation' }[act?.kind] || ''}
+        title={{ access: act?.row?.active ? 'Pause access' : 'Restore access', invite: 'Invite staff', role: 'Change role', remove: 'Remove from Ops', withdraw: 'Withdraw the invitation' }[act?.kind] || ''}
         what={
           act?.kind === 'access'
-            ? act.row.active ? act.row.email + ' will lose console access until an owner restores it.' : act.row.email + ' will regain console access as ' + ROLE[act.row.role] + '.'
+            ? act.row.active ? act.row.email + ' will lose Ops access until an owner restores it.' : act.row.email + ' will regain Ops access as ' + ROLE[act.row.role] + '.'
             : act?.kind === 'invite'
-            ? 'They get an email. With a CLOR login on this address they are staff at once; without one, they make a login first and confirm the address. Either way they set up an authenticator before the console opens.'
+            ? 'They receive an email. If they already use this address for CLOR, they join staff immediately. Otherwise they create a login and confirm their address first. They need an authenticator to open Ops.'
             : act?.kind === 'role'
               ? `${name} becomes ${ROLE[act.role]}: ${ROLE_CAN[act.role]}`
               : act?.kind === 'remove'
-                ? `${name} can no longer open the console. Their CLOR login stays.`
+                ? `${name} can no longer open Ops. Their CLOR login stays.`
                 : act?.kind === 'withdraw'
                   ? `The invitation to ${act.row.email} stops working.`
                   : ''
@@ -200,6 +203,11 @@ function StaffDirectory({ me, go }) {
         onClose={() => setAct(null)}
         onConfirm={run}
       >
+        {['access', 'remove', 'role'].includes(act.kind) && <p className="ws-notice">
+          {act.kind === 'access' && !act.row.active
+            ? 'They can resume work still in their name if their role allows it. Work someone else took stays with that person.'
+            : 'Open work they can no longer handle appears in My work under Needs handover. Dates and notes stay in place. Choose Review handovers after saving to arrange cover.'}
+        </p>}
         {act?.kind === 'invite' ? (
           <>
             <label className="grid gap-1">

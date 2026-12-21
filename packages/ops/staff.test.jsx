@@ -37,6 +37,7 @@ describe('Staff and roles', () => {
     api.opsOperators.mockResolvedValueOnce(list).mockResolvedValue({ ...list, operators: [{ ...list.operators[0], active: false }] });
     render(<Staff me={me} />);
     fireEvent.click(await screen.findByText('Pause access'));
+    expect(screen.getByText(/Dates and notes stay in place/)).toBeInTheDocument();
     reason('Seasonal staff');
     fireEvent.click(screen.getAllByRole('button', { name: 'Pause access' }).at(-1));
     await screen.findByText('Restore access');

@@ -136,3 +136,44 @@ it('explains first ownership from real events and opens the actions behind each 
   expect((await query('summary', { kind: 'demo' })).workload.medianSeconds).toBe(0);
   expect((await request(app).get(url).query({ q }).set(support.h).expect(200)).body).not.toHaveProperty('workload');
 });
+
+it('routes work by current access without erasing assignments or counting handovers as first assignments', async () => {
+  const c = await company('handover'), owner = await staff('SUPER_ADMIN'), member = await staff('SUPPORT'), next = await staff('SUPPORT');
+  const accountId = c.accountId, q = 'handover-' + rnd();
+  const entry = { accountId, openedByUserId: c.userId, subject: q, assignedOperatorId: member.userId };
+  const ticket = await db.supportTicket.create({ data: { ...entry, status: 'WAITING' } });
+  await db.supportTicket.create({ data: { ...entry, status: 'CLOSED' } });
+  const followUpAt = new Date(Date.now() - 172800000);
+  const demo = await db.demoRequest.create({ data: { accountId, company: q, name: q, apps: [], assignedToUserId: member.userId, followUpAt } });
+  const url = '/api/ops/operators/' + member.userId;
+  const change = (body: object) => request(app).patch(url).set(owner.h).send({ ...body, reason: 'Team change' }).expect(200);
+  const queue = async (params = {}, actor = owner) =>
+    (await request(app).get('/api/ops/my-work').set(actor.h).query({ view: 'handover', q, ...params }).expect(200)).body;
+  expect((await queue()).total).toBe(0);
+  await change({ role: 'SALES' });
+  expect((await queue({}, member)).counts).toMatchObject({ all: 2, mine: 1, unassigned: 1, handover: 1 });
+  expect((await queue({ view: 'unassigned' })).items).toMatchObject([{ id: ticket.id, needsHandover: true, waiting: true, unassigned: false }]);
+  await change({ active: false });
+  const report = await queue({ report: 'summary' });
+  expect(report.total).toBe(2);
+  expect(report.workload).toMatchObject({ awaiting: 0, missing: 2, overdue: { unowned: 1 } });
+  expect((await queue({ report: 'unowned', view: 'all' })).items).toMatchObject([{ id: demo.id, needsHandover: true }]);
+  await change({ active: true, role: 'SUPPORT' });
+  expect((await queue()).total).toBe(0);
+  await change({ role: 'READ_ONLY' });
+  expect((await queue({}, member)).total).toBe(2);
+  const take = (actor: typeof next) => request(app).patch('/api/ops/tickets/' + ticket.id).set(actor.h)
+    .send({ previousOwnerId: member.userId, assignedOperatorId: actor.userId });
+  await take(member).expect(403);
+  await take(next).expect(200);
+  await take(owner).expect(409);
+  await change({ role: 'SUPPORT' });
+  expect((await queue({ view: 'mine' }, next)).items).toMatchObject([{ id: ticket.id, waiting: true }]);
+  await db.user.update({ where: { id: member.userId }, data: { isActive: false } });
+  expect((await queue()).total).toBe(1);
+  await db.user.update({ where: { id: member.userId }, data: { isActive: true } });
+  await request(app).delete(url).set(owner.h).send({ reason: 'Staff departure' }).expect(200);
+  const remaining = await queue();
+  expect(remaining.items).toMatchObject([{ id: demo.id, needsHandover: true }]);
+  expect(new Date(remaining.items[0].dueAt)).toEqual(followUpAt);
+}, 60000);

@@ -108,6 +108,25 @@ it('keeps the operator on the selected account and removes the declined follow-u
   expect(work).toHaveBeenLastCalledWith(expect.objectContaining({ accountId: 'a1' }));
 });
 
+it('keeps focus in Search when the operator moves there before a workload group finishes loading', async () => {
+  const workload = { asOf: '2026-12-20T19:00:00Z', measured: 1, medianSeconds: 0, overdue: { sales: 1 } };
+  const response = { ...page(), workload };
+  let finish;
+  const delayed = new Promise(resolve => { finish = resolve; });
+  const work = vi.spyOn(api, 'opsWork').mockResolvedValueOnce(page()).mockResolvedValueOnce(response).mockReturnValueOnce(delayed);
+  render(<MyWork me={me} go={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Workload report' }));
+  const team = await screen.findByRole('button', { name: 'Sales 1' });
+  team.focus();
+  fireEvent.click(team);
+  await waitFor(() => expect(work).toHaveBeenCalledTimes(3));
+  const input = screen.getByRole('searchbox', { name: 'Search work' });
+  input.focus();
+  finish(response);
+  await screen.findByText('Sales · Overdue (1)');
+  expect(input).toHaveFocus();
+});
+
 it('opens overdue actions and measured requests, keeps the chosen group on return and clears it on close', async () => {
   const workload = { asOf: '2026-12-20T19:00:00Z', measured: 1, missing: 1, awaiting: 0, medianSeconds: 0, overdue: { sales: 1 } };
   const work = vi.spyOn(api, 'opsWork').mockResolvedValueOnce(page()).mockResolvedValue({
@@ -148,4 +167,22 @@ it('keeps missing history, a report error and a true zero distinct', async () =>
   await screen.findByText('Incomplete history (1)');
   fireEvent.click(screen.getByRole('button', { name: 'Clear group' }));
   await screen.findByRole('button', { name: 'All work 1' });
+});
+
+it('opens a handover for review without silently claiming it and tells a reader who can help', async () => {
+  const pending = { ...ticket, owner: 'Meena', unassigned: false, needsHandover: true };
+  const work = vi.spyOn(api, 'opsWork').mockResolvedValue({ ...page([pending]), counts: { handover: 1, unassigned: 1 } });
+  const claim = vi.spyOn(api, 'opsTicketChange').mockResolvedValue({});
+  const go = vi.fn();
+  const ui = render(<MyWork me={me} go={go} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Needs handover 1' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Review handover' }));
+  expect(work).toHaveBeenLastCalledWith(expect.objectContaining({ view: 'handover' }));
+  expect(go).toHaveBeenCalledWith('tickets', { from: 'my-work' }, 't1');
+  expect(claim).not.toHaveBeenCalled();
+  ui.rerender(<MyWork me={{ ...me, role: 'READ_ONLY' }} go={go} />);
+  expect(screen.getByText('Previously Meena')).toBeInTheDocument();
+  expect(screen.getByText(/Ask the team shown/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Take ticket|Review handover/ })).toBeNull();
+  expect(screen.getByRole('button', { name: 'View ticket' })).toBeInTheDocument();
 });
