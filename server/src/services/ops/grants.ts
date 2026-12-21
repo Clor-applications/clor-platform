@@ -7,7 +7,7 @@ import { getSubscription, peopleIncludesAttendance, setSubscription, type SetSub
 import { appName } from '../pricing/engine.js';
 import { DealError } from '../pricing/deals.js';
 import { audit } from '../../routes/ops.js';
-import { ALREADY_WAITING, approvalSettings, askApproval } from './approvals.js';
+import { ALREADY_WAITING, approvalSettings, askApproval, saveApprovalDecision, type ApprovalDecision } from './approvals.js';
 
 /**
  * Grants: apps put on a customer's plan by hand, from the customer's page
@@ -133,13 +133,14 @@ export async function expectPlanUnchanged(tx: PlatformDb, accountId: string, bas
  * the app switches. Asked earlier (`basedOn`), the plan is first checked to be
  * the one it was asked against.
  */
-export async function applyGrant(accountId: string, g: Grant, opts: { basedOn?: string | null } = {}) {
+export async function applyGrant(accountId: string, g: Grant, opts: { basedOn?: string | null; approval?: ApprovalDecision } = {}) {
   const r = await platformPrisma.$transaction(
     async (tx) => {
       if (opts.basedOn !== undefined) await expectPlanUnchanged(tx, accountId, opts.basedOn);
       const before = await getSubscription(accountId, tx);
       if (g.route === 'apps' && !before) throw new DealError('This customer has no plan yet. Use Set a plan first.', 409);
       const after = await setSubscription(accountId, grantInput(g, before), tx);
+      if (opts.approval) await saveApprovalDecision(tx, accountId, opts.approval, { apps: appsOf(after) });
       return { before, after };
     },
     { maxWait: 10_000, timeout: 30_000 },

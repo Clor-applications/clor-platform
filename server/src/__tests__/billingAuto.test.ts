@@ -207,7 +207,8 @@ describe('two-person approval of big discounts', () => {
     const id = asked.body.approval.id;
     expect((await platformPrisma.subscription.findUnique({ where: { accountId: cust.accountId } }))?.planName ?? null).toBeNull();
     expect((await lastAudit(asker.userId, 'APPROVAL_ASKED'))?.detail).toMatchObject({ approvalId: id, discount: '40%' });
-    expect(await platformPrisma.emailOutbox.count({ where: { toEmail: approver.email, templateKey: 'ops.approval_asked', relatedId: id } })).toBe(1);
+    const notice = await platformPrisma.emailOutbox.findMany({ where: { toEmail: approver.email, templateKey: 'ops.approval_asked', relatedId: id }, select: { bodyText: true } });
+    expect(notice).toEqual([{ bodyText: expect.stringContaining('/#/approvals/' + id) }]);
     expect(await platformPrisma.emailOutbox.count({ where: { toEmail: asker.email, templateKey: 'ops.approval_asked', relatedId: id } })).toBe(0);
 
     const mine = (await request(app).get('/api/ops/approvals').set(asker.h).expect(200)).body.approvals.find((a: any) => a.id === id);

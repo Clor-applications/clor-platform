@@ -1,0 +1,32 @@
+.ops-approval-list .ws-item-text {
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.ops-approval-list .ws-item-actions {
+  align-self: flex-start;
+  margin-block: 4px;
+}
+.ops-approval-terms {
+  min-width: 0;
+  max-width: 32rem;
+  margin-block: 4px;
+  padding: 12px 14px;
+  border: 1px solid rgb(var(--border));
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ops-approval-terms dl {
+  display: grid;
+  grid-template-columns: minmax(5rem, 1fr) minmax(0, 1.5fr);
+  gap: 4px 12px;
+  margin: 10px 0 0;
+  padding-block: 10px 4px;
+  border-top: 1px solid rgb(var(--border));
+}
+.ops-approval-terms dd {
+  margin: 0;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}

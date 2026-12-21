@@ -3,7 +3,9 @@ import React, { useCallback, useState } from 'react';
 import { confirmDialog, notify } from '@ui/components/ui/notify';
 
 import { PageHead } from '../../apps/admin/src/screens/wsKit';
-import { Empty, Err, Loading, Pager, ReasonDrawer, Tabs, countsChanged, useRowBusy, when, errorWords } from './kit';
+import './approvals.css';
+import { inr } from './money';
+import { appsText, Empty, Err, Loading, Pager, ReasonDrawer, Tabs, countsChanged, useRowBusy, when, errorWords } from './kit';
 import { opsApprovalLimit, opsApprovalStep, opsApprovals } from './api';
 import { Button } from '@ui/components/ui/Primitives';
 
@@ -17,13 +19,58 @@ import { Button } from '@ui/components/ui/Primitives';
 const PILL = { PENDING: 'ws-pill ws-pill--warn', APPROVED: 'ws-pill ws-pill--ok', REJECTED: 'ws-pill ws-pill--off', CANCELLED: 'ws-pill ws-pill--off', EXPIRED: 'ws-pill ws-pill--off', FAILED: 'ws-pill ws-pill--danger' };
 
 const STEP = {
-  approve: { title: 'Approve', what: (a) => `${a.customer}: ${a.summary}. It is set on the customer as soon as you approve, in your name, with ${a.askedBy}’s request on the record. If the customer’s plan was changed since it was asked, nothing is set and you are told why.`, done: 'Approved and set on the customer.', optional: true },
-  reject: { title: 'Turn down', what: (a) => `${a.customer}: ${a.summary}. Nothing changes for the customer. ${a.askedBy} sees your reason.`, done: 'Turned down.', optional: false },
+  approve: { title: 'Approve', what: a => (a.terms ? '' : a.summary + '. ') + 'Approval changes this customer’s plan immediately. The decision records your name and the request from ' + a.askedBy + '.', done: 'Approved and saved on the customer’s account.', optional: true },
+  reject: { title: 'Turn down', what: a => (a.terms ? '' : a.summary + '. ') + 'The plan stays the same. ' + a.askedBy + ' will see your reason.', done: 'Turned down.', optional: false },
 };
 
-export function Approvals({ openCustomer, views }) {
-  const [{ tab, page }, setView] = useQueueView(views, 'approvals', 'all', { tab: 'PENDING', page: 0 });
-  const fetchPage = useCallback(() => opsApprovals(tab, page), [tab, page]);
+function DealTerms({ terms, status = 'PENDING' }) {
+  const { reviewedPrice: price } = terms;
+  const period = price.period === 'YEARLY' ? 'year' : 'month';
+  return <div className="ops-approval-terms">
+    <strong>{price.plan.name} · {terms.units}</strong>
+    <div>{appsText(price.plan.apps)}</div>
+    {terms.endsTrial && status === 'PENDING' && <div>Approval ends the trial and starts paid access.</div>}
+    {terms.endsTrial && status === 'APPROVED' && <div>The trial ended when paid access started.</div>}
+    {terms.trialDays && <div>Includes a {terms.trialDays}-day trial.</div>}
+    {terms.startsOn && <div>Starts {terms.startsOn}</div>}
+    {price.offer && <div>{price.offer.code} · {price.offer.words}</div>}
+    <dl>
+      <dt>List price</dt><dd>{inr(price.listAmount)}</dd>
+      <dt>Discount</dt><dd>−{inr(price.discount)}</dd>
+      <dt>GST</dt><dd>{inr(price.tax.amount)}</dd>
+      <dt><strong>Total</strong></dt><dd><strong>{inr(price.total)} per {period}</strong></dd>
+      {terms.renewal != null && <><dt>After offer</dt><dd>{inr(terms.renewal)} per {period}</dd></>}
+    </dl>
+    {terms.draftInvoice && <div>First invoice draft requested. Billing must check and issue it separately.</div>}
+  </div>;
+}
+
+function Outcome({ request: a }) {
+  if (a.status === 'PENDING') {
+    if (a.mine) return 'Waiting for a colleague. You cannot approve your own request.';
+    if (!a.canDecide) return 'Only Billing or the owner can decide this request.';
+    return null;
+  }
+  if (a.status === 'EXPIRED') return 'No change was made. Check today’s prices before asking again.';
+  if (a.status === 'FAILED') return 'Check the current subscription before making a new request.';
+  if (a.status !== 'APPROVED') return 'This request did not change the customer’s plan.';
+  if (a.result?.apps) return 'Apps set on approval · ' + appsText(a.result.apps);
+  if (a.result?.invoiceId) return <>Plan saved. <a className="ws-name-link" href={'#/invoices/' + encodeURIComponent(a.result.invoiceId)}>Check the first invoice</a> before sending it.</>;
+  if (a.result?.invoiceProblem || a.result?.invoiceCheck) return <>
+    Plan saved. {a.result.invoiceProblem ? 'The invoice draft failed.' : 'The first invoice is unconfirmed.'}
+    {' '}<a className="ws-name-link" href="#/invoices">Check Invoices</a> for an existing draft before creating one. Do not repeat the plan change.
+  </>;
+  if (a.result?.invoiceCheck === false) return 'Plan saved. No invoice draft was requested.';
+  return 'Check the customer’s subscription and invoices before taking another step.';
+}
+
+const needsCheck = e => !e?.status || e.status === 409 || e.status >= 500;
+
+export function Approvals({ openCustomer, views, id, back, backLabel = 'All approvals' }) {
+  const [{ tab, page }, setView] = useQueueView(id ? undefined : views, 'approvals', 'all', { tab: 'PENDING', page: 0 });
+  const [recovery, setRecovery] = useState(null);
+  const detail = id || recovery;
+  const fetchPage = useCallback(() => detail ? opsApprovals('all', 0, detail) : opsApprovals(tab, page), [tab, page, detail]);
   const { data: d, error, reload: load } = useQueue(fetchPage, 'load the approvals');
   const [step, setStep] = useState(null);
   const [limitOpen, setLimitOpen] = useState(false);
@@ -31,8 +78,21 @@ export function Approvals({ openCustomer, views }) {
   const rowBusy = useRowBusy();
 
   const changeTab = tab => setView({ tab, page: 0 });
+  const checkOutcome = a => {
+    setStep(null);
+    setRecovery(a.id);
+    countsChanged();
+    load();
+  };
   const doStep = async (note) => {
-    const r = await opsApprovalStep(step.a.id, step.k, note);
+    let r;
+    try {
+      r = await opsApprovalStep(step.a.id, step.k, note);
+    } catch (e) {
+      if (!needsCheck(e)) throw e;
+      checkOutcome(step.a);
+      return;
+    }
     if (r?.invoiceProblem) notify.info(`${STEP[step.k].done} ${r.invoiceProblem}`);
     else notify.success(STEP[step.k].done);
     setStep(null);
@@ -54,7 +114,8 @@ export function Approvals({ openCustomer, views }) {
         countsChanged();
         load();
       } catch (e) {
-        notify.error(errorWords(e, 'withdraw the request'));
+        if (needsCheck(e)) checkOutcome(a);
+        else notify.error(errorWords(e, 'withdraw the request'));
       }
     });
   };
@@ -65,7 +126,8 @@ export function Approvals({ openCustomer, views }) {
     setLimitOpen(false);
     load();
   };
-  const rows = d?.approvals || [];
+  const rows = (d?.approvals || []).filter(a => !detail || a.id === detail);
+  const checked = recovery && rows[0];
   const limitOk = /^\d{1,2}$/.test(limit) && Number(limit) <= 90;
 
   return (
@@ -91,7 +153,20 @@ export function Approvals({ openCustomer, views }) {
             ) : null
           }
         />
-        <Tabs
+        {recovery && <div role="alert" className="ws-notice">
+          {checked ? <>
+            <strong>{checked.statusWord} · {checked.customer}</strong>
+            <p>{checked.status === 'PENDING'
+              ? 'Still waiting. Check again before making another decision.'
+              : <Outcome request={checked} />}</p>
+          </> : <>
+            <strong>Check the decision before trying again.</strong>
+            <p>The request changed or the reply did not arrive. Check the customer’s subscription before taking another step.</p>
+          </>}
+          <p>No action was repeated.</p>
+          <button type="button" className="ws-btn ws-btn--quiet" onClick={load}>Check status again</button>
+        </div>}
+        {detail ? <div><button type="button" className="ws-btn ws-btn--quiet" onClick={id ? back : () => setRecovery(null)}>{backLabel}</button></div> : <Tabs
           label="Which requests"
           value={tab}
           onChange={changeTab}
@@ -100,18 +175,18 @@ export function Approvals({ openCustomer, views }) {
             ['DONE', 'Decided'],
             ['EXPIRED', 'Expired'],
           ]}
-        />
+        />}
         <Err onRetry={d ? null : load}>{error}</Err>
         {!d && !error ? (
           <Loading />
         ) : d && !rows.length ? (
-          <Empty>{tab === 'PENDING' ? 'Nothing is waiting. A deal over the limit, or apps given free by hand, comes here when Finance asks for it.' : tab === 'DONE' ? 'Nothing has been decided yet.' : 'No request has expired.'}</Empty>
+          <Empty>{detail ? 'This approval could not be found.' : tab === 'PENDING' ? 'Nothing is waiting. A deal over the limit, or apps given free by hand, comes here when Finance asks for it.' : tab === 'DONE' ? 'Nothing has been decided yet.' : 'No request has expired.'}</Empty>
         ) : d ? (
           <ul className="ws-list ws-list--ground ops-approval-list" aria-label="Requests">
             {rows.map((a) => (
               <li key={a.id}>
                 <div className="ws-item ws-item--wrap" style={{ alignItems: 'flex-start' }}>
-                  <span className="ws-item-text">
+                  <div className="ws-item-text">
                     <span className="ws-item-title">
                       {a.accountId ? (
                         <button type="button" className="ws-name-link" onClick={() => openCustomer(a.accountId)}>
@@ -121,13 +196,14 @@ export function Approvals({ openCustomer, views }) {
                         'A customer'
                       )}
                       {a.kindWord ? <span> · {a.kindWord}</span> : null}
-                      {a.discountPercent != null ? <span className="tabular-nums"> · {a.kind === 'GRANT' && a.discountPercent === 100 ? 'free' : `${a.discountPercent}% off`}</span> : null}
+                      {!a.terms && a.discountPercent != null ? <span className="tabular-nums"> · {a.kind === 'GRANT' && a.discountPercent === 100 ? 'free' : `${a.discountPercent}% off`}</span> : null}
                     </span>
-                    <span className="ws-item-sub" style={{ color: 'rgb(var(--ws-ink))' }}>
-                      {a.summary}
+                    {a.terms ? <DealTerms terms={a.terms} status={a.status} /> : <span className="ws-item-sub" style={{ color: 'rgb(var(--ws-ink))' }}>{a.summary}</span>}
+                    <span className="ws-item-sub">
+                      Requested by {a.mine ? 'you' : a.askedBy} · {when(a.createdAt)}
                     </span>
                     <span className="ws-item-sub">
-                      Asked by {a.mine ? 'you' : a.askedBy}, {when(a.createdAt)}. Why: {a.reason}
+                      {a.reason}
                     </span>
                     <span className="ws-item-sub">
                       <span className={PILL[a.status] || 'ws-pill'}>{a.statusWord}</span>
@@ -136,9 +212,9 @@ export function Approvals({ openCustomer, views }) {
                       {a.decisionNote ? ` · “${a.decisionNote}”` : ''}
                       {a.result?.error ? ` · ${a.result.error}` : ''}
                     </span>
-                    {a.status === 'PENDING' && a.mine ? <span className="ws-item-sub">Waiting for a colleague. You cannot approve your own request.</span> : null}
-                  </span>
-                  {a.canDecide || a.canWithdraw ? (
+                    {!recovery && <span className="ws-item-sub"><Outcome request={a} /></span>}
+                  </div>
+                  {!recovery && (a.canDecide || a.canWithdraw) ? (
                     <span className="ws-item-actions inline-flex flex-wrap gap-2">
                       {a.canDecide ? (
                         <>
@@ -162,7 +238,7 @@ export function Approvals({ openCustomer, views }) {
             ))}
           </ul>
         ) : null}
-        {d && <Pager page={page} pages={Math.ceil(d.total / d.pageSize)} onPage={page => setView({ tab, page })} />}
+        {d && !detail && <Pager page={page} pages={Math.ceil(d.total / d.pageSize)} onPage={page => setView({ tab, page })} />}
       </div>
       <ReasonDrawer
         open={Boolean(step)}
@@ -173,7 +249,10 @@ export function Approvals({ openCustomer, views }) {
         reasonOptional={step ? STEP[step.k].optional : false}
         onClose={() => setStep(null)}
         onConfirm={doStep}
-      />
+        modal
+      >
+        {step?.a.terms && <DealTerms terms={step.a.terms} />}
+      </ReasonDrawer>
       <ReasonDrawer open={limitOpen} title="Approval limit" confirmLabel="Save limit" ready={limitOk} dirty={Boolean(d) && limit !== String(d.limit)} onClose={() => setLimitOpen(false)} onConfirm={saveLimit}>
         <div className="grid gap-1">
           <label htmlFor="approval-limit" className="text-sm font-semibold">
