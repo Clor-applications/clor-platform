@@ -109,7 +109,7 @@ export const opsCustomerUsers = (id) => apiFetch(`${acct(id)}/users`, o);
 export const opsCustomerActivity = (id, before) => apiFetch(`${acct(id)}/activity${before ? `?before=${encodeURIComponent(before)}` : ''}`, o);
 export const opsSendResetLink = (id, userId, reason) => apiFetch(`${acct(id)}/users/${encodeURIComponent(userId)}/reset-link`, { ...o, method: 'POST', body: { reason } });
 export const opsSignOutEverywhere = (id, userId, reason) => apiFetch(`${acct(id)}/users/${encodeURIComponent(userId)}/sign-out`, { ...o, method: 'POST', body: { reason } });
-export const opsResendInvitation = (id, invitationId, reason) => apiFetch(`${acct(id)}/invitations/${encodeURIComponent(invitationId)}/resend`, { ...o, method: 'POST', body: { reason } });
+export const opsResendInvitation = (id, invitationId, reason, reviewedSendCount) => apiFetch(`${acct(id)}/invitations/${encodeURIComponent(invitationId)}/resend`, { ...o, method: 'POST', body: { reason, reviewedSendCount } });
 export const opsUnlockUser = (id, userId, reason) => apiFetch(`${acct(id)}/users/${encodeURIComponent(userId)}/unlock`, { ...o, method: 'POST', body: { reason } });
 export const opsResetAuthenticator = (id, userId, reason) => apiFetch(`${acct(id)}/users/${encodeURIComponent(userId)}/reset-authenticator`, { ...o, method: 'POST', body: { reason } });
 export const opsRetryEmails = (id, reason, review) => apiFetch(`${acct(id)}/emails/retry`, { ...o, method: 'POST', body: { reason, review } });

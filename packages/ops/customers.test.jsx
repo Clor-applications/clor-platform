@@ -372,7 +372,7 @@ describe('a customer’s page', () => {
     });
     api.opsSendResetLink.mockResolvedValue({ sent: true, email: 'asha@rao.in' });
     api.opsSignOutEverywhere.mockResolvedValue({ sessionsEnded: 2 });
-    api.opsResendInvitation.mockResolvedValue({});
+    api.opsResendInvitation.mockResolvedValue({ invitation: { id: 'i1', sendCount: 2, delivery: 'sent' } });
     render(<CustomerPage id="a1" tab="users" role="SUPPORT" back={() => {}} setTab={() => {}} openDemo={() => {}} />);
     const reason = (text) => fireEvent.change(screen.getByPlaceholderText('One sentence, for the Staff audit log'), { target: { value: text } });
 
@@ -391,7 +391,8 @@ describe('a customer’s page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Resend invite' }));
     reason('Never got it');
     fireEvent.click(screen.getAllByRole('button', { name: 'Resend invite' }).at(-1));
-    await waitFor(() => expect(api.opsResendInvitation).toHaveBeenCalledWith('a1', 'i1', 'Never got it'));
+    await waitFor(() => expect(api.opsResendInvitation).toHaveBeenCalledWith('a1', 'i1', 'Never got it', 1));
+    expect(await screen.findByText(/ravi@rao.in · Sent to the email service/)).toBeVisible();
   });
 
   it('lets Support unlock a locked-out user; only the owner may remove an authenticator', async () => {
@@ -585,4 +586,22 @@ it('lets Sales check the exact change and rejects malformed days without silentl
     reviewedEnd: subscription.trialEndsAt, trialVersion: subscription.trialVersion,
   }));
   expect(notify.success).toHaveBeenCalledWith(expect.stringMatching(/27 Nov 2099.*IST/));
+});
+
+it('requires Support to check an uncertain invitation and refreshes without sending it again', async () => {
+  api.opsAccount.mockResolvedValue(detail());
+  const records = { users: [], invitations: [{ id: 'i1', email: 'ravi@rao.in', accountRole: 'MEMBER', status: 'PENDING', expiresAt: '2099-01-01', lastSentAt: '2026-11-01', sendCount: 2, delivery: 'waiting' }] };
+  api.opsCustomerUsers.mockResolvedValueOnce(records).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(records);
+  api.opsResendInvitation.mockRejectedValue({ network: true });
+  render(<CustomerPage id="a1" tab="users" role="SUPPORT" back={() => {}} setTab={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Resend invite' }));
+  expect(screen.getByText(/Check the owner’s signed-in request/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Why'), { target: { value: 'Owner requested replacement' } });
+  fireEvent.click(screen.getAllByRole('button', { name: 'Resend invite' }).at(-1));
+  expect(await screen.findByText(/Result unknown/)).toBeVisible();
+  expect(await screen.findByText(/list may be out of date/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Resend invite' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh invitations' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Resend invite' })).toBeEnabled());
+  expect(api.opsResendInvitation.mock.calls).toEqual([['a1', 'i1', 'Owner requested replacement', 2]]);
 });

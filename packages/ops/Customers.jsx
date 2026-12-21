@@ -1,3 +1,5 @@
+import { dayTimeText } from '@ui/utils/errorWords';
+import { invitationDeliveryLabel } from '@platform/admin/invitationDelivery';
 import { TrialExtension } from './TrialExtension';
 import { useConnectionCheck } from '@ui/hooks/useConnectionCheck';
 import { SyncReceipt } from '@ui/components/ui/SyncReceipt';
@@ -422,7 +424,7 @@ export function CustomerPage({ id, tab: asked, role, back, backLabel = 'Accounts
         {tab === 'users' ? (
           <>
             <PhoneRule />
-            <Users id={id} role={role} />
+            <Users key={id} id={id} role={role} name={name} />
           </>
         ) : null}
         {tab === 'connections' ? <Connections key={id} id={id} role={role} customer={name} /> : null}
@@ -1105,7 +1107,7 @@ function Requests({ id, openDemo, openLink }) {
 const DRAWER = {
   reset: { title: 'Send a password reset link', confirm: 'Send link', what: (who) => `${who} gets an email with a link to set a new password. It works for 30 minutes. You never see the link or the password.` },
   signout: { title: 'Sign out everywhere', confirm: 'Sign out everywhere', what: (who) => `${who} is signed out on every phone and computer. A page they have open may keep working for up to 15 minutes.` },
-  invite: { title: 'Resend the invitation', confirm: 'Resend invite', what: (who) => `${who} gets a new invitation email. The old link stops working; the new one works for 7 days.` },
+  invite: { title: 'Resend the invitation', confirm: 'Resend invite' },
   unlock: { title: 'Unlock sign-in', confirm: 'Unlock', what: (who) => `${who} was locked out after too many wrong passwords. Unlocking lets them try again now. Their password does not change.` },
   authenticator: {
     title: 'Remove their authenticator',
@@ -1116,12 +1118,15 @@ const DRAWER = {
 
 const ACCOUNT_ROLE = { OWNER: 'Owner', ADMIN: 'Administrator', BILLING_ADMIN: 'Billing administrator', MEMBER: 'Member' };
 
-function Users({ id, role }) {
+function Users({ id, role, name }) {
+  const [receipt, setReceipt] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
   const [act, setAct] = useState(null); // { kind, user | invitation }
   const load = useCallback(() => {
-    opsCustomerUsers(id).then((r) => (setD(r), setError(''))).catch((e) => setError(errorWords(e, 'load the users')));
+    setRefreshing(true);
+    opsCustomerUsers(id).then((r) => (setD(r), setError(''))).catch((e) => setError(errorWords(e, 'load the users'))).finally(() => setRefreshing(false));
   }, [id]);
   useEffect(load, [load]);
   const support = may(role, 'SUPPORT');
@@ -1145,8 +1150,19 @@ function Users({ id, role }) {
       notify.success(`Authenticator taken off. Signed out on ${r.sessionsEnded} ${r.sessionsEnded === 1 ? 'device' : 'devices'}${r.told ? '; they were told by email' : ''}.`);
     }
     if (act.kind === 'invite') {
-      await opsResendInvitation(id, act.invitation.id, reason);
-      notify.success(`Invitation sent again to ${act.invitation.email}. The new link works for 7 days.`);
+      const { invitation } = act;
+      try {
+        const response = await opsResendInvitation(id, invitation.id, reason, invitation.sendCount);
+        const updated = response?.invitation;
+        if (updated?.id !== invitation.id || updated.sendCount !== invitation.sendCount + 1) throw new Error();
+        setReceipt(invitation.email + ' · ' + invitationDeliveryLabel(updated.delivery));
+      } catch (err) {
+        if (err?.status && err.status < 500 && err.status !== 409 && err.status !== 404) throw err;
+        const message = err?.status === 409 || err?.status === 404
+          ? 'This invitation or its access changed. Check the latest details with the company administrator.'
+          : 'Result unknown. Check the latest time and email status before requesting another link.';
+        setReceipt(invitation.email + ' · ' + message);
+      }
     }
     setAct(null);
     load();
@@ -1157,7 +1173,7 @@ function Users({ id, role }) {
   return (
     <>
       <div className="ws-table-wrap">
-        <table className="ws-table ops-stack">
+        <table className="ws-table ops-stack ops-account-users">
           <caption className="sr-only">Users</caption>
           <thead>
             <tr>
@@ -1198,18 +1214,25 @@ function Users({ id, role }) {
         </table>
       </div>
       <Panel title="Invitations not taken up">
+        <button type="button" className="ws-btn ws-btn--quiet ops-invite-refresh" onClick={load} disabled={refreshing}>
+          {refreshing ? 'Refreshing invitations…' : 'Refresh invitations'}
+        </button>
+        {receipt && <p role="status" className="ws-notice">{receipt}</p>}
+        {error && <p role="alert">This list may be out of date. Refresh before resending.</p>}
         {d.invitations.length ? (
-          <ul className="ws-list">
+          <ul className="ws-list ops-invite-rows">
             {d.invitations.map((i) => (
               <li key={i.id}>
                 <div className="ws-item">
                   <span className="ws-item-text">
                     <span className="ws-item-title">{i.email}</span>
                     <span className="ws-item-sub">
-                      {ACCOUNT_ROLE[i.accountRole] || i.accountRole} · sent {i.sendCount} {i.sendCount === 1 ? 'time' : 'times'}, last {day(i.lastSentAt)} · {i.expired ? 'link has run out' : `link works until ${day(i.expiresAt)}`}
+                      {ACCOUNT_ROLE[i.accountRole] || i.accountRole} · Last request {dayTimeText(i.lastSentAt)} IST · {i.expired ? 'Link expired' : 'Expires ' + dayTimeText(i.expiresAt) + ' IST'}
+                    </span>
+                    <span className="ws-item-sub">{invitationDeliveryLabel(i.delivery)}
                     </span>
                   </span>
-                  {support ? <button type="button" className="ws-btn ws-btn--quiet ws-btn--small" onClick={() => setAct({ kind: 'invite', invitation: i })}>Resend invite</button> : null}
+                  {support ? <button type="button" className="ws-btn ws-btn--quiet ws-btn--small ops-invite-link" disabled={refreshing || !!error} onClick={() => { setReceipt(''); setAct({ kind: 'invite', invitation: i }); }}>Resend invite</button> : null}
                 </div>
               </li>
             ))}
@@ -1221,7 +1244,12 @@ function Users({ id, role }) {
       <ReasonDrawer
         open={Boolean(act)}
         title={DRAWER[act?.kind]?.title || ''}
-        what={act ? DRAWER[act.kind].what(who) : ''}
+        what={act?.kind === 'invite' ? <>
+          <strong className="ops-invite-confirm">{name} · {who}</strong><br />
+          {invitationDeliveryLabel(act.invitation.delivery)}<br />Last request {dayTimeText(act.invitation.lastSentAt)} IST.
+          {' '}Check the owner’s signed-in request and the address. The old link stops working. The new one lasts 7 days.
+          The role stays the same. The customer can read your reason.
+        </> : act ? DRAWER[act.kind].what(who) : ''}
         confirmLabel={DRAWER[act?.kind]?.confirm || ''}
         tone={act?.kind === 'signout' || act?.kind === 'authenticator' ? 'danger' : 'primary'}
         onClose={() => setAct(null)}
