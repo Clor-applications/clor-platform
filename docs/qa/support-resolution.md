@@ -28,3 +28,13 @@ Use two disposable customer accounts, Support, a Viewer and an Engineer. Use a t
 - Link two distinct reports to one incident. Reject a duplicate link, an expired handover and an attempt by a Viewer. Check each client sees only their own conversation. Record the task and result before closing the incident.
 - Switch between a private note and a public reply. Their drafts must remain separate. Cancel the customer check preview once and ensure nothing is sent. After sending, refresh both screens and report a failure. Attempt to close using a stale Ops tab. The ticket must stay active. Check again and confirm success for only one client.
 - Check keyboard focus, long labels, mobile layout and error recovery. Record versions, environment and observed outcomes separately. Do not open a real incident or contact a customer for a release test.
+
+## Find a ticket that already exists
+
+Use a disposable account with one old ticket waiting for the client and 101 newer resolved tickets. Include the old reference in a different subject. Use a second account, an ordinary member and staff with read-only access.
+
+1. On Admin Centre Home, choose **Reply**. One waiting ticket should open directly. With several waiting, the action should show the waiting list. Verify the count across all pages.
+2. Open **Support**, choose **All**, go to the last page and open the oldest ticket. Return to the same page by keyboard. Change the page size, search a subject and then search the complete ticket number. The exact reference should return only that ticket. Search while **Resolved** is selected and use **Check all statuses** to restore a hidden result.
+3. Verify that a member sees only their own tickets, including in counts. Switch accounts and repeat the search. Withdraw access during a refresh and check the old results disappear. A temporary connection failure should label any retained results and offer a retry.
+4. In Ops search the same number from the top bar and open it with Enter. Check **Tickets → All statuses** too. Verify a private staff note stays out of Admin Centre. Solved tickets can reopen on a reply. Closed tickets require a new question referencing the old number if help is still needed.
+5. In Console choose **Manage operations → Existing ticket**. Explain the status and next action to the caller. Prepare the note for Support and check that the search text and customer details stay out. No message should be sent.

@@ -441,3 +441,17 @@ it('helps a first-time operator check a missed callback after trial setup', () =
   expect(answer.contact).toContain('Console cannot book or place calls');
   expect(answer.verify).toContain('What the team did');
 });
+
+it.each(['waiting for support', 'ticket update', 'T-9499'])('guides a caller with an existing case for %s', query => {
+  const [answer] = operatorQuestions(query, Object.keys(guides).map(path => ({ path })));
+  expect(answer).toMatchObject({ id: 'client-ticket', team: 'Support', destination: 'tickets' });
+  expect(answer.first).toContain('Members see tickets they opened');
+  expect(answer.contact).toContain('Waiting for you');
+  expect(answer.verify).toContain('For Closed');
+  expect(answer.note).not.toContain('9499');
+});
+
+it('prioritises privacy over ticket search', () => {
+  expect(operatorQuestions('wrong company on my ticket', Object.keys(guides).map(path => ({ path }))))
+    .toMatchObject([{ id: 'client-privacy' }]);
+});
