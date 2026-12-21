@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import { readConfig } from '../src/config.js';
+import { readOpenProposals, realGitHub } from '../src/github.js';
 import { sampleRun } from '../src/fakes.js';
 import { world } from './helpers.js';
 
+const reviewed = ({ headSha, base, baseSha }: { headSha: string; base: string; baseSha: string }) => ({ headSha, base, baseSha });
 const HEAD7 = 'c5fbc8e';
 
 describe('releases', () => {
@@ -179,21 +182,82 @@ describe('pull requests', () => {
     const w = await world();
     const owner = await w.as('OWNER');
     w.github.state.pulls.push({ ...w.github.state.pulls[0], number: 305, draft: true }, { ...w.github.state.pulls[0], number: 306, filesTruncated: true }, { ...w.github.state.pulls[0], number: 307, files: ['.github/workflows/ci.yml'] }, { ...w.github.state.pulls[0], number: 308, files: ['console/api/src/app.ts'] }, { ...w.github.state.pulls[0], number: 309, checks: 'NONE' });
-    for (const n of [302, 303, 304, 305, 306, 307, 308, 309]) expect((await w.post(owner.agent, `/pulls/${n}/merge`)).status, `#${n}`).toBe(409);
+    for (const n of [302, 303, 304, 305, 306, 307, 308, 309]) expect((await w.post(owner.agent, `/pulls/${n}/merge`, reviewed(w.github.state.pulls.find(p => p.number === n)!))).status, `#${n}`).toBe(409);
     expect((await w.post(owner.agent, '/pulls/999/merge')).status).toBe(404);
     expect(w.github.calls).toEqual([]);
-    expect((await w.post(owner.agent, '/pulls/301/merge')).status).toBe(200);
+    expect((await w.post(owner.agent, '/pulls/301/merge', reviewed(w.github.state.pulls[0]))).status).toBe(200);
     expect(w.github.calls).toEqual([{ what: 'merge', args: [301, 'aaaaaaa1aaaaaaa1aaaaaaa1aaaaaaa1aaaaaaa1'] }]);
     expect(w.store.audit.at(-1)).toMatchObject({ action: 'PR_MERGED', target: '#301' });
+  });
+
+  it('only reports a confirmed merge and sends the reviewed version to GitHub', async () => {
+    const config = readConfig({ NODE_ENV: 'test', CONSOLE_WEB_ORIGIN: 'https://console.clor.in', CONSOLE_SESSION_SECRET: 'a-test-secret-that-is-long-enough-000' });
+    const sha = 'a'.repeat(40);
+    const sent: unknown[] = [];
+    let merged = false;
+    const github = realGitHub(config, async (_, options) => {
+      sent.push(JSON.parse(String(options?.body)));
+      return Response.json({ merged });
+    });
+    await expect(github.merge('sample', 301, sha)).rejects.toThrow(/did not confirm/);
+    merged = true;
+    await expect(github.merge('sample', 301, sha)).resolves.toBeUndefined();
+    expect(sent).toEqual(Array(2).fill({ sha, merge_method: 'merge' }));
+  });
+
+  it('reads the second page and rejects a partial or shifting list', async () => {
+    const first = Array.from({ length: 60 }, (_, i) => ({ number: i + 1 }));
+    const read = async (after?: string) => after === 'next'
+      ? { totalCount: 61, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ number: 61 }] }
+      : { totalCount: 61, pageInfo: { hasNextPage: true, endCursor: 'next' }, nodes: first };
+    expect(await readOpenProposals(read)).toEqual([...first, { number: 61 }]);
+    await expect(readOpenProposals(() => read())).rejects.toThrow(/changed/);
+    await expect(readOpenProposals(async after => ({ ...await read(after), nodes: after ? [first[0]] : first }))).rejects.toThrow(/changed/);
+    await expect(readOpenProposals(async after => ({ ...await read(after), totalCount: after ? 62 : 61 }))).rejects.toThrow(/changed/);
+  });
+
+  it('keeps stacked, conflicting, unconfirmed and review-blocked proposals out of the main merge action', async () => {
+    const w = await world();
+    const owner = await w.as('OWNER');
+    const p = w.github.state.pulls[0];
+    const open = async () => (await owner.agent.get('/api/pulls')).body.pulls[0];
+    expect(await open()).toMatchObject({ ...reviewed(p), cannotMerge: null });
+    for (const patch of [{ base: 'parent' }, { mergeable: 'CONFLICTING' }, { mergeable: 'UNKNOWN' },
+      { review: 'REVIEW_REQUIRED' }, { review: 'CHANGES_REQUESTED' }] as const) {
+      const changed = { ...p, ...patch };
+      w.github.state.pulls[0] = changed;
+      expect((await w.post(owner.agent, '/pulls/301/merge', reviewed(changed))).status).toBe(409);
+      expect((await open()).cannotMerge).toBeTruthy();
+    }
+    expect(w.github.calls).toEqual([]);
+  });
+
+  it('checks both versions and the destination again before any GitHub write, even when the replacement passes', async () => {
+    const w = await world();
+    const owner = await w.as('OWNER');
+    const original = w.github.state.pulls[0];
+    const old = reviewed((await owner.agent.get('/api/pulls')).body.pulls[0]);
+    for (const action of ['merge', 'full-tests', 'close']) {
+      for (const patch of [{ headSha: 'a'.repeat(40) }, { baseSha: 'b'.repeat(40) }, { base: 'new-target' }, {}]) {
+        w.github.state.pulls[0] = { ...original, ...patch };
+        const body = { ...(Object.keys(patch).length ? old : {}), reason: 'Replaced proposal' };
+        const result = await w.post(owner.agent, '/pulls/301/' + action, body);
+        expect(result.status).toBe(409);
+        expect(result.body.error).toMatch(/review both versions/);
+      }
+    }
+    w.github.state.pulls[0] = { ...original, labels: ['full-tests'] };
+    expect((await w.post(owner.agent, '/pulls/301/full-tests', old)).status).toBe(409);
+    expect(w.github.calls).toEqual([]);
   });
 
   // protects=an Engineer can ask for the full tests and close with a reason, each logged; fails_when=the label or the comment differs, or a close goes out with no reason; no_claim=none beyond protects
   it('labels for full tests and closes with a reason', async () => {
     const w = await world();
     const eng = await w.as('ENGINEER');
-    expect((await w.post(eng.agent, '/pulls/303/full-tests')).status).toBe(200);
+    expect((await w.post(eng.agent, '/pulls/303/full-tests', reviewed(w.github.state.pulls[2]))).status).toBe(200);
     expect((await w.post(eng.agent, '/pulls/303/close', {})).status).toBe(400);
-    expect((await w.post(eng.agent, '/pulls/303/close', { reason: 'Superseded by a newer bump' })).status).toBe(200);
+    expect((await w.post(eng.agent, '/pulls/303/close', { ...reviewed(w.github.state.pulls[2]), reason: 'Superseded by a newer bump' })).status).toBe(200);
     expect(w.github.calls).toEqual([
       { what: 'addLabel', args: [303, 'full-tests'] },
       { what: 'close', args: [303, 'Closed from the Console by dev-engineer: Superseded by a newer bump'] },

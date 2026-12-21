@@ -240,13 +240,13 @@ describe('Releases', () => {
 });
 
 describe('Pull requests', () => {
-  const pull = (over = {}) => ({ number: 301, title: 'Leave balance', url: 'https://github.example/301', body: '', draft: false, branch: 'claude/leave', author: 'suresh-3333', writtenBy: 'AGENT', checks: 'GREEN', fullTests: false, additions: 10, deletions: 2, changedFiles: 1, files: ['apps/people/src/Profile.jsx'], filesTruncated: false, marks: [], createdAt: new Date().toISOString(), pushedAt: new Date().toISOString(), cannotMerge: null, ...over });
+  const pull = (over = {}) => ({ number: 301, title: 'Leave balance', url: 'https://github.example/301', body: '', draft: false, branch: 'claude/leave', headSha: 'a'.repeat(40), base: 'main', baseSha: 'b'.repeat(40), author: 'suresh-3333', writtenBy: 'AGENT', checks: 'GREEN', fullTests: false, additions: 10, deletions: 2, changedFiles: 1, files: ['apps/people/src/Profile.jsx'], filesTruncated: false, marks: [], createdAt: new Date().toISOString(), pushedAt: new Date().toISOString(), cannotMerge: null, ...over });
 
   // protects=Merge is offered to an owner only, and only where the API says it can be merged; the reason it cannot is shown; fails_when=Merge appears for an Engineer or on a release-path pull request; no_claim=the API refuses these itself
   it('offers Merge only to an owner on a pull request that can be merged', async () => {
     const user = userEvent.setup();
     api.pulls.mockResolvedValue({ reachable: true, checkedAt: Date.now(), pulls: [pull(), pull({ number: 302, title: 'Release retry', marks: ['RELEASE'], cannotMerge: 'It changes how releases or sign-in work. Review this one on GitHub.' })] });
-    const view = show(<Pulls me={{ role: 'OWNER' }} />);
+    const view = show(<Pulls me={{ role: 'OWNER', github: { connected: true } }} />);
     await user.click(await screen.findByRole('button', { name: /#301/ }));
     expect(screen.getByRole('button', { name: 'Merge' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /#302/ }));
@@ -255,10 +255,70 @@ describe('Pull requests', () => {
     expect(screen.getByText('Release scripts')).toBeTruthy();
     view.unmount();
 
-    show(<Pulls me={{ role: 'ENGINEER' }} />);
+    show(<Pulls me={{ role: 'ENGINEER', github: { connected: true } }} />);
     await user.click(await screen.findByRole('button', { name: /#301/ }));
     expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Run full tests' })).toBeTruthy();
+  });
+
+  it('finds the exact draft and links only to the matching source version', async () => {
+    const user = userEvent.setup();
+    const parent = pull({ number: 30 });
+    const child = pull({ base: parent.branch, baseSha: parent.headSha, headSha: 'c'.repeat(40), draft: true, fullTests: true });
+    api.pulls.mockResolvedValue({ reachable: true, checkedAt: Date.now(), pulls: [parent, child] });
+    show(<Pulls me={{ role: 'OWNER', github: { connected: true } }} />);
+    const search = await screen.findByLabelText('Find a proposal');
+    await user.type(search, '#301');
+    expect(screen.getByText(/1 of 2/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: /#301/ }));
+    expect(screen.getByRole('link', { name: 'Review #30 first' })).toHaveAttribute('href', '/pulls?pull=30');
+    expect(screen.getByText(/Passing tests do not remove draft status/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
+    await user.selectOptions(screen.getByLabelText('Show'), 'failed');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(search.value).toBe('');
+    expect(screen.getByText(/2 of 2/)).toBeVisible();
+  });
+
+  it('closes a changed proposal decision and requires a fresh review', async () => {
+    const user = userEvent.setup();
+    const proposal = pull();
+    api.pulls.mockResolvedValueOnce({ reachable: true, pulls: [proposal] })
+      .mockResolvedValueOnce({ reachable: true, pulls: [pull({ headSha: 'c'.repeat(40) })] });
+    api.pullMerge.mockRejectedValueOnce(new ApiError('The proposal changed.', 409));
+    show(<Pulls me={{ role: 'OWNER', github: { connected: true } }} />);
+    await user.click(await screen.findByRole('button', { name: /#301/ }));
+    await user.click(screen.getByRole('button', { name: 'Merge' }));
+    await user.click(screen.getByRole('button', { name: 'Merge pull request' }));
+    expect(api.pullMerge).toHaveBeenCalledWith(proposal);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Check again/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByRole('button', { name: 'Merge' })).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.pullMerge).toHaveBeenCalledTimes(1);
+  });
+
+  it('withholds actions for earlier results, a disconnected user and an unverified destination', async () => {
+    const user = userEvent.setup();
+    const result = { reachable: true, checkedAt: Date.now(), pulls: [pull()] };
+    api.pulls.mockResolvedValueOnce({ ...result, reachable: false })
+      .mockResolvedValueOnce({ ...result, pulls: [pull({ base: null })] }).mockResolvedValue(result);
+    const view = show(<Pulls me={{ role: 'OWNER', github: { connected: true } }} />);
+    await user.click(await screen.findByRole('button', { name: /#301/ }));
+    expect(screen.getByText(/current status is unconfirmed/)).toBeVisible();
+    expect(screen.queryByText('Passing')).toBeNull();
+    expect(screen.getByText('Unconfirmed')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(screen.getByText(/versions could not be verified/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Merge' })).toBeNull();
+    view.unmount();
+    show(<Pulls me={{ role: 'ENGINEER', github: { connected: false } }} />);
+    await user.click(await screen.findByRole('button', { name: /#301/ }));
+    expect(screen.getByRole('link', { name: 'Your sign-in' })).toHaveAttribute('href', '/sign-in');
+    expect(screen.queryByRole('button', { name: 'Run full tests' })).toBeNull();
   });
 
   // protects=a Viewer sees the list and no action; fails_when=any change button is drawn for a Viewer; no_claim=none beyond protects

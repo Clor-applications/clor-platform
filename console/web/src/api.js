@@ -52,6 +52,8 @@ export const clorSignInUrl = `${BASE}/api/auth/clor`;
 export const connectGithubUrl = `${BASE}/api/auth/github?connect=1`;
 export const linkClorUrl = `${BASE}/api/auth/clor?link=1`;
 
+const reviewedPull = ({ headSha, base, baseSha }) => ({ headSha, base, baseSha });
+
 export const api = {
   me: () => call('GET', '/me'),
   signInOptions: () => call('GET', '/auth/options'),
@@ -86,9 +88,9 @@ export const api = {
   approve: (id, environments) => call('POST', `/releases/runs/${id}/approve`, { environments }),
   rollback: (revision, reason) => call('POST', '/releases/rollback', { revision, reason }),
   pulls: () => call('GET', '/pulls'),
-  pullFullTests: (n) => call('POST', `/pulls/${n}/full-tests`),
-  pullMerge: (n) => call('POST', `/pulls/${n}/merge`),
-  pullClose: (n, reason) => call('POST', `/pulls/${n}/close`, { reason }),
+  pullFullTests: (p) => call('POST', `/pulls/${p.number}/full-tests`, reviewedPull(p)),
+  pullMerge: (p) => call('POST', `/pulls/${p.number}/merge`, reviewedPull(p)),
+  pullClose: (p, reason) => call('POST', `/pulls/${p.number}/close`, { ...reviewedPull(p), reason }),
   audit: (q = {}) => call('GET', `/audit?${new URLSearchParams(q)}`),
   members: () => call('GET', '/members'),
   addMember: (m) => call('POST', '/members', m),

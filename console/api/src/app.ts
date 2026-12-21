@@ -1138,18 +1138,31 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
   }));
 
   // --- pull requests ------------------------------------------------------
-  const describe = (p: Awaited<ReturnType<GitHub['openPulls']>>[number]) => {
+  type Proposal = Awaited<ReturnType<GitHub['openPulls']>>[number];
+  function mergeBlock(p: Proposal, marks: ReturnType<typeof marksFor>) {
+    if (p.base !== 'main') return 'This change targets another branch. Ask the author to confirm the review order before merging.';
+    if (p.draft) return 'It is still a draft.';
+    if (p.filesTruncated) return 'It changes more files than the Console can read. Review this one on GitHub.';
+    if (blocksConsoleMerge(marks)) return 'It changes how releases or sign-in work. Review this one on GitHub.';
+    if (p.checks === 'RED') return 'Its checks are failing.';
+    if (p.checks === 'RUNNING') return 'Its checks are still running.';
+    if (p.checks !== 'GREEN') return 'No checks have run on it.';
+    if (p.review === 'CHANGES_REQUESTED') return 'The reviewer asked for changes. Ask the author to address them.';
+    if (p.review === 'REVIEW_REQUIRED') return 'GitHub requires a review. Ask the assigned reviewer to check this version.';
+    if (p.mergeable === 'CONFLICTING') return 'Edits overlap with other changes. Ask the author to resolve them and rerun checks.';
+    if (p.mergeable !== 'MERGEABLE' || !p.headSha || !p.baseSha) return 'GitHub has not confirmed whether this version can be merged. Check again.';
+    return null;
+  }
+  const describe = (p: Proposal) => {
     const marks = marksFor(p.files);
-    const cannot = p.draft
-      ? 'It is still a draft.'
-      : p.filesTruncated
-        ? 'It changes more files than the Console can read. Review this one on GitHub.'
-        : blocksConsoleMerge(marks)
-          ? 'It changes how releases or sign-in work. Review this one on GitHub.'
-          : p.checks !== 'GREEN'
-            ? p.checks === 'RED' ? 'Its checks are failing.' : p.checks === 'RUNNING' ? 'Its checks are still running.' : 'No checks have run on it.'
-            : null;
-    return { number: p.number, title: p.title, url: p.url, body: p.body, draft: p.draft, branch: p.branch, author: p.author, writtenBy: writtenBy(p.branch, p.author, p.authorIsBot), checks: p.checks, fullTests: p.labels.includes('full-tests'), additions: p.additions, deletions: p.deletions, changedFiles: p.changedFiles, files: p.files, filesTruncated: p.filesTruncated, marks, createdAt: p.createdAt, pushedAt: p.pushedAt, cannotMerge: cannot };
+    return {
+      number: p.number, title: p.title, url: p.url, body: p.body, draft: p.draft, branch: p.branch,
+      base: p.base, baseSha: p.baseSha, headSha: p.headSha, review: p.review, crossRepository: p.crossRepository,
+      author: p.author, writtenBy: writtenBy(p.branch, p.author, p.authorIsBot), checks: p.checks,
+      fullTests: p.labels.includes('full-tests'), additions: p.additions, deletions: p.deletions, changedFiles: p.changedFiles,
+      files: p.files, filesTruncated: p.filesTruncated, marks, createdAt: p.createdAt, pushedAt: p.pushedAt,
+      cannotMerge: mergeBlock(p, marks),
+    };
   };
 
   guarded.get('/pulls', wrap(async (_req, res) => {
@@ -1166,13 +1179,24 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
       return null;
     }
     const p = (open.value || []).find((x) => x.number === n);
-    if (!p) res.status(404).json({ error: 'That pull request is not open.' });
-    return p || null;
+    if (!p) {
+      res.status(404).json({ error: 'That pull request is no longer open. Check again.' });
+      return null;
+    }
+    // Recheck the exact comparison the operator read, including after a code prompt.
+    const reviewed = req.body;
+    if (!p.headSha || !p.baseSha || !p.base || reviewed?.headSha !== p.headSha ||
+        reviewed?.baseSha !== p.baseSha || reviewed?.base !== p.base) {
+      res.status(409).json({ error: 'The proposal or its destination changed or could not be verified. Please review both versions before continuing.' });
+      return null;
+    }
+    return p;
   }
 
   guarded.post('/pulls/:n/full-tests', ...onGitHub('ENGINEER'), wrap(async (req, res) => {
     const p = await findPull(req, res);
     if (!p) return;
+    if (p.labels.includes('full-tests')) return res.status(409).json({ error: 'Full tests were already requested. Check their progress on GitHub.' });
     if (await act(req, res, { action: 'PR_FULL_TESTS', target: `#${p.number}`, detail: { title: p.title, sha: p.headSha } }, () => github.addLabel(sess(res).tok, p.number, 'full-tests'))) {
       forget('pulls');
       res.json({ ok: true });
@@ -1184,7 +1208,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     if (!p) return;
     const d = describe(p);
     if (d.cannotMerge) return res.status(409).json({ error: d.cannotMerge });
-    if (await act(req, res, { action: 'PR_MERGED', target: `#${p.number}`, detail: { title: p.title, sha: p.headSha, marks: d.marks } }, () => github.merge(sess(res).tok, p.number, p.headSha))) {
+    if (await act(req, res, { action: 'PR_MERGED', target: `#${p.number}`, detail: { title: p.title, sha: p.headSha, base: p.base, baseSha: p.baseSha, marks: d.marks } }, () => github.merge(sess(res).tok, p.number, p.headSha))) {
       forget('pulls', 'head');
       res.json({ ok: true });
     }
@@ -1195,7 +1219,7 @@ export function createApp({ config, store, github, cloud, now = Date.now, public
     if (!why.success) return res.status(400).json({ error: 'Say why it is being closed.' });
     const p = await findPull(req, res);
     if (!p) return;
-    if (await act(req, res, { action: 'PR_CLOSED', target: `#${p.number}`, reason: why.data, detail: { title: p.title } }, () => github.close(sess(res).tok, p.number, `Closed from the Console by ${me(res).name}: ${why.data}`))) {
+    if (await act(req, res, { action: 'PR_CLOSED', target: `#${p.number}`, reason: why.data, detail: { title: p.title, sha: p.headSha, base: p.base } }, () => github.close(sess(res).tok, p.number, `Closed from the Console by ${me(res).name}: ${why.data}`))) {
       forget('pulls');
       res.json({ ok: true });
     }
