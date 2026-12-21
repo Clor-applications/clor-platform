@@ -103,3 +103,7 @@ Use two disposable accounts on a practice Console. Begin with the service update
 3. Leave a page open. Use a second tab to change the test account, remove access or change the role. Return to the old page. Confirm old names, actions and open dialogs disappear. An account switch must leave the other person's sign-in alone. Never continue a colleague's work under their account.
 4. Repeat with an expired session and a reset authenticator. Ask the participant which check is needed and who can help. No change should repeat automatically. Verify earlier requests with the team before submitting again.
 5. Interrupt the connection during a return check. Retry after reconnecting. A temporary outage should keep unfinished work, and checking access must never resend a change. Test a routine phone confirmation separately.
+
+## A call promised before a trial
+
+Tell the operator that a client has started a free trial and is still waiting for a promised call. In **Manage operations**, choose **Book a demo**. Ask the operator to explain the difference between a callback date in India and a timed booking. Check that they know who can find the last call, how to check an interrupted save and who confirms the next date with the client. Prepare the note for Sales without sending it. Use a test account and leave personal information out of the observation record.

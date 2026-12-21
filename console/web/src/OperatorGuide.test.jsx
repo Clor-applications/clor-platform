@@ -432,3 +432,12 @@ it('moves directly to help search and returns focus without leaving private text
   await user.click(summary);
   expect(input).toHaveValue('');
 });
+
+it('helps a first-time operator check a missed callback after trial setup', () => {
+  const [answer] = operatorQuestions('waiting for a callback', Object.keys(guides).map(path => ({ path })));
+  expect(answer.id).toBe('client-demo');
+  expect(answer.first).toContain('India time');
+  expect(answer.contact).toContain('latest call result, even if the trial has started');
+  expect(answer.contact).toContain('Console cannot book or place calls');
+  expect(answer.verify).toContain('What the team did');
+});
